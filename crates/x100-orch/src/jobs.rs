@@ -49,6 +49,7 @@ pub(crate) fn fired(
         ProjectJob::Delegate {
             scheduled_by,
             name,
+            reuse,
             title,
             ask,
             effort,
@@ -56,11 +57,12 @@ pub(crate) fn fired(
             parent_tier,
         } => {
             if live(*scheduled_by) {
+                let reused = reuse.filter(|run| state.reuse_refused(*scheduled_by, *run).is_none());
                 out.extend(delegated(
                     state,
                     clock,
                     *scheduled_by,
-                    name,
+                    (name, reused),
                     (title, ask),
                     project.settings.effort.clamp(*effort),
                     parent.filter(|p| state.task(*p).is_some()),
@@ -97,13 +99,14 @@ fn delegated(
     state: &ProjectState,
     clock: &dyn Clock,
     by: AgentId,
-    name: &str,
+    (name, reuse): (&str, Option<RunId>),
     (title, ask): (&str, &str),
     effort: Effort,
     parent: Option<TaskId>,
     parent_tier: Option<Tier>,
 ) -> Events {
-    let agent = new_id(clock, AgentId::new);
+    let continued = reuse.and_then(|run| state.run(run)).map(|r| r.run.agent);
+    let agent = continued.unwrap_or_else(|| new_id(clock, AgentId::new));
     let id = new_id(clock, TaskId::new);
     let lead_run = || state.project().and_then(|p| state.latest_run(p.lead));
     let parent_run = state
@@ -125,28 +128,35 @@ fn delegated(
     let mut assignment = Assignment::new(Party::Agent(by), agent, effort);
     assignment.parent_tier = parent_tier;
     assignment.parent_run = parent_run;
+    assignment.reuse = reuse.filter(|_| continued.is_some());
     let run = Run {
         id: new_id(clock, RunId::new),
         agent,
         purpose: RunPurpose::Work,
         task: Some(id),
         parent: parent_run,
+        continues: assignment.reuse,
     };
-    vec![
+    let added = continued.is_none().then(|| {
         (
             Actor::Daemon,
             ProjectEvent::AgentAdded(Agent {
                 id: agent,
                 name: name.to_owned(),
             }),
-        ),
-        (
-            Actor::Agent(by),
-            ProjectEvent::TaskOpened {
-                task,
-                opening: Opening::Delegated(assignment),
-            },
-        ),
-        (Actor::Daemon, ProjectEvent::RunOpened(run)),
-    ]
+        )
+    });
+    added
+        .into_iter()
+        .chain([
+            (
+                Actor::Agent(by),
+                ProjectEvent::TaskOpened {
+                    task,
+                    opening: Opening::Delegated(assignment),
+                },
+            ),
+            (Actor::Daemon, ProjectEvent::RunOpened(run)),
+        ])
+        .collect()
 }

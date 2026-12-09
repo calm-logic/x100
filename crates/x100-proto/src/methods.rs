@@ -121,7 +121,9 @@ methods! {
     /// run's id, its parent run, its agent's id and name, its purpose, the task it holds and that
     /// task's title (the project's name for a run that holds none), its state (opened, working,
     /// waiting, warm, ended or failed), its latest lease's harness, model and effort, when it
-    /// opened, was last active and ended, and what it spent.
+    /// opened, was last active and ended, and what it spent. A run that continues an earlier one
+    /// names it in `continues`. `reuse_refused` says why its delegator's `delegate` with `reuse`
+    /// would refuse it, by the same rule `delegate` applies, and is left out when it would not.
     ListRuns, "runs.list", ListRuns => RunList, [NotFound];
 
     /// Searches thread passages or reads a bounded window around a typed reference.

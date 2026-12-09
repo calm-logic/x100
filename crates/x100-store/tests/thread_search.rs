@@ -403,49 +403,98 @@ fn three_delegations_link_to_readable_task_evidence_without_granting_private_con
             text: "private child session".into(),
         },
     );
-    for (thread_kind, thread) in [
-        (ThreadKind::Task, parent.to_string()),
-        (
-            ThreadKind::Run,
-            ThreadKey::run(f.backend, f.backend_lease.run).to_string(),
-        ),
-    ] {
-        let hits = store
-            .search_threads(
-                caller,
-                &Query {
-                    kind: Some(BlockKind::Subagent),
-                    thread_kind: Some(thread_kind),
-                    thread: Some(thread),
-                    ..Default::default()
-                },
-                str::to_owned,
+    let child_runs: Vec<RunId> = (1..=3).map(|i| RunId::from_u128(800000 + i)).collect();
+    for (run, task) in child_runs.iter().zip(&children) {
+        store
+            .log
+            .append(
+                Actor::Daemon,
+                ProjectEvent::RunOpened(x100_core::run::Run {
+                    id: *run,
+                    agent: f.frontend,
+                    purpose: x100_core::run::RunPurpose::Work,
+                    task: Some(*task),
+                    parent: Some(f.backend_lease.run),
+                    continues: None,
+                }),
             )
-            .unwrap()
-            .passages;
-        assert_eq!(
-            hits.iter()
-                .map(|hit| hit.reference.task.unwrap())
-                .collect::<Vec<_>>(),
-            children.iter().copied().rev().collect::<Vec<_>>()
-        );
-        let read = store
-            .search_threads(
-                caller,
-                &Query {
-                    thread: hits[0].child.clone(),
-                    ..Default::default()
-                },
-                str::to_owned,
-            )
-            .unwrap()
-            .passages;
-        assert!(read.iter().any(|p| p.quote.contains("public evidence 2")));
-        assert!(
-            read.iter()
-                .all(|p| !p.quote.contains("private child session"))
-        );
+            .unwrap();
     }
+    let listed = store
+        .search_threads(
+            caller,
+            &Query {
+                kind: Some(BlockKind::Subagent),
+                thread_kind: Some(ThreadKind::Run),
+                thread: Some(ThreadKey::run(f.backend, f.backend_lease.run).to_string()),
+                ..Default::default()
+            },
+            str::to_owned,
+        )
+        .unwrap()
+        .passages;
+    let ours: Vec<(RunId, Option<TaskId>)> = listed
+        .iter()
+        .map(|hit| (hit.child_run.as_ref().unwrap().run, hit.reference.task))
+        .filter(|(run, _)| child_runs.contains(run))
+        .collect();
+    assert_eq!(
+        ours,
+        child_runs
+            .iter()
+            .copied()
+            .zip(children.iter().copied().map(Some))
+            .rev()
+            .collect::<Vec<_>>(),
+        "the run thread lists the caller's child runs, newest first"
+    );
+    let delegator = |run: RunId| {
+        store.log.with_state(|s| {
+            let parent = s.run(run)?.run.parent?;
+            Some(s.run(parent)?.run.agent)
+        })
+    };
+    assert!(
+        listed
+            .iter()
+            .all(|hit| delegator(hit.child_run.as_ref().unwrap().run) == Some(f.backend)),
+        "and no other agent's"
+    );
+    let hits = store
+        .search_threads(
+            caller,
+            &Query {
+                kind: Some(BlockKind::Subagent),
+                thread_kind: Some(ThreadKind::Task),
+                thread: Some(parent.to_string()),
+                ..Default::default()
+            },
+            str::to_owned,
+        )
+        .unwrap()
+        .passages;
+    assert_eq!(
+        hits.iter()
+            .map(|hit| hit.reference.task.unwrap())
+            .collect::<Vec<_>>(),
+        children.iter().copied().rev().collect::<Vec<_>>()
+    );
+    let read = store
+        .search_threads(
+            caller,
+            &Query {
+                thread: hits[0].child.clone(),
+                ..Default::default()
+            },
+            str::to_owned,
+        )
+        .unwrap()
+        .passages;
+    assert!(read.iter().any(|p| p.quote.contains("public evidence 2")));
+    assert!(
+        read.iter()
+            .all(|p| !p.quote.contains("private child session"))
+    );
     let private = store
         .search_threads(
             caller,
@@ -839,6 +888,7 @@ fn two_store_reviewer_isolation_hides_author_rows_snippets_and_bound_runs() {
                     .append(
                         Actor::Daemon,
                         ProjectEvent::RunOpened(x100_core::run::Run {
+                            continues: None,
                             id: run,
                             agent,
                             purpose,
@@ -1154,6 +1204,7 @@ fn immediate_parent_grant_is_non_transitive_across_grandparent_parent_child() {
                 .append(
                     Actor::Daemon,
                     ProjectEvent::RunOpened(x100_core::run::Run {
+                        continues: None,
                         id: run,
                         agent,
                         purpose: RunPurpose::Work,

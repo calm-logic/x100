@@ -191,6 +191,8 @@ mod tests {
                     remote_repo: false,
                     specs: true,
                     spec_dir: "specs".into(),
+                    max_delegation_depth: crate::project::MAX_DELEGATION_DEPTH,
+                    max_open_children: crate::project::MAX_OPEN_CHILDREN,
                     after_merge: None,
                     reflection: Default::default(),
                     allowed: Default::default(),
@@ -223,6 +225,7 @@ mod tests {
                 codebases: Vec::new(),
             };
             let opening = Opening::Delegated(Assignment {
+                reuse: None,
                 delegator: Party::Builder,
                 parent_run: None,
                 assignee: LEAD,

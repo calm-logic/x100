@@ -102,10 +102,15 @@ impl Actor_ {
                         InboxItem::Task { task } => Some(*task),
                         _ => None,
                     });
-                let why = match (handoff, resumed_from) {
-                    (Some(h), _) => LeaseStart::Handoff(h),
-                    (None, Some(from)) => LeaseStart::Resumed { from },
-                    (None, None) => {
+                let continued = s
+                    .run(lease.run)
+                    .and_then(|r| r.run.continues)
+                    .filter(|_| s.leases_of_run(lease.run).all(|l| !l.receipts.accepted));
+                let why = match (handoff, resumed_from, continued) {
+                    (Some(h), _, _) => LeaseStart::Handoff(h),
+                    (None, Some(from), _) => LeaseStart::Resumed { from },
+                    (None, None, Some(from)) => LeaseStart::Continued { from },
+                    (None, None, None) => {
                         task.map_or(LeaseStart::Wake, |task| LeaseStart::NewTask { task })
                     }
                 };
@@ -133,6 +138,7 @@ impl Actor_ {
             })
             .await;
         let run = Run {
+            continues: None,
             id: lease.run,
             agent,
             purpose,

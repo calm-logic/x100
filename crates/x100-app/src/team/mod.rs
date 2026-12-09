@@ -284,6 +284,7 @@ impl TeamView {
                     format!("{}-label-{name}", if row.idle { "idle" } else { "working" });
                 let run = row.run;
                 let agent = row.agent;
+                let continues = row.continues.map(|from| format!("continues {from}"));
                 widgets::clickable(format!("run-{run}"))
                     .debug_selector(move || format!("agent-{name}"))
                     .w_full()
@@ -304,6 +305,12 @@ impl TeamView {
                             .child(row.name),
                     )
                     .child(status)
+                    .children(continues.map(|text| {
+                        div()
+                            .debug_selector(move || format!("continues-{run}"))
+                            .text_color(theme::dim())
+                            .child(text)
+                    }))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, _, cx| this.open(Some(agent), cx)),

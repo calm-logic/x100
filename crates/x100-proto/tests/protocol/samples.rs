@@ -119,6 +119,8 @@ pub fn settings() -> Settings {
         remote_repo: false,
         specs: true,
         spec_dir: "specs".into(),
+        max_delegation_depth: x100_core::project::MAX_DELEGATION_DEPTH,
+        max_open_children: x100_core::project::MAX_OPEN_CHILDREN,
         after_merge: None,
         reflection: Default::default(),
         allowed: BTreeSet::from([id(HarnessId::new, 2)]),
@@ -1109,14 +1111,22 @@ pub fn sample_item(
 }
 
 fn run_rows() -> Vec<x100_core::fold::RunRow> {
-    use x100_core::fold::{RunPhase, RunRow};
+    use x100_core::fold::{NotReusable, RunPhase, RunRow};
     use x100_core::run::{LeaseGrant, LeaseStart, Run, RunPurpose, View};
-    let (lead, tech) = (id(AgentId::new, 1), id(AgentId::new, 2));
+    let (lead, tech, docs) = (
+        id(AgentId::new, 1),
+        id(AgentId::new, 2),
+        id(AgentId::new, 6),
+    );
     let (lead_run, tech_run) = (id(RunId::new, 3), id(RunId::new, 4));
+    let (docs_run, docs_again) = (id(RunId::new, 7), id(RunId::new, 8));
     let task = id(TaskId::new, 5);
+    let (first, second) = (id(TaskId::new, 9), id(TaskId::new, 10));
     vec![
         RunRow {
+            reuse_refused: None,
             run: Run {
+                continues: None,
                 id: lead_run,
                 agent: lead,
                 purpose: RunPurpose::Lead,
@@ -1133,7 +1143,9 @@ fn run_rows() -> Vec<x100_core::fold::RunRow> {
             spent: Money::from_dollars(2),
         },
         RunRow {
+            reuse_refused: Some(NotReusable::Open { run: tech_run }),
             run: Run {
+                continues: None,
                 id: tech_run,
                 agent: tech,
                 purpose: RunPurpose::Work,
@@ -1154,6 +1166,52 @@ fn run_rows() -> Vec<x100_core::fold::RunRow> {
             }),
             opened: at(20),
             active: at(40),
+            ended: None,
+            spent: Money::from_dollars(1),
+        },
+        RunRow {
+            reuse_refused: Some(NotReusable::Open { run: docs_again }),
+            run: Run {
+                continues: None,
+                id: docs_run,
+                agent: docs,
+                purpose: RunPurpose::Work,
+                task: Some(first),
+                parent: Some(tech_run),
+            },
+            name: "Docs".into(),
+            title: "Write the API docs".into(),
+            phase: RunPhase::Ended,
+            lease: None,
+            opened: at(50),
+            active: at(60),
+            ended: Some(at(60)),
+            spent: Money::from_dollars(1),
+        },
+        RunRow {
+            reuse_refused: Some(NotReusable::Open { run: docs_again }),
+            run: Run {
+                continues: Some(docs_run),
+                id: docs_again,
+                agent: docs,
+                purpose: RunPurpose::Work,
+                task: Some(second),
+                parent: Some(tech_run),
+            },
+            name: "Docs".into(),
+            title: "Document the new route".into(),
+            phase: RunPhase::Working,
+            lease: Some(LeaseGrant {
+                harness: id(HarnessId::new, 3),
+                model: x100_core::harness::ModelName("claude-sonnet-5-5".into()),
+                effort: Effort::Low,
+                machine: id(MachineId::new, 12),
+                view: View::Headless,
+                why: LeaseStart::Continued { from: docs_run },
+                chosen: Default::default(),
+            }),
+            opened: at(70),
+            active: at(80),
             ended: None,
             spent: Money::from_dollars(1),
         },

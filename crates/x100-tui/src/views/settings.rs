@@ -213,6 +213,22 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
         ]),
         Target::Setting(Setting::Effort),
     );
+    page.row(
+        spans(vec![
+            span(cell("  Delegation depth", 28), Default::default()),
+            span(s.max_delegation_depth.to_string(), BOLD),
+            span("  delegations below the project lead, at most", DIM),
+        ]),
+        Target::Setting(Setting::MaxDelegationDepth),
+    );
+    page.row(
+        spans(vec![
+            span(cell("  Open children per run", 28), Default::default()),
+            span(s.max_open_children.to_string(), BOLD),
+            span("  delegated runs open at once, at most", DIM),
+        ]),
+        Target::Setting(Setting::MaxOpenChildren),
+    );
     let remote_val = match (s.remote_repo, &project.repository) {
         (true, Some(repo)) => format!("On ({repo}, auto-pull & push)"),
         (true, None) => "On (auto-pull & push)".to_owned(),

@@ -12,6 +12,7 @@ pub struct TeamRow {
     pub phase: RunPhase,
     pub depth: usize,
     pub idle: bool,
+    pub continues: Option<RunId>,
 }
 
 pub fn hierarchy(project: &ProjectState, expanded: bool) -> (Vec<TeamRow>, bool) {
@@ -56,6 +57,7 @@ pub fn lineage(runs: Vec<RunRow>, expanded: bool) -> (Vec<TeamRow>, bool) {
                 r.phase,
                 RunPhase::Opened | RunPhase::Working | RunPhase::Waiting
             ),
+            continues: r.run.continues,
         });
         pending.extend(
             roots(&children, Some(r.run.id))

@@ -175,8 +175,8 @@ Core entities (aligned with the 20-entity organisation model; the wire names are
 
 | Entity | What it holds |
 |---|---|
-| `Agent` | An id and a name (`Agent { id, name }`); the project lead is the agent the project names as `lead`, and no other agent may be named `Lead`. Each `delegate` mints a fresh one for its task (owner's plan of record, 2026-12-05, sections 15 and 19). Where it sits comes from its runs: `ProjectState::parent_of` is the agent of its latest run's parent run, else the project lead. No harness, provider or model is pinned to it: the router chooses each lease's. Owns its inbox and sandboxes. |
-| `Run` | The durable identity of a piece of a worker's work: `Run { id, agent, purpose, task, parent }`, one per `(Worker, TaskId)` for a lead or a worker, and one for the project lead's whole conversation (or for a worker's items on no task). Its thread continues across its leases, and its last `Checkpointed` commit is its checkpoint. |
+| `Agent` | An id and a name (`Agent { id, name }`); the project lead is the agent the project names as `lead`, and no other agent may be named `Lead`. Each `delegate` mints a fresh one for its task, unless it names `reuse`, which gives the task to the agent of one of the delegator's finished child runs (owner's plan of record, 2026-12-05, sections 15, 15.1 and 19). Where it sits comes from its runs: `ProjectState::parent_of` is the agent of its latest run's parent run, else the project lead. No harness, provider or model is pinned to it: the router chooses each lease's. Owns its inbox and sandboxes. |
+| `Run` | The durable identity of a piece of a worker's work: `Run { id, agent, purpose, task, parent, continues }`, one per `(Worker, TaskId)` for a lead or a worker, and one for the project lead's whole conversation (or for a worker's items on no task). `continues` names the closed Work run of the same agent that a `delegate { reuse }` continued; the fold refuses any other (`Corrupt::NotContinuable`). Its thread continues across its leases, and its last `Checkpointed` commit is its checkpoint. |
 | `Lease` | One start of a run, `Lease { run, generation }`: one harness running one model at one effort level on one environment/machine (`LeaseGrant`), behind which runs a connection, the harness process and its provider conversation. A takeover, handoff, wake or restart grants the run's next generation, and only the live generation is admitted (`run::admit`). |
 | `Sandbox` | Isolated workspace owned by `(Worker, Option<TaskId>)` running on an `Environment` (`Local` or `Homebox`). |
 | `Environment` | First-class execution/deployment target (`0..*` per project): `Local` or `Homebox` remote, with `purpose` (`Compute`, `Preview`, `Development`, `Staging`, `Production`), optional `url`, and `status`. |
@@ -338,12 +338,14 @@ room. The project lead and the agents that delegate also review.
 
 - **Capacity per agent: one task at a time. Decided by the owner, 2026-12-01; changed by the owner's plan of record, 2026-12-05,
   sections 15 and 15.1, with the Sonnet check's change 7 the owner adopted on 2026-12-08.** The rule was 1 In
-  progress + 3 In review per worker. Every `delegate` now mints a fresh agent for its task, an agent holds at most
+  progress + 3 In review per worker. Every `delegate` now mints a fresh agent for its task or reuses an agent
+  with no run open, an agent holds at most
   one live lease (`run::grantable` refuses a second with `AgentFull`), and In review no longer limits room.
   `Slots { active, stopped, queued, reviewing }` from `ProjectState::slots`: `active` counts its tasks In
   progress and the Pending ones x100 started it on, and its room is one less that. Only `reassign_task` gives an
-  agent a second task, which waits Pending until the first is done; that is why `TaskEvent::Scheduled`,
-  `ProjectState::promotions` and `Slots` stay. `words()` reads "1 in progress, 2 in review, 1 pending".
+  agent a second task, which waits Pending until the first is done; a reuse never waits, since it is refused
+  while the agent has a run open. That is why `TaskEvent::Scheduled`, `ProjectState::promotions` and `Slots`
+  stay until K5c removes `reassign_task`. `words()` reads "1 in progress, 2 in review, 1 pending".
 - **Proposed by the builder, 2026-12-01, built, not yet answered by the owner:**
   - The project lead and agents that have delegated are started on every task they are given, as before: they hold
     a task while the work they give out is done below it, and a story just assigned has no children yet to
@@ -467,8 +469,13 @@ task it holds has its own `Slot = (AgentId, Some(TaskId))`, its own run (`Run.ta
 the agent's inbox and waits are shared and serialized. An agent runs one connection at a time. A connection's
 lease ends when its run's assignment ends (`RetireReason::AssignmentEnded`): nothing is carried warm to the next
 task, which starts clean on a lease of its own run. Before 2026-12-08 an idle connection could carry the agent's
-session to its next task (`NextTask::Carried`) unless the delegator asked for a fresh start; with every
-`delegate` minting a fresh agent there is no next task to carry it to.
+session to its next task (`NextTask::Carried`) unless the delegator asked for a fresh start. Since K5b2 the
+session is carried only on request: a lease ended with its assignment keeps its provider session resumable in
+the pool for the rest of its warm period, and only a `delegate { reuse }` naming that run takes it. The new run's
+first lease then resumes it (`LeaseStart::Resumed`) when the router's choice of harness, model and machine is the
+session's, and otherwise starts fresh with `LeaseStart::Continued { from }`, whose start pack names the earlier
+run's thread, task and outcome (owner's plan of record, 2026-12-05, section 15.1 point 4; K5 item 4). The grant
+is checked again when the lease is granted, as for any lease, and the lease records which of the two happened.
 
 `RetireReason::SlotNeeded` is for another agent's need alone. An agent takes its tasks in priority order (urgent, normal, later), then oldest first.
 An item about another task (a report on a task it delegated, a comment in another task's thread) goes with its
@@ -1294,7 +1301,8 @@ agent makes it act, and the agent that delegated it can wait for the result.
 
 **decided; changed by the owner's plan of record, 2026-12-05, sections 15, 15.1 and 19** Delegation goes down the lineage of
 runs: the builder to the project lead, and any agent to a fresh agent that `delegate` mints for the task, with
-the name the delegator gives it (`delegate { name, task, effort }`). The child's run is opened in the same commit
+the name the delegator gives it (`delegate { name, task, effort }`), or to the agent of one of its own finished
+child runs (`delegate { reuse, task, effort }`, below). The child's run is opened in the same commit
 as the task event, with the delegator's run as its parent (`Run.parent`), and the reply names the run. A report
 goes back to whoever delegated the task (rule 8 in `PRODUCT.md`). An agent asks a related agent for help by
 message, not by delegation (rule 9). Before the plan of record, delegation went from the project lead to its leads
@@ -1317,9 +1325,30 @@ builder's questions itself, and it may read the code, run it and use its own har
 has to decide; in the owner's words, "he manages tasks but does not execute on them". The project lead's own
 changes reach nothing, by the rule below.
 
-The daemon enforces it, and the prompts explain it. Every `delegate` mints a fresh agent; one named `Lead` is
-refused, since the project lead alone has that name. A scheduled job's `delegate` mints a fresh agent each time it
-fires. Any agent can `message` the agent of its parent run, or any agent whose run is under its own in the run
+The daemon enforces it, and the prompts explain it. Every `delegate` without `reuse` mints a fresh agent; one
+named `Lead` is refused, since the project lead alone has that name. A scheduled job's `delegate` mints a fresh
+agent each time it fires; one that names `reuse` is refused when scheduled if the run can never be reused, and
+when it fires reuses the run if it is free then, and otherwise gives the task to a fresh agent.
+
+**decided (owner's plan of record, 2026-12-05, sections 15 and 15.1; the Sonnet check's changes 6 and 7, adopted
+by the owner, 2026-12-08). Built in K5b2.** Reuse, discovery and admission:
+
+- **Reuse.** `delegate { reuse: <run> }` gives the new task to the agent of `<run>` in a new run with
+  `continues: Some(<run>)` and `Assignment.reuse` naming it. `ProjectState::reuse_refused` decides, and is the
+  one rule `delegate`, `schedule` and `runs.list` use: the run is a Work run (a Review run is never reused), its
+  parent is a run of the caller's agent (so a delegator that was itself reused keeps its children), its agent is
+  not retired, its latest lease did not fail, and its agent has no run open at all, no connection working and no
+  open child run. These are run states, so the rule holds with tasks off. Otherwise the call is refused
+  `busy`, with the reason and that a fresh delegation works; nothing is queued. A `name` with `reuse` is refused:
+  the agent keeps its name.
+- **Discovery.** `thread { kind: subagent }` naming a run thread of the caller's agent (`self` or its id) lists
+  the child runs of every run of that agent, newest first, beside native subagents: the run, the agent's name,
+  the task and its state, the outcome, the model, the last activity, the context size, whether the session is
+  live, resumable or gone (`SessionState`), and why a reuse would be refused. Another agent's run is refused
+  before anything is listed.
+- **Bounds.** Two project settings, builder-only: `max_delegation_depth` (4) is how many Work runs below the
+  project lead a child may be, and `max_open_children` (6) is how many open Work child runs one run may have. A
+  `delegate` past either is refused naming the setting and its value. Review runs count toward neither. Any agent can `message` the agent of its parent run, or any agent whose run is under its own in the run
 lineage, so the project lead can reach every agent; a message hands over no task.
 
 **decided (owner, 2026-11-14)** Git enforces it, and the prompts only explain it. The reason is what x100 can
@@ -1352,8 +1381,9 @@ The guide and the project lead's section of it, the descriptions of `delegate`, 
 on the working directory say the same, so a model seldom meets a refusal.
 
 **proposed** `delegate` mints a fresh agent with the name it is given and gives it the task. A follow-up for an
-agent that already worked on something goes to it with `reassign_task`, which queues the task Pending until the
-agent's current one is done; reuse of a finished run (`delegate { reuse }`) is K5b2's. When a task the delegator holds is one worker's whole job and has no tasks under it,
+agent that finished goes to it with `delegate { reuse }` when its run's context is relevant; one for an agent
+still at work goes with `reassign_task`, which queues the task Pending until the agent's current one is done,
+until K5c removes it. When a task the delegator holds is one worker's whole job and has no tasks under it,
 the delegator hands that task on with `task: { held }` instead of opening a single task under it only to give
 it out. The worker reports to the delegator, who reviews it as any other; once accepted and merged, the task is
 back with the delegator, which reports it in turn, so a report still goes up one level at a time. The assignee
@@ -3876,16 +3906,18 @@ one tool that returns both, with full-text search and filters by field, and thei
   sent twice.
 - **What a search returns.** Ranked, bounded passages, each with a typed reference: thread kind (agent, task,
   project lead) and id, agent, task, run, turn, position, author and time. Filters: block kind (message, thinking,
-  tool, subagent), agent, role, task, task state, whether the task's work landed, author and a time range. A read
-  is a window around a reference or a page of one thread, forward or back. `kind=subagent` on the caller's thread
-  lists the caller's subagents from verified child links, newest first, each with its thread, task, state,
-  outcome, last activity, context size, capture coverage (full or summary only) and model.
+  tool, subagent), agent, agent name, task, task state, whether the task's work landed, author and a time range. A
+  read is a window around a reference or a page of one thread, forward or back. `kind=subagent` on the caller's
+  thread lists the caller's subagents from verified child links, newest first, each with its thread, task, state,
+  outcome, last activity, context size, capture coverage (full or summary only) and model; on a run thread of
+  the caller's agent it lists that agent's x100 child runs as well, as in "Reuse, discovery and admission".
 - **Permissions.** The scope is derived from the authenticated run, never from arguments, and applied before
   SQLite sees a word, so snippets, counts, rankings and windows all obey it. A run reads the shared record of
   its own tasks (the ones it raised, was assigned or delegated, and the current one) and of finished work that
   landed, and the transcripts of its own agent on its current task, including leases a handoff or a crash
-  replaced. It never reads another agent's transcript, so a fresh reviewer cannot rebuild the author's session
-  through search, and the builder's hidden evaluator command never matches. A delegation links to the child
+  replaced. Outside a review it also reads the runs of its parent, of its agent's children and the runs it
+  continues, transitively (K5b2). It never reads any other agent's transcript, so a fresh reviewer cannot rebuild
+  the author's session through search, and the builder's hidden evaluator command never matches. A delegation links to the child
   task's shared record only. The builder reads everything.
 - **Evidence.** A passage is quoted evidence with its author and position. It never authorizes an action: only
   the daemon's authenticated records do, at the action boundary.
@@ -4552,7 +4584,8 @@ None of these blocks work. Each is built as written unless the owner says otherw
    lease it replaces when the task needs no more.
 12. Accepting a task merges the assignee's branch into its delegator's, and the project lead's report merges its branch
     into the project's main branch.
-13. There is no team to change (owner's plan of record, 2026-12-05, section 15): every `delegate` mints a fresh agent.
+13. There is no team to change (owner's plan of record, 2026-12-05, section 15): every `delegate` mints a fresh agent
+    or reuses a finished child of the delegator's agent.
 14. Budgets count cost at list price, also under a subscription login.
 15. A headless connection's provider login is an API key in the vault. A terminal connection uses the builder's local
     login, of which its sandbox shows only what the program needs, read-write since the program rewrites it on

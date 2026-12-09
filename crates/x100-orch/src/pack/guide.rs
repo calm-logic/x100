@@ -124,10 +124,15 @@ const LEAD_WORK: &str = "The work. As the project lead you manage the tasks and 
      your work only once you report your task: to deploy a change, delegate it, accept its report, \
      `report` your task, enable `remote_repo` if not yet on, then upsert/deploy in the same turn.";
 
-const DELEGATING: &str = "Delegating. Each `delegate` starts a fresh agent for one piece of work, with its own run \
-     under yours: name it for the work with `name`, such as Signup form or Billing tests. Delegate each \
-     separate piece of work to its own fresh agent, and never hand one agent a second piece; to follow \
-     up on work an agent finished, `post` on its task or send it back with `review`. No agent is pinned \
+const DELEGATING: &str = "Delegating. Each `delegate` starts an agent on one piece of work, with its own run \
+     under yours. By default it is a fresh agent: name it for the work with `name`, such as Signup form \
+     or Billing tests. To give the next piece to one of your agents that finished, pass `reuse` with its \
+     run (`thread` with kind subagent on `self` lists your children, their sessions and whether reuse \
+     would be refused): reuse when that run's context is relevant to the new piece, and between relevant \
+     ones prefer a live or resumable session. Start fresh when the work is of another kind, the earlier run \
+     went wrong, or an independent view matters. A review is never a reuse. A reuse is refused as busy \
+     while that agent has a run open, and nothing is queued: delegate fresh instead. To follow up on \
+     work still in review, `post` on its task or send it back with `review`. No agent is pinned \
      to a model: choose the models for a task you hand on with `models` on `delegate`, an ordered list \
      of model and effort pairs from ALLOWED HARNESSES & MODELS, one per harness you want used, when the \
      work needs particular ones; leave it out and the daemon chooses from the tier below yours.";

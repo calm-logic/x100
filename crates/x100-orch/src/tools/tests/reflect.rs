@@ -104,6 +104,7 @@ fn a_proposal_cites_signals_and_one_made_in_a_reflection_given_signals_must() {
             codebases: vec![],
         },
         opening: x100_core::task::Opening::Delegated(x100_core::task::Assignment {
+            reuse: None,
             delegator: x100_core::party::Party::Builder,
             assignee: s.f.lead,
             effort: x100_core::effort::Effort::Medium,
@@ -150,6 +151,7 @@ fn no_work_is_delegated_under_a_reflection() {
             codebases: vec![],
         },
         opening: x100_core::task::Opening::Delegated(x100_core::task::Assignment {
+            reuse: None,
             delegator: x100_core::party::Party::Builder,
             assignee: s.f.lead,
             effort: x100_core::effort::Effort::Medium,
@@ -183,6 +185,7 @@ fn no_work_is_delegated_under_a_reflection() {
     );
     let other = *work.iter().find(|t| **t != task).unwrap();
     let give = |parent| ToolCall::Delegate {
+        reuse: None,
         name: None,
         task: x100_core::tool::Delegated::New {
             title: "Add a footer".into(),

@@ -55,6 +55,14 @@ pub(super) struct Resumable {
 }
 
 impl Resumable {
+    pub(super) fn expired(&self, now: Timestamp) -> bool {
+        now >= self.expires_at
+    }
+
+    pub(super) fn files_on_disk(&self) -> Option<std::path::PathBuf> {
+        self.dir.clone().filter(|d| d.exists())
+    }
+
     pub(super) fn restored(
         s: &ProjectState,
         rewound: &LeaseRecord,
@@ -153,7 +161,9 @@ impl Loop {
         });
         let keep_session = !past
             && match why {
-                RetireReason::SlotNeeded | RetireReason::SandboxChanged => true,
+                RetireReason::SlotNeeded
+                | RetireReason::SandboxChanged
+                | RetireReason::AssignmentEnded => true,
                 RetireReason::NextTask(next) => next != NextTask::Carried,
                 _ => false,
             };
@@ -315,6 +325,24 @@ impl Loop {
         true
     }
 
+    fn take_continued_session(&mut self, slot: Slot, lease: Lease) {
+        if self.pool.resumable.contains_key(&slot) {
+            return;
+        }
+        let from = self.ctx.store.log.with_state(|s| {
+            let first = s.leases_of_run(lease.run).all(|l| !l.receipts.accepted);
+            let continued = s.run(lease.run)?.run.continues.filter(|_| first)?;
+            let earlier = s.run(continued)?;
+            Some((
+                earlier.run.agent,
+                s.run_task(earlier.run.agent, earlier.run.task),
+            ))
+        });
+        if let Some(session) = from.and_then(|from| self.pool.resumable.remove(&from)) {
+            self.pool.resumable.insert(slot, session);
+        }
+    }
+
     pub(super) fn start(
         &mut self,
         slot: Slot,
@@ -332,6 +360,7 @@ impl Loop {
             .filter(|(on, _)| *on == task)
             .map(|(_, t)| *t);
         let now = self.ctx.clock.now();
+        self.take_continued_session(slot, lease);
         let can_resume = self.shared.daemon.with_state(|d| {
             d.harness(choice.harness)
                 .is_some_and(|h| h.support.session_resume)

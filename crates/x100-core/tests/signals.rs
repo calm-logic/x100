@@ -53,6 +53,8 @@ fn project() -> P {
                 remote_repo: false,
                 specs: true,
                 spec_dir: "specs".into(),
+                max_delegation_depth: x100_core::project::MAX_DELEGATION_DEPTH,
+                max_open_children: x100_core::project::MAX_OPEN_CHILDREN,
                 after_merge: None,
                 reflection: Default::default(),
                 allowed: Default::default(),
@@ -976,6 +978,7 @@ fn the_builders_comment_on_an_upload_a_task_holds_steers_that_task() {
                 codebases: vec![],
             },
             opening: Opening::Delegated(Assignment {
+                reuse: None,
                 delegator: Party::Builder,
                 parent_run: None,
                 assignee: lead,

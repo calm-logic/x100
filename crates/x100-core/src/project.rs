@@ -34,7 +34,13 @@ pub struct Settings {
     pub specs: bool,
     pub spec_dir: String,
     pub effort: EffortRange,
+    pub max_delegation_depth: u32,
+    pub max_open_children: u32,
 }
+
+pub const MAX_DELEGATION_DEPTH: u32 = 4;
+
+pub const MAX_OPEN_CHILDREN: u32 = 6;
 
 impl Settings {
     pub fn merges_wait(&self) -> bool {
@@ -60,6 +66,8 @@ pub enum SettingChange {
     AfterMerge(Option<AfterMerge>),
     Specs(bool),
     SpecDir(String),
+    MaxDelegationDepth(u32),
+    MaxOpenChildren(u32),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

@@ -31,6 +31,7 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
     vec![
         (
             ToolCall::Delegate {
+                reuse: None,
                 name: None,
                 task: new_task(),
                 effort: Effort::High,
@@ -502,6 +503,7 @@ fn delegating_at_max_effort_is_spend() {
         tool(
             f.lead,
             ToolCall::Delegate {
+                reuse: None,
                 name: None,
                 task: Delegated::New {
                     title: "t".into(),
@@ -523,6 +525,7 @@ fn delegating_at_max_effort_is_spend() {
     let named = tool(
         f.lead,
         ToolCall::Delegate {
+            reuse: None,
             name: Some("r".into()),
             task: Delegated::New {
                 title: "t".into(),

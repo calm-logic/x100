@@ -105,6 +105,8 @@ fn script() -> Log {
                     remote_repo: false,
                     specs: true,
                     spec_dir: "specs".into(),
+                    max_delegation_depth: crate::project::MAX_DELEGATION_DEPTH,
+                    max_open_children: crate::project::MAX_OPEN_CHILDREN,
                     after_merge: None,
                     allowed: BTreeSet::new(),
                     reflection: Default::default(),

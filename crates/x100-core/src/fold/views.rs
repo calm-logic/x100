@@ -67,6 +67,8 @@ pub struct RunRow {
     pub active: Timestamp,
     pub ended: Option<Timestamp>,
     pub spent: Money,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reuse_refused: Option<super::NotReusable>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -443,6 +445,7 @@ impl ProjectState {
             active,
             ended: record.closed,
             spent: leases.iter().fold(Money::ZERO, |sum, l| sum + l.spent.cost),
+            reuse_refused: self.reuse_by_parent(record.run.id),
         }
     }
 

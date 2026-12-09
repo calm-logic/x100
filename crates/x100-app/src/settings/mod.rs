@@ -76,6 +76,8 @@ pub struct SettingsModel {
     pub after_merge: String,
     pub specs: bool,
     pub spec_dir: String,
+    pub max_delegation_depth: u32,
+    pub max_open_children: u32,
 }
 
 impl SettingsModel {
@@ -143,6 +145,8 @@ impl SettingsModel {
             after_merge: after_merge_words(project),
             specs: project.settings.specs,
             spec_dir: project.settings.spec_dir.clone(),
+            max_delegation_depth: project.settings.max_delegation_depth,
+            max_open_children: project.settings.max_open_children,
         })
     }
 }
@@ -175,6 +179,8 @@ pub enum Control {
     Specs,
     Budget,
     Effort,
+    DelegationDepth,
+    OpenChildren,
     Harness(HarnessId),
     ConnectHarness,
     Archive,
@@ -406,6 +412,8 @@ impl SettingsView {
                     after_merge: String::new(),
                     specs: false,
                     spec_dir: String::new(),
+                    max_delegation_depth: 0,
+                    max_open_children: 0,
                 }));
             self.model = now;
             self.sync_fields(old.as_ref(), cx);
@@ -450,6 +458,8 @@ impl SettingsView {
         match control {
             Control::Name => m.name.clone(),
             Control::Budget => Some(words::money(m.budget)),
+            Control::DelegationDepth => Some(m.max_delegation_depth.to_string()),
+            Control::OpenChildren => Some(m.max_open_children.to_string()),
             _ => None,
         }
     }
@@ -469,6 +479,24 @@ impl SettingsView {
         {
             let amount = words::money(m.budget);
             field.update(cx, |f, cx| f.set_text(amount, cx));
+        }
+        for (control, now, was) in [
+            (
+                Control::DelegationDepth,
+                m.max_delegation_depth,
+                old.map(|o| o.max_delegation_depth),
+            ),
+            (
+                Control::OpenChildren,
+                m.max_open_children,
+                old.map(|o| o.max_open_children),
+            ),
+        ] {
+            if let Some((field, _)) = self.fields.get(&control)
+                && was != Some(now)
+            {
+                field.update(cx, |f, cx| f.set_text(now.to_string(), cx));
+            }
         }
     }
 
@@ -713,6 +741,9 @@ impl SettingsView {
         if control == Control::Name {
             return self.rename(cx);
         }
+        if matches!(control, Control::DelegationDepth | Control::OpenChildren) {
+            return self.apply_bound(control, cx);
+        }
         if control != Control::Budget {
             return;
         }
@@ -744,6 +775,42 @@ impl SettingsView {
         );
     }
 
+    fn apply_bound(&mut self, control: Control, cx: &mut Context<Self>) {
+        let Some((field, _)) = self.fields.get(&control) else {
+            return;
+        };
+        let Some(n) = field
+            .read(cx)
+            .text()
+            .trim()
+            .parse::<u32>()
+            .ok()
+            .filter(|n| *n > 0)
+        else {
+            self.outcomes.insert(
+                control,
+                Outcome::Failed("Enter a whole number, 1 or more.".into()),
+            );
+            cx.notify();
+            return;
+        };
+        if self.current_field_text(control) == Some(n.to_string()) {
+            self.outcomes.remove(&control);
+            cx.notify();
+            return;
+        }
+        let change = match control {
+            Control::DelegationDepth => SettingChange::MaxDelegationDepth(n),
+            _ => SettingChange::MaxOpenChildren(n),
+        };
+        let (client, project) = (self.client(cx), self.project);
+        self.send(
+            control,
+            async move { client.change_setting(project, change).await },
+            cx,
+        );
+    }
+
     fn schedule_save(&mut self, control: Control, cx: &mut Context<Self>) {
         let task = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(ui::AUTOSAVE_DEBOUNCE).await;
@@ -763,6 +830,7 @@ impl SettingsView {
         }
         let placeholder = match control {
             Control::Name => "Project name",
+            Control::DelegationDepth | Control::OpenChildren => "1",
             _ => "$0.00",
         };
         let field = cx.new(|cx| {
@@ -1114,6 +1182,41 @@ impl Render for SettingsView {
                 .child(self.effort_dropdown(OpenMenu::EffortMax, m.effort, cx)),
         );
 
+        let depth_now = m.max_delegation_depth.to_string();
+        let depth_field = self.amount(
+            Control::DelegationDepth,
+            "max-delegation-depth".into(),
+            depth_now,
+            60.,
+            cx,
+        );
+        let depth = ui::row(
+            "help-max-delegation-depth",
+            "Delegation depth",
+            Some(SharedString::from(
+                "How many delegations below the project lead an agent may be. A delegation \
+                 deeper than this is refused, naming the setting.",
+            )),
+            depth_field,
+        );
+        let open_now = m.max_open_children.to_string();
+        let open_field = self.amount(
+            Control::OpenChildren,
+            "max-open-children".into(),
+            open_now,
+            60.,
+            cx,
+        );
+        let open_children = ui::row(
+            "help-max-open-children",
+            "Open children per run",
+            Some(SharedString::from(
+                "How many delegated runs one run may have open at once. Finished ones do not \
+                 count; one more is refused, naming the setting.",
+            )),
+            open_field,
+        );
+
         let after_merge = ui::row(
             "help-after-merge",
             "After a merge into main",
@@ -1151,6 +1254,8 @@ impl Render for SettingsView {
             specs.into_any_element(),
             budget.into_any_element(),
             effort.into_any_element(),
+            depth.into_any_element(),
+            open_children.into_any_element(),
             after_merge.into_any_element(),
         ];
 

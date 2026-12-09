@@ -54,6 +54,8 @@ impl Log {
                 remote_repo: false,
                 specs: true,
                 spec_dir: "specs".into(),
+                max_delegation_depth: x100_core::project::MAX_DELEGATION_DEPTH,
+                max_open_children: x100_core::project::MAX_OPEN_CHILDREN,
                 after_merge: None,
                 allowed: BTreeSet::new(),
                 reflection: Default::default(),
@@ -137,6 +139,7 @@ fn task(id: TaskId, parent: Option<TaskId>, spec: Option<SpecLink>) -> Task {
 
 fn given(delegator: Party, assignee: AgentId) -> Opening {
     Opening::Delegated(Assignment {
+        reuse: None,
         delegator,
         parent_run: None,
         assignee,
@@ -183,6 +186,7 @@ fn branch() -> Log {
     ];
     for (n, (agent, task, parent)) in (1u128..).zip(runs) {
         log.push(ProjectEvent::RunOpened(Run {
+            continues: None,
             id: RunId::from_u128(n),
             agent,
             purpose: RunPurpose::Work,
@@ -432,6 +436,7 @@ fn a_failed_report_sent_back_is_one_thread_entry_and_its_signals_stay_on_its_tas
 
 fn assignment(delegator: Party, assignee: AgentId) -> Assignment {
     Assignment {
+        reuse: None,
         delegator,
         parent_run: None,
         assignee,
@@ -641,6 +646,7 @@ fn a_builders_message_is_handled_by_work_the_lead_opens_not_by_a_task_opened_for
     let answer = |log: &Log| log.state.message(message).unwrap().answer;
     assert_eq!(answer(&log), Answer::Unread);
     log.push(ProjectEvent::RunOpened(x100_core::run::Run {
+        continues: None,
         id: lease.run,
         agent: LEAD,
         purpose: RunPurpose::Lead,
@@ -714,6 +720,7 @@ fn a_reflections_report_is_no_answer_to_the_builder() {
         },
     });
     log.push(ProjectEvent::RunOpened(x100_core::run::Run {
+        continues: None,
         id: lease.run,
         agent: LEAD,
         purpose: RunPurpose::Lead,

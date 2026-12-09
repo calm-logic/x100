@@ -33,6 +33,7 @@ fn task_event(by: Actor, task: TaskId, event: TaskEvent) -> (Actor, ProjectEvent
 pub(super) fn delegate(
     at: &At,
     name: Option<&str>,
+    reuse: Option<RunId>,
     task: &Delegated,
     effort: Effort,
     priority: Priority,
@@ -47,12 +48,17 @@ pub(super) fn delegate(
             x100_core::agent::LEAD_NAME
         ));
     }
+    admitted(at)?;
     let range = at.project.settings.effort;
-    let assignee = new_id(at.ctx.clock, AgentId::new);
+    let assignee = match reuse {
+        Some(run) => reused(at, run, name)?,
+        None => new_id(at.ctx.clock, AgentId::new),
+    };
     let mut assignment = Assignment::new(Party::Agent(me), assignee, range.clamp(effort));
     assignment.models = super::team::validate_models(at, models, range)?;
     assignment.parent_tier = at.lease_tier();
     assignment.parent_run = at.lease_run();
+    assignment.reuse = reuse;
     let given = TaskEvent::Delegated;
     let id = match task {
         Delegated::New {
@@ -144,11 +150,13 @@ pub(super) fn delegate(
         },
         |t| t.task.title.clone(),
     );
-    let agent = Agent {
-        id: assignee,
-        name: x100_core::agent::agent_name(name, &title),
-    };
-    events.insert(0, (Actor::Agent(me), ProjectEvent::AgentAdded(agent)));
+    if reuse.is_none() {
+        let agent = Agent {
+            id: assignee,
+            name: x100_core::agent::agent_name(name, &title),
+        };
+        events.insert(0, (Actor::Agent(me), ProjectEvent::AgentAdded(agent)));
+    }
     let run = new_id(at.ctx.clock, RunId::new);
     events.push((
         Actor::Daemon,
@@ -158,6 +166,7 @@ pub(super) fn delegate(
             purpose: RunPurpose::Work,
             task: Some(id),
             parent: assignment.parent_run,
+            continues: reuse,
         }),
     ));
     if !priority.is_normal() {
@@ -197,9 +206,55 @@ pub(super) fn delegate(
     Ok(Plan {
         commit: vec![me],
         events,
-        reply: Some(pending_reply(id, assignee, run, priority)),
+        reply: Some(pending_reply(id, assignee, run, reuse, priority)),
         ..Plan::default()
     })
+}
+
+fn admitted(at: &At) -> Result<(), Refusal> {
+    let settings = &at.project.settings;
+    let parent = at.lease_run();
+    let depth = at.state.delegation_depth(parent) + 1;
+    if depth > settings.max_delegation_depth {
+        return Err(format!(
+            "refused by `max_delegation_depth`, which is {}: a child of yours would be {depth} \
+             delegations below the project lead. Do this part yourself, or ask the builder to \
+             raise the setting",
+            settings.max_delegation_depth
+        ));
+    }
+    let open = parent.map_or(0, |run| at.state.open_work_children(run).count());
+    if open >= settings.max_open_children as usize {
+        return Err(format!(
+            "refused by `max_open_children`, which is {}: your run has {open} children open. \
+             `wait` for one to finish, then reuse it or delegate again",
+            settings.max_open_children
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn reuse_refusal(run: RunId, why: x100_core::fold::NotReusable) -> Refusal {
+    format!(
+        "busy: run {run} cannot be reused, since {}. There is no queue: a fresh delegation \
+         works, so call `delegate` without `reuse`",
+        why.words()
+    )
+}
+
+fn reused(at: &At, run: RunId, name: Option<&str>) -> Result<AgentId, Refusal> {
+    if name.is_some() {
+        return Err(
+            "`reuse` keeps the agent of the run you reuse, and its name: leave `name` out".into(),
+        );
+    }
+    if let Some(why) = at.state.reuse_refused(at.id(), run) {
+        return Err(reuse_refusal(run, why));
+    }
+    at.state
+        .run(run)
+        .map(|r| r.run.agent)
+        .ok_or_else(|| format!("there is no run {run}"))
 }
 
 fn started_by(at: &At, task: TaskId) -> Option<(Actor, ProjectEvent)> {
@@ -208,20 +263,31 @@ fn started_by(at: &At, task: TaskId) -> Option<(Actor, ProjectEvent)> {
         .then(|| task_event(Actor::Agent(at.id()), task, TaskEvent::Started))
 }
 
-fn pending_reply(task: TaskId, agent: AgentId, run: RunId, priority: Priority) -> String {
+fn pending_reply(
+    task: TaskId,
+    agent: AgentId,
+    run: RunId,
+    reuse: Option<RunId>,
+    priority: Priority,
+) -> String {
     let words = match priority {
         Priority::Normal => String::new(),
         p => format!(" at {} priority", p.name()),
+    };
+    let with = match reuse {
+        Some(from) => format!("{agent} again, continuing run {from},"),
+        None => format!("a new agent, {agent},"),
     };
     serde_json::json!({
         "task": task,
         "agent": agent,
         "run": run,
+        "continues": reuse,
         "pending": true,
         "note": format!(
-            "The task is Pending with a new agent, {agent}, on run {run}{words}. x100 starts it \
-             when there is room; it calls `start`. Wait on its report as for any task; cancel \
-             it with `cancel_task` if it is no longer needed."
+            "The task is Pending with {with} on run {run}{words}. x100 starts it when there is \
+             room; it calls `start`. Wait on its report as for any task; cancel it with \
+             `cancel_task` if it is no longer needed."
         ),
     })
     .to_string()
@@ -1043,6 +1109,7 @@ pub(super) fn start(at: &At, task: TaskId) -> Result<Plan, Refusal> {
     }
     let me = at.id();
     let assignment = Assignment {
+        reuse: None,
         delegator: Party::Builder,
         assignee: me,
         effort: crate::builder::builder_effort(at.state),

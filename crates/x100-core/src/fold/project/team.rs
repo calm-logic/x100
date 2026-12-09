@@ -40,6 +40,11 @@ impl ProjectState {
         if self.assignment_over(r) {
             return Err((Some(record), Corrupt::RunOver(r.id)));
         }
+        if let Some(from) = r.continues
+            && !self.continuable(r.agent, from)
+        {
+            return Err((Some(record), Corrupt::NotContinuable(from)));
+        }
         self.runs.insert(
             r.id,
             RunRecord {
@@ -147,6 +152,12 @@ impl ProjectState {
                 ch.record(Record::Run(id));
             }
         }
+    }
+
+    fn continuable(&self, agent: AgentId, from: RunId) -> bool {
+        self.runs.get(&from).is_some_and(|c| {
+            c.run.agent == agent && !c.is_open() && c.run.purpose == crate::run::RunPurpose::Work
+        })
     }
 
     fn live_agent(&self, agent: AgentId) -> Result<(), Fail> {

@@ -736,6 +736,12 @@ fn setting(n: &Names, change: &SettingChange) -> String {
             "Turned specs off: tasks need no spec link and the Specs tab is hidden".into()
         }
         SettingChange::SpecDir(dir) => format!("Set the spec folder to `{dir}/`"),
+        SettingChange::MaxDelegationDepth(depth) => {
+            format!("Allowed delegations at most {depth} below the project lead")
+        }
+        SettingChange::MaxOpenChildren(open) => {
+            format!("Allowed each run at most {open} children open at once")
+        }
     }
 }
 
@@ -763,6 +769,10 @@ fn lease_granted(n: &Names, lease: Lease, grant: &LeaseGrant) -> String {
                 None => format!(", resuming {}'s session", n.lease(*from)),
             }
         }
+        LeaseStart::Continued { from } => format!(
+            ", continuing {}'s run {from} in a fresh session",
+            n.run_agent(*from)
+        ),
     };
     let chosen = match grant.chosen {
         x100_core::run::Chosen::Router => String::new(),

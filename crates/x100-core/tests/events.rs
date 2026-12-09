@@ -81,12 +81,15 @@ fn project_events() -> Vec<ProjectEvent> {
         remote_repo: false,
         specs: true,
         spec_dir: "specs".into(),
+        max_delegation_depth: x100_core::project::MAX_DELEGATION_DEPTH,
+        max_open_children: x100_core::project::MAX_OPEN_CHILDREN,
         after_merge: None,
         reflection: Default::default(),
         allowed: BTreeSet::from([hm().harness]),
         effort: x100_core::effort::EffortRange::FULL,
     };
     let assignment = Assignment {
+        reuse: None,
         delegator: Party::Builder,
         parent_run: None,
         assignee: agent(0),
@@ -189,6 +192,7 @@ fn project_events() -> Vec<ProjectEvent> {
             }),
         }),
         P::RunOpened(Run {
+            continues: None,
             id: x100_core::id::RunId::from_u128(2),
             agent: agent(1),
             purpose: RunPurpose::Work,
@@ -466,6 +470,7 @@ fn project_events() -> Vec<ProjectEvent> {
                 every: Interval::new(Duration::from_secs(86_400)).unwrap(),
             },
             does: ProjectJob::Delegate {
+                reuse: None,
                 scheduled_by: agent(0),
                 name: "Smoke".into(),
                 title: "Smoke tests".into(),
@@ -485,6 +490,7 @@ fn project_events() -> Vec<ProjectEvent> {
             request: Request::Tool {
                 lease: Lease::first(x100_core::id::RunId::from_u128(2)),
                 call: ToolCall::Delegate {
+                    reuse: None,
                     name: Some("QA".into()),
                     task: Delegated::New {
                         title: "Test".into(),

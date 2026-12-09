@@ -56,6 +56,14 @@ impl App {
                         "Effort range for every agent, such as low to high",
                         Then::ProjectEffort,
                     ),
+                    Setting::MaxDelegationDepth => self.ask(
+                        "Most delegations below the project lead, 1 or more",
+                        Then::MaxDelegationDepth,
+                    ),
+                    Setting::MaxOpenChildren => self.ask(
+                        "Most children one run may have open at once, 1 or more",
+                        Then::MaxOpenChildren,
+                    ),
                     Setting::Reflect(when) => self.change(
                         project,
                         SettingChange::Reflect {
@@ -189,6 +197,15 @@ impl App {
                     self.fail("Name one effort, or two from low to high: low, medium, high, max")
                 }
             },
+            Then::MaxDelegationDepth | Then::MaxOpenChildren => {
+                match text.trim().parse::<u32>().ok().filter(|n| *n > 0) {
+                    Some(n) if matches!(then, Then::MaxDelegationDepth) => {
+                        self.change(project, SettingChange::MaxDelegationDepth(n))
+                    }
+                    Some(n) => self.change(project, SettingChange::MaxOpenChildren(n)),
+                    None => self.fail("Enter a whole number, 1 or more"),
+                }
+            }
             Then::Steer(agent) if !text.trim().is_empty() => self.spawn(async move {
                 client.steer(project, agent, text, vec![]).await?;
                 Ok("Message sent".into())

@@ -342,7 +342,9 @@ impl ProjectState {
                 | SettingChange::Sandbox(_)
                 | SettingChange::AfterMerge(_)
                 | SettingChange::Specs(_)
-                | SettingChange::SpecDir(_),
+                | SettingChange::SpecDir(_)
+                | SettingChange::MaxDelegationDepth(_)
+                | SettingChange::MaxOpenChildren(_),
             ) if s.by != Actor::Builder => Err((None, Corrupt::BuildersOnly)),
             P::AfterMergeStarted(_) | P::AfterMergeFinished { .. } if s.by != Actor::Daemon => {
                 Err((None, Corrupt::DaemonsOnly))
@@ -698,6 +700,8 @@ impl ProjectState {
             }
             SettingChange::Specs(on) => settings.specs = *on,
             SettingChange::SpecDir(dir) => settings.spec_dir = dir.clone(),
+            SettingChange::MaxDelegationDepth(depth) => settings.max_delegation_depth = *depth,
+            SettingChange::MaxOpenChildren(open) => settings.max_open_children = *open,
         }
         project.settings = settings;
         if let SettingChange::Homebox(link) = change {

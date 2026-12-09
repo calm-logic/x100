@@ -206,6 +206,7 @@ impl LogBuilder {
             None => {
                 let id = self.id(RunId::new);
                 let run = Run {
+                    continues: None,
                     id,
                     agent,
                     purpose,

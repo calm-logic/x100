@@ -333,6 +333,7 @@ fn delegate(effort: Effort) -> ToolCall {
 
 fn named(name: Option<&str>, title: &str, effort: Effort) -> ToolCall {
     ToolCall::Delegate {
+        reuse: None,
         name: name.map(Into::into),
         task: new_task(title),
         effort,
@@ -571,6 +572,7 @@ fn a_message_is_refused_to_another_branch_a_grandparent_or_oneself_and_a_reply_n
 fn a_raised_task_is_delegated_only_while_nobody_holds_it() {
     let s = scene();
     let raised = |task| ToolCall::Delegate {
+        reuse: None,
         name: None,
         task: Delegated::Raised(task),
         effort: Effort::Low,
@@ -611,6 +613,7 @@ fn an_agent_schedules_only_for_itself_and_its_own_agents() {
     let job_named = |name: Option<&str>| ToolCall::Schedule {
         when: once,
         does: JobRequest::Delegate {
+            reuse: None,
             name: name.map(Into::into),
             title: "Smoke tests".into(),
             ask: "Run them.".into(),
@@ -841,6 +844,7 @@ mod evidence;
 mod forgiving;
 mod no_retired_title;
 mod reflect;
+mod reuse;
 mod search;
 mod skills;
 mod tree;
@@ -1191,6 +1195,7 @@ fn delegate_takes_an_ordered_list_of_models_checked_against_what_is_allowed() {
         effort,
     };
     let with = |models: Vec<ModelChoice>| ToolCall::Delegate {
+        reuse: None,
         name: None,
         task: new_task("A task"),
         effort: Effort::Medium,
@@ -1457,6 +1462,7 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
         .task
         .id;
     let story = ToolCall::Delegate {
+        reuse: None,
         name: None,
         task: under(epic, "Ship the waiting story"),
         effort: Effort::High,
@@ -1484,6 +1490,7 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
         observe: None,
     };
     let hand_on = |name: &str| ToolCall::Delegate {
+        reuse: None,
         name: Some(name.into()),
         task: Delegated::Held(story),
         effort: Effort::High,
@@ -1592,6 +1599,7 @@ fn a_task_delegated_is_pending_with_its_fresh_agent_and_the_reply_names_both() {
     let mut s = scene();
     let tech = s.f.tech;
     let give = |title: &str, priority| ToolCall::Delegate {
+        reuse: None,
         name: None,
         task: new_task(title),
         effort: Effort::Low,
@@ -1665,6 +1673,7 @@ fn a_hand_on_that_names_the_size_the_task_has_is_accepted_and_another_is_refused
     s.state = s.settles(
         lead,
         &ToolCall::Delegate {
+            reuse: None,
             name: None,
             task: under(epic, "Sized story"),
             effort: Effort::High,
@@ -1683,6 +1692,7 @@ fn a_hand_on_that_names_the_size_the_task_has_is_accepted_and_another_is_refused
     assert_eq!(s.state.task(story).unwrap().size, Some(two));
     let tech = minted(&s.state, "Sized story");
     let hand_on = |size| ToolCall::Delegate {
+        reuse: None,
         name: Some("Story worker".into()),
         task: Delegated::Held(story),
         effort: Effort::High,

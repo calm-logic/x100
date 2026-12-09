@@ -48,6 +48,7 @@ const REAL: Machines = Machines {
 const MAX_FAILURES: u8 = 3;
 const NUDGE_LIMIT: u8 = 2;
 const TASK: TaskId = TaskId::from_u128(1);
+const REUSED: TaskId = TaskId::from_u128(2);
 const AGENT: AgentId = AgentId::from_u128(1);
 const DELEGATOR: AgentId = AgentId::from_u128(99);
 
@@ -87,6 +88,7 @@ struct State {
     planned: bool,
     sent_back: bool,
     discarded: bool,
+    reused: Option<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -115,6 +117,7 @@ enum Step {
     SendBack,
     Discard,
     Retire,
+    Reuse,
 }
 
 fn item(n: u8) -> InboxItemId {
@@ -167,6 +170,19 @@ impl State {
 
     fn task_runs(&self) -> impl Iterator<Item = &RunModel> {
         self.runs.iter().filter(|r| r.task == Some(TASK))
+    }
+
+    fn reused_open(&self) -> Option<usize> {
+        self.reused.filter(|i| self.runs[*i].open)
+    }
+
+    fn carried(&self) -> bool {
+        self.task_runs().any(|r| {
+            r.leases.last()
+                == Some(&LeaseState::Ended(run::EndReason::Retired(
+                    RetireReason::NextTask(NextTask::Carried),
+                )))
+        })
     }
 
     fn open_run(&self, task: Option<TaskId>) -> Option<usize> {
@@ -247,7 +263,9 @@ impl Takeover {
     }
 
     fn allocate(&self, s: &mut State) -> Option<()> {
-        let task = self.run_task(s);
+        let task = s
+            .reused_open()
+            .map_or_else(|| self.run_task(s), |_| Some(REUSED));
         let open = s.open_run(task);
         if let Some(live) = s.live_current()
             && Some(State::run_index(live)) != open
@@ -327,6 +345,7 @@ impl Model for Takeover {
 
     fn init_states(&self) -> Vec<State> {
         let assignment = Assignment {
+            reuse: None,
             delegator: Party::Agent(DELEGATOR),
             parent_run: None,
             assignee: AGENT,
@@ -359,6 +378,7 @@ impl Model for Takeover {
             planned: false,
             sent_back: false,
             discarded: false,
+            reused: None,
         };
         s.deliver(InboxItem::Task { task: TASK })
             .expect("a planned agent accepts its first task");
@@ -386,6 +406,7 @@ impl Model for Takeover {
             Step::SendBack,
             Step::Discard,
             Step::Retire,
+            Step::Reuse,
         ]);
     }
 
@@ -488,7 +509,11 @@ impl Model for Takeover {
                             s.deliver(InboxItem::Nudge { task: TASK, turns })?;
                         }
                     }
-                    Then::Nothing if !s.task_open() => {}
+                    Then::Nothing if !s.task_open() => {
+                        if let Some(i) = s.reused_open().filter(|i| *i == State::run_index(lease)) {
+                            s.runs[i].open = false;
+                        }
+                    }
                     _ => return None,
                 }
                 s.go_idle_if_done();
@@ -579,6 +604,21 @@ impl Model for Takeover {
                 )?;
                 s.discarded = true;
             }
+            Step::Reuse
+                if s.reused.is_none()
+                    && matches!(s.task, TaskState::Done(..))
+                    && s.runs.iter().all(|r| !r.open)
+                    && s.live_current()
+                        .is_none_or(|l| *s.lease_state(l) == LeaseState::Warm) =>
+            {
+                s.runs.push(RunModel {
+                    task: Some(REUSED),
+                    leases: Vec::new(),
+                    open: true,
+                });
+                s.reused = Some(s.runs.len() - 1);
+                s.deliver(InboxItem::Task { task: REUSED })?;
+            }
             Step::Retire if s.agent == AgentState::Idle => {
                 let lease = s.live_current()?;
                 self.apply(
@@ -616,6 +656,21 @@ impl Model for Takeover {
             Property::always("a task has at most one run", |_, s: &State| {
                 s.task_runs().count() <= 1
             }),
+            Property::always(
+                "while a reused run is open its agent holds no other open run",
+                |_, s: &State| {
+                    s.reused_open()
+                        .is_none_or(|i| s.runs.iter().enumerate().all(|(j, r)| j == i || !r.open))
+                },
+            ),
+            Property::sometimes(
+                "a reused run finishes its work on the warm lease carried from the run it continues",
+                |_, s: &State| {
+                    s.carried()
+                        && s.reused
+                            .is_some_and(|i| !s.runs[i].open && !s.runs[i].leases.is_empty())
+                },
+            ),
             Property::sometimes(
                 "a takeover gives the same run its next lease generation",
                 |_, s: &State| s.task_runs().any(|r| r.leases.len() >= 2),

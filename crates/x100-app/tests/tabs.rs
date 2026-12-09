@@ -164,6 +164,10 @@ fn fernleaf_tabs_show_and_change_the_daemons_state() {
             the_effort_range_is_set_in_project_settings as fn(&mut Open),
         ),
         (
+            "the_delegation_bounds_are_set_in_project_settings",
+            the_delegation_bounds_are_set_in_project_settings as fn(&mut Open),
+        ),
+        (
             "credentials_are_added_with_a_value_and_a_scope",
             credentials_are_added_with_a_value_and_a_scope as fn(&mut Open),
         ),
@@ -492,6 +496,42 @@ fn the_effort_range_is_set_in_project_settings(o: &mut Open) {
     o.pump_until("the log says so", |vcx| {
         vcx.read(|cx| log.read(cx).lines().front().map(|l| l.text.clone()))
             == Some("Set the project's effort range to Low to Medium".into())
+    });
+}
+
+fn the_delegation_bounds_are_set_in_project_settings(o: &mut Open) {
+    let settings = o.open::<SettingsView>(Tab::Settings);
+    let held = |p: &ProjectState| {
+        let s = &p.project().unwrap().settings;
+        (s.max_delegation_depth, s.max_open_children)
+    };
+    assert_eq!(held(&o.state()), (4, 6));
+    o.click("max-delegation-depth-field".into());
+    o.vcx.simulate_input("1");
+    o.click("tab-Settings".into());
+    o.until_state("the daemon holds the new depth", |p| held(p) == (41, 6));
+    o.click("max-open-children-field".into());
+    o.vcx.simulate_input("2");
+    o.click("tab-Settings".into());
+    o.until_state("the daemon holds the new bound", |p| held(p) == (41, 62));
+    o.pump_until("the tab shows both", |vcx| {
+        vcx.read(|cx| {
+            settings
+                .read(cx)
+                .shown()
+                .map(|m| (m.max_delegation_depth, m.max_open_children))
+        }) == Some((41, 62))
+    });
+    for control in [Control::DelegationDepth, Control::OpenChildren] {
+        assert_eq!(
+            vcx_read(&o.vcx, |cx| settings.read(cx).outcome(control).cloned()),
+            None
+        );
+    }
+    let log = o.open::<LogView>(Tab::Log);
+    o.pump_until("the log says so", |vcx| {
+        vcx.read(|cx| log.read(cx).lines().front().map(|l| l.text.clone()))
+            == Some("Allowed each run at most 62 children open at once".into())
     });
 }
 

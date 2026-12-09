@@ -26,7 +26,7 @@ Run the checked plan from `orchestrate-plan`. You are the only coordinator. The 
 
 - Native sub-agents: use only when the harness advertises working model, effort and continuation. Delegated tasks: use when work needs its own branch or life past your session.
 - Unavailable model, effort, reviewer or delegation path: mark `blocked` with reason; never substitute silently. If queued or placed elsewhere, record handle with `launched` and wait. Reconcile delegated tasks against host state, not a local mirror.
-- Delegate each piece of work to a fresh agent, follow-ups and reviews included, and brief it with compact file pointers to the earlier child's report and diff. Never hand one child a second piece.
+- Reuse a finished child (`delegate` `reuse`; `thread` kind subagent lists them) only when its context is relevant, preferring a live or resumable session; else delegate fresh with pointers to its report and diff. Reviews are always fresh; a busy agent is refused.
 - **Editing (brief children even without the helper):** Grant standing permission for routine edits and tests inside owned paths; forbid mid-build yielding or asking (wait for builds/tests to finish or time out). Batch coherent edits before compiling; never hand-edit generated files across parallel branches; edit source-of-truth inputs only.
   - **Reason:** Mid-build turns stall the critical path and waste prompt cache; edit-compile thrashing starves build slots.
   - **Deviate when:** An edit crosses `owns` or breaks a contract (escalate at once), or a fast non-linking type check clarifies an API cheaply.

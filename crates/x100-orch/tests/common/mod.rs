@@ -316,6 +316,8 @@ impl World {
                 remote_repo: false,
                 specs: true,
                 spec_dir: "specs".into(),
+                max_delegation_depth: x100_core::project::MAX_DELEGATION_DEPTH,
+                max_open_children: x100_core::project::MAX_OPEN_CHILDREN,
                 effort: EffortRange::FULL,
                 after_merge: None,
                 reflection: setup.reflection,
@@ -542,6 +544,7 @@ impl World {
                 codebases: vec![],
             },
             opening: x100_core::task::Opening::Delegated(x100_core::task::Assignment {
+                reuse: None,
                 delegator: x100_core::party::Party::Builder,
                 assignee: self.lead,
                 effort: x100_core::effort::Effort::High,

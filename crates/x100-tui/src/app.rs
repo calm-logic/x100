@@ -84,6 +84,8 @@ pub enum Then {
     AttachPath,
     ProjectBudget,
     ProjectEffort,
+    MaxDelegationDepth,
+    MaxOpenChildren,
     Steer(AgentId),
     Comment(x100_core::comment::Target),
     CredentialName,

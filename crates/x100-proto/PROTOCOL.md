@@ -203,6 +203,8 @@ Errors: rejected
               "max": "max",
               "min": "low"
             },
+            "max_delegation_depth": 4,
+            "max_open_children": 6,
             "reflection": {
               "after_accepted": false,
               "at_round_end": false,
@@ -309,6 +311,8 @@ Errors: not_found
               "max": "max",
               "min": "low"
             },
+            "max_delegation_depth": 4,
+            "max_open_children": 6,
             "reflection": {
               "after_accepted": false,
               "at_round_end": false,
@@ -412,7 +416,7 @@ Errors: not_found
 
 ### `runs.list`
 
-Lists every run of a project, oldest first, as the lineage from the project lead: each run's id, its parent run, its agent's id and name, its purpose, the task it holds and that task's title (the project's name for a run that holds none), its state (opened, working, waiting, warm, ended or failed), its latest lease's harness, model and effort, when it opened, was last active and ended, and what it spent.
+Lists every run of a project, oldest first, as the lineage from the project lead: each run's id, its parent run, its agent's id and name, its purpose, the task it holds and that task's title (the project's name for a run that holds none), its state (opened, working, waiting, warm, ended or failed), its latest lease's harness, model and effort, when it opened, was last active and ended, and what it spent. A run that continues an earlier one names it in `continues`. `reuse_refused` says why its delegator's `delegate` with `reuse` would refuse it, by the same rule `delegate` applies, and is left out when it would not.
 
 Params type `ListRuns`, result type `RunList`.
 
@@ -460,6 +464,11 @@ Errors: not_found
       "name": "Tech",
       "opened": 1794387620000,
       "phase": "working",
+      "reuse_refused": {
+        "open": {
+          "run": "run_01M74XBRM00000000000000004"
+        }
+      },
       "run": {
         "agent": "agt_01M74XBRM00000000000000002",
         "id": "run_01M74XBRM00000000000000004",
@@ -469,6 +478,62 @@ Errors: not_found
       },
       "spent": 1000000,
       "title": "Build the site"
+    },
+    {
+      "active": 1794387660000,
+      "ended": 1794387660000,
+      "lease": null,
+      "name": "Docs",
+      "opened": 1794387650000,
+      "phase": "ended",
+      "reuse_refused": {
+        "open": {
+          "run": "run_01M74XBRM00000000000000008"
+        }
+      },
+      "run": {
+        "agent": "agt_01M74XBRM00000000000000006",
+        "id": "run_01M74XBRM00000000000000007",
+        "parent": "run_01M74XBRM00000000000000004",
+        "purpose": "work",
+        "task": "tsk_01M74XBRM00000000000000009"
+      },
+      "spent": 1000000,
+      "title": "Write the API docs"
+    },
+    {
+      "active": 1794387680000,
+      "ended": null,
+      "lease": {
+        "effort": "low",
+        "harness": "hns_01M74XBRM00000000000000003",
+        "machine": "mch_01M74XBRM0000000000000000C",
+        "model": "claude-sonnet-5-5",
+        "view": "headless",
+        "why": {
+          "continued": {
+            "from": "run_01M74XBRM00000000000000007"
+          }
+        }
+      },
+      "name": "Docs",
+      "opened": 1794387670000,
+      "phase": "working",
+      "reuse_refused": {
+        "open": {
+          "run": "run_01M74XBRM00000000000000008"
+        }
+      },
+      "run": {
+        "agent": "agt_01M74XBRM00000000000000006",
+        "continues": "run_01M74XBRM00000000000000007",
+        "id": "run_01M74XBRM00000000000000008",
+        "parent": "run_01M74XBRM00000000000000004",
+        "purpose": "work",
+        "task": "tsk_01M74XBRM0000000000000000A"
+      },
+      "spent": 1000000,
+      "title": "Document the new route"
     }
   ]
 }
@@ -1438,6 +1503,8 @@ Errors: not_found
         "max": "max",
         "min": "low"
       },
+      "max_delegation_depth": 4,
+      "max_open_children": 6,
       "reflection": {
         "after_accepted": false,
         "at_round_end": false,
@@ -1500,6 +1567,8 @@ Errors: rejected, unavailable
       "max": "max",
       "min": "low"
     },
+    "max_delegation_depth": 4,
+    "max_open_children": 6,
     "reflection": {
       "after_accepted": false,
       "at_round_end": false,
@@ -2848,7 +2917,7 @@ The client subscribes with no cursor. The result carries the snapshot: the daemo
 ```
 
 ```json daemon
-{"jsonrpc":"2.0","id":2,"result":{"snapshot":{"daemon":{"allowances":[],"blocked":{},"cool_offs":[],"credentials":{},"harnesses":{},"jobs":{},"machines":{},"projects":{},"seq":null,"settings":{"accounts":[],"build_cleanup_margin":21474836480,"build_memory_floor":8589934592,"build_output_cap":32212254720,"build_slots":2,"build_slots_dir":null,"compact_at_context":40,"cool_off":{"nanos":0,"secs":600},"decision_threshold":70,"default_wait_deadline":{"nanos":0,"secs":86400},"desktop_notifications":true,"disk_floor":53687091200,"github":null,"gitlab":false,"homebox":null,"last_turn_limit":{"nanos":0,"secs":180},"lead_and_delegators_below":97,"limit_fallback":{"nanos":0,"secs":3600},"memory_floor":2147483648,"minimum_repeat":{"nanos":0,"secs":300},"new_work_below":90,"projects_root":null,"retire_after_age":{"nanos":0,"secs":14400},"retire_after_tasks":10,"retire_at_context":50,"run_without_sandbox":false,"sandbox_programs":[],"stall_timeout":{"nanos":0,"secs":300},"start_pack_share":50,"stuck_connection_after":{"nanos":0,"secs":3600},"stuck_queue_after":{"nanos":0,"secs":7200},"stuck_renudge_after":{"nanos":0,"secs":14400},"stuck_review_after":{"nanos":0,"secs":3600},"terminal_connections_per_login":4,"turns_without_progress":3,"upgrade_wait":{"nanos":0,"secs":1200}}},"projects":{"prj_01M74XBRM00000000000000001":{"access":{"denied":{},"grants":{}},"actions":{},"agents":{"agt_01M74XBRM00000000000000001":{"id":"agt_01M74XBRM00000000000000001","inbox":{"items":{}},"items":{},"joined":1794387601000,"leases":[],"name":"Lead","open_tasks":[],"processes":{},"skills":[],"spent":{"cost":0,"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}},"state":"planned","waits":{}}},"chat":[],"environments":{"env_00000000000000000000000001":{"id":"env_00000000000000000000000001","kind":{"local":{}},"name":"Local","purpose":"compute","status":"active"}},"failures_in_row":{},"files":{},"jobs":{},"leases":{},"messages":{},"project":{"code_dir":null,"created":1794387601000,"homebox":null,"identity":{"intent":"","name":"Fernleaf"},"lead":"agt_01M74XBRM00000000000000001","objective":null,"paused":null,"preview":null,"repository":null,"settings":{"allowed":["hns_00000000000000000000000002","hns_00000000000000000000000003"],"ask_me_about":"high_risk_only","budget":50000000,"effort":{"max":"max","min":"low"},"reflection":{"after_accepted":false,"at_round_end":false,"every":"off","when_stalled":false},"remote_repo":false,"review":{"check":null,"merges":null},"sandbox":{"build_room":null,"env":{},"show":[]},"spec_dir":"specs","specs":true}},"reflections":[],"reminded":[],"room_wait_overdue":{},"room_wait_since":{},"rounds":{},"runs":{},"seq":1,"signals":[],"skills":[],"spent":0,"stops":[],"tasks":{},"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}}}},"subscription":1}}
+{"jsonrpc":"2.0","id":2,"result":{"snapshot":{"daemon":{"allowances":[],"blocked":{},"cool_offs":[],"credentials":{},"harnesses":{},"jobs":{},"machines":{},"projects":{},"seq":null,"settings":{"accounts":[],"build_cleanup_margin":21474836480,"build_memory_floor":8589934592,"build_output_cap":32212254720,"build_slots":2,"build_slots_dir":null,"compact_at_context":40,"cool_off":{"nanos":0,"secs":600},"decision_threshold":70,"default_wait_deadline":{"nanos":0,"secs":86400},"desktop_notifications":true,"disk_floor":53687091200,"github":null,"gitlab":false,"homebox":null,"last_turn_limit":{"nanos":0,"secs":180},"lead_and_delegators_below":97,"limit_fallback":{"nanos":0,"secs":3600},"memory_floor":2147483648,"minimum_repeat":{"nanos":0,"secs":300},"new_work_below":90,"projects_root":null,"retire_after_age":{"nanos":0,"secs":14400},"retire_after_tasks":10,"retire_at_context":50,"run_without_sandbox":false,"sandbox_programs":[],"stall_timeout":{"nanos":0,"secs":300},"start_pack_share":50,"stuck_connection_after":{"nanos":0,"secs":3600},"stuck_queue_after":{"nanos":0,"secs":7200},"stuck_renudge_after":{"nanos":0,"secs":14400},"stuck_review_after":{"nanos":0,"secs":3600},"terminal_connections_per_login":4,"turns_without_progress":3,"upgrade_wait":{"nanos":0,"secs":1200}}},"projects":{"prj_01M74XBRM00000000000000001":{"access":{"denied":{},"grants":{}},"actions":{},"agents":{"agt_01M74XBRM00000000000000001":{"id":"agt_01M74XBRM00000000000000001","inbox":{"items":{}},"items":{},"joined":1794387601000,"leases":[],"name":"Lead","open_tasks":[],"processes":{},"skills":[],"spent":{"cost":0,"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}},"state":"planned","waits":{}}},"chat":[],"environments":{"env_00000000000000000000000001":{"id":"env_00000000000000000000000001","kind":{"local":{}},"name":"Local","purpose":"compute","status":"active"}},"failures_in_row":{},"files":{},"jobs":{},"leases":{},"messages":{},"project":{"code_dir":null,"created":1794387601000,"homebox":null,"identity":{"intent":"","name":"Fernleaf"},"lead":"agt_01M74XBRM00000000000000001","objective":null,"paused":null,"preview":null,"repository":null,"settings":{"allowed":["hns_00000000000000000000000002","hns_00000000000000000000000003"],"ask_me_about":"high_risk_only","budget":50000000,"effort":{"max":"max","min":"low"},"max_delegation_depth":4,"max_open_children":6,"reflection":{"after_accepted":false,"at_round_end":false,"every":"off","when_stalled":false},"remote_repo":false,"review":{"check":null,"merges":null},"sandbox":{"build_room":null,"env":{},"show":[]},"spec_dir":"specs","specs":true}},"reflections":[],"reminded":[],"room_wait_overdue":{},"room_wait_since":{},"rounds":{},"runs":{},"seq":1,"signals":[],"skills":[],"spent":0,"stops":[],"tasks":{},"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}}}},"subscription":1}}
 ```
 
 Every event after the snapshot follows as a notification, in order, once. The next two events of the project's log are 2 and 3.

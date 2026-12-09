@@ -388,6 +388,8 @@ fn imported_folder_start_pack_describes_the_scope_of_project_specs() {
                 remote_repo: false,
                 specs: true,
                 spec_dir: "specs".into(),
+                max_delegation_depth: x100_core::project::MAX_DELEGATION_DEPTH,
+                max_open_children: x100_core::project::MAX_OPEN_CHILDREN,
                 after_merge: None,
                 reflection: Default::default(),
                 allowed: Default::default(),
@@ -545,7 +547,7 @@ fn with_specs_off_the_pack_names_no_specs_and_turned_on_names_them_again() {
 }
 
 #[test]
-fn the_lead_sends_back_internally_and_a_delegator_mints_a_fresh_agent_per_piece_of_work() {
+fn the_lead_sends_back_internally_and_a_delegator_starts_fresh_or_reuses_a_relevant_run() {
     let (f, mut s) = scenario();
     let for_ = Pack {
         why: LeaseStart::Wake,
@@ -583,7 +585,10 @@ fn the_lead_sends_back_internally_and_a_delegator_mints_a_fresh_agent_per_piece_
         &history::History::default(),
     );
     assert!(
-        tech_sys.contains("Delegate each separate piece of work to its own fresh agent")
+        tech_sys.contains("By default it is a fresh agent")
+            && tech_sys.contains("reuse when that run's context is relevant to the new piece")
+            && tech_sys.contains("A review is never a reuse")
+            && !tech_sys.contains("never hand one agent a second piece")
             && !tech_sys.contains("Prefer team permanence")
             && !tech_sys.contains("to: { child }"),
         "{tech_sys}"

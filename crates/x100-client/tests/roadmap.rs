@@ -76,6 +76,8 @@ impl Log {
                 remote_repo: false,
                 specs: true,
                 spec_dir: "specs".into(),
+                max_delegation_depth: x100_core::project::MAX_DELEGATION_DEPTH,
+                max_open_children: x100_core::project::MAX_OPEN_CHILDREN,
                 after_merge: None,
                 allowed: BTreeSet::new(),
                 reflection: Default::default(),
@@ -124,6 +126,7 @@ impl Log {
             },
             opening: match to {
                 Some(assignee) => Opening::Delegated(Assignment {
+                    reuse: None,
                     delegator,
                     assignee,
                     effort: Effort::Medium,
@@ -195,6 +198,7 @@ impl Log {
         let on = opus();
         if self.state.run(id.run).is_none() {
             self.push(ProjectEvent::RunOpened(x100_core::run::Run {
+                continues: None,
                 id: id.run,
                 agent,
                 purpose: RunPurpose::Work,
@@ -483,6 +487,7 @@ fn a_finished_branch_folds_once_everything_under_it_is_done_and_comes_back_with_
     log.task(
         FOLLOW_UP,
         TaskEvent::Delegated(Assignment {
+            reuse: None,
             delegator: Party::Builder,
             assignee: LEAD,
             effort: Effort::Medium,
@@ -568,6 +573,7 @@ fn tasks_from_a_log_before_the_tree_sit_at_the_top() {
                 codebases: vec![],
             },
             opening: Opening::Delegated(Assignment {
+                reuse: None,
                 delegator: Party::Builder,
                 assignee: LEAD,
                 effort: Effort::Medium,
@@ -770,6 +776,7 @@ fn a_task_shows_its_specs_as_written_in_its_row_and_thread() {
             codebases: vec![],
         },
         opening: Opening::Delegated(Assignment {
+            reuse: None,
             delegator: Party::Builder,
             assignee: LEAD,
             effort: Effort::High,
@@ -916,6 +923,7 @@ fn queued(log: &mut Log) {
                 codebases: vec![],
             },
             opening: Opening::Delegated(Assignment {
+                reuse: None,
                 delegator: Party::Agent(LEAD),
                 assignee: UI,
                 effort: Effort::Medium,

@@ -212,6 +212,7 @@ fn granted_on(
         .map(|r| (r.run.id, r.generations + 1));
     let (run, generation) = held.unwrap_or((RunId::from_u128(999), 1));
     let opened = ProjectEvent::RunOpened(Run {
+        continues: None,
         id: run,
         agent,
         purpose: RunPurpose::Work,
@@ -259,6 +260,7 @@ fn a_lease_outside_the_projects_effort_range_is_an_error() {
         seq: Seq(e.seq.0 + 1),
         by: Actor::Daemon,
         event: ProjectEvent::RunOpened(Run {
+            continues: None,
             id: run,
             agent: f.research,
             purpose: RunPurpose::Work,

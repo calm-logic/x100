@@ -36,6 +36,7 @@ fn every_tool_call_round_trips_inside_an_action() {
     };
     let calls = vec![
         ToolCall::Delegate {
+            reuse: None,
             name: None,
             task: Delegated::Raised(TaskId::from_u128(3)),
             effort: Effort::Low,

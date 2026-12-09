@@ -578,6 +578,7 @@ async fn what_a_terminal_connection_showed_only_on_its_screen_is_not_in_the_thre
         .append(
             Actor::Daemon,
             ProjectEvent::RunOpened(x100_core::run::Run {
+                continues: None,
                 id: d.run,
                 agent: r.agent,
                 purpose: RunPurpose::Work,

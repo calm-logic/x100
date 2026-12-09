@@ -20,6 +20,7 @@ fn raise(title: &str, parent: Option<TaskId>, specs: &[&str]) -> ToolCall {
 
 fn delegate_under(title: &str, parent: Option<TaskId>) -> ToolCall {
     ToolCall::Delegate {
+        reuse: None,
         name: None,
         task: Delegated::New {
             title: title.into(),
@@ -216,6 +217,7 @@ fn a_step_under_a_cancelled_task_is_refused_and_under_open_work_is_raised() {
 fn delegated_work_goes_under_the_delegators_own() {
     let s = scene();
     let call = |parent| ToolCall::Delegate {
+        reuse: None,
         name: None,
         task: Delegated::New {
             title: "Document the API".into(),
@@ -247,6 +249,7 @@ fn delegated_work_goes_under_the_delegators_own() {
     let mut s2 = scene();
     s2.state = after_raise;
     let give = ToolCall::Delegate {
+        reuse: None,
         name: None,
         task: Delegated::Raised(bug),
         effort: Effort::Low,
@@ -274,6 +277,7 @@ fn the_lead_takes_up_work_at_the_top_or_under_finished_work_only() {
     );
     let epic = opened(&s.state, "Waitlist");
     let to_lead = ToolCall::Delegate {
+        reuse: None,
         name: None,
         task: Delegated::Raised(epic),
         effort: Effort::Low,
@@ -293,6 +297,7 @@ fn a_scheduled_delegation_goes_under_the_schedulers_task_and_names_its_fresh_age
             at: s.clock.now() + Duration::from_secs(60),
         },
         does: JobRequest::Delegate {
+            reuse: None,
             name: name.map(str::to_owned),
             title: "Vacuum the table nightly".into(),
             ask: "Nightly.".into(),
@@ -359,6 +364,7 @@ fn tasks_at_any_level_link_to_several_spec_headings_and_can_update_links() {
 
     s.state = s.folds(s.f.lead, &ToolCall::StartTask { task: epic });
     let story_call = ToolCall::Delegate {
+        reuse: None,
         name: None,
         task: Delegated::New {
             title: "Build offline cart store".into(),
@@ -416,6 +422,7 @@ fn a_delegator_relinks_a_task_it_handed_on_whole_and_the_holder_keeps_its_progre
     s.state = s.folds(
         s.f.lead,
         &ToolCall::Delegate {
+            reuse: None,
             name: None,
             task: Delegated::New {
                 title: "Hand me this".into(),
@@ -436,6 +443,7 @@ fn a_delegator_relinks_a_task_it_handed_on_whole_and_the_holder_keeps_its_progre
     s.state = s.folds(
         holder,
         &ToolCall::Delegate {
+            reuse: None,
             name: Some("Frontend hand".into()),
             task: Delegated::Held(task),
             effort: Effort::Low,
@@ -704,6 +712,7 @@ fn a_delegator_hands_a_task_it_holds_with_nothing_under_it_to_a_fresh_agent() {
         codebases: vec![],
     };
     let to_polisher = ToolCall::Delegate {
+        reuse: None,
         name: Some("Polisher".into()),
         task: polish,
         effort: Effort::Medium,
@@ -715,6 +724,7 @@ fn a_delegator_hands_a_task_it_holds_with_nothing_under_it_to_a_fresh_agent() {
     let footer = opened(&s.state, "Polish the footer");
     let polisher = minted(&s.state, "Polisher");
     let hand = |task| ToolCall::Delegate {
+        reuse: None,
         name: Some("Footer hand".into()),
         task: Delegated::Held(task),
         effort: Effort::Low,
@@ -1074,6 +1084,7 @@ fn a_scheduled_delegation_whose_scheduler_has_no_open_run_goes_under_the_project
         id: x100_core::id::JobId::from_u128(77),
         when: x100_core::job::Schedule::Once { at: s.clock.now() },
         does: x100_core::job::ProjectJob::Delegate {
+            reuse: None,
             scheduled_by: by,
             name: "Later".into(),
             title: "Later work".into(),

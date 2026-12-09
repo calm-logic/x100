@@ -547,7 +547,15 @@ fn head_split(
     let _ = write!(
         init,
         "\nWHY THIS LEASE IS STARTING:\n{}\n",
-        why::reason(state, agent, &for_.why, history)
+        why::reason(
+            state,
+            agent,
+            &for_.why,
+            state
+                .open_run(agent, state.run_task(agent, for_.task))
+                .and_then(|r| r.run.continues),
+            history
+        )
     );
     (sys, init)
 }

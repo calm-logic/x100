@@ -8,7 +8,7 @@ use crate::event::Seq;
 use crate::evidence::{EvidenceDraft, EvidenceKind, Step, Target};
 use crate::file::ContentHash;
 use crate::harness::ModelChoice;
-use crate::id::{AgentId, CodebaseId, EnvironmentId, FileId, JobId, MessageId, TaskId};
+use crate::id::{AgentId, CodebaseId, EnvironmentId, FileId, JobId, MessageId, RunId, TaskId};
 use crate::job::Schedule;
 use crate::process::ProcessName;
 use crate::size::Size;
@@ -23,6 +23,8 @@ pub enum ToolCall {
     Delegate {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reuse: Option<RunId>,
         task: Delegated,
         effort: Effort,
         #[serde(default, skip_serializing_if = "Priority::is_normal")]
@@ -298,6 +300,8 @@ pub enum JobRequest {
     Delegate {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reuse: Option<RunId>,
         title: String,
         ask: String,
         effort: Effort,

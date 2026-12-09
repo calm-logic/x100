@@ -304,6 +304,7 @@ fn a_merge_and_a_tool_call_read_in_plain_words() {
     let delegate = tool(
         f.lead,
         x100_core::tool::ToolCall::Delegate {
+            reuse: None,
             name: Some("Docs".into()),
             task: x100_core::tool::Delegated::New {
                 title: "Write the API docs".into(),

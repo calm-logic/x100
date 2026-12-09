@@ -932,6 +932,16 @@ pub fn settings(p: &ProjectState, d: &DaemonState) -> Option<String> {
     );
     let _ = writeln!(
         out,
+        "Delegation depth: {}  change {{\"max_delegation_depth\": {}}}",
+        s.max_delegation_depth, s.max_delegation_depth
+    );
+    let _ = writeln!(
+        out,
+        "Open children per run: {}  change {{\"max_open_children\": {}}}",
+        s.max_open_children, s.max_open_children
+    );
+    let _ = writeln!(
+        out,
         "Harness accounts, each change {{\"allow\": {{\"harness\": ID, \"allowed\": true|false}}}}:"
     );
     for h in d.harnesses() {

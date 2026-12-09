@@ -358,6 +358,12 @@ pub async fn change_setting(hub: &Hub, mut p: ChangeProjectSetting) -> Result<Do
             .map_err(|why| RpcError::new(ErrorCode::Rejected, why))?;
     }
     match &p.change {
+        SettingChange::MaxDelegationDepth(0) | SettingChange::MaxOpenChildren(0) => {
+            return Err(RpcError::new(
+                ErrorCode::Rejected,
+                "a delegation bound is 1 or more: at 0 no agent could delegate",
+            ));
+        }
         SettingChange::Homebox(_) => {
             return Err(RpcError::new(
                 ErrorCode::Rejected,

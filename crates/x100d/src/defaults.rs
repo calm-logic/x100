@@ -19,6 +19,8 @@ pub fn settings(daemon: &DaemonState, scripted: bool) -> Settings {
         remote_repo: false,
         specs: true,
         spec_dir: x100_core::spec::SPEC_DIR.into(),
+        max_delegation_depth: x100_core::project::MAX_DELEGATION_DEPTH,
+        max_open_children: x100_core::project::MAX_OPEN_CHILDREN,
         after_merge: None,
         reflection: x100_core::signal::ReflectionSettings::NEW_PROJECT,
         allowed: allowed(daemon, scripted),

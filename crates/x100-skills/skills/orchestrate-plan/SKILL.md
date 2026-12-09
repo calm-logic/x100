@@ -39,7 +39,7 @@ If one agent wins, stop here and do the work.
 Strict JSON-compatible YAML: plain mappings, lists, scalars; no anchors, aliases, tags, merge keys or unknown keys.
 
 - Top: `version: 1`, `base`, `limits` (`max_concurrent`, `classes`, `max_attempts`, `max_repair_rounds`), optional `cache` (`trust: advisory|authoritative`, `key_fields`), optional `defaults` (`model`, `effort`, `harness`; `any` = no preference), `nodes`.
-- Node: `id`, `kind` (`work|integrate|review`), `goal`, `after`, `owns` (trailing `/` = dir), `resources`, `est_min`, `budget_min`, optional `model`/`effort`/`harness`/`skills`, `reuse` (`fresh`: each node starts a fresh agent; `review` must set it), `accept` (`cmd`, `cache: use|authoritative|bypass`, optional `unkeyed`), `reviewer` (`reviews`, `other_family`, `max_repairs`) on `review`.
+- Node: `id`, `kind` (`work|integrate|review`), `goal`, `after`, `owns` (trailing `/` = dir), `resources`, `est_min`, `budget_min`, optional `model`/`effort`/`harness`/`skills`, `reuse` (`fresh`, `relevant`, or a finished node's id to continue when its context is relevant; `review` must set `fresh`), `accept` (`cmd`, `cache: use|authoritative|bypass`, optional `unkeyed`), `reviewer` (`reviews`, `other_family`, `max_repairs`) on `review`.
 
 ## Example
 

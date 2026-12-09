@@ -145,6 +145,7 @@ impl LogBuilder {
     fn open_child_run(&mut self, lease: Lease, agent: AgentId, task: TaskId) {
         let id = self.id(crate::id::RunId::new);
         let run = crate::run::Run {
+            continues: None,
             id,
             agent,
             purpose: crate::run::RunPurpose::Work,
@@ -224,6 +225,7 @@ impl LogBuilder {
             codebases: vec![],
         };
         let opening = TaskOpening::Delegated(Assignment {
+            reuse: None,
             delegator: from,
             parent_run: None,
             assignee: to,
@@ -392,6 +394,7 @@ impl LogBuilder {
                 self.push(
                     Actor::Daemon,
                     ProjectEvent::RunOpened(crate::run::Run {
+                        continues: None,
                         id: run,
                         agent,
                         purpose: crate::run::RunPurpose::Work,
@@ -425,6 +428,7 @@ impl LogBuilder {
 
 fn delegate_call(name: &str, title: &str, ask: &str, effort: Effort) -> ToolCall {
     ToolCall::Delegate {
+        reuse: None,
         name: Some(name.into()),
         task: Delegated::New {
             title: title.into(),

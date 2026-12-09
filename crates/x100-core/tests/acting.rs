@@ -73,6 +73,7 @@ fn a_second_run_or_live_lease_for_the_same_task_is_refused() {
         at,
         by: Actor::Daemon,
         event: ProjectEvent::RunOpened(Run {
+            continues: None,
             id: RunId::from_u128(77),
             agent: worker,
             purpose: RunPurpose::Work,
@@ -149,6 +150,7 @@ fn a_closed_run_starts_no_turn_and_a_finished_task_opens_no_run() {
         .expect("a closed run's live lease still ends");
     let opened = |task, id| {
         next(ProjectEvent::RunOpened(Run {
+            continues: None,
             id: RunId::from_u128(id),
             agent: worker,
             purpose: RunPurpose::Work,
@@ -184,6 +186,7 @@ fn a_review_run_opens_on_a_task_in_review_and_a_work_run_by_the_reviewer_does_no
         at: last.at,
         by: Actor::Daemon,
         event: ProjectEvent::RunOpened(Run {
+            continues: None,
             id: RunId::from_u128(id),
             agent: reviewer,
             purpose,

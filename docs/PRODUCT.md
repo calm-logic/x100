@@ -65,7 +65,7 @@ Every client is a view onto the same daemon, so each shows the same projects, ch
 | Lease | One start of a run, numbered by generation (`run_<ulid>/N`). A takeover, a handoff, a wake or a restart starts the run's next generation, and a call from an older one is refused. |
 | Connection | The swappable harness and model runtime behind a lease, on a local or remote environment: the harness process and its provider conversation. Not pinned 1:1 to a worker: when a connection fails or hands off, the run's next lease takes over on another. |
 | Handoff | A worker's work moving from one connection to another, under the run's next lease, mid-task included. The worker and its work carry on. |
-| Delegate | Give a task to a fresh agent, named by you, whose run's parent is yours. It reports back to you. A task you hold with nothing under it can be handed on whole, with no new task opened: once you accept the work, the task is back with you to report. Handing it on, even further down, takes nobody's wait away: each delegator above is woken by the report that comes to it, and keeps its own progress note on the task. |
+| Delegate | Give a task to a fresh agent, named by you, or with `reuse` to one of your finished children, whose new run continues its earlier one; either way the run's parent is yours. It reports back to you. A task you hold with nothing under it can be handed on whole, with no new task opened: once you accept the work, the task is back with you to report. Handing it on, even further down, takes nobody's wait away: each delegator above is woken by the report that comes to it, and keeps its own progress note on the task. |
 | Job | Something x100 does at a set time or on a repeat: wake a worker, or delegate a task to it. |
 | Skill | A reusable, versioned instruction set a worker can load, stored in the machine-wide library or overridden per project, with optional read-only assets. |
 | Objective | A number the builder wants raised or lowered: a command x100 runs on the project's main branch, in a sandbox of its own, which prints a score. |
@@ -80,8 +80,12 @@ These are the product's behaviour, not suggestions. Other documents cite them by
 1. Every project has exactly one project lead. The daemon creates the named project, its repository and its project lead
    before the builder sends a message. The project lead starts on the first message.
 2. The builder talks to the project lead. The project lead answers first, then delegates.
-3. There is no team to form and no fixed roster: each `delegate` mints a fresh agent for its task (owner's plan of record, 2026-12-05,
-   section 15). The builder can direct how the project lead delegates.
+3. There is no team to form and no fixed roster: each `delegate` mints a fresh agent for its task, or, with `reuse`
+   naming one of the delegator's own finished child runs, gives the task to that run's agent in a new run that
+   continues the earlier one (owner's plan of record, 2026-12-05, sections 15 and 15.1). An agent reused this way
+   resumes its earlier provider session when x100 still has it, and otherwise starts fresh with the earlier run's
+   thread named, which it may read. A review is never a reuse. The builder can direct how the project lead
+   delegates.
 4. The project lead manages the project and never merges code of its own: it plans,
    keeps the project's spec files, routes, delegates and checks, and talks to the builder in
    main chat. When an agent's report is incomplete or fails checks, its delegator sends it back across as many internal
@@ -108,6 +112,12 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    `start_task`, which makes it In progress. Changes requested always go to their assignee.
    A task can be cancelled with `cancel_task` from any status, and given to another agent with `reassign_task`,
    its status kept. Workers are told to report a task failed only for a real blocker, never to put work off.
+   A reuse is refused as busy while the agent has any run open, and nothing is queued: the refusal says a fresh
+   delegation works (plan of record, 2026-12-05, section 15.1 point 2; one assignment at a time, the Sonnet
+   check's change 7 adopted by the owner, 2026-12-08). A `delegate` is also refused past either of two project
+   bounds, named with its value: `max_delegation_depth`, how far below the project lead a run may be (4), and
+   `max_open_children`, how many children one run may have open at once (6). Both count open Work runs only
+   (section 15.1 point 1).
 7. Every agent may raise tasks, delegate and review what it delegated; only the project lead is held to
    delegating, and x100 does not block other agents from editing code themselves. A connection ends with its
    task: the next task starts on a fresh connection (the warm carry ended with the owner's plan of record, 2026-12-05, section 15.1).
@@ -682,6 +692,9 @@ unknown outcome and the builder checks what happened upstream before another wri
   Settings, the terminal interface and MCP `change_setting` (`projects.set` with `effort`). Every task's effort is
   clamped into it (owner's plan of record, 2026-12-05, section 18.1 point 1; agents have no ranges of their own, and the project lead
   no longer sets any).
+- **v1** Delegation bounds: Delegation depth (`max_delegation_depth`, 4 below the project lead) and Open children
+  per run (`max_open_children`, 6), each 1 or more, set by the builder in Settings, the terminal interface and MCP
+  `change_setting`. The project lead cannot change them (owner's plan of record, 2026-12-05, section 15.1 point 1).
 - **v1** Credentials and vaults: one global vault (shared across projects) and per-project vaults. Add a secret to
   the global vault or a project's vault, limit the hosts it may reach and the commands that may receive it, and
   replace or remove it. Values are never read back; workers inspect available placeholder references (`ref_...`),
@@ -1093,7 +1106,8 @@ say whether its teams climb better than a lone agent or a team that never change
   a project skill into the machine-wide library.
 - **v1 (owner, 2026-11-17)** The project lead applied team changes itself where a project setting allowed it, and
   R3 decided how (owner, 2026-11-28). Both decided paragraphs are removed with the team (owner's plan of record, 2026-12-05, section
-  15): every `delegate` mints a fresh agent, so there is no team to change.
+  15): every `delegate` mints a fresh agent or reuses one of the delegator's finished children, so there is no
+  team to change.
 
 ### Maximum performance
 

@@ -634,6 +634,7 @@ steps = [
                     codebases: vec![],
                 },
                 opening: Opening::Delegated(Assignment {
+                    reuse: None,
                     delegator: Party::Builder,
                     assignee: w.lead,
                     effort: Effort::High,

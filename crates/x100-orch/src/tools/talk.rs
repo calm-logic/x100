@@ -295,10 +295,24 @@ pub(super) fn schedule(at: &At, when: Schedule, does: &JobRequest) -> Result<Pla
         }
         JobRequest::Delegate {
             name,
+            reuse,
             title,
             ask,
             effort,
         } => {
+            if let Some(run) = reuse {
+                if name.is_some() {
+                    return Err(
+                        "`reuse` keeps the agent of the run you reuse, and its name: \
+                                leave `name` out"
+                            .into(),
+                    );
+                }
+                let lasting = at.state.reuse_refused(me, run).filter(|w| !w.passes());
+                if let Some(why) = lasting {
+                    return Err(super::work::reuse_refusal(run, why));
+                }
+            }
             if name
                 .as_deref()
                 .is_some_and(x100_core::agent::takes_leads_name)
@@ -321,6 +335,7 @@ pub(super) fn schedule(at: &At, when: Schedule, does: &JobRequest) -> Result<Pla
             ProjectJob::Delegate {
                 scheduled_by: me,
                 name: x100_core::agent::agent_name(name.as_deref(), &title),
+                reuse,
                 title,
                 ask,
                 effort,

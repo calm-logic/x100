@@ -46,6 +46,8 @@ pub enum Setting {
     RemoteRepo,
     Specs,
     Effort,
+    MaxDelegationDepth,
+    MaxOpenChildren,
     Reflect(x100_core::signal::AutoTrigger),
     ReflectEvery,
     Allow(x100_core::id::HarnessId),

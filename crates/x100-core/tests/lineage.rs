@@ -105,6 +105,7 @@ fn a_busy_agent_is_given_no_second_lease() {
         .expect("docs holds a lease");
     let mut probe = LogBuilder::after(b.finish());
     let run = Run {
+        continues: None,
         id: RunId::from_u128(4242),
         agent: docs,
         purpose: RunPurpose::Work,
@@ -138,6 +139,7 @@ fn an_agent_whose_open_run_delegated_stays_a_delegator_when_it_opens_a_later_run
     b.push(
         Actor::Daemon,
         ProjectEvent::RunOpened(Run {
+            continues: None,
             id: RunId::from_u128(4343),
             agent: docs,
             purpose: RunPurpose::Work,

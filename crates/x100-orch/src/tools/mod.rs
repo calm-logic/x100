@@ -150,6 +150,7 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
     match call {
         ToolCall::Delegate {
             name,
+            reuse,
             task,
             effort,
             priority,
@@ -158,6 +159,7 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
         } => work::delegate(
             &at,
             name.as_deref(),
+            *reuse,
             task,
             *effort,
             *priority,
@@ -524,15 +526,17 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
     };
     let mut out = match call {
         ToolCall::Delegate { .. } => {
-            let agent = events.iter().find_map(|e| match e {
-                ProjectEvent::AgentAdded(a) => Some(a.id),
-                _ => None,
-            });
             let run = events.iter().find_map(|e| match e {
-                ProjectEvent::RunOpened(r) => Some(r.id),
+                ProjectEvent::RunOpened(r) => Some(r),
                 _ => None,
             });
-            json!({ "task": task(), "agent": agent, "run": run, "pending": true })
+            json!({
+                "task": task(),
+                "agent": run.map(|r| r.agent),
+                "run": run.map(|r| r.id),
+                "continues": run.and_then(|r| r.continues),
+                "pending": true,
+            })
         }
         ToolCall::Review { task, .. } => json!({ "task": task }),
         ToolCall::Report { task, .. } => {

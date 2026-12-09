@@ -70,6 +70,9 @@ fn run_line(c: &Ctx, row: &TeamRow) -> Option<Line<'static>> {
     if c.width >= 120 {
         line.push(span(cell(&lease, 38), DIM));
     }
+    if let Some(from) = row.continues {
+        line.push(span(format!("continues {from}"), DIM));
+    }
     let mut line = spans(line);
     if row.idle {
         for span in &mut line.spans {

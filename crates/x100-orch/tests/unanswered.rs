@@ -373,6 +373,7 @@ async fn a_message_no_turn_was_given_is_never_brought_up() {
             (
                 Actor::Daemon,
                 ProjectEvent::RunOpened(Run {
+                    continues: None,
                     id: lease.run,
                     agent: w.lead,
                     purpose: RunPurpose::Work,

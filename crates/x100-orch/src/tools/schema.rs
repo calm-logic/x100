@@ -52,7 +52,19 @@ pub(crate) fn schema(tool: Tool) -> Value {
                     text(
                         "A name for the new agent, two or three words for the work it does, \
                          such as Signup form. Not Lead. Leave it out to name it from the task's \
-                         title.",
+                         title. Not with `reuse`, which keeps the agent's name.",
+                    ),
+                ),
+                (
+                    "reuse",
+                    id(
+                        RunId::PREFIX,
+                        "A finished child run of yours to continue, from `thread` with kind \
+                         subagent: its agent takes this task in a new run that continues it, \
+                         on the same session while x100 still has it, otherwise fresh with the \
+                         earlier run named. Only when that run's context is relevant to this \
+                         task. Refused as busy while its agent has a run open. Never for a \
+                         review. Leave it out for a fresh agent.",
                     ),
                 ),
                 (
@@ -1239,13 +1251,24 @@ fn job_request() -> Value {
                         ("ask", text("What the task asks for.")),
                         ("effort", effort("The effort it needs.")),
                     ],
-                    &[(
-                        "name",
-                        text(
-                            "A name for the fresh agent each firing starts. Not Lead. Leave it \
-                             out to name it from the title.",
+                    &[
+                        (
+                            "name",
+                            text(
+                                "A name for the fresh agent each firing starts. Not Lead. Leave \
+                                 it out to name it from the title.",
+                            ),
                         ),
-                    )],
+                        (
+                            "reuse",
+                            id(
+                                RunId::PREFIX,
+                                "A finished child run of yours whose agent takes the task when \
+                                 the job fires, as `delegate`'s `reuse`. If its agent is busy \
+                                 then, a fresh agent takes it.",
+                            ),
+                        ),
+                    ],
                 ),
             ),
         ],

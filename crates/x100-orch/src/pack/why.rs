@@ -14,6 +14,7 @@ pub(super) fn reason(
     state: &ProjectState,
     agent: AgentId,
     why: &LeaseStart,
+    continues: Option<x100_core::id::RunId>,
     history: &History,
 ) -> String {
     let h = match why {
@@ -23,8 +24,24 @@ pub(super) fn reason(
         LeaseStart::Wake => {
             return format!("Something reached your inbox.{}", previous(state, agent));
         }
+        LeaseStart::Resumed { from } if continues == Some(from.run) => {
+            return format!(
+                "Resuming the conversation of connection {from}. {}",
+                continued(state, from.run, "You have that conversation above.")
+            );
+        }
         LeaseStart::Resumed { from } => {
             return format!("Resuming the conversation of connection {from}.");
+        }
+        LeaseStart::Continued { from } => {
+            return continued(
+                state,
+                *from,
+                &format!(
+                    "This connection starts without that conversation: read it with `thread` \
+                     (thread \"{from}\") for what you did and learned there before you start."
+                ),
+            );
         }
         LeaseStart::Handoff(h) => h,
     };
@@ -40,6 +57,37 @@ pub(super) fn reason(
          note and the records above, and do again nothing the calls above say took effect.",
     );
     text
+}
+
+fn continued(state: &ProjectState, from: x100_core::id::RunId, conversation: &str) -> String {
+    let Some(run) = state.run(from) else {
+        return format!("A new task reached you. It continues your earlier run {from}.");
+    };
+    let thread = x100_core::thread::ThreadKey::run(run.run.agent, from);
+    let worked = match run.run.task.and_then(|t| state.task(t)) {
+        Some(t) => {
+            let outcome = t.state.report().map_or_else(
+                || "no report".to_owned(),
+                |r| match r.outcome {
+                    x100_core::task::Outcome::Completed => format!("its report: {}", r.summary),
+                    x100_core::task::Outcome::Failed(_) => {
+                        format!("its report of a failure: {}", r.summary)
+                    }
+                },
+            );
+            format!(
+                " There you worked on task {} \"{}\", which is {} with {outcome}.",
+                t.task.id,
+                t.task.title,
+                t.state.name()
+            )
+        }
+        None => String::new(),
+    };
+    format!(
+        "CONTINUES: a new task reached you, and it continues your earlier run {from}, whose \
+         thread is {thread}.{worked} {conversation}\nContinues: {from}\n"
+    )
 }
 
 pub(crate) fn moved_on(from: Option<TaskId>, to: Option<TaskId>) -> String {

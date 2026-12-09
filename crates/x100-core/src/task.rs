@@ -99,6 +99,8 @@ pub struct Assignment {
     pub parent_tier: Option<crate::harness::Tier>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handed_from: Option<Box<Assignment>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reuse: Option<RunId>,
 }
 
 impl Assignment {
@@ -111,6 +113,7 @@ impl Assignment {
             models: Vec::new(),
             parent_tier: None,
             handed_from: None,
+            reuse: None,
         }
     }
 

@@ -11,8 +11,8 @@ use x100_core::thread::{
     ThreadState, UNATTRIBUTED_PREFIX,
 };
 use x100_core::thread_search::{
-    BlockKind, BoundRun, Continuation, DEFAULT_BYTE_BUDGET, MAX_BYTE_BUDGET, Passage, Query,
-    Reference, SearchResult,
+    BlockKind, BoundRun, ChildRun, Continuation, DEFAULT_BYTE_BUDGET, MAX_BYTE_BUDGET, Passage,
+    Query, Reference, SearchResult, SessionState,
 };
 use x100_core::time::Timestamp;
 
@@ -115,6 +115,7 @@ fn passage(reference: Reference, kind: BlockKind, quote: String) -> Passage {
         context_tokens: None,
         child_state: None,
         last_active: None,
+        child_run: None,
         landed: None,
         task_state: None,
     }
@@ -221,11 +222,25 @@ impl Scope {
             }
         }
 
-        for child in state.runs().filter(|r| r.run.parent == Some(run)) {
+        let children = if in_review {
+            state.runs().filter(|r| r.run.parent == Some(run)).collect()
+        } else {
+            state.child_runs_of_agent(agent)
+        };
+        for child in children {
             if !in_review || child.run.purpose == RunPurpose::Review {
                 allowed_runs.insert(child.run.id);
                 allowed_run_threads
                     .insert(ThreadKey::run(child.run.agent, child.run.id).to_string());
+            }
+        }
+
+        if !in_review {
+            for earlier in state.continued_runs(run) {
+                allowed_runs.insert(earlier);
+                if let Some(e) = state.run(earlier) {
+                    allowed_run_threads.insert(ThreadKey::run(e.run.agent, earlier).to_string());
+                }
             }
         }
 
@@ -460,6 +475,100 @@ fn delegated_subagents(state: &ProjectState, reader: Reader, scope: &Scope) -> V
     out
 }
 
+fn listed_run(resolved: &ResolvedTarget) -> Option<RunId> {
+    let named = resolved
+        .thread
+        .as_deref()
+        .and_then(|t| t.parse::<ThreadKey>().ok())
+        .filter(|k| !k.is_child())
+        .map(|k| k.run);
+    resolved.run_id.or(named)
+}
+
+fn child_runs(
+    state: &ProjectState,
+    reader: Reader,
+    resolved: &ResolvedTarget,
+) -> Result<Vec<Passage>> {
+    let Some(listed) = listed_run(resolved) else {
+        return Ok(Vec::new());
+    };
+    let owner = state.run(listed).map(|r| r.run.agent);
+    if let Reader::Run { agent, .. } = reader
+        && owner != Some(agent)
+    {
+        return Err(Error::BadQuery(format!(
+            "you list the child runs of your own runs only, and {listed} is not one of yours"
+        )));
+    }
+    let Some(owner) = owner else {
+        return Ok(Vec::new());
+    };
+    let thread = ThreadKey::run(owner, listed).to_string();
+    Ok(state
+        .child_runs_of_agent(owner)
+        .into_iter()
+        .map(|child| child_run_row(state, owner, listed, &thread, child))
+        .collect())
+}
+
+fn child_run_row(
+    state: &ProjectState,
+    owner: AgentId,
+    listed: RunId,
+    thread: &str,
+    child: &x100_core::fold::RunRecord,
+) -> Passage {
+    let id = child.run.id;
+    let latest = child.latest().and_then(|l| state.lease(l));
+    let task = child.run.task.and_then(|t| state.task(t));
+    let name = state.name_of(child.run.agent);
+    let title = task.map_or("", |t| t.task.title.as_str());
+    let mut row = passage(
+        Reference {
+            thread_kind: ThreadKind::Run,
+            thread: thread.to_owned(),
+            item_id: Some(format!("delegated:{id}")),
+            agent: Some(owner),
+            task: child.run.task,
+            run: Some(listed),
+            turn: None,
+            position: child.opened_at.0,
+            author: owner.to_string(),
+            time: child.opened,
+        },
+        BlockKind::Subagent,
+        format!("{name}: {title}"),
+    );
+    row.child = Some(ThreadKey::run(child.run.agent, id).to_string());
+    row.model = latest.map(|l| l.grant.model.0.clone());
+    row.outcome = task
+        .and_then(|t| t.state.report())
+        .map(|r| r.summary.clone());
+    row.capture = Some(Capture::Partial {
+        why: vec![Partial::SummaryOnly],
+    });
+    row.context_tokens = latest.and_then(|l| l.context.map(|c| c.used));
+    row.child_state = latest.map(lease_state_of);
+    row.last_active = [
+        Some(child.opened),
+        child.closed,
+        latest.map(|l| l.ended.unwrap_or(l.started)),
+    ]
+    .into_iter()
+    .flatten()
+    .max();
+    row.child_run = Some(ChildRun {
+        run: id,
+        agent: child.run.agent,
+        name,
+        continues: child.run.continues,
+        session: SessionState::of(latest),
+        reuse_refused: state.reuse_refused(owner, id).map(|why| why.words()),
+    });
+    row
+}
+
 fn item_to_passage(item: &ThreadItem, snippet: Option<String>) -> Option<(BlockKind, String)> {
     let text = match &item.body {
         ItemBody::Input {
@@ -532,13 +641,7 @@ fn matches_words(text: &str, query: &str) -> bool {
         .all(|word| lower.contains(&word.to_lowercase()))
 }
 
-fn visible(
-    q: &Query,
-    resolved: &ResolvedTarget,
-    p: &Passage,
-    state: &ProjectState,
-    reader: Reader,
-) -> bool {
+fn visible(q: &Query, resolved: &ResolvedTarget, p: &Passage, state: &ProjectState) -> bool {
     let r = &p.reference;
     let task_child = q.kind == Some(BlockKind::Subagent)
         && p.child.is_some()
@@ -548,31 +651,14 @@ fn visible(
                 .as_ref()
                 .is_some_and(|id| id == &t.to_string())
         });
-    let own_task_link = match reader {
-        Reader::Run {
-            agent,
-            run,
-            task: Some(task),
-            ..
-        } if p.kind == BlockKind::Subagent => {
-            r.thread_kind == ThreadKind::Task
-                && r.thread == task.to_string()
-                && resolved
-                    .thread
-                    .as_ref()
-                    .is_some_and(|id| id == &ThreadKey::run(agent, run).to_string())
-        }
-        _ => false,
-    };
-    resolved.thread_kind.is_none_or(|v| {
-        v == r.thread_kind
-            || (task_child && v == ThreadKind::Task)
-            || (own_task_link && v == ThreadKind::Run)
-    }) && q.kind.is_none_or(|v| v == p.kind)
+    resolved
+        .thread_kind
+        .is_none_or(|v| v == r.thread_kind || (task_child && v == ThreadKind::Task))
+        && q.kind.is_none_or(|v| v == p.kind)
         && resolved
             .thread
             .as_ref()
-            .is_none_or(|v| v == &r.thread || task_child || own_task_link)
+            .is_none_or(|v| v == &r.thread || task_child)
         && resolved.run_id.is_none_or(|v| Some(v) == r.run)
         && q.agent.is_none_or(|v| Some(v) == r.agent)
         && q.name.as_ref().is_none_or(|v| {
@@ -1099,7 +1185,7 @@ impl ProjectStore {
                 p.task_state = Some(TaskStatus::of(&state, t));
                 p.landed = Some(t.merged.is_some());
             }
-            let shown = visible(q, &resolved, &p, &state, reader)
+            let shown = visible(q, &resolved, &p, &state)
                 && clean(&p.reference.thread) == p.reference.thread
                 && p.child.as_ref().is_none_or(|id| clean(id) == *id);
             shown.then_some(p)
@@ -1148,6 +1234,7 @@ impl ProjectStore {
             rows.extend(
                 delegated_subagents(&state, reader, &scope)
                     .into_iter()
+                    .chain(child_runs(&state, reader, &resolved)?)
                     .filter(|p| query_text.is_none_or(|qt| matches_words(&p.quote, qt)))
                     .filter_map(&keep),
             );

@@ -72,6 +72,7 @@ pub(crate) fn builder_task(
         codebases: Vec::new(),
     };
     let opening = Opening::Delegated(Assignment {
+        reuse: None,
         delegator: Party::Builder,
         assignee: lead,
         effort: builder_effort(state),

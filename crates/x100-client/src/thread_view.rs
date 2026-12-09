@@ -1101,6 +1101,7 @@ pub(crate) fn run_title(p: &ProjectState, info: &ThreadInfo) -> String {
         Some(LeaseStart::Wake) => "Woken by its inbox".into(),
         Some(LeaseStart::Handoff(_)) => "Carrying on the work".into(),
         Some(LeaseStart::Resumed { .. }) => "Resuming its session".into(),
+        Some(LeaseStart::Continued { .. }) => "Continuing an earlier run".into(),
         None => "An earlier run".into(),
     }
 }

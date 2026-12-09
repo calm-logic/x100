@@ -113,6 +113,53 @@ pub struct Passage {
     pub child_state: Option<ThreadState>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_active: Option<Timestamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child_run: Option<ChildRun>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChildRun {
+    pub run: RunId,
+    pub agent: AgentId,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continues: Option<RunId>,
+    pub session: SessionState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reuse_refused: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionState {
+    Live,
+    Resumable,
+    Gone,
+}
+
+impl SessionState {
+    pub fn of(latest: Option<&crate::fold::LeaseRecord>) -> SessionState {
+        use crate::run::{EndReason, LeaseState, NextTask, RetireReason};
+        let Some(lease) = latest else {
+            return SessionState::Gone;
+        };
+        if lease.state.is_live() {
+            return SessionState::Live;
+        }
+        let kept = matches!(
+            lease.state,
+            LeaseState::Ended(EndReason::Retired(
+                RetireReason::AssignmentEnded
+                    | RetireReason::SlotNeeded
+                    | RetireReason::SandboxChanged
+                    | RetireReason::NextTask(NextTask::Kept)
+            ))
+        );
+        match kept && lease.session.is_some() {
+            true => SessionState::Resumable,
+            false => SessionState::Gone,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

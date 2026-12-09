@@ -45,6 +45,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
     match tool {
         Tool::Delegate => vec![
             ToolCall::Delegate {
+                reuse: None,
                 name: None,
                 task: Delegated::New {
                     title: "Build it".into(),
@@ -71,6 +72,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 size: Some(x100_core::size::Size::new(4).unwrap()),
             },
             ToolCall::Delegate {
+                reuse: None,
                 name: Some("Tester".into()),
                 task: Delegated::Raised(task),
                 effort: Effort::Max,
@@ -79,6 +81,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 size: None,
             },
             ToolCall::Delegate {
+                reuse: None,
                 name: Some("Tester".into()),
                 task: Delegated::Raised(task),
                 effort: Effort::Low,
@@ -87,6 +90,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 size: None,
             },
             ToolCall::Delegate {
+                reuse: None,
                 name: None,
                 task: Delegated::Held(task),
                 effort: Effort::Medium,
@@ -219,6 +223,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                     every: Interval::new(Duration::from_millis(3_600_500)).unwrap(),
                 },
                 does: JobRequest::Delegate {
+                    reuse: None,
                     name: Some("Smoke".into()),
                     title: "Smoke tests".into(),
                     ask: "Run them.".into(),

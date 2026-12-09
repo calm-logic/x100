@@ -53,6 +53,8 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         remote_repo: false,
         specs: true,
         spec_dir: "specs".into(),
+        max_delegation_depth: crate::project::MAX_DELEGATION_DEPTH,
+        max_open_children: crate::project::MAX_OPEN_CHILDREN,
         after_merge: None,
         reflection: Default::default(),
         allowed: [CLAUDE, CODEX].into(),
@@ -132,6 +134,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
                 codebases: vec![],
             },
             opening: TaskOpening::Delegated(Assignment {
+                reuse: None,
                 delegator: Party::Builder,
                 parent_run: None,
                 assignee: lead,
@@ -249,6 +252,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
             every: Interval::new(24 * 60 * MINUTE).expect("not zero"),
         };
         let does = JobRequest::Delegate {
+            reuse: None,
             name: Some("Tech".into()),
             title: "Run the smoke tests".into(),
             ask: "Every morning.".into(),

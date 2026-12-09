@@ -1,3 +1,4 @@
+mod admission;
 mod daemon;
 mod project;
 mod records;
@@ -8,6 +9,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+pub use admission::NotReusable;
 pub use daemon::{
     BlockedRecord, CoolOffRecord, CredentialRecord, DaemonPart, DaemonState, ProjectEntry,
 };
@@ -163,6 +165,8 @@ pub enum Corrupt {
     RunClosed(RunId),
     #[error("run {0} would open for a task its agent no longer holds")]
     RunOver(RunId),
+    #[error("run {0} cannot be continued: it must be a closed Work run of the same agent")]
+    NotContinuable(RunId),
     #[error(transparent)]
     Fenced(#[from] crate::run::Fenced),
     #[error("a connection at {effort:?} is outside the project's effort range {range:?}")]

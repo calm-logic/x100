@@ -49,11 +49,6 @@ price = { input = 5.0, output = 25.0 }
 
 const TURNS: &str = r#"
 [[turn]]
-when = { start_pack_contains = "NAME: Spare\n" }
-repeat = true
-steps = [{ text = "The lead gave this to Dev." }]
-
-[[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Start: " }
 steps = [
   { call = { delegate = { name = "Dev", task = { new = { title = "{{input:Start}}", ask = "As named.", attachments = [] } }, effort = "{{input:Level}}" } } },
@@ -64,8 +59,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Next: " }
 repeat = true
 steps = [
-  { call = { delegate = { name = "Spare", task = { new = { title = "{{input:Next}}", ask = "As named.", attachments = [] } }, effort = "{{input:Level}}" } }, save = "next" },
-  { call = { reassign_task = { task = "{{next.task}}", to = "{{input:Dev}}" } } },
+  { call = { delegate = { reuse = "{{input:Run}}", task = { new = { title = "{{input:Next}}", ask = "As named.", attachments = [] } }, effort = "{{input:Level}}" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Handed to Dev." } } },
 ]
 
@@ -177,8 +171,16 @@ async fn world_on(
 }
 
 async fn next(w: &World, title: &str, level: &str) {
-    let dev = agent(&w.state(), "Dev");
-    say(w, &format!("Next: {title}\nLevel: {level}\nDev: {dev}")).await;
+    let s = w.state();
+    let dev = agent(&s, "Dev");
+    let run = s
+        .runs()
+        .filter(|r| r.run.agent == dev)
+        .max_by_key(|r| r.opened_at)
+        .expect("Dev's latest run")
+        .run
+        .id;
+    say(w, &format!("Next: {title}\nLevel: {level}\nRun: {run}")).await;
 }
 
 async fn say(w: &World, body: &str) {
@@ -215,8 +217,7 @@ fn waiting_for_room(s: &ProjectState, agent: AgentId) -> Option<Vec<Incompatible
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_second_task_given_after_the_first_ends_gets_a_new_connection_since_the_first_ended_with_it()
- {
+async fn a_second_task_reusing_the_first_run_resumes_its_session_in_a_new_connection() {
     let w = world(None, Money::from_dollars(50)).await;
     w.send("Start: first\nLevel: low").await;
     w.until("the first task is done", |s| done(s, "first"))
@@ -237,12 +238,12 @@ async fn a_second_task_given_after_the_first_ends_gets_a_new_connection_since_th
         ds[0].state,
         LeaseState::Ended(EndReason::Retired(RetireReason::AssignmentEnded))
     );
+    assert_eq!(ds[1].grant.why, LeaseStart::Resumed { from: ds[0].lease });
     assert_eq!(
-        ds[1].grant.why,
-        LeaseStart::NewTask {
-            task: task("mid-second").unwrap()
-        }
+        s.run(ds[1].lease.run).and_then(|r| r.run.continues),
+        Some(ds[0].lease.run)
     );
+    assert_eq!(ds[1].session, ds[0].session, "the same session goes on");
     for d in &ds {
         assert_eq!(of(d), (on(&w, 0, "cheap"), Effort::Low), "the cheapest");
         assert_eq!(d.turns, 1);
@@ -311,7 +312,8 @@ async fn a_second_task_needing_more_effort_gets_a_connection_at_that_effort() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_full_connection_ends_with_its_task_and_the_next_connection_has_its_recent_tasks() {
+async fn a_full_connection_ends_with_its_task_and_its_reuse_starts_fresh_naming_the_earlier_thread()
+{
     let w = world(None, Money::from_dollars(50)).await;
     w.send("Start: big-one\nLevel: low").await;
     w.until("the big task is done", |s| done(s, "big-one"))
@@ -338,18 +340,21 @@ async fn a_full_connection_ends_with_its_task_and_the_next_connection_has_its_re
     );
     assert_eq!(
         ds[1].grant.why,
-        LeaseStart::NewTask {
-            task: s
-                .tasks()
-                .find(|t| t.task.title == "second")
-                .unwrap()
-                .task
-                .id
+        LeaseStart::Continued {
+            from: ds[0].lease.run
         }
+    );
+    assert_ne!(
+        ds[1].session, ds[0].session,
+        "a full session is not resumed"
     );
     let pack = w
         .start_pack(ds[1].lease)
         .expect("the new connection's start pack");
+    assert!(
+        pack.contains(&format!("Continues: {}\n", ds[0].lease.run)),
+        "{pack}"
+    );
     assert!(pack.contains("YOUR RECENT TASKS"), "{pack}");
     assert!(pack.contains("\"big-one\""), "{pack}");
     assert!(pack.contains("Report: The big job is done."), "{pack}");

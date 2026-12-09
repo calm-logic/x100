@@ -75,11 +75,19 @@ impl Loop {
             {
                 continue;
             }
-            self.pool.resumable.remove(&slot);
+            let now = self.ctx.clock.now();
+            let kept = self.pool.resumable.get(&slot);
+            let files = kept.and_then(|r| r.files_on_disk());
+            if kept.is_some_and(|r| r.expired(now)) {
+                self.pool.resumable.remove(&slot);
+            }
             self.shared
                 .sandboxes
                 .destroy_slot(self.ctx.id, agent, Some(task))
                 .await;
+            if files.is_some_and(|dir| !dir.exists()) {
+                self.pool.resumable.remove(&slot);
+            }
             let ctx = Arc::clone(&self.ctx);
             let removed = blocking(move || match ctx.git() {
                 Some(git) if git.task_worktree_path(agent, task).exists() => {

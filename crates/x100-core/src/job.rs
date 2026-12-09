@@ -73,6 +73,8 @@ pub enum ProjectJob {
     Delegate {
         scheduled_by: AgentId,
         name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reuse: Option<crate::id::RunId>,
         title: String,
         ask: String,
         effort: Effort,

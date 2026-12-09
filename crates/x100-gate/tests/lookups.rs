@@ -236,6 +236,7 @@ impl Run {
             codebases: Vec::new(),
         };
         let opening = Opening::Delegated(Assignment {
+            reuse: None,
             delegator: Party::Builder,
             assignee: agent,
             effort: Effort::Medium,

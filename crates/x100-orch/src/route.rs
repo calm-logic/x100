@@ -733,6 +733,7 @@ mod tests {
         let waiting = appended(&waiting, &vec![narrowed]).unwrap();
         let lease = waiting.next_lease(agent, None, RunId::from_u128(0xd0));
         let run = x100_core::run::Run {
+            continues: None,
             id: lease.run,
             agent,
             purpose: x100_core::run::RunPurpose::Work,

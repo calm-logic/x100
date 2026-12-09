@@ -428,6 +428,7 @@ price = {{ input = 5.0, output = 25.0 }}
                     codebases: vec![],
                 },
                 opening: x100_core::task::Opening::Delegated(x100_core::task::Assignment {
+                    reuse: None,
                     delegator: x100_core::party::Party::Builder,
                     assignee: lead,
                     effort: Effort::High,

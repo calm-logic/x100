@@ -197,6 +197,7 @@ fn ancestors_observe_and_comment_but_only_the_direct_reviewer_reviews() {
     let lead = s.f.lead;
     let epic = s.f.brief;
     let story_call = ToolCall::Delegate {
+        reuse: None,
         name: Some("Handoff".into()),
         task: under(epic, "Ship the handoff"),
         effort: Effort::High,
@@ -213,6 +214,7 @@ fn ancestors_observe_and_comment_but_only_the_direct_reviewer_reviews() {
         .task
         .id;
     let hand_on = |name: &str| ToolCall::Delegate {
+        reuse: None,
         name: Some(name.into()),
         task: Delegated::Held(story),
         effort: Effort::High,
@@ -301,6 +303,7 @@ impl Scene {
 fn an_early_review_explains_the_state_and_promises_the_report_only_to_its_reviewer() {
     let s = scene();
     let give = ToolCall::Delegate {
+        reuse: None,
         name: None,
         task: under(s.f.site, "Add rate limits"),
         effort: Effort::Low,
@@ -337,6 +340,7 @@ fn an_identical_report_retry_returns_what_was_recorded_and_a_different_one_says_
     s.pages = vec!["index.html".into()];
     let tech = s.f.tech;
     let give = ToolCall::Delegate {
+        reuse: None,
         name: None,
         task: under(s.f.site, "Add rate limits"),
         effort: Effort::Low,
@@ -519,6 +523,7 @@ fn delegating_a_raised_task_at_the_size_it_has_records_no_second_size() {
         .task
         .id;
     let give = |size| ToolCall::Delegate {
+        reuse: None,
         name: None,
         task: Delegated::Raised(raised),
         effort: Effort::Low,
@@ -560,6 +565,7 @@ fn delegating_a_raised_task_at_the_size_it_has_records_no_second_size() {
 fn a_parent_is_inferred_only_when_one_candidate_remains_and_otherwise_listed() {
     let mut s = scene();
     let give = |title: &str| ToolCall::Delegate {
+        reuse: None,
         name: None,
         task: new_task(title),
         effort: Effort::Low,
@@ -569,6 +575,7 @@ fn a_parent_is_inferred_only_when_one_candidate_remains_and_otherwise_listed() {
     };
     assert!(s.call(s.f.tech, &give("One candidate")).is_ok());
     let other = ToolCall::Delegate {
+        reuse: None,
         name: None,
         task: under(s.f.brief, "A second story"),
         effort: Effort::High,

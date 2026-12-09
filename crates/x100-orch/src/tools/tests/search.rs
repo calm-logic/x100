@@ -179,6 +179,7 @@ fn a_planned_task_is_found_under_new_idea_with_the_id_a_discard_needs() {
 fn search_tasks_shows_each_status_with_its_review_state() {
     let mut s = scene();
     let polish = ToolCall::Delegate {
+        reuse: None,
         name: Some("Polish".into()),
         task: Delegated::New {
             title: "Polish the footer".into(),

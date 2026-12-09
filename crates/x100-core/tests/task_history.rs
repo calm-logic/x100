@@ -66,6 +66,7 @@ impl Log {
             },
             opening: match to {
                 Some(assignee) => Opening::Delegated(Assignment {
+                    reuse: None,
                     delegator: Party::Builder,
                     parent_run: None,
                     assignee,
@@ -108,6 +109,7 @@ impl Log {
             },
         });
         self.push(ProjectEvent::RunOpened(Run {
+            continues: None,
             id: lease.run,
             agent: WORKER,
             purpose: RunPurpose::Work,
@@ -143,6 +145,8 @@ fn project() -> Log {
             remote_repo: false,
             specs: true,
             spec_dir: "specs".into(),
+            max_delegation_depth: x100_core::project::MAX_DELEGATION_DEPTH,
+            max_open_children: x100_core::project::MAX_OPEN_CHILDREN,
             after_merge: None,
             allowed: BTreeSet::new(),
             reflection: Default::default(),
