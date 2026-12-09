@@ -74,7 +74,8 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     (`archive_unarchive_and_delete_project_respects_remote_cleanup_scope`,
     `a_codex_terminal_connection_left_by_a_killed_daemon_is_gone_after_a_restart` and
     `a_reference_works_only_where_allowed_and_the_value_is_found_nowhere`), each of which then passed three times
-    alone; the Stateright models (26), the protocol document's tests (6) and the stored-log round trip pass. None
+    alone. After one more change, a single `ProjectState::name_of` for four copies, x100-core, x100-client,
+    x100-mcp, x100-bench and x100-app ran again (613 of 613). The Stateright models (26), the protocol document's tests (6) and the stored-log round trip pass. None
     was skipped through `X100_SKIP`. The orchestrator's full run of ce18a745 passed 1,896 of 1,896 before the
     repair; a full run of the repair is still to do. Not verified on macOS.
   - Left for K5b2: `delegate { reuse }` of a finished run and its wording in the guide and skills, discovery of

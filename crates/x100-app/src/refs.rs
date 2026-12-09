@@ -55,7 +55,7 @@ pub fn named(p: &ProjectState, found: Ref) -> Option<Named> {
                 Route::BuilderToLead | Route::BuilderToAgent { .. } => "your message".to_owned(),
                 Route::LeadToBuilder => "the project lead's message".to_owned(),
                 Route::DaemonToBuilder => "x100's notice".to_owned(),
-                Route::Between { from, .. } => format!("message from {}", name_of(p, from)),
+                Route::Between { from, .. } => format!("message from {}", p.name_of(from)),
             }))
         }
         Ref::File(id) => p.file(id).map(|f| link(f.file.name.clone())),
@@ -121,13 +121,8 @@ pub fn comment(p: &ProjectState, id: CommentId) -> Option<&Comment> {
 fn party(p: &ProjectState, by: Party) -> String {
     match by {
         Party::Builder => "you".into(),
-        Party::Agent(a) => name_of(p, a),
+        Party::Agent(a) => p.name_of(a),
     }
-}
-
-fn name_of(p: &ProjectState, a: x100_core::id::AgentId) -> String {
-    p.agent(a)
-        .map_or_else(|| "an agent".into(), |r| r.name.clone())
 }
 
 fn find(thread: &[x100_core::comment::ThreadEntry], id: CommentId) -> Option<&Comment> {

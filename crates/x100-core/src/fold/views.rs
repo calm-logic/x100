@@ -486,6 +486,11 @@ impl ProjectState {
         self.project.as_ref().is_some_and(|p| p.lead == agent)
     }
 
+    pub fn name_of(&self, agent: AgentId) -> String {
+        self.agent(agent)
+            .map_or_else(|| "an agent".into(), |a| a.name.clone())
+    }
+
     pub fn latest_run(&self, agent: AgentId) -> Option<&RunRecord> {
         self.newest_run(agent, |_| true)
     }

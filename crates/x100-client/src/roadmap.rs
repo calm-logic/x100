@@ -515,7 +515,7 @@ impl Thread {
         let said = p.thread(on.clone())?;
         let reaches = p
             .comment_route(on.clone())
-            .map_or_else(|| "the project lead".to_owned(), |a| name_of(p, a));
+            .map_or_else(|| "the project lead".to_owned(), |a| p.name_of(a));
         let mut entries = Vec::with_capacity(said.len() + 1);
         let (title, about, specs, finished) = match &on {
             Target::Task(id) => {
@@ -747,15 +747,10 @@ pub fn recorded(e: &x100_core::evidence::Evidence) -> String {
     }
 }
 
-fn name_of(p: &ProjectState, a: AgentId) -> String {
-    p.agent(a)
-        .map_or_else(|| "an agent".into(), |a| a.name.clone())
-}
-
 fn party(p: &ProjectState, by: Party) -> String {
     match by {
         Party::Builder => "You".into(),
-        Party::Agent(a) => name_of(p, a),
+        Party::Agent(a) => p.name_of(a),
     }
 }
 
@@ -764,7 +759,7 @@ fn who(p: &ProjectState, by: Party) -> Who {
         Party::Builder => Who::Builder,
         Party::Agent(id) => Who::Agent {
             id,
-            name: name_of(p, id),
+            name: p.name_of(id),
         },
     }
 }

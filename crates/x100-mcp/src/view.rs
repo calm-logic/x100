@@ -8,7 +8,7 @@ use x100_client::{daemon_settings, output_log, review, words};
 use x100_core::comment::Target;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::{ChatItem, DaemonState, ProjectState, WaitingKind};
-use x100_core::id::{AgentId, FileId, ProjectId, TaskId};
+use x100_core::id::{FileId, ProjectId, TaskId};
 use x100_core::message::Route;
 use x100_core::party::Party;
 use x100_core::spec::{SpecList, SpecText};
@@ -37,13 +37,8 @@ fn clip(text: &str, max: usize) -> String {
 fn party(p: &ProjectState, by: Party) -> String {
     match by {
         Party::Builder => "You".into(),
-        Party::Agent(a) => name_of(p, a),
+        Party::Agent(a) => p.name_of(a),
     }
-}
-
-fn name_of(p: &ProjectState, a: AgentId) -> String {
-    p.agent(a)
-        .map_or_else(|| "an agent".into(), |r| r.name.clone())
 }
 
 pub fn task_code(p: &ProjectState, task: TaskId) -> String {
@@ -518,7 +513,7 @@ pub fn task(p: &ProjectState, task: TaskId) -> Option<String> {
             let _ = writeln!(
                 out,
                 "Assignee: {} ({}) · {status} · effort {}",
-                name_of(p, a.assignee),
+                p.name_of(a.assignee),
                 a.assignee,
                 words::effort(a.effort)
             );
