@@ -803,3 +803,44 @@ fn a_tasks_link_opens_its_heading_shows_missing_and_hides_with_specs_off() {
         bounds(vcx, "task-spec-missing-0").is_some()
     });
 }
+
+#[test]
+fn the_primary_actions_are_glass_buttons() {
+    let mut o = script();
+    assert!(
+        bounds(&mut o.vcx, "primary-send").is_none(),
+        "Send stays hidden until the composer has content"
+    );
+    o.click(format!("tab-{}", Tab::Settings.name()));
+    o.pump_until("Settings is drawn", |vcx| {
+        bounds(vcx, "decision-add-open").is_some()
+    });
+    assert!(
+        bounds(&mut o.vcx, "primary-decision-add-open").is_none(),
+        "Settings buttons do not use the special glass button style"
+    );
+    let (window, project) = (o.window, o.project);
+    let composer = o.vcx.read(|cx| {
+        let chat = window
+            .read(cx)
+            .unwrap()
+            .project(project)
+            .unwrap()
+            .chat
+            .clone();
+        chat.read(cx).composer().clone()
+    });
+    o.vcx
+        .update(|window, cx| composer.update(cx, |c, cx| c.focus(window, cx)));
+    o.vcx.simulate_input("Forest greens.");
+    pump(&mut o.vcx);
+    assert!(
+        bounds(&mut o.vcx, "primary-send").is_some(),
+        "Send in the composer"
+    );
+    let before = o.state().messages().count();
+    click(&mut o.vcx, "send");
+    o.until_state("the message reaches the daemon", move |s| {
+        s.messages().count() > before
+    });
+}

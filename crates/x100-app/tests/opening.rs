@@ -55,3 +55,49 @@ fn the_app_shows_before_the_daemon_answers_and_fills_in_when_it_does() {
     assert!(bounds(&mut vcx, "instead-of-projects").is_none());
     assert!(!failed.get());
 }
+
+#[test]
+fn the_source_picker_filters_and_explains_setup_before_opening_a_project() {
+    let mut run = Run::start();
+    let client = run.client();
+    let (_window, mut vcx) = run.open(client.clone());
+    pump_until(&mut vcx, "sources appear", |vcx| {
+        bounds(vcx, "project-picker").is_some()
+    });
+    for source in [
+        "project-source-New project",
+        "project-source-Local folder",
+        "project-source-Repository",
+    ] {
+        assert!(bounds(&mut vcx, source).is_some());
+    }
+    vcx.simulate_input("repos");
+    pump(&mut vcx);
+    assert!(bounds(&mut vcx, "project-source-New project").is_none());
+    vcx.simulate_keystrokes("enter");
+    pump(&mut vcx);
+    assert!(bounds(&mut vcx, "project-source-GitHub").is_some());
+    click(&mut vcx, "project-source-GitLab");
+    assert!(bounds(&mut vcx, "project-picker-error").is_some());
+    vcx.simulate_keystrokes("backspace");
+    pump(&mut vcx);
+    assert!(bounds(&mut vcx, "project-source-Local folder").is_some());
+    vcx.simulate_keystrokes("escape");
+    pump(&mut vcx);
+    assert!(bounds(&mut vcx, "project-picker").is_none());
+    click(&mut vcx, "new-project");
+    new_from_picker(&mut vcx, "Arrival");
+    assert!(client.with_state(|s| {
+        s.projects
+            .values()
+            .any(|p| p.project().map(|p| p.name()) == Some("Arrival") && p.leases().count() == 0)
+    }));
+}
+
+struct Open {
+    run: Run,
+    client: Client,
+    project: ProjectId,
+    window: WindowHandle<Shell>,
+    vcx: VisualTestContext,
+}
