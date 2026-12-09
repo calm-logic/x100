@@ -346,7 +346,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 (
                     "text",
                     text(
-                        "What to post. On task threads you may @mention workers by @Role or @agt_... id.",
+                        "What to post. On task threads you may @mention an agent by its id (@agt_...); a name alerts no one.",
                     ),
                 ),
             ],

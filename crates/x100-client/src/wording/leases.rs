@@ -158,8 +158,8 @@ fn next_task(n: NextTask) -> &'static str {
             "its agent moved on to its next task, and its conversation could not go with it"
         }
         NextTask::Kept => {
-            "its agent needed its connection slot for another of its tasks; its conversation can \
-             resume on its own task"
+            "its agent needed its connection for another of its runs; its conversation can \
+             resume on this one"
         }
     }
 }

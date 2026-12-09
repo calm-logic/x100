@@ -426,6 +426,14 @@ fn a_delegate_mints_a_fresh_agent_and_opens_its_run_with_the_task_in_one_commit(
         unnamed.agent(minted(&unnamed, "A task")).unwrap().name,
         "A task"
     );
+    let blank = s.folds(
+        s.f.backend,
+        &named(Some("  "), "Check the links", Effort::Low),
+    );
+    assert_eq!(
+        blank.agent(minted(&blank, "Check the links")).unwrap().name,
+        "Check the links"
+    );
     for lead in ["Lead", " lead "] {
         let refused = s.refused(s.f.backend, &named(Some(lead), "Docs", Effort::Low));
         assert!(refused.contains("project lead's name"), "{refused}");

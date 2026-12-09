@@ -18,6 +18,13 @@ pub fn takes_leads_name(name: &str) -> bool {
     name.trim().eq_ignore_ascii_case(LEAD_NAME)
 }
 
+pub fn agent_name(given: Option<&str>, title: &str) -> String {
+    match given.map(str::trim) {
+        Some(name) if !name.is_empty() => name.to_owned(),
+        _ => name_from_title(title),
+    }
+}
+
 pub fn name_from_title(title: &str) -> String {
     let words: Vec<&str> = title.split_whitespace().take(3).collect();
     let name = words.join(" ");

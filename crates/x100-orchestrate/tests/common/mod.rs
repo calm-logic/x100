@@ -33,7 +33,6 @@ nodes:
     resources: [build]
     est_min: 15
     budget_min: 35
-    reuse: relevant
     skills: [build-and-verify]
     accept: { cmd: "./test-targeted server", cache: use }
   - id: ui

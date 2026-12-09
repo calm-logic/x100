@@ -653,8 +653,8 @@ fn comment_text(state: &ProjectState, on: &Target, id: CommentId) -> String {
          that task, take it up with `start_task` and delegate it, and say so in your reply."
         } else if finished {
             "\nThat work is finished. Reply in its thread with `post` and `in_reply_to` if a \
-         response is needed. If the comment asks for a change, raise a follow-up (if you are a \
-         manager) or mention your manager on the thread."
+         response is needed. If the comment asks for a change, raise it with `raise_task` under \
+         that task and say so in your reply."
         } else {
             "\nAct on it in your work, and reply in its thread with `post` and `in_reply_to` if a \
          response or clarification is needed (no need to post an acknowledgment-only reply if \

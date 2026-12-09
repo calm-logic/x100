@@ -320,10 +320,7 @@ pub(super) fn schedule(at: &At, when: Schedule, does: &JobRequest) -> Result<Pla
                 )?;
             ProjectJob::Delegate {
                 scheduled_by: me,
-                name: name.map_or_else(
-                    || x100_core::agent::name_from_title(&title),
-                    |n| n.trim().to_owned(),
-                ),
+                name: x100_core::agent::agent_name(name.as_deref(), &title),
                 title,
                 ask,
                 effort,

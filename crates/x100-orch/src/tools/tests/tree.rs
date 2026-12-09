@@ -578,25 +578,20 @@ fn evidence_comments_share_the_task_thread_and_a_standalone_file_takes_none() {
     assert!(file_err.contains("only allowed on tasks"), "{file_err}");
 }
 
-#[test]
-fn task_comments_alert_the_agent_mentioned_by_id_and_not_the_reviewer_or_author() {
-    let s = scene();
+fn alerted_by(s: &Scene, body: &str) -> Vec<AgentId> {
     let (id, _, events) = crate::comments::post(
         &s.state,
         &s.clock,
         Party::Agent(s.f.backend),
         Target::Task(s.f.api),
-        &format!(
-            "Need @{} to check the response schema before I report. @Frontend by name is no one.",
-            s.f.frontend
-        ),
+        body,
         None,
         None,
         &[],
         &[],
     )
     .expect("comment succeeds");
-    let alerted: Vec<_> = events
+    events
         .iter()
         .filter_map(|(_, e)| match e {
             x100_core::event::ProjectEvent::Agent {
@@ -609,7 +604,19 @@ fn task_comments_alert_the_agent_mentioned_by_id_and_not_the_reviewer_or_author(
             } if *comment == id => Some(*agent),
             _ => None,
         })
-        .collect();
+        .collect()
+}
+
+#[test]
+fn task_comments_alert_the_agent_mentioned_by_id_and_not_the_reviewer_or_author() {
+    let s = scene();
+    let alerted = alerted_by(
+        &s,
+        &format!(
+            "Need @{} to check the response schema before I report.",
+            s.f.frontend
+        ),
+    );
     assert!(
         !alerted.contains(&s.f.tech),
         "the reviewer is not woken by rework comments: {alerted:?}"
@@ -622,6 +629,16 @@ fn task_comments_alert_the_agent_mentioned_by_id_and_not_the_reviewer_or_author(
         !alerted.contains(&s.f.backend),
         "author not alerted: {alerted:?}"
     );
+}
+
+#[test]
+fn a_mention_by_name_alerts_no_one() {
+    let s = scene();
+    let named = s.state.agent(s.f.frontend).unwrap().name.clone();
+    let by_name = alerted_by(&s, &format!("@{named} please check the schema."));
+    let unmentioned = alerted_by(&s, &format!("{named} please check the schema."));
+    assert!(!by_name.contains(&s.f.frontend), "{by_name:?}");
+    assert_eq!(by_name, unmentioned, "the name adds no one");
 }
 
 #[test]
@@ -1040,4 +1057,42 @@ fn reopening_cancelled_agent_work_drops_the_old_assignment_and_slot() {
     let r = state.task(task).unwrap();
     assert!(matches!(r.state, TaskState::Open));
     assert!(r.assigned_to_builder && r.scheduled.is_none());
+}
+
+#[test]
+fn a_scheduled_delegation_whose_scheduler_has_no_open_run_goes_under_the_project_leads_run() {
+    let s = scene();
+    let lead = s.f.lead;
+    let by = s
+        .state
+        .agents()
+        .filter(|a| a.id != lead && a.state != x100_core::agent::AgentState::Retired)
+        .find(|a| s.state.latest_run(a.id).is_some_and(|r| !r.is_open()))
+        .expect("an agent whose run has closed")
+        .id;
+    let job = x100_core::job::Job {
+        id: x100_core::id::JobId::from_u128(77),
+        when: x100_core::job::Schedule::Once { at: s.clock.now() },
+        does: x100_core::job::ProjectJob::Delegate {
+            scheduled_by: by,
+            name: "Later".into(),
+            title: "Later work".into(),
+            ask: "Do it.".into(),
+            effort: Effort::Low,
+            parent: None,
+            parent_tier: None,
+        },
+    };
+    let daemon = x100_core::fold::DaemonState::default();
+    let events = crate::jobs::fired(&s.state, &daemon, &s.clock, &job, s.clock.now());
+    let run = events
+        .iter()
+        .find_map(|(_, e)| match e {
+            x100_core::event::ProjectEvent::RunOpened(r) => Some(r.clone()),
+            _ => None,
+        })
+        .expect("the delegation opens a run");
+    let lead_run = s.state.latest_run(lead).map(|r| r.run.id);
+    assert!(lead_run.is_some());
+    assert_eq!(run.parent, lead_run, "under the project lead's run");
 }

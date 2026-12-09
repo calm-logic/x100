@@ -102,7 +102,7 @@ These are the product's behaviour, not suggestions. Other documents cite them by
 6. Each agent is autonomous inside the project's budget and effort range, and may delegate parts of its task to
    fresh agents, competing strategies included, each in its own branch and sandbox. **Decided by the owner,
    2026-12-01:** scheduling is x100's job, not the delegators'. Every task delegated is Pending, with nothing
-   delivered and no branch made, and the delegator is told its place. x100 starts each agent on its Pending work
+   delivered and no branch made, and the delegator is told it starts when there is room (a fresh agent has no queue to give it a place in). x100 starts each agent on its Pending work
    as it has room, one task at a time (the rule was 1 In progress and 3 In review; one task at a time by the
    owner's plan of record, 2026-12-05, sections 15 and 15.1): urgent first, then normal, then later, and the one assigned first within each. The agent calls
    `start_task`, which makes it In progress. Changes requested always go to their assignee.
@@ -115,7 +115,7 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    once the work it delegated under it is in: while a task under it is queued, in progress or waits for its
    review, a completed report is refused, naming each such task and what to do. A failed report always goes, so an agent
    can always give up.
-9. An agent may message the agent of its parent run or an agent it delegated to for direct run-to-run steering and questions (`message { to: agent }`, delivered as an input item in the recipient's run thread). The project lead talks to the builder in the lead thread with `post { to: "lead" }` (including question cards). Task discussions stay on their threads via `post`, which carries zero state changes. The owner decided this on 2026-12-03 and updated it with K3b on 2026-12-07; spec discussions were dropped on 2026-12-08 (owner, Q7).
+9. An agent may message the agent of its parent run, or any agent whose run is under its own in the run lineage, for direct run-to-run steering and questions (`message { to: agent }`, delivered as an input item in the recipient's run thread). The project lead talks to the builder in the lead thread with `post { to: "lead" }` (including question cards). Task discussions stay on their threads via `post`, which carries zero state changes. The owner decided this on 2026-12-03 and updated it with K3b on 2026-12-07; spec discussions were dropped on 2026-12-08 (owner, Q7).
 10. No agent is tied to a connection or a provider. A task runs within the project's effort range, Low through Max
     for a new project, which the builder sets in Settings (owner's plan of record, 2026-12-05, section 18.1 point 1). The router can choose a different harness for each task and switch providers after a failure.
 11. There is no team to reshape (owner's plan of record, 2026-12-05, section 15): what a reflection changes is how the project lead
@@ -579,6 +579,8 @@ Each item is tagged:
   held wrongly with `x100 release-window` or the MCP tool `release_window`. The window then reads as unknown
   until its harness reports it again. When the window resets, queued work starts in order: work in flight, the project lead, runs that have delegated,
   then the rest, urgent before normal before later as the delegator marked them. The thresholds are settings.
+  "Runs that have delegated" replaced the leads by the owner's plan of record (2026-12-05) and the Sonnet check's
+  change 11, adopted by the owner on 2026-12-08.
 - **v1 (owner, 2026-11-17)** A project with an objective shows it here: which way is better, the current
   round's spend against the round's budget, the curve of the best score so far against money spent, and a
   table of rounds, newest first, with how each ended, its score or why it has none, the best so far, what it

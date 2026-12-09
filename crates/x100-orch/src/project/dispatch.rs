@@ -223,7 +223,7 @@ impl Loop {
             return false;
         }
         for (other, _) in held {
-            self.end(other, RetireReason::NextTask(NextTask::NoSession), None)
+            self.end(other, RetireReason::NextTask(NextTask::Kept), None)
                 .await;
         }
         true

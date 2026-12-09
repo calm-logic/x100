@@ -105,7 +105,12 @@ fn delegated(
 ) -> Events {
     let agent = new_id(clock, AgentId::new);
     let id = new_id(clock, TaskId::new);
-    let parent_run = state.latest_run(by).map(|r| r.run.id);
+    let lead_run = || state.project().and_then(|p| state.latest_run(p.lead));
+    let parent_run = state
+        .latest_run(by)
+        .filter(|r| r.is_open())
+        .or_else(lead_run)
+        .map(|r| r.run.id);
     let task = Task {
         id,
         title: title.to_owned(),

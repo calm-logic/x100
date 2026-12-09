@@ -779,7 +779,10 @@ pub fn team(p: &ProjectState, d: &DaemonState) -> String {
     }
     let mut out = String::new();
     for row in rows {
-        let Some(agent) = p.agent(row.agent) else {
+        let Some(agent) = p
+            .agent(row.agent)
+            .filter(|a| a.state != x100_core::agent::AgentState::Retired)
+        else {
             continue;
         };
         let lease = match p.leases_of_run(row.run).last() {
@@ -1204,5 +1207,25 @@ mod lead_tests {
                 "`{name}` says the retired title: {text}"
             );
         }
+    }
+
+    #[test]
+    fn the_team_view_leaves_out_a_retired_agents_runs() {
+        let f = fernleaf();
+        let gone = f.marketing;
+        let d = DaemonState::default();
+        let before = team(&ProjectState::fold(&f.log).expect("the scenario folds"), &d);
+        assert!(before.contains(&gone.to_string()), "{before}");
+        let mut b = x100_core::testing::LogBuilder::after(f.log.clone());
+        b.push(
+            x100_core::party::Actor::Daemon,
+            x100_core::event::ProjectEvent::Agent {
+                agent: gone,
+                event: x100_core::agent::AgentEvent::Retired,
+            },
+        );
+        let text = team(b.state(), &d);
+        assert!(!text.contains(&gone.to_string()), "{text}");
+        assert!(text.contains(&f.tech.to_string()), "{text}");
     }
 }

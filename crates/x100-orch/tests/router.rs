@@ -463,7 +463,8 @@ async fn a_machine_at_its_cap_evicts_a_warm_connection_and_resumes_it_within_the
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_leaf_held_back_by_a_login_waits_for_its_delegators_warm_connection_and_never_retires_it() {
+async fn a_leaf_held_back_by_a_login_waits_for_its_delegators_warm_connection_and_never_retires_it()
+{
     const LOGIN: &str = "/home/builder/.cheap";
     let allowed: &[usize] = &[0];
     let one = DaemonSettings {
@@ -479,9 +480,10 @@ async fn a_leaf_held_back_by_a_login_waits_for_its_delegators_warm_connection_an
             .is_some_and(|d| matches!(d.state, LeaseState::Ended(_)))
     };
     let dev = |s: &ProjectState| s.agents().find(|a| a.name == "Dev").map(|a| a.id);
-    w.until("Dev waits for the login or the lead's connection ends", |s| {
-        dev(s).is_some_and(|d| waiting_for_room(s, d).is_some()) || lead_retired(s)
-    })
+    w.until(
+        "Dev waits for the login or the lead's connection ends",
+        |s| dev(s).is_some_and(|d| waiting_for_room(s, d).is_some()) || lead_retired(s),
+    )
     .await;
     let s = w.state();
     let (lead, dev) = (s.project().unwrap().lead, dev(&s).unwrap());

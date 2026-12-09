@@ -412,7 +412,7 @@ Errors: not_found
 
 ### `runs.list`
 
-Lists every run of a project, oldest first, as the lineage from the project lead: each run's id, its parent run, its agent's id and name, its purpose, the task it holds and that task's title (the project's name for a run that holds none), whether it continues an earlier run, its state (opened, working, waiting, warm, ended or failed), its latest lease's harness, model and effort, when it opened, was last active and ended, and what it spent.
+Lists every run of a project, oldest first, as the lineage from the project lead: each run's id, its parent run, its agent's id and name, its purpose, the task it holds and that task's title (the project's name for a run that holds none), its state (opened, working, waiting, warm, ended or failed), its latest lease's harness, model and effort, when it opened, was last active and ended, and what it spent.
 
 Params type `ListRuns`, result type `RunList`.
 

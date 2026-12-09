@@ -571,9 +571,10 @@ impl ProjectState {
             return None;
         }
         let mine: Vec<&RunRecord> = self
-            .runs
-            .values()
-            .filter(|r| r.run.agent == agent)
+            .lineage
+            .runs_of(agent)
+            .iter()
+            .filter_map(|run| self.runs.get(run))
             .collect();
         if mine.iter().any(|r| r.is_open()) {
             return None;

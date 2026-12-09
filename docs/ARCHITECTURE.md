@@ -182,7 +182,7 @@ Core entities (aligned with the 20-entity organisation model; the wire names are
 | `Environment` | First-class execution/deployment target (`0..*` per project): `Local` or `Homebox` remote, with `purpose` (`Compute`, `Preview`, `Development`, `Staging`, `Production`), optional `url`, and `status`. |
 | Spec file | A Markdown file under the project's `spec_dir` (default `specs`) in its repository, read through git at main's head. A spec item is a heading; a `SpecLink` is `path#anchor` (`x100-core/src/spec.rs`). No event or record holds a spec. |
 | `Task` | Work item with parent in task tree, linked `specs` (`Vec<SpecLink>`), touched `codebases`, delegator, assignee, effort, status (`NewIdea`, `Queued`, `InProgress`, `InReview`, `Promoting`, `Done`, `Discarded`), progress note, report, and thread. Supports `Verdict::Discard` for closing losing swarm tasks without merging: the task ends `Discarded`, keeping its assignment and report. |
-| `Comment` | Note on a `Task` (`Target::Task`; standalone `Target::File` comments are refused for new writes while kept foldable for stored logs), with optional `in_reply_to` and explicit `mentions` / `@Role` parsing. Alerts assignees, supervisor on assignee comment, and mentioned workers. |
+| `Comment` | Note on a `Task` (`Target::Task`; standalone `Target::File` comments are refused for new writes while kept foldable for stored logs), with optional `in_reply_to` and explicit `mentions` / `@agt_...` parsing. Alerts the assignee, the delegator on an assignee's comment, and the agents mentioned by id. |
 | `EvidenceItem` | First-class verification evidence (`BrowserRecording`, `Screenshot`, `CommandLog`, `Metric`, `Artifact`) linked to a `Task` and the `Environment` it was captured on (`captured_on`). |
 | `Codebase`, `Branch`, `CommitRecord` | First-class git repositories (`0..*` per project), per-`(Task, Codebase)` branches (one per agent that works on the task, `x100/<agent>-<task>`, with status `Active`/`Merged`/`Discarded`), and commit records linked to `(Codebase, Branch, Task, Worker)`. |
 | `Vault` & `Secret` (`Credential`) | Explicit `VaultScope::Global` and `VaultScope::Project(ProjectId)` vaults; workers see placeholder refs and scope via `list_secrets` and never raw secret values. |
@@ -1113,9 +1113,12 @@ Room comes from `machines.room`, which the tab asks for every five seconds while
   warm connection continues uncompacted so the provider's KV cache stays intact across related tasks. When compaction
   is needed and the harness cannot compact, the lease is retired (`CannotCompact`) and the next starts from a
   start pack.
-- **Retirement.** A connection is retired between tasks when it has carried `retire_after_tasks` (default 10), when
-  it is older than `retire_after_age` (default 4h), or when its warm period ends. Its context is judged only when
-  its agent's next turn is decided, as above, so a connection never needed again is not paid to compact.
+- **Retirement.** An agent other than the project lead retires when it has no open run, no live lease and no open or
+  queued task, and either it has had `retire_after_tasks` runs (default 10) or it has been quiet for
+  `retire_after_age` (default 4h) since its last run closed or its last lease ended. The same two settings replace a
+  warm connection between tasks: when it has carried `retire_after_tasks` tasks (`TooManyTasks`) or is older than
+  `retire_after_age` (`TooOld`). A connection also retires when its warm period ends. Its context is judged only
+  when its agent's next turn is decided, as above, so a connection never needed again is not paid to compact.
 - **Project lead session permanence.** While any project task is active (or an objective is running), the project lead's warm
   connection stays open past normal `WarmTooLong`, `TooManyTasks` and `TooOld` thresholds, and LRU slot eviction
   evicts non-project-lead connections before the project lead. The project lead's system guide instructs it to delegate incoming inbox
@@ -1312,8 +1315,8 @@ changes reach nothing, by the rule below.
 
 The daemon enforces it, and the prompts explain it. Every `delegate` mints a fresh agent; one named `Lead` is
 refused, since the project lead alone has that name. A scheduled job's `delegate` mints a fresh agent each time it
-fires. The project lead can `message` any agent it delegated to, as any agent can its children and its parent,
-but a message hands over no task.
+fires. Any agent can `message` the agent of its parent run, or any agent whose run is under its own in the run
+lineage, so the project lead can reach every agent; a message hands over no task.
 
 **decided (owner, 2026-11-14)** Git enforces it, and the prompts only explain it. The reason is what x100 can
 restrict for each harness. A terminal harness brings its own tools: Claude Code and Codex both write files
@@ -1545,7 +1548,7 @@ acts on one of the [API resources](#api-resources):
 |---|---|---|
 | `/projects/` | `set_preview` | `update_project_settings` |
 | `/tasks/` | `update_task`, `report`, `post`, `search_tasks`, `read_task`, `raise_task`, `start_task`, `cancel_task`, `reassign_task`, `set_task_size`, `delegate`, `review` (`Accept`, `SendBack`, `Discard`), `read_merge_request` | |
-| `/messages/` | `message` (the agent of its parent run, or an agent it delegated to) | |
+| `/messages/` | `message` (the agent of its parent run, or any agent whose run is under its own) | |
 | Waits & jobs | `wait`, `schedule` (Wake self, or Delegate), `cancel_job` | |
 | `/codebases/` | `list_codebases` | `add_codebase` |
 | `/environments/` | `list_environments`, `environments`, `env_http` | `upsert_environment` |
@@ -1567,7 +1570,7 @@ refused, saying which limit, and so is an id that is no file of the project's: t
 caller's project and the bytes in its store. It only reads, so the gate rules it `tool.recall`.
 The fake harness and Antigravity's ACP get the text alone. The builder or the project lead may change any of it.
 
-`update_task` carries the progress note with the share of the task that is done; a note without that share is a `post` on the task. An agent may `message` the agent of its parent run, or an agent it delegated to, for steering and questions. The project lead talks to the builder with `post { to: lead }`. Task work stays on its thread. The owner decided this on 2026-12-03; spec threads were dropped on 2026-12-08 (owner, Q7). Every agent may `delegate`, `review`, `raise_task` and `schedule(Delegate)`; only the project lead has `update_project_settings`, `add_codebase`, `upsert_environment`, `read_log`, `propose_change`, `list_integrations`, `link_project`, `upsert_homebox` and `deploy`. A driving coding agent may still use internal subagents inside its sandbox. Every tool call is an event and an `Action`, an entry in `/actions/`, which is where the gate sits.
+`update_task` carries the progress note with the share of the task that is done; a note without that share is a `post` on the task. An agent may `message` the agent of its parent run, or any agent whose run is under its own in the run lineage, for steering and questions. The project lead talks to the builder with `post { to: lead }`. Task work stays on its thread. The owner decided this on 2026-12-03; spec threads were dropped on 2026-12-08 (owner, Q7). Every agent may `delegate`, `review`, `raise_task` and `schedule(Delegate)`; only the project lead has `update_project_settings`, `add_codebase`, `upsert_environment`, `read_log`, `propose_change`, `list_integrations`, `link_project`, `upsert_homebox` and `deploy`. A driving coding agent may still use internal subagents inside its sandbox. Every tool call is an event and an `Action`, an entry in `/actions/`, which is where the gate sits.
 
 ## The task tree and threads
 
@@ -1596,11 +1599,11 @@ their report. There is no spec tool (owner's plan of record, 2026-12-05, section
 |---|---|
 | At the top | While the project's `specs` setting is on, the project lead links at least one spec heading. The builder may create a task from a title alone. Reflection's task names none: it is about the team, not the product. Nor does a round's task of the objective, which serves the builder's objective rather than a part of a spec. |
 | `delegate` | The new task goes under a task the delegator holds, or a planned one under it; left out, under the one task it holds. May attach `specs` to tie a story or worker task directly to spec headings. A raised task is delegated only by whoever holds the task above it, and one at the top only by the project lead, with `start_task`. A task the delegator holds with no tasks under it is handed on whole (`task: { held }`), opening nothing: only by the agent that holds it, only to one of its own agents, and never a task with parts or a reflection. |
-| `set_task_size` | Project lead and leads (`tool.routine`). Changes the size of a task the caller delegated, or raised and has not handed out, with a nonempty `why` that the timeline shows; refused for anyone else and for a number outside 1 to 5. See "Task size". |
+| `set_task_size` | Every agent (`tool.routine`). Changes the size of a task the caller delegated, or raised and has not handed out, with a nonempty `why` that the timeline shows; refused for anyone else and for a number outside 1 to 5. See "Task size". |
 | `search_tasks` | Read-only (`tool.recall`), offered to every agent. Finds tasks in any state, discarded included, by the Tasks tab's filter (see [The roadmap](#the-roadmap), "Filtering"): `query` (every word, ignoring case, in the number, id, title, ask, comments or spec links), `status` (any of `new_idea`, `queued`, `in_progress`, `assigned`, `in_review`, `promoting`, `done`, `discarded`, the shown status of "Task" under [State machines](#state-machines-to-make-explicit-and-verify), so `in_progress` is a task someone is on now and `assigned` one nobody is), `assignee` (agent ids or roles), `parent` (a task id or `T-` number), `under` (any task above), `spec` (a spec link as a task carries it, `path#anchor`, or its path or anchor alone; ignored while the project's `specs` setting is off), `priority`, `size`, `level`, `opened_after` and `opened_before`, combined, with `limit` (twenty by default, at most 100). Returns the matches in opening order with their stable roadmap numbers, and the total. The numbers are the roadmap's whatever the filter. The MCP `tasks` tool takes the same filter and reuses the same matching in `x100_core::task_search`. |
 | `read_task` | Read-only (`tool.recall`), offered to every agent. Reads one task by id or `T-` number: its ask, status, requestor and owner, progress, parent and subtasks, linked specs, attachments, merge and whole thread, as the fold holds them. The MCP `task` tool reads the same record. |
 | `discard_task` | A manager closes a planned task with a nonempty reason. The project lead can discard anywhere. Other managers can discard in a branch they hold or where they hand out the task. Planned descendants are discarded in the same append. A descendant that was taken up prevents discard. Each task retains its record, comments and reason. |
-| `raise_task` | Project lead and leads only (workers are not offered `raise_task` and calls from workers are refused, directing steps to `update_task` and bugs or follow-ups to their lead). Under any existing task, or at the top for the project lead with spec links. May attach `specs` at any level. Whoever holds the task above it, or the project lead, gets `Raised` in its inbox. |
+| `raise_task` | Every agent. Under any existing task, or at the top for the project lead with spec links. May attach `specs` at any level. Whoever holds the task above it, or the project lead, gets `Raised` in its inbox. |
 | `start_task` | The project lead takes up a planned task at the top, a follow-up under finished work, or a failed builder task left in `InReview`, as the builder's. Under live work the holder delegates it instead. A failed builder task in `InReview` can also be reported directly with `report`, which resumes it into `InProgress` before submitting the new report. |
 | A scheduled delegation | Under the task the scheduler held when it scheduled the job. |
 
@@ -1651,7 +1654,7 @@ of the removal: the log holds the removal, and the Log shows it. A report alread
 it had; its reviewer is told how many of them were removed since. A comment on a file removed before its owner
 reads it says so, and asks nothing of it.
 
-**Routing (Rules 1, 5, 6).** New comments are allowed only on tasks (`Target::Task`); standalone file comments (`Target::File`) are refused (evidence files redirect to their task's thread, while legacy `Target::File` comments remain foldable from stored logs). A comment fans out alerts in the same append (excluding the author, deduplicated) to: (a) the task's assignee when someone else comments, (b) the task's supervisor/delegator when the assignee comments on their own task, and (c) any live worker explicitly listed in `mentions` or `@mentioned` in the comment body (`@Role` or `@agt_...`). A retired target owner falls back up the hierarchy. Comment alerts never force acknowledgment-only replies, preventing ping-pong loops. A comment on finished work reopens nothing: it reaches the owner, which answers, and a change it asks for is raised as new work under the finished task. The project lead remains delegate-only (`branches::hands_out` enforced for Project lead only); non-project-lead managers are encouraged to delegate in prompts without a hard block on editing code.
+**Routing (Rules 1, 5, 6).** New comments are allowed only on tasks (`Target::Task`); standalone file comments (`Target::File`) are refused (evidence files redirect to their task's thread, while legacy `Target::File` comments remain foldable from stored logs). A comment fans out alerts in the same append (excluding the author, deduplicated) to: (a) the task's assignee when someone else comments, (b) the task's supervisor/delegator when the assignee comments on their own task, and (c) any live agent explicitly listed in `mentions` or `@mentioned` by id in the comment body (`@agt_...`; a name mentions no one). A retired target owner falls back to the agent of its parent run. Comment alerts never force acknowledgment-only replies, preventing ping-pong loops. A comment on finished work reopens nothing: it reaches the owner, which answers, and a change it asks for is raised as new work under the finished task. The project lead remains delegate-only (`branches::hands_out` enforced for the project lead only); other agents that delegate may still edit code.
 
 **Roll-up.** `ProjectState::rollup` gives each task's phase over its branch: Active while anything in it is in
 progress, in review or promoting, Planned while nothing is and something is a new idea, Done once all of it is,

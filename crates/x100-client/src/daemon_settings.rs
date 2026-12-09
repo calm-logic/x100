@@ -223,8 +223,8 @@ impl Field {
         match self {
             F::RetireAtContext => "Keep a connection's context under",
             F::CompactAtContext => "Compact after a task at context",
-            F::RetireAfterTasks => "Retire a connection after tasks",
-            F::RetireAfterAge => "Retire a connection at age",
+            F::RetireAfterTasks => "Retire an agent after runs",
+            F::RetireAfterAge => "Retire an idle agent after",
             F::StallTimeout => "Stall timeout",
             F::UpgradeWait => "Wait for a quiet moment to upgrade",
             F::LastTurnLimit => "Last turn of a handoff",
@@ -269,8 +269,14 @@ impl Field {
                  reaches this share of its model's window, before it would be forced to. At 0, it \
                  compacts after every accepted task."
             }
-            F::RetireAfterTasks => "A connection is replaced once it has carried this many tasks.",
-            F::RetireAfterAge => "A connection is replaced once it has been alive this long.",
+            F::RetireAfterTasks => {
+                "An agent with no open work retires once it has had this many runs, and a warm \
+                 connection is replaced once it has carried this many tasks."
+            }
+            F::RetireAfterAge => {
+                "An agent with no open work retires once it has been quiet this long, and a warm \
+                 connection is replaced once it has been alive this long."
+            }
             F::StallTimeout => {
                 "A connection silent this long has failed and is taken over. While a command it \
                  started still runs, it gets six times as long."
