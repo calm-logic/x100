@@ -1,7 +1,7 @@
 use x100_core::agent::{Agent, AgentEvent};
 use x100_core::effort::Effort;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
-use x100_core::fold::{Corrupt, RunPhase};
+use x100_core::fold::{Corrupt, ProjectState, RunPhase};
 use x100_core::id::{AgentId, RunId};
 use x100_core::party::Actor;
 use x100_core::run::{LeaseStart, Run, RunEvent, RunPurpose};
@@ -127,4 +127,30 @@ fn a_busy_agent_is_given_no_second_lease() {
     };
     let err = probe.state().clone().apply(&second).unwrap_err();
     assert_eq!(*err.cause, Corrupt::AgentFull(live));
+}
+
+#[test]
+fn an_agent_whose_open_run_delegated_stays_a_delegator_when_it_opens_a_later_run() {
+    let Chain { f, mut b, docs, .. } = chain();
+    let task_run = b.state().latest_run(docs).unwrap().run.id;
+    assert!(b.state().delegates(docs));
+    let parent = b.state().parent_run_of(docs);
+    b.push(
+        Actor::Daemon,
+        ProjectEvent::RunOpened(Run {
+            id: RunId::from_u128(4343),
+            agent: docs,
+            purpose: RunPurpose::Work,
+            task: None,
+            parent,
+        }),
+    );
+    let s = b.state();
+    assert_eq!(s.latest_run(docs).unwrap().run.id, RunId::from_u128(4343));
+    assert!(s.runs().any(|r| r.run.id == task_run && r.is_open()));
+    assert!(s.delegates(docs), "its open task run still waits on Proof");
+    assert_eq!(s.parent_of(docs), Some(f.backend));
+
+    let back: ProjectState = serde_json::from_str(&serde_json::to_string(s).unwrap()).unwrap();
+    assert_eq!(&back, s, "a loaded snapshot rebuilds the lineage");
 }

@@ -151,10 +151,7 @@ impl LogBuilder {
             task: Some(task),
             parent: Some(lease.run),
         };
-        self.push(
-            Actor::Agent(self.agent_of(lease)),
-            ProjectEvent::RunOpened(run),
-        );
+        self.push(Actor::Daemon, ProjectEvent::RunOpened(run));
     }
 
     pub fn open_delegated(

@@ -3,6 +3,7 @@ mod after_merge;
 mod control;
 mod entities;
 mod gate;
+mod lineage;
 mod review;
 mod rounds;
 mod signals;
@@ -23,6 +24,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use self::gate::GateIndex;
+use self::lineage::LineageIndex;
 pub use self::rounds::{CurvePoint, ObjectiveRecord, RoundRecord};
 use super::records::{
     ActionRecord, AgentRecord, ChatEntry, EvidenceEntry, FileRecord, JobRecord, LeaseRecord,
@@ -144,6 +146,8 @@ pub struct ProjectState {
     pub(super) evidences: BTreeMap<EvidenceId, EvidenceEntry>,
     #[serde(skip)]
     pub(super) gate: GateIndex,
+    #[serde(skip)]
+    pub(super) lineage: LineageIndex,
 }
 
 impl Serialize for ProjectState {
@@ -156,6 +160,7 @@ impl<'de> Deserialize<'de> for ProjectState {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let mut state = ProjectState::deserialize(deserializer)?;
         state.gate = GateIndex::of(&state.actions, &state.tasks);
+        state.lineage = LineageIndex::of(&state.runs);
         Ok(state)
     }
 }

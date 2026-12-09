@@ -51,6 +51,7 @@ impl ProjectState {
                 checkpoint: None,
             },
         );
+        self.lineage.opened(r);
         ch.part(ProjectPart::Team)
             .record(record)
             .record(Record::Agent(r.agent));

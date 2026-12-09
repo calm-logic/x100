@@ -487,13 +487,16 @@ impl ProjectState {
     }
 
     pub fn latest_run(&self, agent: AgentId) -> Option<&RunRecord> {
-        let mut runs: Vec<&RunRecord> = self
-            .runs
-            .values()
-            .filter(|r| r.run.agent == agent)
-            .collect();
-        runs.sort_by_key(|r| (r.is_open(), r.opened, r.run.id));
-        runs.pop()
+        self.newest_run(agent, |_| true)
+    }
+
+    fn newest_run(&self, agent: AgentId, keep: impl Fn(&RunRecord) -> bool) -> Option<&RunRecord> {
+        self.lineage
+            .runs_of(agent)
+            .iter()
+            .filter_map(|id| self.runs.get(id))
+            .filter(|r| keep(r))
+            .max_by_key(|r| (r.is_open(), r.opened_at))
     }
 
     pub fn parent_of(&self, agent: AgentId) -> Option<AgentId> {
@@ -509,10 +512,7 @@ impl ProjectState {
     }
 
     pub fn parent_run_of(&self, agent: AgentId) -> Option<RunId> {
-        self.runs
-            .values()
-            .filter(|r| r.run.agent == agent && r.run.parent.is_some())
-            .max_by_key(|r| (r.is_open(), r.opened_at))
+        self.newest_run(agent, |r| r.run.parent.is_some())
             .and_then(|r| r.run.parent)
     }
 
@@ -521,19 +521,38 @@ impl ProjectState {
     }
 
     pub fn children(&self, agent: AgentId) -> Vec<AgentId> {
-        self.agents
-            .values()
-            .filter(|a| a.state != AgentState::Retired && a.id != agent)
-            .filter(|a| self.parent_of(a.id) == Some(agent))
-            .map(|a| a.id)
+        let delegated = self
+            .lineage
+            .runs_of(agent)
+            .iter()
+            .flat_map(|run| self.lineage.children_of(*run))
+            .filter_map(|child| self.runs.get(child))
+            .map(|child| child.run.agent);
+        let lead = self.is_lead(agent);
+        let unparented = self
+            .agents
+            .keys()
+            .copied()
+            .filter(move |_| lead)
+            .filter(|a| self.parent_run_of(*a).is_none());
+        delegated
+            .chain(unparented)
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .filter(|a| *a != agent && self.parent_of(*a) == Some(agent))
+            .filter(|a| {
+                self.agents
+                    .get(a)
+                    .is_some_and(|r| r.state != AgentState::Retired)
+            })
             .collect()
     }
 
     pub fn delegates(&self, agent: AgentId) -> bool {
         self.is_lead(agent)
-            || self
-                .latest_run(agent)
-                .is_some_and(|r| r.is_open() && self.has_delegated(r.run.id))
+            || self.lineage.runs_of(agent).iter().any(|run| {
+                self.runs.get(run).is_some_and(RunRecord::is_open) && self.has_delegated(*run)
+            })
     }
 
     pub fn retires_at(
@@ -597,7 +616,7 @@ impl ProjectState {
     }
 
     pub fn has_delegated(&self, run: RunId) -> bool {
-        self.runs.values().any(|r| r.run.parent == Some(run))
+        !self.lineage.children_of(run).is_empty()
     }
 
     pub fn trail(&self, agent: AgentId) -> Vec<AgentId> {
