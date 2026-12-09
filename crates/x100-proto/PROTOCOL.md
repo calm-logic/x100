@@ -512,7 +512,8 @@ Errors: not_found
         "view": "headless",
         "why": {
           "continued": {
-            "from": "run_01M74XBRM00000000000000007"
+            "from": "run_01M74XBRM00000000000000007",
+            "why": "no_session"
           }
         }
       },
