@@ -189,10 +189,10 @@ impl Loop {
             .live
             .iter()
             .filter(|(s, l)| !exclude.contains(s) && l.state == LiveState::Warm)
+            .filter(|(s, _)| !(spare_managers && managers.contains(&s.0)))
             .min_by_key(|(s, l)| {
                 let is_lead = lead == Some(s.0);
                 (
-                    spare_managers && managers.contains(&s.0),
                     is_lead,
                     l.warm_since.unwrap_or(Timestamp::from_millis(0)),
                     **s,

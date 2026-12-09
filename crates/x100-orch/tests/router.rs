@@ -413,14 +413,18 @@ async fn nothing_compatible_the_agent_waits_its_parent_is_told_and_it_starts_whe
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_login_at_its_cap_evicts_a_warm_connection_and_resumes_it_within_the_cap() {
-    const LOGIN: &str = "/home/builder/.cheap";
+async fn a_machine_at_its_cap_evicts_a_warm_connection_and_resumes_it_within_the_cap() {
     let allowed: &[usize] = &[0];
-    let one = DaemonSettings {
-        terminal_connections_per_login: 1,
-        ..DaemonSettings::default()
-    };
-    let w = world_on(Some(allowed), Money::from_dollars(50), &[(0, LOGIN)], one).await;
+    let w = world(Some(allowed), Money::from_dollars(50)).await;
+    w.daemon
+        .append(
+            Actor::Builder,
+            x100_core::event::DaemonEvent::MachineCapSet {
+                machine: MACHINE,
+                cap: 1,
+            },
+        )
+        .unwrap();
     w.send("Start: first\nLevel: low").await;
     w.until("the task is done", |s| done(s, "first")).await;
     w.settle().await;
@@ -454,7 +458,48 @@ async fn a_login_at_its_cap_evicts_a_warm_connection_and_resumes_it_within_the_c
         replay.apply(&e).unwrap();
         most = most.max(lives(&replay));
     }
-    assert_eq!(most, 1, "never two live on the login");
+    assert_eq!(most, 1, "never two live on the machine");
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_leaf_held_back_by_a_login_waits_for_its_delegators_warm_connection_and_never_retires_it() {
+    const LOGIN: &str = "/home/builder/.cheap";
+    let allowed: &[usize] = &[0];
+    let one = DaemonSettings {
+        terminal_connections_per_login: 1,
+        ..DaemonSettings::default()
+    };
+    let w = world_on(Some(allowed), Money::from_dollars(50), &[(0, LOGIN)], one).await;
+    w.send("Start: first\nLevel: low").await;
+    let lead_retired = |s: &ProjectState| {
+        let lead = s.project().unwrap().lead;
+        leases(s, lead)
+            .first()
+            .is_some_and(|d| matches!(d.state, LeaseState::Ended(_)))
+    };
+    let dev = |s: &ProjectState| s.agents().find(|a| a.name == "Dev").map(|a| a.id);
+    w.until("Dev waits for the login or the lead's connection ends", |s| {
+        dev(s).is_some_and(|d| waiting_for_room(s, d).is_some()) || lead_retired(s)
+    })
+    .await;
+    let s = w.state();
+    let (lead, dev) = (s.project().unwrap().lead, dev(&s).unwrap());
+    assert!(s.delegates(lead), "the project lead has delegated");
+    assert_eq!(
+        leases(&s, lead)[0].state,
+        LeaseState::Warm,
+        "the delegator's warm connection keeps its slot"
+    );
+    assert!(
+        waiting_for_room(&s, dev)
+            .unwrap()
+            .contains(&Incompatible::LoginFull {
+                login: x100_core::harness::Login(LOGIN.into())
+            }),
+        "Dev waits for the login"
+    );
+    assert!(leases(&s, dev).is_empty(), "Dev has not started");
     w.finish().await;
 }
 
