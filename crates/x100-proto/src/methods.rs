@@ -117,6 +117,14 @@ methods! {
     /// its capture is partial.
     ListThreads, "threads.list", ListThreads => ThreadList, [NotFound];
 
+    /// Lists every run of a project, oldest first, as the lineage from the project lead: each
+    /// run's id, its parent run, its agent's id and name, its purpose, the task it holds and that
+    /// task's title (the project's name for a run that holds none), whether it continues an
+    /// earlier run, its state (opened, working, waiting, warm, ended or failed), its latest
+    /// lease's harness, model and effort, when it opened, was last active and ended, and what it
+    /// spent.
+    ListRuns, "runs.list", ListRuns => RunList, [NotFound];
+
     /// Searches thread passages or reads a bounded window around a typed reference.
     SearchThreads, "threads.search", SearchThreads => ThreadMatches, [NotFound];
 
@@ -263,7 +271,8 @@ methods! {
     /// GitHub repository are preserved unless explicitly requested.
     DeleteProject, "projects.delete", DeleteProject => Done, [NotFound, WrongState, Rejected, Unavailable];
 
-    /// Changes a project setting: Ask me about, the total budget, whether a
+    /// Changes a project setting: Ask me about, the total budget, the effort range every
+    /// connection runs within, whether a
     /// harness and model are allowed, whether merges wait for the builder's review, the check
     /// command that must pass before a merge, the command run
     /// after x100 merges into main (`rejected` if either fails its checks), whether the project
@@ -474,23 +483,6 @@ methods! {
     /// told through its inbox. An action that is not held is `wrong_state`; a merge whose change
     /// cannot be read from the repository is `rejected`, and stays held.
     DecideAction, "actions.decide", DecideAction => Done, [NotFound, WrongState, Rejected];
-
-    /// Sets a lead's budget. All leads' budgets together may not pass the project's total.
-    SetTeamLeadBudget, "agents.set_budget", SetTeamLeadBudget => Done, [NotFound, Rejected];
-
-    /// Sets an agent's effort range. A connection outside the new range is handed on.
-    SetEffortRange, "agents.set_effort", SetEffortRange => Done, [NotFound, Rejected];
-
-    /// Sets how an agent looks: the outline of its face and its colour. A retired agent is
-    /// `wrong_state`.
-    SetAppearance, "agents.set_appearance", SetAppearance => Done, [NotFound, WrongState];
-
-    /// Reverts a change to the team from its history, named by the event that made it. The
-    /// change that undoes it is worked out from the log and applied as one event, and the project lead
-    /// is told. A change the team has moved on from, because an agent it touched is at work,
-    /// has moved or has had its charter rewritten since, or one already reverted, is
-    /// `wrong_state` with why. The first team is not reverted.
-    RevertTeamChange, "team.revert", RevertTeamChange => Done, [NotFound, WrongState];
 
     /// Sends a builder message to the named agent through its inbox. The project lead is spoken to in the
     /// project's chat, so a message to it is the same as `chat.send`.

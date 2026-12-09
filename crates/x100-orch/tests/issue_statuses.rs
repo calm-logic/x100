@@ -279,10 +279,18 @@ steps = [
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Two parts" }
 steps = [
   { call = { start_task = { task = "{{input:Task}}" } } },
+  { call = { delegate = { name = "Helper", task = { new = { title = "Be ready", ask = "Say when you are ready.", attachments = [] } }, effort = "low" } }, save = "h" },
   { call = { delegate = { name = "Coder", task = { new = { title = "Part P", ask = "Build P.", attachments = [] } }, effort = "low" } }, save = "p" },
-  { call = { delegate = { name = "Coder", task = { new = { title = "Part Q", ask = "Build Q.", attachments = [] } }, effort = "low" } }, save = "q" },
+  { call = { delegate = { name = "Spare", task = { new = { title = "Part Q", ask = "Build Q.", attachments = [] } }, effort = "low" } }, save = "q" },
+  { call = { reassign_task = { task = "{{q.task}}", to = "{{p.agent}}" } } },
   { call = { schedule = { when = { once = { at = 1794390000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Now act.\nP task: {{p.task}}\nQ task: {{q.task}}\nHelper: {{h.agent}}" } } } }, save = "act" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Parts out.", done = 20 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Helper\n", input_contains = "A task for you: Be ready" }
+steps = [
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Ready." } } },
 ]
 
 [[turn]]
@@ -320,9 +328,9 @@ async fn parts(then: &str) -> (World, TaskId, TaskId, u64) {
     let s = w.state();
     let (p, q) = (titled(&s, "Part P"), titled(&s, "Part Q"));
     assert!(matches!(s.task(q).unwrap().state, TaskState::Pending(_)));
-    assert_eq!(
+    assert_ne!(
         s.task(q).unwrap().scheduled,
-        None,
+        Some(agent(&s, "Coder")),
         "Coder has no room for Q"
     );
     let before = w.log().last().unwrap().seq.0;

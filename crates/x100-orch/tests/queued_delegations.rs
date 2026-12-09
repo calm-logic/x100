@@ -34,8 +34,10 @@ const DELEGATE: &str = r#"
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Queue up" }
 steps = [
   { call = { delegate = { name = "Coder", task = { new = { title = "Feature A", ask = "Build A.", attachments = [] } }, effort = "low", priority = "{A}" } }, save = "a" },
-  { call = { delegate = { name = "Coder", task = { new = { title = "Feature B", ask = "Build B.", attachments = [] } }, effort = "low", priority = "{B}" } }, save = "b" },
-  { call = { delegate = { name = "Coder", task = { new = { title = "Feature C", ask = "Build C.", attachments = [] } }, effort = "low", priority = "{C}" } }, save = "c3" },
+  { call = { delegate = { name = "Spare", task = { new = { title = "Feature B", ask = "Build B.", attachments = [] } }, effort = "low", priority = "{B}" } }, save = "b" },
+  { call = { reassign_task = { task = "{{b.task}}", to = "{{a.agent}}" } } },
+  { call = { delegate = { name = "Spare", task = { new = { title = "Feature C", ask = "Build C.", attachments = [] } }, effort = "low", priority = "{C}" } }, save = "c3" },
+  { call = { reassign_task = { task = "{{c3.task}}", to = "{{a.agent}}" } } },
   {THEN}
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder has the features.", done = 30 } } } },
@@ -50,6 +52,13 @@ steps = [
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Reports are in.", done = 50 } } } },
 ]
+"#;
+
+const SPARE: &str = r#"
+[[turn]]
+when = { start_pack_contains = "NAME: Spare\n" }
+repeat = true
+steps = [{ text = "Tech gave this to Coder." }]
 "#;
 
 const CODER: &str = r#"
@@ -94,7 +103,7 @@ fn script(priorities: [&str; 3], then: &str, coder: &str) -> String {
         .replace("{B}", priorities[1])
         .replace("{C}", priorities[2])
         .replace("{THEN}", then);
-    format!("{HEAD}{delegate}{TECH_WAITS}{coder}{CODER}")
+    format!("{HEAD}{delegate}{TECH_WAITS}{SPARE}{coder}{CODER}")
 }
 
 fn task_titled(s: &ProjectState, title: &str) -> Option<TaskId> {
@@ -149,7 +158,14 @@ fn task_events(
 }
 
 fn promotions(log: &[Envelope<ProjectEvent>], task: TaskId) -> Vec<u64> {
+    let given = task_events(log, task, |e| matches!(e, TaskEvent::Reassigned { .. }))
+        .last()
+        .copied()
+        .unwrap_or(0);
     task_events(log, task, |e| matches!(e, TaskEvent::Scheduled))
+        .into_iter()
+        .filter(|seq| *seq > given)
+        .collect()
 }
 
 fn reports(log: &[Envelope<ProjectEvent>], task: TaskId) -> Vec<u64> {
@@ -222,7 +238,7 @@ async fn coder_begun_on_a(w: &World) -> (AgentId, [TaskId; 3]) {
     let begun = |s: &ProjectState| {
         let (Some(a), Some(coder)) = (
             task_titled(s, "Feature A"),
-            s.agents().find(|x| x.role == "Coder").map(|x| x.id),
+            s.agents().find(|x| x.name == "Coder").map(|x| x.id),
         ) else {
             return false;
         };
@@ -275,7 +291,7 @@ async fn a_slot_freed_just_before_a_daemon_stopped_is_filled_when_it_starts_agai
     w.send("Queue up three features").await;
     w.until("Coder waits with A in progress", |s| {
         s.agents()
-            .find(|x| x.role == "Coder")
+            .find(|x| x.name == "Coder")
             .is_some_and(|c| !c.waits.is_empty())
     })
     .await;
@@ -304,7 +320,7 @@ async fn a_slot_freed_just_before_a_daemon_stopped_is_filled_when_it_starts_agai
     promoted_with_its_delivery(&log, coder, b);
     let s = w.state();
     assert_eq!(state_of(&s, c), "Pending", "B has the room A's stop freed");
-    assert_eq!(s.task(c).unwrap().scheduled, None);
+    assert_ne!(s.task(c).unwrap().scheduled, Some(coder));
     w.finish().await;
 }
 
@@ -341,7 +357,7 @@ async fn a_pending_task_cancelled_frees_nothing_and_is_never_delivered() {
     w.finish().await;
 }
 
-const TEAM_LEAD: &str = r#"
+const DELEGATOR: &str = r#"
 [harness]
 name = "fake-queue"
 
@@ -356,23 +372,60 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Two for Tech" }
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "First for Tech", ask = "One.", attachments = [] } }, effort = "medium" } }, save = "one" },
-  { call = { delegate = { name = "Tech", task = { new = { title = "Second for Tech", ask = "Two.", attachments = [] } }, effort = "medium" } }, save = "two" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech has both.", done = 10 } } } },
+  { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Give Tech the second." } } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech has the first.", done = 10 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Tech\n" }
-repeat = true
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Give Tech the second." }
+steps = [
+  { call = { delegate = { name = "Spare", task = { new = { title = "Second for Tech", ask = "Two.", attachments = [] } }, effort = "medium" } }, save = "two" },
+  { call = { reassign_task = { task = "{{two.task}}", to = "{{one.agent}}" } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech has both.", done = 20 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: First for Tech" }
+steps = [
+  { call = { delegate = { name = "Helper", task = { new = { title = "Under the first", ask = "Help.", attachments = [] } }, effort = "low" } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Helper has it.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Second for Tech" }
 steps = [
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "Holding it.", done = 10 } } } },
 ]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Helper\n" }
+repeat = true
+steps = [
+  { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Helping.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Spare\n" }
+repeat = true
+steps = [{ text = "The lead gave this to Tech." }]
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_team_lead_given_a_second_task_while_it_holds_one_is_started_on_it() {
-    let w = World::new(Setup::new(TEAM_LEAD)).await;
+async fn a_delegator_whose_task_waits_on_its_child_is_started_on_a_second_task() {
+    let w = World::new(Setup::new(DELEGATOR)).await;
     w.send("Two for Tech").await;
+    w.until("Tech's first task waits on Helper", |s| {
+        task_titled(s, "Under the first")
+            .and_then(|t| s.task(t))
+            .is_some_and(|t| matches!(t.state, TaskState::InProgress(_)))
+    })
+    .await;
+    w.settle().await;
+    let tech = agent(&w.state(), "Tech");
+    assert_eq!(w.state().slots(tech).map(|x| x.active), Some(0));
+    w.clock_to(START + HOUR).await;
     w.until("Tech holds both", |s| {
         ["First for Tech", "Second for Tech"].iter().all(|t| {
             task_titled(s, t)
@@ -382,15 +435,10 @@ async fn a_team_lead_given_a_second_task_while_it_holds_one_is_started_on_it() {
     })
     .await;
     let s = w.state();
-    let tech = agent(&s, "Tech");
-    let (one, two) = (
-        task_titled(&s, "First for Tech").unwrap(),
-        task_titled(&s, "Second for Tech").unwrap(),
-    );
+    let two = task_titled(&s, "Second for Tech").unwrap();
     let log = w.log();
-    promoted_with_its_delivery(&log, tech, one);
     promoted_with_its_delivery(&log, tech, two);
-    assert_eq!(s.slots(tech).map(|x| x.active), Some(2));
+    assert_eq!(s.slots(tech).map(|x| x.active), Some(1));
     w.finish().await;
 }
 
@@ -407,7 +455,7 @@ steps = [
 #[tokio::test(flavor = "multi_thread")]
 async fn changes_requested_are_given_past_the_limit_and_count_as_in_review() {
     let script = format!(
-        "{HEAD}{}{SEND_BACK}{TECH_WAITS}{CODER}",
+        "{HEAD}{}{SEND_BACK}{TECH_WAITS}{SPARE}{CODER}",
         DELEGATE
             .replace("{A}", "normal")
             .replace("{B}", "normal")
@@ -480,7 +528,7 @@ async fn the_builders_stop_of_a_task_frees_its_slot_for_the_next_queued_task() {
     assert_eq!(state_of(&s, c), "Pending");
     let slots = s.slots(coder).unwrap();
     assert_eq!((slots.active, slots.stopped, slots.queued), (1, 1, 1));
-    assert_eq!(slots.words(), "1 of 1 in progress, 1 stopped, 1 pending");
+    assert_eq!(slots.words(), "1 in progress, 1 stopped, 1 pending");
     w.finish().await;
 }
 

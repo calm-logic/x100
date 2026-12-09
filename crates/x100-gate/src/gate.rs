@@ -49,7 +49,7 @@ pub fn holds(level: AskMeAbout, classification: &Classification) -> bool {
 }
 
 pub fn always_held(kind: ActionKind) -> bool {
-    matches!(kind, ActionKind::TeamChange | ActionKind::PathAccess)
+    matches!(kind, ActionKind::PathAccess)
 }
 
 pub(crate) fn level(state: &ProjectState) -> AskMeAbout {

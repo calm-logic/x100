@@ -2,7 +2,7 @@ use x100_core::comment::{Comment, Target};
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::evidence::{Evidence, Shown};
 use x100_core::file::{ContentHash, FileRef};
-use x100_core::id::{CommentId, FileId, RunId};
+use x100_core::id::{CommentId, FileId};
 use x100_core::inbox::InboxItem;
 use x100_core::party::Actor;
 use x100_core::task::{Opening, Outcome, Report, Task, TaskEvent};
@@ -299,83 +299,6 @@ fn a_reflection_is_given_the_builders_steering_comment() {
 }
 
 #[test]
-fn a_rewritten_charter_is_the_one_the_next_start_pack_gives() {
-    use x100_core::action::{
-        Action, ActionEvent, ActionKind, Classification, ClassifiedBy, Request, Risk,
-    };
-    use x100_core::team::{TeamChanged, TeamStep};
-    let (f, mut s) = scenario();
-    let action = x100_core::id::ActionId::from_u128(0xc4a);
-    let rewrites = [
-        (f.product, "Only ship small changes, one a round."),
-        (f.frontend, "Write the page's copy, and nothing else."),
-    ];
-    let steps: Vec<TeamStep> = rewrites
-        .iter()
-        .map(|(agent, to)| TeamStep::Charter {
-            agent: *agent,
-            from: s.agent(*agent).unwrap().charter.clone(),
-            to: (*to).into(),
-        })
-        .collect();
-    let old: Vec<String> = rewrites
-        .iter()
-        .map(|(a, _)| s.agent(*a).unwrap().charter.clone())
-        .collect();
-    let cited = s.signals()[0].seq;
-    let call = x100_core::tool::ToolCall::ListIntegrations {};
-    push(
-        &mut s,
-        &f,
-        Actor::Agent(f.lead),
-        ProjectEvent::ActionProposed(Action {
-            id: action,
-            agent: f.lead,
-            request: Request::Tool {
-                lease: x100_core::run::Lease::first(RunId::from_u128(0xd)),
-                call,
-            },
-        }),
-    );
-    for event in [
-        ActionEvent::Classified(Classification {
-            kind: ActionKind::TeamChangeByLead,
-            risk: Risk::Low,
-            by: ClassifiedBy::Rules,
-            why: "test".into(),
-        }),
-        ActionEvent::Allowed,
-    ] {
-        push(
-            &mut s,
-            &f,
-            Actor::Daemon,
-            ProjectEvent::Action { action, event },
-        );
-    }
-    push(
-        &mut s,
-        &f,
-        Actor::Agent(f.lead),
-        ProjectEvent::TeamChanged(TeamChanged {
-            action: Some(action),
-            signals: vec![cited],
-            why: "The copy was sent back twice.".into(),
-            steps,
-            reverts: None,
-        }),
-    );
-    for ((agent, new), old) in rewrites.iter().zip(&old) {
-        let pack = pack_of(&s, *agent);
-        assert!(pack.contains(&format!("CHARTER:\n{new}\n")), "{pack}");
-        assert!(
-            !pack.contains(old.as_str()),
-            "the old charter is gone: {pack}"
-        );
-    }
-}
-
-#[test]
 fn static_system_prompt_puts_shared_project_prefix_first_and_keeps_volatile_state_in_initial() {
     let (f, s) = scenario();
     let for_ = Pack {
@@ -446,7 +369,6 @@ fn static_system_prompt_puts_shared_project_prefix_first_and_keeps_volatile_stat
 #[test]
 fn imported_folder_start_pack_describes_the_scope_of_project_specs() {
     use x100_core::action::AskMeAbout;
-    use x100_core::effort::EffortRange;
     use x100_core::money::Money;
     use x100_core::project::Settings;
 
@@ -456,8 +378,6 @@ fn imported_folder_start_pack_describes_the_scope_of_project_specs() {
         ProjectEvent::Created {
             name: "Fernleaf".into(),
             lead,
-            charter: "Own the project.".into(),
-            effort: EffortRange::FULL,
             settings: Settings {
                 ask_me_about: AskMeAbout::HighRiskOnly,
                 budget: Money::from_dollars(50),
@@ -471,6 +391,7 @@ fn imported_folder_start_pack_describes_the_scope_of_project_specs() {
                 after_merge: None,
                 reflection: Default::default(),
                 allowed: Default::default(),
+                effort: x100_core::effort::EffortRange::FULL,
             },
         },
         ProjectEvent::CodeDirSet {
@@ -624,7 +545,7 @@ fn with_specs_off_the_pack_names_no_specs_and_turned_on_names_them_again() {
 }
 
 #[test]
-fn lead_and_team_lead_packs_enforce_internal_send_back_and_worker_reuse() {
+fn the_lead_sends_back_internally_and_a_delegator_mints_a_fresh_agent_per_piece_of_work() {
     let (f, mut s) = scenario();
     let for_ = Pack {
         why: LeaseStart::Wake,
@@ -662,31 +583,19 @@ fn lead_and_team_lead_packs_enforce_internal_send_back_and_worker_reuse() {
         &history::History::default(),
     );
     assert!(
-        tech_sys.contains("Prefer team permanence")
-            && tech_sys.contains("Backend worker, Frontend worker, and Evaluator")
-            && tech_sys.contains("to: { child }"),
+        tech_sys.contains("Delegate each separate piece of work to its own fresh agent")
+            && !tech_sys.contains("Prefer team permanence")
+            && !tech_sys.contains("to: { child }"),
         "{tech_sys}"
     );
     assert!(
-        !tech_sys.contains("YOUR AGENTS"),
-        "dynamic worker roster must live in volatile init, not static sys"
-    );
-    assert!(
-        tech_init.contains("YOUR WORKERS (prefer reusing an existing worker")
-            && tech_init.contains(&format!("Worker Backend: {}", f.backend))
-            && tech_init.contains("status:")
-            && tech_init.contains("charter:"),
+        !tech_init.contains("YOUR WORKERS") && !tech_init.contains("charter:"),
         "{tech_init}"
     );
-
-    let tech_turn = turn_input(&s, f.tech, None, &[], &[]);
-    assert!(
-        tech_turn.contains("Your existing agents (prefer reusing with `delegate`")
-            && tech_turn.contains(&format!("Backend ({}", f.backend)),
-        "{tech_turn}"
-    );
-    let lead_turn = turn_input(&s, f.lead, None, &[], &[]);
-    assert!(!lead_turn.contains("Your existing agents"), "{lead_turn}");
+    for agent in [f.tech, f.lead] {
+        let turn = turn_input(&s, agent, None, &[], &[]);
+        assert!(!turn.contains("Your existing agents"), "{turn}");
+    }
 
     let failed = Report {
         outcome: Outcome::Failed(x100_core::task::TaskFailure::NoProgress { turns: 3 }),
@@ -882,18 +791,16 @@ fn a_start_pack_shows_each_tasks_size_next_to_its_priority() {
 }
 
 #[test]
-fn managers_are_told_to_size_tasks_with_the_scale_and_workers_are_not() {
+fn every_agent_is_told_to_size_the_tasks_it_raises_or_delegates_with_the_scale() {
     let (f, s) = scenario();
     let said = format!(
         "Sizing. When you `raise_task` or `delegate` a task, set its `size`. {}",
         x100_core::size::guidance()
     );
-    for manager in [f.lead, f.tech] {
-        let pack = pack_of(&s, manager);
+    for agent in [f.lead, f.tech, f.backend] {
+        let pack = pack_of(&s, agent);
         assert!(pack.contains(&said), "{pack}");
     }
-    let worker = pack_of(&s, f.backend);
-    assert!(!worker.contains("Sizing."), "{worker}");
 }
 
 #[test]
@@ -967,7 +874,7 @@ fn a_failed_report_stays_in_its_delegators_open_business_until_reviewed() {
 }
 
 #[test]
-fn a_queued_task_is_in_its_workers_queue_and_its_managers_list_of_workers() {
+fn a_queued_task_is_in_its_assignees_queue_and_its_delegators_list() {
     let (f, mut s) = scenario();
     let tech = f.tech;
     assert!(
@@ -1005,17 +912,17 @@ fn a_queued_task_is_in_its_workers_queue_and_its_managers_list_of_workers() {
             && worker.contains(&format!("- {number} {queued} (Paginate the API)\n")),
         "{worker}"
     );
-    let manager = pack_of(&s, tech);
+    let delegator = pack_of(&s, tech);
     assert!(
-        manager.contains("; tasks: 0 of 1 in progress, 1 of 3 in review, 1 pending"),
-        "{manager}"
+        delegator.contains(&format!(
+            "- Task {queued} \"Paginate the API\" delegated to Backend"
+        )),
+        "{delegator}"
     );
-    let project_lead = pack_of(&s, f.lead);
-    assert!(!project_lead.contains("; tasks: "), "{project_lead}");
 }
 
 #[test]
-fn reviewers_read_the_work_and_task_writers_name_the_hard_inputs() {
+fn every_agent_reads_the_work_it_reviews_and_names_the_hard_inputs() {
     let (f, s) = scenario();
     let for_ = Pack {
         why: LeaseStart::Wake,
@@ -1054,27 +961,20 @@ fn reviewers_read_the_work_and_task_writers_name_the_hard_inputs() {
         "When the work is risky, try at least one hard case yourself.",
         "Refuse a diff that deletes work outside the task's scope.",
         "If you cannot see the work, that is an x100 blocker to report up to the builder, never a \
-         reason to accept on the worker's word.",
+         reason to accept on the assignee's word.",
         "for text, non-Latin scripts, emoji and right-to-left; for documents, embedded images, \
          tables, links and nested structure; empty, very large and corrupt inputs",
     ];
-    for agent in [f.lead, f.tech] {
+    for agent in [f.lead, f.tech, f.backend] {
         let text = sys(agent);
         for what in coverage.iter().chain(&review) {
             assert!(text.contains(what), "{agent} is not told {what:?}");
         }
     }
-    let worker = sys(f.backend);
-    for what in coverage {
-        assert!(worker.contains(what), "the worker is not told {what:?}");
-    }
-    for what in review {
-        assert!(!worker.contains(what), "the worker is told {what:?}");
-    }
 }
 
 #[test]
-fn a_team_lead_paces_the_build_and_a_worker_bounds_its_tests() {
+fn every_agent_but_the_lead_paces_the_build_and_bounds_its_tests() {
     let (f, s) = scenario();
     let for_ = Pack {
         why: LeaseStart::Wake,
@@ -1100,8 +1000,8 @@ fn a_team_lead_paces_the_build_and_a_worker_bounds_its_tests() {
     };
     let pace = [
         "start an independent evaluator at the same time as the build, not after it",
-        "Build with at most two workers at first, and only along clean boundaries in the code",
-        "Collect every finding into one repair batch per worker, then verify the integrated result \
+        "Build with at most two agents at first, and only along clean boundaries in the code",
+        "Collect every finding into one repair batch per agent, then verify the integrated result \
          once.",
         "minor issues go in your report as known limits",
     ];
@@ -1109,54 +1009,40 @@ fn a_team_lead_paces_the_build_and_a_worker_bounds_its_tests() {
         "run the full suite once, before you report",
         "Bound every whole test command, setup and teardown included",
     ];
-    let (project_lead, team_lead, worker) = (sys(f.lead), sys(f.tech), sys(f.backend));
-    for what in pace {
-        assert!(team_lead.contains(what), "the lead is not told {what:?}");
+    let (project_lead, delegator, leaf) = (sys(f.lead), sys(f.tech), sys(f.backend));
+    for what in pace.iter().chain(&tests) {
+        assert!(delegator.contains(what), "Tech is not told {what:?}");
+        assert!(leaf.contains(what), "Backend is not told {what:?}");
         assert!(
             !project_lead.contains(what),
             "the project lead is told {what:?}"
         );
-        assert!(!worker.contains(what), "the worker is told {what:?}");
-    }
-    for what in tests {
-        assert!(worker.contains(what), "the worker is not told {what:?}");
-        assert!(!team_lead.contains(what), "the lead is told {what:?}");
     }
 }
 
 #[test]
 fn no_guide_says_the_retired_title() {
-    for position in [
-        guide::Position::Lead,
-        guide::Position::TeamLead,
-        guide::Position::Worker,
-    ] {
+    for lead in [true, false] {
         assert!(
-            !guide::guide(position, true)
+            !guide::guide(lead, true)
                 .to_lowercase()
                 .contains(x100_core::testing::RETIRED_TITLE),
-            "the guide of {position:?} says the retired title"
+            "the guide (lead: {lead}) says the retired title"
         );
     }
 }
 
 #[test]
-fn no_start_pack_says_the_retired_title_for_a_team_lead_named_lead() {
+fn no_start_pack_says_the_retired_title_for_an_agent_named_leader() {
     let (f, mut s) = scenario();
-    let tech = s.agent(f.tech).unwrap().clone();
-    let position = s.project().unwrap().team.position(f.tech).unwrap().clone();
-    let team_lead = x100_core::id::AgentId::from_u128(9_000);
+    let leader = x100_core::id::AgentId::from_u128(9_000);
     push(
         &mut s,
         &f,
         Actor::Agent(f.lead),
         ProjectEvent::AgentAdded(x100_core::agent::Agent {
-            id: team_lead,
-            role: "Lead".into(),
-            charter: "Leads a team.".into(),
-            position,
-            appearance: tech.appearance,
-            max_concurrency: 1,
+            id: leader,
+            name: "Leader".into(),
         }),
     );
     let for_ = Pack {
@@ -1169,7 +1055,7 @@ fn no_start_pack_says_the_retired_title_for_a_team_lead_named_lead() {
         cap: None,
         task: None,
     };
-    for agent in [f.lead, f.tech, team_lead, f.backend] {
+    for agent in [f.lead, f.tech, leader, f.backend] {
         let (system, initial) = head_split(
             &s,
             agent,
@@ -1191,8 +1077,8 @@ fn no_start_pack_says_the_retired_title_for_a_team_lead_named_lead() {
             );
         }
     }
-    assert!(pack_of(&s, f.lead).contains(&format!("Team lead Lead: {team_lead}")));
-    assert!(!pack_of(&s, f.lead).contains("Lead Lead"));
+    assert!(pack_of(&s, leader).contains("NAME: Leader\n"));
+    assert!(!pack_of(&s, f.lead).contains("Leader"), "no team listing");
 }
 
 #[test]

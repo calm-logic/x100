@@ -1,22 +1,18 @@
 use x100_core::action::Decision;
-use x100_core::appearance::Appearance;
 use x100_core::comment::Target;
 use x100_core::credential::CredentialScope;
 use x100_core::decision::DecisionProvider;
-use x100_core::effort::EffortRange;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::evidence::EvidenceDraft;
 use x100_core::id::{
-    ActionId, AgentId, CommentId, CredentialRef, EvidenceId, FileId, ProjectId, RunId, TaskId,
+    ActionId, CommentId, CredentialRef, EvidenceId, FileId, ProjectId, RunId, TaskId,
 };
-use x100_core::money::Money;
 use x100_core::project::SettingChange;
 use x100_proto::{
     AddCredential, ArchiveProject, ChangeProjectSetting, ConnectDecisionModel, DecideAction,
     DeleteProject, DisconnectDecisionModel, ListSkills, LogId, LogPage, Page, PostComment, ReadLog,
     ReadSkill, Reflect, RemoveCredential, RemoveFile, RenameProject, ReplaceCredential,
-    ResizeTerminal, RevertTeamChange, ScopeCredential, Secret, SetAppearance,
-    SetDecisionModelEnabled, SetEffortRange, SetObjective, SetTeamLeadBudget, SkillInfo,
+    ResizeTerminal, ScopeCredential, Secret, SetDecisionModelEnabled, SetObjective, SkillInfo,
     SkillWritten, Skills, WriteSkill,
 };
 
@@ -345,6 +341,13 @@ impl Client {
         Ok(())
     }
 
+    pub async fn runs(
+        &self,
+        project: ProjectId,
+    ) -> Result<Vec<x100_core::fold::RunRow>, ClientError> {
+        Ok(self.request(x100_proto::ListRuns { project }).await?.runs)
+    }
+
     pub async fn revoke_access(
         &self,
         project: ProjectId,
@@ -352,60 +355,6 @@ impl Client {
     ) -> Result<(), ClientError> {
         self.request(x100_proto::RevokeAccess { project, path })
             .await?;
-        Ok(())
-    }
-
-    pub async fn set_team_lead_budget(
-        &self,
-        project: ProjectId,
-        team_lead: AgentId,
-        budget: Money,
-    ) -> Result<(), ClientError> {
-        self.request(SetTeamLeadBudget {
-            project,
-            team_lead,
-            budget,
-        })
-        .await?;
-        Ok(())
-    }
-
-    pub async fn set_effort_range(
-        &self,
-        project: ProjectId,
-        agent: AgentId,
-        range: EffortRange,
-    ) -> Result<(), ClientError> {
-        self.request(SetEffortRange {
-            project,
-            agent,
-            range,
-        })
-        .await?;
-        Ok(())
-    }
-
-    pub async fn set_appearance(
-        &self,
-        project: ProjectId,
-        agent: AgentId,
-        appearance: Appearance,
-    ) -> Result<(), ClientError> {
-        self.request(SetAppearance {
-            project,
-            agent,
-            appearance,
-        })
-        .await?;
-        Ok(())
-    }
-
-    pub async fn revert_team_change(
-        &self,
-        project: ProjectId,
-        change: x100_core::event::Seq,
-    ) -> Result<(), ClientError> {
-        self.request(RevertTeamChange { project, change }).await?;
         Ok(())
     }
 

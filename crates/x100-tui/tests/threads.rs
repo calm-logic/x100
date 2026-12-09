@@ -1,5 +1,7 @@
 mod common;
 
+use std::collections::BTreeSet;
+
 use common::*;
 use ratatui::crossterm::event::KeyCode;
 use x100_core::id::{AgentId, ProjectId};
@@ -30,8 +32,31 @@ steps = [
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Try two strategies" }
 steps = [
   { call = { delegate = { name = "Optimizer", task = { new = { title = "Strategy A", ask = "Try A.", attachments = [] } }, effort = "low" } }, save = "a" },
-  { call = { delegate = { name = "Optimizer", task = { new = { title = "Strategy B", ask = "Try B.", attachments = [] } }, effort = "low" } }, save = "b" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Two strategies running.", done = 20 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Strategy A running.", done = 20 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A is measured." }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { delegate = { name = "Spare", task = { new = { title = "Strategy B", ask = "Try B.", attachments = [] } }, effort = "low" } }, save = "b" },
+  { call = { reassign_task = { task = "{{b.task}}", to = "{{input:From}}" } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Strategy B running.", done = 50 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Optimizer\n", input_contains = "from the builder" }
+repeat = true
+steps = [
+  { text = "Noted." },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "B is running.", done = 30 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Spare\n" }
+repeat = true
+steps = [
+  { text = "Handed on." },
 ]
 
 [[turn]]
@@ -42,7 +67,7 @@ steps = [
   { child = "toolu_a", say = "The index is on the id column." },
   { child = "toolu_a", end = "Found it." },
   { text = "Strategy A is under way." },
-  { call = { wait = { task = "{{input:Task}}", progress = { note = "A is running.", done = 30 } } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "A is measured." } } },
 ]
 
 [[turn]]
@@ -94,11 +119,17 @@ fn started() -> Open {
     let until = std::time::Instant::now() + WAIT;
     let optimizer = loop {
         let p = state(&run);
-        if let Some(a) = p.agents().find(|a| a.role == "Optimizer")
+        if let Some(a) = p.agents().find(|a| a.name == "Optimizer")
             && a.leases.len() == 2
             && a.leases
                 .iter()
-                .all(|d| p.lease(*d).is_some_and(|r| r.state.is_live()))
+                .map(|d| d.run)
+                .collect::<BTreeSet<_>>()
+                .len()
+                == 2
+            && a.leases
+                .last()
+                .is_some_and(|d| p.lease(*d).is_some_and(|r| r.state.is_live()))
         {
             break a.id;
         }
@@ -119,7 +150,7 @@ fn started() -> Open {
                     _ => None,
                 })
                 .collect();
-            panic!("two live runs: {results:#?}");
+            panic!("two runs, the second live: {results:#?}");
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
     };
@@ -141,7 +172,7 @@ impl Open {
                     .run
                     .caught_up(self.project)
                     .agents()
-                    .find(|a| a.role == *role)
+                    .find(|a| a.name == *role)
                     .map(|a| a.id);
                 if let Some(id) = id
                     && self.screen.select(&Target::Agent(id))
@@ -186,8 +217,9 @@ impl Open {
     }
 
     fn load_history(&mut self) {
-        self.screen
-            .wait_for("the newest run is drawn", |s| s.contains("under way."));
+        self.screen.wait_for("the newest run is drawn", |s| {
+            s.contains("Strategy B is under way.")
+        });
         self.screen.press(KeyCode::PageUp);
         self.screen.wait_for("the older run is loaded", |s| {
             s.contains("Strategy A") || s.contains("Strategy B")
@@ -234,8 +266,8 @@ fn two_runs_share_one_thread_and_an_earlier_card_opens_its_own_child() {
     assert_eq!(agent.mode, AgentMode::Thread);
     let project = o.run.caught_up(o.project);
     let page = o.screen.tui.app.page(120).unwrap().plain();
-    let a = page.find("Strategy A is under way.").unwrap();
-    let b = page.find("Strategy B is under way.").unwrap();
+    let a = page.find("Strategy A is under way.").expect(&page);
+    let b = page.find("Strategy B is under way.").expect(&page);
     let infos = agent.thread.infos();
     let a_key = infos
         .iter()

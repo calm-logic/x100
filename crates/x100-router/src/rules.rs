@@ -5,8 +5,7 @@ use x100_core::effort::{Effort, EffortRange};
 use x100_core::fold::{Project, ProjectState};
 use x100_core::harness::{HarnessModel, Login, ModelName, ModelOffer, Tier};
 use x100_core::id::{AgentId, HarnessId, MachineId};
-use x100_core::ledger::{Budgets, Payer, Spend};
-use x100_core::money::{Percent, Price};
+use x100_core::money::{Money, Percent, Price};
 use x100_core::run::{Incompatible, RunPurpose};
 use x100_core::sandbox::disk_needed;
 
@@ -151,16 +150,13 @@ pub(crate) struct Ask<'a> {
     pub project: &'a Project,
     pub range: EffortRange,
     pub needs: Effort,
-    pub payer: Payer,
-    pub budgets: Budgets,
-    pub spend: Spend,
+    pub spent: Money,
     pub occupancy: Occupancy,
     pub stops_at: Percent,
-    pub floor: Option<Tier>,
     pub model: Option<ModelName>,
     pub effort: Option<Effort>,
     pub wider_than: Option<u64>,
-    pub manager: bool,
+    pub delegates: bool,
 }
 
 impl<'a> Ask<'a> {
@@ -169,36 +165,26 @@ impl<'a> Ask<'a> {
         project: &'a Project,
         range: EffortRange,
         needs: Effort,
-        payer: Payer,
         stops_at: Percent,
     ) -> Self {
-        let view = world.project.budget();
-        let spend = view.map(|v| Spend {
-            project: v.project.spent,
-            team_leads: v.team_leads.iter().map(|(id, l)| (*id, l.spent)).collect(),
-        });
         Ask {
             world,
             project,
             range,
             needs,
-            payer,
-            budgets: Budgets::in_force(&project.settings, &project.team),
-            spend: spend.unwrap_or_default(),
+            spent: world.project.spent(),
             occupancy: world.occupancy.clone(),
             stops_at,
-            floor: None,
             model: None,
             effort: None,
             wider_than: None,
-            manager: false,
+            delegates: false,
         }
     }
 
     pub fn budget(&self) -> Result<(), Incompatible> {
-        self.budgets
-            .admits(&self.spend, self.payer)
-            .map_err(Incompatible::Budget)?;
+        x100_core::ledger::admits(self.project.settings.budget, self.spent)
+            .map_err(|_| Incompatible::Budget)?;
         match self.world.project.round_stops() {
             Some(round) => Err(Incompatible::RoundOver(round)),
             None => Ok(()),
@@ -336,7 +322,7 @@ pub(crate) fn machine(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
         });
     }
     let kept = ask.occupancy.kept_on(login).min(cap.saturating_sub(1));
-    if !ask.manager && live + kept >= cap {
+    if !ask.delegates && live + kept >= cap {
         return Err(Incompatible::LoginKeptForManagers {
             login: login.clone(),
         });
@@ -362,7 +348,7 @@ pub(crate) fn candidates<'a>(ask: &Ask<'a>) -> (Vec<Candidate<'a>>, bool) {
         let account = Account::of(h);
         for offer in h.models.iter().filter(|m| match &ask.model {
             Some(wanted) => m.model == *wanted,
-            None => ask.floor.is_none_or(|f| m.tier >= f),
+            None => true,
         }) {
             let before = out.len();
             out.extend(levels(ask, h.id, h.login.as_ref(), &account, offer));

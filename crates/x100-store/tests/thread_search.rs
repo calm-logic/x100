@@ -20,6 +20,15 @@ fn run_reader(agent: AgentId, lease: Lease, task: Option<TaskId>) -> Reader {
     }
 }
 
+fn work_lease(store: &ProjectStore, agent: AgentId, task: TaskId, fresh: u128) -> Lease {
+    store.log.with_state(|s| {
+        let open = s
+            .open_run(agent, Some(task))
+            .map(|r| (r.run.id, r.generations));
+        x100_core::run::next_lease(open, RunId::from_u128(fresh))
+    })
+}
+
 fn project(before_schema_delegation: bool) -> (tempfile::TempDir, ProjectStore, Fernleaf) {
     let dir = tempfile::tempdir().unwrap();
     let f = fernleaf();
@@ -740,7 +749,7 @@ fn two_store_reviewer_isolation_hides_author_rows_snippets_and_bound_runs() {
     let (_dir_b, store_b, _fb) = project(false);
     let at = f.log.last().unwrap().at;
 
-    let parent_lease = Lease::first(RunId::from_u128(0xaa_1101));
+    let parent_lease = work_lease(&store_a, f.backend, f.api, 0xaa_1101);
     let parent_run = parent_lease.run;
     let reviewer_lease = Lease::first(RunId::from_u128(0xaa_1102));
     let reviewer_run = reviewer_lease.run;
@@ -824,19 +833,21 @@ fn two_store_reviewer_isolation_hides_author_rows_snippets_and_bound_runs() {
                     )
                     .unwrap();
             }
-            store
-                .log
-                .append(
-                    Actor::Daemon,
-                    ProjectEvent::RunOpened(x100_core::run::Run {
-                        id: run,
-                        agent,
-                        purpose,
-                        task: Some(task),
-                        parent,
-                    }),
-                )
-                .unwrap();
+            if lease.generation == 1 {
+                store
+                    .log
+                    .append(
+                        Actor::Daemon,
+                        ProjectEvent::RunOpened(x100_core::run::Run {
+                            id: run,
+                            agent,
+                            purpose,
+                            task: Some(task),
+                            parent,
+                        }),
+                    )
+                    .unwrap();
+            }
             store
                 .log
                 .append(
@@ -1084,11 +1095,11 @@ fn immediate_parent_grant_is_non_transitive_across_grandparent_parent_child() {
     let (_dir, store, f) = project(false);
     let at = f.log.last().unwrap().at;
 
-    let gp_lease = Lease::first(RunId::from_u128(0xbb_2201));
+    let gp_lease = work_lease(&store, f.lead, f.brief, 0xbb_2201);
     let gp_run = gp_lease.run;
-    let parent_lease = Lease::first(RunId::from_u128(0xbb_2202));
+    let parent_lease = work_lease(&store, f.tech, f.site, 0xbb_2202);
     let parent_run = parent_lease.run;
-    let child_lease = Lease::first(RunId::from_u128(0xbb_2203));
+    let child_lease = work_lease(&store, f.frontend, f.landing, 0xbb_2203);
     let child_run = child_lease.run;
 
     for (lease, run, parent, agent, task, effort) in [
@@ -1137,19 +1148,21 @@ fn immediate_parent_grant_is_non_transitive_across_grandparent_parent_child() {
                 )
                 .unwrap();
         }
-        store
-            .log
-            .append(
-                Actor::Daemon,
-                ProjectEvent::RunOpened(x100_core::run::Run {
-                    id: run,
-                    agent,
-                    purpose: RunPurpose::Work,
-                    task,
-                    parent,
-                }),
-            )
-            .unwrap();
+        if lease.generation == 1 {
+            store
+                .log
+                .append(
+                    Actor::Daemon,
+                    ProjectEvent::RunOpened(x100_core::run::Run {
+                        id: run,
+                        agent,
+                        purpose: RunPurpose::Work,
+                        task,
+                        parent,
+                    }),
+                )
+                .unwrap();
+        }
         store
             .log
             .append(

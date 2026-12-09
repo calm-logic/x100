@@ -410,7 +410,7 @@ async fn steered(start: &str, marker: &str, delegated: bool) -> Steered {
 }
 
 fn tech_task(s: &ProjectState) -> Option<(AgentId, TaskId)> {
-    let tech = s.agents().find(|a| a.role == "Tech")?.id;
+    let tech = s.agents().find(|a| a.name == "Tech")?.id;
     let task = s
         .tasks()
         .find(|t| t.state.assignment().is_some_and(|a| a.assignee == tech))?;

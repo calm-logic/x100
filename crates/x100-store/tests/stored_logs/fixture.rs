@@ -435,10 +435,8 @@ fn project_facts(s: &ProjectState) -> Map<String, Value> {
         "homebox": p.homebox.is_some(),
         "repository": p.repository,
         "agents": keyed(s.agents().map(|a| (a.id.to_string(), json!({
-            "role": (a.id != p.lead).then_some(&a.role),
-            "position": p.team.position(a.id).map(name),
-            "parent": p.team.parent(a.id).map(|p| p.to_string()),
-            "retired": p.team.is_retired(a.id),
+            "name": a.name,
+            "parent": s.parent_of(a.id).map(|p| p.to_string()),
             "state": a.state.name(),
             "connections": a.leases.len(),
             "open_tasks": a.open_tasks.len(),
@@ -515,8 +513,6 @@ fn project_facts(s: &ProjectState) -> Map<String, Value> {
             "signals": r.signals,
             "proposals": r.proposals.len(),
         })).collect::<Vec<_>>(),
-        "rating_due": s.rating_due().is_some(),
-        "lead_rating": s.lead_rating().map(|r| serde_json::to_value(r).unwrap()),
     });
     match facts {
         Value::Object(m) => m,

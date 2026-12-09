@@ -3,7 +3,7 @@ mod common;
 use std::time::Duration;
 
 use common::*;
-use x100_core::agent::{AgentEvent, AgentState, Waiting};
+use x100_core::agent::{AgentState, Waiting};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
@@ -50,10 +50,7 @@ async fn brief_on_a_low_pick(w: &World, body: &str) -> x100_core::id::TaskId {
         .log
         .append(
             Actor::Builder,
-            ProjectEvent::Agent {
-                agent: w.lead,
-                event: AgentEvent::EffortSet(range),
-            },
+            ProjectEvent::SettingChanged(x100_core::project::SettingChange::Effort(range)),
         )
         .unwrap();
     w.store

@@ -243,7 +243,7 @@ async fn a_held_merge_shows_its_diff_and_a_line_comment_comes_back_up_the_tree()
         .await
         .unwrap();
     let p = common::caught_up(&client, project).await;
-    let worker = p.agents().find(|a| a.role == "Site").unwrap().id;
+    let worker = p.agents().find(|a| a.name == "Site").unwrap().id;
     let line = p
         .thread(Target::Task(task))
         .unwrap()
@@ -598,8 +598,8 @@ async fn a_failing_check_on_a_workers_merge_tells_the_worker_why() {
         .unwrap_or_else(|_| panic!("the fixed work reaches main\n{}", dump(&client, project)));
     let p = client.project(project).unwrap();
     let (worker, tech) = (
-        p.agents().find(|a| a.role == "Site").unwrap().id,
-        p.agents().find(|a| a.role == "Tech").unwrap().id,
+        p.agents().find(|a| a.name == "Site").unwrap().id,
+        p.agents().find(|a| a.name == "Tech").unwrap().id,
     );
     let log = client
         .read_events_before(project, None, 5_000)

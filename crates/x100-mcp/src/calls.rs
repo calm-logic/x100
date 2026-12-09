@@ -187,7 +187,7 @@ pub async fn call(
                 Ok(format!(
                     "{} wants to {}",
                     p.agent(held.action.agent)
-                        .map_or("An agent", |r| r.role.as_str()),
+                        .map_or("An agent", |r| r.name.as_str()),
                     if matches!(
                         held.action.request,
                         x100_core::action::Request::EnvironmentHttp(_)
@@ -903,7 +903,7 @@ async fn task(c: &Client, a: &Args) -> Result<String, String> {
     let role = |agent: AgentId| {
         read(c, a, |p, _| {
             Ok(p.agent(agent)
-                .map_or_else(|| agent.to_string(), |r| r.role.clone()))
+                .map_or_else(|| agent.to_string(), |r| r.name.clone()))
         })
         .unwrap_or_else(|_| agent.to_string())
     };
@@ -1571,7 +1571,7 @@ mod tests {
             )
         );
         assert!(stories.contains(&idle.to_string()), "{stories:?}");
-        let research = p.agent(f.research).unwrap().role.clone();
+        let research = p.agent(f.research).unwrap().name.clone();
         let theirs = listed(
             &p,
             json!({ "assignee": [research], "under": f.brief.to_string(), "query": "THREE" }),

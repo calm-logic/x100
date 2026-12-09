@@ -242,7 +242,7 @@ fn enter_opens_a_tasks_thread_and_a_comment_left_there_reaches_its_owner() {
         "{text}"
     );
     let story = task(&o.state(), "Landing page");
-    let site = o.state().agents().find(|a| a.role == "Site").unwrap().id;
+    let site = o.state().agents().find(|a| a.name == "Site").unwrap().id;
     let s = o.state();
     let comments: Vec<_> = s
         .thread(On::Task(story))

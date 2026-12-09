@@ -82,9 +82,8 @@ pub fn open_project_on(
             ProjectEvent::Created {
                 name: "Fernleaf".into(),
                 lead: lead(),
-                charter: "Test.".into(),
-                effort: EffortRange::FULL,
                 settings: Settings {
+                    effort: EffortRange::FULL,
                     ask_me_about: AskMeAbout::HighRiskOnly,
                     budget: Money::from_dollars(1),
 

@@ -6,33 +6,19 @@ use super::records::{
     RunRecord, SkillRecord, Spent, TaskRecord,
 };
 use crate::action::{ActionState, Permit};
-use crate::agent::{AgentState, Position};
-use crate::effort::EffortRange;
+use crate::agent::AgentState;
 use crate::event::Seq;
 use crate::id::{ActionId, AgentId, FileId, JobId, MessageId, RunId, TaskId};
 use crate::job::{JobState, ProjectJob};
-use crate::ledger::{Budgets, Payer};
 use crate::message::Route;
 use crate::money::{Money, Percent, Usage};
-use crate::party::Party;
-use crate::run::{Lease, LeaseStart};
-use crate::task::{ReviewState, TaskState};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TeamRow<'a> {
-    pub agent: &'a AgentRecord,
-    pub position: &'a Position,
-    pub parent: Option<AgentId>,
-    pub effort: EffortRange,
-    pub task: Option<&'a TaskRecord>,
-    pub progress: Option<Percent>,
-    pub lease: Option<&'a LeaseRecord>,
-    pub slots: Slots,
-}
+use crate::run::{Lease, LeaseGrant, LeaseStart, LeaseState, Run};
+use crate::task::TaskState;
+use crate::time::Timestamp;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Slots {
-    pub max: u32,
     pub active: u32,
     pub stopped: u32,
     pub queued: u32,
@@ -41,19 +27,13 @@ pub struct Slots {
 
 impl Slots {
     pub fn free(&self) -> u32 {
-        if self.reviewing >= IN_REVIEW_LIMIT {
-            return 0;
-        }
-        self.max.saturating_sub(self.active)
+        1u32.saturating_sub(self.active)
     }
 
     pub fn words(&self) -> String {
-        let mut words = format!("{} of {} in progress", self.active, self.max);
+        let mut words = format!("{} in progress", self.active);
         if self.reviewing > 0 {
-            words.push_str(&format!(
-                ", {} of {IN_REVIEW_LIMIT} in review",
-                self.reviewing
-            ));
+            words.push_str(&format!(", {} in review", self.reviewing));
         }
         if self.stopped > 0 {
             words.push_str(&format!(", {} stopped", self.stopped));
@@ -65,9 +45,29 @@ impl Slots {
     }
 }
 
-pub(crate) const IN_REVIEW_LIMIT: u32 = 3;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunPhase {
+    Opened,
+    Working,
+    Waiting,
+    Warm,
+    Ended,
+    Failed,
+}
 
-pub(crate) const REVIEWS_WAITING_LIMIT: u32 = 3;
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RunRow {
+    pub run: Run,
+    pub name: String,
+    pub title: String,
+    pub phase: RunPhase,
+    pub lease: Option<LeaseGrant>,
+    pub opened: Timestamp,
+    pub active: Timestamp,
+    pub ended: Option<Timestamp>,
+    pub spent: Money,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BudgetLine {
@@ -79,18 +79,16 @@ pub struct BudgetLine {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RoleGroup {
     Lead,
-    TeamLeads,
-    Workers,
+    Others,
 }
 
 impl RoleGroup {
-    pub const ALL: [RoleGroup; 3] = [RoleGroup::Lead, RoleGroup::TeamLeads, RoleGroup::Workers];
+    pub const ALL: [RoleGroup; 2] = [RoleGroup::Lead, RoleGroup::Others];
 
     pub fn label(self) -> &'static str {
         match self {
             RoleGroup::Lead => "Project lead",
-            RoleGroup::TeamLeads => "Team leads",
-            RoleGroup::Workers => "Workers",
+            RoleGroup::Others => "Other agents",
         }
     }
 }
@@ -113,7 +111,7 @@ pub struct CacheSummary {
     pub warm_turns: u32,
     pub cold_starts: u32,
     pub resumed_starts: u32,
-    pub by_role: [RoleCache; 3],
+    pub by_role: [RoleCache; 2],
 }
 
 fn cache_hit_rate(u: &Usage) -> Option<Percent> {
@@ -128,7 +126,6 @@ fn cache_hit_rate(u: &Usage) -> Option<Percent> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BudgetView {
     pub project: BudgetLine,
-    pub team_leads: BTreeMap<AgentId, BudgetLine>,
     pub agents: BTreeMap<AgentId, Spent>,
     pub usage: Usage,
     pub cache: CacheSummary,
@@ -154,8 +151,8 @@ impl ProjectState {
         }
     }
 
-    pub fn spend(&self) -> &crate::ledger::Spend {
-        &self.spend
+    pub fn spent(&self) -> Money {
+        self.spent
     }
 
     pub fn agents(&self) -> impl Iterator<Item = &AgentRecord> {
@@ -197,8 +194,7 @@ impl ProjectState {
     }
 
     pub fn run_task(&self, agent: AgentId, task: Option<TaskId>) -> Option<TaskId> {
-        let is_lead = self.project().is_some_and(|p| p.team.lead() == agent);
-        task.filter(|_| !is_lead)
+        task.filter(|_| !self.is_lead(agent))
     }
 
     pub fn next_lease(&self, agent: AgentId, task: Option<TaskId>, fresh: RunId) -> Lease {
@@ -315,25 +311,9 @@ impl ProjectState {
         self.tasks.get(id)
     }
 
-    pub fn row(&self, agent: AgentId) -> Option<TeamRow<'_>> {
-        let team = &self.project.as_ref()?.team;
-        let task = self.current_task(agent);
-        Some(TeamRow {
-            agent: self.agents.get(&agent)?,
-            position: team.position(agent)?,
-            parent: team.parent(agent),
-            effort: team.effort(agent)?,
-            task,
-            progress: task.and_then(|t| t.progress.as_ref()?.done),
-            lease: self.acting_lease(agent).and_then(|d| self.leases.get(&d)),
-            slots: self.slots(agent)?,
-        })
-    }
-
     pub fn slots(&self, agent: AgentId) -> Option<Slots> {
-        let a = self.agents.get(&agent)?;
+        self.agents.get(&agent)?;
         let mut slots = Slots {
-            max: a.max_concurrency.max(1),
             active: 0,
             stopped: 0,
             queued: 0,
@@ -360,23 +340,6 @@ impl ProjectState {
             }
         }
         Some(slots)
-    }
-
-    pub fn manages(&self, agent: AgentId) -> bool {
-        !matches!(
-            self.project.as_ref().and_then(|p| p.team.position(agent)),
-            Some(Position::Worker { manager: false, .. })
-        )
-    }
-
-    pub(crate) fn reviews_waiting(&self, agent: AgentId) -> u32 {
-        self.tasks
-            .values()
-            .filter(|t| {
-                matches!(&t.state, TaskState::InReview(a, _, ReviewState::Requested)
-                    if a.reviewer() == Party::Agent(agent))
-            })
-            .count() as u32
     }
 
     fn promotion_held(&self, agent: AgentId) -> bool {
@@ -431,10 +394,10 @@ impl ProjectState {
                     out.push((t.task.id, a.id));
                 }
             }
-            if a.queued.is_empty() || self.reviews_waiting(a.id) >= REVIEWS_WAITING_LIMIT {
+            if a.queued.is_empty() {
                 continue;
             }
-            let room = if self.manages(a.id) {
+            let room = if self.is_lead(a.id) {
                 usize::MAX
             } else {
                 self.slots(a.id).map_or(0, |s| s.free() as usize)
@@ -450,23 +413,196 @@ impl ProjectState {
         out
     }
 
+    pub fn run_rows(&self) -> Vec<RunRow> {
+        let mut records: Vec<&RunRecord> = self.runs.values().collect();
+        records.sort_by_key(|r| r.opened_at);
+        records.into_iter().map(|r| self.run_row(r)).collect()
+    }
+
+    fn run_row(&self, record: &RunRecord) -> RunRow {
+        let leases: Vec<&LeaseRecord> = self.leases_of_run(record.run.id).collect();
+        let latest = leases.last().copied();
+        let active = leases
+            .iter()
+            .flat_map(|l| [Some(l.started), l.ended])
+            .chain([Some(record.opened), record.closed])
+            .flatten()
+            .max()
+            .unwrap_or(record.opened);
+        RunRow {
+            run: record.run.clone(),
+            name: self
+                .agents
+                .get(&record.run.agent)
+                .map(|a| a.name.clone())
+                .unwrap_or_default(),
+            title: self.run_title(&record.run),
+            phase: self.run_phase(record, latest),
+            lease: latest.map(|l| l.grant.clone()),
+            opened: record.opened,
+            active,
+            ended: record.closed,
+            spent: leases.iter().fold(Money::ZERO, |sum, l| sum + l.spent.cost),
+        }
+    }
+
+    fn run_title(&self, run: &Run) -> String {
+        let task = run.task.and_then(|t| self.tasks.get(&t));
+        if let Some(task) = task {
+            return task.task.title.clone();
+        }
+        self.project
+            .as_ref()
+            .map(|p| p.identity.name.clone())
+            .unwrap_or_default()
+    }
+
+    fn run_phase(&self, record: &RunRecord, latest: Option<&LeaseRecord>) -> RunPhase {
+        let failed = latest.is_some_and(|l| matches!(l.state, LeaseState::Failed(_)));
+        if !record.is_open() {
+            return if failed {
+                RunPhase::Failed
+            } else {
+                RunPhase::Ended
+            };
+        }
+        match latest.map(|l| &l.state) {
+            Some(LeaseState::Warm) => return RunPhase::Warm,
+            Some(state) if state.is_live() => return RunPhase::Working,
+            _ => {}
+        }
+        let waiting = self
+            .agents
+            .get(&record.run.agent)
+            .is_some_and(|a| matches!(a.state, AgentState::Waiting(_)));
+        match (waiting, failed) {
+            (true, _) => RunPhase::Waiting,
+            (false, true) => RunPhase::Failed,
+            (false, false) => RunPhase::Opened,
+        }
+    }
+
+    pub fn is_lead(&self, agent: AgentId) -> bool {
+        self.project.as_ref().is_some_and(|p| p.lead == agent)
+    }
+
+    pub fn latest_run(&self, agent: AgentId) -> Option<&RunRecord> {
+        let mut runs: Vec<&RunRecord> = self
+            .runs
+            .values()
+            .filter(|r| r.run.agent == agent)
+            .collect();
+        runs.sort_by_key(|r| (r.is_open(), r.opened, r.run.id));
+        runs.pop()
+    }
+
+    pub fn parent_of(&self, agent: AgentId) -> Option<AgentId> {
+        let lead = self.project.as_ref()?.lead;
+        if agent == lead {
+            return None;
+        }
+        let parent = self
+            .parent_run_of(agent)
+            .and_then(|p| self.runs.get(&p))
+            .map(|p| p.run.agent);
+        Some(parent.unwrap_or(lead))
+    }
+
+    pub fn parent_run_of(&self, agent: AgentId) -> Option<RunId> {
+        self.runs
+            .values()
+            .filter(|r| r.run.agent == agent && r.run.parent.is_some())
+            .max_by_key(|r| (r.is_open(), r.opened_at))
+            .and_then(|r| r.run.parent)
+    }
+
+    pub fn descends_from(&self, agent: AgentId, ancestor: AgentId) -> bool {
+        self.trail(agent).contains(&ancestor)
+    }
+
     pub fn children(&self, agent: AgentId) -> Vec<AgentId> {
-        let Some(project) = &self.project else {
-            return Vec::new();
-        };
-        project
-            .team
-            .children(agent)
-            .filter(|c| !project.team.is_retired(*c))
+        self.agents
+            .values()
+            .filter(|a| a.state != AgentState::Retired && a.id != agent)
+            .filter(|a| self.parent_of(a.id) == Some(agent))
+            .map(|a| a.id)
             .collect()
     }
 
+    pub fn delegates(&self, agent: AgentId) -> bool {
+        self.is_lead(agent)
+            || self
+                .latest_run(agent)
+                .is_some_and(|r| r.is_open() && self.has_delegated(r.run.id))
+    }
+
+    pub fn retires_at(
+        &self,
+        agent: AgentId,
+        after: std::time::Duration,
+        runs: u32,
+    ) -> Option<crate::time::Timestamp> {
+        let a = self.agents.get(&agent)?;
+        if self.is_lead(agent)
+            || !matches!(a.state, AgentState::Idle | AgentState::Planned)
+            || !a.open_tasks.is_empty()
+            || !a.queued.is_empty()
+            || self.merging_into(agent).is_some()
+        {
+            return None;
+        }
+        let mine: Vec<&RunRecord> = self
+            .runs
+            .values()
+            .filter(|r| r.run.agent == agent)
+            .collect();
+        if mine.iter().any(|r| r.is_open()) {
+            return None;
+        }
+        let quiet = mine
+            .iter()
+            .filter_map(|r| r.closed)
+            .chain(a.leases.iter().filter_map(|l| self.leases.get(l)?.ended))
+            .fold(a.joined, std::cmp::Ord::max);
+        match mine.len() as u64 >= u64::from(runs) {
+            true => Some(quiet),
+            false => Some(quiet + after),
+        }
+    }
+
+    pub fn is_settling(&self) -> bool {
+        self.leases().any(|d| {
+            matches!(
+                d.state,
+                LeaseState::Starting | LeaseState::Running | LeaseState::Compacting
+            ) || (d.state.is_live() && self.run(d.lease.run).is_some_and(|r| !r.is_open()))
+        })
+    }
+
+    pub fn holds_live_lease(&self, agent: AgentId) -> bool {
+        self.agents
+            .get(&agent)
+            .is_some_and(|a| a.leases.iter().any(|l| self.lease_is_live(*l)))
+    }
+
+    pub fn merging_into(&self, agent: AgentId) -> Option<TaskId> {
+        self.tasks.values().find_map(|t| match &t.state {
+            crate::task::TaskState::InReview(a, ..)
+                if t.state.approved() && a.delegator == crate::party::Party::Agent(agent) =>
+            {
+                Some(t.task.id)
+            }
+            _ => None,
+        })
+    }
+
+    pub fn has_delegated(&self, run: RunId) -> bool {
+        self.runs.values().any(|r| r.run.parent == Some(run))
+    }
+
     pub fn trail(&self, agent: AgentId) -> Vec<AgentId> {
-        let Some(project) = &self.project else {
-            return Vec::new();
-        };
         let mut trail = vec![agent];
-        while let Some(parent) = trail.last().and_then(|a| project.team.parent(*a)) {
+        while let Some(parent) = trail.last().and_then(|a| self.parent_of(*a)) {
             if trail.contains(&parent) {
                 break;
             }
@@ -522,8 +658,7 @@ impl ProjectState {
         let drives = || {
             agent.leases.iter().any(|d| {
                 self.leases.get(d).is_some_and(|r| {
-                    r.state.is_live()
-                        && acts_for(agent.max_concurrency, r.run.task, current) == Some(task)
+                    r.state.is_live() && acts_for(r.run.task, current) == Some(task)
                 })
             })
         };
@@ -598,31 +733,20 @@ impl ProjectState {
 
     pub fn budget(&self) -> Option<BudgetView> {
         let project = self.project.as_ref()?;
-        let budgets = Budgets::in_force(&project.settings, &project.team);
-        let line = |payer: Payer, budget: Money| BudgetLine {
-            spent: self.spend.of(payer),
-            budget,
-            stopped: budgets.admits(&self.spend, payer).is_err(),
-        };
-        let team_leads = project
-            .team
-            .members()
-            .filter_map(|(id, p)| match p {
-                Position::TeamLead { budget, .. } => Some((id, line(Payer::TeamLead(id), *budget))),
-                _ => None,
-            })
-            .collect();
-        let cache = self.cache_summary(&project.team);
+        let budget = project.settings.budget;
         Some(BudgetView {
-            project: line(Payer::Project, budgets.project),
-            team_leads,
+            project: BudgetLine {
+                spent: self.spent,
+                budget,
+                stopped: crate::ledger::admits(budget, self.spent).is_err(),
+            },
             agents: self.agents.values().map(|a| (a.id, a.spent)).collect(),
             usage: self.usage,
-            cache,
+            cache: self.cache_summary(project.lead),
         })
     }
 
-    fn cache_summary(&self, team: &crate::team::Team) -> CacheSummary {
+    fn cache_summary(&self, lead: AgentId) -> CacheSummary {
         let mut by_role = RoleGroup::ALL.map(|role| RoleCache {
             role,
             usage: Usage::default(),
@@ -638,11 +762,7 @@ impl ProjectState {
         let mut resumed_starts = 0u32;
 
         for rec in self.leases.values() {
-            let idx = match team.position(rec.run.agent) {
-                Some(Position::Lead { .. }) => 0,
-                Some(Position::TeamLead { .. }) => 1,
-                _ => 2,
-            };
+            let idx = usize::from(rec.run.agent != lead);
             let bucket = &mut by_role[idx];
             bucket.usage += rec.spent.usage;
             bucket.leases = bucket.leases.saturating_add(1);
@@ -688,7 +808,7 @@ mod tests {
             );
         }
         assert_eq!(RoleGroup::Lead.label(), "Project lead");
-        assert_eq!(RoleGroup::TeamLeads.label(), "Team leads");
+        assert_eq!(RoleGroup::Others.label(), "Other agents");
     }
     use crate::effort::Effort;
     use crate::event::{Envelope, ProjectEvent, Seq};
@@ -700,7 +820,7 @@ mod tests {
     use crate::testing::fernleaf;
 
     #[test]
-    fn budget_cache_summary_tracks_hit_rate_warm_turns_resumed_starts_and_roles() {
+    fn budget_cache_summary_tracks_hit_rate_warm_turns_resumed_starts_and_the_lead_apart() {
         let f = fernleaf();
         let mut s = ProjectState::fold(&f.log).expect("fernleaf folds");
         let mut seq = s.seq().unwrap().0;
@@ -711,7 +831,10 @@ mod tests {
             .map(|d| d.lease)
             .collect();
         let next_of = |agent| {
-            let run = s.open_run(agent, None).expect("an open run");
+            let run = s
+                .runs()
+                .find(|r| r.is_open() && r.run.agent == agent)
+                .expect("an open run");
             Lease {
                 run: run.run.id,
                 generation: run.generations + 1,
@@ -719,7 +842,7 @@ mod tests {
         };
         let d_lead_1 = next_of(f.lead);
         let d_lead_2 = d_lead_1.next();
-        let d_team_lead = next_of(f.tech);
+        let d_tech = next_of(f.tech);
         let mut push = |event: ProjectEvent| {
             seq += 1;
             s.apply(&Envelope {
@@ -770,7 +893,6 @@ mod tests {
             event: LeaseEvent::TurnEnded,
         });
         push(ProjectEvent::Charged(Charge {
-            payer: Payer::Project,
             source: ChargeSource::Turn {
                 lease: d_lead_1,
                 agent: f.lead,
@@ -798,19 +920,18 @@ mod tests {
             lease: d_lead_2,
             event: LeaseEvent::TurnEnded,
         });
-        push(mk(d_team_lead, LeaseStart::Wake));
+        push(mk(d_tech, LeaseStart::Wake));
         push(ProjectEvent::Lease {
-            lease: d_team_lead,
+            lease: d_tech,
             event: LeaseEvent::TurnStarted { given: vec![] },
         });
         push(ProjectEvent::Lease {
-            lease: d_team_lead,
+            lease: d_tech,
             event: LeaseEvent::TurnEnded,
         });
         push(ProjectEvent::Charged(Charge {
-            payer: Payer::TeamLead(f.tech),
             source: ChargeSource::Turn {
-                lease: d_team_lead,
+                lease: d_tech,
                 agent: f.tech,
             },
             usage: Usage {
@@ -832,9 +953,9 @@ mod tests {
         assert_eq!(project_lead.resumed, 1);
         assert!(project_lead.warm_turns >= 1);
         assert!(project_lead.hit_rate.is_some());
-        let team_leads = &cache.by_role[1];
-        assert_eq!(team_leads.role, RoleGroup::TeamLeads);
-        assert!(team_leads.leases >= 1);
-        assert!(team_leads.hit_rate.is_some());
+        let others = &cache.by_role[1];
+        assert_eq!(others.role, RoleGroup::Others);
+        assert!(others.leases >= 1);
+        assert!(others.hit_rate.is_some());
     }
 }

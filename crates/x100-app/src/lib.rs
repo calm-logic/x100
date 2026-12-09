@@ -1,7 +1,6 @@
 pub mod budget;
 pub mod chat;
 pub mod dock;
-pub mod face;
 pub mod files;
 pub mod glass;
 pub mod infra;

@@ -324,13 +324,10 @@ fn only_a_delegator_above_the_task_reads_its_merge_request() {
         page: None,
         file: None,
     };
-    assert!(
-        s.refused(s.f.backend, &call).contains("managers"),
-        "{}",
-        s.refused(s.f.backend, &call)
-    );
-    let product = s.refused(s.f.product, &call);
-    assert!(product.contains("you did not delegate task"), "{product}");
+    for outside in [s.f.backend, s.f.product] {
+        let said = s.refused(outside, &call);
+        assert!(said.contains("you did not delegate task"), "{said}");
+    }
     for reader in [s.f.tech, s.f.lead] {
         let said = s.refused(reader, &call);
         assert!(said.contains("did not read the repository"), "{said}");

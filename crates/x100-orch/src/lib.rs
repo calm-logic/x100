@@ -27,7 +27,6 @@ mod oneoff;
 pub mod pack;
 mod processes;
 mod project;
-mod rate;
 mod recall;
 mod recover;
 mod redact;
@@ -58,14 +57,11 @@ use std::sync::{Arc, Mutex, RwLock};
 
 use tokio::sync::{mpsc, oneshot};
 use x100_core::action::Decision;
-use x100_core::dice::Dice;
-use x100_core::effort::EffortRange;
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::id::{
     ActionId, AgentId, FileId, HarnessId, JobId, MachineId, MessageId, ProjectId, TaskId,
 };
 use x100_core::job::{DaemonJob, Job, ProjectJob};
-use x100_core::money::Money;
 use x100_core::party::Actor;
 use x100_core::run::Lease;
 use x100_core::settings::DaemonSettings;
@@ -82,7 +78,7 @@ pub use builder::{BuilderVerdict, Refused, Sent};
 pub use desk::hold::HOLD as WAIT_HOLD;
 pub use desk::{Desk, Refusal};
 pub use egress::EgressEnd;
-pub use ids::{OsDice, new_id};
+pub use ids::new_id;
 pub use mcp::ToolServer;
 #[cfg(feature = "testing")]
 pub use processes::BeforeForget;
@@ -134,7 +130,6 @@ pub type Settings = Arc<dyn Fn() -> DaemonSettings + Send + Sync>;
 
 pub struct Config {
     pub clock: Arc<dyn Clock>,
-    pub dice: Arc<dyn Dice>,
     pub harnesses: HashMap<HarnessId, Arc<dyn Harness>>,
     pub machine: MachineId,
     pub daemon: DaemonLog,
@@ -153,7 +148,6 @@ pub struct Config {
 
 pub(crate) struct Shared {
     pub clock: Arc<dyn Clock>,
-    pub dice: Arc<dyn Dice>,
     pub harnesses: RwLock<HashMap<HarnessId, Arc<dyn Harness>>>,
     pub machine: MachineId,
     pub daemon: DaemonLog,
@@ -250,7 +244,6 @@ impl Orchestrator {
             shared: Arc::new(Shared {
                 fleet: fleet::Fleet::new(Arc::clone(&config.clock)),
                 clock: config.clock,
-                dice: config.dice,
                 harnesses: RwLock::new(config.harnesses),
                 machine: config.machine,
                 daemon: config.daemon,
@@ -286,7 +279,6 @@ impl Orchestrator {
             store,
             self.shared.data_dir.clone(),
             Arc::clone(&self.shared.clock),
-            Arc::clone(&self.shared.dice),
             Arc::clone(&self.shared.settings),
             jobs,
         );
@@ -536,15 +528,6 @@ impl Orchestrator {
         blocking(move || rounds::set(&ctx, objective)).await
     }
 
-    pub async fn revert_team_change(
-        &self,
-        project: ProjectId,
-        change: x100_core::event::Seq,
-    ) -> Result<(), Refused> {
-        let ctx = self.ctx(project)?;
-        blocking(move || builder::revert_team_change(&ctx, change)).await
-    }
-
     pub async fn cancel_job(&self, project: ProjectId, job: JobId) -> Result<(), Refused> {
         let ctx = self.ctx(project)?;
         blocking(move || builder::cancel_job(&ctx, job)).await
@@ -645,36 +628,6 @@ impl Orchestrator {
             Ok(true) => Ok(()),
             _ => Err(NotLive),
         }
-    }
-
-    pub async fn set_budget(
-        &self,
-        project: ProjectId,
-        team_lead: AgentId,
-        budget: Money,
-    ) -> Result<(), Refused> {
-        let ctx = self.ctx(project)?;
-        blocking(move || builder::set_budget(&ctx, team_lead, budget)).await
-    }
-
-    pub async fn set_effort(
-        &self,
-        project: ProjectId,
-        agent: AgentId,
-        range: EffortRange,
-    ) -> Result<(), Refused> {
-        let ctx = self.ctx(project)?;
-        blocking(move || builder::set_effort(&ctx, agent, range)).await
-    }
-
-    pub async fn set_appearance(
-        &self,
-        project: ProjectId,
-        agent: AgentId,
-        look: x100_core::appearance::Appearance,
-    ) -> Result<(), Refused> {
-        let ctx = self.ctx(project)?;
-        blocking(move || builder::set_appearance(&ctx, agent, look)).await
     }
 
     pub fn reconsider(&self) {

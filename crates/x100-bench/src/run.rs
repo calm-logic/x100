@@ -45,7 +45,6 @@ pub struct Ctx<'a> {
 }
 
 pub(crate) const FAKE_CLOCK: u64 = 1_794_387_600_000;
-pub const SEED: u64 = 7;
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Running {
@@ -134,7 +133,6 @@ async fn team(ctx: &Ctx<'_>, plan: &Plan, started: Instant) -> Result<RunResult,
                 Some(&Fake {
                     scripts,
                     clock: FAKE_CLOCK,
-                    seed: SEED,
                 }),
             )?;
             let socket = daemon.socket.clone();

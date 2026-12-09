@@ -4,8 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use common::*;
-use x100_core::agent::{AgentEvent, AgentState, Position};
-use x100_core::appearance::Appearance;
+use x100_core::agent::AgentEvent;
 use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, InboxItemId, JobId, TaskId, WaitId};
@@ -33,9 +32,10 @@ async fn run() -> World {
     w.settle().await;
 
     let s = w.state();
-    let marketing = agent(&s, "Marketing");
-    assert_eq!(s.agent(marketing).unwrap().state, AgentState::Planned);
-    assert!(s.agent(marketing).unwrap().leases.is_empty());
+    assert!(
+        s.agents().all(|a| a.name != "Marketing"),
+        "Marketing is minted only when the builder answers"
+    );
 
     let question = s
         .open_questions()
@@ -80,7 +80,13 @@ async fn fernleaf_runs_as_an_organisation() {
 
     let lead = s.project().unwrap().lead;
     let role = |r: &str| agent(&s, r);
-    let (tech, product, marketing) = (role("Tech"), role("Product"), role("Marketing"));
+    let holder = |title: &str| {
+        s.task(task(&s, title))
+            .and_then(|t| t.state.assignment())
+            .map(|a| a.assignee)
+            .expect(title)
+    };
+    let (tech, product, marketing) = (holder("Build the site"), role("Product"), role("Marketing"));
 
     assert_eq!(
         std::fs::read_to_string(w.project_dir().join("specs/brief.md")).unwrap(),
@@ -88,19 +94,19 @@ async fn fernleaf_runs_as_an_organisation() {
         "the spec file is the builder's, as it was"
     );
 
-    let team = &s.project().unwrap().team;
-    let team_leads: BTreeSet<_> = team
-        .members()
-        .filter(|(_, p)| matches!(p, Position::TeamLead { .. }))
-        .map(|(id, _)| id)
-        .collect();
-    assert_eq!(team_leads, BTreeSet::from([tech, product, marketing]));
     let under = |a: AgentId| -> BTreeSet<String> {
-        s.children(a)
-            .into_iter()
-            .map(|c| s.agent(c).unwrap().role.clone())
+        s.agents()
+            .filter(|c| s.parent_of(c.id) == Some(a))
+            .map(|c| c.name.clone())
             .collect()
     };
+    assert_eq!(
+        under(lead),
+        ["Tech", "Product", "Marketing"].map(String::from).into()
+    );
+    for a in [tech, product, marketing] {
+        assert_eq!(s.parent_of(a), Some(lead));
+    }
     assert_eq!(
         under(tech),
         ["Backend", "Frontend"].map(String::from).into()
@@ -112,18 +118,18 @@ async fn fernleaf_runs_as_an_organisation() {
     );
     assert_eq!(under(marketing), ["Copywriter"].map(String::from).into());
 
-    for team_lead in [tech, product, marketing] {
+    for delegatee in [tech, product, marketing] {
         let first_item = first_seq(
             &log,
-            |e| matches!(e, ProjectEvent::Agent { agent, event: AgentEvent::Delivered { .. } } if *agent == team_lead),
+            |e| matches!(e, ProjectEvent::Agent { agent, event: AgentEvent::Delivered { .. } } if *agent == delegatee),
         );
-        let first_lease = first_seq(
-            &log,
-            |e| matches!(e, ProjectEvent::RunOpened(r) if r.agent == team_lead),
-        );
+        let first_lease = first_seq(&log, |e| {
+            matches!(e, ProjectEvent::Run { run, event: x100_core::run::RunEvent::LeaseGranted { .. } }
+                if s.run(*run).is_some_and(|r| r.run.agent == delegatee))
+        });
         assert!(
             first_item < first_lease,
-            "a lead started before it had work"
+            "an agent started before it had work"
         );
     }
     let answered = first_seq(
@@ -133,7 +139,7 @@ async fn fernleaf_runs_as_an_organisation() {
     assert!(
         first_seq(
             &log,
-            |e| matches!(e, ProjectEvent::RunOpened(r) if r.agent == marketing)
+            |e| matches!(e, ProjectEvent::AgentAdded(a) if a.id == marketing)
         ) > answered,
         "Marketing's first work came with the builder's answer"
     );
@@ -150,14 +156,14 @@ async fn fernleaf_runs_as_an_organisation() {
     let told = thread
         .iter()
         .filter_map(|e| e.comment())
-        .find(|c| c.by == Party::Agent(tech) && c.body.contains("Astro with Tailwind"))
-        .expect("Tech answers Product in the task thread");
+        .find(|c| c.by == Party::Agent(lead) && c.body.contains("Astro with Tailwind"))
+        .expect("the project lead, Product's delegator, answers in the task thread");
     assert_eq!(told.in_reply_to, Some(asked.id));
     assert!(s.actions().any(|a| {
         a.action.agent == product
-            && a.error
-                .as_deref()
-                .is_some_and(|e| e.contains("via comments"))
+            && a.error.as_deref().is_some_and(|e| {
+                e.contains("only the project lead calls `update_project_settings`")
+            })
     }));
 
     let question = s
@@ -179,22 +185,19 @@ async fn fernleaf_runs_as_an_organisation() {
         "{lead_pack}"
     );
     assert!(lead_pack.contains("It does not apply to your own work"));
-    let team_lead_pack = first_pack(tech);
+    let tech_pack = first_pack(tech);
     assert!(
-        team_lead_pack.contains("SKILLS YOU CAN LOAD (`load_skill`, by name):\n"),
-        "{team_lead_pack}"
+        tech_pack.contains("SKILLS YOU CAN LOAD (`load_skill`, by name):\n"),
+        "{tech_pack}"
     );
     for name in ["build-and-verify", "design", "brand-kit", "brand-voice"] {
         assert!(
-            team_lead_pack.contains(&format!("\n- {name} (version ")),
-            "{team_lead_pack}"
+            tech_pack.contains(&format!("\n- {name} (version ")),
+            "{tech_pack}"
         );
     }
-    assert!(!team_lead_pack.contains("\nSKILL "), "{team_lead_pack}");
-    assert!(
-        !team_lead_pack.contains("executive-summary"),
-        "{team_lead_pack}"
-    );
+    assert!(!tech_pack.contains("\nSKILL "), "{tech_pack}");
+    assert!(!tech_pack.contains("executive-summary"), "{tech_pack}");
 
     let statuses: Vec<_> = log
         .iter()
@@ -247,12 +250,12 @@ async fn fernleaf_runs_as_an_organisation() {
         assert!(w.project_dir().join(file).exists(), "{file} is not on main");
     }
     for a in [lead, tech, product, marketing] {
-        assert!(!s.children(a).is_empty(), "{a} started nobody");
+        assert!(!under(a).is_empty(), "{a} started nobody");
         assert_eq!(
             written_by_itself(&w.project_dir(), &s, a),
             Vec::<String>::new(),
             "{} wrote into the project itself",
-            s.agent(a).unwrap().role
+            s.agent(a).unwrap().name
         );
     }
 
@@ -324,9 +327,17 @@ async fn fernleaf_runs_as_an_organisation() {
         .filter(|t| t.task.title == "Run the smoke tests")
         .collect();
     assert_eq!(smoke_tasks.len(), 2);
+    let smokers: BTreeSet<AgentId> = smoke_tasks
+        .iter()
+        .map(|t| t.state.assignment().unwrap().assignee)
+        .collect();
+    assert_eq!(smokers.len(), 2, "each firing mints its own agent");
     for t in smoke_tasks {
         let asg = t.state.assignment().unwrap();
-        assert_eq!((asg.delegator, asg.assignee), (Party::Agent(lead), tech));
+        assert_eq!(asg.delegator, Party::Agent(lead));
+        assert_ne!(asg.assignee, tech);
+        assert_eq!(s.agent(asg.assignee).unwrap().name, "Tech");
+        assert_eq!(s.parent_of(asg.assignee), Some(lead));
     }
 
     let roots = s.roots();
@@ -446,17 +457,14 @@ fn assert_invariants(s: &ProjectState, log: &[Envelope<ProjectEvent>]) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_run_is_the_same_every_time() {
-    type Run = (Vec<String>, Vec<(String, Appearance)>);
+    type Run = (Vec<String>, Vec<String>);
     let mut first: Option<Run> = None;
     for run_no in 0..2 {
         let w = run().await;
         let state = ProjectState::fold(&w.log()).unwrap();
-        let mut looks: Vec<_> = state
-            .agents()
-            .map(|a| (a.role.clone(), a.appearance))
-            .collect();
-        looks.sort_by(|a, b| a.0.cmp(&b.0));
-        let kinds = (kinds(&w.log()), looks);
+        let mut names: Vec<_> = state.agents().map(|a| a.name.clone()).collect();
+        names.sort();
+        let kinds = (kinds(&w.log()), names);
         w.finish().await;
         match &first {
             None => first = Some(kinds),
@@ -582,7 +590,7 @@ fn print_summary(s: &ProjectState, log: &[Envelope<ProjectEvent>]) {
         eprintln!(
             "{}{} ({}, {} connection(s), {})",
             "  ".repeat(depth + 1),
-            r.role,
+            r.name,
             r.state.name(),
             r.leases.len(),
             if r.leases.is_empty() {

@@ -4,9 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::decision::DecisionProvider;
 use crate::effort::Effort;
-use crate::id::{
-    ActionId, AgentId, CredentialRef, HarnessId, MachineId, MessageId, OneOffCallId, TaskId,
-};
+use crate::id::{ActionId, AgentId, CredentialRef, HarnessId, MachineId, OneOffCallId, TaskId};
 use crate::money::Price;
 use crate::time::Timestamp;
 
@@ -260,8 +258,6 @@ pub struct CoolOff {
 #[serde(rename_all = "snake_case")]
 pub enum OneOffPurpose {
     Classify { action: ActionId },
-    Rate { message: MessageId },
-    RateTask { task: TaskId },
     RouteTurn { agent: AgentId },
     TriageComment { agent: AgentId },
     TriageFailure { task: TaskId },

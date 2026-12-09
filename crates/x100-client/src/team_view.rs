@@ -1,95 +1,139 @@
-use x100_core::agent::AgentState;
-use x100_core::fold::ProjectState;
-use x100_core::id::AgentId;
+use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+use x100_core::fold::{ProjectState, RunPhase, RunRow};
+use x100_core::id::{AgentId, RunId};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TeamRow {
     pub agent: AgentId,
+    pub run: RunId,
+    pub name: String,
+    pub title: String,
+    pub phase: RunPhase,
     pub depth: usize,
     pub idle: bool,
 }
 
 pub fn hierarchy(project: &ProjectState, expanded: bool) -> (Vec<TeamRow>, bool) {
-    let Some(root) = project.project() else {
-        return (Vec::new(), false);
-    };
-    let mut pending = vec![(root.lead, 0)];
-    let mut working = Vec::new();
-    let mut idle = Vec::new();
-    while let Some((id, depth)) = pending.pop() {
-        let Some(agent) = project.agent(id) else {
-            continue;
-        };
-        let mut children = project.children(id);
-        children.sort_by_key(|id| project.agent(*id).map(|a| (a.joined, &a.role, a.id)));
-        pending.extend(children.into_iter().rev().map(|child| (child, depth + 1)));
-        let row = TeamRow {
-            agent: id,
-            depth,
-            idle: matches!(agent.state, AgentState::Idle | AgentState::Planned),
-        };
-        match agent.state {
-            AgentState::Working | AgentState::Waiting(_) => working.push(row),
-            AgentState::Idle | AgentState::Planned => {
-                let latest = agent
-                    .leases
-                    .iter()
-                    .filter_map(|id| project.lease(*id))
-                    .map(|d| d.ended.unwrap_or(d.started))
-                    .max();
-                idle.push((latest, row));
-            }
-            _ => {}
+    lineage(project.run_rows(), expanded)
+}
+
+pub fn lineage(runs: Vec<RunRow>, expanded: bool) -> (Vec<TeamRow>, bool) {
+    let known: BTreeSet<RunId> = runs.iter().map(|r| r.run.id).collect();
+    let parent = |r: &RunRow| r.run.parent.filter(|p| known.contains(p));
+    let mut children: BTreeMap<Option<RunId>, Vec<&RunRow>> = BTreeMap::new();
+    for r in &runs {
+        children.entry(parent(r)).or_default().push(r);
+    }
+    let mut short: BTreeSet<RunId> = BTreeSet::new();
+    let by_id: BTreeMap<RunId, &RunRow> = runs.iter().map(|r| (r.run.id, r)).collect();
+    for r in runs.iter().filter(|r| r.ended.is_none()) {
+        let mut at = Some(r);
+        while let Some(row) = at.filter(|row| short.insert(row.run.id)) {
+            at = parent(row).and_then(|p| by_id.get(&p).copied());
         }
     }
-    idle.sort_by_key(|(latest, _)| std::cmp::Reverse(*latest));
-    let more = idle.len() > 1;
-    working.extend(
-        idle.into_iter()
-            .take(if expanded { usize::MAX } else { 1 })
-            .map(|(_, row)| row),
-    );
-    (working, more)
+    let more = short.len() < runs.len();
+    let shown = if expanded { known.clone() } else { short };
+    let mut out = Vec::new();
+    let mut pending: Vec<(&RunRow, usize)> = roots(&children, None)
+        .into_iter()
+        .rev()
+        .map(|r| (r, 0))
+        .collect();
+    while let Some((r, depth)) = pending.pop() {
+        if !shown.contains(&r.run.id) {
+            continue;
+        }
+        out.push(TeamRow {
+            agent: r.run.agent,
+            run: r.run.id,
+            name: r.name.clone(),
+            title: r.title.clone(),
+            phase: r.phase,
+            depth,
+            idle: !matches!(
+                r.phase,
+                RunPhase::Opened | RunPhase::Working | RunPhase::Waiting
+            ),
+        });
+        pending.extend(
+            roots(&children, Some(r.run.id))
+                .into_iter()
+                .rev()
+                .map(|c| (c, depth + 1)),
+        );
+    }
+    (out, more)
+}
+
+fn roots<'a>(
+    children: &BTreeMap<Option<RunId>, Vec<&'a RunRow>>,
+    of: Option<RunId>,
+) -> Vec<&'a RunRow> {
+    children.get(&of).cloned().unwrap_or_default()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn depth_by_parents(project: &ProjectState, run: RunId) -> usize {
+        let mut depth = 0;
+        let mut at = project.run(run).and_then(|r| r.run.parent);
+        while let Some(p) = at {
+            depth += 1;
+            at = project.run(p).and_then(|r| r.run.parent);
+        }
+        depth
+    }
+
     #[test]
-    fn the_lead_table_indents_the_team_and_expands_the_idle_agents() {
+    fn the_team_table_indents_each_run_under_the_run_that_delegated_it() {
+        let fixture = x100_core::testing::fernleaf();
+        let project = ProjectState::fold(&fixture.log).unwrap();
+        let (all, _) = hierarchy(&project, true);
+        assert_eq!(all.len(), project.run_rows().len());
+        assert!(all.iter().any(|r| r.depth >= 2), "{all:#?}");
+        for row in &all {
+            assert_eq!(row.depth, depth_by_parents(&project, row.run), "{row:?}");
+            let task = project.run(row.run).unwrap().run.task;
+            if let Some(task) = task {
+                assert_eq!(row.title, project.task(task).unwrap().task.title);
+            }
+        }
+        for (i, row) in all.iter().enumerate().skip(1) {
+            let parent = project.run(row.run).unwrap().run.parent;
+            if let Some(parent) = parent {
+                let at = all.iter().position(|r| r.run == parent).unwrap();
+                assert!(at < i, "{row:?} comes after its delegator");
+            }
+        }
+    }
+
+    #[test]
+    fn the_short_table_keeps_open_runs_and_the_runs_above_them() {
         let fixture = x100_core::testing::fernleaf();
         for end in (1..=fixture.log.len()).rev() {
             let project = ProjectState::fold(&fixture.log[..end]).unwrap();
-            let (expanded, more) = hierarchy(&project, true);
-            if !more || !expanded.iter().any(|r| !r.idle && r.depth >= 2) {
+            let (short, more) = hierarchy(&project, false);
+            let open: Vec<&TeamRow> = short.iter().filter(|r| !r.idle).collect();
+            if !more || !open.iter().any(|r| r.depth >= 1) {
                 continue;
             }
-            let (short, more) = hierarchy(&project, false);
-            assert!(more);
-            let idle = expanded.iter().filter(|r| r.idle).collect::<Vec<_>>();
-            assert!(idle.len() >= 2);
-            assert_eq!(short.last().unwrap().agent, idle[0].agent);
-            assert_eq!(short.iter().filter(|r| r.idle).count(), 1);
-            for row in &expanded {
-                assert_eq!(row.depth + 1, project.trail(row.agent).len());
+            let (all, _) = hierarchy(&project, true);
+            assert!(short.len() < all.len());
+            for row in &short {
+                let parent = project.run(row.run).unwrap().run.parent;
+                if let Some(parent) = parent {
+                    assert!(short.iter().any(|r| r.run == parent), "{row:?}");
+                }
             }
-            let last_use = |r: &TeamRow| {
-                project
-                    .agent(r.agent)
-                    .unwrap()
-                    .leases
-                    .iter()
-                    .filter_map(|id| project.lease(*id))
-                    .map(|d| d.ended.unwrap_or(d.started))
-                    .max()
-            };
-            assert!(
-                idle.windows(2)
-                    .all(|pair| last_use(pair[0]) >= last_use(pair[1]))
-            );
+            for row in all.iter().filter(|r| project.run(r.run).unwrap().is_open()) {
+                assert!(short.iter().any(|r| r.run == row.run), "{row:?}");
+            }
             return;
         }
-        panic!("fixture needs working grandchildren and at least two idle agents");
+        panic!("fixture needs an open delegated run beside an ended one");
     }
 }

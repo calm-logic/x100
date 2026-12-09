@@ -602,14 +602,8 @@ impl App {
     }
 
     fn key_budget(&mut self, key: KeyEvent) {
-        match key.code {
-            KeyCode::Char('b') => self.ask("Project budget in dollars", Then::ProjectBudget),
-            KeyCode::Char('e') => {
-                if let Some(Target::TeamLead(team_lead)) = self.selected() {
-                    self.ask("Lead's budget in dollars", Then::TeamLeadBudget(team_lead));
-                }
-            }
-            _ => {}
+        if key.code == KeyCode::Char('b') {
+            self.ask("Project budget in dollars", Then::ProjectBudget);
         }
     }
 
@@ -624,14 +618,6 @@ impl App {
             (None, KeyCode::Enter) if !ui.leases => {
                 if let Some(Target::Agent(id)) = self.selected() {
                     self.open_agent(id);
-                }
-            }
-            (None, KeyCode::Char('x')) if !ui.leases => {
-                if let Some(Target::TeamChange(change)) = self.selected() {
-                    self.ask(
-                        &format!("Revert the change to the team at #{}? (y/n)", change.0),
-                        Then::RevertTeamChange(change),
-                    );
                 }
             }
             (Some(a), KeyCode::Esc) if a.mode == AgentMode::Thread && !a.thread.path.is_empty() => {
@@ -661,7 +647,7 @@ impl App {
                 if let Some(task) = self
                     .client
                     .project(ui.id)
-                    .and_then(|p| p.row(a.id)?.task.map(|t| t.task.id))
+                    .and_then(|p| p.current_task(a.id).map(|t| t.task.id))
                 {
                     let on = x100_core::comment::Target::Task(task);
                     if key == 'T' {
@@ -671,10 +657,6 @@ impl App {
                         self.open_thread(on);
                     }
                 }
-            }
-            (Some(a), KeyCode::Char('l')) => {
-                let (project, agent) = (ui.id, a.id);
-                self.ask_look(project, agent);
             }
             (Some(a), KeyCode::Char('n')) if a.mode == AgentMode::Skills => {
                 let agent = a.id;

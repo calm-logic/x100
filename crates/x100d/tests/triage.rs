@@ -17,7 +17,7 @@ use x100_core::project::SettingChange;
 use x100_core::review::CheckCommand;
 use x100_core::task::TaskState;
 use x100_core::thread::ItemBody as Item;
-use x100_proto::{ChangeProjectSetting, LogId, LogPage, Page, ReadLog, SetEffortRange};
+use x100_proto::{ChangeProjectSetting, LogId, LogPage, Page, ReadLog};
 
 const KEY: &str = "jev-triage-test-key-4f9e2b1a8c0d";
 
@@ -202,18 +202,13 @@ async fn jev_routes_follow_up_turn_effort_and_runs_classify_batch() {
     let lead = r.client.project(project).unwrap().project().unwrap().lead;
 
     r.client
-        .request(SetEffortRange {
+        .request(ChangeProjectSetting {
             project,
-            agent: lead,
-            range: EffortRange::new(Effort::Low, Effort::High).unwrap(),
+            change: SettingChange::Effort(EffortRange::new(Effort::Low, Effort::High).unwrap()),
         })
         .await
         .unwrap();
 
-    r.standin.rate(Says::Rating {
-        difficulty: "medium",
-        confidence: 0.9,
-    });
     r.client
         .send_chat(project, "hello", vec![], None)
         .await

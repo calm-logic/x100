@@ -154,7 +154,7 @@ pub(crate) const TOOLS: &[Spec] = &[
         tool: Tool::Settings,
         name: "settings",
         about: "Read a project's settings: Ask me about, the chat pick the project lead runs on, \
-                budget, harness accounts and their models, merge review, check command, sandbox, reflection, remote repository, specs and the spec folder, \
+                budget, the effort range, harness accounts and their models, merge review, check command, sandbox, reflection, remote repository, specs and the spec folder, \
                 the after-merge command and its last run. \
                 Each line shows the `change` that `change_setting` takes for it.",
         params: &[PROJECT],
@@ -205,7 +205,7 @@ pub(crate) const TOOLS: &[Spec] = &[
                 {\"check\": {\"command\": \"cargo test\", \"dir\": \"\", \"limit\": {\"secs\": 5400, \
                 \"nanos\": 0}, \"network\": false}} or null, {\"sandbox\": \
                 {...}} (the whole setup, as `settings` shows it), {\"remote_repo\": false}, \
-                {\"reshape_team\": false}, {\"specs\": false} (off: tasks need no spec link \
+                {\"effort\": {\"min\": \"low\", \"max\": \"high\"}}, {\"specs\": false} (off: tasks need no spec link \
                 and the Specs tab is hidden), {\"spec_dir\": \"docs/specs\"} (the folder of spec \
                 files, from the repository's root), \
                 {\"after_merge\": {\"command\": \"make install\", \"on_host\": false, \"timeout\": \
@@ -854,8 +854,9 @@ pub(crate) const TOOLS: &[Spec] = &[
     Spec {
         tool: Tool::Team,
         name: "team",
-        about: "The project's agents as a tree under the project lead: each one's id, role, state, task, \
-                and the connection it runs on (harness, model, effort).",
+        about: "The project's runs as a tree under the run that delegated each: each one's task \
+                title or goal, agent name and id, run id, state, and the connection it runs on \
+                (harness, model, effort).",
         params: &[PROJECT],
     },
     Spec {

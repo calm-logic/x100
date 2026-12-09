@@ -4,7 +4,7 @@ use x100_client::timeline::{Line, Timeline};
 use x100_core::id::AgentId;
 
 use super::{TasksView, status_hue};
-use crate::{face, theme, widgets};
+use crate::{theme, widgets};
 
 const LINE_H: f32 = 26.;
 const LABEL_W: f32 = 260.;
@@ -16,7 +16,6 @@ enum Item {
     Lane {
         agent: Option<AgentId>,
         name: String,
-        look: Option<x100_core::appearance::Appearance>,
         tasks: usize,
         collapsed: bool,
     },
@@ -29,7 +28,6 @@ fn items(tl: &Timeline) -> Vec<Item> {
         out.push(Item::Lane {
             agent: lane.agent,
             name: lane.name.clone(),
-            look: lane.appearance,
             tasks: lane.tasks,
             collapsed: lane.collapsed,
         });
@@ -148,7 +146,6 @@ fn item(
         Item::Lane {
             agent,
             name,
-            look,
             tasks,
             collapsed,
         } => {
@@ -170,7 +167,6 @@ fn item(
                         .text_size(px(theme::TINY))
                         .child(if *collapsed { "\u{25b8}" } else { "\u{25be}" }),
                 )
-                .children(look.map(|l| face::face(16., l)))
                 .child(
                     div()
                         .text_size(px(theme::SMALL))

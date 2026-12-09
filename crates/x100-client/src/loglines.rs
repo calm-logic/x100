@@ -340,12 +340,12 @@ impl LogLines {
 const EGRESS_WINDOW: Duration = Duration::from_secs(30);
 
 struct Run<'a> {
-    rated: Rated<'a>,
+    rated: RoutineStep<'a>,
     began: Timestamp,
     count: usize,
 }
 
-struct Rated<'a> {
+struct RoutineStep<'a> {
     record: &'a ActionRecord,
     classification: &'a Classification,
 }
@@ -380,7 +380,7 @@ fn action_key(request: &Request) -> Option<ActionKey<'_>> {
 }
 
 impl Run<'_> {
-    fn can_join(&self, rated: &Rated<'_>, at: Timestamp) -> bool {
+    fn can_join(&self, rated: &RoutineStep<'_>, at: Timestamp) -> bool {
         let request = &rated.record.action.request;
         let Some(key) = action_key(request) else {
             return false;
@@ -403,14 +403,14 @@ impl Run<'_> {
     }
 }
 
-fn routine<'a>(r: &'a ActionRecord, seen: &HashMap<ActionId, Step>) -> Option<Rated<'a>> {
+fn routine<'a>(r: &'a ActionRecord, seen: &HashMap<ActionId, Step>) -> Option<RoutineStep<'a>> {
     let seen = seen.get(&r.action.id).copied().unwrap_or(Step::UnderWay);
     let unasked = r.decided.is_none()
         && !matches!(r.state, ActionState::Held | ActionState::Failed)
         && seen != Step::NeverFolds;
     let done = r.state == ActionState::CarriedOut || seen == Step::CarriedOut;
     let classification = r.classification.as_ref()?;
-    (unasked && done && classification.risk == Risk::Low).then_some(Rated {
+    (unasked && done && classification.risk == Risk::Low).then_some(RoutineStep {
         record: r,
         classification,
     })

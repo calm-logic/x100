@@ -1,15 +1,9 @@
-use std::collections::BTreeSet;
-
-use x100_core::agent::{Agent, AgentEvent, Position};
 use x100_core::effort::EffortRange;
 use x100_core::event::ProjectEvent;
 use x100_core::file::{ContentHash, FileRef};
 use x100_core::harness::ModelChoice;
-use x100_core::id::{AgentId, FileId};
-use x100_core::ledger::Budgets;
-use x100_core::money::Money;
+use x100_core::id::FileId;
 use x100_core::party::{Actor, Party};
-use x100_core::team::{TeamLeadSpec, TeamOp};
 
 use super::{At, Plan, Refusal};
 use crate::ids::new_id;
@@ -19,103 +13,6 @@ fn one(at: &At, event: ProjectEvent) -> Plan {
         events: vec![(Actor::Agent(at.id()), event)],
         ..Plan::default()
     }
-}
-
-pub(super) fn form(at: &At, team_leads: &[TeamLeadSpec]) -> Result<Plan, Refusal> {
-    let team = &at.project.team;
-    if team
-        .members()
-        .any(|(_, p)| matches!(p, Position::TeamLead { .. }))
-    {
-        return Err(
-            "the team is formed already: every later change to it is proposed to the builder \
-             with `propose_change` (team), with the telemetry that shows the need"
-                .into(),
-        );
-    }
-    if team_leads.is_empty() {
-        return Err(
-            "a team needs at least one lead, since the project lead hands work only to leads. One is \
-             enough for a small project: name it for the area of the work, such as Tech for a \
-             web app or another technical project, Marketing, or Data for a data analysis"
-                .into(),
-        );
-    }
-    let mut roles = BTreeSet::new();
-    for team_lead in team_leads {
-        let role = team_lead.role.trim().to_lowercase();
-        if role.is_empty() {
-            return Err("every lead needs a role".into());
-        }
-        if !roles.insert(role) {
-            return Err(format!("two leads are named {}", team_lead.role));
-        }
-    }
-    let mut events = Vec::new();
-    let mut shaped = team.clone();
-    let mut outlines = Vec::new();
-    for team_lead in team_leads {
-        let id = new_id(at.ctx.clock, AgentId::new);
-        let position = Position::TeamLead {
-            effort: team_lead.effort,
-            budget: team_lead.budget,
-        };
-        shaped = shaped
-            .apply(&TeamOp::Join {
-                agent: id,
-                position: position.clone(),
-            })
-            .map_err(|e| e.to_string())?;
-        let appearance = at.child_look(&outlines);
-        outlines.push(appearance.outline);
-        events.push((
-            Actor::Agent(at.id()),
-            ProjectEvent::AgentAdded(Agent {
-                id,
-                role: team_lead.role.clone(),
-                charter: team_lead.charter.clone(),
-                position,
-                appearance,
-                max_concurrency: 1,
-            }),
-        ));
-    }
-    Budgets::in_force(&at.project.settings, &shaped)
-        .check_team_leads()
-        .map_err(|e| e.to_string())?;
-    Ok(Plan {
-        events,
-        ..Plan::default()
-    })
-}
-
-pub(super) fn set_effort(at: &At, agent: AgentId, range: EffortRange) -> Result<Plan, Refusal> {
-    at.live_agent(agent)?;
-    let event = ProjectEvent::Agent {
-        agent,
-        event: AgentEvent::EffortSet(range),
-    };
-    Ok(one(at, event))
-}
-
-pub(super) fn set_budget(at: &At, team_lead: AgentId, budget: Money) -> Result<Plan, Refusal> {
-    at.live_agent(team_lead)?;
-    let shaped = at
-        .project
-        .team
-        .apply(&TeamOp::SetBudget {
-            agent: team_lead,
-            budget,
-        })
-        .map_err(|e| e.to_string())?;
-    Budgets::in_force(&at.project.settings, &shaped)
-        .check_team_leads()
-        .map_err(|e| e.to_string())?;
-    let event = ProjectEvent::Agent {
-        agent: team_lead,
-        event: AgentEvent::BudgetSet(budget),
-    };
-    Ok(one(at, event))
 }
 
 pub(super) fn validate_models(
@@ -292,69 +189,6 @@ pub(super) fn set_preview(at: &At, url: &str) -> Result<Plan, Refusal> {
             url: url.to_owned(),
         },
     ))
-}
-
-pub(super) fn worker_effort(effort: Option<EffortRange>, manager: bool) -> Option<EffortRange> {
-    effort.or((!manager).then_some(EffortRange::LEAF_DEFAULT))
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn create_worker(
-    at: &At,
-    role: &str,
-    charter: &str,
-    manager: bool,
-    effort: Option<EffortRange>,
-    budget: Option<Money>,
-    max_concurrency: Option<u32>,
-) -> Result<Plan, Refusal> {
-    let role = role.trim();
-    if role.is_empty() {
-        return Err("a new worker needs a role".into());
-    }
-    if effort.is_some() && !at.is_lead() {
-        return Err(
-            "leave `effort` out. The project lead sets a worker's range with `set_effort`".into(),
-        );
-    }
-    if budget.is_some() && !manager {
-        return Err("only a manager worker (`manager: true`) can have its own budget".into());
-    }
-    if budget.is_some() && !at.is_lead() {
-        return Err("only the project lead assigns a separate spending budget".into());
-    }
-    let max_concurrency = max_concurrency.unwrap_or(1);
-    if max_concurrency == 0 {
-        return Err("`max_concurrency` must be at least 1".into());
-    }
-    let id = new_id(at.ctx.clock, AgentId::new);
-    let position = Position::Worker {
-        parent: at.id(),
-        effort: worker_effort(effort, manager),
-        manager,
-        budget,
-    };
-    let shaped = at
-        .project
-        .team
-        .apply(&TeamOp::Join {
-            agent: id,
-            position: position.clone(),
-        })
-        .map_err(|e| e.to_string())?;
-    Budgets::in_force(&at.project.settings, &shaped)
-        .check_team_leads()
-        .map_err(|e| e.to_string())?;
-    let appearance = at.child_look(&[]);
-    let agent = Agent {
-        id,
-        role: role.to_owned(),
-        charter: charter.to_owned(),
-        position,
-        appearance,
-        max_concurrency,
-    };
-    Ok(one(at, ProjectEvent::AgentAdded(agent)))
 }
 
 pub(super) fn list_secrets(at: &At) -> Result<Plan, Refusal> {

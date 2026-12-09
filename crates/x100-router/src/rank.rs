@@ -1,6 +1,6 @@
-use x100_core::agent::Position;
 use x100_core::capacity::Priority;
 use x100_core::fold::ProjectState;
+use x100_core::id::AgentId;
 use x100_core::money::Percent;
 use x100_core::settings::DaemonSettings;
 
@@ -8,8 +8,8 @@ use crate::choose::Need;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Role {
-    Worker,
-    TeamLead,
+    Leaf,
+    Delegator,
     Lead,
 }
 
@@ -24,21 +24,21 @@ impl Rank {
     pub fn stops_at(&self, settings: &DaemonSettings) -> Percent {
         match (self.in_flight, self.role) {
             (true, _) => Percent::ALL,
-            (false, Role::Lead | Role::TeamLead) => settings.lead_and_team_leads_below,
-            (false, Role::Worker) => settings.new_work_below,
+            (false, Role::Lead | Role::Delegator) => settings.lead_and_delegators_below,
+            (false, Role::Leaf) => settings.new_work_below,
         }
     }
 }
 
+fn role(project: &ProjectState, agent: AgentId) -> Role {
+    match (project.is_lead(agent), project.delegates(agent)) {
+        (true, _) => Role::Lead,
+        (false, true) => Role::Delegator,
+        (false, false) => Role::Leaf,
+    }
+}
+
 pub fn rank(project: &ProjectState, need: &Need) -> Rank {
-    let role = project
-        .project()
-        .and_then(|p| p.team.position(need.agent))
-        .map_or(Role::Worker, |p| match p {
-            Position::Lead { .. } => Role::Lead,
-            Position::TeamLead { .. } => Role::TeamLead,
-            Position::Worker { .. } => Role::Worker,
-        });
     let task = need.task_in(project);
     let begun = task.is_some_and(|t| {
         t.progress.is_some()
@@ -49,7 +49,7 @@ pub fn rank(project: &ProjectState, need: &Need) -> Rank {
     });
     Rank {
         in_flight: need.in_flight || begun,
-        role,
+        role: role(project, need.agent),
         priority: task.map_or(Priority::Normal, |t| t.priority),
     }
 }

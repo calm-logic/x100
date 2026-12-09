@@ -1,18 +1,15 @@
 use std::collections::BTreeSet;
 
 use x100_core::action::AskMeAbout;
-use x100_core::effort::{Effort, EffortRange};
+use x100_core::effort::EffortRange;
 use x100_core::fold::DaemonState;
 use x100_core::id::HarnessId;
 use x100_core::money::Money;
 use x100_core::project::Settings;
 
-pub fn lead_effort() -> EffortRange {
-    EffortRange::new(Effort::Medium, Effort::High).expect("medium is below high")
-}
-
 pub fn settings(daemon: &DaemonState, scripted: bool) -> Settings {
     Settings {
+        effort: EffortRange::FULL,
         ask_me_about: AskMeAbout::HighRiskOnly,
         budget: Money::from_dollars(100),
 

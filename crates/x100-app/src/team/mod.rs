@@ -1,25 +1,21 @@
-mod look;
 mod raw;
 mod row;
 mod threads;
 
 use crate::zoom::px;
-use gpui::{
-    AnyElement, Context, Entity, Focusable, FontWeight, Subscription, Window, div, prelude::*,
-};
+use gpui::{AnyElement, Context, Entity, FontWeight, Subscription, Window, div, prelude::*};
 use x100_client::Change;
 use x100_core::fold::{ProjectPart, ProjectState};
 use x100_core::id::{AgentId, ProjectId};
 
-pub use look::{LookPicker, LookTab};
 pub use raw::{RawShown, RawState};
-pub use row::{AgentHeader, AgentModel, RowEvent};
+pub use row::{AgentHeader, AgentModel};
 pub use threads::{ItemShown, ThreadPane};
 
 use crate::reflection::Reflection;
 use crate::select;
 use crate::session::{Session, SessionEvent};
-use crate::{face, theme, widgets};
+use crate::{theme, widgets};
 
 pub struct TeamView {
     session: Entity<Session>,
@@ -33,10 +29,7 @@ pub struct TeamView {
     sending: Option<crate::notice::Outcome>,
     task_target: Option<x100_core::id::TaskId>,
     idle_expanded: bool,
-    picker: Option<(Entity<LookPicker>, Subscription)>,
-    want_picker: bool,
     _subscriptions: Vec<Subscription>,
-    _header_subscription: Option<Subscription>,
 }
 
 impl TeamView {
@@ -64,10 +57,7 @@ impl TeamView {
             _threads_observer: None,
             reflection: None,
             idle_expanded: false,
-            picker: None,
-            want_picker: false,
             _subscriptions: vec![subscription, submit],
-            _header_subscription: None,
         };
         view.relist(cx);
         view
@@ -106,29 +96,6 @@ impl TeamView {
         self.reflection.clone()
     }
 
-    pub fn picker(&self) -> Option<Entity<LookPicker>> {
-        self.picker.as_ref().map(|(p, _)| p.clone())
-    }
-
-    pub fn pick_look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(header) = &self.header else { return };
-        let (agent, retired) = {
-            let h = header.read(cx);
-            (h.agent(), h.shown().is_none_or(|m| m.retired))
-        };
-        if retired {
-            return;
-        }
-        let picker = cx.new(|cx| LookPicker::new(self.session.clone(), self.project, agent, cx));
-        let closed = cx.subscribe(&picker, |this, _, _: &gpui::DismissEvent, cx| {
-            this.picker = None;
-            cx.notify();
-        });
-        window.focus(&picker.focus_handle(cx), cx);
-        self.picker = Some((picker, closed));
-        cx.notify();
-    }
-
     pub fn open(&mut self, agent: Option<AgentId>, cx: &mut Context<Self>) {
         let lead = self.state(cx, |s| s.project().map(|p| p.lead)).flatten();
         let normalized = agent.filter(|a| Some(*a) != lead);
@@ -140,8 +107,6 @@ impl TeamView {
     }
 
     fn focus_on(&mut self, normalized: Option<AgentId>, cx: &mut Context<Self>) {
-        self.picker = None;
-        self.want_picker = false;
         self.focus = normalized;
         self.task_target = None;
         self.sending = None;
@@ -172,15 +137,7 @@ impl TeamView {
             .as_ref()
             .is_none_or(|h| h.read(cx).agent() != agent)
         {
-            let header = cx.new(|cx| AgentHeader::new(session.clone(), project, agent, cx));
-            self._header_subscription =
-                Some(cx.subscribe(&header, |this, _, event, cx| match event {
-                    RowEvent::PickLook => {
-                        this.want_picker = true;
-                        cx.notify();
-                    }
-                }));
-            self.header = Some(header);
+            self.header = Some(cx.new(|cx| AgentHeader::new(session.clone(), project, agent, cx)));
         }
         if self.reflection.is_none() {
             self.reflection =
@@ -209,7 +166,7 @@ impl TeamView {
         }
         if let Some(agent) = self.focus {
             let current = self
-                .state(cx, |p| p.row(agent)?.task.map(|r| r.task.id))
+                .state(cx, |p| p.current_task(agent).map(|r| r.task.id))
                 .flatten();
             if self.task_target.is_some_and(|t| Some(t) != current) {
                 self.task_target = None;
@@ -229,7 +186,7 @@ impl TeamView {
                     .into_iter()
                     .filter_map(|a| {
                         let r = p.agent(a)?;
-                        Some((a, r.role.clone(), r.appearance))
+                        Some((a, r.name.clone()))
                     })
                     .collect::<Vec<_>>()
             })
@@ -267,7 +224,7 @@ impl TeamView {
                     .child("Team"),
             );
         }
-        for (i, (agent, role, look)) in above.into_iter().enumerate() {
+        for (i, (agent, name)) in above.into_iter().enumerate() {
             if i > 0 {
                 bar = bar.child("\u{203a}");
             }
@@ -282,8 +239,7 @@ impl TeamView {
                     .flex()
                     .items_center()
                     .gap(px(5.))
-                    .child(face::face(14., look))
-                    .child(role),
+                    .child(name),
             );
         }
 
@@ -309,12 +265,7 @@ impl TeamView {
                     .into_iter()
                     .filter_map(|row| {
                         let agent = project.agent(row.agent)?;
-                        Some((
-                            row,
-                            agent.role.clone(),
-                            agent.appearance,
-                            x100_client::words::agent_state(&agent.state),
-                        ))
+                        Some((row, x100_client::words::agent_state(&agent.state)))
                     })
                     .collect::<Vec<_>>();
                 (rows, more)
@@ -325,11 +276,13 @@ impl TeamView {
             .debug_selector(|| "team-table".into())
             .flex_1()
             .overflow_y_scroll()
-            .children(rows.into_iter().map(|(row, name, look, status)| {
-                let label = name.clone();
+            .children(rows.into_iter().map(|(row, status)| {
+                let name = row.name.clone();
                 let selector =
                     format!("{}-label-{name}", if row.idle { "idle" } else { "working" });
-                widgets::clickable(format!("agent-{}", row.agent))
+                let run = row.run;
+                let agent = row.agent;
+                widgets::clickable(format!("run-{run}"))
                     .debug_selector(move || format!("agent-{name}"))
                     .w_full()
                     .pl(px(12. + row.depth as f32 * 18.))
@@ -337,10 +290,19 @@ impl TeamView {
                     .flex()
                     .gap(px(10.))
                     .when(row.idle, |d| d.text_color(theme::dim()))
-                    .child(face::face(18., look))
-                    .child(div().debug_selector(move || selector.clone()).child(label))
+                    .child(
+                        div()
+                            .debug_selector(move || format!("run-{run}"))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(row.title.clone()),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(move || selector.clone())
+                            .child(row.name),
+                    )
                     .child(status)
-                    .on_click(cx.listener(move |this, _, _, cx| this.open(Some(row.agent), cx)))
+                    .on_click(cx.listener(move |this, _, _, cx| this.open(Some(agent), cx)))
             }))
             .when(more, |d| {
                 d.child(
@@ -371,7 +333,7 @@ impl TeamView {
         let project = self.project;
         let client = self.session.read(cx).client().clone();
         let current = self
-            .state(cx, |p| p.row(agent)?.task.map(|r| r.task.id))
+            .state(cx, |p| p.current_task(agent).map(|r| r.task.id))
             .flatten();
         let target = self.task_target.filter(|t| Some(*t) == current);
         self.task_target = target;
@@ -406,7 +368,7 @@ impl TeamView {
         let pane = self.reflection.as_ref().and_then(|r| r.read(cx).pane);
         let task = self.focus.and_then(|id| {
             self.state(cx, |p| {
-                let task = p.row(id)?.task?;
+                let task = p.current_task(id)?;
                 Some((task.task.id, task.task.title.clone()))
             })
             .flatten()
@@ -422,20 +384,6 @@ impl TeamView {
                     .flex()
                     .items_center()
                     .when(self.drilled(), |d| d.children(self.header.clone()))
-                    .when(!self.drilled(), |d| {
-                        d.children(self.header.as_ref().and_then(|h| h.read(cx).shown()).map(
-                            |project_lead| {
-                                widgets::clickable("lead-look")
-                                    .debug_selector(|| "head".into())
-                                    .child(face::face(24., project_lead.look))
-                                    .on_click(
-                                        cx.listener(|this, _, window, cx| {
-                                            this.pick_look(window, cx)
-                                        }),
-                                    )
-                            },
-                        ))
-                    })
                     .child(div().flex_1())
                     .children(crate::reflection::Pane::ALL.map(|(kind, name, glyph)| {
                         widgets::round_button(name, glyph)
@@ -452,7 +400,6 @@ impl TeamView {
                             }))
                     })),
             )
-            .children(self.picker.as_ref().map(|(p, _)| p.clone()))
             .children(task.map(|(id, title)| {
                 widgets::clickable("current-task")
                     .debug_selector(|| "current-task".into())
@@ -515,11 +462,7 @@ impl TeamView {
 impl gpui::EventEmitter<x100_core::id::TaskId> for TeamView {}
 
 impl Render for TeamView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.want_picker {
-            self.want_picker = false;
-            self.pick_look(window, cx);
-        }
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let crumbs = self.breadcrumbs(cx);
         let body = self.detail(cx);
         div()

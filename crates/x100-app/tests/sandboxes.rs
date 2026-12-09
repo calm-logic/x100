@@ -42,6 +42,7 @@ fn the_toolchain_is_shown_to_the_projects_sandboxes_from_settings_and_cargo_whol
                 .expect("the climb's harness")
         });
         let settings = Settings {
+            effort: x100_core::effort::EffortRange::FULL,
             ask_me_about: AskMeAbout::HighRiskOnly,
             budget: Money::from_dollars(50),
 

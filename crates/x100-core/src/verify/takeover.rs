@@ -47,7 +47,6 @@ const REAL: Machines = Machines {
 
 const MAX_FAILURES: u8 = 3;
 const NUDGE_LIMIT: u8 = 2;
-const MAX_CONCURRENCY: u32 = 1;
 const TASK: TaskId = TaskId::from_u128(1);
 const AGENT: AgentId = AgentId::from_u128(1);
 const DELEGATOR: AgentId = AgentId::from_u128(99);
@@ -280,7 +279,6 @@ impl Takeover {
             live: s.live_of(index),
             acting: &acting,
             on_task,
-            limit: MAX_CONCURRENCY,
         };
         (self.m.grant)(&holding, lease.generation).ok()?;
         s.runs[index].leases.push(LeaseState::INITIAL);
@@ -336,7 +334,6 @@ impl Model for Takeover {
             models: vec![],
             parent_tier: None,
             handed_from: None,
-            fresh: false,
         };
         let mut s = State {
             agent: AgentState::INITIAL,
@@ -599,12 +596,12 @@ impl Model for Takeover {
     fn properties(&self) -> Vec<Property<Self>> {
         vec![
             Property::always(
-                "at most one live lease per run, and at most max_concurrency live leases per agent",
+                "at most one live lease per run, and at most one live lease per agent",
                 |_, s: &State| {
                     s.runs
                         .iter()
                         .all(|r| r.leases.iter().filter(|l| l.is_live()).count() <= 1)
-                        && s.acting().len() <= MAX_CONCURRENCY as usize
+                        && s.acting().len() <= 1
                 },
             ),
             Property::always("the live generation is admitted", |m, s: &State| {
@@ -829,7 +826,7 @@ fn a_grant_beside_a_live_lease_is_caught() {
             grant: grants_beside_a_live_lease,
             ..REAL
         },
-        "at most one live lease per run, and at most max_concurrency live leases per agent",
+        "at most one live lease per run, and at most one live lease per agent",
     );
 }
 

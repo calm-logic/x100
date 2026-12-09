@@ -1,29 +1,20 @@
-use std::collections::BTreeMap;
-
 use stateright::{Model, Property};
 
 use super::{prove, refute};
-use crate::id::{AgentId, InboxItemId};
-use crate::ledger::{BudgetReached, Budgets, Payer, Spend};
+use crate::id::InboxItemId;
+use crate::ledger::{self, BudgetSpent};
 use crate::money::Money;
 use crate::run::{self, LeaseEvent, LeaseState};
 
-type Admits = fn(&Budgets, &Spend, Payer) -> Result<(), BudgetReached>;
+type Admits = fn(Money, Money) -> Result<(), BudgetSpent>;
 
-const PAYERS: [Payer; 3] = [
-    Payer::Project,
-    Payer::TeamLead(AgentId::from_u128(1)),
-    Payer::Project,
-];
+const LEASES: usize = 3;
 const COSTS: [u64; 2] = [1, 3];
 const MAX_COST: u64 = 3;
 const TURNS_EACH: u8 = 4;
 
-fn budgets() -> Budgets {
-    Budgets {
-        project: Money::from_micros(6),
-        team_leads: BTreeMap::from([(AgentId::from_u128(1), Money::from_micros(8))]),
-    }
+fn budget() -> Money {
+    Money::from_micros(6)
 }
 
 struct Spending {
@@ -32,9 +23,9 @@ struct Spending {
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 struct State {
-    leases: [LeaseState; 3],
-    turns: [u8; 3],
-    spent: Spend,
+    leases: [LeaseState; LEASES],
+    turns: [u8; LEASES],
+    spent: Money,
     started_past_budget: bool,
 }
 
@@ -44,25 +35,21 @@ enum Step {
     End(usize, u64),
 }
 
-fn reached(b: &Budgets, spent: &Spend, payer: Payer) -> bool {
-    spent.project >= b.project || (payer != Payer::Project && spent.of(payer) >= b.of(payer))
-}
-
 impl Model for Spending {
     type State = State;
     type Action = Step;
 
     fn init_states(&self) -> Vec<State> {
         vec![State {
-            leases: [LeaseState::Warm, LeaseState::Warm, LeaseState::Warm],
-            turns: [0; 3],
-            spent: Spend::default(),
+            leases: std::array::from_fn(|_| LeaseState::Warm),
+            turns: [0; LEASES],
+            spent: Money::ZERO,
             started_past_budget: false,
         }]
     }
 
     fn actions(&self, s: &State, actions: &mut Vec<Step>) {
-        for i in 0..PAYERS.len() {
+        for i in 0..LEASES {
             match s.leases[i] {
                 LeaseState::Warm if s.turns[i] < TURNS_EACH => actions.push(Step::Start(i)),
                 LeaseState::Running => actions.extend(COSTS.iter().map(|c| Step::End(i, *c))),
@@ -73,11 +60,10 @@ impl Model for Spending {
 
     fn next_state(&self, s: &State, step: Step) -> Option<State> {
         let mut s = s.clone();
-        let b = budgets();
         match step {
             Step::Start(i) => {
-                (self.admits)(&b, &s.spent, PAYERS[i]).ok()?;
-                s.started_past_budget |= reached(&b, &s.spent, PAYERS[i]);
+                (self.admits)(budget(), s.spent).ok()?;
+                s.started_past_budget |= s.spent >= budget();
                 s.leases[i] = run::next(
                     &s.leases[i],
                     &LeaseEvent::TurnStarted {
@@ -89,7 +75,7 @@ impl Model for Spending {
             }
             Step::End(i, cost) => {
                 s.leases[i] = run::next(&s.leases[i], &LeaseEvent::TurnEnded).ok()?;
-                s.spent.charge(PAYERS[i], Money::from_micros(cost));
+                s.spent += Money::from_micros(cost);
             }
         }
         Some(s)
@@ -98,30 +84,25 @@ impl Model for Spending {
     fn properties(&self) -> Vec<Property<Self>> {
         vec![
             Property::always(
-                "no turn starts once the budget that pays for it is reached",
+                "no turn starts once the project's budget is reached",
                 |_, s: &State| !s.started_past_budget,
             ),
             Property::always(
                 "spend passes the project's total by at most the turns already running",
-                |_, s: &State| {
-                    s.spent.project.micros()
-                        < budgets().project.micros() + MAX_COST * PAYERS.len() as u64
-                },
+                |_, s: &State| s.spent.micros() < budget().micros() + MAX_COST * LEASES as u64,
             ),
             Property::sometimes("the project reaches its total", |_, s: &State| {
-                s.spent.project >= budgets().project
+                s.spent >= budget()
             }),
         ]
     }
 }
 
-fn checks_team_lead_only(b: &Budgets, spent: &Spend, payer: Payer) -> Result<(), BudgetReached> {
-    match payer {
-        Payer::TeamLead(team_lead) if spent.of(payer) >= b.of(payer) => {
-            Err(BudgetReached::TeamLead(team_lead))
-        }
-        Payer::TeamLead(_) => Ok(()),
-        _ => b.admits(spent, payer),
+fn admits_at_the_total(budget: Money, spent: Money) -> Result<(), BudgetSpent> {
+    if spent > budget {
+        Err(BudgetSpent)
+    } else {
+        Ok(())
     }
 }
 
@@ -130,18 +111,18 @@ fn no_turn_starts_past_its_budget() {
     prove(
         "budget",
         Spending {
-            admits: Budgets::admits,
+            admits: ledger::admits,
         },
     );
 }
 
 #[test]
-fn a_check_that_forgets_the_project_total_is_caught() {
+fn a_check_that_lets_a_turn_start_at_the_total_is_caught() {
     refute(
-        "budget with bug checks_lead_only",
+        "budget with bug admits_at_the_total",
         Spending {
-            admits: checks_team_lead_only,
+            admits: admits_at_the_total,
         },
-        "no turn starts once the budget that pays for it is reached",
+        "no turn starts once the project's budget is reached",
     );
 }

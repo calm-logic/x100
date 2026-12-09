@@ -47,7 +47,6 @@ impl Programs {
 pub struct Fake {
     pub scripts: PathBuf,
     pub clock: u64,
-    pub seed: u64,
 }
 
 pub struct Daemon {
@@ -83,9 +82,7 @@ impl Daemon {
                 .arg("--fake-harness")
                 .arg(&programs.fake_harness)
                 .arg("--fake-clock")
-                .arg(fake.clock.to_string())
-                .arg("--seed")
-                .arg(fake.seed.to_string());
+                .arg(fake.clock.to_string());
         }
         let log = std::fs::File::create(data.join("x100d.log"))
             .map_err(|e| format!("the daemon's log: {e}"))?;

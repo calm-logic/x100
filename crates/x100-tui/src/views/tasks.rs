@@ -303,7 +303,6 @@ mod tests {
             p: &p,
             d: &d,
             width: 120,
-            colours: crate::look::Colours::Basic,
         };
         let text = page(&c, &Folding::default()).plain();
         let at = |title: &str| {

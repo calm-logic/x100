@@ -1,65 +1,30 @@
 use serde::{Deserialize, Serialize};
 
-use crate::appearance::Appearance;
-use crate::effort::EffortRange;
 use crate::id::{AgentId, InboxItemId, WaitId};
 use crate::inbox::InboxItem;
 use crate::machine::{MachineKind, Rejected};
-use crate::money::Money;
 use crate::run::Incompatible;
 use crate::wait::{Wait, WaitEnd};
-
-fn is_false(b: &bool) -> bool {
-    !*b
-}
-
-fn default_one() -> u32 {
-    1
-}
-
-fn is_one(n: &u32) -> bool {
-    *n == 1
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Agent {
     pub id: AgentId,
-    pub role: String,
-    pub charter: String,
-    pub position: Position,
-    pub appearance: Appearance,
-    #[serde(default = "default_one", skip_serializing_if = "is_one")]
-    pub max_concurrency: u32,
+    pub name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Position {
-    Lead {
-        effort: EffortRange,
-    },
-    TeamLead {
-        effort: EffortRange,
-        budget: Money,
-    },
-    Worker {
-        parent: AgentId,
-        effort: Option<EffortRange>,
-        #[serde(default, skip_serializing_if = "is_false")]
-        manager: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        budget: Option<Money>,
-    },
+pub const LEAD_NAME: &str = "Lead";
+
+pub fn takes_leads_name(name: &str) -> bool {
+    name.trim().eq_ignore_ascii_case(LEAD_NAME)
 }
 
-impl Position {
-    pub fn is_manager(&self) -> bool {
-        matches!(
-            self,
-            Position::Lead { .. }
-                | Position::TeamLead { .. }
-                | Position::Worker { manager: true, .. }
-        )
+pub fn name_from_title(title: &str) -> String {
+    let words: Vec<&str> = title.split_whitespace().take(3).collect();
+    let name = words.join(" ");
+    match name.as_str() {
+        "" => "Agent".into(),
+        n if takes_leads_name(n) => format!("{n} task"),
+        _ => name,
     }
 }
 
@@ -98,39 +63,14 @@ impl AgentState {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentEvent {
-    Delivered {
-        item: InboxItemId,
-        what: InboxItem,
-    },
+    Delivered { item: InboxItemId, what: InboxItem },
     WaitOpened(Wait),
-    WaitEnded {
-        wait: WaitId,
-        end: WaitEnd,
-    },
+    WaitEnded { wait: WaitId, end: WaitEnd },
     NoRoom(Vec<Incompatible>),
     RoomFound,
     StillWaiting,
     WentIdle,
     Retired,
-    EffortSet(EffortRange),
-    BudgetSet(Money),
-    Moved {
-        under: AgentId,
-    },
-    Promoted {
-        effort: EffortRange,
-        budget: Money,
-    },
-    Reinstated,
-    Demoted {
-        parent: AgentId,
-        effort: Option<EffortRange>,
-    },
-    CharterSet {
-        charter: String,
-    },
-    AppearanceSet(Appearance),
-    MaxConcurrencySet(u32),
 }
 
 impl AgentEvent {
@@ -144,15 +84,6 @@ impl AgentEvent {
             AgentEvent::StillWaiting => "StillWaiting",
             AgentEvent::WentIdle => "WentIdle",
             AgentEvent::Retired => "Retired",
-            AgentEvent::EffortSet(_) => "EffortSet",
-            AgentEvent::BudgetSet(_) => "BudgetSet",
-            AgentEvent::Moved { .. } => "Moved",
-            AgentEvent::Promoted { .. } => "Promoted",
-            AgentEvent::Reinstated => "Reinstated",
-            AgentEvent::Demoted { .. } => "Demoted",
-            AgentEvent::CharterSet { .. } => "CharterSet",
-            AgentEvent::AppearanceSet(_) => "AppearanceSet",
-            AgentEvent::MaxConcurrencySet(_) => "MaxConcurrencySet",
         }
     }
 }
@@ -161,7 +92,6 @@ pub fn next(state: &AgentState, event: &AgentEvent) -> Result<AgentState, Reject
     use AgentEvent as E;
     use AgentState as S;
     let next = match (state, event) {
-        (S::Retired, E::Reinstated) => Some(S::Idle),
         (S::Retired, _) => None,
         (_, E::Delivered { .. }) => Some(S::Working),
         (S::Working | S::Waiting(Waiting::OnWaits), E::WaitOpened(_))
@@ -173,17 +103,6 @@ pub fn next(state: &AgentState, event: &AgentEvent) -> Result<AgentState, Reject
         (S::Waiting(Waiting::ForRoom(_)), E::RoomFound) => Some(S::Working),
         (S::Working | S::Waiting(Waiting::ForRoom(_)), E::WentIdle) => Some(S::Idle),
         (S::Planned | S::Idle, E::Retired) => Some(S::Retired),
-        (
-            _,
-            E::EffortSet(_)
-            | E::BudgetSet(_)
-            | E::Moved { .. }
-            | E::Promoted { .. }
-            | E::Demoted { .. }
-            | E::CharterSet { .. }
-            | E::AppearanceSet(_)
-            | E::MaxConcurrencySet(_),
-        ) => Some(state.clone()),
         _ => None,
     };
     next.ok_or(Rejected {

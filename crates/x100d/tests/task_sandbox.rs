@@ -30,7 +30,8 @@ steps = [
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Two features" }
 steps = [
   { call = { delegate = { name = "Coder", task = { new = { title = "Feature A", ask = "Build A.", attachments = [] } }, effort = "low" } }, save = "a" },
-  { call = { delegate = { name = "Coder", task = { new = { title = "Feature B", ask = "Build B.", attachments = [] } }, effort = "low" } }, save = "b" },
+  { call = { delegate = { name = "Spare", task = { new = { title = "Feature B", ask = "Build B.", attachments = [] } }, effort = "low" } }, save = "b" },
+  { call = { reassign_task = { task = "{{b.task}}", to = "{{a.agent}}" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder has A and B.", done = 30 } } } },
 ]
 
@@ -40,6 +41,11 @@ repeat = true
 steps = [
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting for B.", done = 40 } } } },
 ]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Spare\n" }
+repeat = true
+steps = [{ text = "Tech gave this to Coder." }]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Feature A" }
@@ -88,7 +94,7 @@ async fn a_sandbox_for_one_task_shows_nothing_of_the_workers_other_tasks_worktre
     .await;
     let s = client.project(project).unwrap();
     let a = reported(&s, "Feature A").expect("Coder reported A first");
-    let coder: AgentId = s.agents().find(|x| x.role == "Coder").unwrap().id;
+    let coder: AgentId = s.agents().find(|x| x.name == "Coder").unwrap().id;
     let git = x100_store::Git::new(PathBuf::from(env.project_dir("two")));
     let (in_a, in_b) = (
         git.task_worktree_path(coder, a),

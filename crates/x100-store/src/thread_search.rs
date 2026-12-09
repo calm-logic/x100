@@ -578,7 +578,7 @@ fn visible(
         && q.role.as_ref().is_none_or(|v| {
             r.agent
                 .and_then(|a| state.agent(a))
-                .is_some_and(|a| &a.role == v)
+                .is_some_and(|a| &a.name == v)
         })
         && q.task.is_none_or(|v| Some(v) == r.task)
         && q.task_state.is_none_or(|v| Some(v) == p.task_state)

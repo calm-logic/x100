@@ -2,9 +2,8 @@ use std::collections::BTreeSet;
 
 use super::*;
 use crate::action::AskMeAbout;
-use crate::agent::{Agent, Position};
-use crate::appearance::Appearance;
-use crate::effort::{Effort, EffortRange};
+use crate::agent::Agent;
+use crate::effort::Effort;
 use crate::event::Seq;
 use crate::git::CommitId;
 use crate::id::AgentId;
@@ -96,8 +95,6 @@ fn script() -> Log {
             ProjectEvent::Created {
                 name: "Fernleaf".into(),
                 lead: LEAD,
-                charter: "Run it.".into(),
-                effort: EffortRange::FULL,
                 settings: Settings {
                     ask_me_about: AskMeAbout::MediumAndUp,
                     budget: Money::from_micros(10_000_000),
@@ -111,6 +108,7 @@ fn script() -> Log {
                     after_merge: None,
                     allowed: BTreeSet::new(),
                     reflection: Default::default(),
+                    effort: crate::effort::EffortRange::FULL,
                 },
             },
         ),
@@ -118,16 +116,7 @@ fn script() -> Log {
             at("2026-12-01T08"),
             ProjectEvent::AgentAdded(Agent {
                 id: WORKER,
-                role: "Worker".into(),
-                charter: "Work.".into(),
-                position: Position::Worker {
-                    parent: LEAD,
-                    effort: None,
-                    manager: false,
-                    budget: None,
-                },
-                appearance: Appearance::default(),
-                max_concurrency: 1,
+                name: "Worker".into(),
             }),
         ),
     ];

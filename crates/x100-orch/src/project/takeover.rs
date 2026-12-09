@@ -175,7 +175,7 @@ impl Loop {
                 let mut resumes: Vec<(Slot, Resumable)> = Vec::new();
                 for a in s.agents().filter(|a| a.state == AgentState::Working) {
                     let current = s.current_task(a.id).map(|t| t.task.id);
-                    let hands_out = crate::branches::hands_out(s, a.id);
+                    let hands_out = s.is_lead(a.id);
                     let mut last: HashMap<Option<TaskId>, &x100_core::fold::LeaseRecord> =
                         HashMap::new();
                     for d in a.leases.iter().filter_map(|d| s.lease(*d)) {

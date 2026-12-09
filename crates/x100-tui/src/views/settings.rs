@@ -199,6 +199,20 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
         ]),
         Target::Setting(Setting::Budget),
     );
+    page.row(
+        spans(vec![
+            span(cell("  Effort range", 28), Default::default()),
+            span(
+                format!(
+                    "{} to {}",
+                    words::effort(s.effort.min()),
+                    words::effort(s.effort.max())
+                ),
+                BOLD,
+            ),
+        ]),
+        Target::Setting(Setting::Effort),
+    );
     let remote_val = match (s.remote_repo, &project.repository) {
         (true, Some(repo)) => format!("On ({repo}, auto-pull & push)"),
         (true, None) => "On (auto-pull & push)".to_owned(),
@@ -383,32 +397,6 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
     );
     page.styled(
         "  Each starts only when something new was signalled since the last reflection.",
-        DIM,
-    );
-    page.row(
-        spans(vec![
-            span(
-                cell("  The project lead reshapes the team", 38),
-                Default::default(),
-            ),
-            span(
-                if s.reflection.reshape_team {
-                    "On"
-                } else {
-                    "Off"
-                },
-                BOLD,
-            ),
-        ]),
-        Target::Setting(Setting::ReshapeTeam),
-    );
-    page.styled(
-        if s.reflection.reshape_team {
-            "  On: a team change from a reflection, citing its signals, is applied at once. \
-             Team shows each one, where x reverts it."
-        } else {
-            "  Off: each team change the project lead proposes waits for your approval."
-        },
         DIM,
     );
     super::integrations::section(&mut page, c, ig);

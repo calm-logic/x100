@@ -429,7 +429,7 @@ fn a_task_opens_to_its_thread_and_a_comment_left_there_reaches_its_owner() {
     let site = o
         .state()
         .agents()
-        .find(|a| a.role == "Site")
+        .find(|a| a.name == "Site")
         .map(|a| a.id)
         .unwrap();
     let (client, project) = (o.client.clone(), o.project);
@@ -809,7 +809,7 @@ fn a_column_header_filters_and_its_pill_clears_the_filter(o: &mut Open) {
     let role = state
         .agent(deploy.state.assignment().unwrap().assignee)
         .unwrap()
-        .role
+        .name
         .clone();
     let choices = Field::Assignee.choices(&state, &TaskFilter::default(), Timestamp::EPOCH);
     let at = choices.iter().position(|c| c.label == role).unwrap();
@@ -822,7 +822,7 @@ fn a_column_header_filters_and_its_pill_clears_the_filter(o: &mut Open) {
                     .task(r.id)
                     .and_then(|t| t.state.assignment())
                     .and_then(|a| state.agent(a.assignee))
-                    .is_some_and(|a| a.role == role)
+                    .is_some_and(|a| a.name == role)
             })
             && shown.len() < FOLDED.len()
     });

@@ -1,10 +1,6 @@
-use x100_core::agent::AgentState;
-use x100_core::effort::EffortRange;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
-use x100_core::money::Money;
 use x100_core::party::Actor;
 use x100_core::skill::{SkillChange, SkillName};
-use x100_core::team::{TeamChange, TeamLeadSpec, TeamStep};
 use x100_core::testing::deploy_skill;
 use x100_core::tool::{Proposal, ToolCall};
 
@@ -71,99 +67,6 @@ fn reflection_commits_valid_edits_directly() {
     assert!(s.refused(s.f.lead, &empty).contains("empty"));
 }
 
-#[test]
-fn a_team_change_is_the_one_event_its_approval_appends() {
-    let s = scene();
-    let team = |changes: Vec<TeamChange>, telemetry: &str| {
-        ToolCall::ProposeChange(Proposal::Team {
-            changes,
-            telemetry: telemetry.into(),
-            team_toml: String::new(),
-            signals: vec![super::signal()],
-        })
-    };
-    let team_lead = TeamChange::AddTeamLead(TeamLeadSpec {
-        role: "Ops".into(),
-        charter: "Keeps it running.".into(),
-        effort: EffortRange::FULL,
-        budget: Money::from_dollars(1),
-    });
-    let telemetry = "Deploys failed 4 of 6 times in the log (#120, #188); nobody owns them.";
-    let after = s.folds(s.f.lead, &team(vec![team_lead.clone()], telemetry));
-    assert!(
-        after.agents().any(|a| a.role == "Ops"),
-        "the new lead joins once the events are appended"
-    );
-    assert!(
-        s.refused(s.f.lead, &team(vec![team_lead], "  "))
-            .contains("telemetry")
-    );
-    assert!(
-        s.refused(s.f.lead, &team(vec![], telemetry))
-            .contains("at least one")
-    );
-    let busy = s
-        .state
-        .agents()
-        .find(|a| a.id != s.f.lead && !a.open_tasks.is_empty())
-        .unwrap()
-        .id;
-    let retire = team(vec![TeamChange::Retire { agent: busy }], telemetry);
-    assert!(s.refused(s.f.lead, &retire).contains("at work"));
-    let lead = team(vec![TeamChange::Retire { agent: s.f.lead }], telemetry);
-    assert!(!s.refused(s.f.lead, &lead).is_empty());
-    let idle = s
-        .state
-        .agents()
-        .find(|a| {
-            a.state == AgentState::Idle
-                && a.open_tasks.is_empty()
-                && a.id != s.f.lead
-                && s.state.children(a.id).is_empty()
-        })
-        .expect("Fernleaf has an idle agent with nobody under it");
-    let plan = s
-        .call(
-            s.f.lead,
-            &team(vec![TeamChange::Retire { agent: idle.id }], telemetry),
-        )
-        .unwrap();
-    assert!(plan.events.iter().any(|(_, e)| matches!(
-        e,
-        ProjectEvent::TeamChanged(c) if c.steps == [TeamStep::Retire { agent: idle.id }]
-    )));
-    let idle_team_lead = s
-        .state
-        .agents()
-        .find(|a| {
-            a.state == AgentState::Idle
-                && a.open_tasks.is_empty()
-                && matches!(
-                    s.state.project().unwrap().team.position(a.id),
-                    Some(x100_core::agent::Position::TeamLead { .. })
-                )
-        })
-        .expect("Fernleaf has an idle lead")
-        .id;
-    let into_lead = team(
-        vec![TeamChange::Fold {
-            team_lead: idle_team_lead,
-            into: s.f.lead,
-        }],
-        telemetry,
-    );
-    let refused = s.refused(s.f.lead, &into_lead);
-    assert!(refused.contains("is not a lead"), "{refused}");
-    let into_tech = team(
-        vec![TeamChange::Fold {
-            team_lead: idle_team_lead,
-            into: s.f.tech,
-        }],
-        telemetry,
-    );
-    s.folds(s.f.lead, &into_tech);
-}
-
 fn cited(signals: Vec<Seq>) -> ToolCall {
     let ToolCall::ProposeChange(Proposal::Skill { change, .. }) = edit() else {
         unreachable!("expected a skill change")
@@ -208,7 +111,6 @@ fn a_proposal_cites_signals_and_one_made_in_a_reflection_given_signals_must() {
             parent_tier: None,
             parent_run: None,
             handed_from: None,
-            fresh: false,
         }),
     };
     let started = ProjectEvent::ReflectionStarted(x100_core::signal::Reflection {
@@ -255,7 +157,6 @@ fn no_work_is_delegated_under_a_reflection() {
             parent_tier: None,
             parent_run: None,
             handed_from: None,
-            fresh: false,
         }),
     };
     let started = ProjectEvent::ReflectionStarted(x100_core::signal::Reflection {
@@ -281,9 +182,8 @@ fn no_work_is_delegated_under_a_reflection() {
         "the project lead holds the builder's work and the reflection"
     );
     let other = *work.iter().find(|t| **t != task).unwrap();
-    let tech = s.f.tech;
     let give = |parent| ToolCall::Delegate {
-        to: x100_core::tool::Delegatee::Child(tech),
+        name: None,
         task: x100_core::tool::Delegated::New {
             title: "Add a footer".into(),
             ask: "Add it.".into(),
@@ -296,7 +196,6 @@ fn no_work_is_delegated_under_a_reflection() {
         priority: Default::default(),
         models: vec![],
         size: None,
-        fresh: false,
     };
     let refused = |s: &Scene, parent| {
         let said = s.refused(s.f.lead, &give(parent));

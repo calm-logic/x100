@@ -111,12 +111,7 @@ mod tests {
     use super::*;
 
     fn ctx<'a>(p: &'a ProjectState, d: &'a DaemonState) -> Ctx<'a> {
-        Ctx {
-            p,
-            d,
-            width: 80,
-            colours: crate::look::Colours::Basic,
-        }
+        Ctx { p, d, width: 80 }
     }
 
     #[test]

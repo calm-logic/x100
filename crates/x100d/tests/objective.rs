@@ -127,7 +127,7 @@ fn dump(client: &Client, project: ProjectId) -> String {
         .collect();
     let agents: Vec<_> = p
         .agents()
-        .map(|a| (a.role.clone(), format!("{:?}", a.state)))
+        .map(|a| (a.name.clone(), format!("{:?}", a.state)))
         .collect();
     let rounds: Vec<_> = p.rounds().map(|r| format!("{:?}", r.state)).collect();
     format!("{errors:#?}\n{tasks:?}\n{agents:?}\n{rounds:?}")

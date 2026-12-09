@@ -215,7 +215,6 @@ pub async fn run(
             best: best.unwrap_or(crate::curve::FLOOR),
             summary: lines.clone(),
             eval_failed: failure,
-            team: vec!["one agent".into()],
         });
         summary = lines;
         if let Some(on) = way.gate.blocked() {
@@ -261,11 +260,9 @@ pub async fn run(
         spent,
         figures: crate::curve::figures(&scored, setup.budget, ctx.task.max_score),
         rounds,
-        team_changes: Vec::new(),
         reflections: Vec::new(),
         operator: way.gate.acts(),
         waiting_at_end: Vec::new(),
-        lead: None,
         windows: Vec::new(),
         cache,
         seconds: started.elapsed().as_secs_f64(),

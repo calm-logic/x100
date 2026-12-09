@@ -1,22 +1,19 @@
 use x100_core::action::{Action, Request};
 use x100_core::comment::Target;
-use x100_core::effort::{Effort, EffortRange};
+use x100_core::effort::Effort;
 use x100_core::event::Seq;
 use x100_core::file::ContentHash;
 use x100_core::id::*;
 use x100_core::inbox::InboxItem;
 use x100_core::job::{ProjectJob, ProjectRoutine, Schedule};
-use x100_core::money::{Money, Percent};
+use x100_core::money::Percent;
 use x100_core::process::ProcessName;
 use x100_core::run::{Incompatible, Lease};
 use x100_core::skill::{SkillChange, SkillName};
 use x100_core::spec::SpecLink;
 use x100_core::task::{Progress, Verdict};
-use x100_core::team::{TeamChange, TeamLeadSpec};
 use x100_core::time::Timestamp;
-use x100_core::tool::{
-    AgentOutcome, Delegated, Delegatee, JobRequest, Proposal, Recipient, ToolCall,
-};
+use x100_core::tool::{AgentOutcome, Delegated, JobRequest, Proposal, Recipient, ToolCall};
 use x100_core::wait::WaitEnd;
 
 fn agent(n: u128) -> AgentId {
@@ -37,10 +34,9 @@ fn every_tool_call_round_trips_inside_an_action() {
         note: "Schema done, API next.".into(),
         done: Some(Percent::new(40).unwrap()),
     };
-    let range = EffortRange::new(Effort::Low, Effort::High).unwrap();
     let calls = vec![
         ToolCall::Delegate {
-            to: Delegatee::Child(agent(2)),
+            name: None,
             task: Delegated::Raised(TaskId::from_u128(3)),
             effort: Effort::Low,
             priority: Default::default(),
@@ -57,7 +53,6 @@ fn every_tool_call_round_trips_inside_an_action() {
                 },
             ],
             size: None,
-            fresh: false,
         },
         ToolCall::Review {
             task: TaskId::from_u128(1),
@@ -155,22 +150,6 @@ fn every_tool_call_round_trips_inside_an_action() {
         ToolCall::Thread {
             filter: Default::default(),
         },
-        ToolCall::FormTeam {
-            team_leads: vec![TeamLeadSpec {
-                role: "Product".into(),
-                charter: "c".into(),
-                effort: range,
-                budget: Money::from_dollars(5),
-            }],
-        },
-        ToolCall::SetEffort {
-            agent: agent(1),
-            range,
-        },
-        ToolCall::SetBudget {
-            team_lead: agent(1),
-            budget: Money::from_dollars(8),
-        },
         ToolCall::ReadLog {
             from: Seq(1),
             to: None,
@@ -181,22 +160,6 @@ fn every_tool_call_round_trips_inside_an_action() {
                 body: "---\nname: deploy\ndescription: How to deploy.\n---\n\nRun make ship.\n"
                     .into(),
             },
-            signals: Vec::new(),
-        }),
-        ToolCall::ProposeChange(Proposal::Team {
-            changes: vec![
-                TeamChange::Fold {
-                    team_lead: agent(1),
-                    into: agent(3),
-                },
-                TeamChange::Promote {
-                    worker: agent(2),
-                    effort: range,
-                    budget: Money::from_dollars(2),
-                },
-            ],
-            telemetry: "Lead 1 idle for 3 tasks.".into(),
-            team_toml: "[leads]".into(),
             signals: Vec::new(),
         }),
     ];
@@ -230,9 +193,6 @@ fn inbox_items_and_routines_round_trip() {
         InboxItem::Nudge {
             task: TaskId::from_u128(1),
             turns: 2,
-        },
-        InboxItem::BudgetReached {
-            team_lead: agent(1),
         },
         InboxItem::Raised {
             task: TaskId::from_u128(2),

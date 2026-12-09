@@ -122,10 +122,10 @@ fn short_commit(c: &CommitId) -> &str {
     &c.0[..c.0.len().min(12)]
 }
 
-pub(crate) async fn carry(shared: Arc<Shared>, ctx: Arc<ProjectCtx>, run: Run, fresh: bool) {
+pub(crate) async fn carry(shared: Arc<Shared>, ctx: Arc<ProjectCtx>, run: Run, just_merged: bool) {
     let dir = run.dir(&ctx);
-    let (outcome, ending) = match (run.start.on_host, fresh) {
-        (true, _) => (host(&shared, &ctx, &run, &dir, fresh).await, None),
+    let (outcome, ending) = match (run.start.on_host, just_merged) {
+        (true, _) => (host(&shared, &ctx, &run, &dir, just_merged).await, None),
         (false, true) => sandboxed(&shared, &ctx, &run, &dir).await,
         (false, false) => (
             AfterMergeOutcome::Lost {
@@ -221,10 +221,10 @@ async fn host(
     ctx: &ProjectCtx,
     run: &Run,
     dir: &Path,
-    fresh: bool,
+    just_merged: bool,
 ) -> AfterMergeOutcome {
     let mut child = None;
-    if fresh {
+    if just_merged {
         let code = match code_dir(ctx) {
             Ok(code) => code,
             Err(why) => return could_not(why),
@@ -270,7 +270,7 @@ async fn host(
         let pid = read_pid(dir).or_else(|| child.as_ref().and_then(|c| c.id()));
         let gone = match pid {
             Some(pid) => ended || !group_alive(pid),
-            None => ended || !fresh,
+            None => ended || !just_merged,
         };
         if gone {
             if let Some(code) = status(dir) {

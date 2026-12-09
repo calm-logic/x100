@@ -99,9 +99,10 @@ pub(super) fn message(
     }
     let Recipient::Agent(to) = to;
     at.live_agent(to)?;
-    let team = &at.project.team;
-    if to == me || !(team.parent(me) == Some(to) || team.is_within(to, me)) {
-        return Err("message your immediate manager or an agent below you".into());
+    if to == me || !(at.state.parent_of(me) == Some(to) || at.state.descends_from(to, me)) {
+        return Err(
+            "message the agent that delegated to you or an agent whose run is under yours".into(),
+        );
     }
     let route = Route::Between { from: me, to };
     let id = new_id(at.ctx.clock, MessageId::new);
@@ -279,7 +280,7 @@ pub(super) fn schedule(at: &At, when: Schedule, does: &JobRequest) -> Result<Pla
     let does = match does.clone() {
         JobRequest::Wake { agent, note } => {
             at.live_agent(agent)?;
-            if agent != me && !at.is_my_child(agent) {
+            if agent != me && !at.is_my_delegate(agent) {
                 return Err(format!(
                     "{} is not one of your agents: an agent schedules jobs for itself and the \
                      agents it delegates to",
@@ -293,24 +294,18 @@ pub(super) fn schedule(at: &At, when: Schedule, does: &JobRequest) -> Result<Pla
             }
         }
         JobRequest::Delegate {
-            to,
+            name,
             title,
             ask,
             effort,
         } => {
-            if !at.is_manager() {
-                return Err(
-                    "only managers (the project lead, team leads and manager workers) may schedule delegated \
-                     tasks"
-                        .into(),
-                );
-            }
-            at.live_agent(to)?;
-            if !at.is_my_child(to) {
+            if name
+                .as_deref()
+                .is_some_and(x100_core::agent::takes_leads_name)
+            {
                 return Err(format!(
-                    "{} is not one of your agents: a job delegates only to the agents you \
-                     delegate to",
-                    who(at.state, Party::Agent(to))
+                    "`{}` is the project lead's name: name the agent for the work it does",
+                    x100_core::agent::LEAD_NAME
                 ));
             }
             if title.trim().is_empty() {
@@ -325,7 +320,10 @@ pub(super) fn schedule(at: &At, when: Schedule, does: &JobRequest) -> Result<Pla
                 )?;
             ProjectJob::Delegate {
                 scheduled_by: me,
-                to,
+                name: name.map_or_else(
+                    || x100_core::agent::name_from_title(&title),
+                    |n| n.trim().to_owned(),
+                ),
                 title,
                 ask,
                 effort,

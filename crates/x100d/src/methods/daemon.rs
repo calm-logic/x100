@@ -164,6 +164,15 @@ pub async fn list_threads(hub: &Hub, p: ListThreads) -> Result<ThreadList, RpcEr
     Ok(ThreadList { threads })
 }
 
+pub async fn list_runs(
+    hub: &Hub,
+    p: x100_proto::ListRuns,
+) -> Result<x100_proto::RunList, RpcError> {
+    let store = project(hub, p.project)?;
+    let runs = blocking(move || store.log.with_state(|s| s.run_rows())).await;
+    Ok(x100_proto::RunList { runs })
+}
+
 pub async fn search_threads(
     hub: &Hub,
     p: x100_proto::SearchThreads,
@@ -262,8 +271,8 @@ pub async fn set_setting(hub: &Hub, p: SetDaemonSetting) -> Result<Done, RpcErro
     let order = hub.log.with_state(|d| {
         let s = d.settings();
         match &p.setting {
-            DaemonSetting::NewWorkBelow(v) => *v > s.lead_and_team_leads_below,
-            DaemonSetting::LeadAndTeamLeadsBelow(v) => *v < s.new_work_below,
+            DaemonSetting::NewWorkBelow(v) => *v > s.lead_and_delegators_below,
+            DaemonSetting::LeadAndDelegatorsBelow(v) => *v < s.new_work_below,
             _ => false,
         }
     });
@@ -366,7 +375,7 @@ fn invalid(setting: &DaemonSetting) -> Option<&'static str> {
             Some("a duration must be above zero")
         }
         DaemonSetting::LimitFallback(d) if zero(d) => Some("a duration must be above zero"),
-        DaemonSetting::NewWorkBelow(p) | DaemonSetting::LeadAndTeamLeadsBelow(p)
+        DaemonSetting::NewWorkBelow(p) | DaemonSetting::LeadAndDelegatorsBelow(p)
             if p.value() < 50 =>
         {
             Some("a usage threshold below half a window would leave most of it unused")

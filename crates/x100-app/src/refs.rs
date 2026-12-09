@@ -33,8 +33,8 @@ pub fn named(p: &ProjectState, found: Ref) -> Option<Named> {
     };
     match found {
         Ref::Agent(agent) => p.agent(agent).map(|a| Named {
-            name: a.role.clone(),
-            color: theme::hue(a.appearance.hue).into(),
+            name: a.name.clone(),
+            color: theme::text().into(),
         }),
         Ref::Task(task) => {
             let t = p.task(task)?;
@@ -127,7 +127,7 @@ fn party(p: &ProjectState, by: Party) -> String {
 
 fn role(p: &ProjectState, a: x100_core::id::AgentId) -> String {
     p.agent(a)
-        .map_or_else(|| "an agent".into(), |r| r.role.clone())
+        .map_or_else(|| "an agent".into(), |r| r.name.clone())
 }
 
 fn find(thread: &[x100_core::comment::ThreadEntry], id: CommentId) -> Option<&Comment> {

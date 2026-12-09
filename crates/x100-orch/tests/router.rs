@@ -11,15 +11,11 @@ use x100_core::harness::{HarnessModel, ModelName};
 use x100_core::id::AgentId;
 use x100_core::inbox::InboxItem;
 use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
-use x100_core::ledger::BudgetReached;
 use x100_core::message::Route;
 use x100_core::money::Money;
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
-use x100_core::run::{
-    EndReason, Incompatible, Lease, LeaseEvent, LeaseStart, LeaseState, NextTask, RetireReason,
-    Unfit,
-};
+use x100_core::run::{EndReason, Incompatible, LeaseEvent, LeaseStart, LeaseState, RetireReason};
 use x100_core::settings::DaemonSettings;
 use x100_core::task::TaskState;
 
@@ -53,6 +49,11 @@ price = { input = 5.0, output = 25.0 }
 
 const TURNS: &str = r#"
 [[turn]]
+when = { start_pack_contains = "NAME: Spare\n" }
+repeat = true
+steps = [{ text = "The lead gave this to Dev." }]
+
+[[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Start: " }
 steps = [
   { call = { delegate = { name = "Dev", task = { new = { title = "{{input:Start}}", ask = "As named.", attachments = [] } }, effort = "{{input:Level}}" } } },
@@ -63,7 +64,8 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Next: " }
 repeat = true
 steps = [
-  { call = { delegate = { name = "Dev", task = { new = { title = "{{input:Next}}", ask = "As named.", attachments = [] } }, effort = "{{input:Level}}" } } },
+  { call = { delegate = { name = "Spare", task = { new = { title = "{{input:Next}}", ask = "As named.", attachments = [] } }, effort = "{{input:Level}}" } }, save = "next" },
+  { call = { reassign_task = { task = "{{next.task}}", to = "{{input:Dev}}" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Handed to Dev." } } },
 ]
 
@@ -166,6 +168,11 @@ async fn world_on(
     World::new(setup).await
 }
 
+async fn next(w: &World, title: &str, level: &str) {
+    let dev = agent(&w.state(), "Dev");
+    say(w, &format!("Next: {title}\nLevel: {level}\nDev: {dev}")).await;
+}
+
 async fn say(w: &World, body: &str) {
     w.send(body).await;
 }
@@ -200,13 +207,14 @@ fn waiting_for_room(s: &ProjectState, agent: AgentId) -> Option<Vec<Incompatible
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_task_arriving_while_a_connections_warm_on_another_gets_a_connection_of_its_own() {
+async fn a_second_task_given_after_the_first_ends_gets_a_new_connection_since_the_first_ended_with_it()
+ {
     let w = world(None, Money::from_dollars(50)).await;
     w.send("Start: first\nLevel: low").await;
     w.until("the first task is done", |s| done(s, "first"))
         .await;
     w.settle().await;
-    say(&w, "Next: mid-second\nLevel: low").await;
+    next(&w, "mid-second", "low").await;
     w.until("the second task is done", |s| done(s, "mid-second"))
         .await;
     w.settle().await;
@@ -219,80 +227,18 @@ async fn a_task_arriving_while_a_connections_warm_on_another_gets_a_connection_o
     assert_eq!(ds[1].run.task, task("mid-second"));
     assert_eq!(
         ds[0].state,
-        LeaseState::Ended(EndReason::Retired(RetireReason::NextTask(
-            NextTask::Carried
-        )))
+        LeaseState::Ended(EndReason::Retired(RetireReason::AssignmentEnded))
     );
-    assert_eq!(ds[1].grant.why, LeaseStart::Resumed { from: ds[0].lease });
+    assert_eq!(
+        ds[1].grant.why,
+        LeaseStart::NewTask {
+            task: task("mid-second").unwrap()
+        }
+    );
     for d in &ds {
         assert_eq!(of(d), (on(&w, 0, "cheap"), Effort::Low), "the cheapest");
         assert_eq!(d.turns, 1);
     }
-    w.finish().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_carry_granted_but_never_carried_out_resumes_the_same_session_after_a_crash() {
-    let mut w = world(None, Money::from_dollars(50)).await;
-    w.send("Start: first\nLevel: low").await;
-    w.until("the first task is done", |s| done(s, "first"))
-        .await;
-    w.settle().await;
-    let dev = agent(&w.state(), "Dev");
-    let mut held = w.orch.hold_starts_after_grant(Some(dev));
-    say(&w, "Next: mid-second\nLevel: low").await;
-    let (carry, from) = loop {
-        let lease = tokio::time::timeout(WAIT, held.recv())
-            .await
-            .expect("a start is granted")
-            .expect("the hook reports it");
-        if let LeaseStart::Resumed { from } = w.state().lease(lease).unwrap().grant.why {
-            break (lease, from);
-        }
-    };
-
-    w.crash().await;
-    w.until("the second task is done", |s| done(s, "mid-second"))
-        .await;
-    w.settle().await;
-
-    let s = w.state();
-    assert_eq!(
-        format!("{:?}", s.lease(carry).unwrap().state),
-        "Ended(Rewound)"
-    );
-    let again = Lease {
-        run: carry.run,
-        generation: carry.generation + 1,
-    };
-    assert_eq!(
-        s.lease(again).map(|d| d.grant.why.clone()),
-        Some(LeaseStart::Resumed { from }),
-        "the carry is granted again for the same reason"
-    );
-    w.finish().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn one_arriving_after_the_warm_period_gets_a_new_connection() {
-    let w = world(None, Money::from_dollars(50)).await;
-    w.send("Start: first\nLevel: low").await;
-    w.until("the first task is done", |s| done(s, "first"))
-        .await;
-    w.settle().await;
-    w.clock_to(START + Duration::from_secs(600)).await;
-    let dev = agent(&w.state(), "Dev");
-    w.until("the warm connection is retired", |s| {
-        leases(s, dev)[0].state == LeaseState::Ended(EndReason::Retired(RetireReason::WarmTooLong))
-    })
-    .await;
-    say(&w, "Next: second\nLevel: low").await;
-    w.until("the second task is done", |s| done(s, "second"))
-        .await;
-    let s = w.state();
-    let ds = leases(&s, dev);
-    assert_eq!(ds.len(), 2, "a new connection for the second task");
-    assert_eq!(of(ds[1]), (on(&w, 0, "cheap"), Effort::Low));
     w.finish().await;
 }
 
@@ -305,7 +251,7 @@ async fn a_connection_whose_warm_period_ended_before_the_project_heard_its_turn_
     w.settle().await;
     let dev = agent(&w.state(), "Dev");
     let release = w.orch.hold_turn_end_notices_of(move |a| a == dev);
-    say(&w, "Next: second\nLevel: low").await;
+    next(&w, "second", "low").await;
     w.until(
         "the developer reported the second task and went warm",
         |s| {
@@ -336,13 +282,13 @@ async fn a_connection_whose_warm_period_ended_before_the_project_heard_its_turn_
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn one_needing_more_effort_than_the_warm_connection_has_gets_a_new_connection() {
+async fn a_second_task_needing_more_effort_gets_a_connection_at_that_effort() {
     let w = world(None, Money::from_dollars(50)).await;
     w.send("Start: first\nLevel: low").await;
     w.until("the first task is done", |s| done(s, "first"))
         .await;
     w.settle().await;
-    say(&w, "Next: second\nLevel: max").await;
+    next(&w, "second", "max").await;
     w.until("the second task is done", |s| done(s, "second"))
         .await;
     let s = w.state();
@@ -350,25 +296,25 @@ async fn one_needing_more_effort_than_the_warm_connection_has_gets_a_new_connect
     assert_eq!(ds.len(), 2);
     assert_eq!(
         ds[0].state,
-        LeaseState::Ended(EndReason::Retired(RetireReason::Unfit(
-            Unfit::EffortChanged
-        )))
+        LeaseState::Ended(EndReason::Retired(RetireReason::AssignmentEnded))
     );
     assert_eq!(of(ds[1]), (on(&w, 1, "dear"), Effort::Max));
     w.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_connection_past_the_share_when_its_task_ends_stays_warm_and_its_successor_has_what_it_needed()
- {
+async fn a_full_connection_ends_with_its_task_and_the_next_connection_has_its_recent_tasks() {
     let w = world(None, Money::from_dollars(50)).await;
     w.send("Start: big-one\nLevel: low").await;
     w.until("the big task is done", |s| done(s, "big-one"))
         .await;
     w.settle().await;
     let dev = agent(&w.state(), "Dev");
-    assert_eq!(leases(&w.state(), dev)[0].state, LeaseState::Warm);
-    say(&w, "Next: second\nLevel: low").await;
+    assert_eq!(
+        leases(&w.state(), dev)[0].state,
+        LeaseState::Ended(EndReason::Retired(RetireReason::AssignmentEnded))
+    );
+    next(&w, "second", "low").await;
     w.until("the second task is done", |s| done(s, "second"))
         .await;
     let s = w.state();
@@ -376,19 +322,23 @@ async fn a_connection_past_the_share_when_its_task_ends_stays_warm_and_its_succe
     assert_eq!(ds.len(), 2);
     let first = ds[0].lease;
     assert!(
-        w.log().iter().any(|e| matches!(
+        !w.log().iter().any(|e| matches!(
             &e.event,
             ProjectEvent::Lease { lease, event: LeaseEvent::Compacted } if *lease == first
         )),
-        "the full connection compacted before its conversation went on"
+        "a connection that ended with its task is not compacted"
     );
     assert_eq!(
-        ds[0].state,
-        LeaseState::Ended(EndReason::Retired(RetireReason::NextTask(
-            NextTask::Carried
-        )))
+        ds[1].grant.why,
+        LeaseStart::NewTask {
+            task: s
+                .tasks()
+                .find(|t| t.task.title == "second")
+                .unwrap()
+                .task
+                .id
+        }
     );
-    assert_eq!(ds[1].grant.why, LeaseStart::Resumed { from: first });
     let pack = w
         .start_pack(ds[1].lease)
         .expect("the new connection's start pack");
@@ -406,7 +356,7 @@ async fn waiting_for_max() -> (World, AgentId) {
     let allowed: &[usize] = &[0];
     let w = world(Some(allowed), Money::from_dollars(50)).await;
     w.send("Start: first\nLevel: max").await;
-    let dev = |s: &ProjectState| s.agents().find(|a| a.role == "Dev").map(|a| a.id);
+    let dev = |s: &ProjectState| s.agents().find(|a| a.name == "Dev").map(|a| a.id);
     w.until("Dev waits for a connection", |s| {
         dev(s).is_some_and(|d| waiting_for_room(s, d).is_some())
     })
@@ -512,7 +462,13 @@ async fn a_login_at_its_cap_evicts_a_warm_connection_and_resumes_it_within_the_c
 async fn changing_a_range_changes_the_next_decision() {
     let (w, dev) = waiting_for_max().await;
     let range = EffortRange::new(Effort::Low, Effort::High).unwrap();
-    w.orch.set_effort(w.project, dev, range).await.unwrap();
+    w.store
+        .log
+        .append(
+            Actor::Builder,
+            ProjectEvent::SettingChanged(SettingChange::Effort(range)),
+        )
+        .unwrap();
     w.until("the task is done", |s| done(s, "first")).await;
     let s = w.state();
     assert_eq!(of(leases(&s, dev)[0]), (on(&w, 0, "cheap"), Effort::High));
@@ -561,56 +517,6 @@ async fn a_wait_for_a_connection_past_its_deadline_gives_nothing_up() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_team_lead_at_its_budget_starts_nothing_while_other_team_leads_carry_on() {
-    let w = world(None, Money::from_dollars(50)).await;
-    w.send("Team: Tech and Product").await;
-    w.until("Tech's first task is done", |s| done(s, "costly-a"))
-        .await;
-    w.settle().await;
-    let s = w.state();
-    let (lead, tech, product) = (
-        s.project().unwrap().lead,
-        agent(&s, "Tech"),
-        agent(&s, "Product"),
-    );
-    let log = w.log();
-    assert!(log.iter().any(|e| matches!(
-        &e.event,
-        ProjectEvent::BudgetReached(BudgetReached::TeamLead(l)) if *l == tech
-    )));
-    assert!(log.iter().any(|e| matches!(&e.event,
-        ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what: InboxItem::BudgetReached { team_lead }, .. } }
-            if *agent == lead && *team_lead == tech)), "the project lead is told");
-
-    say(&w, "Both: one each").await;
-    w.until("Product's task is done", |s| done(s, "spec-b"))
-        .await;
-    w.until("Tech waits for a connection", |s| {
-        waiting_for_room(s, tech).is_some()
-    })
-    .await;
-    let s = w.state();
-    assert_eq!(
-        waiting_for_room(&s, tech).unwrap(),
-        vec![Incompatible::Budget(BudgetReached::TeamLead(tech))]
-    );
-    assert_eq!(
-        leases(&s, tech).iter().map(|d| d.turns).sum::<u32>(),
-        1,
-        "no second turn"
-    );
-    assert!(!leases(&s, product).is_empty());
-
-    w.orch
-        .set_budget(w.project, tech, Money::from_dollars(4))
-        .await
-        .unwrap();
-    w.until("Tech's second task is done", |s| done(s, "costly-b"))
-        .await;
-    w.finish().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn a_project_at_its_total_starts_nothing() {
     let w = world(None, Money::from_dollars(1)).await;
     w.send("Start: costly-x\nLevel: low").await;
@@ -625,13 +531,13 @@ async fn a_project_at_its_total_starts_nothing() {
     .await;
     w.settle().await;
     let before = w.state().leases().count();
-    say(&w, "Next: more\nLevel: low").await;
+    next(&w, "more", "low").await;
     w.settle().await;
     let s = w.state();
     assert_eq!(s.leases().count(), before, "nothing new starts");
     assert_eq!(
         waiting_for_room(&s, lead).unwrap(),
-        vec![Incompatible::Budget(BudgetReached::Project)]
+        vec![Incompatible::Budget]
     );
     let notices: Vec<_> = s
         .messages()
@@ -645,7 +551,7 @@ async fn a_project_at_its_total_starts_nothing() {
     assert_eq!(
         w.log()
             .iter()
-            .filter(|e| matches!(e.event, ProjectEvent::BudgetReached(BudgetReached::Project)))
+            .filter(|e| matches!(e.event, ProjectEvent::BudgetSpent))
             .count(),
         1
     );
@@ -674,7 +580,7 @@ async fn a_harness_and_model_that_fail_with_a_provider_error_are_skipped_until_t
     );
 
     w.clock_to(START + Duration::from_secs(400)).await;
-    say(&w, "Next: during\nLevel: low").await;
+    next(&w, "during", "low").await;
     w.until("the task is done", |s| done(s, "during")).await;
     w.settle().await;
     let s = w.state();
@@ -685,7 +591,7 @@ async fn a_harness_and_model_that_fail_with_a_provider_error_are_skipped_until_t
         .await;
     assert!(w.daemon.with_state(|d| d.cooling_off(&cheap).is_none()));
     w.settle().await;
-    say(&w, "Next: after\nLevel: low").await;
+    next(&w, "after", "low").await;
     w.until("the task is done", |s| done(s, "after")).await;
     let s = w.state();
     let last = leases(&s, dev).last().map(|d| of(d)).unwrap();
@@ -746,37 +652,39 @@ steps = [
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn delegated_models_follow_the_actual_parent_tier_and_new_leaves_can_run_at_low() {
+async fn each_delegate_goes_one_tier_below_its_delegators_actual_tier() {
     let script = format!("{DELEGATED_TIERS}{DELEGATED_TURNS}");
     let w = delegated_world(&script, &[]).await;
     w.until("leaf work is reported", |s| reported(s, "Leaf work"))
         .await;
     let s = w.state();
-    for title in ["Manages", "Leaf work"] {
+    let parent_tier = |title: &str| {
         let task = s.tasks().find(|t| t.task.title == title).unwrap();
-        assert_eq!(
-            task.state.assignment().unwrap().parent_tier,
-            Some(x100_core::harness::Tier::Top)
-        );
-    }
-    let team_lead = &leases(&s, role_id(&s, "Manager"))[0];
-    assert_eq!(team_lead.grant.model.0, "parent-top");
-    assert_eq!(team_lead.grant.effort, Effort::High);
-    let leaf = &leases(&s, role_id(&s, "Leaf"))[0];
-    assert_eq!(leaf.grant.model.0, "mid-cheap");
-    assert_eq!(leaf.grant.effort, Effort::Low);
-    let pack = w.start_pack(team_lead.lease).unwrap();
-    assert!(pack.contains("Your connection uses `parent-top` on the Top tier."));
-    assert!(
-        pack.contains("for child managers. The automatic target for your leaf workers is Mid.")
+        task.state.assignment().unwrap().parent_tier
+    };
+    assert_eq!(parent_tier("Manages"), Some(x100_core::harness::Tier::Top));
+    assert_eq!(
+        parent_tier("Leaf work"),
+        Some(x100_core::harness::Tier::Mid)
     );
+    let manager = &leases(&s, role_id(&s, "Manager"))[0];
+    assert_eq!(manager.grant.model.0, "mid-cheap");
+    assert_eq!(manager.grant.effort, Effort::High);
+    let leaf = &leases(&s, role_id(&s, "Leaf"))[0];
+    assert_eq!(leaf.grant.model.0, "small");
+    assert_eq!(leaf.grant.effort, Effort::Low);
+    let pack = w.start_pack(manager.lease).unwrap();
+    assert!(pack.contains(
+        "Your connection uses `mid-cheap` on the Mid tier. The automatic target for the agents \
+         you delegate to is Small."
+    ));
     assert!(pack.contains("architecture, security, concurrency or merge"));
-    assert!(pack.contains("Opus for managers and Sonnet for leaves"));
+    assert!(pack.contains("Opus for agents that delegate and Sonnet for the rest"));
     assert!(pack.contains("other allowed harnesses so the task can fail over"));
     assert!(
-        !w.start_pack(leaf.lease)
+        w.start_pack(leaf.lease)
             .unwrap()
-            .contains("Aim for your tier")
+            .contains("Your connection uses `small` on the Small tier.")
     );
     w.finish().await;
 }
@@ -805,7 +713,7 @@ async fn delegated_world(script: &str, providers: &[&str]) -> World {
 }
 
 fn role_id(s: &ProjectState, role: &str) -> AgentId {
-    s.agents().find(|a| a.role == role).unwrap().id
+    s.agents().find(|a| a.name == role).unwrap().id
 }
 
 fn reported(s: &ProjectState, title: &str) -> bool {
@@ -840,9 +748,9 @@ async fn delegated_tier_precedes_price_and_ties_use_the_harness_id() {
     w.until("leaf work is reported", |s| reported(s, "Leaf work"))
         .await;
     let s = w.state();
-    let leaf = &leases(&s, role_id(&s, "Leaf"))[0].grant;
-    assert_eq!(leaf.harness, harness_id(1));
-    assert_eq!(leaf.model.0, "mid-one");
+    let manager = &leases(&s, role_id(&s, "Manager"))[0].grant;
+    assert_eq!(manager.harness, harness_id(1));
+    assert_eq!(manager.model.0, "mid-one");
     w.finish().await;
 }
 
@@ -852,20 +760,23 @@ async fn delegated_tiers_step_down_before_stepping_up() {
     use x100_core::run::Chosen;
 
     for (small_effort, actual, model) in [
-        (r#""low""#, Tier::Small, "small"),
-        (r#""max""#, Tier::Top, "parent-top"),
+        (r#""high""#, Tier::Small, "small"),
+        (r#""low""#, Tier::Top, "parent-top"),
     ] {
         let top = tier_model("parent-top", "top", r#""high""#, 1);
         let small = tier_model("small", "small", small_effort, 9);
         let script = format!("[harness]\nname = \"fallback\"\n{top}{small}{DELEGATED_TURNS}");
         let w = delegated_world(&script, &[]).await;
-        w.until("leaf work is reported", |s| reported(s, "Leaf work"))
-            .await;
+        w.until("the manager has a connection", |s| {
+            s.agents()
+                .any(|a| a.name == "Manager" && !a.leases.is_empty())
+        })
+        .await;
         let s = w.state();
-        let leaf = &leases(&s, role_id(&s, "Leaf"))[0].grant;
-        assert_eq!(leaf.model.0, model);
+        let manager = &leases(&s, role_id(&s, "Manager"))[0].grant;
+        assert_eq!(manager.model.0, model);
         assert_eq!(
-            leaf.chosen,
+            manager.chosen,
             Chosen::Delegated {
                 target: Tier::Mid,
                 actual,
@@ -899,63 +810,24 @@ steps = [{{ fail = "run", detail = "This turn failed." }}]
     );
     let w = delegated_world(&primary, &[&failing]).await;
     w.until("the leaf starts its second connection", |s| {
-        s.agents().any(|a| a.role == "Leaf" && a.leases.len() >= 2)
+        s.agents().any(|a| a.name == "Leaf" && a.leases.len() >= 2)
     })
     .await;
     let s = w.state();
     let leases = leases(&s, role_id(&s, "Leaf"));
     assert_eq!(leases[0].grant.chosen, Chosen::List { entry: 0 });
     assert!(matches!(leases[0].state, LeaseState::Failed(_)));
-    assert_eq!(leases[1].grant.model.0, "mid-cheap");
+    assert_eq!(leases[1].grant.model.0, "small");
     assert_eq!(
         leases[1].grant.chosen,
         Chosen::Delegated {
-            target: Tier::Mid,
-            actual: Tier::Mid,
+            target: Tier::Small,
+            actual: Tier::Small,
             past_list: true,
         }
     );
     w.until("the replacement reports", |s| reported(s, "Leaf work"))
         .await;
-    w.finish().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_leafs_next_task_runs_on_its_own_preferred_tier() {
-    let turns = DELEGATED_TURNS.replace(
-        r#"effort = "low" } }, save = "leaf""#,
-        r#"effort = "low", models = [{ model = "small", effort = "low" }] } }, save = "leaf""#,
-    );
-    let script = format!(
-        r#"{DELEGATED_TIERS}{turns}
-[[turn]]
-when = {{ start_pack_contains = "NAME: Manager\n", input_contains = "A report on Leaf work" }}
-steps = [
-  {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
-  {{ call = {{ delegate = {{ task = {{ new = {{ title = "Leaf follow-up", ask = "Do the work.", attachments = [] }} }}, effort = "low" }} }}, save = "leaf" }},
-  {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "Waiting on the follow-up." }} }} }} }},
-]
-"#
-    ).replace(
-        r#"when = { start_pack_contains = "NAME: Leaf\n", input_contains = "Do the work." }"#,
-        "when = { start_pack_contains = \"NAME: Leaf\\n\", input_contains = \"Do the work.\" }\nrepeat = true",
-    );
-    let w = delegated_world(&script, &[]).await;
-    w.until("leaf follow-up is reported", |s| {
-        reported(s, "Leaf follow-up")
-    })
-    .await;
-    let s = w.state();
-    let leases = leases(&s, role_id(&s, "Leaf"));
-    assert_eq!(leases[0].grant.model.0, "small");
-    assert_eq!(
-        leases[0].state,
-        LeaseState::Ended(EndReason::Retired(RetireReason::Unfit(
-            Unfit::PreferredModel
-        )))
-    );
-    assert!(!matches!(leases[1].grant.why, LeaseStart::Resumed { .. }));
-    assert_eq!(leases[1].grant.model.0, "mid-cheap");
     w.finish().await;
 }
 

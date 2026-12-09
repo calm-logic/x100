@@ -10,7 +10,7 @@ use x100_client::Change;
 use x100_client::capacity::CapacityView;
 use x100_client::objective::{self, Rounds};
 use x100_core::fold::DaemonPart;
-use x100_core::fold::{BudgetLine, BudgetView, CacheSummary, ProjectPart, ProjectState};
+use x100_core::fold::{BudgetView, CacheSummary, ProjectPart, ProjectState};
 use x100_core::id::{AgentId, ProjectId};
 use x100_core::money::Money;
 use x100_proto::MachineRoom;
@@ -18,14 +18,13 @@ use x100_proto::MachineRoom;
 use crate::chat::icons;
 use crate::select;
 use crate::session::{Session, SessionEvent};
-use crate::{face, widgets};
+use crate::widgets;
 use crate::{theme, words};
-use x100_core::appearance::Appearance;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BudgetModel {
     pub view: BudgetView,
-    pub agents: Vec<(AgentId, String, Appearance)>,
+    pub agents: Vec<(AgentId, String)>,
     pub lead: AgentId,
     pub capacity: CapacityView,
     pub rounds: Option<Rounds>,
@@ -42,16 +41,13 @@ impl BudgetModel {
         let view = p.budget()?;
         let mut agents: Vec<_> = p.agents().collect();
         let lead = p.project()?.lead;
-        agents.sort_by_key(|a| (a.id != lead, a.joined, a.role.clone()));
+        agents.sort_by_key(|a| (a.id != lead, a.joined, a.name.clone()));
         Some(BudgetModel {
             lead,
             capacity: CapacityView::read(p, daemon, room),
             view,
             rounds: Rounds::read(p),
-            agents: agents
-                .into_iter()
-                .map(|a| (a.id, a.role.clone(), a.appearance))
-                .collect(),
+            agents: agents.into_iter().map(|a| (a.id, a.name.clone())).collect(),
         })
     }
 }
@@ -156,7 +152,6 @@ fn section(title: &'static str) -> impl IntoElement {
 
 fn line(
     name: String,
-    look: Option<Appearance>,
     meter: u8,
     amount: String,
     stopped: Option<&'static str>,
@@ -167,7 +162,6 @@ fn line(
         .gap(px(12.))
         .py(px(6.))
         .text_size(px(theme::TEXT))
-        .child(look.map_or_else(|| face::blank(22.), |l| face::face(22., l)))
         .child(
             div()
                 .flex_none()
@@ -495,8 +489,6 @@ fn capacity(
     out
 }
 
-const AT_BUDGET: &str = "stopped";
-
 pub fn rounds(r: &Rounds) -> AnyElement {
     let dim = |text: String| {
         div()
@@ -531,7 +523,6 @@ pub fn rounds(r: &Rounds) -> AnyElement {
                 .when(now.scoring, |d| d.child(dim(now.line())))
                 .child(line(
                     format!("Round {}", now.round),
-                    None,
                     now.percent(),
                     format!(
                         "{} of {}",
@@ -725,14 +716,6 @@ fn table(r: &Rounds) -> impl IntoElement {
         .children(rows)
 }
 
-fn of(line: &BudgetLine) -> String {
-    format!(
-        "{} / {}",
-        words::money(line.spent),
-        words::money(line.budget)
-    )
-}
-
 impl Render for BudgetTab {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page = div()
@@ -755,13 +738,6 @@ impl Render for BudgetTab {
             .max()
             .unwrap_or(0)
             .max(1);
-        let name = |id: AgentId| {
-            m.agents
-                .iter()
-                .find(|(a, ..)| *a == id)
-                .map_or_else(|| "An agent".into(), |(_, n, _)| n.clone())
-        };
-        let look = |id: AgentId| m.agents.iter().find(|(a, ..)| *a == id).map(|(.., l)| *l);
         let u = &v.usage;
         let tokens = format!(
             "{} tokens: {} in, {} out, {} read from cache, {} written to cache",
@@ -804,30 +780,11 @@ impl Render for BudgetTab {
         .children(m.rounds.as_ref().map(rounds))
         .child(prompt_cache(&v.cache, &open, cx))
         .child(capacity(&m.capacity, &open, cx))
-        .child(section("Leads"))
-        .children(v.team_leads.iter().map(|(id, l)| {
-            line(
-                name(*id),
-                look(*id),
-                share(l.spent, l.budget),
-                of(l),
-                l.stopped.then_some(AT_BUDGET),
-            )
-        }))
-        .when(v.team_leads.is_empty(), |d| {
-            d.child(
-                div()
-                    .text_size(px(theme::SMALL))
-                    .text_color(theme::dim())
-                    .child("No leads yet."),
-            )
-        })
         .child(section("Spend by agent"))
-        .children(m.agents.iter().map(|(id, role, look)| {
+        .children(m.agents.iter().map(|(id, name)| {
             let spent = v.agents.get(id).map_or(Money::ZERO, |s| s.cost);
             line(
-                role.clone(),
-                Some(*look),
+                name.clone(),
                 (u128::from(spent.micros()) * 100 / u128::from(max)) as u8,
                 words::money(spent),
                 None,

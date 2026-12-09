@@ -1,37 +1,30 @@
 use std::time::Duration;
 
-use x100_core::appearance::Appearance;
-use x100_core::dice::SeededDice;
 use x100_core::effort::{Effort, EffortRange};
-use x100_core::event::{Envelope, Seq};
+use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::file::ContentHash;
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, JobId, RunId, TaskId};
 use x100_core::job::{Interval, Schedule};
-use x100_core::money::{Money, Percent};
+use x100_core::money::Percent;
 use x100_core::process::ProcessName;
 use x100_core::settings::DaemonSettings;
 use x100_core::spec::SpecLink;
 use x100_core::task::{Progress, TaskState, Verdict};
-use x100_core::team::TeamLeadSpec;
 use x100_core::testing::{Fernleaf, fernleaf};
 use x100_core::time::{Clock, FakeClock};
-use x100_core::tool::{AgentOutcome, Delegated, Delegatee, JobRequest, Recipient, ToolCall};
+use x100_core::tool::{AgentOutcome, Delegated, JobRequest, Recipient, ToolCall};
 
 use super::{Ctx, Plan, plan};
 
 struct Scene {
     f: Fernleaf,
+    lease: Option<x100_core::run::Lease>,
     state: ProjectState,
     clock: FakeClock,
-    dice: SeededDice,
     settings: DaemonSettings,
     pages: Vec<String>,
     texts: Option<Result<crate::specs::Texts, String>>,
-}
-
-fn signal() -> Seq {
-    scene().state.signals()[0].seq
 }
 
 fn scene() -> Scene {
@@ -40,13 +33,22 @@ fn scene() -> Scene {
     let at = f.log.last().unwrap().at;
     Scene {
         f,
+        lease: None,
         state,
         clock: FakeClock::new(at),
-        dice: SeededDice::new(7),
         settings: DaemonSettings::default(),
         pages: Vec::new(),
         texts: None,
     }
+}
+
+fn minted(state: &ProjectState, name: &str) -> AgentId {
+    state
+        .agents()
+        .filter(|a| a.name == name)
+        .max_by_key(|a| a.joined)
+        .unwrap_or_else(|| panic!("no agent named {name}"))
+        .id
 }
 
 fn link(text: &str) -> SpecLink {
@@ -69,12 +71,11 @@ impl Scene {
         let ctx = Ctx {
             project_id: None,
             agent,
-            lease: None,
+            lease: self.lease,
             action: self.action(),
             now: self.clock.now(),
             settings: &self.settings,
             clock: &self.clock,
-            dice: &self.dice,
             file_stored: false,
             homebox: None,
             unmerged: false,
@@ -87,6 +88,18 @@ impl Scene {
             suppress_comment_wake: false,
         };
         plan(&self.state, &ctx, call)
+    }
+
+    fn on(&self, state: ProjectState) -> Scene {
+        Scene {
+            state,
+            lease: None,
+            f: fernleaf(),
+            clock: self.clock.clone(),
+            settings: DaemonSettings::default(),
+            pages: Vec::new(),
+            texts: None,
+        }
     }
 
     fn with_spec(&mut self, path: &str, text: &str) {
@@ -220,7 +233,6 @@ fn a_wait_while_waiting_resumes_the_wait_it_has() {
 #[test]
 fn a_wait_with_something_in_the_inbox_opens_none_and_is_over_at_once() {
     use x100_core::agent::AgentEvent;
-    use x100_core::event::ProjectEvent;
     use x100_core::inbox::InboxItem;
     use x100_core::testing::LogBuilder;
 
@@ -315,15 +327,18 @@ fn under(parent: TaskId, title: &str) -> Delegated {
     }
 }
 
-fn delegate(to: Delegatee, effort: Effort) -> ToolCall {
+fn delegate(effort: Effort) -> ToolCall {
+    named(None, "A task", effort)
+}
+
+fn named(name: Option<&str>, title: &str, effort: Effort) -> ToolCall {
     ToolCall::Delegate {
-        to,
-        task: new_task("A task"),
+        name: name.map(Into::into),
+        task: new_task(title),
         effort,
         priority: Default::default(),
         models: vec![],
         size: None,
-        fresh: false,
     }
 }
 
@@ -334,125 +349,145 @@ fn progress() -> Progress {
     }
 }
 
-#[test]
-fn only_the_lead_forms_the_team_and_only_the_first_time() {
-    let s = scene();
-    let call = ToolCall::FormTeam {
-        team_leads: vec![TeamLeadSpec {
-            role: "Ops".into(),
-            charter: "Ops.".into(),
-            effort: EffortRange::FULL,
-            budget: Money::from_dollars(1),
-        }],
-    };
-    assert!(
-        s.refused(s.f.tech, &call)
-            .contains("only the project lead calls `form_team`")
+fn narrowed(s: &mut Scene, range: EffortRange) {
+    let mut seq = s.state.seq().unwrap().0;
+    let mut state = s.state.clone();
+    s.append(
+        &mut state,
+        &mut seq,
+        vec![(
+            x100_core::party::Actor::Builder,
+            ProjectEvent::SettingChanged(x100_core::project::SettingChange::Effort(range)),
+        )],
+        false,
     );
-    assert!(
-        s.refused(s.f.backend, &call)
-            .contains("only the project lead")
-    );
-    assert!(s.refused(s.f.lead, &call).contains("formed already"));
+    s.state = state;
 }
 
 #[test]
-fn a_new_agent_takes_its_creators_colour_and_an_outline_no_sibling_has() {
+fn a_delegate_mints_a_fresh_agent_and_opens_its_run_with_the_task_in_one_commit() {
     let mut s = scene();
-    let first_team_lead =
-        s.f.log
-            .iter()
-            .position(|e| matches!(e.event, x100_core::event::ProjectEvent::AgentAdded(_)))
-            .unwrap();
-    s.state = ProjectState::fold(&s.f.log[..first_team_lead]).unwrap();
-    let team_leads = [
-        "Tech",
-        "Product",
-        "Marketing",
-        "Ops",
-        "Legal",
-        "Sales",
-        "Data",
-    ]
-    .map(|role| TeamLeadSpec {
-        role: role.into(),
-        charter: format!("{role}."),
-        effort: EffortRange::FULL,
-        budget: Money::from_dollars(1),
-    })
-    .to_vec();
-    let after = s.folds(s.f.lead, &ToolCall::FormTeam { team_leads });
-    let lead = after.agent(s.f.lead).unwrap().appearance;
-    assert_eq!(lead, Appearance::default());
-    let looks: Vec<Appearance> = after
-        .children(s.f.lead)
-        .into_iter()
-        .map(|a| after.agent(a).unwrap().appearance)
-        .collect();
-    assert_eq!(looks.len(), 7);
-    let outlines: std::collections::BTreeSet<_> = looks.iter().map(|l| l.outline).collect();
+    let range = EffortRange::new(Effort::Low, Effort::Medium).unwrap();
+    narrowed(&mut s, range);
+    s.lease = Some(s.f.backend_lease);
+    let call = named(Some("Docs"), "Write the API docs", Effort::Max);
+    let plan = s.call(s.f.backend, &call).expect("a delegate");
+    let events: Vec<ProjectEvent> = plan.events.iter().map(|(_, e)| e.clone()).collect();
+    let added = events
+        .iter()
+        .find_map(|e| match e {
+            ProjectEvent::AgentAdded(a) => Some(a.clone()),
+            _ => None,
+        })
+        .expect("an agent is minted");
+    assert_eq!(added.name, "Docs");
+    let (task, assignment) = events
+        .iter()
+        .find_map(|e| match e {
+            ProjectEvent::TaskOpened {
+                task,
+                opening: x100_core::task::Opening::Delegated(a),
+            } => Some((task.id, a.clone())),
+            _ => None,
+        })
+        .expect("the task opens");
+    assert_eq!(assignment.assignee, added.id);
     assert_eq!(
-        outlines.len(),
-        7,
-        "seven outlines besides the project lead's: {looks:?}"
+        assignment.effort,
+        Effort::Medium,
+        "clamped into the project's range"
     );
-    assert!(
-        looks
-            .iter()
-            .all(|l| l.hue == lead.hue && l.outline != lead.outline)
-    );
+    let run = events
+        .iter()
+        .find_map(|e| match e {
+            ProjectEvent::RunOpened(r) => Some(r.clone()),
+            _ => None,
+        })
+        .expect("the run opens in the same commit");
+    assert_eq!(run.agent, added.id);
+    assert_eq!(run.task, Some(task));
+    assert_eq!(run.purpose, x100_core::run::RunPurpose::Work);
+    assert_eq!(run.parent, Some(s.f.backend_lease.run));
+    let reply: serde_json::Value = serde_json::from_str(&super::reply(&call, &events)).unwrap();
+    assert_eq!(reply["run"], serde_json::json!(run.id));
+    assert_eq!(reply["agent"], serde_json::json!(added.id));
+    assert_eq!(reply["task"], serde_json::json!(task));
 
-    let s = scene();
-    let tech = s.state.agent(s.f.tech).unwrap().appearance;
-    let siblings: Vec<_> = s
-        .state
-        .children(s.f.tech)
-        .into_iter()
-        .map(|a| s.state.agent(a).unwrap().appearance.outline)
-        .collect();
-    let worker = Delegatee::NewWorker {
-        role: "QA".into(),
-        charter: "Test it.".into(),
-        effort: None,
-        manager: false,
-        max_concurrency: None,
-    };
-    let after = s.folds(s.f.tech, &delegate(worker, Effort::Low));
-    let qa = after.agents().find(|a| a.role == "QA").unwrap().appearance;
-    assert_eq!(qa.hue, tech.hue);
-    assert_ne!(qa.outline, tech.outline);
-    assert!(!siblings.contains(&qa.outline), "{siblings:?} {qa:?}");
+    let after = s.folds(s.f.backend, &call);
+    let docs = minted(&after, "Docs");
+    assert_eq!(after.parent_of(docs), Some(s.f.backend));
+    assert!(after.descends_from(docs, s.f.tech));
+    let opened = after.latest_run(docs).expect("its run");
+    assert!(opened.is_open());
+    assert_eq!(opened.run.parent, Some(s.f.backend_lease.run));
+
+    let unnamed = s.folds(s.f.backend, &delegate(Effort::Low));
+    assert_eq!(
+        unnamed.agent(minted(&unnamed, "A task")).unwrap().name,
+        "A task"
+    );
+    for lead in ["Lead", " lead "] {
+        let refused = s.refused(s.f.backend, &named(Some(lead), "Docs", Effort::Low));
+        assert!(refused.contains("project lead's name"), "{refused}");
+    }
 }
 
 #[test]
-fn only_the_lead_sets_effort_and_budgets_and_budgets_stay_inside_the_total() {
-    let s = scene();
-    let effort = ToolCall::SetEffort {
-        agent: s.f.backend,
-        range: EffortRange::FULL,
+fn two_delegates_mint_two_agents_even_under_one_name() {
+    let mut s = scene();
+    s.lease = Some(s.f.backend_lease);
+    let first = s.folds(s.f.backend, &named(Some("Scout"), "Look left", Effort::Low));
+    s.state = first;
+    let second = s.folds(
+        s.f.backend,
+        &named(Some("Scout"), "Look right", Effort::Low),
+    );
+    let scouts: Vec<_> = second
+        .agents()
+        .filter(|a| a.name == "Scout")
+        .map(|a| a.id)
+        .collect();
+    assert_eq!(scouts.len(), 2, "no reuse: {scouts:?}");
+    for scout in scouts {
+        assert_eq!(second.parent_of(scout), Some(s.f.backend));
+        assert_eq!(second.runs().filter(|r| r.run.agent == scout).count(), 1);
+    }
+}
+
+#[test]
+fn messages_go_along_the_lineage_and_an_unrelated_agent_is_refused() {
+    let mut s = scene();
+    s.lease = Some(s.f.backend_lease);
+    s.state = s.folds(
+        s.f.backend,
+        &named(Some("Docs"), "Write the API docs", Effort::Low),
+    );
+    s.lease = None;
+    let docs = minted(&s.state, "Docs");
+    let message = |agent| ToolCall::Message {
+        to: Recipient::Agent(agent),
+        body: "Which framework?".into(),
+        attachments: vec![],
+        in_reply_to: None,
     };
-    assert!(
-        s.refused(s.f.tech, &effort)
-            .contains("only the project lead calls `set_effort`")
-    );
-    assert!(s.call(s.f.lead, &effort).is_ok());
-    let budget = |team_lead, dollars| ToolCall::SetBudget {
-        team_lead,
-        budget: Money::from_dollars(dollars),
-    };
-    assert!(
-        s.refused(s.f.tech, &budget(s.f.tech, 1))
-            .contains("only the project lead calls `set_budget`")
-    );
-    assert!(
-        s.refused(s.f.lead, &budget(s.f.tech, 500))
-            .contains("more than the project's total")
-    );
-    assert!(
-        s.refused(s.f.lead, &budget(s.f.backend, 1))
-            .contains("not a lead")
-    );
-    s.folds(s.f.lead, &budget(s.f.tech, 10));
+    s.folds(s.f.lead, &message(docs));
+    s.folds(s.f.tech, &message(docs));
+    s.folds(s.f.backend, &message(docs));
+    s.folds(docs, &message(s.f.backend));
+    for (from, to) in [
+        (s.f.product, docs),
+        (docs, s.f.product),
+        (docs, s.f.tech),
+        (docs, s.f.lead),
+        (s.f.frontend, docs),
+        (docs, docs),
+    ] {
+        let refused = s.refused(from, &message(to));
+        assert!(
+            refused.contains("delegated to you"),
+            "{from:?} to {to:?}: {refused}"
+        );
+    }
 }
 
 #[test]
@@ -485,7 +520,7 @@ fn agents_message_their_manager_and_descendants_and_the_lead_posts_to_lead() {
     s.folds(s.f.backend, &message(s.f.tech));
     assert!(
         s.refused(s.f.tech, &message(s.f.product))
-            .contains("immediate manager")
+            .contains("delegated to you")
     );
 }
 
@@ -510,7 +545,7 @@ fn a_message_is_refused_to_another_branch_a_grandparent_or_oneself_and_a_reply_n
     ] {
         assert!(
             s.refused(from, &message(to, None))
-                .contains("immediate manager"),
+                .contains("delegated to you"),
             "{from:?} to {to:?}"
         );
     }
@@ -525,160 +560,15 @@ fn a_message_is_refused_to_another_branch_a_grandparent_or_oneself_and_a_reply_n
 }
 
 #[test]
-fn managers_delegate_to_own_workers_and_non_managers_cannot_delegate() {
-    let s = scene();
-    let research = Delegatee::Child(s.f.research);
-    assert!(
-        s.refused(s.f.tech, &delegate(research, Effort::Low))
-            .contains("not one of your workers")
-    );
-    let team_lead = s.refused(
-        s.f.tech,
-        &delegate(Delegatee::Child(s.f.product), Effort::Low),
-    );
-    assert!(
-        team_lead.contains("comments on a task thread"),
-        "{team_lead}"
-    );
-    assert!(
-        s.refused(s.f.tech, &delegate(Delegatee::Child(s.f.tech), Effort::Low))
-            .contains("itself")
-    );
-    assert!(
-        s.refused(
-            s.f.backend,
-            &delegate(Delegatee::Child(s.f.migrations), Effort::Low)
-        )
-        .contains("only managers")
-    );
-    let after = s.folds(
-        s.f.tech,
-        &delegate(Delegatee::Child(s.f.backend), Effort::Max),
-    );
-    let opened = after
-        .tasks()
-        .find(|t| t.task.title == "A task")
-        .expect("opened");
-    let range = after.project().unwrap().team.effort(s.f.backend).unwrap();
-    assert_eq!(opened.state.assignment().unwrap().effort, range.max());
-    let worker = |effort| Delegatee::NewWorker {
-        role: "QA".into(),
-        charter: "Test it.".into(),
-        effort,
-        manager: false,
-        max_concurrency: None,
-    };
-    let after = s.folds(s.f.tech, &delegate(worker(None), Effort::Low));
-    let qa = after.agents().find(|a| a.role == "QA").expect("started").id;
-    assert_eq!(after.project().unwrap().team.parent(qa), Some(s.f.tech));
-    assert_eq!(
-        after.project().unwrap().team.effort(qa),
-        Some(EffortRange::LEAF_DEFAULT)
-    );
-    let ranged = s.refused(
-        s.f.tech,
-        &delegate(worker(Some(EffortRange::FULL)), Effort::Low),
-    );
-    assert!(ranged.contains("leave `effort` out"), "{ranged}");
-    let explicit = s.folds(
-        s.f.lead,
-        &delegate(worker(Some(EffortRange::FULL)), Effort::Low),
-    );
-    let qa = explicit.agents().find(|a| a.role == "QA").unwrap().id;
-    assert_eq!(
-        explicit.project().unwrap().team.effort(qa),
-        Some(EffortRange::FULL)
-    );
-    let leaf = s.folds(
-        s.f.tech,
-        &ToolCall::CreateWorker {
-            role: "QA".into(),
-            charter: "Runs tests.".into(),
-            manager: false,
-            effort: None,
-            budget: None,
-            max_concurrency: None,
-        },
-    );
-    let qa = leaf.agents().find(|a| a.role == "QA").unwrap().id;
-    assert_eq!(
-        leaf.project().unwrap().team.effort(qa),
-        Some(EffortRange::LEAF_DEFAULT)
-    );
-}
-
-#[test]
-fn the_lead_can_create_and_delegate_to_managers_and_non_managers() {
-    let s = scene();
-    let after = s.folds(s.f.lead, &delegate(Delegatee::Child(s.f.tech), Effort::Low));
-    let opened = after
-        .tasks()
-        .find(|t| t.task.title == "A task")
-        .expect("opened");
-    assert_eq!(opened.state.assignment().unwrap().assignee, s.f.tech);
-
-    let not_child = s.refused(
-        s.f.lead,
-        &delegate(Delegatee::Child(s.f.backend), Effort::Low),
-    );
-    assert!(not_child.contains("not one of your workers"), "{not_child}");
-
-    let direct = Delegatee::NewWorker {
-        role: "Optimizer".into(),
-        charter: "Runs parallel strategies.".into(),
-        effort: None,
-        manager: false,
-        max_concurrency: Some(3),
-    };
-    let after = s.folds(s.f.lead, &delegate(direct, Effort::Medium));
-    let opt = after
-        .agents()
-        .find(|a| a.role == "Optimizer")
-        .expect("created");
-    assert_eq!(opt.max_concurrency, 3);
-    assert_eq!(after.project().unwrap().team.parent(opt.id), Some(s.f.lead));
-    assert!(!after.project().unwrap().team.is_manager(opt.id));
-
-    let after = s.folds(
-        s.f.lead,
-        &ToolCall::CreateWorker {
-            role: "Platform".into(),
-            charter: "Owns platform.".into(),
-            manager: true,
-            effort: Some(EffortRange::FULL),
-            budget: Some(Money::from_dollars(5)),
-            max_concurrency: None,
-        },
-    );
-    let plat = after
-        .agents()
-        .find(|a| a.role == "Platform")
-        .expect("created");
-    assert!(after.project().unwrap().team.is_manager(plat.id));
-
-    let mut s_pre = scene();
-    let first_team_lead = s_pre
-        .f
-        .log
-        .iter()
-        .position(|e| matches!(e.event, x100_core::event::ProjectEvent::AgentAdded(_)))
-        .unwrap();
-    s_pre.state = ProjectState::fold(&s_pre.f.log[..first_team_lead]).unwrap();
-    let empty = s_pre.refused(s_pre.f.lead, &ToolCall::FormTeam { team_leads: vec![] });
-    assert!(empty.contains("at least one lead"), "{empty}");
-}
-
-#[test]
 fn a_raised_task_is_delegated_only_while_nobody_holds_it() {
     let s = scene();
     let raised = |task| ToolCall::Delegate {
-        to: Delegatee::Child(s.f.frontend),
+        name: None,
         task: Delegated::Raised(task),
         effort: Effort::Low,
         priority: Default::default(),
         models: vec![],
         size: None,
-        fresh: false,
     };
     let after = s.folds(s.f.tech, &raised(s.f.bug));
     assert!(matches!(
@@ -710,24 +600,21 @@ fn an_agent_schedules_only_for_itself_and_its_own_agents() {
     );
     s.folds(s.f.tech, &wake(s.f.tech));
     s.folds(s.f.tech, &wake(s.f.backend));
-    let job_to = |to| ToolCall::Schedule {
+    let job_named = |name: Option<&str>| ToolCall::Schedule {
         when: once,
         does: JobRequest::Delegate {
-            to,
+            name: name.map(Into::into),
             title: "Smoke tests".into(),
             ask: "Run them.".into(),
             effort: Effort::Low,
         },
     };
     assert!(
-        s.refused(s.f.lead, &job_to(s.f.backend))
-            .contains("not one of your agents")
+        s.refused(s.f.tech, &job_named(Some("Lead")))
+            .contains("project lead's name")
     );
-    assert!(
-        s.refused(s.f.tech, &job_to(s.f.tech))
-            .contains("not one of your agents")
-    );
-    s.folds(s.f.lead, &job_to(s.f.tech));
+    s.folds(s.f.lead, &job_named(None));
+    s.folds(s.f.tech, &job_named(Some("Smoke")));
     let often = ToolCall::Schedule {
         when: Schedule::Every {
             first: s.clock.now(),
@@ -863,10 +750,7 @@ fn files_and_previews_follow_their_rules() {
         codebases: vec![],
         size: None,
     };
-    assert!(
-        s.refused(s.f.research, &raise(vec![]))
-            .contains("only managers")
-    );
+    s.folds(s.f.research, &raise(vec![]));
     let ghost = x100_core::id::FileId::from_u128(404);
     assert!(s.refused(s.f.tech, &raise(vec![ghost])).contains("no file"));
     let after = s.folds(s.f.tech, &raise(vec![s.f.sketch]));
@@ -926,15 +810,7 @@ fn a_process_is_started_once_by_name_and_stopped_only_while_it_runs() {
             port: Some(5173),
         })
     );
-    let running = Scene {
-        state: s.folds(s.f.frontend, &start("web")),
-        f: fernleaf(),
-        clock: s.clock.clone(),
-        dice: s.dice.clone(),
-        settings: DaemonSettings::default(),
-        pages: Vec::new(),
-        texts: None,
-    };
+    let running = s.on(s.folds(s.f.frontend, &start("web")));
     assert!(
         running
             .refused(running.f.frontend, &start("web"))
@@ -957,7 +833,6 @@ mod evidence;
 mod forgiving;
 mod no_retired_title;
 mod reflect;
-mod reshape;
 mod search;
 mod skills;
 mod tree;
@@ -993,7 +868,6 @@ fn no_agent_tool_pauses_resumes_stops_or_starts_work_again() {
 }
 
 fn all_in_below(s: &mut Scene, task: TaskId) {
-    use x100_core::event::ProjectEvent;
     use x100_core::evidence::Shown;
     use x100_core::party::{Actor, Party};
     use x100_core::task::{Outcome, Report, TaskEvent};
@@ -1141,7 +1015,6 @@ fn a_completed_report_waits_for_the_work_delegated_under_it() {
 
 #[test]
 fn lead_can_resume_or_report_a_failed_builder_task_from_in_review() {
-    use x100_core::event::ProjectEvent;
     use x100_core::evidence::Shown;
     use x100_core::party::Actor;
     use x100_core::signal::SignalKind;
@@ -1291,7 +1164,6 @@ fn delegate_takes_an_ordered_list_of_models_checked_against_what_is_allowed() {
             now: s.clock.now(),
             settings: &s.settings,
             clock: &s.clock,
-            dice: &s.dice,
             file_stored: false,
             homebox: None,
             unmerged: false,
@@ -1311,13 +1183,12 @@ fn delegate_takes_an_ordered_list_of_models_checked_against_what_is_allowed() {
         effort,
     };
     let with = |models: Vec<ModelChoice>| ToolCall::Delegate {
-        to: Delegatee::Child(s.f.backend),
+        name: None,
         task: new_task("A task"),
         effort: Effort::Medium,
         priority: Default::default(),
         models,
         size: None,
-        fresh: false,
     };
     let list = vec![on(opus(), Effort::High), on(gpt(), Effort::Medium)];
     let plan = call_with_daemon(s.f.tech, &with(list.clone())).expect("an allowed list");
@@ -1364,8 +1235,14 @@ fn first_class_codebases_environments_evidence_and_vault_scopes() {
         default_branch: Some("main".into()),
         repository: Some("org/mobile-app".into()),
     };
-    assert!(s.refused(s.f.backend, &add_cb).contains("only managers"));
-    s.state = s.folds(s.f.tech, &add_cb);
+    for agent in [s.f.backend, s.f.tech] {
+        let why = s.refused(agent, &add_cb);
+        assert!(
+            why.contains("only the project lead calls `add_codebase`"),
+            "{why}"
+        );
+    }
+    s.state = s.folds(s.f.lead, &add_cb);
     assert!(s.state.codebases().any(|c| c.name == "mobile-app"));
 
     let add_env = ToolCall::UpsertEnvironment {
@@ -1381,8 +1258,14 @@ fn first_class_codebases_environments_evidence_and_vault_scopes() {
         url: Some("https://fernleaf.hb.example".into()),
         status: EnvironmentStatus::Active,
     };
-    assert!(s.refused(s.f.backend, &add_env).contains("only managers"));
-    s.state = s.folds(s.f.tech, &add_env);
+    for agent in [s.f.backend, s.f.tech] {
+        let why = s.refused(agent, &add_env);
+        assert!(
+            why.contains("only the project lead calls `upsert_environment`"),
+            "{why}"
+        );
+    }
+    s.state = s.folds(s.f.lead, &add_env);
     let env_id = s
         .state
         .environments()
@@ -1482,7 +1365,6 @@ fn first_class_codebases_environments_evidence_and_vault_scopes() {
         now,
         settings: &s.settings,
         clock: &s.clock,
-        dice: &s.dice,
         file_stored: false,
         homebox: None,
         unmerged: false,
@@ -1559,7 +1441,7 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
         };
         s.state.apply(&landed).unwrap();
     }
-    let (lead, tech) = (s.f.lead, s.f.tech);
+    let lead = s.f.lead;
     let epic = s
         .state
         .current_task(lead)
@@ -1567,13 +1449,12 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
         .task
         .id;
     let story = ToolCall::Delegate {
-        to: Delegatee::Child(tech),
+        name: None,
         task: under(epic, "Ship the waiting story"),
         effort: Effort::High,
         priority: Default::default(),
         models: vec![],
         size: None,
-        fresh: false,
     };
     s.state = s.settles(lead, &story);
     let story = s
@@ -1583,6 +1464,7 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
         .expect("the story")
         .task
         .id;
+    let tech = minted(&s.state, "Ship the waiting");
     let note = |text: &str| Progress {
         note: text.into(),
         done: None,
@@ -1593,24 +1475,16 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
         progress: note(text),
         observe: None,
     };
-    let hand_on = |to| ToolCall::Delegate {
-        to,
+    let hand_on = |name: &str| ToolCall::Delegate {
+        name: Some(name.into()),
         task: Delegated::Held(story),
         effort: Effort::High,
         priority: Default::default(),
         models: vec![],
         size: None,
-        fresh: false,
-    };
-    let hire = |role: &str, manager| Delegatee::NewWorker {
-        role: role.into(),
-        charter: "Do the story.".into(),
-        effort: None,
-        manager,
-        max_concurrency: None,
     };
     let named =
-        |state: &ProjectState, role: &str| state.agents().find(|a| a.role == role).expect(role).id;
+        |state: &ProjectState, role: &str| state.agents().find(|a| a.name == role).expect(role).id;
     let report = ToolCall::Report {
         task: story,
         outcome: AgentOutcome::Completed,
@@ -1648,10 +1522,10 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
             .assignee
     };
 
-    s.state = s.settles(tech, &hand_on(hire("Story platform", true)));
+    s.state = s.settles(tech, &hand_on("Story platform"));
     let backend = named(&s.state, "Story platform");
     s.state = s.settles(lead, &wait(epic, "Waiting on Tech's story."));
-    s.state = s.settles(backend, &hand_on(hire("Story migrations", false)));
+    s.state = s.settles(backend, &hand_on("Story migrations"));
     let migrations = named(&s.state, "Story migrations");
     s.state = s.settles(tech, &wait(story, "Tech: waiting on Backend."));
     s.state = s.settles(backend, &wait(story, "Backend: waiting on Migrations."));
@@ -1704,23 +1578,21 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
 }
 
 #[test]
-fn a_task_delegated_is_pending_and_its_delegator_told_its_place() {
+fn a_task_delegated_is_pending_with_its_fresh_agent_and_the_reply_names_both() {
     use x100_core::agent::AgentEvent;
     use x100_core::capacity::Priority;
-    use x100_core::event::ProjectEvent;
     let mut s = scene();
-    let (tech, backend) = (s.f.tech, s.f.backend);
+    let tech = s.f.tech;
     let give = |title: &str, priority| ToolCall::Delegate {
-        to: Delegatee::Child(backend),
+        name: None,
         task: new_task(title),
         effort: Effort::Low,
         priority,
         models: vec![],
         size: None,
-        fresh: false,
     };
     let plan = s
-        .call(tech, &give("Paginate", Priority::Normal))
+        .call(tech, &give("Paginate the API", Priority::Normal))
         .expect("delegated");
     assert!(
         !plan.events.iter().any(|(_, e)| matches!(
@@ -1730,32 +1602,32 @@ fn a_task_delegated_is_pending_and_its_delegator_told_its_place() {
                 ..
             }
         )),
-        "assigning delivers nothing: x100 starts the worker on it"
+        "assigning delivers nothing: x100 starts the agent on it"
     );
     let reply: serde_json::Value = serde_json::from_str(plan.reply.as_deref().unwrap()).unwrap();
-    assert_eq!(reply["pending"], 1, "{reply}");
-    assert_eq!(reply["agent"], serde_json::json!(backend));
-    assert!(
-        reply["note"]
-            .as_str()
-            .unwrap()
-            .contains("(0 of 1 in progress, 1 of 3 in review)"),
-        "{reply}"
-    );
-    s.state = s.settles(tech, &give("Paginate", Priority::Normal));
-    s.state = s.settles(tech, &give("Rate limit", Priority::Later));
+    assert_eq!(reply["pending"], true, "{reply}");
+    let note = reply["note"].as_str().unwrap();
+    assert!(note.contains("Pending with a new agent"), "{reply}");
+    assert!(!note.contains(" priority."), "{reply}");
+    s.state = s.settles(tech, &give("Paginate the API", Priority::Normal));
+    let minted = minted(&s.state, "Paginate the API");
+    let task = s
+        .state
+        .tasks()
+        .find(|t| t.task.title == "Paginate the API")
+        .unwrap();
+    assert!(matches!(task.state, TaskState::Pending(_)));
+    assert_eq!(task.state.assignment().unwrap().assignee, minted);
     let urgent = s
         .call(tech, &give("Fix the outage", Priority::Urgent))
         .expect("delegated");
     let reply: serde_json::Value = serde_json::from_str(urgent.reply.as_deref().unwrap()).unwrap();
-    assert_eq!(reply["pending"], 1, "urgent goes to the head: {reply}");
-    let normal = s
-        .call(tech, &give("Cache", Priority::Normal))
-        .expect("delegated");
-    let reply: serde_json::Value = serde_json::from_str(normal.reply.as_deref().unwrap()).unwrap();
-    assert_eq!(
-        reply["pending"], 2,
-        "after Paginate, before Rate limit: {reply}"
+    assert!(
+        reply["note"]
+            .as_str()
+            .unwrap()
+            .contains("at urgent priority"),
+        "{reply}"
     );
     let site = s.f.site;
     s.state = s.settles(
@@ -1769,30 +1641,28 @@ fn a_task_delegated_is_pending_and_its_delegator_told_its_place() {
     );
     assert!(
         s.state.agent(tech).unwrap().waits.len() == 1,
-        "a queued task's report is still to come"
+        "a pending task's report is still to come"
     );
 }
 
 #[test]
 fn a_hand_on_that_names_the_size_the_task_has_is_accepted_and_another_is_refused() {
-    use x100_core::event::ProjectEvent;
     use x100_core::size::Size;
     use x100_core::task::TaskEvent;
 
     let mut s = scene();
-    let (lead, tech) = (s.f.lead, s.f.tech);
+    let lead = s.f.lead;
     let epic = s.state.current_task(lead).unwrap().task.id;
     let two = Size::new(2).unwrap();
     s.state = s.settles(
         lead,
         &ToolCall::Delegate {
-            to: Delegatee::Child(tech),
+            name: None,
             task: under(epic, "Sized story"),
             effort: Effort::High,
             priority: Default::default(),
             models: vec![],
             size: Some(two),
-            fresh: false,
         },
     );
     let story = s
@@ -1803,20 +1673,14 @@ fn a_hand_on_that_names_the_size_the_task_has_is_accepted_and_another_is_refused
         .task
         .id;
     assert_eq!(s.state.task(story).unwrap().size, Some(two));
+    let tech = minted(&s.state, "Sized story");
     let hand_on = |size| ToolCall::Delegate {
-        to: Delegatee::NewWorker {
-            role: "Story worker".into(),
-            charter: "Does the story.".into(),
-            effort: None,
-            manager: false,
-            max_concurrency: None,
-        },
+        name: Some("Story worker".into()),
         task: Delegated::Held(story),
         effort: Effort::High,
         priority: Default::default(),
         models: vec![],
         size: Some(size),
-        fresh: false,
     };
     let refused = s.refused(tech, &hand_on(Size::new(3).unwrap()));
     assert!(
@@ -1854,7 +1718,6 @@ fn a_hand_on_that_names_the_size_the_task_has_is_accepted_and_another_is_refused
 #[test]
 fn post_covers_every_target_and_enforces_lead_and_question_rules() {
     use x100_core::comment::{PostTarget, Target};
-    use x100_core::event::ProjectEvent;
     use x100_core::message::{Choice, Question};
 
     let mut s = scene();
@@ -2003,7 +1866,6 @@ fn post_covers_every_target_and_enforces_lead_and_question_rules() {
 
 #[test]
 fn text_only_update_task_posts_without_changing_task_state() {
-    use x100_core::event::ProjectEvent;
     use x100_core::task::TaskEvent;
     let s = scene();
     let plan = s

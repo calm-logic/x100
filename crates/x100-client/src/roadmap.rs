@@ -99,8 +99,7 @@ impl Below {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkerBadge {
     pub id: AgentId,
-    pub role: String,
-    pub appearance: x100_core::appearance::Appearance,
+    pub name: String,
     pub working: bool,
 }
 
@@ -327,8 +326,7 @@ impl Walk<'_> {
             {
                 workers.push(WorkerBadge {
                     id: agent_id,
-                    role: a.role.clone(),
-                    appearance: a.appearance,
+                    name: a.name.clone(),
                     working,
                 });
             }
@@ -751,7 +749,7 @@ pub fn recorded(e: &x100_core::evidence::Evidence) -> String {
 
 fn role(p: &ProjectState, a: AgentId) -> String {
     p.agent(a)
-        .map_or_else(|| "an agent".into(), |a| a.role.clone())
+        .map_or_else(|| "an agent".into(), |a| a.name.clone())
 }
 
 fn party(p: &ProjectState, by: Party) -> String {

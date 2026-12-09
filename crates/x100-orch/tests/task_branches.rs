@@ -26,7 +26,7 @@ steps = [
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech ships both features.", done = 10 } } } },
 ]
 
-# Tech makes Platform, a manager that runs two tasks at once, and gives it Feature A.
+# Tech gives Feature A to a fresh Platform.
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Ship two features" }
 steps = [
@@ -46,22 +46,22 @@ steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Platform ships it." } } },
 ]
 
-# Platform starts A itself, makes Coder, says who it is, and hands A on whole.
+# Platform starts A itself, says so, and hands A on whole to a fresh Coder.
 [[turn]]
 when = { start_pack_contains = "NAME: Platform\n", input_contains = "A task for you: Feature A" }
 steps = [
   { write = "a_platform.txt", content = "A, begun by Platform\n" },
-  { call = { post = { to = "{{input:Task}}", text = "Coder is ready.\nCoder: {{c.agent}}" } } },
+  { call = { post = { to = "{{input:Task}}", text = "Coder is ready." } } },
   { call = { delegate = { name = "Coder", task = { held = "{{input:Task}}" }, effort = "low" } } },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "Coder has A.", done = 30 } } } },
 ]
 
-# Tech gives Platform Feature B, naming Coder in its ask.
+# Tech gives Feature B to another fresh Platform.
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Coder is ready." }
 steps = [
-  { call = { delegate = { name = "Platform", task = { new = { title = "Feature B", ask = "Build feature B.\nCoder: {{input:Coder}}", attachments = [] } }, effort = "low" } }, save = "b" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Platform has A and B.", done = 30 } } } },
+  { call = { delegate = { name = "Platform", task = { new = { title = "Feature B", ask = "Build feature B.", attachments = [] } }, effort = "low" } }, save = "b" },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "A Platform has each.", done = 30 } } } },
 ]
 
 [[turn]]
@@ -130,7 +130,7 @@ fn task_titled(s: &x100_core::fold::ProjectState, title: &str) -> TaskId {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_task_handed_on_between_agents_running_several_tasks_keeps_each_agents_work_apart() {
+async fn a_task_handed_on_whole_keeps_each_agents_work_on_its_own_branch() {
     let mut setup = Setup::new(SCRIPT);
     setup.serial = false;
     let w = World::new(setup).await;
@@ -145,12 +145,14 @@ async fn a_task_handed_on_between_agents_running_several_tasks_keeps_each_agents
     })
     .await;
     let s = w.state();
-    let platform = agent(&s, "Platform");
-    let coder = agent(&s, "Coder");
     let (a, b) = (task_titled(&s, "Feature A"), task_titled(&s, "Feature B"));
     let dir = w.project_dir();
 
     for task in [a, b] {
+        let coder = s.task(task).unwrap().state.assignment().unwrap().assignee;
+        let platform = s.parent_of(coder).expect("Coder's delegator");
+        assert_eq!(s.agent(coder).unwrap().name, "Coder");
+        assert_eq!(s.agent(platform).unwrap().name, "Platform");
         let holders: BTreeSet<AgentId> = s.task_branches(task).map(|br| br.worker).collect();
         assert_eq!(
             holders,

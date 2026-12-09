@@ -25,7 +25,6 @@ const ALL_ON: ReflectionSettings = ReflectionSettings {
     when_stalled: true,
     after_accepted: true,
     every: ReflectEvery::Daily,
-    reshape_team: false,
 };
 
 struct Scene {
@@ -42,8 +41,6 @@ fn scene(reflection: ReflectionSettings) -> Scene {
         ProjectEvent::Created {
             name: "Fernleaf".into(),
             lead,
-            charter: "Own it.".into(),
-            effort: EffortRange::FULL,
             settings: Settings {
                 ask_me_about: AskMeAbout::HighRiskOnly,
                 budget: Money::from_dollars(50),
@@ -57,6 +54,7 @@ fn scene(reflection: ReflectionSettings) -> Scene {
                 after_merge: None,
                 reflection,
                 allowed: Default::default(),
+                effort: EffortRange::FULL,
             },
         },
     );

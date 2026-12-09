@@ -4,11 +4,10 @@ use std::time::Duration;
 
 use serde_json::Value;
 use x100_core::action::{AskMeAbout, Decision};
-use x100_core::appearance::{Appearance, Hue, Outline};
 use x100_core::comment::Target;
 use x100_core::credential::{CredentialScope, Projects};
 use x100_core::effort::{Effort, EffortRange};
-use x100_core::event::{Envelope, Seq};
+use x100_core::event::Envelope;
 use x100_core::file::{ContentHash, FileRef};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::git::CommitId;
@@ -110,6 +109,7 @@ pub fn file_ref() -> FileRef {
 
 pub fn settings() -> Settings {
     Settings {
+        effort: EffortRange::FULL,
         ask_me_about: AskMeAbout::HighRiskOnly,
         budget: Money::from_dollars(50),
 
@@ -224,6 +224,7 @@ pub fn samples() -> Vec<Sample> {
                 threads: vec![thread_info(false), thread_info(true)],
             },
         ),
+        s(ListRuns { project: prj }, RunList { runs: run_rows() }),
         s(
             SearchThreads {
                 project: prj,
@@ -578,7 +579,7 @@ pub fn samples() -> Vec<Sample> {
         s(
             ChangeProjectSetting {
                 project: prj,
-                change: SettingChange::Budget(Money::from_dollars(80)),
+                change: SettingChange::Effort(low_high),
             },
             Done {},
         ),
@@ -944,40 +945,6 @@ pub fn samples() -> Vec<Sample> {
             Done {},
         ),
         s(
-            SetTeamLeadBudget {
-                project: prj,
-                team_lead: agt,
-                budget: Money::from_dollars(15),
-            },
-            Done {},
-        ),
-        s(
-            SetEffortRange {
-                project: prj,
-                agent: agt,
-                range: low_high,
-            },
-            Done {},
-        ),
-        s(
-            SetAppearance {
-                project: prj,
-                agent: agt,
-                appearance: Appearance {
-                    outline: Outline::Hexagon,
-                    hue: Some(Hue::Teal),
-                },
-            },
-            Done {},
-        ),
-        s(
-            RevertTeamChange {
-                project: prj,
-                change: Seq(42),
-            },
-            Done {},
-        ),
-        s(
             SteerAgent {
                 project: prj,
                 agent: agt,
@@ -1139,6 +1106,58 @@ pub fn sample_item(
         read_state: None,
         body,
     }
+}
+
+fn run_rows() -> Vec<x100_core::fold::RunRow> {
+    use x100_core::fold::{RunPhase, RunRow};
+    use x100_core::run::{LeaseGrant, LeaseStart, Run, RunPurpose, View};
+    let (lead, tech) = (id(AgentId::new, 1), id(AgentId::new, 2));
+    let (lead_run, tech_run) = (id(RunId::new, 3), id(RunId::new, 4));
+    let task = id(TaskId::new, 5);
+    vec![
+        RunRow {
+            run: Run {
+                id: lead_run,
+                agent: lead,
+                purpose: RunPurpose::Lead,
+                task: None,
+                parent: None,
+            },
+            name: "Lead".into(),
+            title: "Fernleaf".into(),
+            phase: RunPhase::Waiting,
+            lease: None,
+            opened: at(10),
+            active: at(30),
+            ended: None,
+            spent: Money::from_dollars(2),
+        },
+        RunRow {
+            run: Run {
+                id: tech_run,
+                agent: tech,
+                purpose: RunPurpose::Work,
+                task: Some(task),
+                parent: Some(lead_run),
+            },
+            name: "Tech".into(),
+            title: "Build the site".into(),
+            phase: RunPhase::Working,
+            lease: Some(LeaseGrant {
+                harness: id(HarnessId::new, 3),
+                model: x100_core::harness::ModelName("claude-sonnet-5-5".into()),
+                effort: Effort::Medium,
+                machine: id(MachineId::new, 12),
+                view: View::Headless,
+                why: LeaseStart::NewTask { task },
+                chosen: Default::default(),
+            }),
+            opened: at(20),
+            active: at(40),
+            ended: None,
+            spent: Money::from_dollars(1),
+        },
+    ]
 }
 
 fn thread_info(child: bool) -> ThreadInfo {

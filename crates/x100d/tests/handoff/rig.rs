@@ -69,7 +69,6 @@ pub struct Rig {
 pub fn args(env: &Env) -> Vec<std::ffi::OsString> {
     let mut args = env.daemon_args(Path::new(env!("CARGO_BIN_EXE_x100d-fake-harness")));
     args.extend(["--fake-clock".into(), START.as_millis().to_string().into()]);
-    args.extend(["--seed".into(), "7".into()]);
     args
 }
 

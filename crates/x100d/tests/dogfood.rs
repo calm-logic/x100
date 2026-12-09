@@ -448,7 +448,7 @@ async fn builds_itself(
 
     run.ship(run_limit).await;
     let p = run.client.project(run.project).unwrap();
-    let worker = p.agents().find(|a| a.role == "Rust").unwrap();
+    let worker = p.agents().find(|a| a.name == "Rust").unwrap();
 
     let printed = run.printed(worker.id).await;
     assert!(printed.contains(&format!("{HOST} x100")), "{printed}");

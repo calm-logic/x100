@@ -9,7 +9,6 @@ use crate::effort::Effort;
 use crate::git::CommitId;
 use crate::harness::{Blocked, HarnessModel, Login, ModelName, ProviderFailure};
 use crate::id::{ActionId, AgentId, HarnessId, InboxItemId, MachineId, RunId, TaskId};
-use crate::ledger::BudgetReached;
 use crate::machine::{MachineKind, Rejected};
 use crate::money::Percent;
 use crate::objective::RoundNo;
@@ -90,7 +89,6 @@ pub struct Holding<'a> {
     pub live: Option<Lease>,
     pub acting: &'a [Lease],
     pub on_task: Option<Lease>,
-    pub limit: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,11 +110,7 @@ pub fn grantable(h: &Holding<'_>, generation: u32) -> Result<(), Ungranted> {
     if let Some(live) = h.live {
         return Err(Ungranted::Held(live));
     }
-    if let Some(first) = h
-        .acting
-        .first()
-        .filter(|_| h.acting.len() >= h.limit.max(1) as usize)
-    {
+    if let Some(first) = h.acting.first() {
         return Err(Ungranted::AgentFull(*first));
     }
     match h.on_task {
@@ -125,16 +119,8 @@ pub fn grantable(h: &Holding<'_>, generation: u32) -> Result<(), Ungranted> {
     }
 }
 
-pub fn acts_for(
-    max_concurrency: u32,
-    started_for: Option<TaskId>,
-    current: Option<TaskId>,
-) -> Option<TaskId> {
-    match started_for {
-        Some(task) => Some(task),
-        None if max_concurrency <= 1 => current,
-        None => None,
-    }
+pub fn acts_for(started_for: Option<TaskId>, current: Option<TaskId>) -> Option<TaskId> {
+    started_for.or(current)
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -293,6 +279,7 @@ pub enum RetireReason {
     Unfit(Unfit),
     SandboxChanged,
     SlotNeeded,
+    AssignmentEnded,
     NextTask(NextTask),
 }
 
@@ -300,7 +287,6 @@ pub enum RetireReason {
 #[serde(rename_all = "snake_case")]
 pub enum NextTask {
     Carried,
-    Fresh,
     NoSession,
     Kept,
 }
@@ -380,7 +366,7 @@ pub enum Incompatible {
     LoginKeptForManagers {
         login: Login,
     },
-    Budget(BudgetReached),
+    Budget,
     Allowance {
         account: Account,
         window: String,
@@ -438,7 +424,7 @@ pub enum RoomWait {
 
 impl RoomWait {
     pub fn of(why: &[Incompatible]) -> RoomWait {
-        if why.iter().any(|w| matches!(w, Incompatible::Budget(_))) {
+        if why.iter().any(|w| matches!(w, Incompatible::Budget)) {
             RoomWait::Budget
         } else if why.iter().any(Incompatible::is_capacity) {
             RoomWait::Queued {

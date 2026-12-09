@@ -95,7 +95,7 @@ mod tests {
         Action, ActionEvent, ActionKind, AskMeAbout, Classification, ClassifiedBy, Permit, Request,
         Risk,
     };
-    use crate::effort::{Effort, EffortRange};
+    use crate::effort::Effort;
     use crate::event::{Envelope, ProjectEvent, Seq};
     use crate::fold::ProjectState;
     use crate::id::{ActionId, AgentId, RunId, TaskId};
@@ -181,8 +181,6 @@ mod tests {
             ProjectEvent::Created {
                 name: "Fernleaf".into(),
                 lead: LEAD,
-                charter: "Test".into(),
-                effort: EffortRange::FULL,
                 settings: Settings {
                     ask_me_about: AskMeAbout::HighRiskOnly,
                     budget: Money::from_dollars(50),
@@ -196,6 +194,7 @@ mod tests {
                     after_merge: None,
                     reflection: Default::default(),
                     allowed: Default::default(),
+                    effort: crate::effort::EffortRange::FULL,
                 },
             },
         );
@@ -231,7 +230,6 @@ mod tests {
                 models: vec![],
                 parent_tier: None,
                 handed_from: None,
-                fresh: false,
             });
             push(&mut state, ProjectEvent::TaskOpened { task, opening });
         }

@@ -15,6 +15,7 @@ use x100_client::Client;
 use x100_client::loglines::LogLines;
 use x100_client::roadmap::{Folding, Roadmap, Row, Status};
 use x100_core::action::AskMeAbout;
+use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::id::ProjectId;
@@ -159,8 +160,8 @@ fn fernleaf_tabs_show_and_change_the_daemons_state() {
             toggling_a_configured_harness_reaches_the_daemon as fn(&mut Open),
         ),
         (
-            "controls_whose_method_is_not_available_yet_say_so",
-            controls_whose_method_is_not_available_yet_say_so as fn(&mut Open),
+            "the_effort_range_is_set_in_project_settings",
+            the_effort_range_is_set_in_project_settings as fn(&mut Open),
         ),
         (
             "credentials_are_added_with_a_value_and_a_scope",
@@ -245,7 +246,6 @@ fn every_tab_shows_what_the_client_holds_after_the_script(o: &mut Open) {
     let budget = o.open::<BudgetTab>(Tab::Budget);
     let daemon = o.client.state().daemon;
     let want = BudgetModel::read(&state, &daemon, None).expect("a budget");
-    assert_eq!(want.view.team_leads.len(), 3);
     assert!(
         want.view.project.spent.micros() > 0,
         "the script spends money"
@@ -280,7 +280,6 @@ fn every_tab_shows_what_the_client_holds_after_the_script(o: &mut Open) {
     let settings = o.open::<SettingsView>(Tab::Settings);
     let daemon = o.client.state().daemon;
     let want = SettingsModel::read(&state, &daemon).expect("settings");
-    assert_eq!(want.team_leads.len(), 3);
     o.pump_until("the settings are shown", |vcx| {
         vcx.read(|cx| settings.read(cx).shown().cloned()) == Some(want.clone())
     });
@@ -467,82 +466,33 @@ fn toggling_a_configured_harness_reaches_the_daemon(o: &mut Open) {
     });
 }
 
-fn says_so_or_worked(outcome: Option<Outcome>, unchanged: bool) {
-    match outcome {
-        Some(Outcome::Unavailable(text)) => {
-            assert!(unchanged, "it said {text:?} and still changed the state");
-            assert!(
-                text.starts_with("Not available yet: it arrives with M"),
-                "{text}"
-            );
-        }
-        Some(Outcome::Failed(why)) => panic!("refused: {why}"),
-        Some(Outcome::Working) => panic!("still working"),
-        None => assert!(!unchanged, "it claimed to have worked and nothing changed"),
-    }
-}
-
-fn controls_whose_method_is_not_available_yet_say_so(o: &mut Open) {
+fn the_effort_range_is_set_in_project_settings(o: &mut Open) {
     let settings = o.open::<SettingsView>(Tab::Settings);
-    let p = o.state();
-    let tech = p.agents().find(|a| a.role == "Tech").unwrap().id;
-    let client = o.client.clone();
-    let tech_budget = move |p: &ProjectState| {
-        SettingsModel::read(p, &client.state().daemon)
-            .unwrap()
-            .team_leads
-            .iter()
-            .find(|l| l.id == tech)
-            .map(|l| l.budget)
-            .unwrap()
-    };
-    let before = tech_budget(&p);
-    let (client2, project) = (o.client.clone(), o.project);
-
-    assert!(bounds(&mut o.vcx, "lead-budget-Tech-set").is_none());
-    o.click("lead-budget-Tech-field".into());
-    for _ in 0..12 {
-        o.vcx.simulate_keystrokes("backspace");
-    }
-    o.vcx.simulate_input("1.50");
-    o.vcx.simulate_keystrokes("enter");
-    pump(&mut o.vcx);
-    o.pump_until("the budget control has an answer", |vcx| {
-        let outcome = vcx.read(|cx| {
-            settings
-                .read(cx)
-                .outcome(Control::TeamLeadBudget(tech))
-                .cloned()
-        });
-        outcome != Some(Outcome::Working)
-            && (outcome.is_some() || tech_budget(&client2.project(project).unwrap()) != before)
+    let medium = EffortRange::new(Effort::Low, Effort::Medium).unwrap();
+    assert_eq!(
+        o.state().project().unwrap().settings.effort,
+        EffortRange::FULL
+    );
+    o.click("effort-max".into());
+    o.click("effort-max-1".into());
+    o.until_state("the daemon holds the new range", |p| {
+        p.project().unwrap().settings.effort == medium
     });
-    let outcome = vcx_read(&o.vcx, |cx| {
-        settings
-            .read(cx)
-            .outcome(Control::TeamLeadBudget(tech))
-            .cloned()
+    o.pump_until("the tab shows it", |vcx| {
+        vcx.read(|cx| settings.read(cx).shown().map(|m| m.effort)) == Some(medium)
     });
-    let now = tech_budget(&o.state());
-    says_so_or_worked(outcome, now == before);
-
-    assert!(bounds(&mut o.vcx, "effort-lo-Tech").is_none());
-    assert!(bounds(&mut o.vcx, "effort-hi-Tech").is_none());
-
-    o.click("lead-budget-Tech-field".into());
-    for _ in 0..12 {
-        o.vcx.simulate_keystrokes("backspace");
-    }
-    o.vcx.simulate_input("lots");
-    o.vcx.simulate_keystrokes("enter");
-    pump(&mut o.vcx);
-    assert!(matches!(
+    assert_eq!(
         vcx_read(&o.vcx, |cx| settings
             .read(cx)
-            .outcome(Control::TeamLeadBudget(tech))
+            .outcome(Control::Effort)
             .cloned()),
-        Some(Outcome::Failed(_))
-    ));
+        None
+    );
+    let log = o.open::<LogView>(Tab::Log);
+    o.pump_until("the log says so", |vcx| {
+        vcx.read(|cx| log.read(cx).lines().front().map(|l| l.text.clone()))
+            == Some("Set the project's effort range to Low to Medium".into())
+    });
 }
 
 fn credentials_are_added_with_a_value_and_a_scope(o: &mut Open) {

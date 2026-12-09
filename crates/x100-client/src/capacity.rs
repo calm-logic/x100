@@ -1,4 +1,4 @@
-use x100_core::agent::{AgentState, Position, Waiting};
+use x100_core::agent::{AgentState, Waiting};
 use x100_core::capacity::{Account, ByteCount, Room};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::run::RoomWait;
@@ -104,10 +104,10 @@ impl CapacityView {
             files: &Default::default(),
         };
         let place = |a: &x100_core::fold::AgentRecord| {
-            let role = match project.project().and_then(|p| p.team.position(a.id)) {
-                Some(Position::Lead { .. }) => 0,
-                Some(Position::TeamLead { .. }) => 1,
-                _ => 2,
+            let role = match (project.is_lead(a.id), project.delegates(a.id)) {
+                (true, _) => 0,
+                (false, true) => 1,
+                (false, false) => 2,
             };
             let task = project.current_task(a.id);
             (
@@ -132,7 +132,7 @@ impl CapacityView {
                     .collect();
                 let task = project.current_task(a.id);
                 let row = QueuedRow {
-                    agent: a.role.clone(),
+                    agent: a.name.clone(),
                     task: task.map(|t| t.task.title.clone()),
                     why: reasons.join("; "),
                     expected,

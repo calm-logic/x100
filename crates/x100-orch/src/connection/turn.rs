@@ -96,10 +96,8 @@ impl Actor_ {
             ctx.commit_with_items(|s, clock| {
                 match turns::started(s, lease, given.clone(), refreshed) {
                     Some(events) => {
-                        let (current, limit) = s.agent(agent).map_or((None, 1), |a| {
-                            (a.open_tasks.last().copied(), a.max_concurrency)
-                        });
-                        let acting = x100_core::run::acts_for(limit, task, current);
+                        let current = s.agent(agent).and_then(|a| a.open_tasks.last().copied());
+                        let acting = x100_core::run::acts_for(task, current);
                         let key = ThreadKey::run(agent, lease.run);
                         let now = clock.now();
                         let mut thread_items = Vec::new();

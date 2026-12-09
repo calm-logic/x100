@@ -661,12 +661,9 @@ fn job_changed(does: &ProjectJob, id: JobId, ch: &mut Ch) {
                 .record(Record::Agent(*scheduled_by))
                 .record(Record::Agent(*agent));
         }
-        ProjectJob::Delegate {
-            scheduled_by, to, ..
-        } => {
+        ProjectJob::Delegate { scheduled_by, .. } => {
             ch.part(ProjectPart::Team)
-                .record(Record::Agent(*scheduled_by))
-                .record(Record::Agent(*to));
+                .record(Record::Agent(*scheduled_by));
         }
         ProjectJob::Routine(_) => {}
     }

@@ -20,11 +20,9 @@ pub struct RunResult {
     pub spent: Money,
     pub rounds: Vec<RoundRow>,
     pub figures: Figures,
-    pub team_changes: Vec<TeamChangeRow>,
     pub reflections: Vec<ReflectionRow>,
     pub operator: Vec<OperatorAct>,
     pub waiting_at_end: Vec<String>,
-    pub lead: Option<String>,
     pub windows: Vec<String>,
     #[serde(default)]
     pub cache: Option<CacheRow>,
@@ -99,16 +97,6 @@ pub struct RoundRow {
     pub best: f64,
     pub summary: Vec<String>,
     pub eval_failed: Option<String>,
-    pub team: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TeamChangeRow {
-    pub round: Option<u32>,
-    pub by: String,
-    pub steps: Vec<String>,
-    pub why: String,
-    pub signals: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

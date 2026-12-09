@@ -45,9 +45,9 @@ fn why(s: &ProjectState, trigger: Trigger) -> String {
                 .map_or(String::new(), |g| format!("\nStall signal: #{}", g.seq.0));
             format!(
                 "round {round} was scored and the best score has not improved for {rounds} \
-                 scored rounds. When a score stalls the fix is usually a different team: a new \
-                 role, a different split of the work, or a corrected measurement. Propose a team \
-                 change if the signals show where.{stall}"
+                 scored rounds. When a score stalls the fix is usually a different split of \
+                 the work, a skill that says how, or a corrected measurement. Change a skill if \
+                 the signals show where.{stall}"
             )
         }
         Trigger::Accepted { .. } => "your report on the builder's task was accepted.".into(),
@@ -57,17 +57,6 @@ fn why(s: &ProjectState, trigger: Trigger) -> String {
 
 pub(crate) fn ask(s: &ProjectState, trigger: Trigger, title: &str, from: Seq, to: Seq) -> String {
     let signals: Vec<&Signal> = s.new_signals().collect();
-    let team = if s
-        .project()
-        .is_some_and(|p| p.settings.reflection.reshape_team)
-    {
-        "The project lets you change the team yourself: one team change from this reflection \
-         that cites its signals is applied at once, when you propose it, and the builder sees it \
-         in the team's history and can revert it. A new lead's budget must come from money no \
-         lead holds."
-    } else {
-        "The builder decides it."
-    };
     let accepted = accepted(s);
     let accepted = if accepted.is_empty() {
         "No task has ended accepted yet.\n".to_owned()
@@ -79,15 +68,12 @@ pub(crate) fn ask(s: &ProjectState, trigger: Trigger, title: &str, from: Seq, to
          Read the log of the work, events {} to {}, with `read_log`. Then:\n\
          - Improve a skill that would have helped, or write a new project skill: `propose_change` \
          (`skill` with `edit_skill` or `new_skill`).\n\
-         - Propose a change to the team only with the telemetry that shows the need: \
-         `propose_change` (`team`): add a lead, fold one into another, promote a worker, retire \
-         one, or rewrite a charter. {team}\n\
          Each proposal names in `signals` the events of the signals above that prompted it, so \
          the builder can see why. Project skill changes are committed directly. \
          Quote decisions and terms word for word rather than summarise them.\n\
          This reflection runs beside your other work and never comes before the builder: a \
-         message or a task from the builder is answered first. You update project skills and \
-         propose team changes; the project's work stays with your leads. Report this task when \
+         message or a task from the builder is answered first. You update project skills; the \
+         project's work goes to fresh agents you delegate to. Report this task when \
          you are done, saying what you changed and which signals prompted it.\n\n{accepted}",
         why(s, trigger),
         signals_text(s, &signals),
@@ -107,7 +93,7 @@ pub(crate) fn signals_text(s: &ProjectState, signals: &[&Signal]) -> String {
     let good = order.iter().filter(|g| g.kind.good()).count();
     let mut out = format!(
         "SIGNALS SINCE THE LAST REFLECTION: {} in all, {} that went badly and {good} that went \
-         well, strongest and newest first. x100 records no kind of task, so an agent's role \
+         well, strongest and newest first. x100 records no kind of task, so an agent's name \
          stands for one. Cite a signal by its event number.\n",
         order.len(),
         order.len() - good,
@@ -115,10 +101,9 @@ pub(crate) fn signals_text(s: &ProjectState, signals: &[&Signal]) -> String {
     let mut by_agent: BTreeMap<String, Vec<&Signal>> = BTreeMap::new();
     let mut agents: Vec<String> = Vec::new();
     for g in &order {
-        let name = g.agent.map_or_else(
-            || "the project".to_owned(),
-            |a| format!("{} ({a})", who(s, Party::Agent(a))),
-        );
+        let name = g
+            .agent
+            .map_or_else(|| "the project".to_owned(), |a| who(s, Party::Agent(a)));
         if !by_agent.contains_key(&name) {
             agents.push(name.clone());
         }

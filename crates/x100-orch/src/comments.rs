@@ -17,11 +17,7 @@ use crate::settle::deliver;
 fn resolve_mentions(state: &ProjectState, body: &str, explicit: &[AgentId]) -> Vec<AgentId> {
     let mut out: Vec<AgentId> = Vec::new();
     let mut add = |id: AgentId| {
-        if state
-            .agent(id)
-            .is_some_and(|a| a.state != AgentState::Retired)
-            && !out.contains(&id)
-        {
+        if state.agent(id).is_some() && !out.contains(&id) {
             out.push(id);
         }
     };
@@ -50,22 +46,6 @@ fn resolve_mentions(state: &ProjectState, body: &str, explicit: &[AgentId]) -> V
                     let token = &body[start..end];
                     if let Ok(id) = token.parse::<AgentId>() {
                         add(id);
-                    } else {
-                        let norm = token.to_ascii_lowercase().replace(['-', '_'], " ");
-                        for a in state.agents() {
-                            if a.state == AgentState::Retired {
-                                continue;
-                            }
-                            let role_norm =
-                                a.role.trim().to_ascii_lowercase().replace(['-', '_'], " ");
-                            let role_compact = role_norm.replace(' ', "");
-                            if role_norm == norm
-                                || role_compact
-                                    == token.to_ascii_lowercase().replace(['-', '_'], "")
-                            {
-                                add(a.id);
-                            }
-                        }
                     }
                 }
                 i = end;
@@ -85,7 +65,7 @@ fn live_or_ancestor(state: &ProjectState, mut id: AgentId) -> Option<AgentId> {
             .is_some_and(|r| r.state != AgentState::Retired)
     };
     while id != project.lead && !live(id) {
-        id = project.team.parent(id).unwrap_or(project.lead);
+        id = state.parent_of(id).unwrap_or(project.lead);
     }
     live(id).then_some(id)
 }
@@ -244,8 +224,7 @@ pub(crate) fn post_with_options(
                             .map(|a| a.delegator)
                         {
                             notify(delegator);
-                        } else if let Some(parent) = state.project().and_then(|p| p.team.parent(o))
-                        {
+                        } else if let Some(parent) = state.parent_of(o) {
                             notify(parent);
                         }
                     }

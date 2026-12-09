@@ -157,11 +157,11 @@ fn section_arms(h: &mut String, task: &Task, by_arm: &BTreeMap<Arm, Vec<&RunResu
     );
     h.push_str(
         "<tr><th>Arm</th><th>What it is</th><th>Budget</th><th>Round</th><th>Model</th>\
-         <th>Approval level</th><th>Reflection</th><th>Project lead reshapes the team</th></tr>\n",
+         <th>Approval level</th><th>Reflection</th></tr>\n",
     );
     for (arm, runs) in by_arm {
         let g = &runs[0].given;
-        let (ask, reflect, reshape) = match &g.project {
+        let (ask, reflect) = match &g.project {
             Some(s) => {
                 let r = &s.reflection;
                 let mut on = Vec::new();
@@ -182,19 +182,17 @@ fn section_arms(h: &mut String, task: &Task, by_arm: &BTreeMap<Arm, Vec<&RunResu
                 (
                     format!("{:?}", s.ask_me_about),
                     format!("{on}; schedule {:?}", r.every),
-                    if r.reshape_team { "on" } else { "off" }.to_owned(),
                 )
             }
             None => (
                 format!("{:?}, for its requests out", task.operator.ask_me_about),
                 "none".into(),
-                "no team".into(),
             ),
         };
         let _ = writeln!(
             h,
             "<tr><td><span class=\"key\" style=\"border-color: var(--c{})\"></span>{}</td><td>{}</td>\
-             <td class=\"n\">${}</td><td class=\"n\">${}</td><td>{} on {}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+             <td class=\"n\">${}</td><td class=\"n\">${}</td><td>{} on {}</td><td>{}</td><td>{}</td></tr>",
             slot(*arm),
             arm,
             esc(arm.describe()),
@@ -203,8 +201,7 @@ fn section_arms(h: &mut String, task: &Task, by_arm: &BTreeMap<Arm, Vec<&RunResu
             esc(&g.model),
             esc(&g.harness),
             esc(&ask),
-            esc(&reflect),
-            reshape
+            esc(&reflect)
         );
     }
     h.push_str("</table></div>\n");
@@ -429,13 +426,6 @@ fn section_run(h: &mut String, arm: Arm, r: &RunResult) {
         },
         by_budget(r)
     );
-    if let Some(c) = &r.lead {
-        let _ = writeln!(
-            h,
-            "<p class=\"muted\">The project lead's model: {}.</p>",
-            esc(c)
-        );
-    }
     if let Some(c) = &r.cache {
         let rate = c
             .hit_rate
@@ -449,7 +439,7 @@ fn section_run(h: &mut String, arm: Arm, r: &RunResult) {
     }
     h.push_str(
         "<h3>Rounds</h3><div class=\"wrap\"><table><tr><th>Round</th><th>Spent</th><th>In the round</th>\
-         <th>Score</th><th>Best</th><th>Team when it opened</th><th>How it ended</th></tr>\n",
+         <th>Score</th><th>Best</th><th>How it ended</th></tr>\n",
     );
     for row in &r.rounds {
         let score = match (row.score, &row.eval_failed) {
@@ -461,39 +451,15 @@ fn section_run(h: &mut String, arm: Arm, r: &RunResult) {
             h,
             "<tr><td class=\"n\" data-k=\"r-round\">{}</td><td class=\"n\" data-k=\"r-spent\">${}</td>\
              <td class=\"n\" data-k=\"r-in\">${}</td><td class=\"n\" data-k=\"r-score\">{score}</td>\
-             <td class=\"n\" data-k=\"r-best\">{}</td><td data-k=\"r-team\">{}</td><td data-k=\"r-ended\">{}</td></tr>",
+             <td class=\"n\" data-k=\"r-best\">{}</td><td data-k=\"r-ended\">{}</td></tr>",
             row.round,
             dollars(row.spent),
             dollars(row.round_spent),
             row.best,
-            esc(&if row.team.is_empty() {
-                "no lead yet".to_owned()
-            } else {
-                row.team.join("; ")
-            }),
             row.ended.words()
         );
     }
     h.push_str("</table></div>\n");
-    if !r.team_changes.is_empty() {
-        h.push_str(
-            "<h3>The team's changes</h3><div class=\"wrap\"><table><tr><th>Round</th><th>By</th><th>What</th>\
-             <th>Why</th><th>Signals it cites</th></tr>\n",
-        );
-        for c in &r.team_changes {
-            let _ = writeln!(
-                h,
-                "<tr><td class=\"n\" data-k=\"c-round\">{}</td><td data-k=\"c-by\">{}</td>\
-                 <td data-k=\"c-steps\">{}</td><td data-k=\"c-why\">{}</td><td data-k=\"c-signals\">{}</td></tr>",
-                c.round.map_or("&ndash;".into(), |n| n.to_string()),
-                esc(&c.by),
-                esc(&c.steps.join("; ")),
-                esc(&c.why),
-                esc(&c.signals.join("; "))
-            );
-        }
-        h.push_str("</table></div>\n");
-    }
     if !r.reflections.is_empty() {
         h.push_str(
             "<h3>Reflections</h3><div class=\"wrap\"><table><tr><th>In round</th><th>Why it started</th>\
@@ -562,7 +528,6 @@ mod tests {
                 best: *s,
                 summary: Vec::new(),
                 eval_failed: None,
-                team: vec!["Tech".into()],
             })
             .collect();
         let scored: Vec<crate::curve::Scored> = rounds
@@ -590,11 +555,9 @@ mod tests {
             spent: money(1.0),
             figures: crate::curve::figures(&scored, money(1.0), 25.0),
             rounds,
-            team_changes: Vec::new(),
             reflections: Vec::new(),
             operator: Vec::new(),
             waiting_at_end: Vec::new(),
-            lead: None,
             windows: Vec::new(),
             cache: None,
             seconds: 1.0,

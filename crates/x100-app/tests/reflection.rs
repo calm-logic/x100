@@ -28,9 +28,9 @@ fn world() -> World {
     let project = ProjectState::fold(&f.log).expect("the log folds");
     let agent = project
         .agents()
-        .find(|a| !a.skills.is_empty())
+        .find(|a| !a.skills.is_empty() && project.signals().iter().any(|s| s.agent == Some(a.id)))
         .map(|a| a.id)
-        .expect("an agent that has loaded a skill");
+        .expect("an agent that has loaded a skill and has a signal");
     let daemon = DaemonState::fold(&daemon_log(START)).expect("the daemon's log folds");
     World {
         snapshot: Snapshot {

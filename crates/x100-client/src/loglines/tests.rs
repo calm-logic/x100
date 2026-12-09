@@ -741,7 +741,7 @@ fn a_task_comments_own_row_is_the_rated_outcome_even_across_pages() {
 fn housekeeping_selectors_hide_only_the_named_typed_records() {
     use x100_core::id::{JobId, OneOffCallId};
     use x100_core::job::{Job, JobEvent, ProjectJob, ProjectRoutine, Schedule};
-    use x100_core::ledger::{Charge, ChargeSource, CostBasis, Payer};
+    use x100_core::ledger::{Charge, ChargeSource, CostBasis};
     use x100_core::money::{Money, Usage};
     use x100_core::run::{ContextFill, LeaseEvent, RunEvent};
     let mut log = Log::new();
@@ -800,7 +800,6 @@ fn housekeeping_selectors_hide_only_the_named_typed_records() {
             }),
         },
         ProjectEvent::Charged(Charge {
-            payer: Payer::Project,
             source: ChargeSource::Turn {
                 lease: LEASE,
                 agent: log.lead,
@@ -810,7 +809,6 @@ fn housekeeping_selectors_hide_only_the_named_typed_records() {
             basis: CostBasis::Reported,
         }),
         ProjectEvent::Charged(Charge {
-            payer: Payer::Project,
             source: ChargeSource::OneOff {
                 call: OneOffCallId::from_u128(90_003),
             },

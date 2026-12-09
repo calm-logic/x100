@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use x100_core::agent::{Agent, AgentEvent, Position};
+use x100_core::agent::Agent;
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq};
 use x100_core::fold::{DaemonState, ProjectState};
@@ -14,7 +14,7 @@ use x100_core::harness::{
 };
 use x100_core::id::{AgentId, HarnessId, JobId, MachineId, OneOffCallId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
-use x100_core::ledger::{Charge, ChargeSource, CostBasis, Payer};
+use x100_core::ledger::{Charge, ChargeSource, CostBasis};
 use x100_core::money::{Money, Price, Rates};
 use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
@@ -188,21 +188,19 @@ pub fn occupied(n: u32, login: Option<&str>) -> Occupancy {
 pub struct Project {
     pub b: LogBuilder,
     pub lead: AgentId,
-    pub team_lead: AgentId,
+    pub tech: AgentId,
 }
 
 impl Project {
-    pub fn new(allowed: &[HarnessId], range: EffortRange, budget: Money, total: Money) -> Self {
+    pub fn new(allowed: &[HarnessId], range: EffortRange, total: Money) -> Self {
         let mut b = LogBuilder::new(START);
         let lead = AgentId::from_u128(1);
-        let team_lead = AgentId::from_u128(2);
+        let tech = AgentId::from_u128(2);
         b.push(
             Actor::Builder,
             ProjectEvent::Created {
                 name: "Fernleaf".into(),
                 lead,
-                charter: "c".into(),
-                effort: EffortRange::FULL,
                 settings: Settings {
                     ask_me_about: x100_core::action::AskMeAbout::HighRiskOnly,
                     budget: total,
@@ -216,6 +214,7 @@ impl Project {
                     after_merge: None,
                     reflection: Default::default(),
                     allowed: allowed.iter().copied().collect(),
+                    effort: range,
                 },
             },
         );
@@ -223,23 +222,15 @@ impl Project {
         b.push(
             Actor::Agent(lead),
             ProjectEvent::AgentAdded(Agent {
-                id: team_lead,
-                role: "Tech".into(),
-                charter: "c".into(),
-                position: Position::TeamLead {
-                    effort: range,
-                    budget,
-                },
-                appearance: Default::default(),
-                max_concurrency: 1,
+                id: tech,
+                name: "Tech".into(),
             }),
         );
-        Project { b, lead, team_lead }
+        Project { b, lead, tech }
     }
 
     pub fn task(&mut self, effort: Effort) -> TaskId {
-        self.b
-            .open_delegated(Party::Agent(self.lead), self.team_lead, "t", "a", effort)
+        self.task_on(effort, Vec::new())
     }
 
     pub fn task_on(
@@ -247,16 +238,35 @@ impl Project {
         effort: Effort,
         models: Vec<x100_core::harness::ModelChoice>,
     ) -> TaskId {
-        self.b
-            .open_delegated_on(Party::Agent(self.lead), self.team_lead, effort, models)
+        self.b.open_delegated_at(
+            Party::Agent(self.lead),
+            self.tech,
+            effort,
+            models,
+            Some(Tier::Top),
+        )
     }
 
-    pub fn spend(&mut self, payer: Payer, micros: u64) {
+    pub fn open_run(&mut self, agent: AgentId, task: TaskId, parent: Option<RunId>) -> RunId {
+        let id = self.b.id(RunId::new);
+        self.b.push(
+            Actor::Daemon,
+            ProjectEvent::RunOpened(x100_core::run::Run {
+                id,
+                agent,
+                purpose: x100_core::run::RunPurpose::Work,
+                task: Some(task),
+                parent,
+            }),
+        );
+        id
+    }
+
+    pub fn spend(&mut self, micros: u64) {
         let call = self.b.id(OneOffCallId::new);
         self.b.push(
             Actor::Daemon,
             ProjectEvent::Charged(Charge {
-                payer,
                 source: ChargeSource::OneOff { call },
                 usage: Default::default(),
                 cost: Money::from_micros(micros),
@@ -266,18 +276,12 @@ impl Project {
     }
 
     pub fn warm(&mut self, of: HarnessModel, effort: Effort, context_used: u64) -> Warm {
-        let task = self
-            .b
-            .state()
-            .current_task(self.team_lead)
-            .map(|t| t.task.id);
-        let lease = self
-            .b
-            .grant_lease(self.team_lead, of, effort, LeaseStart::Wake);
+        let task = self.b.state().current_task(self.tech).map(|t| t.task.id);
+        let lease = self.b.grant_lease(self.tech, of, effort, LeaseStart::Wake);
         let given = self
             .b
             .state()
-            .agent(self.team_lead)
+            .agent(self.tech)
             .unwrap()
             .inbox
             .waiting()
@@ -301,13 +305,10 @@ impl Project {
         }
     }
 
-    pub fn set_effort(&mut self, agent: AgentId, range: EffortRange) {
+    pub fn set_range(&mut self, range: EffortRange) {
         self.b.push(
             Actor::Builder,
-            ProjectEvent::Agent {
-                agent,
-                event: AgentEvent::EffortSet(range),
-            },
+            ProjectEvent::SettingChanged(x100_core::project::SettingChange::Effort(range)),
         );
     }
 

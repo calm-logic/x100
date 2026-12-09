@@ -72,7 +72,7 @@ pub enum ProjectJob {
     },
     Delegate {
         scheduled_by: AgentId,
-        to: AgentId,
+        name: String,
         title: String,
         ask: String,
         effort: Effort,

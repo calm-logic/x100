@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use x100_core::agent::{AgentState, Position};
+use x100_core::agent::AgentState;
 use x100_core::capacity::Room;
 use x100_core::fold::{AgentRecord, DaemonState, ProjectState};
 use x100_core::harness::Login;
@@ -37,16 +37,15 @@ impl Managers {
         let Some(p) = project.project().filter(|_| !project.is_paused()) else {
             return Managers::default();
         };
-        let agents = p
-            .team
-            .members()
-            .filter(|(id, position)| {
-                matches!(position, Position::Lead { .. } | Position::TeamLead { .. })
-                    && !p.team.is_retired(*id)
-                    && project.stop_holding(*id).is_none()
-                    && project.agent(*id).is_some_and(has_work_in_reach)
+        let agents = project
+            .agents()
+            .filter(|a| {
+                a.state != AgentState::Retired
+                    && project.delegates(a.id)
+                    && project.stop_holding(a.id).is_none()
+                    && has_work_in_reach(a)
             })
-            .map(|(id, _)| id)
+            .map(|a| a.id)
             .collect();
         let logins = p
             .settings

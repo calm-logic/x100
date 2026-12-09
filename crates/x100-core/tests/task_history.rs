@@ -2,9 +2,8 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use x100_core::action::AskMeAbout;
-use x100_core::agent::{Agent, AgentEvent, Position};
-use x100_core::appearance::Appearance;
-use x100_core::effort::{Effort, EffortRange};
+use x100_core::agent::{Agent, AgentEvent};
+use x100_core::effort::Effort;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::evidence::Shown;
 use x100_core::git::CommitId;
@@ -74,7 +73,6 @@ impl Log {
                     models: vec![],
                     parent_tier: None,
                     handed_from: None,
-                    fresh: false,
                 }),
                 None => Opening::Raised,
             },
@@ -135,8 +133,6 @@ fn project() -> Log {
     log.at(0.0).push(ProjectEvent::Created {
         name: "Fernleaf".into(),
         lead: LEAD,
-        charter: "Run it.".into(),
-        effort: EffortRange::FULL,
         settings: Settings {
             ask_me_about: AskMeAbout::MediumAndUp,
             budget: Money::from_micros(10_000_000),
@@ -150,20 +146,12 @@ fn project() -> Log {
             after_merge: None,
             allowed: BTreeSet::new(),
             reflection: Default::default(),
+            effort: x100_core::effort::EffortRange::FULL,
         },
     });
     log.push(ProjectEvent::AgentAdded(Agent {
         id: WORKER,
-        role: "UI".into(),
-        charter: "Work.".into(),
-        position: Position::Worker {
-            parent: LEAD,
-            effort: None,
-            manager: false,
-            budget: None,
-        },
-        appearance: Appearance::default(),
-        max_concurrency: 1,
+        name: "UI".into(),
     }));
     log.at(1.0).open(IDEA, "Dark mode", None);
     log.open(DROPPED, "Pop-up banner", None);

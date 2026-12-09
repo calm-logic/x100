@@ -4,7 +4,6 @@ use x100_core::access::{Access, Found, Given, Grant, PathKind};
 use x100_core::action::{
     Action, ActionEvent, ActionKind, AskMeAbout, Classification, ClassifiedBy, Request, Risk,
 };
-use x100_core::effort::EffortRange;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::{Corrupt, ProjectState};
 use x100_core::id::{ActionId, AgentId, MessageId, RunId};
@@ -33,8 +32,6 @@ impl Log {
         let created = ProjectEvent::Created {
             name: "Fernleaf".into(),
             lead: LEAD,
-            charter: "Own the outcome.".into(),
-            effort: EffortRange::FULL,
             settings: Settings {
                 ask_me_about: AskMeAbout::Nothing,
                 budget: Money::from_dollars(50),
@@ -48,6 +45,7 @@ impl Log {
                 after_merge: None,
                 reflection: Default::default(),
                 allowed: Default::default(),
+                effort: x100_core::effort::EffortRange::FULL,
             },
         };
         log.push(Actor::Builder, created).unwrap();

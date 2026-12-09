@@ -113,33 +113,31 @@ fn the_chat_shows_the_conversation_and_sending_reaches_the_lead() {
 }
 
 #[test]
-fn the_team_tab_lists_every_agent_with_what_it_is_on() {
+fn the_team_tab_lists_each_run_indented_under_the_run_that_delegated_it() {
     let mut o = script();
     let text = o.tab(Tab::Team);
     let p = o.state();
-    assert_eq!(p.agents().count(), 8);
-    for a in p.agents() {
-        let row = p.row(a.id).expect("a row");
+    let (rows, _) = x100_client::team_view::hierarchy(&p, true);
+    assert_eq!(rows.len(), p.run_rows().len());
+    assert!(rows.iter().any(|r| r.depth >= 2), "{rows:#?}");
+    let short = |title: &str| title.chars().take(12).collect::<String>();
+    let col = |row: &x100_client::team_view::TeamRow| {
+        let title = short(&row.title);
         let line = text
             .lines()
-            .find(|l| l.contains(&format!(" {} ", a.role)) || l.trim_end().ends_with(&a.role))
-            .unwrap_or_else(|| panic!("no row for {} on\n{text}", a.role));
-        assert!(line.contains(words::agent_state(&a.state)), "{line}");
-        if let Some(task) = row.task {
-            assert!(line.contains(&task.task.title), "{line}");
-        }
-        if let Some(lease) = row.lease {
-            assert!(line.contains(&lease.grant.model.0), "{line}");
-        }
-        assert!(line.contains(words::effort(row.effort.max())), "{line}");
-    }
-    let col = |role: &str| {
-        text.lines()
-            .find(|l| l.contains(role))
-            .and_then(|l| l.find(role))
-            .unwrap()
+            .find(|l| l.contains(&title) && l.contains(&row.name))
+            .unwrap_or_else(|| panic!("no row for {} {} on\n{text}", row.title, row.name));
+        let agent = p.agent(row.agent).unwrap();
+        assert!(line.contains(words::agent_state(&agent.state)), "{line}");
+        line.chars()
+            .take_while(|c| *c != '●' && *c != '○' && *c != '◐')
+            .count()
     };
-    assert!(col("Tech") < col("Backend") && col("Backend") < col("Migrations"));
+    let top = col(&rows[0]);
+    assert_eq!(rows[0].depth, 0);
+    for row in &rows {
+        assert_eq!(col(row), top + 2 * row.depth, "{row:?} on\n{text}");
+    }
 
     o.screen.press(KeyCode::Char('d'));
     let text = o.screen.text();
@@ -149,8 +147,8 @@ fn the_team_tab_lists_every_agent_with_what_it_is_on() {
         let agent = p.agent(d.run.agent).unwrap();
         let line = text
             .lines()
-            .find(|l| l.starts_with(&agent.role) && l.contains(words::lease_state(&d.state)))
-            .unwrap_or_else(|| panic!("no connection row for {} on\n{text}", agent.role));
+            .find(|l| l.starts_with(&agent.name) && l.contains(words::lease_state(&d.state)))
+            .unwrap_or_else(|| panic!("no connection row for {} on\n{text}", agent.name));
         assert!(line.contains(&d.grant.model.0) && line.contains(&words::money(d.spent.cost)));
     }
 }
@@ -241,22 +239,8 @@ fn specs_tasks_files_budget_and_preview_show_the_held_state() {
             words::money(view.project.budget)
         ),
     );
-    for (id, line) in &view.team_leads {
-        let row = text
-            .lines()
-            .find(|l| l.contains(&p.agent(*id).unwrap().role) && l.contains(" of "))
-            .expect("a lead row");
-        assert!(
-            row.contains(&format!(
-                "{} of {}",
-                words::money(line.spent),
-                words::money(line.budget)
-            )),
-            "{row}"
-        );
-    }
     for a in p.agents() {
-        shows(&text, &a.role);
+        shows(&text, &a.name);
     }
     shows(&text, "USAGE WINDOWS");
     shows(&text, "It reports no windows");
@@ -264,21 +248,15 @@ fn specs_tasks_files_budget_and_preview_show_the_held_state() {
     o.wait("the machine's room is shown", |s| {
         s.contains("connections live") && s.contains("free of") && s.contains("floor")
     });
-    let team_lead = *view
-        .team_leads
-        .keys()
-        .min_by_key(|id| p.agent(**id).map(|a| (a.joined, a.role.clone())))
-        .unwrap();
-    let role = p.agent(team_lead).unwrap().role.clone();
-    o.screen.press(KeyCode::Char('e'));
-    o.screen.type_text("6");
+    o.screen.press(KeyCode::Char('b'));
+    o.screen.type_text("60");
     o.screen.press(KeyCode::Enter);
-    o.wait("the lead's budget changed", |s| s.contains("of $6.00"));
-    let now = o.state().budget().unwrap();
+    o.wait("the project's budget changed", |s| {
+        s.contains("$60.00 budget")
+    });
     assert_eq!(
-        now.team_leads[&team_lead].budget,
-        x100_core::money::Money::from_dollars(6),
-        "{role}"
+        o.state().budget().unwrap().project.budget,
+        x100_core::money::Money::from_dollars(60)
     );
 
     let text = o.tab(Tab::Preview);
@@ -353,7 +331,14 @@ fn settings_change_what_the_daemon_holds_and_a_credential_value_is_never_shown()
     let s = &p.project().unwrap().settings;
     shows(&text, words::ask_me_about(s.ask_me_about));
     shows(&text, &words::money(s.budget));
-    assert!(!text.to_lowercase().contains("effort range"), "{text}");
+    shows(
+        &text,
+        &format!(
+            "Effort range              {} to {}",
+            words::effort(s.effort.min()),
+            words::effort(s.effort.max())
+        ),
+    );
     for h in o.run.client.state().daemon.harnesses() {
         let mark = if s.allowed.contains(&h.id) {
             "[x]"

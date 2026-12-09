@@ -175,7 +175,7 @@ steps = [{ run = "echo $PPID > harness.pid" }, { text = "checking" }, { crash = 
     w.send("Get started.").await;
     w.until("Dev is queued for a connection", |s| {
         s.agents()
-            .any(|a| a.role == "Dev" && matches!(a.state, AgentState::Waiting(Waiting::ForRoom(_))))
+            .any(|a| a.name == "Dev" && matches!(a.state, AgentState::Waiting(Waiting::ForRoom(_))))
     })
     .await;
     let lease = w.state().acting_lease(w.lead).expect("a warm connection");

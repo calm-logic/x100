@@ -65,24 +65,6 @@ pub fn turn_input_within(
         ));
     }
     parts.extend(notes.iter().cloned());
-    let is_lead = state.project().is_some_and(|p| p.lead == agent);
-    if !is_lead {
-        let existing: Vec<String> = state
-            .children(agent)
-            .into_iter()
-            .filter_map(|c| {
-                let r = state.agent(c)?;
-                Some(format!("{} ({c}, {:?})", r.role, r.state))
-            })
-            .collect();
-        if !existing.is_empty() {
-            parts.push(format!(
-                "Your existing agents (prefer reusing with `delegate` `to: {{ child }}` for \
-                 continuity): {}",
-                existing.join(", ")
-            ));
-        }
-    }
     if let Some(task_id) = started_for {
         parts.push(format!("Current task: {task_id}"));
         return (parts.join("\n\n---\n\n"), given);
@@ -368,23 +350,7 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
             "{} is waiting for a connection: {why:?}\nAgent: {agent}",
             who(state, Party::Agent(*agent))
         ),
-        InboxItem::BudgetReached { team_lead } => format!(
-            "{} reached its budget.\nTeam lead: {team_lead}",
-            who(state, Party::Agent(*team_lead))
-        ),
         InboxItem::Scored { round } => crate::rounds::words(state, *round),
-        InboxItem::TeamReverted { change } => {
-            let name = |a| who(state, Party::Agent(a));
-            let undone = state.team_change(*change).map_or_else(String::new, |c| {
-                let steps: Vec<String> = c.change.steps.iter().map(|s| s.words(&name)).collect();
-                format!(": it had {}", steps.join(", "))
-            });
-            format!(
-                "The builder reverted the change to the team made at event #{}{undone}. The team \
-                 is as it was before it; plan with the team as it is now.",
-                change.0
-            )
-        }
         InboxItem::Unanswered { messages, turns } => {
             let said: Vec<String> = messages
                 .iter()
@@ -811,7 +777,7 @@ pub(crate) fn party(state: &ProjectState, party: Party) -> String {
     match party {
         Party::Builder => "builder".into(),
         Party::Agent(a) => match state.agent(a) {
-            Some(r) => format!("{a} ({})", r.role),
+            Some(r) => format!("{a} ({})", r.name),
             None => a.to_string(),
         },
     }

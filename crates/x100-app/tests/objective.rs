@@ -20,7 +20,7 @@ use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::ProjectState;
 use x100_core::harness::HarnessKind;
 use x100_core::id::{AgentId, OneOffCallId, ProjectId};
-use x100_core::ledger::{Charge, ChargeSource, CostBasis, Payer};
+use x100_core::ledger::{Charge, ChargeSource, CostBasis};
 use x100_core::money::{Money, Usage};
 use x100_core::objective::{
     Direction, EvalOutcome, Objective, Round, RoundEnd, RoundEvent, RoundNo, RoundState, Score,
@@ -59,6 +59,7 @@ fn climb() -> Open {
                 .expect("the climb's harness")
         });
         let settings = Settings {
+            effort: x100_core::effort::EffortRange::FULL,
             ask_me_about: AskMeAbout::HighRiskOnly,
             budget: Money::from_dollars(50),
 
@@ -300,7 +301,6 @@ fn the_objective_is_set_in_settings_and_its_rounds_climb_in_the_budget_tab() {
 fn setback() -> ProjectState {
     let dollar = |n: u128| {
         ProjectEvent::Charged(Charge {
-            payer: Payer::Project,
             source: ChargeSource::OneOff {
                 call: OneOffCallId::from_u128(n),
             },
@@ -313,9 +313,8 @@ fn setback() -> ProjectState {
         ProjectEvent::Created {
             name: "Fernleaf".into(),
             lead: AgentId::from_u128(1),
-            charter: "Own the outcome.".into(),
-            effort: EffortRange::FULL,
             settings: Settings {
+                effort: EffortRange::FULL,
                 ask_me_about: AskMeAbout::HighRiskOnly,
                 budget: Money::from_dollars(50),
 

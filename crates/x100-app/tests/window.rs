@@ -57,7 +57,7 @@ fn state(client: &Client, project: ProjectId) -> ProjectState {
 
 fn role(p: &ProjectState, name: &str) -> AgentId {
     p.agents()
-        .find(|a| a.role == name)
+        .find(|a| a.name == name)
         .unwrap_or_else(|| panic!("no agent {name}"))
         .id
 }
@@ -66,7 +66,7 @@ fn table_rows(vcx: &mut VisualTestContext, project: &ProjectState) -> Vec<String
     let (rows, _) = x100_client::team_view::hierarchy(project, false);
     rows.into_iter()
         .map(|row| {
-            let role = project.agent(row.agent).unwrap().role.clone();
+            let role = project.agent(row.agent).unwrap().name.clone();
             let selector = Box::leak(format!("agent-{role}").into_boxed_str());
             assert!(
                 bounds(vcx, selector).is_some(),
@@ -323,9 +323,15 @@ fn the_first_message_starts_work_and_the_team_tab_follows_the_organisation() {
         .block_on(client.send_chat(project, "Forest greens.", vec![], Some(question)))
         .expect("the answer reached the daemon");
     run.settle(&client, project);
-    pump_until(&mut vcx, "the newly working agent is listed", |vcx| {
-        bounds(vcx, "agent-Marketing").is_some()
-    });
+    pump_until(
+        &mut vcx,
+        "the newly minted agent's run is in the table",
+        |vcx| bounds(vcx, "agent-Marketing").is_some() || bounds(vcx, "idle-agents").is_some(),
+    );
+    if bounds(&mut vcx, "agent-Marketing").is_none() {
+        click(&mut vcx, "idle-agents");
+    }
+    assert!(bounds(&mut vcx, "agent-Marketing").is_some());
 
     assert!(!vcx.read(|cx| team.read(cx).drilled()));
     assert!(bounds(&mut vcx, "drill-head").is_none());
@@ -341,7 +347,7 @@ fn the_first_message_starts_work_and_the_team_tab_follows_the_organisation() {
         "Stop button was removed from the Team view"
     );
     let crumb = bounds(&mut vcx, "crumb-0").expect("Project lead breadcrumb at top");
-    let head = bounds(&mut vcx, "head").expect("focused agent centered below breadcrumbs");
+    let head = bounds(&mut vcx, "drill-name").expect("focused agent centered below breadcrumbs");
     assert!(crumb.bottom() <= head.top() + gpui::px(4.));
     assert!(bounds(&mut vcx, "thread-strip").is_none());
     assert!(bounds(&mut vcx, "thread-input").is_some());
@@ -377,18 +383,13 @@ fn corner_name(vcx: &VisualTestContext, team: &Entity<TeamView>) -> String {
 
 fn assert_drilldown_fills_the_view(vcx: &mut VisualTestContext) {
     let crumb = bounds(vcx, "crumb-0").expect("breadcrumbs at top");
-    let head = bounds(vcx, "head").expect("centered agent head");
-    let name = bounds(vcx, "drill-name").expect("agent name under head");
+    let name = bounds(vcx, "drill-name").expect("the agent's name under the breadcrumbs");
     let output = bounds(vcx, "thread-list").expect("the thread list");
     let composer = bounds(vcx, "thread-input").expect("the worker composer");
     assert!(bounds(vcx, "stop-agent").is_none(), "no stop button");
     assert!(
-        crumb.bottom() <= head.top() + gpui::px(4.),
-        "{crumb:?} {head:?}"
-    );
-    assert!(
-        name.top() >= head.bottom() - gpui::px(2.),
-        "{name:?} {head:?}"
+        crumb.bottom() <= name.top() + gpui::px(4.),
+        "{crumb:?} {name:?}"
     );
     assert!(
         name.bottom() <= output.top() + gpui::px(4.),

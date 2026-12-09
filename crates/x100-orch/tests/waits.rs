@@ -108,7 +108,7 @@ steps = [
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_waiting_team_lead_is_woken_by_a_report_on_a_task_it_delegated_before_its_latest() {
+async fn a_waiting_delegator_is_woken_by_a_report_on_a_task_it_delegated_before_its_latest() {
     let script = script(
         r#"
 [[turn]]
@@ -641,7 +641,6 @@ steps = [
                     parent_tier: None,
                     parent_run: None,
                     handed_from: None,
-                    fresh: false,
                 }),
             },
         )

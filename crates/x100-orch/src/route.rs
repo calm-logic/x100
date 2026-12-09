@@ -8,7 +8,7 @@ use x100_core::harness::{Blocked, HarnessModel, KEY_REFUSED_LIMIT, ProviderFailu
 use x100_core::id::{AgentId, HarnessId, JobId, MessageId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, JobEvent, JobState, ProjectJob, ProjectRoutine, Schedule};
-use x100_core::ledger::{BudgetReached, CostBasis};
+use x100_core::ledger::CostBasis;
 use x100_core::message::{Message, Route};
 use x100_core::money::{Money, Percent, Usage};
 use x100_core::party::Actor;
@@ -22,7 +22,6 @@ use crate::Shared;
 use crate::ctx::{Events, ProjectCtx};
 use crate::ids::new_id;
 use crate::settle::deliver;
-use crate::tools::who;
 
 pub(crate) enum Planned {
     Reuse {
@@ -53,9 +52,8 @@ pub(crate) fn decide(
     let fresh = new_id(&*shared.clock, RunId::new);
     shared.fleet.allocate(ctx.id, agent, |occupancy| {
         let (decision, task, lease) = ctx.store.log.with_state(|p| {
-            let concurrency = p.agent(agent).map_or(1, |a| a.max_concurrency);
             let current = p.current_task(agent).map(|t| t.task.id);
-            let task = x100_core::run::acts_for(concurrency, slot_task, current);
+            let task = x100_core::run::acts_for(slot_task, current);
             let avoid = match &failed_on {
                 Some((on, avoid)) if *on == task => avoid.clone(),
                 _ => BTreeSet::new(),
@@ -219,7 +217,7 @@ pub(crate) fn no_room(
         return out;
     }
     let queued = matches!(wait, RoomWait::Queued { .. });
-    let parent = state.project().and_then(|p| p.team.parent(agent));
+    let parent = state.parent_of(agent);
     match parent {
         Some(_) if queued => {}
         Some(parent) => {
@@ -239,14 +237,14 @@ pub(crate) fn no_room(
             format!(
                 "The project lead's next turn is queued: {}. It starts by itself when that clears; the \
                  Budget tab shows when.",
-                reasons(state, daemon, &why)
+                reasons(daemon, &why)
             ),
         )),
         None => out.push(notice(
             clock,
             format!(
                 "The project lead is waiting for a connection: {}.",
-                reasons(state, daemon, &why)
+                reasons(daemon, &why)
             ),
         )),
     }
@@ -337,7 +335,7 @@ pub(crate) fn deadline_passed(
             "The project lead has waited for a connection past its deadline: {}. Nothing is given up: it \
              goes on waiting, and starts by itself once a connection can be found. The list of what \
              needs you says what would help.",
-            reasons(state, daemon, why)
+            reasons(daemon, why)
         ),
     )]
 }
@@ -356,26 +354,17 @@ pub(crate) fn charged(
     };
     let mut out = vec![(Actor::Daemon, ProjectEvent::Charged(billed.charge))];
     out.extend(crate::rounds::ended_by_charge(state, cost));
-    for reached in billed.reached {
-        out.push((Actor::Daemon, ProjectEvent::BudgetReached(reached)));
-        match reached {
-            BudgetReached::TeamLead(team_lead) => {
-                if let Some(lead) = state.project().map(|p| p.lead) {
-                    out.push(deliver(clock, lead, InboxItem::BudgetReached { team_lead }));
-                }
-            }
-            BudgetReached::Project => {
-                let total = state.project().map_or(Money::ZERO, |p| p.settings.budget);
-                out.push(notice(
-                    clock,
-                    format!(
-                        "The project has reached its budget of {}. Nothing new starts until \
-                         the budget is raised.",
-                        crate::rounds::dollars(total)
-                    ),
-                ));
-            }
-        }
+    if billed.spends_budget {
+        out.push((Actor::Daemon, ProjectEvent::BudgetSpent));
+        let total = state.project().map_or(Money::ZERO, |p| p.settings.budget);
+        out.push(notice(
+            clock,
+            format!(
+                "The project has reached its budget of {}. Nothing new starts until the budget \
+                 is raised.",
+                crate::rounds::dollars(total)
+            ),
+        ));
     }
     out
 }
@@ -567,7 +556,7 @@ pub(crate) fn notice(clock: &dyn Clock, body: String) -> (Actor, ProjectEvent) {
     )
 }
 
-fn reasons(state: &ProjectState, daemon: &DaemonState, why: &[Incompatible]) -> String {
+fn reasons(daemon: &DaemonState, why: &[Incompatible]) -> String {
     let harness = |h: HarnessId| {
         daemon
             .harness(h)
@@ -600,17 +589,11 @@ fn reasons(state: &ProjectState, daemon: &DaemonState, why: &[Incompatible]) -> 
                 login.0
             ),
             Incompatible::LoginKeptForManagers { login } => format!(
-                "the login at {} keeps its free slots for the project lead and team leads that have no \
-                 connection, so they can always review and merge",
+                "the login at {} keeps its free slots for the project lead and the agents that \
+                 delegated and have no connection, so they can always review and merge",
                 login.0
             ),
-            Incompatible::Budget(BudgetReached::Project) => {
-                "the project has reached its budget".into()
-            }
-            Incompatible::Budget(BudgetReached::TeamLead(team_lead)) => format!(
-                "{} has reached its budget",
-                who(state, x100_core::party::Party::Agent(*team_lead))
-            ),
+            Incompatible::Budget => "the project has reached its budget".into(),
             Incompatible::Allowance {
                 account,
                 window,
@@ -671,10 +654,7 @@ mod tests {
         let state = ProjectState::fold(&f.log).unwrap();
         let agent = state
             .agents()
-            .find(|a| {
-                a.state == AgentState::Working
-                    && state.project().unwrap().team.parent(a.id).is_some()
-            })
+            .find(|a| a.state == AgentState::Working && state.parent_of(a.id).is_some())
             .map(|a| a.id)
             .expect("Fernleaf has a working agent under another");
         (state, agent)
@@ -741,7 +721,16 @@ mod tests {
         let waiting = appended(&state, &queued).unwrap();
         let deadline = || deadlines(&waiting, agent);
         assert_eq!(deadline().len(), 1, "the wait has its deadline");
-        let range = waiting.project().unwrap().team.effort(agent).unwrap();
+        let range = x100_core::effort::EffortRange::new(
+            x100_core::effort::Effort::Low,
+            x100_core::effort::Effort::Medium,
+        )
+        .unwrap();
+        let narrowed = (
+            Actor::Builder,
+            ProjectEvent::SettingChanged(x100_core::project::SettingChange::Effort(range)),
+        );
+        let waiting = appended(&waiting, &vec![narrowed]).unwrap();
         let lease = waiting.next_lease(agent, None, RunId::from_u128(0xd0));
         let run = x100_core::run::Run {
             id: lease.run,
@@ -872,21 +861,16 @@ mod tests {
     }
 
     #[test]
-    fn work_out_of_its_team_leads_budget_whose_harness_is_also_cooling_off_is_told_to_its_parent() {
+    fn work_out_of_the_projects_budget_whose_harness_is_also_cooling_off_is_told_to_its_parent() {
         let (state, agent) = working();
-        let team = &state.project().unwrap().team;
-        let parent = team.parent(agent).expect("it has a parent");
-        let mut team_lead = agent;
-        while team.parent(team_lead) != Some(state.project().unwrap().lead) {
-            team_lead = team.parent(team_lead).expect("under the project lead");
-        }
+        let parent = state.parent_of(agent).expect("it has a parent");
         let clock = FakeClock::new(Timestamp::from_millis(1_000_000));
         let wait = std::time::Duration::from_secs(60);
         let cooling = Incompatible::CoolingOff(x100_core::harness::HarnessModel {
             harness: x100_core::id::HarnessId::from_u128(1),
             model: x100_core::harness::ModelName("m".into()),
         });
-        let budget = Incompatible::Budget(BudgetReached::TeamLead(team_lead));
+        let budget = Incompatible::Budget;
         let told_to = |events: &Events| -> Vec<AgentId> {
             events
                 .iter()
@@ -931,7 +915,7 @@ mod tests {
         );
         then(&mut state, &clock, events);
         clock.advance(std::time::Duration::from_secs(10));
-        let budget = vec![Incompatible::Budget(BudgetReached::Project)];
+        let budget = vec![Incompatible::Budget];
         let events = no_room(&state, &DaemonState::default(), &clock, agent, budget, wait);
         assert_eq!(told_or_deadline(&events), (true, true));
         then(&mut state, &clock, events);

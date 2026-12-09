@@ -1,9 +1,13 @@
+use x100_core::agent::{Agent, AgentState};
+use x100_core::effort::Effort;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{DaemonState, ProjectState};
-use x100_core::id::TaskId;
+use x100_core::harness::Tier;
+use x100_core::id::{AgentId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, JobEvent, ProjectJob, ProjectRoutine};
 use x100_core::party::{Actor, Party};
+use x100_core::run::{Run, RunPurpose};
 use x100_core::task::{Assignment, Opening, Task};
 use x100_core::time::{Clock, Timestamp};
 
@@ -24,12 +28,17 @@ pub(crate) fn fired(
         event: JobEvent::Fired { at },
     };
     let mut out = settle(state, &vec![(Actor::Daemon, firing)], clock);
-    let Some(team) = state.project().map(|p| &p.team) else {
+    let Some(project) = state.project() else {
         return out;
+    };
+    let live = |a: AgentId| {
+        state
+            .agent(a)
+            .is_some_and(|r| r.state != AgentState::Retired)
     };
     match &job.does {
         ProjectJob::Wake { agent, note, .. } => {
-            if !team.is_retired(*agent) && state.agent(*agent).is_some() {
+            if live(*agent) {
                 let what = InboxItem::Job {
                     job: job.id,
                     note: note.clone(),
@@ -39,43 +48,23 @@ pub(crate) fn fired(
         }
         ProjectJob::Delegate {
             scheduled_by,
-            to,
+            name,
             title,
             ask,
             effort,
             parent,
             parent_tier,
         } => {
-            let still_its = team.parent(*to) == Some(*scheduled_by) && !team.is_retired(*to);
-            if let (true, Some(range)) = (still_its, team.effort(*to)) {
-                let id = new_id(clock, TaskId::new);
-                let task = Task {
-                    id,
-                    title: title.clone(),
-                    ask: ask.clone(),
-                    part: None,
-                    raised_by: Party::Agent(*scheduled_by),
-                    attachments: Vec::new(),
-                    parent: parent.filter(|p| state.task(*p).is_some()),
-                    specs: Vec::new(),
-                    codebases: Vec::new(),
-                };
-                let assignment = Assignment {
-                    delegator: Party::Agent(*scheduled_by),
-                    assignee: *to,
-                    effort: range.clamp(*effort),
-                    models: vec![],
-                    parent_tier: *parent_tier,
-                    parent_run: None,
-                    handed_from: None,
-                    fresh: false,
-                };
-                out.push((
-                    Actor::Agent(*scheduled_by),
-                    ProjectEvent::TaskOpened {
-                        task,
-                        opening: Opening::Delegated(assignment),
-                    },
+            if live(*scheduled_by) {
+                out.extend(delegated(
+                    state,
+                    clock,
+                    *scheduled_by,
+                    name,
+                    (title, ask),
+                    project.settings.effort.clamp(*effort),
+                    parent.filter(|p| state.task(*p).is_some()),
+                    *parent_tier,
                 ));
             }
         }
@@ -101,4 +90,58 @@ pub(crate) fn fired(
         ) => {}
     }
     out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn delegated(
+    state: &ProjectState,
+    clock: &dyn Clock,
+    by: AgentId,
+    name: &str,
+    (title, ask): (&str, &str),
+    effort: Effort,
+    parent: Option<TaskId>,
+    parent_tier: Option<Tier>,
+) -> Events {
+    let agent = new_id(clock, AgentId::new);
+    let id = new_id(clock, TaskId::new);
+    let parent_run = state.latest_run(by).map(|r| r.run.id);
+    let task = Task {
+        id,
+        title: title.to_owned(),
+        ask: ask.to_owned(),
+        part: None,
+        raised_by: Party::Agent(by),
+        attachments: Vec::new(),
+        parent,
+        specs: Vec::new(),
+        codebases: Vec::new(),
+    };
+    let mut assignment = Assignment::new(Party::Agent(by), agent, effort);
+    assignment.parent_tier = parent_tier;
+    assignment.parent_run = parent_run;
+    let run = Run {
+        id: new_id(clock, RunId::new),
+        agent,
+        purpose: RunPurpose::Work,
+        task: Some(id),
+        parent: parent_run,
+    };
+    vec![
+        (
+            Actor::Daemon,
+            ProjectEvent::AgentAdded(Agent {
+                id: agent,
+                name: name.to_owned(),
+            }),
+        ),
+        (
+            Actor::Agent(by),
+            ProjectEvent::TaskOpened {
+                task,
+                opening: Opening::Delegated(assignment),
+            },
+        ),
+        (Actor::Daemon, ProjectEvent::RunOpened(run)),
+    ]
 }

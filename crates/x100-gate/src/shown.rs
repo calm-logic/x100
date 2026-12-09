@@ -2,8 +2,7 @@ use x100_core::action::{ActionKind, Classification, ClassifiedBy, Request, Risk}
 use x100_core::fold::{ActionRecord, ProjectState};
 use x100_core::id::{ActionId, AgentId, TaskId};
 use x100_core::job::Schedule;
-use x100_core::money::Money;
-use x100_core::tool::{Delegatee, JobRequest, Proposal, Recipient, ToolCall};
+use x100_core::tool::{JobRequest, Proposal, Recipient, ToolCall};
 
 use crate::command::shorten;
 
@@ -23,7 +22,7 @@ pub struct Shown {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Who {
     pub agent: AgentId,
-    pub role: Option<String>,
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,7 +54,7 @@ impl Shown {
             judged_by: by,
             who: Who {
                 agent: action.agent,
-                role: state.agent(action.agent).map(|a| a.role.clone()),
+                name: state.agent(action.agent).map(|a| a.name.clone()),
             },
             task: task.map(|t| TaskLine {
                 id: t.task.id,
@@ -71,11 +70,7 @@ impl Shown {
 fn agent(state: &ProjectState, id: AgentId) -> String {
     state
         .agent(id)
-        .map_or_else(|| id.to_string(), |a| a.role.clone())
-}
-
-fn dollars(money: Money) -> String {
-    format!("${:.2}", money.micros() as f64 / 1_000_000.0)
+        .map_or_else(|| id.to_string(), |a| a.name.clone())
 }
 
 fn minutes(every: std::time::Duration) -> String {
@@ -138,10 +133,10 @@ fn what(state: &ProjectState, request: &Request) -> String {
 fn describe(state: &ProjectState, call: &ToolCall) -> String {
     use ToolCall as T;
     match call {
-        T::Delegate { to, task, .. } => {
-            let to = match to {
-                Delegatee::Child(a) => agent(state, *a),
-                Delegatee::NewWorker { role, .. } => format!("a new worker ({role})"),
+        T::Delegate { name, task, .. } => {
+            let to = match name {
+                Some(name) => format!("a new agent ({})", shorten(name, 60)),
+                None => "a new agent".to_owned(),
             };
             match task {
                 x100_core::tool::Delegated::New { title, .. } => {
@@ -182,12 +177,8 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
         T::Schedule { when, does } => {
             let job = match does {
                 JobRequest::Wake { agent: a, .. } => format!("wake {}", agent(state, *a)),
-                JobRequest::Delegate { to, title, .. } => {
-                    format!(
-                        "give {} the task \"{}\"",
-                        agent(state, *to),
-                        shorten(title, 80)
-                    )
+                JobRequest::Delegate { title, .. } => {
+                    format!("give a new agent the task \"{}\"", shorten(title, 80))
                 }
             };
             match when {
@@ -217,10 +208,7 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
             format!("Cancel {}: {}", title(state, *task), shorten(reason, 120))
         }
         T::ReassignTask { task, to } => {
-            let to = state
-                .agent(*to)
-                .map_or_else(|| to.to_string(), |a| a.role.clone());
-            format!("Give {} to {to}", title(state, *task))
+            format!("Give {} to {}", title(state, *task), agent(state, *to))
         }
         T::StartTask { task } => format!("Start {}", title(state, *task)),
         T::Post { to, text, .. } => {
@@ -270,40 +258,8 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
             format!("Search the project's log for \"{}\"", shorten(query, 120))
         }
         T::Thread { .. } => "Read thread evidence".to_owned(),
-        T::FormTeam { team_leads } => {
-            let roles: Vec<&str> = team_leads.iter().map(|l| l.role.as_str()).collect();
-            format!(
-                "Form a team of {} lead(s): {}",
-                team_leads.len(),
-                roles.join(", ")
-            )
-        }
-        T::SetEffort { agent: a, range } => format!(
-            "Set {}'s effort range to {:?} through {:?}",
-            agent(state, *a),
-            range.min(),
-            range.max()
-        ),
-        T::SetBudget { team_lead, budget } => {
-            format!(
-                "Set {}'s budget to {}",
-                agent(state, *team_lead),
-                dollars(*budget)
-            )
-        }
         T::ReadLog { .. } => "Read the project's log".to_owned(),
         T::ProposeChange(Proposal::Skill { .. }) => "Propose a skill change".into(),
-        T::ProposeChange(Proposal::Team {
-            changes, telemetry, ..
-        }) => format!(
-            "Change the team: {}. Telemetry: {}",
-            changes
-                .iter()
-                .map(|c| team_change(state, c))
-                .collect::<Vec<_>>()
-                .join("; "),
-            shorten(telemetry, 600)
-        ),
         T::ListIntegrations {} => "List the connected integrations".to_owned(),
         T::LinkProject {
             homebox_project, ..
@@ -333,18 +289,6 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
                 access.words(),
                 shorten(reason, 300)
             )
-        }
-        T::CreateWorker {
-            role,
-            manager,
-            max_concurrency,
-            ..
-        } => {
-            let kind = if *manager { "manager worker" } else { "worker" };
-            match max_concurrency.filter(|n| *n > 1) {
-                Some(n) => format!("Create a {kind} ({role}, up to {n} concurrent tasks)"),
-                None => format!("Create a {kind} ({role})"),
-            }
         }
         T::ListSecrets {} => "List available placeholder secret references".to_owned(),
         T::UpdateProjectSettings {
@@ -399,27 +343,6 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
             "Classify {} item(s) with the decision model: \"{}\"",
             items.len(),
             shorten(question, 120)
-        ),
-    }
-}
-
-fn team_change(state: &ProjectState, change: &x100_core::team::TeamChange) -> String {
-    use x100_core::team::TeamChange as C;
-    match change {
-        C::AddTeamLead(team_lead) => format!("add a lead, {}", shorten(&team_lead.role, 60)),
-        C::Fold { team_lead, into } => {
-            format!(
-                "fold {} into {}",
-                agent(state, *team_lead),
-                agent(state, *into)
-            )
-        }
-        C::Promote { worker, .. } => format!("make {} a lead", agent(state, *worker)),
-        C::Retire { agent: a } => format!("retire {}", agent(state, *a)),
-        C::Charter { agent: a, charter } => format!(
-            "rewrite {}'s charter as \"{}\"",
-            agent(state, *a),
-            shorten(charter, 200)
         ),
     }
 }

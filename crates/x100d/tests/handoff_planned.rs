@@ -54,7 +54,7 @@ async fn planned(
 ) -> (Rig, TaskId, x100_core::fold::LeaseRecord) {
     let rig = Rig::start(&word.to_lowercase(), &turns(word, work)).await;
     rig.client
-        .set_effort_range(rig.project, rig.lead, EffortRange::FULL)
+        .change_setting(rig.project, SettingChange::Effort(EffortRange::FULL))
         .await
         .unwrap();
     let task = rig.brief(word).await;
@@ -194,7 +194,7 @@ async fn a_connection_below_its_agents_narrowed_range_hands_off() {
         Box::pin(async move {
             let range = EffortRange::new(Effort::Max, Effort::Max).unwrap();
             rig.client
-                .set_effort_range(rig.project, rig.lead, range)
+                .change_setting(rig.project, SettingChange::Effort(range))
                 .await
                 .unwrap();
         })

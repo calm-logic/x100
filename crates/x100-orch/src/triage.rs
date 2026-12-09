@@ -49,7 +49,7 @@ pub(crate) async fn route_turn(
             let project = s.project()?;
             let record = s.agent(agent)?;
             let current = s.current_task(agent).map(|t| t.task.id);
-            let task = x100_core::run::acts_for(record.max_concurrency, slot_task, current);
+            let task = x100_core::run::acts_for(slot_task, current);
             if task
                 .and_then(|t| s.task(t))
                 .and_then(|t| t.state.assignment())
@@ -57,7 +57,7 @@ pub(crate) async fn route_turn(
             {
                 return None;
             }
-            let range = project.team.effort(agent)?;
+            let range = project.settings.effort;
             if range.min() == range.max() {
                 return None;
             }
@@ -69,16 +69,16 @@ pub(crate) async fn route_turn(
             if summary.is_empty() {
                 return None;
             }
-            Some((record.role.clone(), range, summary))
+            Some((record.name.clone(), range, summary))
         })
     })
     .await;
-    let (role, range, summary) = candidate?;
+    let (name, range, summary) = candidate?;
     let one = OneOff {
         agent,
         lease: None,
         purpose: OneOffPurpose::RouteTurn { agent },
-        asking: triage::turn_asking(&role, &summary),
+        asking: triage::turn_asking(&name, &summary),
         within: TRIAGE_WITHIN,
         again_after: &[],
     };
@@ -107,7 +107,7 @@ pub(crate) async fn should_suppress_comment_wake(
     let target = on.clone();
     let info = blocking(move || {
         read_ctx.store.log.with_state(|s| {
-            let role = s.agent(author)?.role.clone();
+            let name = s.agent(author)?.name.clone();
             let desc = match &target {
                 CommentTarget::Task(t) => s
                     .task(*t)
@@ -115,18 +115,18 @@ pub(crate) async fn should_suppress_comment_wake(
                     .unwrap_or_else(|| format!("Task {t}")),
                 CommentTarget::File(f) => format!("File {f}"),
             };
-            Some((role, desc))
+            Some((name, desc))
         })
     })
     .await;
-    let Some((role, desc)) = info else {
+    let Some((name, desc)) = info else {
         return false;
     };
     let one = OneOff {
         agent: author,
         lease: None,
         purpose: OneOffPurpose::TriageComment { agent: author },
-        asking: triage::comment_asking(&desc, &role, body),
+        asking: triage::comment_asking(&desc, &name, body),
         within: TRIAGE_WITHIN,
         again_after: &[],
     };

@@ -100,12 +100,12 @@ async fn world(limit: &str, key_allowed: bool) -> World {
 }
 
 fn devs(s: &ProjectState) -> Vec<&LeaseRecord> {
-    let dev = s.agents().find(|a| a.role == "Dev").unwrap();
+    let dev = s.agents().find(|a| a.name == "Dev").unwrap();
     dev.leases.iter().filter_map(|d| s.lease(*d)).collect()
 }
 
 fn dev(s: &ProjectState) -> AgentId {
-    s.agents().find(|a| a.role == "Dev").unwrap().id
+    s.agents().find(|a| a.name == "Dev").unwrap().id
 }
 
 fn done(s: &ProjectState, title: &str) -> bool {
@@ -189,7 +189,7 @@ async fn with_nothing_else_allowed_the_work_waits_for_the_weekly_reset_and_then_
     w.send("Start: limit-b").await;
     w.until("Dev waits for the reset", |s| {
         s.agents()
-            .any(|a| a.role == "Dev" && matches!(a.state, AgentState::Waiting(Waiting::ForRoom(_))))
+            .any(|a| a.name == "Dev" && matches!(a.state, AgentState::Waiting(Waiting::ForRoom(_))))
     })
     .await;
     w.settle().await;
@@ -574,7 +574,7 @@ fn held(d: &LeaseRecord) -> (x100_core::time::Timestamp, x100_core::capacity::Ba
 async fn dev_held(w: &World, limits: usize) -> (x100_core::time::Timestamp, (u32, u64)) {
     w.until("Dev waits out the key's cool-off", move |s| {
         s.agents().any(|a| {
-            a.role == "Dev"
+            a.name == "Dev"
                 && a.leases.len() == limits
                 && matches!(a.state, AgentState::Waiting(Waiting::ForRoom(_)))
         })
@@ -796,7 +796,7 @@ steps = [{{ fail = "usage_limit", detail = "You've hit your usage limit · try a
     for limits in 1..=5 {
         w.until("Dev waits for the reset", move |s| {
             s.agents().any(|a| {
-                a.role == "Dev"
+                a.name == "Dev"
                     && a.leases.len() == limits
                     && matches!(a.state, AgentState::Waiting(Waiting::ForRoom(_)))
             })
@@ -846,7 +846,7 @@ steps = [
     w.send("Start: capped").await;
     w.until("Dev is queued for the machine", |s| {
         s.agents().any(|a| {
-            a.role == "Dev"
+            a.name == "Dev"
                 && matches!(&a.state, AgentState::Waiting(Waiting::ForRoom(why))
                     if why.iter().any(|i| matches!(i, Incompatible::MachineFull { .. })))
         })

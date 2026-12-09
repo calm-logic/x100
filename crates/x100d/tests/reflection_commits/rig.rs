@@ -92,7 +92,6 @@ pub fn skill_body(name: &str, line: &str) -> String {
 fn args(env: &Env) -> Vec<std::ffi::OsString> {
     let mut args = env.daemon_args(Path::new(env!("CARGO_BIN_EXE_x100d-fake-harness")));
     args.extend(["--fake-clock".into(), "1794000000000".into()]);
-    args.extend(["--seed".into(), "7".into()]);
     args
 }
 

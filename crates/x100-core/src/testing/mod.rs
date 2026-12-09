@@ -14,7 +14,6 @@ use crate::action::{
     Action, ActionEvent, ActionKind, Classification, ClassifiedBy, Decision, Request, Risk,
 };
 use crate::agent::AgentEvent;
-use crate::appearance::Appearance;
 use crate::effort::Effort;
 use crate::event::{Envelope, ProjectEvent, Seq};
 use crate::fold::ProjectState;
@@ -78,17 +77,6 @@ impl LogBuilder {
 
     pub fn advance(&mut self, by: Duration) {
         self.now = self.now + by;
-    }
-
-    pub fn child_look(&self, creator: AgentId, agent: AgentId) -> Appearance {
-        let s = &self.state;
-        let siblings: Vec<_> = s
-            .children(creator)
-            .into_iter()
-            .filter_map(|c| Some(s.agent(c)?.appearance.outline))
-            .collect();
-        let look = s.agent(creator).map(|a| a.appearance).unwrap_or_default();
-        Appearance::child(look, &siblings, agent.ulid().0 as u64)
     }
 
     pub fn id<T>(&mut self, make: fn(Ulid) -> T) -> T {
@@ -193,7 +181,11 @@ impl LogBuilder {
         let existing = match &why {
             LeaseStart::Handoff(h) => Some(h.replaces.run),
             LeaseStart::Resumed { from } => Some(from.run),
-            _ => None,
+            _ => self
+                .state
+                .latest_run(agent)
+                .filter(|r| r.is_open())
+                .map(|r| r.run.id),
         };
         let grant = grant(on, effort, why);
         match existing {
@@ -249,10 +241,6 @@ impl LogBuilder {
         };
         self.lease_event(lease, LeaseEvent::TurnStarted { given });
         work(self);
-        let payer = {
-            let team = &self.state.project().expect("created").team;
-            team.payer(agent).expect("on the team")
-        };
         let basis = if record_harness(self, lease) == CODEX {
             CostBasis::Listed
         } else {
@@ -261,7 +249,6 @@ impl LogBuilder {
         self.push(
             Actor::Daemon,
             ProjectEvent::Charged(Charge {
-                payer,
                 source: ChargeSource::Turn { lease, agent },
                 usage: Usage {
                     input: cost / 4,

@@ -16,14 +16,9 @@ cache_lifetime_secs=604800
 efforts=["low","medium","high","max"]
 price={input=1.0,output=5.0}
 [[turn]]
-when={input_contains="Form the team"}
-steps=[
- {call={form_team={team_leads=[{role="Tech",charter="Build.",effort={min="low",max="high"},budget=10000000}]}}},
-]
-[[turn]]
 when={input_contains="Delegate the check"}
 steps=[
- {call={delegate={to={child="{{input:Tech id}}"},task={new={title="Check",ask="Inspect the checkout.",attachments=[]}},effort="medium"}},save="check"},
+ {call={delegate={name="Tech",task={new={title="Check",ask="Inspect the checkout.",attachments=[]}},effort="medium"}},save="check"},
  {call={wait={task="{{input:Current task}}",on={report="{{check.task}}"},progress={note="Waiting for the checkout check."}}}}
 ]
 [[turn]]
@@ -37,12 +32,10 @@ steps=[{run="sleep 600"}]
 #[tokio::test(flavor = "multi_thread")]
 async fn cold_connection_receives_the_unresolved_head_note_and_keeps_its_work() {
     let mut w = World::new(Setup::new(SCRIPT)).await;
-    w.say("Form the team").await;
-    w.until("Tech joins", |s| s.agents().any(|a| a.role == "Tech"))
+    w.send("Delegate the check").await;
+    w.until("Tech is minted", |s| s.agents().any(|a| a.name == "Tech"))
         .await;
     let agent = w.agent("Tech");
-    w.send(&format!("Delegate the check\nTech id: {agent}"))
-        .await;
     w.until("Tech's connection is on the check", |s| {
         s.leases()
             .any(|d| d.run.agent == agent && d.run.task.is_some() && d.state == LeaseState::Running)

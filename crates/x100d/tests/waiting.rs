@@ -8,7 +8,6 @@ use x100_client::waiting::{Across, Item};
 use x100_core::action::{AskMeAbout, Decision};
 use x100_core::fold::{Key, Stuck, WaitingKind};
 use x100_core::id::{ActionId, ProjectId};
-use x100_core::ledger::BudgetReached;
 use x100_core::money::Money;
 use x100_core::project::SettingChange;
 use x100_proto::{ChangeProjectSetting, DecideAction, PauseProject, ResumeProject};
@@ -201,29 +200,15 @@ async fn each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_ha
         .await
         .unwrap();
     let budget = until_listed(&rig, "alpha's budget is reached", |items| {
-        find(items, alpha, |k| {
-            matches!(
-                k,
-                WaitingKind::Budget {
-                    budget: BudgetReached::Project,
-                    ..
-                }
-            )
-        })
+        find(items, alpha, |k| matches!(k, WaitingKind::Budget { .. }))
     })
     .await;
-    let WaitingKind::Budget { spent, limit, .. } = budget.waiting.kind else {
+    let WaitingKind::Budget { spent, limit } = budget.waiting.kind else {
         unreachable!()
     };
     assert!(spent >= limit && limit == Money::from_dollars(100));
     set(&rig, alpha, SettingChange::Budget(Money::from_dollars(500))).await;
-    gone(
-        &rig,
-        "the budget is raised",
-        alpha,
-        Key::Budget(BudgetReached::Project),
-    )
-    .await;
+    gone(&rig, "the budget is raised", alpha, Key::Budget).await;
 
     let allowed: Vec<_> = rig
         .client

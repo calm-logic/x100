@@ -372,7 +372,7 @@ fn assignees(state: &ProjectState, named: &str) -> Result<Vec<AgentId>, String> 
     }
     let ids: Vec<AgentId> = state
         .agents()
-        .filter(|a| a.role.eq_ignore_ascii_case(named))
+        .filter(|a| a.name.eq_ignore_ascii_case(named))
         .map(|a| a.id)
         .collect();
     if ids.is_empty() {

@@ -1,4 +1,4 @@
-use x100_core::agent::{Agent, Position};
+use x100_core::agent::Agent;
 use x100_core::capacity::Priority;
 use x100_core::comment::Target as CommentTarget;
 use x100_core::effort::Effort;
@@ -6,9 +6,10 @@ use x100_core::event::ProjectEvent;
 use x100_core::evidence::{EvidenceDraft, EvidenceKind, Shown};
 use x100_core::fold::{MergeStage, ProjectState};
 use x100_core::harness::ModelChoice;
-use x100_core::id::{ActionId, AgentId, FileId, TaskId};
+use x100_core::id::{ActionId, AgentId, FileId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::party::{Actor, Party};
+use x100_core::run::{Run, RunPurpose};
 use x100_core::size::Size;
 use x100_core::spec::SpecLink;
 use x100_core::task::{
@@ -16,7 +17,7 @@ use x100_core::task::{
     TaskEvent, TaskFailure, TaskState, Verdict,
 };
 use x100_core::time::Clock;
-use x100_core::tool::{AgentOutcome, Delegated, Delegatee, ToolCall};
+use x100_core::tool::{AgentOutcome, Delegated, ToolCall};
 
 use super::{At, MergePlan, Plan, Refusal, who};
 use crate::ctx::Events;
@@ -31,84 +32,27 @@ fn task_event(by: Actor, task: TaskId, event: TaskEvent) -> (Actor, ProjectEvent
 #[allow(clippy::too_many_arguments)]
 pub(super) fn delegate(
     at: &At,
-    to: &Delegatee,
+    name: Option<&str>,
     task: &Delegated,
     effort: Effort,
     priority: Priority,
     size: Option<Size>,
     models: &[ModelChoice],
-    fresh: bool,
 ) -> Result<Plan, Refusal> {
     let me = at.id();
-    let team = &at.project.team;
     let mut events = Vec::new();
-    let (assignee, range) = match to {
-        Delegatee::Child(a) => {
-            at.live_agent(*a)?;
-            if *a == me {
-                return Err("a worker does not delegate to itself".into());
-            }
-            if !at.is_my_child(*a) {
-                return Err(format!(
-                    "{} is not one of your workers: delegate to your own workers or start a new \
-                     worker; coordinate with peers via comments on a task thread",
-                    who(at.state, Party::Agent(*a))
-                ));
-            }
-            (*a, team.effort(*a).ok_or("the worker has no effort range")?)
-        }
-        Delegatee::NewWorker {
-            role,
-            charter,
-            effort: own,
-            manager,
-            max_concurrency,
-        } => {
-            if role.trim().is_empty() {
-                return Err("a new worker needs a role".into());
-            }
-            if own.is_some() && !at.is_lead() {
-                return Err(
-                    "leave `effort` out. The project lead sets a worker's range with `set_effort`"
-                        .into(),
-                );
-            }
-            let own = super::team::worker_effort(*own, *manager);
-            let max_concurrency = max_concurrency.unwrap_or(1);
-            if max_concurrency == 0 {
-                return Err("`max_concurrency` must be at least 1".into());
-            }
-            let id = new_id(at.ctx.clock, AgentId::new);
-            let agent = Agent {
-                id,
-                role: role.clone(),
-                charter: charter.clone(),
-                position: Position::Worker {
-                    parent: me,
-                    effort: own,
-                    manager: *manager,
-                    budget: None,
-                },
-                appearance: at.child_look(&[]),
-                max_concurrency,
-            };
-            events.push((Actor::Agent(me), ProjectEvent::AgentAdded(agent)));
-            let effective_range = match own {
-                Some(r) => r,
-                None => team.effort(me).ok_or("you have no effort range")?,
-            };
-            (id, effective_range)
-        }
-    };
+    if name.is_some_and(x100_core::agent::takes_leads_name) {
+        return Err(format!(
+            "`{}` is the project lead's name: name the new agent for the work it does",
+            x100_core::agent::LEAD_NAME
+        ));
+    }
+    let range = at.project.settings.effort;
+    let assignee = new_id(at.ctx.clock, AgentId::new);
     let mut assignment = Assignment::new(Party::Agent(me), assignee, range.clamp(effort));
     assignment.models = super::team::validate_models(at, models, range)?;
     assignment.parent_tier = at.lease_tier();
-    assignment.parent_run = at
-        .ctx
-        .lease
-        .and_then(|d| at.state.lease(d))
-        .map(|r| r.lease.run);
-    assignment.fresh = fresh;
+    assignment.parent_run = at.lease_run();
     let given = TaskEvent::Delegated;
     let id = match task {
         Delegated::New {
@@ -149,7 +93,7 @@ pub(super) fn delegate(
                 Actor::Agent(me),
                 ProjectEvent::TaskOpened {
                     task,
-                    opening: Opening::Delegated(assignment),
+                    opening: Opening::Delegated(assignment.clone()),
                 },
             ));
             id
@@ -173,7 +117,7 @@ pub(super) fn delegate(
                 None if at.is_lead() => {
                     return Err(format!(
                         "task {id} is at the top of the tree, which is the builder's work: take \
-                         it up yourself with `start_task`, then delegate its parts to your leads"
+                         it up yourself with `start_task`, then delegate its parts"
                     ));
                 }
                 Some(p) if at.state.holds_branch(me, p) => events.extend(started_by(at, p)),
@@ -184,15 +128,41 @@ pub(super) fn delegate(
                     ));
                 }
             }
-            events.push(task_event(Actor::Agent(me), *id, given(assignment)));
+            events.push(task_event(Actor::Agent(me), *id, given(assignment.clone())));
             *id
         }
         Delegated::Held(id) => {
             handed_on(at, *id)?;
-            events.push(task_event(Actor::Agent(me), *id, given(assignment)));
+            events.push(task_event(Actor::Agent(me), *id, given(assignment.clone())));
             *id
         }
     };
+    let title = at.state.task(id).map_or_else(
+        || match task {
+            Delegated::New { title, .. } => title.clone(),
+            _ => String::new(),
+        },
+        |t| t.task.title.clone(),
+    );
+    let agent = Agent {
+        id: assignee,
+        name: name.map_or_else(
+            || x100_core::agent::name_from_title(&title),
+            |n| n.trim().to_owned(),
+        ),
+    };
+    events.insert(0, (Actor::Agent(me), ProjectEvent::AgentAdded(agent)));
+    let run = new_id(at.ctx.clock, RunId::new);
+    events.push((
+        Actor::Daemon,
+        ProjectEvent::RunOpened(Run {
+            id: run,
+            agent: assignee,
+            purpose: RunPurpose::Work,
+            task: Some(id),
+            parent: assignment.parent_run,
+        }),
+    ));
     if !priority.is_normal() {
         events.push(task_event(
             Actor::Agent(me),
@@ -230,7 +200,7 @@ pub(super) fn delegate(
     Ok(Plan {
         commit: vec![me],
         events,
-        reply: Some(pending_reply(at.state, id, assignee, priority)),
+        reply: Some(pending_reply(id, assignee, run, priority)),
         ..Plan::default()
     })
 }
@@ -241,23 +211,20 @@ fn started_by(at: &At, task: TaskId) -> Option<(Actor, ProjectEvent)> {
         .then(|| task_event(Actor::Agent(at.id()), task, TaskEvent::Started))
 }
 
-fn pending_reply(state: &ProjectState, task: TaskId, agent: AgentId, priority: Priority) -> String {
-    let place = 1 + state
-        .queue(agent)
-        .iter()
-        .filter(|t| state.task(**t).is_some_and(|r| r.priority >= priority))
-        .count();
-    let slots = state.slots(agent).map(|s| s.words()).unwrap_or_default();
-    let role = state.agent(agent).map_or("the worker", |a| a.role.as_str());
+fn pending_reply(task: TaskId, agent: AgentId, run: RunId, priority: Priority) -> String {
+    let words = match priority {
+        Priority::Normal => String::new(),
+        p => format!(" at {} priority", p.name()),
+    };
     serde_json::json!({
         "task": task,
         "agent": agent,
-        "pending": place,
+        "run": run,
+        "pending": true,
         "note": format!(
-            "The task is Pending with {agent} ({role}), number {place} of its Pending tasks \
-             ({slots}). x100 starts it on the task when it has room, urgent first, then normal, \
-             then later, and the one assigned first within each; it calls `start`. Wait on its \
-             report as for any task; cancel it with `cancel_task` if it is no longer needed."
+            "The task is Pending with a new agent, {agent}, on run {run}{words}. x100 starts it \
+             when there is room; it calls `start`. Wait on its report as for any task; cancel \
+             it with `cancel_task` if it is no longer needed."
         ),
     })
     .to_string()
@@ -300,12 +267,7 @@ pub(super) fn review(at: &At, task: TaskId, verdict: &Verdict) -> Result<Plan, R
         }),
         Verdict::SendBack { effort, .. } => {
             if let Some(wanted) = effort {
-                let range = at
-                    .project
-                    .team
-                    .effort(assignment.assignee)
-                    .ok_or("the assignee has no effort range")?;
-                let effort = range.clamp(*wanted);
+                let effort = at.project.settings.effort.clamp(*wanted);
                 if effort != assignment.effort {
                     events.push(task_event(
                         Actor::Daemon,
@@ -773,7 +735,7 @@ fn open_below(state: &ProjectState, task: TaskId) -> Vec<TaskId> {
 
 fn open_below_words(state: &ProjectState, me: AgentId, task: TaskId, open: &[TaskId]) -> String {
     let who = |a: AgentId| match state.agent(a) {
-        Some(r) => format!("{a} ({})", r.role),
+        Some(r) => format!("{a} ({})", r.name),
         None => a.to_string(),
     };
     let lines: Vec<String> = open
@@ -1086,12 +1048,11 @@ pub(super) fn start(at: &At, task: TaskId) -> Result<Plan, Refusal> {
     let assignment = Assignment {
         delegator: Party::Builder,
         assignee: me,
-        effort: crate::builder::builder_effort(at.state, me),
+        effort: crate::builder::builder_effort(at.state),
         models: vec![],
         parent_tier: None,
         parent_run: None,
         handed_from: None,
-        fresh: false,
     };
     Ok(Plan {
         events: vec![task_event(
@@ -1234,12 +1195,7 @@ pub(super) fn update(
         ));
     }
     if let Some(wanted) = effort {
-        let range = at
-            .project
-            .team
-            .effort(at.id())
-            .ok_or("you have no effort range")?;
-        let effort = range.clamp(wanted);
+        let effort = at.project.settings.effort.clamp(wanted);
         if assignment.as_ref().is_some_and(|a| effort != a.effort) {
             events.push(task_event(
                 Actor::Daemon,

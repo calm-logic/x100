@@ -1,20 +1,15 @@
-use x100_core::agent::{AgentEvent, AgentState};
-use x100_core::appearance::Appearance;
 use x100_core::comment::{LineRef, Target};
 use x100_core::effort::{Effort, EffortRange};
-use x100_core::event::{ProjectEvent, Seq};
+use x100_core::event::ProjectEvent;
 use x100_core::evidence::EvidenceDraft;
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, CommentId, EvidenceId, FileId, JobId, MessageId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{JobEvent, JobState};
-use x100_core::ledger::Budgets;
 use x100_core::message::{Message, Route};
-use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
 use x100_core::project::Identity;
 use x100_core::task::{Assignment, Opening, Task, TaskState};
-use x100_core::team::TeamOp;
 use x100_core::time::Clock;
 
 use x100_core::access::{Access, Found, Given, Grant, mentions};
@@ -79,12 +74,11 @@ pub(crate) fn builder_task(
     let opening = Opening::Delegated(Assignment {
         delegator: Party::Builder,
         assignee: lead,
-        effort: builder_effort(state, lead),
+        effort: builder_effort(state),
         models: vec![],
         parent_tier: None,
         parent_run: None,
         handed_from: None,
-        fresh: false,
     });
     (
         id,
@@ -92,11 +86,10 @@ pub(crate) fn builder_task(
     )
 }
 
-pub(crate) fn builder_effort(state: &ProjectState, lead: AgentId) -> Effort {
+pub(crate) fn builder_effort(state: &ProjectState) -> Effort {
     state
         .project()
-        .and_then(|p| p.team.effort(lead))
-        .unwrap_or(EffortRange::FULL)
+        .map_or(EffortRange::FULL, |p| p.settings.effort)
         .clamp(Effort::High)
 }
 
@@ -438,102 +431,6 @@ pub(crate) fn cancel_job(ctx: &ProjectCtx, job: JobId) -> Result<(), Refused> {
                 other.name()
             ))),
         }
-    })?
-}
-
-pub(crate) fn revert_team_change(ctx: &ProjectCtx, change: Seq) -> Result<(), Refused> {
-    ctx.commit(|s, clock| -> Decided<()> {
-        if s.team_change(change).is_none() {
-            return refused(Refused::NotFound(format!(
-                "there is no change to the team at event {}",
-                change.0
-            )));
-        }
-        let undo = match s.revert(change) {
-            Ok(undo) => undo,
-            Err(why) => return refused(Refused::WrongState(why.0)),
-        };
-        let Some(lead) = s.project().map(|p| p.team.lead()) else {
-            return refused(Refused::NotFound("no project".into()));
-        };
-        let events = vec![
-            (Actor::Builder, ProjectEvent::TeamChanged(undo)),
-            deliver(clock, lead, InboxItem::TeamReverted { change }),
-        ];
-        (events, Ok(()))
-    })?
-}
-
-fn live(state: &ProjectState, agent: AgentId) -> Result<(), Refused> {
-    match state.agent(agent).map(|a| &a.state) {
-        Some(AgentState::Retired) => Err(Refused::WrongState(format!("{agent} is retired"))),
-        Some(_) => Ok(()),
-        None => Err(Refused::NotFound(format!("no agent {agent}"))),
-    }
-}
-
-pub(crate) fn set_budget(
-    ctx: &ProjectCtx,
-    team_lead: AgentId,
-    budget: Money,
-) -> Result<(), Refused> {
-    ctx.commit(|s, _| -> Decided<()> {
-        if let Err(e) = live(s, team_lead) {
-            return refused(e);
-        }
-        let Some(project) = s.project() else {
-            return refused(Refused::NotFound("no project".into()));
-        };
-        let op = TeamOp::SetBudget {
-            agent: team_lead,
-            budget,
-        };
-        let shaped = match project.team.apply(&op) {
-            Ok(t) => t,
-            Err(e) => return refused(Refused::Rejected(e.to_string())),
-        };
-        if let Err(e) = Budgets::in_force(&project.settings, &shaped).check_team_leads() {
-            return refused(Refused::Rejected(e.to_string()));
-        }
-        let event = ProjectEvent::Agent {
-            agent: team_lead,
-            event: AgentEvent::BudgetSet(budget),
-        };
-        (vec![(Actor::Builder, event)], Ok(()))
-    })?
-}
-
-pub(crate) fn set_effort(
-    ctx: &ProjectCtx,
-    agent: AgentId,
-    range: EffortRange,
-) -> Result<(), Refused> {
-    ctx.commit(|s, _| -> Decided<()> {
-        if let Err(e) = live(s, agent) {
-            return refused(e);
-        }
-        let event = ProjectEvent::Agent {
-            agent,
-            event: AgentEvent::EffortSet(range),
-        };
-        (vec![(Actor::Builder, event)], Ok(()))
-    })?
-}
-
-pub(crate) fn set_appearance(
-    ctx: &ProjectCtx,
-    agent: AgentId,
-    look: Appearance,
-) -> Result<(), Refused> {
-    ctx.commit(|s, _| -> Decided<()> {
-        if let Err(e) = live(s, agent) {
-            return refused(e);
-        }
-        let event = ProjectEvent::Agent {
-            agent,
-            event: AgentEvent::AppearanceSet(look),
-        };
-        (vec![(Actor::Builder, event)], Ok(()))
     })?
 }
 

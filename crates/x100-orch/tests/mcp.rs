@@ -70,13 +70,13 @@ fn endpoint(w: &World, lease: Lease) -> ToolEndpoint {
 const LEAD_ONLY: [&str; 9] = [
     "read_log",
     "propose_change",
-    "form_team",
-    "set_effort",
-    "set_budget",
     "list_integrations",
     "link_project",
     "upsert_homebox",
     "deploy",
+    "update_project_settings",
+    "add_codebase",
+    "upsert_environment",
 ];
 
 fn parsed(answer: &Answer) -> Value {
@@ -114,7 +114,7 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
         .id;
     let (lead_lease, tech_lease) = (acting(&s, w.lead), acting(&s, tech));
     let lead = Client::new(&endpoint(&w, lead_lease));
-    let team_lead = Client::new(&endpoint(&w, tech_lease));
+    let delegator = Client::new(&endpoint(&w, tech_lease));
     let base = w.tools.as_ref().unwrap().url();
     assert!(base.starts_with("http://127.0.0.1:"), "{base}");
     assert_eq!(
@@ -146,27 +146,24 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
             .await;
         (info, tools, note, wait)
     };
-    let team_lead_side = async {
-        let info = team_lead.initialize().await;
-        let names = team_lead.names().await;
-        let update = team_lead
+    let delegator_side = async {
+        let info = delegator.initialize().await;
+        let names = delegator.names().await;
+        let update = delegator
             .call(
                 "update_task",
                 json!({ "task": tech_task, "progress": { "note": "Half built.", "done": 50 } }),
             )
             .await;
-        let form = team_lead
-            .call(
-                "form_team",
-                json!({ "team_leads": [{ "role": "Ops", "charter": "Runs it.", "effort": { "min": "low", "max": "max" }, "budget": 1 }] }),
-            )
+        let form = delegator
+            .call("update_project_settings", json!({ "name": "Renamed" }))
             .await;
         (info, names, update, form)
     };
-    let ((info, tools, note, wait), (team_lead_info, team_lead_names, update, form)) =
-        tokio::join!(lead_side, team_lead_side);
+    let ((info, tools, note, wait), (delegator_info, delegator_names, update, form)) =
+        tokio::join!(lead_side, delegator_side);
 
-    for i in [&info, &team_lead_info] {
+    for i in [&info, &delegator_info] {
         assert_eq!(i["protocolVersion"], PROTOCOL);
         assert_eq!(i["serverInfo"]["name"], "x100");
         assert!(i["capabilities"]["tools"].is_object(), "{i}");
@@ -185,8 +182,8 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
             "the project lead is offered {name}"
         );
         assert!(
-            !team_lead_names.iter().any(|n| n == name),
-            "a lead is not offered {name}"
+            !delegator_names.iter().any(|n| n == name),
+            "a Work run is not offered {name}"
         );
     }
     let mut expected: Vec<&str> = lead_names
@@ -194,16 +191,16 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
         .copied()
         .filter(|n| !LEAD_ONLY.contains(n))
         .collect();
-    let mut got: Vec<&str> = team_lead_names.iter().map(String::as_str).collect();
+    let mut got: Vec<&str> = delegator_names.iter().map(String::as_str).collect();
     expected.sort();
     got.sort();
     assert_eq!(
         got, expected,
-        "a lead gets every other tool the project lead gets"
+        "a Work run gets every other tool the project lead gets"
     );
     assert_eq!(
         lead_names.len(),
-        47,
+        43,
         "every tool is offered to the project lead"
     );
     for name in ["thread", "load_skill", "search_log"] {
@@ -212,8 +209,8 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
             "the project lead is offered {name}"
         );
         assert!(
-            team_lead_names.iter().any(|n| n == name),
-            "a lead is offered {name}"
+            delegator_names.iter().any(|n| n == name),
+            "a Work run is offered {name}"
         );
     }
     for removed in [
@@ -228,7 +225,7 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
     ] {
         assert!(!lead_names.contains(&removed), "removed tool {removed}");
         assert!(
-            !team_lead_names.iter().any(|n| n == removed),
+            !delegator_names.iter().any(|n| n == removed),
             "removed tool {removed}"
         );
     }
@@ -267,11 +264,9 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
     let seq = s.seq();
     let unknown = lead.call("launch", json!({})).await;
     assert!(unknown.is_error && unknown.text.contains("no tool `launch`"));
-    let wrong = lead
-        .call("form_team", json!({ "team_leads": "novel" }))
-        .await;
+    let wrong = lead.call("delegate", json!({ "effort": "novel" })).await;
     assert!(
-        wrong.is_error && wrong.text.contains("do not fit `form_team`"),
+        wrong.is_error && wrong.text.contains("do not fit `delegate`"),
         "{wrong:?}"
     );
     assert_eq!(w.state().seq(), seq);

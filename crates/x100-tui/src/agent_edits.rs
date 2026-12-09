@@ -1,31 +1,24 @@
-use x100_core::appearance::{Appearance, Outline};
 use x100_core::git::CommitId;
 use x100_core::id::{AgentId, ProjectId};
 use x100_core::skill::{SkillName, SkillScope};
 
 use crate::app::{App, Then};
-use crate::look;
 use crate::msg::Msg;
 
 #[derive(Debug, Clone)]
-pub enum AgentAsked {
-    Outline(AgentId),
-    Hue {
-        agent: AgentId,
-        outline: Outline,
-    },
-    SkillName(AgentId),
-    SkillScope {
+pub enum SkillAsked {
+    Name(AgentId),
+    Scope {
         agent: AgentId,
         name: String,
     },
-    SkillAbout {
+    About {
         agent: AgentId,
         scope: SkillScope,
         name: SkillName,
         base_revision: Option<CommitId>,
     },
-    SkillText {
+    Text {
         agent: AgentId,
         scope: SkillScope,
         name: SkillName,
@@ -35,29 +28,10 @@ pub enum AgentAsked {
 }
 
 impl App {
-    fn look_of(&self, project: ProjectId, agent: AgentId) -> Appearance {
-        self.client
-            .project(project)
-            .and_then(|p| p.agent(agent).map(|a| a.appearance))
-            .unwrap_or_default()
-    }
-
-    pub(crate) fn ask_look(&mut self, project: ProjectId, agent: AgentId) {
-        let now = self.look_of(project, agent);
-        self.ask(
-            &format!(
-                "Outline (now {}; Enter keeps it): {}",
-                x100_client::words::outline(now.outline),
-                look::outline_choices()
-            ),
-            Then::Agent(AgentAsked::Outline(agent)),
-        );
-    }
-
     pub(crate) fn ask_new_skill(&mut self, agent: AgentId) {
         self.ask(
             "Name of the skill, such as deploy",
-            Then::Agent(AgentAsked::SkillName(agent)),
+            Then::Agent(SkillAsked::Name(agent)),
         );
     }
 
@@ -68,7 +42,7 @@ impl App {
             .unwrap_or_default();
         self.ask_with(
             &format!("When to use {}", name.0),
-            Then::Agent(AgentAsked::SkillAbout {
+            Then::Agent(SkillAsked::About {
                 agent,
                 scope,
                 name,
@@ -103,52 +77,14 @@ impl App {
         ))
     }
 
-    pub(crate) fn agent_answered(&mut self, project: ProjectId, asked: AgentAsked, text: String) {
+    pub(crate) fn agent_answered(&mut self, project: ProjectId, asked: SkillAsked, text: String) {
         match asked {
-            AgentAsked::Outline(agent) => {
-                let outline = if text.is_empty() {
-                    Some(self.look_of(project, agent).outline)
-                } else {
-                    look::parse_outline(&text)
-                };
-                let Some(outline) = outline else {
-                    return self.fail("Choose an outline by its number, 1 to 8");
-                };
-                let now = self.look_of(project, agent);
-                self.ask(
-                    &format!(
-                        "Colour (now {}; Enter keeps it): {}",
-                        x100_client::words::hue(now.hue),
-                        look::hue_choices()
-                    ),
-                    Then::Agent(AgentAsked::Hue { agent, outline }),
-                );
-            }
-            AgentAsked::Hue { agent, outline } => {
-                let hue = if text.is_empty() {
-                    Some(self.look_of(project, agent).hue)
-                } else {
-                    look::parse_hue(&text)
-                };
-                let Some(hue) = hue else {
-                    return self.fail("Choose a colour by its number, 0 to 8");
-                };
-                let client = self.client.clone();
-                let appearance = Appearance { outline, hue };
-                self.spawn(async move {
-                    client.set_appearance(project, agent, appearance).await?;
-                    Ok(format!(
-                        "It is {} now",
-                        x100_client::words::look(appearance)
-                    ))
-                });
-            }
-            AgentAsked::SkillName(_) if text.is_empty() => {}
-            AgentAsked::SkillName(agent) => self.ask(
+            SkillAsked::Name(_) if text.is_empty() => {}
+            SkillAsked::Name(agent) => self.ask(
                 "Only for this project, or in the shared library? (p/l)",
-                Then::Agent(AgentAsked::SkillScope { agent, name: text }),
+                Then::Agent(SkillAsked::Scope { agent, name: text }),
             ),
-            AgentAsked::SkillScope { agent, name } => {
+            SkillAsked::Scope { agent, name } => {
                 let scope = match text.to_ascii_lowercase().as_str() {
                     "p" | "project" => SkillScope::Project,
                     "l" | "library" => SkillScope::Library,
@@ -157,7 +93,7 @@ impl App {
                 let name = SkillName(name);
                 self.ask(
                     &format!("When to use {}", name.0),
-                    Then::Agent(AgentAsked::SkillAbout {
+                    Then::Agent(SkillAsked::About {
                         agent,
                         scope,
                         name,
@@ -165,10 +101,8 @@ impl App {
                     }),
                 );
             }
-            AgentAsked::SkillAbout { .. } if text.is_empty() => {
-                self.fail("A skill says when to use it")
-            }
-            AgentAsked::SkillAbout {
+            SkillAsked::About { .. } if text.is_empty() => self.fail("A skill says when to use it"),
+            SkillAsked::About {
                 agent,
                 scope,
                 name,
@@ -180,7 +114,7 @@ impl App {
                     .unwrap_or_default();
                 self.ask_with(
                     "What it says (Alt-Enter starts a new line)",
-                    Then::Agent(AgentAsked::SkillText {
+                    Then::Agent(SkillAsked::Text {
                         agent,
                         scope,
                         name,
@@ -190,7 +124,7 @@ impl App {
                     &body,
                 );
             }
-            AgentAsked::SkillText {
+            SkillAsked::Text {
                 agent,
                 scope,
                 name,

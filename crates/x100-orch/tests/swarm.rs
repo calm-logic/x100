@@ -30,18 +30,17 @@ steps = [
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Environments recorded; Tech is running strategy swarm.", done = 20 } } } },
 ]
 
-# Tech creates one durable Optimizer worker with
-# max_concurrency = 3, and delegates 3 competing strategies concurrently to that single worker.
+# Tech delegates 3 competing strategies, each to a fresh agent named Optimizer.
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Optimize query engine" }
 steps = [
   { call = { delegate = { name = "Optimizer", task = { new = { title = "Strategy A: index scan", ask = "Implement strategy_a.rs and report latency.", attachments = [] } }, effort = "low" } }, save = "a" },
   { call = { delegate = { name = "Optimizer", task = { new = { title = "Strategy B: vectorized hash", ask = "Implement strategy_b.rs and report latency.", attachments = [] } }, effort = "low" } }, save = "b" },
   { call = { delegate = { name = "Optimizer", task = { new = { title = "Strategy C: bloom filter", ask = "Implement strategy_c.rs and report latency.", attachments = [] } }, effort = "low" } }, save = "c" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Three strategies running concurrently on Optimizer.", done = 30 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Three strategies running concurrently on three agents.", done = 30 } } } },
 ]
 
-# Three concurrent copies of Optimizer, each in its own branch and sandbox.
+# Three Optimizer agents, each in its own branch and sandbox.
 [[turn]]
 when = { start_pack_contains = "NAME: Optimizer\n", input_contains = "Strategy A: index scan" }
 steps = [
@@ -116,7 +115,8 @@ const PERF: &str = "# Query engine performance\n\n## PERF-1: P99 query latency\n
                     under 20ms.\n\n## PERF-2: Heap overhead\nKeep heap overhead under 64MB.\n";
 
 #[tokio::test(flavor = "multi_thread")]
-async fn swarm_worker_runs_parallel_strategies_accepts_winner_and_discards_losers() {
+async fn three_fresh_agents_run_parallel_strategies_and_the_winner_is_accepted_and_the_losers_discarded()
+ {
     let mut setup = Setup::new(SCRIPT);
     setup.serial = false;
     setup.files = &[("specs/perf.md", PERF)];
@@ -126,14 +126,11 @@ async fn swarm_worker_runs_parallel_strategies_accepts_winner_and_discards_loser
 
     let s = w.state();
     let tech = agent(&s, "Tech");
-    let optimizer = agent(&s, "Optimizer");
-
-    let opt_rec = s.agent(optimizer).expect("Optimizer worker");
-    assert_eq!(opt_rec.max_concurrency, 3);
-    assert_eq!(
-        s.agents().filter(|a| a.role == "Optimizer").count(),
-        1,
-        "swarm uses one durable worker, not duplicate worker records"
+    let optimizers: Vec<_> = s.agents().filter(|a| a.name == "Optimizer").collect();
+    assert_eq!(optimizers.len(), 3, "each strategy goes to a fresh agent");
+    assert!(
+        optimizers.iter().all(|a| s.parent_of(a.id) == Some(tech)),
+        "each is under Tech's run"
     );
 
     let strat_a = s
@@ -154,9 +151,9 @@ async fn swarm_worker_runs_parallel_strategies_accepts_winner_and_discards_loser
         .expect("Strategy C")
         .task
         .id;
-    let lease_tasks: BTreeSet<_> = opt_rec
-        .leases
+    let lease_tasks: BTreeSet<_> = optimizers
         .iter()
+        .flat_map(|a| a.leases.iter())
         .filter_map(|d| s.lease(*d).and_then(|r| r.run.task))
         .collect();
     assert_eq!(

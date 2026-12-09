@@ -1,7 +1,6 @@
 use std::path::Path;
 
 use x100_core::action::AskMeAbout;
-use x100_core::effort::EffortRange;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::{Corrupt, ProjectPart, ProjectState};
 use x100_core::id::{AgentId, MessageId};
@@ -17,8 +16,6 @@ fn created() -> ProjectEvent {
     ProjectEvent::Created {
         name: "Fernleaf".into(),
         lead: LEAD,
-        charter: "Own the outcome.".into(),
-        effort: EffortRange::FULL,
         settings: Settings {
             ask_me_about: AskMeAbout::HighRiskOnly,
             budget: Money::from_dollars(50),
@@ -32,6 +29,7 @@ fn created() -> ProjectEvent {
             after_merge: None,
             reflection: Default::default(),
             allowed: Default::default(),
+            effort: x100_core::effort::EffortRange::FULL,
         },
     }
 }
@@ -82,7 +80,7 @@ fn creation_records_the_name_and_lead_before_the_first_message() {
     assert_eq!(project.name(), "Fernleaf");
     assert!(project.identity.intent.is_empty());
     assert_eq!(project.lead, LEAD);
-    assert_eq!(state.agent(LEAD).unwrap().role, "Lead");
+    assert_eq!(state.agent(LEAD).unwrap().name, "Lead");
     assert_eq!(state.tasks().count(), 0);
     assert_eq!(state.chat().len(), 1);
 }

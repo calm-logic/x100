@@ -86,8 +86,8 @@ fn assignee(at: &At, task: &TaskRecord) -> Option<serde_json::Value> {
         return Some(json!({"role":"builder"}));
     }
     let agent = task.state.assignment()?.assignee;
-    let role = at.state.agent(agent).map(|a| a.role.clone());
-    Some(json!({ "agent": agent, "role": role }))
+    let name = at.state.agent(agent).map(|a| a.name.clone());
+    Some(json!({ "agent": agent, "name": name }))
 }
 
 pub(super) fn cancel(at: &At, task: TaskId, reason: &str) -> Result<Plan, Refusal> {
@@ -236,7 +236,7 @@ pub(super) fn reassign(at: &At, task: TaskId, to: AgentId) -> Result<Plan, Refus
         ));
     }
     at.live_agent(to)?;
-    if !at.is_lead() && !at.is_my_child(to) {
+    if !at.is_lead() && !at.is_my_delegate(to) {
         return Err(format!(
             "{} is not one of your workers: give it to one of your own",
             who(at.state, Party::Agent(to))

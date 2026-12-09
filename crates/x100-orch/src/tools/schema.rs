@@ -43,11 +43,18 @@ pub(crate) fn schema(tool: Tool) -> Value {
     match tool {
         Tool::Delegate => object(
             &[
-                ("to", delegatee()),
                 ("task", delegated()),
                 ("effort", effort("The effort the task needs.")),
             ],
             &[
+                (
+                    "name",
+                    text(
+                        "A name for the new agent, two or three words for the work it does, \
+                         such as Signup form. Not Lead. Leave it out to name it from the task's \
+                         title.",
+                    ),
+                ),
                 (
                     "priority",
                     one_of_values(
@@ -67,15 +74,6 @@ pub(crate) fn schema(tool: Tool) -> Value {
                          out or fails. With no eligible entry, the daemon tries the task's \
                          preferred tier first and chooses by price within each tier.",
                     ),
-                ),
-                (
-                    "fresh",
-                    json!({
-                        "type": "boolean",
-                        "description": "Start the assignee in a fresh conversation. Left out, \
-                         an assignee still warm from its last task carries that conversation \
-                         on, which keeps what it learned and its prompt cache.",
-                    }),
                 ),
             ],
         ),
@@ -188,7 +186,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
                     "assignee",
                     array(
                         json!({ "type": "string" }),
-                        "Only tasks assigned to one of these agents, each by its id or its role.",
+                        "Only tasks assigned to one of these agents, each by its id or its name.",
                     ),
                 ),
                 (
@@ -490,7 +488,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ),
                 ("run", id(RunId::PREFIX, "Run id to read directly.")),
                 ("agent", json!({"type":"string","description":"Agent id."})),
-                ("role", json!({"type":"string","description":"Agent role."})),
+                ("role", json!({"type":"string","description":"Agent name."})),
                 ("task", json!({"type":"string","description":"Task id."})),
                 (
                     "task_state",
@@ -538,33 +536,6 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ),
             ],
         ),
-        Tool::FormTeam => object(
-            &[(
-                "team_leads",
-                array(
-                    team_lead_spec(),
-                    "The leads, at least one, each with its own role.",
-                ),
-            )],
-            &[],
-        ),
-        Tool::SetEffort => object(
-            &[
-                ("agent", id(AgentId::PREFIX, "The agent.")),
-                (
-                    "range",
-                    effort_range("The range its connections may run at."),
-                ),
-            ],
-            &[],
-        ),
-        Tool::SetBudget => object(
-            &[
-                ("team_lead", id(AgentId::PREFIX, "The team lead.")),
-                ("budget", money("Its budget.")),
-            ],
-            &[],
-        ),
         Tool::ReadLog => object(
             &[("from", count("The first event's place in the log."))],
             &[(
@@ -608,47 +579,6 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ),
             ],
             &[],
-        ),
-        Tool::CreateWorker => object(
-            &[
-                (
-                    "role",
-                    text(
-                        "A short name for the worker's role, such as Tech, Backend, or Optimizer.",
-                    ),
-                ),
-                ("charter", text("What this worker owns and how it works.")),
-            ],
-            &[
-                (
-                    "manager",
-                    json!({
-                        "type": "boolean",
-                        "description": "Set true to grant this worker management authority \
-                                        (creating workers, raising tasks, delegating, and \
-                                        reviewing reports). Defaults to false.",
-                    }),
-                ),
-                (
-                    "effort",
-                    effort_range(
-                        "Effort range for this worker (project lead only; otherwise inherited).",
-                    ),
-                ),
-                (
-                    "budget",
-                    money("Optional spending budget for a manager worker (project lead only)."),
-                ),
-                (
-                    "max_concurrency",
-                    json!({
-                        "type": "integer",
-                        "minimum": 1,
-                        "description": "Maximum number of parallel tasks this worker may run at \
-                                        once in separate sandboxes and branches. Defaults to 1.",
-                    }),
-                ),
-            ],
         ),
         Tool::ListSecrets => object(&[], &[]),
         Tool::UpdateProjectSettings => object(
@@ -1094,30 +1024,12 @@ fn timestamp(description: &str) -> Value {
     count(&format!("{description} Milliseconds since the Unix epoch."))
 }
 
-fn money(description: &str) -> Value {
-    count(&format!(
-        "{description} In millionths of a US dollar: 1000000 is one dollar."
-    ))
-}
-
 fn percent(description: &str) -> Value {
     json!({ "type": "integer", "minimum": 0, "maximum": 100, "description": description })
 }
 
 fn effort(description: &str) -> Value {
     one_of_values(Effort::ALL, description)
-}
-
-fn effort_range(description: &str) -> Value {
-    let mut s = object(
-        &[
-            ("min", effort("The lowest.")),
-            ("max", effort("The highest, not below the lowest.")),
-        ],
-        &[],
-    );
-    s["description"] = json!(description);
-    s
 }
 
 fn progress() -> Value {
@@ -1141,7 +1053,7 @@ fn recipient() -> Value {
             "agent",
             id(
                 AgentId::PREFIX,
-                "Your immediate manager or an agent below you.",
+                "The agent whose run delegated to you, or one your runs delegated to.",
             ),
         )],
         "Who receives the direct message.",
@@ -1166,65 +1078,6 @@ fn observed() -> Value {
         ],
         "Optional. Something to report the state of now, so you learn at once that it has \
          happened. Reading it changes nothing and gives you nothing more than you may see.",
-    )
-}
-
-fn delegatee() -> Value {
-    one_of(
-        vec![
-            variant(
-                "child",
-                id(
-                    AgentId::PREFIX,
-                    "An existing agent under you. Prefer reusing an existing worker for \
-                     continuity across turns, follow-ups, and fixes.",
-                ),
-            ),
-            variant(
-                "new_worker",
-                object(
-                    &[
-                        (
-                            "role",
-                            text(
-                                "The new worker's role. Prefer durable general-purpose roles \
-                                 (such as Backend worker, Frontend worker, Evaluator) over \
-                                 one-off task names unless a true specialist is needed.",
-                            ),
-                        ),
-                        ("charter", text("What it is for and how it works.")),
-                    ],
-                    &[
-                        (
-                            "effort",
-                            effort_range(
-                                "Leave it out: a new worker has your range, and the project lead changes it with `set_effort`.",
-                            ),
-                        ),
-                        (
-                            "manager",
-                            json!({
-                                "type": "boolean",
-                                "description": "Set true if this new worker should be a manager \
-                                                (able to create workers, raise tasks, delegate, \
-                                                and review reports). Defaults to false.",
-                            }),
-                        ),
-                        (
-                            "max_concurrency",
-                            json!({
-                                "type": "integer",
-                                "minimum": 1,
-                                "description": "Maximum number of concurrent tasks this worker \
-                                                may run in parallel. Defaults to 1.",
-                            }),
-                        ),
-                    ],
-                ),
-            ),
-        ],
-        "Who takes the task: prefer an existing `child` worker for continuity, or start a \
-         `new_worker` for a new enduring role, parallel work, or a specialist.",
     )
 }
 
@@ -1382,12 +1235,17 @@ fn job_request() -> Value {
                 "delegate",
                 object(
                     &[
-                        ("to", id(AgentId::PREFIX, "One of your agents.")),
                         ("title", text("The task's title.")),
                         ("ask", text("What the task asks for.")),
                         ("effort", effort("The effort it needs.")),
                     ],
-                    &[],
+                    &[(
+                        "name",
+                        text(
+                            "A name for the fresh agent each firing starts. Not Lead. Leave it \
+                             out to name it from the title.",
+                        ),
+                    )],
                 ),
             ),
         ],
@@ -1415,21 +1273,6 @@ fn model_choice() -> Value {
                  it out for any allowed harness that offers the model.",
             ),
         )],
-    )
-}
-
-fn team_lead_spec() -> Value {
-    object(
-        &[
-            ("role", text("The lead's role, such as Tech.")),
-            ("charter", text("What the lead is for and how it works.")),
-            (
-                "effort",
-                effort_range("The range its connections may run at."),
-            ),
-            ("budget", money("Its budget.")),
-        ],
-        &[],
     )
 }
 

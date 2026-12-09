@@ -569,7 +569,7 @@ pub(crate) fn landing_message(state: &ProjectState, plan: &MergePlan) -> String 
         }
         _ => "",
     };
-    let role = state.agent(plan.from).map_or("agent", |a| a.role.as_str());
+    let role = state.agent(plan.from).map_or("agent", |a| a.name.as_str());
     let mut message = format!("{code}: {}\n\n", rec.task.title.trim());
     if !summary.is_empty() {
         message.push_str(summary);

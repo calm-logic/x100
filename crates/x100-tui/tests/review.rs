@@ -214,7 +214,7 @@ fn a_merge_is_reviewed_commented_on_sent_back_and_approved_in_the_terminal() {
         .rt
         .block_on(client.wait_for(WAIT, |s| {
             let p = s.projects.get(&project)?;
-            let site = p.agents().find(|a| a.role == "Site")?.id;
+            let site = p.agents().find(|a| a.name == "Site")?.id;
             p.thread(On::Task(task))?
                 .iter()
                 .any(|e| {

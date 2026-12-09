@@ -840,13 +840,18 @@ fn second_task_script() -> String {
     let busy = r#"[[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Site written." }
 steps = [
-  { call = { delegate = { name = "Site", task = { new = { title = "Write the notes", ask = "Notes.", attachments = [] } }, effort = "low" } }, save = "notes" },
+  { call = { delegate = { name = "Spare", task = { new = { title = "Write the notes", ask = "Notes.", attachments = [] } }, effort = "low" } }, save = "notes" },
+  { call = { reassign_task = { task = "{{notes.task}}", to = "{{site.agent}}" } } },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Notes next.", done = 50 } } } },
 ]
 
 [[turn]]
-when = { input_contains = "A task for you: Write the notes" }
+when = { start_pack_contains = "NAME: Spare\n" }
+steps = [{ text = "Tech gave this to Site." }]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Site\n", input_contains = "A task for you: Write the notes" }
 steps = [{ stall = true }]
 
 [[turn]]"#;
@@ -1299,8 +1304,8 @@ async fn a_held_merge_whose_worker_is_retired_still_lands_on_approve() {
     let written = self::task(&s, "Write the site");
     let (worker, tech) = (agent(&s, "Site"), agent(&s, "Tech"));
     assert!(
-        s.holds_work(tech),
-        "a lead with an accepted task on its way to main is at work, so no change retires it"
+        s.retires_at(tech, std::time::Duration::ZERO, 0).is_none(),
+        "an agent with an accepted task on its way to main is at work, so it does not retire"
     );
     w.store
         .log
@@ -1434,7 +1439,7 @@ fn seq_of(w: &World, task: TaskId, is: impl Fn(&TaskEvent) -> bool) -> u64 {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_check_on_every_merge_tells_the_worker_why_and_its_team_lead_waits_for_the_work() {
+async fn a_check_on_every_merge_tells_the_worker_why_and_its_delegator_waits_for_the_work() {
     let script = every_merge_script();
     let w = World::new(Setup::new(&script)).await;
     set(&w, SettingChange::MergeReview(Some(false)));
@@ -1680,7 +1685,7 @@ async fn a_comment_on_a_removed_line_reaches_the_agent_whose_task_removed_it() {
     w.finish().await;
 }
 
-fn one_team_lead_two_workers_script() -> String {
+fn one_delegator_two_workers_script() -> String {
     let worker = |part: &str| {
         format!(
             r#"
@@ -1747,7 +1752,7 @@ steps = [{{ text = "noted: {{{{input}}}}" }}]
 
 #[tokio::test(flavor = "multi_thread")]
 async fn checks_of_merges_into_the_same_branch_run_one_after_another_on_what_landed() {
-    let script = one_team_lead_two_workers_script();
+    let script = one_delegator_two_workers_script();
     let w = World::new(Setup::new(&script)).await;
     set(&w, SettingChange::MergeReview(Some(false)));
     let times = w.dir.path().join("times");
@@ -1936,7 +1941,7 @@ async fn an_approved_merge_made_again_with_the_same_change_lands_once_and_says_m
 }
 
 async fn two_held_merges_approved_in_turn(order: [&str; 2]) {
-    let script = one_team_lead_two_workers_script();
+    let script = one_delegator_two_workers_script();
     let w = World::new(Setup::new(&script)).await;
     set(&w, SettingChange::MergeReview(Some(true)));
     w.send("Ship it").await;
@@ -2074,11 +2079,11 @@ async fn a_daemon_stopped_between_the_merge_made_again_and_its_new_hold_holds_it
 }
 
 fn accept_reply(w: &World) -> String {
-    let team_lead = w.agent("Tech");
+    let delegator = w.agent("Tech");
     let items: Vec<_> = w
         .store
         .threads
-        .read_agent(team_lead, None, 1_000)
+        .read_agent(delegator, None, 1_000)
         .unwrap()
         .into_iter()
         .map(|(_, e)| e.body)

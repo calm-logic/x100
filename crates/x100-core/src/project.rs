@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::action::AskMeAbout;
 use crate::after_merge::AfterMerge;
+use crate::effort::EffortRange;
 use crate::git::CommitId;
 use crate::id::HarnessId;
 use crate::integration::HomeboxLink;
@@ -32,6 +33,7 @@ pub struct Settings {
     pub after_merge: Option<AfterMerge>,
     pub specs: bool,
     pub spec_dir: String,
+    pub effort: EffortRange,
 }
 
 impl Settings {
@@ -51,7 +53,7 @@ pub enum SettingChange {
     RemoteRepo(bool),
     Reflect { when: AutoTrigger, on: bool },
     ReflectEvery(ReflectEvery),
-    ReshapeTeam(bool),
+    Effort(EffortRange),
     MergeReview(Option<bool>),
     Check(Option<CheckCommand>),
     Sandbox(SandboxSetup),

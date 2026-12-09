@@ -6,8 +6,7 @@ use x100_core::action::{
     Action, ActionEvent, ActionKind, ActionState, AskMeAbout, Classification, ClassifiedBy, Ended,
     Request, Risk, RoutineEgress,
 };
-use x100_core::agent::{Agent, Position};
-use x100_core::appearance::Appearance;
+use x100_core::agent::Agent;
 use x100_core::effort::Effort;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::ProjectState;
@@ -130,16 +129,7 @@ impl Run {
             Actor::Agent(f.tech),
             ProjectEvent::AgentAdded(Agent {
                 id: newcomer,
-                role: "QA".into(),
-                charter: "Test what the others build.".into(),
-                position: Position::Worker {
-                    parent: f.tech,
-                    effort: None,
-                    manager: false,
-                    budget: None,
-                },
-                appearance: Appearance::default(),
-                max_concurrency: 1,
+                name: "QA".into(),
             }),
         );
         run.agents.push(newcomer);
@@ -253,7 +243,6 @@ impl Run {
             parent_tier: None,
             handed_from: None,
             parent_run: None,
-            fresh: false,
         });
         self.push(Actor::Builder, ProjectEvent::TaskOpened { task, opening });
         id

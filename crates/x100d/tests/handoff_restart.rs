@@ -21,7 +21,7 @@ fn reported(p: &ProjectState, task: TaskId) -> Option<Report> {
 }
 
 fn worker(p: &ProjectState, role: &str) -> Option<(AgentId, TaskId)> {
-    let agent = p.agents().find(|a| a.role == role)?.id;
+    let agent = p.agents().find(|a| a.name == role)?.id;
     let task = p
         .tasks()
         .find(|t| t.state.assignment().is_some_and(|a| a.assignee == agent))?

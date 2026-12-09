@@ -13,7 +13,6 @@ use crate::harness::Blocked;
 use crate::id::{ActionId, AgentId, HarnessId, MessageId, TaskId};
 use crate::inbox::InboxItem;
 use crate::job::{JobEvent, JobState, ProjectJob, ProjectRoutine};
-use crate::ledger::{BudgetReached, Budgets, Payer};
 use crate::message::Route;
 use crate::money::Money;
 use crate::party::Party;
@@ -50,7 +49,6 @@ pub enum WaitingKind {
         message: MessageId,
     },
     Budget {
-        budget: BudgetReached,
         spent: Money,
         limit: Money,
     },
@@ -101,7 +99,7 @@ pub enum Key {
     Action(ActionId),
     Check(TaskId),
     Question(MessageId),
-    Budget(BudgetReached),
+    Budget,
     NoRoom(AgentId),
     GaveUp(TaskId),
     Unanswered(AgentId),
@@ -138,7 +136,7 @@ impl Waiting {
             }
             WaitingKind::Check { task, .. } => Key::Check(*task),
             WaitingKind::Question { message } => Key::Question(*message),
-            WaitingKind::Budget { budget, .. } => Key::Budget(*budget),
+            WaitingKind::Budget { .. } => Key::Budget,
             WaitingKind::Stuck { agent, why } => match why {
                 Stuck::NoRoom(_) => Key::NoRoom(*agent),
                 Stuck::GaveUp { task, .. } => Key::GaveUp(*task),
@@ -293,16 +291,13 @@ impl ProjectState {
         let Some(project) = &self.project else {
             return;
         };
-        let budgets = Budgets::in_force(&project.settings, &project.team);
-        for (budget, since) in &self.budgets_reached {
-            let payer = payer(*budget);
+        if let Some(since) = self.budget_spent {
             out.push(Waiting {
                 kind: WaitingKind::Budget {
-                    budget: *budget,
-                    spent: self.spend.of(payer),
-                    limit: budgets.of(payer),
+                    spent: self.spent,
+                    limit: project.settings.budget,
                 },
-                since: *since,
+                since,
             });
         }
     }
@@ -457,28 +452,14 @@ impl ProjectState {
         let Some(project) = &self.project else {
             return;
         };
-        let budgets = Budgets::in_force(&project.settings, &project.team);
-        let mut lines = vec![BudgetReached::Project];
-        lines.extend(project.team.members().filter_map(|(id, p)| {
-            matches!(p, crate::agent::Position::TeamLead { .. })
-                .then_some(BudgetReached::TeamLead(id))
-        }));
-        let before = self.budgets_reached.len();
-        for line in lines {
-            let payer = payer(line);
-            let stops = self.spend.of(payer) >= budgets.of(payer);
-            if stops {
-                self.budgets_reached.entry(line).or_insert(at);
-            } else {
-                self.budgets_reached.remove(&line);
-            }
-        }
-        let team_leads: Vec<_> = project.team.members().map(|(id, _)| id).collect();
-        self.budgets_reached.retain(|b, _| match b {
-            BudgetReached::TeamLead(l) => team_leads.contains(l) && !project.team.is_retired(*l),
-            _ => true,
-        });
-        if self.budgets_reached.len() != before {
+        let spent = crate::ledger::admits(project.settings.budget, self.spent).is_err();
+        let before = self.budget_spent;
+        self.budget_spent = match (spent, before) {
+            (true, None) => Some(at),
+            (true, Some(since)) => Some(since),
+            (false, _) => None,
+        };
+        if self.budget_spent != before {
             ch.part(ProjectPart::Budget);
         }
         for a in self.agents.values() {
@@ -618,12 +599,5 @@ impl DaemonState {
                 since: b.since,
             })
             .collect()
-    }
-}
-
-fn payer(budget: BudgetReached) -> Payer {
-    match budget {
-        BudgetReached::Project => Payer::Project,
-        BudgetReached::TeamLead(team_lead) => Payer::TeamLead(team_lead),
     }
 }

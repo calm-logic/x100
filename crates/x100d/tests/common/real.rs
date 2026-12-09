@@ -172,6 +172,7 @@ impl Real {
             .await
             .unwrap();
         let settings = Settings {
+            effort: x100_core::effort::EffortRange::FULL,
             ask_me_about: AskMeAbout::HighRiskOnly,
             budget: Money::from_dollars(5),
 

@@ -131,7 +131,7 @@ fn approval(
         agent: a.action.agent,
         role: p
             .agent(a.action.agent)
-            .map_or_else(|| "An agent".into(), |r| r.role.clone()),
+            .map_or_else(|| "An agent".into(), |r| r.name.clone()),
         task,
         run,
         what,

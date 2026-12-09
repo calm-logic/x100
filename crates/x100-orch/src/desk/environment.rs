@@ -820,7 +820,6 @@ mod tests {
             store,
             tmp.path().to_path_buf(),
             clock,
-            Arc::new(x100_core::dice::SeededDice::new(7)),
             Arc::new(DaemonSettings::default),
             jobs,
         );

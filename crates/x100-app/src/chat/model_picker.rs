@@ -1083,7 +1083,7 @@ mod tests {
     use std::collections::BTreeSet;
     use std::time::Duration;
     use x100_core::action::AskMeAbout;
-    use x100_core::effort::{Effort, EffortRange};
+    use x100_core::effort::Effort;
     use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq};
     use x100_core::fold::{DaemonState, ProjectState};
     use x100_core::harness::{
@@ -1176,6 +1176,7 @@ mod tests {
 
         let mut project = ProjectState::default();
         let settings = Settings {
+            effort: x100_core::effort::EffortRange::FULL,
             ask_me_about: AskMeAbout::HighRiskOnly,
             budget: Money::from_dollars(50),
             remote_repo: false,
@@ -1195,8 +1196,6 @@ mod tests {
                 event: ProjectEvent::Created {
                     name: "Fernleaf".into(),
                     lead: AgentId::from_u128(1),
-                    charter: "Own it".into(),
-                    effort: EffortRange::FULL,
                     settings,
                 },
             })

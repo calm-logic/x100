@@ -83,7 +83,7 @@ steps = [
 "#;
 
 struct Stopped {
-    team_lead: AgentId,
+    delegator: AgentId,
     site: TaskId,
     a: AgentId,
     a_task: TaskId,
@@ -93,7 +93,7 @@ struct Stopped {
 
 async fn until_a_is_mid_turn(rig: &Rig) -> Stopped {
     rig.brief("STOP").await;
-    let (team_lead, site) = rig
+    let (delegator, site) = rig
         .until("the lead has its task", |p| holder(p, "Site work"))
         .await;
     let (b, b_task) = rig.until("B has its task", |p| holder(p, "Part B")).await;
@@ -105,14 +105,14 @@ async fn until_a_is_mid_turn(rig: &Rig) -> Stopped {
         assert!(Instant::now() < until, "A's command never started");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    for agent in [team_lead, a, b] {
+    for agent in [delegator, a, b] {
         rig.until("each of the three has a live connection", |p| {
             p.acting_lease(agent).map(|_| ())
         })
         .await;
     }
     Stopped {
-        team_lead,
+        delegator,
         site,
         a,
         a_task,
@@ -185,7 +185,7 @@ async fn stopping_a_task_ends_its_connections_keeps_its_work_and_tells_its_deleg
     );
 
     let p = rig.state();
-    for agent in [s.team_lead, s.a, s.b] {
+    for agent in [s.delegator, s.a, s.b] {
         assert_eq!(
             last_lease_state(&p, agent),
             Some(LeaseState::Ended(EndReason::Stopped(
@@ -199,7 +199,7 @@ async fn stopping_a_task_ends_its_connections_keeps_its_work_and_tells_its_deleg
     common::gone(&a_pids).await;
     assert!(p.stop_holding(rig.lead).is_none());
 
-    for (task, agent) in [(s.site, s.team_lead), (s.a_task, s.a), (s.b_task, s.b)] {
+    for (task, agent) in [(s.site, s.delegator), (s.a_task, s.a), (s.b_task, s.b)] {
         assert!(p.stop_covering(task).is_some());
         assert_eq!(
             p.task(task).unwrap().state.assignment().unwrap().assignee,
@@ -363,7 +363,7 @@ async fn a_stop_holds_across_a_daemon_killed_before_its_connections_ended() {
     common::gone(&pids).await;
 
     let p = rig.state();
-    for agent in [s.team_lead, s.a, s.b] {
+    for agent in [s.delegator, s.a, s.b] {
         assert!(
             p.stop_holding(agent).is_some(),
             "the stop survives the restart"
@@ -487,14 +487,14 @@ async fn a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_w
         .await
         .unwrap();
     rig.brief("PAUSE").await;
-    let (team_lead, timed) = rig
+    let (delegator, timed) = rig
         .until("Timers has its task", |p| holder(p, "Timed work"))
         .await;
     let lead = rig.lead;
     rig.until("the project lead and the lead wait", |p| {
         let waiting = |a: AgentId| p.agent(a).is_some_and(|r| !r.waits.is_empty());
         let running = p.leases().any(|d| d.state == LeaseState::Running);
-        (waiting(lead) && waiting(team_lead) && !running).then_some(())
+        (waiting(lead) && waiting(delegator) && !running).then_some(())
     })
     .await;
     let p = rig.state();
@@ -610,7 +610,7 @@ async fn a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_w
         "the repeating check fires once for all it missed"
     );
     let woke = rig
-        .transcript(team_lead)
+        .transcript(delegator)
         .await
         .iter()
         .filter(|e| matches!(&e.body, x100_core::thread::ItemBody::Text { text } if text == "woke on WAKE-NOTE"))
@@ -619,7 +619,7 @@ async fn a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_w
     let p = rig.state();
     assert_eq!(
         p.task(timed).unwrap().state.assignment().unwrap().assignee,
-        team_lead
+        delegator
     );
     assert!(!p.is_paused());
     rig.finish().await;

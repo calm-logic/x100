@@ -79,7 +79,7 @@ Errors: rejected
           "nanos": 0,
           "secs": 180
         },
-        "lead_and_team_leads_below": 97,
+        "lead_and_delegators_below": 97,
         "limit_fallback": {
           "nanos": 0,
           "secs": 3600
@@ -137,11 +137,6 @@ Errors: rejected
         "actions": {},
         "agents": {
           "agt_01M74XBRM00000000000000001": {
-            "appearance": {
-              "hue": null,
-              "outline": "circle"
-            },
-            "charter": "Own Fernleaf's launch, from brief to a live site.",
             "id": "agt_01M74XBRM00000000000000001",
             "inbox": {
               "items": {}
@@ -149,9 +144,9 @@ Errors: rejected
             "items": {},
             "joined": 1794387601000,
             "leases": [],
+            "name": "Lead",
             "open_tasks": [],
             "processes": {},
-            "role": "Lead",
             "skills": [],
             "spent": {
               "cost": 0,
@@ -167,7 +162,6 @@ Errors: rejected
             "waits": {}
           }
         },
-        "budgets_reached": [],
         "chat": [],
         "environments": {
           "env_00000000000000000000000001": {
@@ -182,9 +176,7 @@ Errors: rejected
         },
         "failures_in_row": {},
         "files": {},
-        "first_message": "awaited",
         "jobs": {},
-        "lead_range_set": false,
         "leases": {},
         "messages": {},
         "project": {
@@ -207,11 +199,14 @@ Errors: rejected
             ],
             "ask_me_about": "high_risk_only",
             "budget": 50000000,
+            "effort": {
+              "max": "max",
+              "min": "low"
+            },
             "reflection": {
               "after_accepted": false,
               "at_round_end": false,
               "every": "off",
-              "reshape_team": false,
               "when_stalled": false
             },
             "remote_repo": false,
@@ -226,22 +221,6 @@ Errors: rejected
             },
             "spec_dir": "specs",
             "specs": true
-          },
-          "team": {
-            "lead": "agt_01M74XBRM00000000000000001",
-            "members": {
-              "agt_01M74XBRM00000000000000001": {
-                "position": {
-                  "lead": {
-                    "effort": {
-                      "max": "max",
-                      "min": "low"
-                    }
-                  }
-                },
-                "retired": false
-              }
-            }
           }
         },
         "reflections": [],
@@ -253,13 +232,9 @@ Errors: rejected
         "seq": 1,
         "signals": [],
         "skills": [],
-        "spend": {
-          "project": 0,
-          "team_leads": {}
-        },
+        "spent": 0,
         "stops": [],
         "tasks": {},
-        "team_history": [],
         "usage": {
           "cache_read": 0,
           "cache_write_long": 0,
@@ -321,11 +296,6 @@ Errors: not_found
       "by": "builder",
       "event": {
         "created": {
-          "charter": "Own Fernleaf's launch, from brief to a live site.",
-          "effort": {
-            "max": "max",
-            "min": "low"
-          },
           "lead": "agt_01M74XBRM00000000000000001",
           "name": "Fernleaf",
           "settings": {
@@ -335,11 +305,14 @@ Errors: not_found
             ],
             "ask_me_about": "high_risk_only",
             "budget": 50000000,
+            "effort": {
+              "max": "max",
+              "min": "low"
+            },
             "reflection": {
               "after_accepted": false,
               "at_round_end": false,
               "every": "off",
-              "reshape_team": false,
               "when_stalled": false
             },
             "remote_repo": false,
@@ -432,6 +405,70 @@ Errors: not_found
       "state": "ended",
       "task": "tsk_01M74XBRM00000000000000005",
       "terminal": false
+    }
+  ]
+}
+```
+
+### `runs.list`
+
+Lists every run of a project, oldest first, as the lineage from the project lead: each run's id, its parent run, its agent's id and name, its purpose, the task it holds and that task's title (the project's name for a run that holds none), whether it continues an earlier run, its state (opened, working, waiting, warm, ended or failed), its latest lease's harness, model and effort, when it opened, was last active and ended, and what it spent.
+
+Params type `ListRuns`, result type `RunList`.
+
+Errors: not_found
+
+```json params
+{
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{
+  "runs": [
+    {
+      "active": 1794387630000,
+      "ended": null,
+      "lease": null,
+      "name": "Lead",
+      "opened": 1794387610000,
+      "phase": "waiting",
+      "run": {
+        "agent": "agt_01M74XBRM00000000000000001",
+        "id": "run_01M74XBRM00000000000000003",
+        "purpose": "lead"
+      },
+      "spent": 2000000,
+      "title": "Fernleaf"
+    },
+    {
+      "active": 1794387640000,
+      "ended": null,
+      "lease": {
+        "effort": "medium",
+        "harness": "hns_01M74XBRM00000000000000003",
+        "machine": "mch_01M74XBRM0000000000000000C",
+        "model": "claude-sonnet-5-5",
+        "view": "headless",
+        "why": {
+          "new_task": {
+            "task": "tsk_01M74XBRM00000000000000005"
+          }
+        }
+      },
+      "name": "Tech",
+      "opened": 1794387620000,
+      "phase": "working",
+      "run": {
+        "agent": "agt_01M74XBRM00000000000000002",
+        "id": "run_01M74XBRM00000000000000004",
+        "parent": "run_01M74XBRM00000000000000003",
+        "purpose": "work",
+        "task": "tsk_01M74XBRM00000000000000005"
+      },
+      "spent": 1000000,
+      "title": "Build the site"
     }
   ]
 }
@@ -739,7 +776,7 @@ Errors: none
       "nanos": 0,
       "secs": 180
     },
-    "lead_and_team_leads_below": 97,
+    "lead_and_delegators_below": 97,
     "limit_fallback": {
       "nanos": 0,
       "secs": 3600
@@ -1335,11 +1372,6 @@ Errors: not_found
   "actions": {},
   "agents": {
     "agt_01M74XBRM00000000000000001": {
-      "appearance": {
-        "hue": null,
-        "outline": "circle"
-      },
-      "charter": "Own Fernleaf's launch, from brief to a live site.",
       "id": "agt_01M74XBRM00000000000000001",
       "inbox": {
         "items": {}
@@ -1347,9 +1379,9 @@ Errors: not_found
       "items": {},
       "joined": 1794387601000,
       "leases": [],
+      "name": "Lead",
       "open_tasks": [],
       "processes": {},
-      "role": "Lead",
       "skills": [],
       "spent": {
         "cost": 0,
@@ -1365,7 +1397,6 @@ Errors: not_found
       "waits": {}
     }
   },
-  "budgets_reached": [],
   "chat": [],
   "environments": {
     "env_00000000000000000000000001": {
@@ -1380,9 +1411,7 @@ Errors: not_found
   },
   "failures_in_row": {},
   "files": {},
-  "first_message": "awaited",
   "jobs": {},
-  "lead_range_set": false,
   "leases": {},
   "messages": {},
   "project": {
@@ -1405,11 +1434,14 @@ Errors: not_found
       ],
       "ask_me_about": "high_risk_only",
       "budget": 50000000,
+      "effort": {
+        "max": "max",
+        "min": "low"
+      },
       "reflection": {
         "after_accepted": false,
         "at_round_end": false,
         "every": "off",
-        "reshape_team": false,
         "when_stalled": false
       },
       "remote_repo": false,
@@ -1424,22 +1456,6 @@ Errors: not_found
       },
       "spec_dir": "specs",
       "specs": true
-    },
-    "team": {
-      "lead": "agt_01M74XBRM00000000000000001",
-      "members": {
-        "agt_01M74XBRM00000000000000001": {
-          "position": {
-            "lead": {
-              "effort": {
-                "max": "max",
-                "min": "low"
-              }
-            }
-          },
-          "retired": false
-        }
-      }
     }
   },
   "reflections": [],
@@ -1451,13 +1467,9 @@ Errors: not_found
   "seq": 1,
   "signals": [],
   "skills": [],
-  "spend": {
-    "project": 0,
-    "team_leads": {}
-  },
+  "spent": 0,
   "stops": [],
   "tasks": {},
-  "team_history": [],
   "usage": {
     "cache_read": 0,
     "cache_write_long": 0,
@@ -1484,11 +1496,14 @@ Errors: rejected, unavailable
     ],
     "ask_me_about": "high_risk_only",
     "budget": 50000000,
+    "effort": {
+      "max": "max",
+      "min": "low"
+    },
     "reflection": {
       "after_accepted": false,
       "at_round_end": false,
       "every": "off",
-      "reshape_team": false,
       "when_stalled": false
     },
     "remote_repo": false,
@@ -1577,7 +1592,7 @@ Errors: not_found, wrong_state, rejected, unavailable
 
 ### `projects.set`
 
-Changes a project setting: Ask me about, the total budget, whether a harness and model are allowed, whether merges wait for the builder's review, the check command that must pass before a merge, the command run after x100 merges into main (`rejected` if either fails its checks), whether the project keeps specs, or the folder its spec files are in (`rejected` if it is not a folder of the repository named from its root). Turning specs off leaves the files as they are. Turning one off hands the work of connections using it on. The Homebox link is changed with `projects.link_homebox` and `.unlink_homebox`, and the repository is x100's to record: each is `rejected` here.
+Changes a project setting: Ask me about, the total budget, the effort range every connection runs within, whether a harness and model are allowed, whether merges wait for the builder's review, the check command that must pass before a merge, the command run after x100 merges into main (`rejected` if either fails its checks), whether the project keeps specs, or the folder its spec files are in (`rejected` if it is not a folder of the repository named from its root). Turning specs off leaves the files as they are. Turning one off hands the work of connections using it on. The Homebox link is changed with `projects.link_homebox` and `.unlink_homebox`, and the repository is x100's to record: each is `rejected` here.
 
 Params type `ChangeProjectSetting`, result type `Done`.
 
@@ -1586,7 +1601,10 @@ Errors: not_found, rejected
 ```json params
 {
   "change": {
-    "budget": 80000000
+    "effort": {
+      "max": "high",
+      "min": "low"
+    }
   },
   "project": "prj_01M74XBRM00000000000000001"
 }
@@ -2528,91 +2546,6 @@ Errors: not_found, wrong_state, rejected
 {}
 ```
 
-### `agents.set_budget`
-
-Sets a lead's budget. All leads' budgets together may not pass the project's total.
-
-Params type `SetTeamLeadBudget`, result type `Done`.
-
-Errors: not_found, rejected
-
-```json params
-{
-  "budget": 15000000,
-  "project": "prj_01M74XBRM00000000000000001",
-  "team_lead": "agt_01M74XBRM00000000000000002"
-}
-```
-
-```json result
-{}
-```
-
-### `agents.set_effort`
-
-Sets an agent's effort range. A connection outside the new range is handed on.
-
-Params type `SetEffortRange`, result type `Done`.
-
-Errors: not_found, rejected
-
-```json params
-{
-  "agent": "agt_01M74XBRM00000000000000002",
-  "project": "prj_01M74XBRM00000000000000001",
-  "range": {
-    "max": "high",
-    "min": "low"
-  }
-}
-```
-
-```json result
-{}
-```
-
-### `agents.set_appearance`
-
-Sets how an agent looks: the outline of its face and its colour. A retired agent is `wrong_state`.
-
-Params type `SetAppearance`, result type `Done`.
-
-Errors: not_found, wrong_state
-
-```json params
-{
-  "agent": "agt_01M74XBRM00000000000000002",
-  "appearance": {
-    "hue": "teal",
-    "outline": "hexagon"
-  },
-  "project": "prj_01M74XBRM00000000000000001"
-}
-```
-
-```json result
-{}
-```
-
-### `team.revert`
-
-Reverts a change to the team from its history, named by the event that made it. The change that undoes it is worked out from the log and applied as one event, and the project lead is told. A change the team has moved on from, because an agent it touched is at work, has moved or has had its charter rewritten since, or one already reverted, is `wrong_state` with why. The first team is not reverted.
-
-Params type `RevertTeamChange`, result type `Done`.
-
-Errors: not_found, wrong_state
-
-```json params
-{
-  "change": 42,
-  "project": "prj_01M74XBRM00000000000000001"
-}
-```
-
-```json result
-{}
-```
-
 ### `agents.steer`
 
 Sends a builder message to the named agent through its inbox. The project lead is spoken to in the project's chat, so a message to it is the same as `chat.send`.
@@ -2915,7 +2848,7 @@ The client subscribes with no cursor. The result carries the snapshot: the daemo
 ```
 
 ```json daemon
-{"jsonrpc":"2.0","id":2,"result":{"snapshot":{"daemon":{"allowances":[],"blocked":{},"cool_offs":[],"credentials":{},"harnesses":{},"jobs":{},"machines":{},"projects":{},"seq":null,"settings":{"accounts":[],"build_cleanup_margin":21474836480,"build_memory_floor":8589934592,"build_output_cap":32212254720,"build_slots":2,"build_slots_dir":null,"lead_and_team_leads_below":97,"compact_at_context":40,"cool_off":{"nanos":0,"secs":600},"decision_threshold":70,"default_wait_deadline":{"nanos":0,"secs":86400},"desktop_notifications":true,"disk_floor":53687091200,"github":null,"gitlab":false,"homebox":null,"last_turn_limit":{"nanos":0,"secs":180},"limit_fallback":{"nanos":0,"secs":3600},"memory_floor":2147483648,"minimum_repeat":{"nanos":0,"secs":300},"new_work_below":90,"projects_root":null,"retire_after_age":{"nanos":0,"secs":14400},"retire_after_tasks":10,"retire_at_context":50,"run_without_sandbox":false,"sandbox_programs":[],"stall_timeout":{"nanos":0,"secs":300},"start_pack_share":50,"stuck_connection_after":{"nanos":0,"secs":3600},"stuck_queue_after":{"nanos":0,"secs":7200},"stuck_renudge_after":{"nanos":0,"secs":14400},"stuck_review_after":{"nanos":0,"secs":3600},"terminal_connections_per_login":4,"turns_without_progress":3,"upgrade_wait":{"nanos":0,"secs":1200}}},"projects":{"prj_01M74XBRM00000000000000001":{"access":{"denied":{},"grants":{}},"actions":{},"agents":{"agt_01M74XBRM00000000000000001":{"appearance":{"hue":null,"outline":"circle"},"charter":"Own Fernleaf's launch, from brief to a live site.","id":"agt_01M74XBRM00000000000000001","inbox":{"items":{}},"items":{},"joined":1794387601000,"leases":[],"open_tasks":[],"processes":{},"role":"Lead","skills":[],"spent":{"cost":0,"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}},"state":"planned","waits":{}}},"budgets_reached":[],"chat":[],"lead_range_set":false,"environments":{"env_00000000000000000000000001":{"id":"env_00000000000000000000000001","kind":{"local":{}},"name":"Local","purpose":"compute","status":"active"}},"failures_in_row":{},"files":{},"first_message":"awaited","jobs":{},"leases":{},"messages":{},"project":{"lead":"agt_01M74XBRM00000000000000001","code_dir":null,"created":1794387601000,"homebox":null,"identity":{"intent":"","name":"Fernleaf"},"objective":null,"paused":null,"preview":null,"repository":null,"settings":{"allowed":["hns_00000000000000000000000002","hns_00000000000000000000000003"],"ask_me_about":"high_risk_only","budget":50000000,"reflection":{"after_accepted":false,"at_round_end":false,"every":"off","reshape_team":false,"when_stalled":false},"remote_repo":false,"review":{"check":null,"merges":null},"sandbox":{"build_room":null,"env":{},"show":[]},"spec_dir":"specs","specs":true},"team":{"lead":"agt_01M74XBRM00000000000000001","members":{"agt_01M74XBRM00000000000000001":{"position":{"lead":{"effort":{"max":"max","min":"low"}}},"retired":false}}}},"reflections":[],"reminded":[],"room_wait_overdue":{},"room_wait_since":{},"rounds":{},"runs":{},"seq":1,"signals":[],"skills":[],"spend":{"team_leads":{},"project":0},"stops":[],"tasks":{},"team_history":[],"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}}}},"subscription":1}}
+{"jsonrpc":"2.0","id":2,"result":{"snapshot":{"daemon":{"allowances":[],"blocked":{},"cool_offs":[],"credentials":{},"harnesses":{},"jobs":{},"machines":{},"projects":{},"seq":null,"settings":{"accounts":[],"build_cleanup_margin":21474836480,"build_memory_floor":8589934592,"build_output_cap":32212254720,"build_slots":2,"build_slots_dir":null,"compact_at_context":40,"cool_off":{"nanos":0,"secs":600},"decision_threshold":70,"default_wait_deadline":{"nanos":0,"secs":86400},"desktop_notifications":true,"disk_floor":53687091200,"github":null,"gitlab":false,"homebox":null,"last_turn_limit":{"nanos":0,"secs":180},"lead_and_delegators_below":97,"limit_fallback":{"nanos":0,"secs":3600},"memory_floor":2147483648,"minimum_repeat":{"nanos":0,"secs":300},"new_work_below":90,"projects_root":null,"retire_after_age":{"nanos":0,"secs":14400},"retire_after_tasks":10,"retire_at_context":50,"run_without_sandbox":false,"sandbox_programs":[],"stall_timeout":{"nanos":0,"secs":300},"start_pack_share":50,"stuck_connection_after":{"nanos":0,"secs":3600},"stuck_queue_after":{"nanos":0,"secs":7200},"stuck_renudge_after":{"nanos":0,"secs":14400},"stuck_review_after":{"nanos":0,"secs":3600},"terminal_connections_per_login":4,"turns_without_progress":3,"upgrade_wait":{"nanos":0,"secs":1200}}},"projects":{"prj_01M74XBRM00000000000000001":{"access":{"denied":{},"grants":{}},"actions":{},"agents":{"agt_01M74XBRM00000000000000001":{"id":"agt_01M74XBRM00000000000000001","inbox":{"items":{}},"items":{},"joined":1794387601000,"leases":[],"name":"Lead","open_tasks":[],"processes":{},"skills":[],"spent":{"cost":0,"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}},"state":"planned","waits":{}}},"chat":[],"environments":{"env_00000000000000000000000001":{"id":"env_00000000000000000000000001","kind":{"local":{}},"name":"Local","purpose":"compute","status":"active"}},"failures_in_row":{},"files":{},"jobs":{},"leases":{},"messages":{},"project":{"code_dir":null,"created":1794387601000,"homebox":null,"identity":{"intent":"","name":"Fernleaf"},"lead":"agt_01M74XBRM00000000000000001","objective":null,"paused":null,"preview":null,"repository":null,"settings":{"allowed":["hns_00000000000000000000000002","hns_00000000000000000000000003"],"ask_me_about":"high_risk_only","budget":50000000,"effort":{"max":"max","min":"low"},"reflection":{"after_accepted":false,"at_round_end":false,"every":"off","when_stalled":false},"remote_repo":false,"review":{"check":null,"merges":null},"sandbox":{"build_room":null,"env":{},"show":[]},"spec_dir":"specs","specs":true}},"reflections":[],"reminded":[],"room_wait_overdue":{},"room_wait_since":{},"rounds":{},"runs":{},"seq":1,"signals":[],"skills":[],"spent":0,"stops":[],"tasks":{},"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}}}},"subscription":1}}
 ```
 
 Every event after the snapshot follows as a notification, in order, once. The next two events of the project's log are 2 and 3.

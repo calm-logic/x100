@@ -3,7 +3,6 @@ mod budget;
 mod dispatch;
 mod job;
 mod takeover;
-mod team;
 mod wait;
 
 use std::fmt::Debug;

@@ -14,8 +14,7 @@ fn any_kind() -> impl Strategy<Value = ActionKind> {
         ActionKind::SendOutside,
         ActionKind::ChangeCredentials,
         ActionKind::ForcePush,
-        ActionKind::TeamChange,
-        ActionKind::TeamChangeByLead,
+        ActionKind::PathAccess,
         ActionKind::Merge,
         ActionKind::Other,
     ])
@@ -113,7 +112,7 @@ proptest! {
     ) {
         let c = Classification { kind, risk, by: ClassifiedBy::Rules, why: String::new() };
         let r = Ruling::new(level, c.clone());
-        let must_hold = level.holds(risk) || kind == ActionKind::TeamChange;
+        let must_hold = level.holds(risk) || kind == ActionKind::PathAccess;
         prop_assert_eq!(holds(level, &c), must_hold);
         match r {
             Ruling::Hold(_) => prop_assert!(must_hold),

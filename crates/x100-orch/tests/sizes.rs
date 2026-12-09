@@ -187,9 +187,11 @@ async fn a_size_is_set_at_raise_and_delegate_and_changed_only_by_the_delegator_o
     assert_eq!(worker.len(), 1, "{worker:?}");
     assert_eq!(
         worker[0],
-        "only managers (the project lead, team leads and manager workers) call `set_task_size`: non-manager \
-         workers cannot create workers, raise tasks, delegate, or review reports (though your \
-         driving agent may still use its own internal subagents inside your sandbox)"
+        format!(
+            "you did not delegate task {}: only its delegator or the builder changes its size. \
+             Say in a comment on the task what you think its size should be",
+            form.task.id
+        )
     );
 
     w.orch

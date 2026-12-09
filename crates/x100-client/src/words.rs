@@ -1,14 +1,12 @@
 use x100_core::action::{AskMeAbout, Risk};
 use x100_core::agent::{AgentState, Waiting};
-use x100_core::appearance::{Appearance, Hue, Outline};
 use x100_core::capacity::{Account, Priority};
 use x100_core::decision::DecisionProvider;
-use x100_core::effort::Effort;
+use x100_core::effort::{Effort, EffortRange};
 use x100_core::fold::DaemonState;
 use x100_core::harness::Tier;
 use x100_core::id::{HarnessId, MachineId};
 use x100_core::money::Money;
-use x100_core::rating::Difficulty;
 use x100_core::run::{ContextFill, LeaseState, RoomWait};
 use x100_core::time::Timestamp;
 
@@ -26,15 +24,6 @@ pub fn tier(t: Tier) -> &'static str {
         Tier::Small => "the small tier",
         Tier::Mid => "the mid tier",
         Tier::Top => "the top tier",
-    }
-}
-
-pub fn difficulty(d: Difficulty) -> &'static str {
-    match d {
-        Difficulty::Easy => "easy",
-        Difficulty::Medium => "medium",
-        Difficulty::Hard => "hard",
-        Difficulty::VeryHard => "very hard",
     }
 }
 
@@ -113,41 +102,6 @@ pub fn decision_provider(provider: DecisionProvider) -> &'static str {
         DecisionProvider::OpenAi => "OpenAI Decisions",
         DecisionProvider::Jev => "Jev, by TypeSafe AI",
     }
-}
-
-pub fn outline(o: Outline) -> &'static str {
-    match o {
-        Outline::Circle => "Circle",
-        Outline::Square => "Square",
-        Outline::Hexagon => "Hexagon",
-        Outline::Diamond => "Diamond",
-        Outline::Octagon => "Octagon",
-        Outline::Triangle => "Triangle",
-        Outline::Shield => "Shield",
-        Outline::Capsule => "Capsule",
-    }
-}
-
-pub fn hue(h: Option<Hue>) -> &'static str {
-    match h {
-        None => "No color",
-        Some(Hue::Red) => "Red",
-        Some(Hue::Orange) => "Orange",
-        Some(Hue::Yellow) => "Yellow",
-        Some(Hue::Green) => "Green",
-        Some(Hue::Teal) => "Teal",
-        Some(Hue::Blue) => "Blue",
-        Some(Hue::Violet) => "Violet",
-        Some(Hue::Pink) => "Pink",
-    }
-}
-
-pub fn look(a: Appearance) -> String {
-    let colour = match a.hue {
-        None => "plain".to_owned(),
-        Some(_) => hue(a.hue).to_lowercase(),
-    };
-    format!("a {colour} {}", outline(a.outline).to_lowercase())
 }
 
 pub fn machine(daemon: &DaemonState, id: MachineId) -> String {
@@ -330,6 +284,23 @@ pub fn risk(risk: Risk) -> &'static str {
         Risk::Low => "Low risk",
         Risk::Medium => "Medium risk",
         Risk::High => "High risk",
+    }
+}
+
+pub fn parse_effort_range(text: &str) -> Option<EffortRange> {
+    let named = |word: &str| {
+        Effort::ALL
+            .into_iter()
+            .find(|e| effort(*e).eq_ignore_ascii_case(word))
+    };
+    let words: Vec<&str> = text
+        .split(|c: char| c.is_whitespace() || c == '-')
+        .filter(|w| !w.is_empty() && !w.eq_ignore_ascii_case("to"))
+        .collect();
+    match words.as_slice() {
+        [one] => named(one).and_then(|e| EffortRange::new(e, e).ok()),
+        [min, max] => EffortRange::new(named(min)?, named(max)?).ok(),
+        _ => None,
     }
 }
 
@@ -711,6 +682,26 @@ fn word_form(verb: &str, word: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_effort_range_reads_from_one_or_two_effort_names() {
+        let range = |min, max| EffortRange::new(min, max).ok();
+        assert_eq!(
+            parse_effort_range("low to high"),
+            range(Effort::Low, Effort::High)
+        );
+        assert_eq!(
+            parse_effort_range("Medium-Max"),
+            range(Effort::Medium, Effort::Max)
+        );
+        assert_eq!(
+            parse_effort_range(" high "),
+            range(Effort::High, Effort::High)
+        );
+        assert_eq!(parse_effort_range("high to low"), None);
+        assert_eq!(parse_effort_range("huge"), None);
+        assert_eq!(parse_effort_range(""), None);
+    }
 
     #[test]
     fn a_time_reads_as_a_clock_within_a_day_and_a_date_and_clock_before() {

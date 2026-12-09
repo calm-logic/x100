@@ -26,6 +26,7 @@ impl Loop {
     }
 
     pub(super) async fn sweep(&mut self) {
+        self.tidy = true;
         let ctx = Arc::clone(&self.ctx);
         let project_dir = x100_store::project_dir(&self.shared.data_dir, self.ctx.id);
         let done: Vec<(AgentId, TaskId)> = blocking(move || {

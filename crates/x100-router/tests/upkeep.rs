@@ -40,17 +40,12 @@ fn base() -> Case {
 
 fn run(c: &Case) -> Upkeep {
     let allowed = if c.allowed { vec![CHEAP] } else { vec![DEAR] };
-    let mut p = Project::new(
-        &allowed,
-        EffortRange::FULL,
-        Money::from_dollars(10),
-        Money::from_dollars(50),
-    );
+    let mut p = Project::new(&allowed, EffortRange::FULL, Money::from_dollars(50));
     if c.mid_task {
         p.task(Effort::Low);
     } else {
         p.deliver(
-            p.team_lead,
+            p.tech,
             InboxItem::Job {
                 job: JobId::from_u128(9),
                 note: "n".into(),
@@ -157,12 +152,7 @@ fn warm_connections_are_kept_or_ended_by_the_table() {
 
 #[test]
 fn the_warm_period_is_the_models_cache_lifetime() {
-    let mut p = Project::new(
-        &[CHEAP],
-        EffortRange::FULL,
-        Money::from_dollars(10),
-        Money::from_dollars(50),
-    );
+    let mut p = Project::new(&[CHEAP], EffortRange::FULL, Money::from_dollars(50));
     p.task(Effort::Low);
     let warm = p.warm(small(), Effort::Low, 10);
     let daemon = daemon(8, &[]);
@@ -194,17 +184,12 @@ fn hand_off_of(
     narrow_to: Option<EffortRange>,
     context_used: u64,
 ) -> Option<PlannedReason> {
-    let mut p = Project::new(
-        allowed,
-        EffortRange::FULL,
-        Money::from_dollars(10),
-        Money::from_dollars(50),
-    );
+    let mut p = Project::new(allowed, EffortRange::FULL, Money::from_dollars(50));
     p.task(Effort::Low);
     let warm = p.warm(small(), Effort::Low, context_used);
     p.task(task_needs);
     if let Some(range) = narrow_to {
-        p.set_effort(p.team_lead, range);
+        p.set_range(range);
     }
     let daemon = daemon(8, &[]);
     let installed = installed();

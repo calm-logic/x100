@@ -31,7 +31,7 @@ use crate::review::{ReviewEvent, ReviewView};
 use crate::session::{Session, SessionEvent};
 use crate::thread::{ThreadEvent, ThreadView};
 use crate::widgets::HoverTip;
-use crate::{face, notice, select, theme, widgets};
+use crate::{notice, select, theme, widgets};
 
 pub const ROW_HEIGHT: f32 = 52.;
 const INDENT: f32 = 18.;
@@ -239,13 +239,21 @@ impl Render for TaskRow {
             .gap(px(5.))
             .debug_selector(move || format!("task-workers-{number}"))
             .children(m.workers.iter().take(max_shown).enumerate().map(|(wi, w)| {
-                let role: SharedString = w.role.clone().into();
+                let name: SharedString = w.name.clone().into();
+                let initial: String = w.name.chars().take(1).collect();
                 div()
                     .id(("task-worker", number * 16 + wi))
                     .flex_none()
+                    .size(px(22.))
+                    .rounded_full()
+                    .bg(theme::raised())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(theme::TINY))
                     .tooltip_show_delay(Duration::from_millis(160))
-                    .tooltip(move |_, cx| cx.new(|_| HoverTip(role.clone())).into())
-                    .child(face::face(22., w.appearance))
+                    .tooltip(move |_, cx| cx.new(|_| HoverTip(name.clone())).into())
+                    .child(initial)
             }))
             .when(overflow > 0, |d| {
                 d.child(
@@ -1037,13 +1045,6 @@ impl TasksView {
         let now = self.now();
         let filter = &self.folding.filter;
         let choices = self.with_project(cx, |p| field.choices(p, filter, now));
-        let looks: Vec<(String, x100_core::appearance::Appearance)> = if field == Field::Assignee {
-            self.with_project(cx, |p| {
-                p.agents().map(|a| (a.role.clone(), a.appearance)).collect()
-            })
-        } else {
-            Vec::new()
-        };
         let set = field.is_set(filter);
         let key = field.key();
         let head = div()
@@ -1105,10 +1106,6 @@ impl TasksView {
                         Value::Status(s) => {
                             Some(widgets::dot(8., status_hue(*s)).into_any_element())
                         }
-                        Value::Assignee(role) => looks
-                            .iter()
-                            .find(|(r, _)| r == role)
-                            .map(|(_, look)| face::face(16., *look).into_any_element()),
                         _ => None,
                     };
                     widgets::clickable_active(("tasks-choice", key_id(key) * 64 + i), c.on)

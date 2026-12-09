@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
-use x100_core::appearance::Appearance;
 use x100_core::capacity::Priority;
 use x100_core::fold::{ProjectState, TaskRecord};
 use x100_core::id::{AgentId, TaskId};
@@ -24,7 +23,6 @@ pub struct Timeline {
 pub struct Lane {
     pub agent: Option<AgentId>,
     pub name: String,
-    pub appearance: Option<Appearance>,
     pub tasks: usize,
     pub collapsed: bool,
     pub lines: Vec<Line>,
@@ -109,7 +107,7 @@ pub fn lay_out(
         let agent = t.state.assignment().map(|a| a.assignee);
         let name = agent
             .and_then(|a| p.agent(a))
-            .map_or_else(|| "Not assigned".to_owned(), |a| a.role.clone());
+            .map_or_else(|| "Not assigned".to_owned(), |a| a.name.clone());
         by_lane
             .entry((agent.is_none(), name, agent))
             .or_default()
@@ -153,7 +151,6 @@ pub fn lay_out(
         };
         lanes.push(Lane {
             agent,
-            appearance: agent.and_then(|a| p.agent(a)).map(|a| a.appearance),
             name,
             tasks: count,
             collapsed: folded,

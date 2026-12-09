@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use x100_core::agent::{AgentEvent, AgentState, Waiting};
+use x100_core::agent::{AgentState, Waiting};
 use x100_core::capacity::Priority;
 use x100_core::codebase::BranchStatus;
 use x100_core::event::ProjectEvent;
@@ -29,7 +29,7 @@ fn by_task(
 ) -> std::collections::BTreeMap<Option<TaskId>, Vec<InboxItemId>> {
     let mut grouped: std::collections::BTreeMap<Option<TaskId>, Vec<InboxItemId>> =
         Default::default();
-    if crate::branches::hands_out(s, a.id) {
+    if s.is_lead(a.id) {
         grouped.insert(None, items);
         return grouped;
     }
@@ -65,7 +65,7 @@ fn by_task(
         let open = |t: &Option<TaskId>| t.is_none_or(|t| a.open_tasks.contains(&t));
         let runs_on = |t: &Option<TaskId>| match t {
             Some(t) => held(t),
-            None => a.max_concurrency > 1 || a.open_tasks.is_empty(),
+            None => a.open_tasks.is_empty(),
         };
         let handed = s
             .branches()
@@ -89,25 +89,18 @@ fn by_task(
 }
 
 pub(super) fn could_help(event: &ProjectEvent) -> bool {
-    match event {
-        ProjectEvent::SettingChanged(_) => true,
-        ProjectEvent::Agent { event, .. } => matches!(
-            event,
-            AgentEvent::EffortSet(_)
-                | AgentEvent::BudgetSet(_)
-                | AgentEvent::Promoted { .. }
-                | AgentEvent::Moved { .. }
-        ),
-        ProjectEvent::Task {
-            event: TaskEvent::EffortChanged(_),
-            ..
-        } => true,
-        ProjectEvent::RoundOpened(_)
-        | ProjectEvent::Round { .. }
-        | ProjectEvent::ObjectiveSet { .. }
-        | ProjectEvent::ObjectiveCleared => true,
-        _ => false,
-    }
+    matches!(
+        event,
+        ProjectEvent::SettingChanged(_)
+            | ProjectEvent::Task {
+                event: TaskEvent::EffortChanged(_),
+                ..
+            }
+            | ProjectEvent::RoundOpened(_)
+            | ProjectEvent::Round { .. }
+            | ProjectEvent::ObjectiveSet { .. }
+            | ProjectEvent::ObjectiveCleared
+    )
 }
 
 impl Loop {
@@ -163,7 +156,6 @@ impl Loop {
                     }
                     let queued = matches!(a.state, AgentState::Waiting(Waiting::ForRoom(_)));
                     let since = a.inbox.waiting_since();
-                    let max_c = a.max_concurrency.max(1);
                     for (task, items) in by_task(s, a, &live, items) {
                         if !items.iter().any(|i| a.inbox.wakes(*i)) {
                             continue;
@@ -187,7 +179,7 @@ impl Loop {
                             .and_then(|t| s.task(t))
                             .map_or((Priority::Normal, 0), |t| (t.priority, t.seq));
                         let order = (std::cmp::Reverse(priority), opened);
-                        out.push((slot, max_c, items, (since, order), rank));
+                        out.push((slot, items, (since, order), rank));
                     }
                 }
                 (managers, out)
@@ -195,10 +187,9 @@ impl Loop {
         })
         .await;
         self.shared.fleet.managers(self.ctx.id, managers);
-        waiting.sort_by_key(|(_, _, _, since, rank)| {
-            (rank.is_none(), std::cmp::Reverse(*rank), *since)
-        });
-        for (slot, max_c, items, _, _) in waiting {
+        waiting
+            .sort_by_key(|(_, _, since, rank)| (rank.is_none(), std::cmp::Reverse(*rank), *since));
+        for (slot, items, _, _) in waiting {
             if self.gate.claimed(slot.0) {
                 self.waiting_for_removal.insert(slot.0);
                 continue;
@@ -211,29 +202,31 @@ impl Loop {
             {
                 continue;
             }
-            let mut moving_from = None;
-            if !self.pool.live.contains_key(&slot) {
-                let active = self.pool.live.keys().filter(|(a, _)| *a == slot.0).count();
-                if active >= max_c as usize {
-                    let idle_same = self
-                        .pool
-                        .live
-                        .iter()
-                        .filter(|((a, _), l)| *a == slot.0 && l.state == LiveState::Warm)
-                        .min_by_key(|(s, l)| {
-                            (l.warm_since.unwrap_or(Timestamp::from_millis(0)), **s)
-                        })
-                        .map(|(s, _)| *s);
-                    match idle_same {
-                        Some(from) => moving_from = Some(from),
-                        None => continue,
-                    }
-                }
+            if !self.pool.live.contains_key(&slot) && !self.free_agent(slot.0).await {
+                continue;
             }
-            if self.turn(slot, moving_from, items, now).await && serial {
+            if self.turn(slot, items, now).await && serial {
                 return;
             }
         }
+    }
+
+    async fn free_agent(&mut self, agent: AgentId) -> bool {
+        let held: Vec<(Slot, LiveState)> = self
+            .pool
+            .live
+            .iter()
+            .filter(|((a, _), _)| *a == agent)
+            .map(|(s, l)| (*s, l.state))
+            .collect();
+        if held.iter().any(|(_, state)| *state != LiveState::Warm) {
+            return false;
+        }
+        for (other, _) in held {
+            self.end(other, RetireReason::NextTask(NextTask::NoSession), None)
+                .await;
+        }
+        true
     }
 
     fn elsewhere(&self, slot: Slot, task: Option<TaskId>) -> Option<Slot> {
@@ -246,43 +239,17 @@ impl Loop {
         })
     }
 
-    async fn turn(
-        &mut self,
-        slot: Slot,
-        moving_from: Option<Slot>,
-        items: Vec<InboxItemId>,
-        now: Timestamp,
-    ) -> bool {
+    async fn turn(&mut self, slot: Slot, items: Vec<InboxItemId>, now: Timestamp) -> bool {
         let (agent, slot_task) = slot;
-        let rated = crate::rate::before_turn(&self.shared, &self.ctx, agent).await;
-        if rated {
-            let ctx = Arc::clone(&self.ctx);
-            let held = blocking(move || {
-                ctx.store
-                    .log
-                    .with_state(|s| s.is_paused() || s.stop_holding(agent).is_some())
-            })
-            .await;
-            if held {
-                return false;
-            }
-        }
         if self.pool.live.contains_key(&slot) && !self.sandbox_current(slot).await {
             self.end(slot, RetireReason::SandboxChanged, None).await;
         }
-        let moving_from = match moving_from {
-            Some(from) => self.moving_on(from, slot_task).await,
-            None => None,
-        };
-        let advisory_effort = if !rated && !self.pool.live.contains_key(&slot) {
+        let advisory_effort = if !self.pool.live.contains_key(&slot) {
             crate::triage::route_turn(&self.shared, &self.ctx, agent, slot_task, &items).await
         } else {
             None
         };
-        let warm = match moving_from {
-            Some(from) => self.pool.live.get(&from).map(Live::moving_on),
-            None => self.pool.live.get(&slot).map(Live::warm),
-        };
+        let warm = self.pool.live.get(&slot).map(Live::warm);
         let failed_on = self.failed_on.get(&agent).cloned();
         let too_long = self.too_long.get(&agent).copied();
         let in_flight = self.handoffs.contains_key(&slot);
@@ -320,9 +287,7 @@ impl Loop {
                     Incompatible::LoginFull { .. } | Incompatible::LoginKeptForManagers { .. }
                 )
             });
-            let mine = [Some(slot), moving_from];
-            let mine: Vec<Slot> = mine.into_iter().flatten().collect();
-            if slot_blocked && let Some(victim) = self.lru_warm_victim(&mine, login_blocked) {
+            if slot_blocked && let Some(victim) = self.lru_warm_victim(&[slot], login_blocked) {
                 let why = if victim.0 == agent {
                     RetireReason::NextTask(NextTask::Kept)
                 } else {
@@ -341,7 +306,7 @@ impl Loop {
                 if !self.begin_turn(agent) {
                     return false;
                 }
-                if let Some(live) = self.pool.live.get_mut(&moving_from.unwrap_or(slot)) {
+                if let Some(live) = self.pool.live.get_mut(&slot) {
                     live.state = LiveState::Busy;
                     live.warm_since = None;
                     let over = match compact {
@@ -355,9 +320,6 @@ impl Loop {
             Ok(Planned::Reuse { compact: None }) => {
                 if !self.begin_turn(agent) {
                     return false;
-                }
-                if let Some(from) = moving_from {
-                    return self.carry(from, slot, items, task).await;
                 }
                 if let Some(to) = self.elsewhere(slot, task) {
                     return self.carry(slot, to, items, task).await;
@@ -380,26 +342,7 @@ impl Loop {
                 if !self.begin_turn(agent) {
                     return false;
                 }
-                if let Some(from) = moving_from {
-                    let (why, over) = ending
-                        .filter(|e| {
-                            self.pool
-                                .live
-                                .get(&from)
-                                .is_some_and(|l| l.lease == e.lease)
-                        })
-                        .map_or((RetireReason::NextTask(NextTask::Kept), None), |e| {
-                            (e.why, e.over)
-                        });
-                    let session = self
-                        .pool
-                        .live
-                        .get(&from)
-                        .and_then(|l| l.resumable(from.1, now))
-                        .filter(|_| matches!(why, RetireReason::Unfit(_)));
-                    self.end(from, why, over).await;
-                    self.pool.resumable.extend(session.map(|r| (from, r)));
-                } else if let Some(to) = self.elsewhere(slot, task) {
+                if let Some(to) = self.elsewhere(slot, task) {
                     let (why, over) = ending
                         .map_or((RetireReason::NextTask(NextTask::Kept), None), |e| {
                             (e.why, e.over)

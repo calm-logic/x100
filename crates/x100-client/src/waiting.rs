@@ -5,7 +5,6 @@ use x100_core::event::Seq;
 use x100_core::fold::{Act, DaemonState, Key, ProjectState, Stuck, Waiting, WaitingKind};
 use x100_core::harness::{Blocked, HarnessKind};
 use x100_core::id::ProjectId;
-use x100_core::ledger::BudgetReached;
 use x100_core::task::TaskFailure;
 
 use crate::wording::{self, Names};
@@ -117,16 +116,7 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
     let project = n.project;
     match &w.kind {
         WaitingKind::Held { action, agent } => {
-            let what = format!("{} wants to {}", n.agent(*agent), n.action(*action));
-            match project
-                .action(*action)
-                .and_then(|a| a.classification.as_ref())
-            {
-                Some(c) if c.kind == x100_core::action::ActionKind::TeamChange => {
-                    format!("{what}: {}", c.why)
-                }
-                _ => what,
-            }
+            format!("{} wants to {}", n.agent(*agent), n.action(*action))
         }
         WaitingKind::Merge { task, .. } => {
             let into = into(project, &n, *task);
@@ -158,21 +148,11 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
                 .message(*message)
                 .map_or_else(String::new, |m| wording::snippet(&m.message.body))
         ),
-        WaitingKind::Budget {
-            budget,
-            spent,
-            limit,
-        } => {
-            let whose = match budget {
-                BudgetReached::Project => "The project".to_owned(),
-                BudgetReached::TeamLead(team_lead) => n.agent(*team_lead),
-            };
-            format!(
-                "{whose} has spent {} of its {} budget",
-                words::money(*spent),
-                words::money(*limit)
-            )
-        }
+        WaitingKind::Budget { spent, limit } => format!(
+            "The project has spent {} of its {} budget",
+            words::money(*spent),
+            words::money(*limit)
+        ),
         WaitingKind::Stuck { agent, why } => match why {
             Stuck::NoRoom(reasons) => {
                 let why: Vec<String> = reasons

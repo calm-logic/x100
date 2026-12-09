@@ -19,10 +19,7 @@ impl ThreadPane {
         let key = self.shown_key(cx)?;
         let info = self.info(&key)?;
         let (header, current) = self.session.read(cx).project(self.project, |p, d| {
-            let current = p
-                .row(self.agent)
-                .and_then(|r| r.task)
-                .map(|t| t.task.title.clone());
+            let current = p.current_task(self.agent).map(|t| t.task.title.clone());
             (tv::header(p, d, info), current)
         })?;
         let title = (self.chat.is_some() || current.as_ref() != Some(&header.title))

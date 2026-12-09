@@ -47,9 +47,8 @@ pub struct Need {
 
 impl Need {
     pub(crate) fn task_in<'a>(&self, project: &'a ProjectState) -> Option<&'a TaskRecord> {
-        let concurrency = project.agent(self.agent)?.max_concurrency;
         let current = project.current_task(self.agent).map(|t| t.task.id);
-        project.task(x100_core::run::acts_for(concurrency, self.task, current)?)
+        project.task(x100_core::run::acts_for(self.task, current)?)
     }
 }
 
@@ -83,13 +82,7 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
         .project
         .project()
         .ok_or_else(|| vec![Incompatible::NothingAllowed])?;
-    let team = &project.team;
-    let range = team
-        .effort(need.agent)
-        .ok_or_else(|| vec![Incompatible::NoEffortInRange])?;
-    let payer = team
-        .payer(need.agent)
-        .ok_or_else(|| vec![Incompatible::NothingAllowed])?;
+    let range = project.settings.effort;
     let rank = rank(world.project, need);
     let stops_at = rank.stops_at(world.daemon.settings());
     let task = need.task_in(world.project);
@@ -101,13 +94,12 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
         })
         .filter(|a| a.assignee == need.agent);
     let needs = assignment.map_or(range.min(), |a| range.clamp(a.effort));
-    let mut ask = Ask::new(*world, project, range, needs, payer, stops_at);
-    ask.floor = crate::tier::floor(world, need.agent, need.purpose);
+    let mut ask = Ask::new(*world, project, range, needs, stops_at);
     ask.model.clone_from(&need.pick.model);
     ask.effort = need.pick.effort;
     ask.wider_than = need.wider_than;
-    ask.manager = matches!(need.purpose, RunPurpose::Work | RunPurpose::Lead)
-        && rank.role >= crate::rank::Role::TeamLead;
+    ask.delegates = matches!(need.purpose, RunPurpose::Work | RunPurpose::Lead)
+        && rank.role >= crate::rank::Role::Delegator;
     let picked = need.pick.any();
     let list = assignment
         .filter(|_| !picked)
@@ -118,12 +110,7 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
                 && matches!(need.purpose, RunPurpose::Work | RunPurpose::Lead)
                 && matches!(a.delegator, Party::Agent(_))
         })
-        .map(|a| {
-            crate::tier::delegated(
-                a.parent_tier.unwrap_or(Tier::Mid),
-                team.is_manager(need.agent),
-            )
-        });
+        .map(|a| crate::tier::child_tier(a.parent_tier.unwrap_or(Tier::Mid)));
     if list.is_empty() && ask.effort.is_none() {
         ask.effort = need
             .advisory_effort

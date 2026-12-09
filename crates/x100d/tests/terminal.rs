@@ -651,10 +651,9 @@ async fn a_terminal_harness_whose_login_is_missing_is_passed_over_and_a_new_proj
         offered > 1,
         "Claude Code offers more than one model: {offered}"
     );
-    let lead_range = state.team.effort(state.lead).unwrap();
     assert_eq!(
-        (lead_range.min(), lead_range.max()),
-        (Effort::Medium, Effort::High)
+        (state.settings.effort.min(), state.settings.effort.max()),
+        (Effort::Low, Effort::Max)
     );
     r.daemon.terminate();
 }

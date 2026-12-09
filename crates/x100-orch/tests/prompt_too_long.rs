@@ -98,12 +98,12 @@ async fn world(others: bool) -> World {
 }
 
 fn devs(s: &ProjectState) -> Vec<&LeaseRecord> {
-    let dev = s.agents().find(|a| a.role == "Dev").unwrap();
+    let dev = s.agents().find(|a| a.name == "Dev").unwrap();
     dev.leases.iter().filter_map(|d| s.lease(*d)).collect()
 }
 
 fn held_dev(s: &ProjectState) -> Option<(AgentId, TaskId)> {
-    let dev = s.agents().find(|a| a.role == "Dev")?.id;
+    let dev = s.agents().find(|a| a.name == "Dev")?.id;
     s.jobs().find(|j| {
         matches!((&j.job.does, j.state), (
             ProjectJob::Routine(ProjectRoutine::RetryHeld { agent }),
@@ -208,7 +208,7 @@ async fn with_no_wider_model_each_connection_gets_less_and_the_third_refusal_hol
     assert!(last.is_prompt_too_long(), "{last:?}");
     listed_held(&w, 3, last);
 
-    let dev = s.agents().find(|a| a.role == "Dev").unwrap().id;
+    let dev = s.agents().find(|a| a.name == "Dev").unwrap().id;
     let packs: Vec<usize> = w
         .store
         .threads
@@ -266,7 +266,7 @@ async fn a_limit_whose_hold_did_not_keep_its_pair_out_counts_and_holds_the_agent
     for n in 1..=4 {
         w.until("Dev's next connection stopped on the limit", |s| {
             s.agents()
-                .find(|a| a.role == "Dev")
+                .find(|a| a.name == "Dev")
                 .is_some_and(|a| a.leases.len() == n)
                 && devs(s)
                     .iter()
@@ -373,21 +373,23 @@ async fn an_item_that_does_not_fit_in_a_turn_waits_for_the_next_and_is_not_lost(
         .replace("@GATE@", &gate.to_string_lossy());
     let w = World::new(Setup::new(&script)).await;
     w.send("Start: two").await;
-    w.until("Dev is on the team", |s| {
-        s.agents().any(|a| a.role == "Dev")
+    let lead = w.lead;
+    w.until("the project lead's turn is held at the gate", |s| {
+        s.leases()
+            .any(|d| d.run.agent == lead && d.state == x100_core::run::LeaseState::Running)
     })
     .await;
     w.orch.pause(w.project).await.expect("paused");
     std::fs::write(&gate, "").unwrap();
     w.until("the task and the comment wait for Dev", |s| {
         s.agents()
-            .find(|a| a.role == "Dev")
+            .find(|a| a.name == "Dev")
             .is_some_and(|a| a.inbox.waiting().count() == 2)
     })
     .await;
     w.orch.resume(w.project).await.expect("resumed");
     let dev_said = |s: &ProjectState, what: &str| {
-        let Some(dev) = s.agents().find(|a| a.role == "Dev").map(|a| a.id) else {
+        let Some(dev) = s.agents().find(|a| a.name == "Dev").map(|a| a.id) else {
             return false;
         };
         w.store
@@ -405,7 +407,7 @@ async fn an_item_that_does_not_fit_in_a_turn_waits_for_the_next_and_is_not_lost(
     })
     .await;
     let s = w.state();
-    let dev = s.agents().find(|a| a.role == "Dev").unwrap().id;
+    let dev = s.agents().find(|a| a.name == "Dev").unwrap().id;
     let said: Vec<String> = w
         .store
         .threads

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use x100_core::action::{Action, Classification, ClassifiedBy, Decision, Request, egress_phrase};
-use x100_core::agent::{AgentEvent, Position};
+use x100_core::agent::AgentEvent;
 use x100_core::comment::{Comment, Target};
 use x100_core::credential::{UseOutcome, Via};
 use x100_core::event::{Envelope, ProjectEvent};
@@ -12,14 +12,13 @@ use x100_core::id::{
 };
 use x100_core::inbox::InboxItem;
 use x100_core::job::{JobEvent, ProjectJob, ProjectRoutine, Schedule};
-use x100_core::ledger::{BudgetReached, ChargeSource, Payer};
+use x100_core::ledger::ChargeSource;
 use x100_core::objective::RoundEvent;
 use x100_core::party::{Actor, Party};
 use x100_core::process::ProcessEnd;
 use x100_core::project::SettingChange;
 use x100_core::run::{Lease, LeaseGrant, LeaseStart, RoomWait, RunEvent};
 use x100_core::task::{Opening, Outcome, TaskEvent, Verdict};
-use x100_core::team::TeamChanged;
 use x100_core::time::Timestamp;
 use x100_core::wait::WaitEnd;
 
@@ -32,7 +31,7 @@ use crate::words;
 use actions::{action_event, routine_egress};
 pub use leases::incompatible;
 pub(crate) use leases::{failure, planned, retired, stop_reason};
-use leases::{handoff, lease_event, one_off, rated_choice, rating};
+use leases::{handoff, lease_event, one_off};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
@@ -57,7 +56,7 @@ impl Names<'_> {
     pub(crate) fn agent(&self, id: AgentId) -> String {
         self.project
             .agent(id)
-            .map_or_else(|| "an agent".into(), |a| a.role.clone())
+            .map_or_else(|| "an agent".into(), |a| a.name.clone())
     }
 
     pub(crate) fn task(&self, id: TaskId) -> String {
@@ -98,13 +97,6 @@ impl Names<'_> {
                 )
             },
         )
-    }
-
-    fn payer(&self, payer: Payer) -> String {
-        match payer {
-            Payer::Project => "the project's budget".into(),
-            Payer::TeamLead(team_lead) => format!("{}'s budget", self.agent(team_lead)),
-        }
     }
 
     fn party(&self, party: Party) -> String {
@@ -270,18 +262,10 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
         P::Renamed(i) => format!("Renamed the project {}: {}", quote(&i.name), i.intent),
         P::SettingChanged(change) => setting(n, change),
         P::PreviewSet { url } => format!("Set the preview address to {url}"),
-        P::AgentAdded(a) => match &a.position {
-            Position::Lead { .. } => "Started the project lead".into(),
-            Position::TeamLead { effort, budget } => format!(
-                "Brought in a {} lead, effort {} to {}, budget {}",
-                a.role,
-                words::effort(effort.min()),
-                words::effort(effort.max()),
-                words::money(*budget)
-            ),
-            Position::Worker { parent, .. } => {
-                format!("Started a {} agent under {}", a.role, n.agent(*parent))
-            }
+        P::AgentAdded(a) if n.project.is_lead(a.id) => "Started the project lead".into(),
+        P::AgentAdded(a) => match n.project.parent_of(a.id) {
+            Some(parent) => format!("Started {} for {}", a.name, n.agent(parent)),
+            None => format!("Started {}", a.name),
         },
         P::Agent { agent, event } => agent_event(n, *agent, event),
         P::ChatPickSet(Some(pick)) if pick.fix_subagents => format!(
@@ -372,22 +356,15 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             ),
         },
         P::OneOffCalled(c) => one_off(n, c),
-        P::LeadRated(r) => rating(n, r),
         P::Charged(c) => format!(
-            "Charged {} to {} for {}",
+            "Charged {} for {}",
             words::money(c.cost),
-            n.payer(c.payer),
             match c.source {
                 ChargeSource::Turn { agent, .. } => format!("a turn of {}", n.agent(agent)),
                 ChargeSource::OneOff { .. } => "a call to the decision model".to_owned(),
             }
         ),
-        P::BudgetReached(b) => match b {
-            BudgetReached::Project => "The project reached its budget".into(),
-            BudgetReached::TeamLead(team_lead) => {
-                format!("{} reached its budget", n.agent(*team_lead))
-            }
-        },
+        P::BudgetSpent => "The project reached its budget".into(),
         P::BuilderNotice { agent, .. } => format!("Builder notified {}", n.agent(*agent)),
         P::BuilderTaskEdited { task, .. } => format!("Builder edited {}", n.task(*task)),
         P::TaskOpened { task, opening } => {
@@ -577,7 +554,6 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             stop.agents.len()
         ),
         P::StartedAgain { target } => format!("Started {} again", n.stopped(*target)),
-        P::TeamChanged(c) => team_changed(n, c),
         P::AccessGranted(g) => granted(n, g),
         P::AccessRevoked { path } => format!(
             "Took back {}: no sandbox of the project shows it any more",
@@ -672,7 +648,7 @@ fn given_in(p: &ProjectState, given: &x100_core::access::Given) -> String {
         Given::Mention { .. } => "named with @ in a message".to_owned(),
         Given::Request { action } => {
             match p.action(*action).and_then(|a| p.agent(a.action.agent)) {
-                Some(a) => format!("asked for by {} and approved", a.role),
+                Some(a) => format!("asked for by {} and approved", a.name),
                 None => "asked for by an agent and approved".to_owned(),
             }
         }
@@ -693,29 +669,6 @@ pub fn grant_detail(p: &ProjectState, g: &x100_core::fold::GrantRecord) -> Strin
     )
 }
 
-pub fn team_changed(n: &Names, c: &TeamChanged) -> String {
-    let name = |a| n.agent(a);
-    let steps: Vec<String> = c.steps.iter().map(|s| s.words(&name)).collect();
-    let steps = steps.join(", ");
-    if let Some(undone) = c.reverts {
-        return format!(
-            "Reverted the change to the team at event #{}: {steps}",
-            undone.0
-        );
-    }
-    let how = match c.action.and_then(|a| n.project.action(a)) {
-        Some(a) if a.decided.is_some() => "with the builder's approval",
-        _ => "by the project's setting",
-    };
-    let cites = if c.signals.is_empty() {
-        String::new()
-    } else {
-        let seqs: Vec<String> = c.signals.iter().map(|q| format!("#{}", q.0)).collect();
-        format!(", on signals {}", seqs.join(", "))
-    };
-    format!("Changed the team {how}: {steps}{cites}")
-}
-
 fn setting(n: &Names, change: &SettingChange) -> String {
     match change {
         SettingChange::AskMeAbout(level) => {
@@ -724,6 +677,11 @@ fn setting(n: &Names, change: &SettingChange) -> String {
         SettingChange::Budget(total) => {
             format!("Set the project budget to {}", words::money(*total))
         }
+        SettingChange::Effort(r) => format!(
+            "Set the project's effort range to {} to {}",
+            words::effort(r.min()),
+            words::effort(r.max())
+        ),
         SettingChange::Allow { harness, allowed } => format!(
             "{} {}",
             if *allowed {
@@ -746,12 +704,6 @@ fn setting(n: &Names, change: &SettingChange) -> String {
         }
         SettingChange::RemoteRepo(false) => {
             "Turned off remote repository sync (auto-pull and auto-push paused)".into()
-        }
-        SettingChange::ReshapeTeam(true) => {
-            "Let the project lead change the team itself from its reflections".into()
-        }
-        SettingChange::ReshapeTeam(false) => {
-            "Left changes to the team to the builder's approval".into()
         }
         SettingChange::Reflect { when, on } => format!(
             "Turned {} reflection {}",
@@ -845,10 +797,7 @@ fn lease_granted(n: &Names, lease: Lease, grant: &LeaseGrant) -> String {
                 .into()
         }
     };
-    match rated_choice(n, lease, grant) {
-        Some(tier) => format!("Chose {tier}: {what}{why}{chosen}"),
-        None => format!("Chose {what}{why}{chosen}"),
-    }
+    format!("Chose {what}{why}{chosen}")
 }
 
 fn opened(o: &x100_core::project::Opened) -> String {
@@ -991,30 +940,6 @@ fn agent_event(n: &Names, agent: AgentId, event: &AgentEvent) -> String {
         AgentEvent::StillWaiting => format!("{who} is still waiting on its inbox"),
         AgentEvent::WentIdle => format!("{who} went idle"),
         AgentEvent::Retired => format!("Retired {who}"),
-        AgentEvent::EffortSet(r) => format!(
-            "Set {who}'s effort to {} to {}",
-            words::effort(r.min()),
-            words::effort(r.max())
-        ),
-        AgentEvent::BudgetSet(m) => format!("Set {who}'s budget to {}", words::money(*m)),
-        AgentEvent::Moved { under } => format!("Moved {who} under {}", n.agent(*under)),
-        AgentEvent::Promoted { effort, budget } => format!(
-            "Made {who} a team lead, effort {} to {}, budget {}",
-            words::effort(effort.min()),
-            words::effort(effort.max()),
-            words::money(*budget)
-        ),
-        AgentEvent::AppearanceSet(look) => format!("Made {who} {}", words::look(*look)),
-        AgentEvent::MaxConcurrencySet(limit) => {
-            format!("Set {who}'s max concurrency to {limit}")
-        }
-        AgentEvent::Reinstated => format!("Brought {who} back"),
-        AgentEvent::Demoted { parent, .. } => {
-            format!("Made {who} a worker under {} again", n.agent(*parent))
-        }
-        AgentEvent::CharterSet { charter } => {
-            format!("Rewrote {who}'s charter: {}", snippet(charter))
-        }
     }
 }
 
@@ -1037,14 +962,8 @@ pub fn inbox(n: &Names, item: &InboxItem) -> String {
         InboxItem::Job { note, .. } => format!("a reminder: {}", snippet(note)),
         InboxItem::WaitEnded { .. } => "word that a wait ended".into(),
         InboxItem::NoRoom { .. } => "word that no connection fits".into(),
-        InboxItem::BudgetReached { team_lead } => {
-            format!("word that {} reached its budget", n.agent(*team_lead))
-        }
         InboxItem::Nudge { task, .. } => format!("a nudge on {}", n.task(*task)),
         InboxItem::Scored { round } => format!("the score of round {round}"),
-        InboxItem::TeamReverted { change } => {
-            format!("word that the builder reverted team change #{}", change.0)
-        }
         InboxItem::Unanswered { .. } => "a reminder of the builder's unanswered message".into(),
         InboxItem::Raised { task } => format!("the raised task {}", n.task(*task)),
         InboxItem::Stopped { task } => format!("word that the builder stopped {}", n.task(*task)),
@@ -1167,8 +1086,8 @@ pub fn job(n: &Names, does: &ProjectJob) -> String {
         ProjectJob::Wake { agent, note, .. } => {
             format!("a wake-up for {}: {}", n.agent(*agent), snippet(note))
         }
-        ProjectJob::Delegate { to, title, .. } => {
-            format!("the task {} for {}", quote(title), n.agent(*to))
+        ProjectJob::Delegate { name, title, .. } => {
+            format!("the task {} for a new agent, {name}", quote(title))
         }
         ProjectJob::Routine(ProjectRoutine::EndWarmPeriod { lease }) => {
             format!("the end of {}'s warm period", n.lease_agent(*lease))

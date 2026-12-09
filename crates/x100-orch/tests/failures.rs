@@ -142,7 +142,7 @@ fn report(s: &ProjectState, task: TaskId) -> Report {
 }
 
 fn worker(s: &ProjectState) -> Option<AgentId> {
-    s.agents().find(|a| a.role == "Worker").map(|a| a.id)
+    s.agents().find(|a| a.name == "Worker").map(|a| a.id)
 }
 
 fn retry(s: &ProjectState, agent: AgentId) -> Option<(JobId, Timestamp)> {

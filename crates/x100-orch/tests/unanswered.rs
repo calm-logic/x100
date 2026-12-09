@@ -315,7 +315,7 @@ async fn a_message_that_joins_work_the_lead_holds_brings_no_reminder() {
     w.send("Build the waitlist").await;
     w.until("the worker is at work", |s| {
         s.agents().any(|a| {
-            a.role == "UI"
+            a.name == "UI"
                 && a.leases
                     .iter()
                     .any(|d| s.lease(*d).is_some_and(|d| d.turns > 0))

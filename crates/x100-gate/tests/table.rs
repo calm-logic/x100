@@ -2,17 +2,13 @@ mod common;
 
 use common::*;
 use x100_core::action::{ActionKind, AskMeAbout, Decision, Risk};
-use x100_core::effort::{Effort, EffortRange};
+use x100_core::effort::Effort;
 use x100_core::id::JobId;
 use x100_core::job::{Interval, Schedule};
-use x100_core::money::Money;
 use x100_core::process::ProcessName;
 use x100_core::task::{Progress, Verdict};
-use x100_core::team::{TeamChange, TeamLeadSpec};
 use x100_core::time::Timestamp;
-use x100_core::tool::{
-    AgentOutcome, Delegated, Delegatee, JobRequest, Proposal, Recipient, ToolCall,
-};
+use x100_core::tool::{AgentOutcome, Delegated, JobRequest, Proposal, Recipient, ToolCall};
 use x100_gate::{holds, rule};
 
 fn progress() -> Progress {
@@ -22,18 +18,8 @@ fn progress() -> Progress {
     }
 }
 
-fn team_lead(budget: Money) -> TeamLeadSpec {
-    TeamLeadSpec {
-        role: "Tech".into(),
-        charter: "c".into(),
-        effort: EffortRange::FULL,
-        budget,
-    }
-}
-
 fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)> {
     let t = f.landing;
-    let child = Delegatee::Child(f.backend);
     let new_task = || Delegated::New {
         title: "t".into(),
         ask: "a".into(),
@@ -45,13 +31,12 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
     vec![
         (
             ToolCall::Delegate {
-                to: child.clone(),
+                name: None,
                 task: new_task(),
                 effort: Effort::High,
                 priority: Default::default(),
                 models: vec![],
                 size: None,
-                fresh: false,
             },
             "tool.delegate",
         ),
@@ -222,26 +207,6 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
             "tool.recall",
         ),
         (
-            ToolCall::FormTeam {
-                team_leads: vec![team_lead(Money::from_dollars(5))],
-            },
-            "tool.team_change",
-        ),
-        (
-            ToolCall::SetEffort {
-                agent: f.backend,
-                range: EffortRange::FULL,
-            },
-            "tool.set_effort.not_raised",
-        ),
-        (
-            ToolCall::SetBudget {
-                team_lead: f.tech,
-                budget: Money::ZERO,
-            },
-            "tool.set_budget.not_raised",
-        ),
-        (
             ToolCall::ReadLog {
                 from: x100_core::event::Seq(1),
                 to: None,
@@ -257,15 +222,6 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
                 signals: Vec::new(),
             }),
             "tool.routine",
-        ),
-        (
-            ToolCall::ProposeChange(Proposal::Team {
-                changes: vec![TeamChange::Retire { agent: f.research }],
-                telemetry: "t".into(),
-                team_toml: String::new(),
-                signals: Vec::new(),
-            }),
-            "tool.team_change",
         ),
         (ToolCall::ListIntegrations {}, "tool.list_integrations"),
         (
@@ -291,17 +247,6 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
                 found: None,
             },
             "tool.request_access",
-        ),
-        (
-            ToolCall::CreateWorker {
-                role: "Optimizer".into(),
-                charter: "Runs competing optimization strategies.".into(),
-                manager: false,
-                effort: None,
-                budget: None,
-                max_concurrency: Some(3),
-            },
-            "tool.routine",
         ),
         (ToolCall::ListSecrets {}, "tool.recall"),
         (
@@ -436,40 +381,35 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::StartProcess { port: None, .. } => 12,
         ToolCall::StartProcess { port: Some(_), .. } => 13,
         ToolCall::StopProcess { .. } => 14,
-        ToolCall::FormTeam { .. } => 15,
-        ToolCall::SetEffort { .. } => 16,
-        ToolCall::SetBudget { .. } => 17,
-        ToolCall::ReadLog { .. } => 18,
-        ToolCall::ProposeChange(Proposal::Skill { .. }) => 19,
-        ToolCall::ProposeChange(Proposal::Team { .. }) => 20,
-        ToolCall::ListIntegrations {} => 21,
-        ToolCall::LinkProject { .. } => 22,
-        ToolCall::Deploy { .. } => 23,
-        ToolCall::SearchLog { .. } => 24,
-        ToolCall::RecordEvidence { .. } => 25,
-        ToolCall::StartTask { .. } => 26,
-        ToolCall::Post { .. } => 27,
-        ToolCall::RequestAccess { .. } => 28,
-        ToolCall::CreateWorker { .. } => 29,
-        ToolCall::ListSecrets {} => 30,
-        ToolCall::UpdateProjectSettings { .. } => 31,
-        ToolCall::ListCodebases {} => 32,
-        ToolCall::AddCodebase { .. } => 33,
-        ToolCall::ListEnvironments {} => 34,
-        ToolCall::UpsertEnvironment { .. } => 35,
-        ToolCall::AddEvidence { .. } => 36,
-        ToolCall::UpsertHomebox { .. } => 37,
-        ToolCall::ClassifyBatch { .. } => 38,
-        ToolCall::ReadFile { .. } => 39,
-        ToolCall::SearchTasks { .. } => 40,
-        ToolCall::ReadTask { .. } => 41,
-        ToolCall::CancelTask { .. } => 42,
-        ToolCall::SetTaskSize { .. } => 43,
-        ToolCall::Thread { .. } => 44,
-        ToolCall::ReassignTask { .. } => 45,
-        ToolCall::ReadMergeRequest { .. } => 46,
-        ToolCall::Environments {} => 47,
-        ToolCall::EnvHttp(_) => 48,
+        ToolCall::ReadLog { .. } => 15,
+        ToolCall::ProposeChange(Proposal::Skill { .. }) => 16,
+        ToolCall::ListIntegrations {} => 17,
+        ToolCall::LinkProject { .. } => 18,
+        ToolCall::Deploy { .. } => 19,
+        ToolCall::SearchLog { .. } => 20,
+        ToolCall::RecordEvidence { .. } => 21,
+        ToolCall::StartTask { .. } => 22,
+        ToolCall::Post { .. } => 23,
+        ToolCall::RequestAccess { .. } => 24,
+        ToolCall::ListSecrets {} => 25,
+        ToolCall::UpdateProjectSettings { .. } => 26,
+        ToolCall::ListCodebases {} => 27,
+        ToolCall::AddCodebase { .. } => 28,
+        ToolCall::ListEnvironments {} => 29,
+        ToolCall::UpsertEnvironment { .. } => 30,
+        ToolCall::AddEvidence { .. } => 31,
+        ToolCall::UpsertHomebox { .. } => 32,
+        ToolCall::ClassifyBatch { .. } => 33,
+        ToolCall::ReadFile { .. } => 34,
+        ToolCall::SearchTasks { .. } => 35,
+        ToolCall::ReadTask { .. } => 36,
+        ToolCall::CancelTask { .. } => 37,
+        ToolCall::SetTaskSize { .. } => 38,
+        ToolCall::Thread { .. } => 39,
+        ToolCall::ReassignTask { .. } => 40,
+        ToolCall::ReadMergeRequest { .. } => 41,
+        ToolCall::Environments {} => 42,
+        ToolCall::EnvHttp(_) => 43,
     }
 }
 
@@ -481,7 +421,7 @@ fn every_tool_variant_has_a_rule() {
     seen.sort_unstable();
     assert_eq!(
         seen,
-        (0..49).collect::<Vec<_>>(),
+        (0..44).collect::<Vec<_>>(),
         "a case per variant and kind of proposal"
     );
     for (call, expected) in calls {
@@ -498,33 +438,11 @@ fn a_ruling_is_held_exactly_when_the_level_holds_its_risk() {
             let r = ruling(&state, &tool(f.backend, call.clone()));
             let c = r.classification();
             let unbound = matches!(call, ToolCall::EnvHttp(_));
-            let expected = level.holds(c.risk)
-                || matches!(c.kind, ActionKind::TeamChange | ActionKind::PathAccess)
-                || unbound;
+            let expected =
+                level.holds(c.risk) || matches!(c.kind, ActionKind::PathAccess) || unbound;
             assert_eq!(r.is_held(), expected, "{level:?} {call:?} {c:?}");
             assert_eq!(r.is_held(), holds(level, c) || unbound);
         }
-    }
-}
-
-#[test]
-fn the_team_after_the_first_is_held_at_every_level() {
-    for level in LEVELS {
-        let (state, f) = fern(level);
-        let again = ToolCall::FormTeam {
-            team_leads: vec![team_lead(Money::from_dollars(1))],
-        };
-        assert!(ruling(&state, &tool(f.lead, again)).is_held(), "{level:?}");
-        let propose = ToolCall::ProposeChange(Proposal::Team {
-            changes: vec![TeamChange::Retire { agent: f.research }],
-            telemetry: "t".into(),
-            team_toml: String::new(),
-            signals: Vec::new(),
-        });
-        assert!(
-            ruling(&state, &tool(f.lead, propose)).is_held(),
-            "{level:?}"
-        );
     }
 }
 
@@ -545,20 +463,7 @@ fn a_request_for_a_path_is_held_at_every_level() {
 }
 
 #[test]
-fn the_first_team_is_not_held_until_every_decision() {
-    for level in LEVELS {
-        let (state, lead) = bare(level);
-        let first = ToolCall::FormTeam {
-            team_leads: vec![team_lead(Money::from_dollars(5))],
-        };
-        let r = ruling(&state, &tool(lead, first));
-        assert_eq!(rule_of(&r).as_deref(), Some("tool.form_team.first"));
-        assert_eq!(r.is_held(), level == AskMeAbout::EveryDecision, "{level:?}");
-    }
-}
-
-#[test]
-fn schedules_budgets_and_efforts_read_the_state() {
+fn a_schedule_is_read_by_its_interval() {
     let (state, f) = fern(AskMeAbout::MediumAndUp);
     let at = |s| {
         tool(
@@ -588,56 +493,6 @@ fn schedules_budgets_and_efforts_read_the_state() {
         ruling(&state, &at(every(60))).is_held(),
         "Medium is held at Medium and up"
     );
-
-    let budget = |b| {
-        tool(
-            f.lead,
-            ToolCall::SetBudget {
-                team_lead: f.tech,
-                budget: b,
-            },
-        )
-    };
-    let now = state
-        .project()
-        .and_then(|p| p.team.team_lead_budgets().find(|(a, _)| *a == f.tech))
-        .map(|(_, b)| b)
-        .expect("tech is a lead");
-    let up = Money::from_micros(now.micros() + 1);
-    let r = ruling(&state, &budget(up));
-    assert!(matches!(
-        rule_of(&r).as_deref(),
-        Some("tool.set_budget.raised" | "tool.set_budget.over_project")
-    ));
-    assert!(r.is_held());
-    let r = ruling(&state, &budget(Money::from_dollars(100_000)));
-    assert_eq!(rule_of(&r).as_deref(), Some("tool.set_budget.over_project"));
-    assert_eq!(r.classification().risk, Risk::High);
-    assert_eq!(
-        rule_of(&ruling(&state, &budget(now))).as_deref(),
-        Some("tool.set_budget.not_raised")
-    );
-
-    let narrow = EffortRange::new(Effort::Low, Effort::Medium).expect("a range");
-    let effort = |r| {
-        tool(
-            f.lead,
-            ToolCall::SetEffort {
-                agent: f.tech,
-                range: r,
-            },
-        )
-    };
-    assert_eq!(
-        rule_of(&ruling(&state, &effort(narrow))).as_deref(),
-        Some("tool.set_effort.not_raised")
-    );
-    let current = state
-        .project()
-        .and_then(|p| p.team.effort(f.tech))
-        .expect("a range");
-    let r = ruling(&state, &effort(current));
-    assert_eq!(rule_of(&r).as_deref(), Some("tool.set_effort.not_raised"));
 }
 
 #[test]
@@ -647,7 +502,7 @@ fn delegating_at_max_effort_is_spend() {
         tool(
             f.lead,
             ToolCall::Delegate {
-                to: Delegatee::Child(f.backend),
+                name: None,
                 task: Delegated::New {
                     title: "t".into(),
                     ask: "a".into(),
@@ -660,22 +515,15 @@ fn delegating_at_max_effort_is_spend() {
                 priority: Default::default(),
                 models: vec![],
                 size: None,
-                fresh: false,
             },
         )
     };
     assert!(ruling(&state, &delegate(Effort::Max)).is_held());
     assert!(!ruling(&state, &delegate(Effort::High)).is_held());
-    let worker = tool(
+    let named = tool(
         f.lead,
         ToolCall::Delegate {
-            to: Delegatee::NewWorker {
-                role: "r".into(),
-                charter: "c".into(),
-                effort: Some(EffortRange::FULL),
-                manager: false,
-                max_concurrency: None,
-            },
+            name: Some("r".into()),
             task: Delegated::New {
                 title: "t".into(),
                 ask: "a".into(),
@@ -688,12 +536,12 @@ fn delegating_at_max_effort_is_spend() {
             priority: Default::default(),
             models: vec![],
             size: None,
-            fresh: false,
         },
     );
     assert_eq!(
-        rule_of(&ruling(&state, &worker)).as_deref(),
-        Some("tool.delegate.max_effort")
+        rule_of(&ruling(&state, &named)).as_deref(),
+        Some("tool.delegate"),
+        "a name does not change the rule"
     );
 }
 
@@ -995,41 +843,6 @@ fn egress_x100_settled_is_recorded_under_its_own_rows() {
         assert!(r.classification().why.contains("POST api.example.com"));
         assert!(rule::ALL.iter().any(|row| row.id == id));
     }
-}
-
-#[test]
-fn a_team_change_shows_its_changes_and_its_telemetry() {
-    let (state, f) = fern(AskMeAbout::Nothing);
-    let call = ToolCall::ProposeChange(Proposal::Team {
-        changes: vec![
-            TeamChange::AddTeamLead(team_lead(Money::from_dollars(1))),
-            TeamChange::Retire { agent: f.research },
-        ],
-        telemetry: "Research was idle for 9 of the last 10 tasks (events 40 to 90).".into(),
-        team_toml: String::new(),
-        signals: Vec::new(),
-    });
-    let action = tool(f.lead, call);
-    let r = ruling(&state, &action);
-    assert!(r.is_held(), "held even at Nothing");
-    let held = x100_core::fold::ActionRecord {
-        action,
-        state: x100_core::action::ActionState::Held,
-        proposed: Timestamp::from_millis(0),
-        classification: Some(r.classification().clone()),
-        decided: None,
-        error: None,
-    };
-    let shown = x100_gate::Shown::of(&state, &held).expect("shown");
-    assert!(shown.what.contains("add a lead"), "{}", shown.what);
-    assert!(shown.what.contains("retire"), "{}", shown.what);
-    assert!(
-        shown
-            .what
-            .contains("Research was idle for 9 of the last 10 tasks"),
-        "{}",
-        shown.what
-    );
 }
 
 #[test]

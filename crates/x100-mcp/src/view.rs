@@ -43,7 +43,7 @@ fn party(p: &ProjectState, by: Party) -> String {
 
 fn role(p: &ProjectState, a: AgentId) -> String {
     p.agent(a)
-        .map_or_else(|| "an agent".into(), |r| r.role.clone())
+        .map_or_else(|| "an agent".into(), |r| r.name.clone())
 }
 
 pub fn task_code(p: &ProjectState, task: TaskId) -> String {
@@ -361,7 +361,7 @@ pub fn tasks(p: &ProjectState, finished: bool) -> String {
             .map(|w| {
                 format!(
                     "{} {}{}",
-                    w.role,
+                    w.name,
                     w.id,
                     if w.working { " working" } else { "" }
                 )
@@ -454,7 +454,7 @@ pub(crate) fn found_tasks(p: &ProjectState, found: &task_search::Search<'_>) -> 
         let assignee = if m.task.assigned_to_builder {
             "  builder".to_owned()
         } else if let Some(a) = m.task.state.assignment() {
-            let role = p.agent(a.assignee).map_or("unknown", |r| r.role.as_str());
+            let role = p.agent(a.assignee).map_or("unknown", |r| r.name.as_str());
             format!("  {role} {}", a.assignee)
         } else {
             String::new()
@@ -773,18 +773,16 @@ pub fn inbox(s: &Snapshot) -> String {
 }
 
 pub fn team(p: &ProjectState, d: &DaemonState) -> String {
-    let Some(lead) = p.project().map(|x| x.lead) else {
+    let (rows, _) = x100_client::team_view::hierarchy(p, true);
+    if rows.is_empty() {
         return "No team yet.".into();
-    };
+    }
     let mut out = String::new();
-    let mut stack = vec![(lead, 0usize)];
-    while let Some((a, depth)) = stack.pop() {
-        let Some(row) = p.row(a) else { continue };
-        let task = row
-            .task
-            .map(|t| format!(" · on {}", task_named(p, t.task.id)))
-            .unwrap_or_default();
-        let lease = match row.lease {
+    for row in rows {
+        let Some(agent) = p.agent(row.agent) else {
+            continue;
+        };
+        let lease = match p.leases_of_run(row.run).last() {
             Some(dr) => format!(
                 " · connection {} ({}, {})",
                 dr.lease,
@@ -793,30 +791,19 @@ pub fn team(p: &ProjectState, d: &DaemonState) -> String {
             ),
             None => " · no connection".into(),
         };
-        let builds = words::builds(
-            row.agent.build_output.as_ref(),
-            d.settings().build_output_cap,
-        )
-        .map(|b| format!(" · {b}"))
-        .unwrap_or_default();
-        let slots = if p.manages(a) {
-            String::new()
-        } else {
-            format!(" · tasks {}", row.slots.words())
-        };
+        let builds = words::builds(agent.build_output.as_ref(), d.settings().build_output_cap)
+            .map(|b| format!(" · {b}"))
+            .unwrap_or_default();
         let _ = writeln!(
             out,
-            "{}{} {} · {} · effort {}-{}{slots}{task}{lease}{builds}",
-            "  ".repeat(depth),
-            row.agent.role,
-            a,
-            words::agent_state(&row.agent.state),
-            words::effort(row.effort.min()),
-            words::effort(row.effort.max()),
+            "{}{} · {} {} · run {} · {}{lease}{builds}",
+            "  ".repeat(row.depth),
+            row.title,
+            row.name,
+            row.agent,
+            row.run,
+            words::agent_state(&agent.state),
         );
-        for c in p.children(a).into_iter().rev() {
-            stack.push((c, depth + 1));
-        }
     }
     out
 }
@@ -876,6 +863,13 @@ pub fn settings(p: &ProjectState, d: &DaemonState) -> Option<String> {
         "Budget: {}  change {{\"budget\": {}}} (micro-dollars)",
         words::money(s.budget),
         json(&s.budget)
+    );
+    let _ = writeln!(
+        out,
+        "Effort: {} to {}  change {{\"effort\": {}}}",
+        words::effort(s.effort.min()),
+        words::effort(s.effort.max()),
+        json(&s.effort)
     );
     let _ = writeln!(
         out,

@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use crate::action::{ActionEvent, ActionKind, ClassifiedBy, Request, Risk};
-use crate::agent::{Agent, AgentEvent, Position};
+use crate::agent::{Agent, AgentEvent};
 use crate::comment::{PostTarget, ReplyId};
 use crate::effort::Effort;
 use crate::event::ProjectEvent;
@@ -16,7 +16,7 @@ use crate::task::{
     Assignment, Opening as TaskOpening, Outcome, Progress, Report, Task, TaskEvent, Verdict,
 };
 use crate::testing::{LogBuilder, commit};
-use crate::tool::{Delegated, Delegatee, Recipient, ToolCall};
+use crate::tool::{Delegated, Recipient, ToolCall};
 
 impl LogBuilder {
     pub fn update(&mut self, lease: Lease, task: TaskId, note: &str, done: u8) {
@@ -121,65 +121,40 @@ impl LogBuilder {
     pub fn delegate(
         &mut self,
         lease: Lease,
-        to: AgentId,
-        title: &str,
-        ask: &str,
-        effort: Effort,
-    ) -> TaskId {
-        let from = self.agent_of(lease);
-        let call = delegate_call(Delegatee::Child(to), title, ask, effort);
-        let mut task = None;
-        self.tool(lease, call, |b| {
-            b.push(
-                Actor::Daemon,
-                ProjectEvent::BranchRefreshed {
-                    agent: to,
-                    from: Party::Agent(from),
-                    commit: commit("refresh"),
-                },
-            );
-            task = Some(b.open_delegated(Party::Agent(from), to, title, ask, effort));
-        });
-        task.expect("opened")
-    }
-
-    pub fn delegate_new(
-        &mut self,
-        lease: Lease,
-        role: &str,
+        name: &str,
         title: &str,
         ask: &str,
         effort: Effort,
     ) -> (TaskId, AgentId) {
         let from = self.agent_of(lease);
-        let charter = format!("{role} for {title}.");
-        let to = Delegatee::NewWorker {
-            role: role.into(),
-            charter: charter.clone(),
-            effort: None,
-            manager: false,
-            max_concurrency: None,
-        };
         let worker = self.id(AgentId::new);
         let mut task = None;
-        self.tool(lease, delegate_call(to, title, ask, effort), |b| {
+        self.tool(lease, delegate_call(name, title, ask, effort), |b| {
             let agent = Agent {
                 id: worker,
-                role: role.into(),
-                charter,
-                position: Position::Worker {
-                    parent: from,
-                    effort: None,
-                    manager: false,
-                    budget: None,
-                },
-                appearance: b.child_look(from, worker),
-                max_concurrency: 1,
+                name: name.into(),
             };
             b.push(Actor::Agent(from), ProjectEvent::AgentAdded(agent));
-            task = Some(b.open_delegated(Party::Agent(from), worker, title, ask, effort));
+            let id = b.open_delegated(Party::Agent(from), worker, title, ask, effort);
+            b.open_child_run(lease, worker, id);
+            task = Some(id);
         });
         (task.expect("opened"), worker)
+    }
+
+    fn open_child_run(&mut self, lease: Lease, agent: AgentId, task: TaskId) {
+        let id = self.id(crate::id::RunId::new);
+        let run = crate::run::Run {
+            id,
+            agent,
+            purpose: crate::run::RunPurpose::Work,
+            task: Some(task),
+            parent: Some(lease.run),
+        };
+        self.push(
+            Actor::Agent(self.agent_of(lease)),
+            ProjectEvent::RunOpened(run),
+        );
     }
 
     pub fn open_delegated(
@@ -194,7 +169,15 @@ impl LogBuilder {
             Party::Agent(a) => self.state.current_task(a).map(|t| t.task.id),
             Party::Builder => None,
         };
-        self.open_under(from, to, title, ask, effort, parent, Vec::new())
+        let opening = Delegation {
+            title,
+            ask,
+            effort,
+            parent,
+            models: Vec::new(),
+            parent_tier: None,
+        };
+        self.open_under(from, to, opening)
     }
 
     pub fn open_delegated_on(
@@ -204,33 +187,42 @@ impl LogBuilder {
         effort: Effort,
         models: Vec<crate::harness::ModelChoice>,
     ) -> TaskId {
+        self.open_delegated_at(from, to, effort, models, None)
+    }
+
+    pub fn open_delegated_at(
+        &mut self,
+        from: Party,
+        to: AgentId,
+        effort: Effort,
+        models: Vec<crate::harness::ModelChoice>,
+        parent_tier: Option<crate::harness::Tier>,
+    ) -> TaskId {
         let parent = match from {
             Party::Agent(a) => self.state.current_task(a).map(|t| t.task.id),
             Party::Builder => None,
         };
-        self.open_under(from, to, "t", "a", effort, parent, models)
+        let opening = Delegation {
+            title: "t",
+            ask: "a",
+            effort,
+            parent,
+            models,
+            parent_tier,
+        };
+        self.open_under(from, to, opening)
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn open_under(
-        &mut self,
-        from: Party,
-        to: AgentId,
-        title: &str,
-        ask: &str,
-        effort: Effort,
-        parent: Option<TaskId>,
-        models: Vec<crate::harness::ModelChoice>,
-    ) -> TaskId {
+    fn open_under(&mut self, from: Party, to: AgentId, o: Delegation<'_>) -> TaskId {
         let id = self.id(TaskId::new);
         let task = Task {
             id,
-            title: title.into(),
-            ask: ask.into(),
+            title: o.title.into(),
+            ask: o.ask.into(),
             part: Some("Website".into()),
             raised_by: from,
             attachments: vec![],
-            parent,
+            parent: o.parent,
             specs: vec![],
             codebases: vec![],
         };
@@ -238,11 +230,10 @@ impl LogBuilder {
             delegator: from,
             parent_run: None,
             assignee: to,
-            effort,
-            models,
-            parent_tier: None,
+            effort: o.effort,
+            models: o.models,
+            parent_tier: o.parent_tier,
             handed_from: None,
-            fresh: false,
         });
         self.push(from.into(), ProjectEvent::TaskOpened { task, opening });
         let pending = from != Party::Builder;
@@ -377,7 +368,7 @@ impl LogBuilder {
             }
             ProjectJob::Delegate {
                 scheduled_by,
-                to,
+                name,
                 title,
                 ask,
                 effort,
@@ -385,7 +376,33 @@ impl LogBuilder {
                 ..
             } => {
                 let from = Party::Agent(scheduled_by);
-                Some(self.open_under(from, to, &title, &ask, effort, parent, Vec::new()))
+                let agent = self.id(AgentId::new);
+                self.push(
+                    Actor::Daemon,
+                    ProjectEvent::AgentAdded(Agent { id: agent, name }),
+                );
+                let opening = Delegation {
+                    title: &title,
+                    ask: &ask,
+                    effort,
+                    parent,
+                    models: Vec::new(),
+                    parent_tier: None,
+                };
+                let task = self.open_under(from, agent, opening);
+                let parent_run = self.state.latest_run(scheduled_by).map(|r| r.run.id);
+                let run = self.id(crate::id::RunId::new);
+                self.push(
+                    Actor::Daemon,
+                    ProjectEvent::RunOpened(crate::run::Run {
+                        id: run,
+                        agent,
+                        purpose: crate::run::RunPurpose::Work,
+                        task: Some(task),
+                        parent: parent_run,
+                    }),
+                );
+                Some(task)
             }
             ProjectJob::Routine(_) => None,
         }
@@ -409,9 +426,9 @@ impl LogBuilder {
     }
 }
 
-fn delegate_call(to: Delegatee, title: &str, ask: &str, effort: Effort) -> ToolCall {
+fn delegate_call(name: &str, title: &str, ask: &str, effort: Effort) -> ToolCall {
     ToolCall::Delegate {
-        to,
+        name: Some(name.into()),
         task: Delegated::New {
             title: title.into(),
             ask: ask.into(),
@@ -424,6 +441,14 @@ fn delegate_call(to: Delegatee, title: &str, ask: &str, effort: Effort) -> ToolC
         priority: Default::default(),
         models: vec![],
         size: None,
-        fresh: false,
     }
+}
+
+struct Delegation<'a> {
+    title: &'a str,
+    ask: &'a str,
+    effort: Effort,
+    parent: Option<TaskId>,
+    models: Vec<crate::harness::ModelChoice>,
+    parent_tier: Option<crate::harness::Tier>,
 }

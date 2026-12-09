@@ -373,8 +373,6 @@ pub(crate) fn words(kind: ActionKind) -> &'static str {
         ActionKind::SendOutside => "sending something to people outside the project",
         ActionKind::ChangeCredentials => "changing credentials",
         ActionKind::ForcePush => "force-pushing",
-        ActionKind::TeamChange => "a change to the team",
-        ActionKind::TeamChangeByLead => "a change to the team the project lead may make itself",
         ActionKind::Merge => "a merge",
         ActionKind::PathAccess => "showing the agents a path of the builder's",
         ActionKind::Other => "an action of no named kind",

@@ -47,7 +47,7 @@ impl Account {
             })
             .count();
         let daemon = client.state().daemon;
-        let role = |a: AgentId| p.agent(a).map_or("?".into(), |r| r.role.clone());
+        let role = |a: AgentId| p.agent(a).map_or("?".into(), |r| r.name.clone());
         let leases = p
             .leases()
             .map(|d| {
@@ -67,7 +67,7 @@ impl Account {
         let agents = p
             .agents()
             .filter(|a| Some(a.id) != lead)
-            .map(|a| a.role.clone())
+            .map(|a| a.name.clone())
             .collect();
         let budget = p.budget();
         let tokens = budget.as_ref().map_or(String::new(), |b| {
@@ -190,7 +190,7 @@ pub fn keep_records(
             lines.push_str(&serde_json::to_string(e).unwrap());
             lines.push('\n');
         }
-        let _ = std::fs::write(dir.join(format!("transcript-{}.jsonl", a.role)), lines);
+        let _ = std::fs::write(dir.join(format!("transcript-{}.jsonl", a.name)), lines);
     }
     for d in p.leases() {
         let screen = last_screen(&read_terminal(rt, client, project, d.lease));

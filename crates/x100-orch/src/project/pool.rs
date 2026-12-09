@@ -2,7 +2,6 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use tokio::sync::{mpsc, oneshot};
-use x100_core::agent::Position;
 use x100_core::fold::{LeaseRecord, ProjectState};
 use x100_core::id::{AgentId, InboxItemId, TaskId};
 use x100_core::run::{Lease, LeaseStart, NextTask, OverShare, RetireReason};
@@ -95,12 +94,6 @@ impl Live {
         }
     }
 
-    pub(super) fn moving_on(&self) -> Warm {
-        let mut warm = self.warm();
-        warm.accepted |= !self.compacted;
-        warm
-    }
-
     pub(super) fn resumable(&self, task: Option<TaskId>, now: Timestamp) -> Option<Resumable> {
         let (session, expires_at) = (self.session.clone()?, self.warm_until?);
         (now < expires_at).then(|| Resumable {
@@ -185,17 +178,10 @@ impl Loop {
     pub(super) fn lru_warm_victim(&self, exclude: &[Slot], login_blocked: bool) -> Option<Slot> {
         let (lead, managers) = self.ctx.store.log.with_state(|s| {
             let managers: HashSet<AgentId> = s
-                .project()
-                .map(|p| {
-                    p.team
-                        .members()
-                        .filter(|(_, at)| {
-                            matches!(at, Position::Lead { .. } | Position::TeamLead { .. })
-                        })
-                        .map(|(id, _)| id)
-                        .collect()
-                })
-                .unwrap_or_default();
+                .agents()
+                .filter(|a| s.delegates(a.id))
+                .map(|a| a.id)
+                .collect();
             (s.project().map(|p| p.lead), managers)
         });
         let spare_managers = login_blocked && exclude.iter().all(|s| !managers.contains(&s.0));
@@ -203,10 +189,10 @@ impl Loop {
             .live
             .iter()
             .filter(|(s, l)| !exclude.contains(s) && l.state == LiveState::Warm)
-            .filter(|(s, _)| !(spare_managers && managers.contains(&s.0)))
             .min_by_key(|(s, l)| {
                 let is_lead = lead == Some(s.0);
                 (
+                    spare_managers && managers.contains(&s.0),
                     is_lead,
                     l.warm_since.unwrap_or(Timestamp::from_millis(0)),
                     **s,
@@ -291,30 +277,6 @@ impl Loop {
                 self.end(slot, why, None).await;
             }
         }
-    }
-
-    pub(super) async fn moving_on(&mut self, from: Slot, task: Option<TaskId>) -> Option<Slot> {
-        let live = self.pool.live.get(&from)?;
-        let fresh = task.is_some_and(|t| {
-            self.ctx.store.log.with_state(|s| {
-                s.task(t)
-                    .and_then(|r| r.state.assignment())
-                    .is_some_and(|a| a.fresh)
-            })
-        });
-        let resumes = self.shared.daemon.with_state(|d| {
-            d.harness(live.choice.harness)
-                .is_some_and(|h| h.support.session_resume)
-        });
-        let why = if fresh {
-            NextTask::Fresh
-        } else if !resumes || live.resumable(from.1, self.ctx.clock.now()).is_none() {
-            NextTask::NoSession
-        } else {
-            return Some(from);
-        };
-        self.end(from, RetireReason::NextTask(why), None).await;
-        None
     }
 
     pub(super) async fn carry(

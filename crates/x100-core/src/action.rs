@@ -289,8 +289,6 @@ pub enum ActionKind {
     SendOutside,
     ChangeCredentials,
     ForcePush,
-    TeamChange,
-    TeamChangeByLead,
     Merge,
     PathAccess,
     Other,

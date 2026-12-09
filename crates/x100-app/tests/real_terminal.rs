@@ -144,6 +144,7 @@ fn the_leads_view_shows_its_terminal_connections_screen_as_recorded() {
             .await
             .unwrap();
         let settings = Settings {
+            effort: x100_core::effort::EffortRange::FULL,
             ask_me_about: AskMeAbout::HighRiskOnly,
             budget: Money::from_dollars(5),
 

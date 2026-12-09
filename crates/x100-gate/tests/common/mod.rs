@@ -4,7 +4,6 @@ use x100_core::action::{
     Action, ActionEvent, ActionKind, AskMeAbout, Classification, ClassifiedBy, Decision, Request,
     Risk,
 };
-use x100_core::effort::EffortRange;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::ProjectState;
 use x100_core::id::{ActionId, AgentId, OneOffCallId, RunId, TaskId};
@@ -56,8 +55,6 @@ pub fn bare(level: AskMeAbout) -> (ProjectState, AgentId) {
         ProjectEvent::Created {
             name: "Fernleaf".into(),
             lead,
-            charter: "Test".into(),
-            effort: EffortRange::FULL,
             settings: Settings {
                 ask_me_about: level,
                 budget: Money::from_dollars(50),
@@ -71,6 +68,7 @@ pub fn bare(level: AskMeAbout) -> (ProjectState, AgentId) {
                 after_merge: None,
                 reflection: Default::default(),
                 allowed: [CLAUDE, CODEX].into(),
+                effort: x100_core::effort::EffortRange::FULL,
             },
         },
     );

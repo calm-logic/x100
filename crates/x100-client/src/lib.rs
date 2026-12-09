@@ -8,7 +8,6 @@ mod transport;
 pub mod capacity;
 pub mod chrome;
 pub mod daemon_settings;
-pub mod history;
 pub mod link;
 pub mod loglines;
 pub mod objective;

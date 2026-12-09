@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use common::*;
 use x100_core::agent::AgentEvent;
-use x100_core::control::{Stop, StopTarget};
+
 use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, JobId, TaskId};
@@ -69,29 +69,6 @@ steps = [
 ]
 "#;
 
-const HOLD: &str = r#"
-[[turn]]
-when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Feature A" }
-steps = [
-  { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { task = "{{input:Task}}", progress = { note = "A waits.", done = 10 } } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "NAME: Tester\n", input_contains = "A task for you: Feature D" }
-steps = [
-  { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { task = "{{input:Task}}", progress = { note = "D waits.", done = 10 } } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Feature " }
-repeat = true
-steps = [
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Coder finished it." } } },
-]
-"#;
-
 const REPORTS: &str = r#"
 [[turn]]
 when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Feature C" }
@@ -107,6 +84,13 @@ steps = [
 ]
 
 [[turn]]
+when = { start_pack_contains = "NAME: Tester\n", input_contains = "A task for you: Feature " }
+repeat = true
+steps = [
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Tester finished it." } } },
+]
+
+[[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Report on: " }
 repeat = true
 steps = [
@@ -115,7 +99,67 @@ steps = [
 ]
 "#;
 
-const FLOWING: &str = r#"
+const ONE_AT_A_TIME: &str = r#"
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Queue up" }
+steps = [
+  { call = { delegate = { name = "Coder", task = { new = { title = "Feature A", ask = "Build it.", attachments = [] } }, effort = "low" } } },
+  { call = { schedule = { when = { once = { at = 1794394800000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Hire a tester." } } } } },
+  { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder has A.", done = 50 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A report on Feature A" }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { delegate = { name = "Coder", task = { new = { title = "Feature B", ask = "Build it.", attachments = [] } }, effort = "low" } } },
+  { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder has B.", done = 50 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A report on Feature B" }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { delegate = { name = "Coder", task = { new = { title = "Feature C", ask = "Build it.", attachments = [] } }, effort = "low" } } },
+  { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder has C.", done = 50 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A report on Feature C" }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "A, B and C are in.", done = 50 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Hire a tester." }
+steps = [
+  { call = { delegate = { name = "Tester", task = { new = { title = "Feature D", ask = "Build it.", attachments = [] } }, effort = "low" } } },
+  { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tester has D.", done = 50 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A report on Feature D" }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { delegate = { name = "Tester", task = { new = { title = "Feature E", ask = "Build it.", attachments = [] } }, effort = "low" } } },
+  { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tester has E.", done = 50 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A report on Feature E" }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "D and E are in.", done = 50 } } } },
+]
+
 [[turn]]
 when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Feature " }
 repeat = true
@@ -130,15 +174,6 @@ repeat = true
 steps = [
   { write = "{{input:Task}}.txt", content = "Done by Tester.\n" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Tester finished it." } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "Report on: " }
-repeat = true
-steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Accepted.", done = 50 } } } },
 ]
 "#;
 
@@ -199,6 +234,21 @@ fn all_told(log: &[Envelope<ProjectEvent>]) -> usize {
         .count()
 }
 
+fn one_tick_by_the_first_retirement(w: &World) {
+    let s = w.state();
+    let settings = w.daemon.with_state(|d| d.settings().clone());
+    let first = s
+        .agents()
+        .filter_map(|a| s.retires_at(a.id, settings.retire_after_age, settings.retire_after_tasks))
+        .min()
+        .expect("an agent is due to retire");
+    let ticks = ticks(&s);
+    assert!(
+        ticks.len() == 1 && ticks[0] <= first,
+        "one tick, due by the first retirement at {first:?}: {ticks:?}"
+    );
+}
+
 fn ticks(s: &ProjectState) -> Vec<Timestamp> {
     s.jobs()
         .filter_map(|j| match (&j.job.does, j.state) {
@@ -210,24 +260,29 @@ fn ticks(s: &ProjectState) -> Vec<Timestamp> {
         .collect()
 }
 
-async fn queued(priorities: [&str; 3]) -> (World, AgentId, AgentId, [TaskId; 3]) {
-    let script = script(priorities, HOLD);
+async fn reported(priorities: [&str; 3]) -> (World, AgentId, [TaskId; 3]) {
+    let script = script(priorities, REPORTS);
     let w = World::new(setup(&script)).await;
     w.send("Queue up three features").await;
-    w.until("Coder waits with A in progress", |s| {
-        s.agents()
-            .find(|x| x.role == "Coder")
-            .is_some_and(|c| !c.waits.is_empty())
+    w.until("the three Coders reported", |s| {
+        ["Feature A", "Feature B", "Feature C"].iter().all(|t| {
+            s.tasks()
+                .any(|x| x.task.title == *t && matches!(x.state, TaskState::InReview(..)))
+        })
     })
     .await;
     w.settle().await;
     let s = w.state();
     let abc = ["Feature A", "Feature B", "Feature C"].map(|t| task_titled(&s, t));
-    assert_eq!(
-        abc.map(|t| s.task(t).unwrap().state.name()),
-        ["InProgress", "Pending", "Pending"]
-    );
-    (w, agent(&s, "Tech"), agent(&s, "Coder"), abc)
+    (w, agent(&s, "Tech"), abc)
+}
+
+fn review(task: TaskId, failed: bool, since: Timestamp) -> StuckWork {
+    StuckWork::Review {
+        task,
+        failed,
+        since,
+    }
 }
 
 async fn until_told(w: &World, agent: AgentId, n: usize) {
@@ -247,61 +302,20 @@ async fn until_told(w: &World, agent: AgentId, n: usize) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn work_stuck_in_a_full_workers_queue_is_told_to_its_manager_with_depth_wait_and_order() {
-    let (w, tech, coder, [_, b, c]) = queued(["normal", "later", "urgent"]).await;
-    assert!(told(&w.log(), tech).is_empty(), "nothing is stuck yet");
-    assert_eq!(
-        ticks(&w.state()),
-        [START + HOUR],
-        "one tick, when the queue would be stuck"
-    );
-    w.clock_to(START + HOUR).await;
-    until_told(&w, tech, 1).await;
-    assert_eq!(
-        told(&w.log(), tech),
-        [InboxItem::Stuck {
-            at: START + HOUR,
-            work: vec![StuckWork::Queue {
-                worker: coder,
-                tasks: vec![c, b],
-                since: START,
-            }]
-        }]
-    );
-    w.finish().await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn reports_left_in_review_are_told_most_urgent_first() {
-    let script = script(["later", "urgent", "normal"], REPORTS);
-    let w = World::new(setup(&script)).await;
-    w.send("Queue up three features").await;
-    w.until("Coder reported all three", |s| {
-        ["Feature A", "Feature B", "Feature C"].iter().all(|t| {
-            s.tasks()
-                .any(|x| x.task.title == *t && matches!(x.state, TaskState::InReview(..)))
-        })
-    })
-    .await;
-    w.settle().await;
-    let s = w.state();
-    let (tech, [a, b, c]) = (
-        agent(&s, "Tech"),
-        ["Feature A", "Feature B", "Feature C"].map(|t| task_titled(&s, t)),
-    );
+    let (w, tech, [a, b, c]) = reported(["later", "urgent", "normal"]).await;
     assert!(told(&w.log(), tech).is_empty());
     w.clock_to(START + HOUR).await;
     until_told(&w, tech, 1).await;
-    let review = |task, failed| StuckWork::Review {
-        task,
-        failed,
-        since: START,
-    };
     assert_eq!(
         told(&w.log(), tech),
         [InboxItem::Stuck {
             at: START + HOUR,
-            work: vec![review(b, false), review(c, true), review(a, false)]
+            work: vec![
+                review(b, false, START),
+                review(c, true, START),
+                review(a, false, START)
+            ]
         }]
     );
     w.finish().await;
@@ -309,7 +323,7 @@ async fn reports_left_in_review_are_told_most_urgent_first() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_unchanged_set_is_not_told_again_within_the_window() {
-    let (w, tech, _, _) = queued(["normal", "normal", "normal"]).await;
+    let (w, tech, _) = reported(["normal", "normal", "normal"]).await;
     w.clock_to(START + HOUR).await;
     until_told(&w, tech, 1).await;
     w.settle().await;
@@ -356,20 +370,21 @@ async fn an_unchanged_set_is_not_told_again_within_the_window() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_new_piece_of_stuck_work_is_told_at_once_with_the_rest() {
-    let (w, tech, coder, [_, b, c]) = queued(["normal", "normal", "urgent"]).await;
+    let (w, tech, [a, b, c]) = reported(["normal", "normal", "urgent"]).await;
     w.clock_to(START + HOUR).await;
     until_told(&w, tech, 1).await;
     let hired = START + 2 * HOUR;
     w.clock_to(hired).await;
-    w.until("Tester waits with D in progress", |s| {
-        s.agents()
-            .find(|x| x.role == "Tester")
-            .is_some_and(|t| !t.waits.is_empty())
+    w.until("both Testers reported", |s| {
+        ["Feature D", "Feature E"].iter().all(|t| {
+            s.tasks()
+                .any(|x| x.task.title == *t && matches!(x.state, TaskState::InReview(..)))
+        })
     })
     .await;
     w.settle().await;
     let s = w.state();
-    let (tester, e) = (agent(&s, "Tester"), task_titled(&s, "Feature E"));
+    let (d, e) = (task_titled(&s, "Feature D"), task_titled(&s, "Feature E"));
     assert_eq!(told(&w.log(), tech).len(), 1);
     w.clock_to(hired + HOUR).await;
     until_told(&w, tech, 2).await;
@@ -378,26 +393,21 @@ async fn a_new_piece_of_stuck_work_is_told_at_once_with_the_rest() {
         InboxItem::Stuck {
             at: hired + HOUR,
             work: vec![
-                StuckWork::Queue {
-                    worker: coder,
-                    tasks: vec![c, b],
-                    since: START,
-                },
-                StuckWork::Queue {
-                    worker: tester,
-                    tasks: vec![e],
-                    since: hired,
-                },
+                review(c, true, START),
+                review(a, false, START),
+                review(b, false, START),
+                review(d, false, hired),
+                review(e, false, hired),
             ]
         },
-        "urgent C's queue first"
+        "urgent C first, then by age"
     );
     w.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_restart_tells_nobody_again_and_promotes_what_a_slot_freed_meanwhile() {
-    let (mut w, tech, coder, [a, b, c]) = queued(["normal", "normal", "urgent"]).await;
+async fn a_restart_tells_nobody_again() {
+    let (mut w, tech, _) = reported(["normal", "normal", "urgent"]).await;
     w.clock_to(START + HOUR).await;
     until_told(&w, tech, 1).await;
     w.settle().await;
@@ -411,32 +421,12 @@ async fn a_restart_tells_nobody_again_and_promotes_what_a_slot_freed_meanwhile()
     w.clock_to(START + 90 * MINUTE).await;
     w.settle().await;
     assert_eq!(told(&w.log(), tech).len(), 1, "nobody is told again");
-    w.restart_with(|store| {
-        let stop = Stop {
-            target: StopTarget::Task(a),
-            agents: vec![coder],
-            tasks: vec![a],
-        };
-        store
-            .log
-            .append(Actor::Builder, ProjectEvent::Stopped(stop))
-            .expect("the stop is written");
-    })
-    .await;
-    w.until("Coder is started on C", |s| {
-        s.task(c).is_some_and(|t| t.scheduled == Some(coder))
-    })
-    .await;
-    let s = w.state();
-    assert!(s.queue(coder).contains(&b));
-    assert_eq!(s.task(b).unwrap().scheduled, None);
-    assert_eq!(told(&w.log(), tech).len(), 1, "B alone is no new set");
     w.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_paused_project_schedules_no_tick() {
-    let (w, tech, _, _) = queued(["normal", "normal", "normal"]).await;
+    let (w, tech, _) = reported(["normal", "normal", "normal"]).await;
     assert_eq!(ticks(&w.state()), [START + HOUR]);
     w.orch.pause(w.project).await.unwrap();
     assert!(ticks(&w.state()).is_empty(), "{:?}", ticks(&w.state()));
@@ -456,7 +446,7 @@ async fn a_paused_project_schedules_no_tick() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn nothing_is_told_when_nothing_is_stuck() {
-    let script = script(["normal", "normal", "normal"], FLOWING);
+    let script = format!("{HEAD}{ONE_AT_A_TIME}");
     let w = World::new(setup(&script)).await;
     w.send("Queue up three features").await;
     w.until("Tech accepted all three", |s| {
@@ -467,7 +457,7 @@ async fn nothing_is_told_when_nothing_is_stuck() {
     })
     .await;
     w.settle().await;
-    assert!(ticks(&w.state()).is_empty(), "{:?}", ticks(&w.state()));
+    one_tick_by_the_first_retirement(&w);
     w.clock_to(START + 24 * HOUR).await;
     w.until("Tech accepted D and E", |s| {
         ["Feature D", "Feature E"].iter().all(|t| {
@@ -477,7 +467,16 @@ async fn nothing_is_told_when_nothing_is_stuck() {
     })
     .await;
     w.settle().await;
-    assert!(ticks(&w.state()).is_empty(), "{:?}", ticks(&w.state()));
+    let s = w.state();
+    let coders: Vec<_> = s.agents().filter(|a| a.name == "Coder").collect();
+    assert_eq!(coders.len(), 3);
+    assert!(
+        coders
+            .iter()
+            .all(|a| a.state == x100_core::agent::AgentState::Retired),
+        "each Coder retired a day after its work was done"
+    );
+    one_tick_by_the_first_retirement(&w);
     assert_eq!(all_told(&w.log()), 0, "nothing is told");
     w.finish().await;
 }

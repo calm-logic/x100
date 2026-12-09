@@ -21,10 +21,10 @@ use gpui::{
 };
 use x100_client::Change;
 use x100_core::action::AskMeAbout;
-use x100_core::agent::Position;
+use x100_core::effort::{Effort, EffortRange};
 use x100_core::fold::{DaemonState, ProjectPart, ProjectState};
 use x100_core::harness::HarnessProvider;
-use x100_core::id::{AgentId, HarnessId, ProjectId};
+use x100_core::id::{HarnessId, ProjectId};
 use x100_core::money::Money;
 use x100_core::project::SettingChange;
 use x100_proto::{ConnectAuth, Secret};
@@ -54,13 +54,6 @@ const ASK: [AskMeAbout; 4] = [
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TeamLeadModel {
-    pub id: AgentId,
-    pub name: String,
-    pub budget: Money,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HarnessChoice {
     pub id: HarnessId,
     pub label: String,
@@ -78,7 +71,7 @@ pub struct SettingsModel {
     pub remote_repo: Option<String>,
     pub ask: AskMeAbout,
     pub budget: Money,
-    pub team_leads: Vec<TeamLeadModel>,
+    pub effort: EffortRange,
     pub harnesses: Vec<HarnessChoice>,
     pub after_merge: String,
     pub specs: bool,
@@ -88,26 +81,6 @@ pub struct SettingsModel {
 impl SettingsModel {
     pub fn read(p: &ProjectState, daemon: &DaemonState) -> Option<SettingsModel> {
         let project = p.project()?;
-        let mut team_leads: Vec<_> = project
-            .team
-            .members()
-            .filter_map(|(id, pos)| match pos {
-                Position::TeamLead { budget, .. } => {
-                    let a = p.agent(id)?;
-                    Some((
-                        a.joined,
-                        TeamLeadModel {
-                            id,
-                            name: a.role.clone(),
-                            budget: *budget,
-                        },
-                    ))
-                }
-                _ => None,
-            })
-            .collect();
-        team_leads.sort_by(|a, b| (a.0, &a.1.name).cmp(&(b.0, &b.1.name)));
-
         let active_ids: std::collections::BTreeSet<HarnessId> = daemon
             .machines()
             .flat_map(|m| m.harnesses.iter().copied())
@@ -165,7 +138,7 @@ impl SettingsModel {
             remote_repo,
             ask: project.settings.ask_me_about,
             budget: project.settings.budget,
-            team_leads: team_leads.into_iter().map(|(_, l)| l).collect(),
+            effort: project.settings.effort,
             harnesses,
             after_merge: after_merge_words(project),
             specs: project.settings.specs,
@@ -201,7 +174,7 @@ pub enum Control {
     Ask,
     Specs,
     Budget,
-    TeamLeadBudget(AgentId),
+    Effort,
     Harness(HarnessId),
     ConnectHarness,
     Archive,
@@ -217,6 +190,8 @@ struct DeletePrompt {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum OpenMenu {
     Ask,
+    EffortMin,
+    EffortMax,
     ConnectProvider,
     ConnectAuth,
 }
@@ -426,7 +401,7 @@ impl SettingsView {
                     remote_repo: None,
                     ask: AskMeAbout::HighRiskOnly,
                     budget: Money::ZERO,
-                    team_leads: Vec::new(),
+                    effort: EffortRange::FULL,
                     harnesses: Vec::new(),
                     after_merge: String::new(),
                     specs: false,
@@ -475,11 +450,6 @@ impl SettingsView {
         match control {
             Control::Name => m.name.clone(),
             Control::Budget => Some(words::money(m.budget)),
-            Control::TeamLeadBudget(id) => m
-                .team_leads
-                .iter()
-                .find(|l| l.id == id)
-                .map(|l| words::money(l.budget)),
             _ => None,
         }
     }
@@ -499,20 +469,6 @@ impl SettingsView {
         {
             let amount = words::money(m.budget);
             field.update(cx, |f, cx| f.set_text(amount, cx));
-        }
-        for team_lead in &m.team_leads {
-            let old_budget = old.and_then(|o| {
-                o.team_leads
-                    .iter()
-                    .find(|l| l.id == team_lead.id)
-                    .map(|l| l.budget)
-            });
-            if let Some((field, _)) = self.fields.get(&Control::TeamLeadBudget(team_lead.id))
-                && old_budget != Some(team_lead.budget)
-            {
-                let amount = words::money(team_lead.budget);
-                field.update(cx, |f, cx| f.set_text(amount, cx));
-            }
         }
     }
 
@@ -554,6 +510,20 @@ impl SettingsView {
             async move {
                 client
                     .change_setting(project, SettingChange::AskMeAbout(level))
+                    .await
+            },
+            cx,
+        );
+    }
+
+    pub fn change_effort(&mut self, range: EffortRange, cx: &mut Context<Self>) {
+        self.open_menu = None;
+        let (client, project) = (self.client(cx), self.project);
+        self.send(
+            Control::Effort,
+            async move {
+                client
+                    .change_setting(project, SettingChange::Effort(range))
                     .await
             },
             cx,
@@ -743,6 +713,9 @@ impl SettingsView {
         if control == Control::Name {
             return self.rename(cx);
         }
+        if control != Control::Budget {
+            return;
+        }
         let Some((field, _)) = self.fields.get(&control) else {
             return;
         };
@@ -754,38 +727,21 @@ impl SettingsView {
             cx.notify();
             return;
         };
-        let current = match control {
-            Control::Budget => self.model.as_ref().map(|m| m.budget),
-            Control::TeamLeadBudget(team_lead) => self
-                .model
-                .as_ref()
-                .and_then(|m| m.team_leads.iter().find(|l| l.id == team_lead))
-                .map(|l| l.budget),
-            _ => None,
-        };
-        if current == Some(money) {
+        if self.model.as_ref().map(|m| m.budget) == Some(money) {
             self.outcomes.remove(&control);
             cx.notify();
             return;
         }
         let (client, project) = (self.client(cx), self.project);
-        match control {
-            Control::Budget => self.send(
-                control,
-                async move {
-                    client
-                        .change_setting(project, SettingChange::Budget(money))
-                        .await
-                },
-                cx,
-            ),
-            Control::TeamLeadBudget(team_lead) => self.send(
-                control,
-                async move { client.set_team_lead_budget(project, team_lead, money).await },
-                cx,
-            ),
-            _ => {}
-        }
+        self.send(
+            control,
+            async move {
+                client
+                    .change_setting(project, SettingChange::Budget(money))
+                    .await
+            },
+            cx,
+        );
     }
 
     fn schedule_save(&mut self, control: Control, cx: &mut Context<Self>) {
@@ -840,6 +796,52 @@ impl SettingsView {
             .children(self.outcomes.get(&control).map(notice::line))
             .child(ui::input_box(field_id, Some(width), field))
             .into_any_element()
+    }
+
+    fn effort_dropdown(
+        &self,
+        end: OpenMenu,
+        range: EffortRange,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (key, now) = match end {
+            OpenMenu::EffortMin => ("effort-min", range.min()),
+            _ => ("effort-max", range.max()),
+        };
+        ui::dropdown(
+            key,
+            key.into(),
+            words::effort(now),
+            100.,
+            self.open_menu == Some(end),
+            cx.listener(move |this, _, _, cx| {
+                this.open_menu = Some(end);
+                cx.notify();
+            }),
+            cx.listener(|this, _, _, cx| {
+                this.open_menu = None;
+                cx.notify();
+            }),
+            Effort::ALL
+                .into_iter()
+                .enumerate()
+                .map(|(i, effort)| {
+                    let wanted = match end {
+                        OpenMenu::EffortMin => EffortRange::new(effort, range.max().max(effort)),
+                        _ => EffortRange::new(range.min().min(effort), effort),
+                    }
+                    .unwrap_or(range);
+                    ui::dropdown_option(
+                        (key, i),
+                        format!("{key}-{i}"),
+                        words::effort(effort),
+                        effort == now,
+                        cx.listener(move |this, _, _, cx| this.change_effort(wanted, cx)),
+                    )
+                })
+                .collect(),
+        )
+        .into_any_element()
     }
 
     fn render_connect_form(&self, form: &ConnectForm, cx: &mut Context<Self>) -> AnyElement {
@@ -1094,6 +1096,24 @@ impl Render for SettingsView {
             total,
         );
 
+        let effort = ui::row(
+            "help-effort",
+            "Effort range",
+            Some(SharedString::from(
+                "The lowest and highest effort any agent in this project runs at. A delegation \
+                 asks for an effort, and x100 keeps it inside this range.",
+            )),
+            div()
+                .flex()
+                .items_center()
+                .justify_end()
+                .gap(px(6.))
+                .children(outcome(self, Control::Effort))
+                .child(self.effort_dropdown(OpenMenu::EffortMin, m.effort, cx))
+                .child("to")
+                .child(self.effort_dropdown(OpenMenu::EffortMax, m.effort, cx)),
+        );
+
         let after_merge = ui::row(
             "help-after-merge",
             "After a merge into main",
@@ -1124,38 +1144,15 @@ impl Render for SettingsView {
                         .on_click(cx.listener(move |this, _, _, cx| this.set_specs(!specs_on, cx))),
                 ),
         );
-        let mut project_rows = vec![
+        let project_rows = vec![
             name.into_any_element(),
             code.into_any_element(),
             ask.into_any_element(),
             specs.into_any_element(),
             budget.into_any_element(),
+            effort.into_any_element(),
             after_merge.into_any_element(),
         ];
-
-        for team_lead in &m.team_leads {
-            let id = team_lead.id;
-            let team_lead_money = words::money(team_lead.budget);
-            let amount = self.amount(
-                Control::TeamLeadBudget(id),
-                format!("lead-budget-{}", team_lead.name),
-                team_lead_money.clone(),
-                120.,
-                cx,
-            );
-            project_rows.push(
-                ui::row(
-                    gpui::ElementId::Name(format!("help-lead-budget-{}", team_lead.name).into()),
-                    format!("{} budget", team_lead.name),
-                    Some(SharedString::from(format!(
-                        "Spending limit for {}, in dollars. Current: {team_lead_money}.",
-                        team_lead.name
-                    ))),
-                    amount,
-                )
-                .into_any_element(),
-            );
-        }
 
         let harness_rows: Vec<AnyElement> = m
             .harnesses

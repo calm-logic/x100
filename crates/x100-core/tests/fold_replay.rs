@@ -1,15 +1,13 @@
 use proptest::prelude::*;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use x100_core::agent::{AgentEvent, Position};
+use x100_core::agent::AgentEvent;
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq};
 use x100_core::fold::{Corrupt, DaemonState, FoldError, ProjectState, Record};
 use x100_core::git::CommitId;
 use x100_core::id::{AgentId, RunId};
-use x100_core::ledger::TeamLeadsOverTotal;
 use x100_core::machine::{MachineKind, Rejected};
-use x100_core::money::Money;
 use x100_core::party::Actor;
 use x100_core::run::{
     Fenced, Lease, LeaseEvent, LeaseGrant, LeaseStart, Run, RunEvent, RunPurpose,
@@ -241,26 +239,53 @@ fn granted_on(
 fn a_second_live_lease_for_an_agent_is_an_error() {
     let f = fernleaf();
     let grant = x100_core::testing::grant(opus(), Effort::High, LeaseStart::Wake);
-    let api = ProjectState::fold(&f.log)
-        .unwrap()
-        .agent(f.backend)
-        .unwrap()
-        .open_tasks[0];
-    let (mut state, e) = granted_on(&f, f.backend, Some(api), grant.clone());
+    let (mut state, e) = granted_on(&f, f.backend, None, grant);
     let err = state.apply(&e).unwrap_err();
     assert_eq!(*err.cause, Corrupt::AgentFull(f.backend_lease));
+}
 
-    let low = LeaseGrant {
-        effort: Effort::Max,
-        ..grant
+#[test]
+fn a_lease_outside_the_projects_effort_range_is_an_error() {
+    let f = fernleaf();
+    let range = EffortRange::new(Effort::Low, Effort::High).unwrap();
+    let (mut state, e) = appended(
+        &f,
+        Actor::Builder,
+        ProjectEvent::SettingChanged(x100_core::project::SettingChange::Effort(range)),
+    );
+    state.apply(&e).expect("the builder sets the range");
+    let run = RunId::from_u128(999);
+    let opened = Envelope {
+        seq: Seq(e.seq.0 + 1),
+        by: Actor::Daemon,
+        event: ProjectEvent::RunOpened(Run {
+            id: run,
+            agent: f.research,
+            purpose: RunPurpose::Work,
+            task: None,
+            parent: None,
+        }),
+        ..e
     };
-    let (mut state, e) = granted_on(&f, f.research, None, low);
-    let err = state.apply(&e).unwrap_err();
+    state.apply(&opened).expect("the run opens");
+    let grant = x100_core::testing::grant(opus(), Effort::Max, LeaseStart::Wake);
+    let granted = Envelope {
+        seq: Seq(opened.seq.0 + 1),
+        event: ProjectEvent::Run {
+            run,
+            event: RunEvent::LeaseGranted {
+                generation: 1,
+                grant,
+            },
+        },
+        ..opened
+    };
+    let err = state.apply(&granted).unwrap_err();
     assert_eq!(
         *err.cause,
         Corrupt::OutOfRange {
             effort: Effort::Max,
-            range: EffortRange::new(Effort::Low, Effort::High).unwrap(),
+            range,
         }
     );
 }
@@ -320,52 +345,25 @@ fn a_direct_skill_change_folds_and_updates_version() {
 }
 
 #[test]
-fn a_change_that_puts_the_team_leads_over_the_total_is_an_error() {
+fn an_agent_that_takes_the_leads_name_is_an_error() {
     let f = fernleaf();
-    let event = ProjectEvent::Agent {
-        agent: f.product,
-        event: AgentEvent::BudgetSet(Money::from_dollars(28)),
-    };
-    let (mut state, e) = appended(&f, Actor::Builder, event);
-    let err = state.apply(&e).unwrap_err();
-    assert_eq!(err.record, Some(Record::Agent(f.product)));
-    assert_eq!(
-        *err.cause,
-        Corrupt::Budgets(TeamLeadsOverTotal {
-            team_leads: Money::from_dollars(51),
-            total: Money::from_dollars(50),
-        })
-    );
-
-    let team_lead = x100_core::agent::Agent {
+    for name in ["Lead", " lead "] {
+        let event = ProjectEvent::AgentAdded(x100_core::agent::Agent {
+            id: AgentId::from_u128(77),
+            name: name.into(),
+        });
+        let (mut state, e) = appended(&f, Actor::Agent(f.lead), event);
+        assert_eq!(
+            *state.apply(&e).unwrap_err().cause,
+            Corrupt::LeadsName(name.into())
+        );
+    }
+    let event = ProjectEvent::AgentAdded(x100_core::agent::Agent {
         id: AgentId::from_u128(77),
-        role: "Ops".into(),
-        charter: "Run it.".into(),
-        position: Position::TeamLead {
-            effort: EffortRange::FULL,
-            budget: Money::from_dollars(20),
-        },
-        appearance: x100_core::appearance::Appearance::default(),
-        max_concurrency: 1,
-    };
-    let (mut state, e) = appended(
-        &f,
-        Actor::Agent(f.lead),
-        ProjectEvent::AgentAdded(team_lead),
-    );
-    assert!(matches!(
-        *state.apply(&e).unwrap_err().cause,
-        Corrupt::Budgets(_)
-    ));
-
-    let event = ProjectEvent::SettingChanged(x100_core::project::SettingChange::Budget(
-        Money::from_dollars(30),
-    ));
-    let (mut state, e) = appended(&f, Actor::Builder, event);
-    assert!(matches!(
-        *state.apply(&e).unwrap_err().cause,
-        Corrupt::Budgets(_)
-    ));
+        name: "Leader".into(),
+    });
+    let (mut state, e) = appended(&f, Actor::Agent(f.lead), event);
+    state.apply(&e).expect("another name is free");
 }
 
 #[test]
@@ -430,44 +428,4 @@ fn an_agent_goes_back_to_waiting_only_with_a_wait_open() {
         AgentState::Working,
         "a refused event changes nothing"
     );
-}
-
-#[test]
-fn every_agent_has_a_look_by_the_rule_and_the_builder_can_change_one() {
-    use x100_core::appearance::{Appearance, Hue, Outline};
-    use x100_core::fold::ProjectPart;
-
-    let f = fernleaf();
-    let state = ProjectState::fold(&f.log).unwrap();
-    let look = |a: AgentId| state.agent(a).unwrap().appearance;
-    assert_eq!(look(f.lead), Appearance::default());
-    assert_eq!(look(f.lead).outline, Outline::Circle);
-    let team_leads = [f.tech, f.product, f.marketing].map(look);
-    assert!(
-        team_leads
-            .iter()
-            .all(|l| l.hue.is_none() && l.outline != Outline::Circle)
-    );
-    let outlines: std::collections::BTreeSet<_> = team_leads.iter().map(|l| l.outline).collect();
-    assert_eq!(outlines.len(), 3, "{team_leads:?}");
-    for (worker, parent) in [(f.backend, f.tech), (f.migrations, f.backend)] {
-        assert_ne!(look(worker).outline, look(parent).outline);
-    }
-
-    let teal_shield = Appearance {
-        outline: Outline::Shield,
-        hue: Some(Hue::Teal),
-    };
-    let set = ProjectEvent::Agent {
-        agent: f.tech,
-        event: AgentEvent::AppearanceSet(teal_shield),
-    };
-    let (mut state, e) = appended(&f, Actor::Builder, set);
-    let changes = state.apply(&e).unwrap();
-    assert_eq!(state.agent(f.tech).unwrap().appearance, teal_shield);
-    assert_eq!(state.agent(f.product).unwrap().appearance, team_leads[1]);
-    assert!(changes.parts.contains(&ProjectPart::Looks));
-    assert!(changes.parts.contains(&ProjectPart::Team));
-    assert!(changes.records.contains(&Record::Agent(f.tech)));
-    assert!(!changes.parts.contains(&ProjectPart::Budget));
 }

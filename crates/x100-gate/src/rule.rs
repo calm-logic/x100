@@ -109,11 +109,11 @@ table! {
         "delegate, at any effort below Max",
         Other,
         Low,
-        "Gives work to an agent; its budget caps the cost.",
+        "Gives work to a new agent; the project's budget caps the cost.",
     );
     DELEGATE_MAX = row(
         "tool.delegate.max_effort",
-        "delegate, or a new worker allowed to reach Max effort",
+        "delegate at Max effort",
         Spend,
         Medium,
         "Max effort costs the most per turn.",
@@ -163,65 +163,6 @@ table! {
         "A headless browser on this machine opens the team's own page and reaches nothing else; \
          the recording is kept in the project's files.",
     );
-    FORM_FIRST = row(
-        "tool.form_team.first",
-        "form_team, when the project has no lead yet",
-        Other,
-        Low,
-        "The first team needs no approval.",
-    );
-    TEAM_CHANGE = row(
-        "tool.team_change",
-        "form_team after the first team; propose_change of a team the project lead may not apply itself",
-        TeamChange,
-        High,
-        "Any change to the team after the first is always held, whatever the level.",
-    );
-    TEAM_CHANGE_LEAD = row(
-        "tool.team_change.lead",
-        "propose_change of a team from a reflection, citing its signals, when the project lets \
-         the project lead reshape its team: one per reflection, paid from budget no lead holds or spent",
-        TeamChangeByLead,
-        Low,
-        "The project lets the project lead reshape its team: the change is applied at once and shows \
-         in the team's history, where the builder can revert it.",
-    );
-    EFFORT_RAISED = row(
-        "tool.set_effort.raised",
-        "set_effort that raises an agent's range",
-        Spend,
-        Medium,
-        "A higher effort range lets the agent's turns cost more.",
-    );
-    EFFORT_LOWERED = row(
-        "tool.set_effort.not_raised",
-        "set_effort that keeps or lowers the range",
-        Other,
-        Low,
-        "Cannot raise what an agent spends.",
-    );
-    BUDGET_RAISED = row(
-        "tool.set_budget.raised",
-        "set_budget above the lead's current budget",
-        Spend,
-        Medium,
-        "Raises how much a lead may spend.",
-    );
-    BUDGET_OVER_PROJECT = row(
-        "tool.set_budget.over_project",
-        "set_budget that takes the leads' budgets past the project's",
-        Spend,
-        High,
-        "The leads could together spend more than the project's budget.",
-    );
-    BUDGET_LOWERED = row(
-        "tool.set_budget.not_raised",
-        "set_budget that keeps or lowers the lead's budget",
-        Other,
-        Low,
-        "Cannot raise what a lead spends.",
-    );
-
     REQUEST_ACCESS = row(
         "tool.request_access",
         "request_access, for a path of the builder's outside the project",

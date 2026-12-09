@@ -7,7 +7,6 @@ use std::time::Duration;
 use common::*;
 use x100_client::Client;
 use x100_core::action::AskMeAbout;
-use x100_core::agent::Position;
 use x100_core::fold::{ChatItem, ProjectState};
 use x100_core::harness::HarnessKind;
 use x100_core::id::{AgentId, ProjectId, TaskId};
@@ -74,6 +73,7 @@ impl Run {
                 .expect("the script's harness")
         });
         let settings = Settings {
+            effort: x100_core::effort::EffortRange::FULL,
             ask_me_about: AskMeAbout::HighRiskOnly,
             budget: Money::from_dollars(50),
 
@@ -145,13 +145,7 @@ impl Run {
 }
 
 fn quiet(s: &ProjectState) -> bool {
-    let busy = s.leases().any(|d| {
-        matches!(
-            d.state,
-            LeaseState::Starting | LeaseState::Running | LeaseState::Compacting
-        )
-    });
-    !busy && s.agents().all(|a| a.inbox.waiting().next().is_none())
+    !s.is_settling() && s.agents().all(|a| a.inbox.waiting().next().is_none())
 }
 
 fn summary(s: &ProjectState) -> String {
@@ -159,7 +153,7 @@ fn summary(s: &ProjectState) -> String {
     for a in s.agents() {
         out.push_str(&format!(
             "{} {} waits={} tasks={}\n",
-            a.role,
+            a.name,
             a.state.name(),
             a.waits.len(),
             a.open_tasks.len()
@@ -172,7 +166,8 @@ fn summary(s: &ProjectState) -> String {
 
 fn agent(s: &ProjectState, role: &str) -> AgentId {
     s.agents()
-        .find(|a| a.role == role)
+        .filter(|a| a.name == role)
+        .min_by_key(|a| (a.joined, a.id))
         .map(|a| a.id)
         .unwrap_or_else(|| panic!("no agent {role}"))
 }
@@ -256,19 +251,30 @@ async fn fernleaf_runs_through_the_daemon() {
     let role = |r: &str| agent(&s, r);
     let (tech, product, marketing) = (role("Tech"), role("Product"), role("Marketing"));
 
-    let team_leads: BTreeSet<_> = s
-        .project()
-        .unwrap()
-        .team
-        .members()
-        .filter(|(_, p)| matches!(p, Position::TeamLead { .. }))
-        .map(|(id, _)| id)
+    let delegated_by = |a: AgentId| -> BTreeSet<AgentId> {
+        s.agents()
+            .filter(|c| c.id != a && s.parent_of(c.id) == Some(a))
+            .map(|c| c.id)
+            .collect()
+    };
+    let smoke_techs: BTreeSet<AgentId> = s
+        .tasks()
+        .filter(|t| t.task.title == "Run the smoke tests")
+        .filter_map(|t| t.state.assignment().map(|a| a.assignee))
         .collect();
-    assert_eq!(team_leads, BTreeSet::from([tech, product, marketing]));
+    assert_eq!(
+        smoke_techs.len(),
+        2,
+        "each day's delegate mints its own agent"
+    );
+    assert!(!smoke_techs.contains(&tech));
+    let mut want = BTreeSet::from([tech, product, marketing]);
+    want.extend(&smoke_techs);
+    assert_eq!(delegated_by(lead), want);
     let under = |a: AgentId| -> BTreeSet<String> {
-        s.children(a)
+        delegated_by(a)
             .into_iter()
-            .map(|c| s.agent(c).unwrap().role.clone())
+            .map(|c| s.agent(c).unwrap().name.clone())
             .collect()
     };
     assert_eq!(
@@ -356,6 +362,78 @@ async fn fernleaf_runs_through_the_daemon() {
     run.daemon.terminate();
     let left = run.env.recorded_pids();
     assert!(left.is_empty(), "connections left: {left:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn runs_list_gives_each_run_under_the_run_that_delegated_it() {
+    let mut run = Run::start().await;
+    let project = run.project;
+    commit_files(
+        &run.env.projects_root().join("fernleaf"),
+        &[("specs/brief.md", BRIEF)],
+        "The brief",
+    );
+    run.client
+        .send_chat(
+            project,
+            "Launch Fernleaf\nA landing page for Fernleaf, a plant shop, with a waitlist.",
+            vec![],
+            None,
+        )
+        .await
+        .expect("the first message is sent");
+    run.settle().await;
+
+    let s = run.state();
+    let runs = run.client.runs(project).await.expect("runs.list answers");
+    assert_eq!(runs, s.run_rows(), "the daemon's list is the client's fold");
+    let lead = s.project().unwrap().lead;
+    let first = &runs[0];
+    assert_eq!((first.run.agent, first.run.parent), (lead, None));
+    assert_eq!(first.title, s.project().unwrap().identity.name);
+    let by_id: std::collections::BTreeMap<_, _> = runs.iter().map(|r| (r.run.id, r)).collect();
+    for (i, r) in runs.iter().enumerate().skip(1) {
+        let parent = r
+            .run
+            .parent
+            .and_then(|p| by_id.get(&p))
+            .unwrap_or_else(|| panic!("{} ({}) has no listed parent", r.title, r.name));
+        assert!(
+            runs[..i].iter().any(|e| e.run.id == parent.run.id),
+            "{} is listed before its parent",
+            r.title
+        );
+        let task = s
+            .task(r.run.task.expect("a delegated run holds a task"))
+            .unwrap();
+        assert_eq!(r.title, task.task.title);
+        assert_eq!(r.name, s.agent(r.run.agent).unwrap().name);
+        assert_eq!(
+            task.state.assignment().map(|a| a.delegator),
+            Some(Party::Agent(parent.run.agent)),
+            "{}",
+            r.title
+        );
+    }
+    let depth = |r: &x100_core::fold::RunRow| {
+        std::iter::successors(Some(r), |r| {
+            r.run.parent.and_then(|p| by_id.get(&p).copied())
+        })
+        .count()
+            - 1
+    };
+    let migrations = runs
+        .iter()
+        .find(|r| r.name == "Migrations")
+        .expect("Migrations ran");
+    assert_eq!(depth(migrations), 3, "lead, Tech, Backend, Migrations");
+
+    let unknown = run.client.runs(ProjectId::from_u128(999)).await;
+    assert!(
+        matches!(unknown, Err(x100_client::ClientError::Rpc(ref e)) if e.code == ErrorCode::NotFound),
+        "{unknown:?}"
+    );
+    run.daemon.terminate();
 }
 
 #[tokio::test(flavor = "multi_thread")]

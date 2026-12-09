@@ -6,16 +6,15 @@ use opening::{Opening, opening};
 
 use super::{LogBuilder, commit, gpt, opus, sonnet};
 use crate::action::{ActionEvent, ActionKind, ClassifiedBy, Decision, Request, Risk};
-use crate::agent::AgentEvent;
 use crate::credential::{CredentialUse, UseOutcome, Via};
 use crate::decision::DecisionProvider;
-use crate::effort::{Effort, EffortRange};
+use crate::effort::Effort;
 use crate::event::{Envelope, ProjectEvent};
 use crate::harness::{ModelName, OneOffCall, OneOffPurpose};
 use crate::id::{ActionId, AgentId, CredentialRef, FileId, JobId, MessageId, OneOffCallId, TaskId};
 use crate::inbox::InboxItem;
 use crate::job::JobEvent;
-use crate::ledger::{BudgetReached, Charge, ChargeSource, CostBasis, Payer};
+use crate::ledger::{Charge, ChargeSource, CostBasis};
 use crate::money::{Money, Usage};
 use crate::party::{Actor, Party};
 use crate::project::SettingChange;
@@ -38,6 +37,7 @@ pub struct Fernleaf {
     pub frontend: AgentId,
     pub migrations: AgentId,
     pub research: AgentId,
+    pub smoker: AgentId,
     pub brief: TaskId,
     pub site: TaskId,
     pub prd: TaskId,
@@ -67,10 +67,6 @@ pub struct Fernleaf {
 pub const START: Timestamp = Timestamp::from_millis(1_794_387_600_000);
 
 pub(super) const MINUTE: Duration = Duration::from_secs(60);
-
-pub(super) fn range(min: Effort, max: Effort) -> EffortRange {
-    EffortRange::new(min, max).expect("not empty")
-}
 
 pub fn deploy_skill() -> SkillName {
     SkillName("deploy".into())
@@ -112,7 +108,7 @@ pub fn fernleaf() -> Fernleaf {
     );
     let (mut schema, mut migrations) = (api, backend);
     b.turn(db, 150_000, |b| {
-        (schema, migrations) = b.delegate_new(
+        (schema, migrations) = b.delegate(
             db,
             "Migrations",
             "Write the schema migrations",
@@ -264,6 +260,12 @@ pub fn fernleaf() -> Fernleaf {
 
     b.advance(60 * MINUTE);
     let smoke = b.fire(smoke_job).expect("delegates");
+    let smoker = b
+        .state()
+        .task(smoke)
+        .and_then(|t| t.state.assignment())
+        .expect("delegated")
+        .assignee;
     b.push(
         Actor::Builder,
         ProjectEvent::Job {
@@ -290,9 +292,16 @@ pub fn fernleaf() -> Fernleaf {
             "Add rate limiting to the public routes.",
             Some(Effort::High),
         );
-        b.report(dt, smoke, "Smoke tests pass.");
         b.wait(dt, site, "Deployed; API back with Backend.", 75);
     });
+    let ds = b.grant_lease(
+        smoker,
+        sonnet(),
+        Effort::Low,
+        LeaseStart::NewTask { task: smoke },
+    );
+    b.turn(ds, 20_000, |b| b.report(ds, smoke, "Smoke tests pass."));
+    b.went_idle(smoker);
 
     let reason = PlannedReason::EffortChanged;
     b.lease_event(db2, LeaseEvent::HandoffStarted(reason));
@@ -336,7 +345,6 @@ pub fn fernleaf() -> Fernleaf {
         b.push(
             Actor::Daemon,
             ProjectEvent::Charged(Charge {
-                payer: Payer::TeamLead(marketing),
                 source: ChargeSource::OneOff { call },
                 usage: Usage {
                     input: 900,
@@ -356,24 +364,19 @@ pub fn fernleaf() -> Fernleaf {
     b.turn(dm, 3_000_000, |b| {
         b.report(dm, copy, "Launch copy written; no email was sent.")
     });
-    b.push(
-        Actor::Daemon,
-        ProjectEvent::BudgetReached(BudgetReached::TeamLead(marketing)),
-    );
-    b.deliver(
-        lead,
-        InboxItem::BudgetReached {
-            team_lead: marketing,
-        },
-    );
     b.went_idle(marketing);
 
     let mut budget_question = question;
     b.turn(dc, 60_000, |b| {
         let merge = b.accept(dc, smoke);
         b.merge(merge, smoke, None);
-        budget_question = b.post_lead(dc, "Marketing hit its $5. Raise it?", None);
-        b.wait(dc, brief, "Copy in review; Marketing at its budget.", 60);
+        b.lease_event(ds, LeaseEvent::Retired(RetireReason::AssignmentEnded));
+        budget_question = b.post_lead(
+            dc,
+            "The launch copy cost more than planned. Raise the budget?",
+            None,
+        );
+        b.wait(dc, brief, "Copy in review; the budget is tight.", 60);
     });
 
     b.push(
@@ -384,10 +387,7 @@ pub fn fernleaf() -> Fernleaf {
     );
     b.push(
         Actor::Builder,
-        ProjectEvent::Agent {
-            agent: tech,
-            event: AgentEvent::BudgetSet(Money::from_dollars(18)),
-        },
+        ProjectEvent::SettingChanged(SettingChange::Budget(Money::from_dollars(60))),
     );
     b.push(
         Actor::Builder,
@@ -406,6 +406,7 @@ pub fn fernleaf() -> Fernleaf {
         frontend,
         migrations,
         research,
+        smoker,
         brief,
         site,
         prd,

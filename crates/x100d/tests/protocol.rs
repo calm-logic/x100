@@ -362,6 +362,7 @@ fn every_method_is_real_and_listed_here() {
         "unsubscribe",
         "events.read",
         "threads.list",
+        "runs.list",
         "threads.read",
         "threads.search",
         "threads.subscribe",
@@ -392,9 +393,6 @@ fn every_method_is_real_and_listed_here() {
         "harnesses.release_window",
         "harnesses.connect",
         "harnesses.disconnect",
-        "agents.set_budget",
-        "agents.set_effort",
-        "agents.set_appearance",
         "credentials.add",
         "credentials.replace",
         "credentials.set_scope",
@@ -434,7 +432,6 @@ fn every_method_is_real_and_listed_here() {
         "projects.stop",
         "projects.start_again",
         "daemon.stop_everything",
-        "team.revert",
         "merges.diff",
         "merges.send_back",
         "merges.check_again",
@@ -865,7 +862,7 @@ async fn the_builders_controls_for_connections_work_through_the_protocol() {
     );
     assert_eq!(
         code(
-            c.request(set(DaemonSetting::LeadAndTeamLeadsBelow(pct(40))))
+            c.request(set(DaemonSetting::LeadAndDelegatorsBelow(pct(40))))
                 .await
         ),
         ErrorCode::Rejected
@@ -878,50 +875,23 @@ async fn the_builders_controls_for_connections_work_through_the_protocol() {
     let found = c.request(RescanHarnesses {}).await.unwrap();
     assert_eq!(found.harnesses, known);
 
-    let lead = c.with_state(|s| s.projects[&project].project().unwrap().lead);
     let range = x100_core::effort::EffortRange::new(
         x100_core::effort::Effort::Low,
         x100_core::effort::Effort::High,
     )
     .unwrap();
-    c.request(SetEffortRange {
+    c.request(ChangeProjectSetting {
         project,
-        agent: lead,
-        range,
+        change: x100_core::project::SettingChange::Effort(range),
     })
     .await
     .unwrap();
     c.wait_for(WAIT, |s| {
-        let team = &s.projects.get(&project)?.project()?.team;
-        (team.effort(lead) == Some(range)).then_some(())
+        let settings = &s.projects.get(&project)?.project()?.settings;
+        (settings.effort == range).then_some(())
     })
     .await
     .expect("the range reaches the client");
-    let budget = x100_core::money::Money::from_dollars(1);
-    assert_eq!(
-        code(
-            c.request(SetTeamLeadBudget {
-                project,
-                team_lead: lead,
-                budget
-            })
-            .await
-        ),
-        ErrorCode::Rejected,
-        "the project lead has no budget of its own"
-    );
-    let nobody = x100_core::id::AgentId::from_u128(999);
-    assert_eq!(
-        code(
-            c.request(SetTeamLeadBudget {
-                project,
-                team_lead: nobody,
-                budget
-            })
-            .await
-        ),
-        ErrorCode::NotFound
-    );
     d.finish().await;
 }
 

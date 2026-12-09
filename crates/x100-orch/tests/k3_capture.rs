@@ -247,7 +247,7 @@ async fn delegation_records_parent_run_on_assignment_and_lead_uses_lead_purpose(
     w.send("Start: delegate-run").await;
     w.until("worker connection started", |s| {
         s.agents()
-            .find(|a| a.role == "Worker")
+            .find(|a| a.name == "Worker")
             .and_then(|a| a.leases.first())
             .is_some()
     })
@@ -265,7 +265,7 @@ async fn delegation_records_parent_run_on_assignment_and_lead_uses_lead_purpose(
         .expect("delegated task");
     let assignment = task.state.assignment().expect("assignment");
     assert_eq!(assignment.parent_run, Some(lead_lease.lease.run));
-    let worker = s.agents().find(|a| a.role == "Worker").unwrap().id;
+    let worker = s.agents().find(|a| a.name == "Worker").unwrap().id;
     let worker_lease = s
         .leases()
         .find(|d| d.run.agent == worker)

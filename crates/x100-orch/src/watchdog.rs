@@ -2,7 +2,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use x100_core::agent::{AgentState, Waiting};
+use x100_core::agent::{AgentEvent, AgentState, Waiting};
 use x100_core::capacity::Priority;
 use x100_core::comment::Said;
 use x100_core::event::ProjectEvent;
@@ -32,6 +32,8 @@ pub(crate) struct Limits {
     queue: Duration,
     lease: Duration,
     again: Duration,
+    retire_after: Duration,
+    retire_runs: u32,
 }
 
 impl Limits {
@@ -41,6 +43,8 @@ impl Limits {
             queue: s.stuck_queue_after,
             lease: s.stuck_connection_after,
             again: s.stuck_renudge_after,
+            retire_after: s.retire_after_age,
+            retire_runs: s.retire_after_tasks,
         }
     }
 }
@@ -55,6 +59,7 @@ struct Candidate {
 
 pub(crate) struct Sweep {
     pub nudges: Vec<(AgentId, Vec<StuckWork>)>,
+    pub retire: Vec<AgentId>,
     pub next: Option<Timestamp>,
 }
 
@@ -66,8 +71,25 @@ pub(crate) fn sweep(state: &ProjectState, now: Timestamp, limits: Limits) -> Swe
         }
     }
     let mut nudges = Vec::new();
+    let mut retire = Vec::new();
     let mut next: Option<Timestamp> = None;
     let mut soonest = |at: Timestamp| next = Some(next.map_or(at, |n| n.min(at)));
+    let retiring = state
+        .agents()
+        .filter(|_| !state.is_paused())
+        .filter_map(|a| {
+            Some((
+                a.id,
+                state.retires_at(a.id, limits.retire_after, limits.retire_runs)?,
+            ))
+        });
+    for (agent, at) in retiring {
+        match (at <= now, state.holds_live_lease(agent)) {
+            (true, false) => retire.push(agent),
+            (true, true) => {}
+            (false, _) => soonest(at),
+        }
+    }
     for (manager, mut all) in by_manager {
         all.sort_by_key(|c| (Reverse(c.priority), c.work.since(), c.seq));
         let (stuck, coming): (Vec<_>, Vec<_>) = all.into_iter().partition(|c| c.due <= now);
@@ -105,16 +127,23 @@ pub(crate) fn sweep(state: &ProjectState, now: Timestamp, limits: Limits) -> Swe
             }
         }
     }
-    Sweep { nudges, next }
+    Sweep {
+        nudges,
+        retire,
+        next,
+    }
 }
 
 fn candidates(state: &ProjectState, limits: Limits) -> Vec<Candidate> {
-    let Some(team) = state.project().map(|p| &p.team) else {
-        return Vec::new();
+    let retired = |agent: AgentId| {
+        state
+            .agent(agent)
+            .is_some_and(|a| a.state == x100_core::agent::AgentState::Retired)
     };
     let manager = |agent: AgentId| {
-        team.parent(agent)
-            .filter(|m| !team.is_retired(*m) && !team.is_retired(agent))
+        state
+            .parent_of(agent)
+            .filter(|m| !retired(*m) && !retired(agent))
     };
     let mut out = Vec::new();
     for t in state.tasks() {
@@ -126,7 +155,7 @@ fn candidates(state: &ProjectState, limits: Limits) -> Vec<Candidate> {
         };
         if state.reflection_of(t.task.id).is_some()
             || state.stop_covering(t.task.id).is_some()
-            || team.is_retired(delegator)
+            || retired(delegator)
         {
             continue;
         }
@@ -181,10 +210,10 @@ fn candidates(state: &ProjectState, limits: Limits) -> Vec<Candidate> {
         let Party::Agent(reviewer) = a.reviewer() else {
             continue;
         };
-        if team.is_retired(reviewer) || t.state.approved() {
+        if retired(reviewer) || t.state.approved() {
             continue;
         }
-        let gone = if team.is_retired(a.assignee) {
+        let gone = if retired(a.assignee) {
             Some((true, t.queued.map_or(t.opened, |q| q.at)))
         } else {
             state.stop_holding(a.assignee).map(|s| (false, s.at))
@@ -305,16 +334,22 @@ pub(crate) fn tick(state: &ProjectState, clock: &dyn Clock, limits: Limits) -> E
     for (manager, work) in found.nudges {
         out.push(deliver(clock, manager, InboxItem::Stuck { at: now, work }));
     }
-    if let Some(at) = found.next {
-        out.push(scheduled(clock, at));
-    }
+    out.extend(found.retire.into_iter().map(|agent| {
+        (
+            Actor::Daemon,
+            ProjectEvent::Agent {
+                agent,
+                event: AgentEvent::Retired,
+            },
+        )
+    }));
     out
 }
 
 pub(crate) fn armed(state: &ProjectState, clock: &dyn Clock, limits: Limits) -> Events {
     let now = clock.now();
     let found = sweep(state, now, limits);
-    let want = if found.nudges.is_empty() {
+    let want = if found.nudges.is_empty() && found.retire.is_empty() {
         found.next
     } else {
         Some(now)
@@ -389,6 +424,8 @@ mod tests {
             queue: 100 * HOUR,
             lease: HOUR,
             again: 4 * HOUR,
+            retire_after: 1000 * HOUR,
+            retire_runs: 1000,
         }
     }
 
@@ -431,13 +468,11 @@ mod tests {
         let full = Incompatible::MachineFull {
             machine: MachineId::from_u128(1),
         };
-        let manager = b.state().project().unwrap().team.parent(f.backend).unwrap();
+        let manager = b.state().parent_of(f.backend).unwrap();
         let other = b
             .state()
-            .project()
-            .unwrap()
-            .team
             .children(manager)
+            .into_iter()
             .find(|a| *a != f.backend)
             .expect("a second agent under the manager");
         waits(&mut b, f.backend, vec![full.clone()]);
@@ -458,14 +493,7 @@ mod tests {
                 harness: backend.harness,
                 model: backend.model,
             };
-            let effort = b
-                .state()
-                .project()
-                .unwrap()
-                .team
-                .effort(manager)
-                .unwrap()
-                .min();
+            let effort = b.state().project().unwrap().settings.effort.min();
             b.grant_lease(manager, on, effort, x100_core::run::LeaseStart::Wake)
         });
         b.turn(d, 1_000, |_| {});
@@ -500,7 +528,7 @@ mod tests {
         };
         waits(&mut b, f.backend, vec![full]);
         let since = b.now();
-        let manager = b.state().project().unwrap().team.parent(f.backend).unwrap();
+        let manager = b.state().parent_of(f.backend).unwrap();
         let before = sweep(b.state(), since + HOUR - Duration::from_secs(1), limits());
         assert!(leases(&before).is_empty());
         assert!(before.next.is_some_and(|n| n <= since + HOUR));
@@ -590,5 +618,229 @@ mod tests {
         );
         assert!(schema < api, "in the order they start: {text}");
         assert!(text.contains(&format!("Agent: {}", f.backend)), "{text}");
+    }
+
+    fn docs_under_backend(
+        b: &mut LogBuilder,
+        lease: x100_core::run::Lease,
+    ) -> (x100_core::id::TaskId, x100_core::id::AgentId) {
+        let mut docs = None;
+        b.turn(lease, 1_000, |b| {
+            docs = Some(b.delegate(
+                lease,
+                "Docs",
+                "Write the API docs",
+                "Docs.",
+                x100_core::effort::Effort::Low,
+            ));
+        });
+        docs.unwrap()
+    }
+
+    fn loose(b: &mut LogBuilder, lead: x100_core::id::AgentId) -> x100_core::id::AgentId {
+        let id = b.id(x100_core::id::AgentId::new);
+        b.push(
+            Actor::Agent(lead),
+            ProjectEvent::AgentAdded(x100_core::agent::Agent {
+                id,
+                name: "Loose".into(),
+            }),
+        );
+        id
+    }
+
+    fn stopped(b: &mut LogBuilder, agent: x100_core::id::AgentId, lease: x100_core::run::Lease) {
+        b.advance(MINUTE);
+        b.push(
+            Actor::Daemon,
+            ProjectEvent::Lease {
+                lease,
+                event: x100_core::run::LeaseEvent::Stopped(
+                    x100_core::run::StopReason::DaemonRestarted,
+                ),
+            },
+        );
+        if matches!(
+            b.state().agent(agent).unwrap().state,
+            x100_core::agent::AgentState::Working | x100_core::agent::AgentState::Waiting(_)
+        ) {
+            b.push(
+                Actor::Daemon,
+                ProjectEvent::Agent {
+                    agent,
+                    event: AgentEvent::WentIdle,
+                },
+            );
+        }
+    }
+
+    #[test]
+    fn a_stuck_wait_is_told_to_the_parent_runs_agent_or_else_the_lead() {
+        let f = fernleaf();
+        let mut b = LogBuilder::after(f.log);
+        let (_, docs) = docs_under_backend(&mut b, f.backend_lease);
+        let loose = loose(&mut b, f.lead);
+        let full = Incompatible::MachineFull {
+            machine: MachineId::from_u128(1),
+        };
+        b.deliver(loose, x100_core::inbox::InboxItem::Task { task: f.api });
+        waits(&mut b, docs, vec![full.clone()]);
+        waits(&mut b, loose, vec![full]);
+        let since = b.now();
+        let found = leases(&sweep(b.state(), since + HOUR, limits()));
+        let told = |agent| {
+            found
+                .iter()
+                .find(|(_, w)| matches!(w, StuckWork::Room { agent: a, .. } if *a == agent))
+                .map(|(m, _)| *m)
+        };
+        assert_eq!(told(docs), Some(f.backend), "Docs' run is under Backend's");
+        assert_eq!(told(loose), Some(f.lead), "no run: the lead hears of it");
+    }
+
+    #[test]
+    fn a_queue_behind_a_busy_agent_is_stuck_work_for_its_parent() {
+        use x100_core::task::{Assignment, Opening, Task};
+        let f = fernleaf();
+        let mut b = LogBuilder::after(f.log);
+        let (_, busy) = docs_under_backend(&mut b, f.backend_lease);
+        assert_eq!(
+            b.state().slots(busy).map(|s| s.free()),
+            Some(0),
+            "Docs is busy"
+        );
+        let parent = b.state().parent_of(busy).unwrap();
+        let queued = b.id(x100_core::id::TaskId::new);
+        b.push(
+            Actor::Agent(parent),
+            ProjectEvent::TaskOpened {
+                task: Task {
+                    id: queued,
+                    title: "Paginate the API".into(),
+                    ask: "Pages of fifty.".into(),
+                    part: None,
+                    raised_by: x100_core::party::Party::Agent(parent),
+                    attachments: vec![],
+                    parent: b.state().current_task(parent).map(|t| t.task.id),
+                    specs: vec![],
+                    codebases: vec![],
+                },
+                opening: Opening::Delegated(Assignment::new(
+                    x100_core::party::Party::Agent(parent),
+                    busy,
+                    x100_core::effort::Effort::Low,
+                )),
+            },
+        );
+        assert_eq!(b.state().queue(busy), [queued]);
+        let since = b.now();
+        let limits = Limits {
+            queue: HOUR,
+            ..limits()
+        };
+        let early = sweep(b.state(), since + HOUR - MINUTE, limits);
+        assert!(
+            early
+                .nudges
+                .iter()
+                .all(|(_, w)| !w.iter().any(|w| matches!(w, StuckWork::Queue { .. })))
+        );
+        let found = sweep(b.state(), since + HOUR, limits);
+        let queues: Vec<_> = found
+            .nudges
+            .iter()
+            .flat_map(|(m, w)| w.iter().map(move |w| (*m, w.clone())))
+            .filter(|(_, w)| matches!(w, StuckWork::Queue { .. }))
+            .collect();
+        assert_eq!(
+            queues,
+            [(
+                parent,
+                StuckWork::Queue {
+                    worker: busy,
+                    tasks: vec![queued],
+                    since,
+                }
+            )]
+        );
+    }
+
+    #[test]
+    fn an_agent_with_no_open_run_retires_after_the_age_and_one_with_an_open_run_does_not() {
+        let f = fernleaf();
+        let mut b = LogBuilder::after(f.log);
+        let (_, docs) = docs_under_backend(&mut b, f.backend_lease);
+        let loose = loose(&mut b, f.lead);
+        let joined = b.now();
+        let limits = Limits {
+            retire_after: 4 * HOUR,
+            ..limits()
+        };
+        let early = sweep(b.state(), joined + 4 * HOUR - MINUTE, limits);
+        assert!(!early.retire.contains(&loose));
+        assert!(early.next.is_some_and(|n| n <= joined + 4 * HOUR));
+        let due = sweep(b.state(), joined + 4 * HOUR, limits);
+        assert!(due.retire.contains(&loose), "{:?}", due.retire);
+        assert!(!due.retire.contains(&docs), "Docs' run is open");
+        assert!(!due.retire.contains(&f.lead));
+        let later = sweep(b.state(), joined + 1000 * HOUR, limits);
+        assert!(!later.retire.contains(&docs), "an open run never retires");
+
+        b.advance(4 * HOUR);
+        let clock = x100_core::time::FakeClock::new(b.now());
+        for (by, event) in super::tick(b.state(), &clock, limits) {
+            b.push(by, event);
+        }
+        let s = b.state();
+        assert_eq!(
+            s.agent(loose).unwrap().state,
+            x100_core::agent::AgentState::Retired
+        );
+        assert!(
+            !s.children(f.lead).contains(&loose),
+            "the views leave it out"
+        );
+        assert!(super::sweep(s, b.now(), limits).retire.is_empty());
+    }
+
+    #[test]
+    fn an_agent_retires_once_it_has_run_as_many_times_as_the_setting_says() {
+        let f = fernleaf();
+        let mut b = LogBuilder::after(f.log);
+        let (task, docs) = docs_under_backend(&mut b, f.backend_lease);
+        let live = Limits {
+            retire_after: 1000 * HOUR,
+            retire_runs: 1,
+            ..limits()
+        };
+        let lease = b.grant_lease(
+            docs,
+            x100_core::testing::sonnet(),
+            x100_core::effort::Effort::Low,
+            x100_core::run::LeaseStart::NewTask { task },
+        );
+        b.report(lease, task, "Docs written.");
+        assert!(
+            !sweep(b.state(), b.now() + 2000 * HOUR, live)
+                .retire
+                .contains(&docs),
+            "its task is in review and its lease live"
+        );
+        stopped(&mut b, docs, lease);
+        let merge = b.accept(f.backend_lease, task);
+        let accepted = b.now();
+        b.merge(merge, task, None);
+        let quiet = b
+            .state()
+            .latest_run(docs)
+            .and_then(|r| r.closed)
+            .expect("its run closed with its task");
+        assert!(quiet >= accepted && quiet <= b.now());
+        assert_eq!(b.state().retires_at(docs, 1000 * HOUR, 1), Some(quiet));
+        assert!(sweep(b.state(), quiet, live).retire.contains(&docs));
+        assert_eq!(
+            b.state().retires_at(docs, 1000 * HOUR, 2),
+            Some(quiet + 1000 * HOUR)
+        );
     }
 }

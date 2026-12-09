@@ -32,6 +32,7 @@ fn climb(run: &Run) -> ProjectId {
                 .expect("the climb's harness")
         });
         let settings = Settings {
+            effort: x100_core::effort::EffortRange::FULL,
             ask_me_about: AskMeAbout::HighRiskOnly,
             budget: Money::from_dollars(50),
 
@@ -103,7 +104,7 @@ fn the_objective_is_set_in_settings_and_its_rounds_climb_in_the_budget_tab() {
 
     screen.tui.app.set_tab(Tab::Budget);
     let text = screen.text();
-    shows(&text, "LEADS");
+    shows(&text, "SPEND PER AGENT");
     assert!(
         !text.contains("OBJECTIVE"),
         "no objective, no section:\n{text}"

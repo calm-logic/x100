@@ -34,13 +34,11 @@ use x100_core::harness::HarnessKind;
 use x100_core::id::ProjectId;
 use x100_core::money::Money;
 use x100_core::project::Settings;
-use x100_core::run::LeaseState;
 use x100_core::settings::DaemonSetting;
 use x100_core::time::Timestamp;
 use x100_proto::{CreateProject, GetProject, SetDaemonSetting};
 
 pub const START: Timestamp = Timestamp::from_millis(1_794_387_600_000);
-pub const SEED: u64 = 7;
 pub const WAIT: Duration = Duration::from_secs(60);
 const SCRIPTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../x100-orch/tests/scripts");
 
@@ -143,8 +141,6 @@ fn spawn(dir: &Path, scripts: &Path, at: Timestamp, env: &[(String, String)]) ->
         .arg(binary("x100d-fake-harness"))
         .arg("--fake-clock")
         .arg(at.as_millis().to_string())
-        .arg("--seed")
-        .arg(SEED.to_string())
         .env("X100_NO_KEYCHAIN", "1")
         .env("X100_DOCKER", "/nonexistent/x100-test/docker")
         .env("X100_GH", "/nonexistent/x100-test/gh")
@@ -277,6 +273,7 @@ steps = [{ text = "Noted." }]
                     .expect("the script's harness")
             });
             let settings = Settings {
+                effort: x100_core::effort::EffortRange::FULL,
                 ask_me_about: AskMeAbout::HighRiskOnly,
                 budget: Money::from_dollars(50),
 
@@ -561,13 +558,7 @@ pub fn questions_in_stack_order(p: &ProjectState) -> Vec<x100_client::questions:
 }
 
 pub fn quiet(s: &ProjectState) -> bool {
-    let busy = s.leases().any(|d| {
-        matches!(
-            d.state,
-            LeaseState::Starting | LeaseState::Running | LeaseState::Compacting
-        )
-    });
-    !busy && s.agents().all(|a| a.inbox.waiting().next().is_none())
+    !s.is_settling() && s.agents().all(|a| a.inbox.waiting().next().is_none())
 }
 
 pub fn pump(vcx: &mut VisualTestContext) {

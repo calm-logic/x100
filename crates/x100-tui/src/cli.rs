@@ -274,7 +274,7 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
                             a.action.id,
                             field(
                                 &p.agent(a.action.agent)
-                                    .map_or_else(String::new, |x| x.role.clone())
+                                    .map_or_else(String::new, |x| x.name.clone())
                             ),
                             a.classification
                                 .as_ref()

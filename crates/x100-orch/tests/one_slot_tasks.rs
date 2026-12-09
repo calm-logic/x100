@@ -51,12 +51,18 @@ const DELEGATE: &str = r#"
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Ship two features" }
 steps = [
   { call = { delegate = { name = "Coder", task = { new = { title = "Feature A", ask = "Build feature A.", attachments = [] } }, effort = "low" } }, save = "a" },
-  { call = { delegate = { name = "Coder", task = { new = { title = "Feature B", ask = "Build feature B.", attachments = [] } }, effort = "low", priority = "{B}" } }, save = "b" },
+  { call = { delegate = { name = "Spare", task = { new = { title = "Feature B", ask = "Build feature B.", attachments = [] } }, effort = "low", priority = "{B}" } }, save = "b" },
+  { call = { reassign_task = { task = "{{b.task}}", to = "{{a.agent}}" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder has A and B.", done = 30 } } } },
 ]
 "#;
 
 const CODER: &str = r#"
+[[turn]]
+when = { start_pack_contains = "NAME: Spare\n" }
+repeat = true
+steps = [{ text = "Tech gave this to Coder." }]
+
 [[turn]]
 when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Feature A" }
 repeat = true
@@ -341,7 +347,7 @@ async fn after_a_restart_mid_task_a_one_slot_worker_takes_up_both_its_tasks_in_t
     let wrote = |s: &ProjectState| {
         let (Some(a), Some(coder)) = (
             task_titled(s, "Feature A"),
-            s.agents().find(|x| x.role == "Coder").map(|x| x.id),
+            s.agents().find(|x| x.name == "Coder").map(|x| x.id),
         ) else {
             return false;
         };

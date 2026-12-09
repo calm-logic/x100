@@ -5,7 +5,6 @@ use std::time::Duration;
 use common::*;
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::ProjectEvent;
-use x100_core::ledger::Payer;
 use x100_core::money::Money;
 use x100_core::objective::{
     Direction, EvalOutcome, Objective, Round, RoundEnd, RoundEvent, RoundNo, Score, Scored,
@@ -16,12 +15,7 @@ use x100_core::testing::START;
 use x100_router::{Decision, Need, choose};
 
 fn project() -> Project {
-    let mut p = Project::new(
-        &[CHEAP, DEAR],
-        EffortRange::FULL,
-        Money::from_dollars(10),
-        Money::from_dollars(50),
-    );
+    let mut p = Project::new(&[CHEAP, DEAR], EffortRange::FULL, Money::from_dollars(50));
     p.b.push(
         Actor::Builder,
         ProjectEvent::CodeDirSet {
@@ -77,7 +71,7 @@ fn decide(p: &Project, warm: Option<x100_router::Warm>) -> Result<Decision, Vec<
     choose(
         &w,
         &Need {
-            agent: p.team_lead,
+            agent: p.tech,
             task: None,
             purpose: RunPurpose::Work,
             warm,
@@ -99,7 +93,7 @@ fn an_open_round_under_its_budget_starts_turns() {
 #[test]
 fn a_round_at_its_budget_starts_no_turn_whoever_pays() {
     let mut p = project();
-    p.spend(Payer::Project, 1_000_000);
+    p.spend(1_000_000);
     assert_eq!(
         decide(&p, None).unwrap_err(),
         vec![Incompatible::RoundOver(RoundNo(1))]

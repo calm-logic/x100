@@ -9,14 +9,12 @@ use gpui::{
 };
 use x100_client::Change;
 use x100_client::loglines::{LogLines, Row, View};
-use x100_core::appearance::Appearance;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::ProjectPart;
-use x100_core::id::{AgentId, FileId, ProjectId};
+use x100_core::id::{FileId, ProjectId};
 
 pub use wording::{Names, kind, line, request, request_details};
 
-use crate::face;
 use crate::notice::{self, Outcome};
 use crate::select;
 use crate::session::{Session, SessionEvent};
@@ -114,15 +112,6 @@ impl LogView {
             .project(self.project, |p, _| p.seq())
             .flatten();
         !self.loading && self.newest == seq
-    }
-
-    fn looks(&self, cx: &gpui::App) -> HashMap<AgentId, Appearance> {
-        self.session
-            .read(cx)
-            .project(self.project, |p, _| {
-                p.agents().map(|a| (a.id, a.appearance)).collect()
-            })
-            .unwrap_or_default()
     }
 
     fn changed(&mut self, change: &Change, cx: &mut Context<Self>) {
@@ -263,7 +252,7 @@ impl LogView {
     }
 }
 
-fn row(l: &Row, look: Option<Appearance>) -> gpui::Div {
+fn row(l: &Row) -> gpui::Div {
     div()
         .h(px(ROW_HEIGHT))
         .w_full()
@@ -281,7 +270,6 @@ fn row(l: &Row, look: Option<Appearance>) -> gpui::Div {
                 .text_color(theme::dim())
                 .child(select::text(l.at.clone())),
         )
-        .child(look.map_or_else(|| face::blank(18.), |l| face::face(18., l)))
         .child(
             div()
                 .flex_none()
@@ -321,12 +309,11 @@ impl Render for LogView {
                         this.wants_older = true;
                         this.sync(cx);
                     }
-                    let looks = this.looks(cx);
                     let mode = this.mode();
                     range
                         .filter_map(|i| {
                             let l = this.lines.view_get(mode, i)?;
-                            Some(row(l, l.by.and_then(|a| looks.get(&a).copied())))
+                            Some(row(l))
                         })
                         .collect::<Vec<_>>()
                 }),

@@ -3,7 +3,7 @@ use x100_core::action::{
 };
 use x100_core::id::ActionId;
 use x100_core::task::Verdict;
-use x100_core::tool::{Delegated, Delegatee, Recipient, ToolCall};
+use x100_core::tool::{Delegated, Recipient, ToolCall};
 
 use super::{Names, quote, snippet};
 use crate::words;
@@ -100,10 +100,6 @@ fn tool(n: &Names, call: &ToolCall) -> String {
                 quote(reason)
             )
         }
-        ToolCall::CreateWorker { role, manager, .. } => {
-            let kind = if *manager { "manager" } else { "worker" };
-            format!("create {kind} {}", quote(role))
-        }
         ToolCall::ListSecrets {} => "list placeholder secret references".into(),
         ToolCall::UpdateProjectSettings {
             remote_repo: Some(on),
@@ -143,15 +139,6 @@ fn tool(n: &Names, call: &ToolCall) -> String {
         }
         ToolCall::SearchLog { query, .. } => format!("search the log for {}", quote(query)),
         ToolCall::Thread { .. } => "search or read a thread".into(),
-        ToolCall::FormTeam { team_leads } => format!("form a team of {} leads", team_leads.len()),
-        ToolCall::SetEffort { agent, .. } => format!("change {}'s effort range", n.agent(*agent)),
-        ToolCall::SetBudget { team_lead, budget } => {
-            format!(
-                "set {}'s budget to {}",
-                n.agent(*team_lead),
-                words::money(*budget)
-            )
-        }
         ToolCall::ReadLog { .. } => "read the log".into(),
         ToolCall::ProposeChange(p) => {
             let what = match p {
@@ -163,18 +150,6 @@ fn tool(n: &Names, call: &ToolCall) -> String {
                         format!("propose a new skill {}", name.0)
                     }
                 },
-                x100_core::tool::Proposal::Team { changes, .. } => {
-                    let summary = changes
-                        .iter()
-                        .map(|c| team_change_short(n, c))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    if summary.is_empty() {
-                        "propose a change to the team".into()
-                    } else {
-                        format!("propose a change to the team: {summary}")
-                    }
-                }
             };
             match p.signals() {
                 [] => what,
@@ -188,31 +163,6 @@ fn tool(n: &Names, call: &ToolCall) -> String {
                 ),
             }
         }
-    }
-}
-
-fn team_change_short(n: &Names, change: &x100_core::team::TeamChange) -> String {
-    use x100_core::team::TeamChange as C;
-    match change {
-        C::AddTeamLead(team_lead) => {
-            format!(
-                "add team lead {} ({})",
-                team_lead.role,
-                words::money(team_lead.budget)
-            )
-        }
-        C::Fold { team_lead, into } => {
-            format!("fold {} into {}", n.agent(*team_lead), n.agent(*into))
-        }
-        C::Promote { worker, budget, .. } => {
-            format!(
-                "promote {} to lead ({})",
-                n.agent(*worker),
-                words::money(*budget)
-            )
-        }
-        C::Retire { agent } => format!("retire {}", n.agent(*agent)),
-        C::Charter { agent, .. } => format!("rewrite {}'s charter", n.agent(*agent)),
     }
 }
 
@@ -234,119 +184,20 @@ pub fn request_details(n: &Names, r: &Request) -> Vec<String> {
     };
     let mut lines = Vec::new();
     match call {
-        ToolCall::ProposeChange(x100_core::tool::Proposal::Team {
-            changes, telemetry, ..
-        }) => {
-            for change in changes {
-                match change {
-                    x100_core::team::TeamChange::AddTeamLead(team_lead) => {
-                        let parts = [
-                            format!("Add team lead {}", team_lead.role),
-                            format!("budget {}", words::money(team_lead.budget)),
-                            format!(
-                                "effort {} to {}",
-                                words::effort(team_lead.effort.min()),
-                                words::effort(team_lead.effort.max())
-                            ),
-                        ];
-                        lines.push(parts.join(" \u{b7} "));
-                        let charter = clip_detail(&team_lead.charter, 200);
-                        if !charter.is_empty() {
-                            lines.push(format!("Charter: {charter}"));
-                        }
-                    }
-                    x100_core::team::TeamChange::Promote {
-                        worker,
-                        effort,
-                        budget,
-                    } => {
-                        lines.push(format!(
-                            "Promote {} to lead \u{b7} budget {} \u{b7} effort {} to {}",
-                            n.agent(*worker),
-                            words::money(*budget),
-                            words::effort(effort.min()),
-                            words::effort(effort.max()),
-                        ));
-                    }
-                    x100_core::team::TeamChange::Fold { team_lead, into } => {
-                        lines.push(format!(
-                            "Fold {} into {}",
-                            n.agent(*team_lead),
-                            n.agent(*into)
-                        ));
-                    }
-                    x100_core::team::TeamChange::Retire { agent } => {
-                        lines.push(format!("Retire {}", n.agent(*agent)));
-                    }
-                    x100_core::team::TeamChange::Charter { agent, charter } => {
-                        lines.push(format!(
-                            "Rewrite {}'s charter: {}",
-                            n.agent(*agent),
-                            clip_detail(charter, 220)
-                        ));
-                    }
-                }
-            }
-            let reason = clip_detail(telemetry, 240);
-            if !reason.is_empty() {
-                lines.push(format!("Reason: {reason}"));
-            }
-        }
-        ToolCall::FormTeam { team_leads } => {
-            for team_lead in team_leads {
-                let parts = [
-                    format!("Team lead {}", team_lead.role),
-                    format!("budget {}", words::money(team_lead.budget)),
-                    format!(
-                        "effort {} to {}",
-                        words::effort(team_lead.effort.min()),
-                        words::effort(team_lead.effort.max())
-                    ),
-                ];
-                lines.push(parts.join(" \u{b7} "));
-                let charter = clip_detail(&team_lead.charter, 180);
-                if !charter.is_empty() {
-                    lines.push(format!("Charter: {charter}"));
-                }
-            }
-        }
         ToolCall::Delegate {
-            to, task, effort, ..
+            name, task, effort, ..
         } => {
-            match to {
-                Delegatee::Child(agent) => {
-                    lines.push(format!(
-                        "To {} \u{b7} effort {}",
-                        n.agent(*agent),
-                        words::effort(*effort)
-                    ));
-                }
-                Delegatee::NewWorker { role, charter, .. } => {
-                    let parts = [
-                        format!("New worker {role}"),
-                        format!("effort {}", words::effort(*effort)),
-                    ];
-                    lines.push(parts.join(" \u{b7} "));
-                    let charter = clip_detail(charter, 180);
-                    if !charter.is_empty() {
-                        lines.push(format!("Charter: {charter}"));
-                    }
-                }
-            }
+            lines.push(format!(
+                "To {} \u{b7} effort {}",
+                name.as_deref().unwrap_or("a new agent"),
+                words::effort(*effort)
+            ));
             if let Delegated::New { ask, .. } = task {
                 let ask = clip_detail(ask, 200);
                 if !ask.is_empty() {
                     lines.push(format!("Ask: {ask}"));
                 }
             }
-        }
-        ToolCall::SetEffort { agent, range } => {
-            lines.push(format!(
-                "{}: {} to {}",
-                n.agent(*agent),
-                words::effort(range.min()),
-                words::effort(range.max())
-            ));
         }
         ToolCall::Schedule { when, does } => {
             let cadence = match when {
@@ -360,11 +211,14 @@ pub fn request_details(n: &Names, r: &Request) -> Vec<String> {
                     format!("wake {}: {}", n.agent(*agent), clip_detail(note, 180))
                 }
                 x100_core::tool::JobRequest::Delegate {
-                    to, title, effort, ..
+                    name,
+                    title,
+                    effort,
+                    ..
                 } => format!(
                     "delegate {} to {} ({})",
                     quote(title),
-                    n.agent(*to),
+                    name.as_deref().unwrap_or("a new agent"),
                     words::effort(*effort)
                 ),
             };
@@ -426,8 +280,6 @@ pub fn kind(kind: ActionKind) -> &'static str {
         ActionKind::SendOutside => "sending something outside",
         ActionKind::ChangeCredentials => "a credentials change",
         ActionKind::ForcePush => "a force push",
-        ActionKind::TeamChange => "a team change",
-        ActionKind::TeamChangeByLead => "the project lead's own team change",
         ActionKind::Merge => "a merge",
         ActionKind::PathAccess => "a request for a path",
         ActionKind::Other => "something else",

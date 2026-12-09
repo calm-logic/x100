@@ -185,7 +185,7 @@ fn all_settings(s: &DaemonSettings) -> Vec<DaemonSetting> {
         D::CoolOff(s.cool_off),
         D::TerminalConnectionsPerLogin(s.terminal_connections_per_login),
         D::NewWorkBelow(s.new_work_below),
-        D::LeadAndTeamLeadsBelow(s.lead_and_team_leads_below),
+        D::LeadAndDelegatorsBelow(s.lead_and_delegators_below),
         D::LimitFallback(s.limit_fallback),
         D::MemoryFloor(s.memory_floor),
         D::DiskFloor(s.disk_floor),
@@ -254,7 +254,6 @@ impl Parts<'_> {
         let on_room = Arc::clone(self.on_room);
         Orchestrator::new(Config {
             clock: Arc::clone(self.clock),
-            dice: Arc::new(x100_core::dice::SeededDice::new(7)),
             harnesses: self.harnesses(),
             machine: MACHINE,
             daemon: self.daemon.clone(),
@@ -307,8 +306,6 @@ impl World {
         let created = ProjectEvent::Created {
             name: "Fernleaf".into(),
             lead,
-            charter: "Own Fernleaf's launch, from brief to a live site.".into(),
-            effort: EffortRange::FULL,
             settings: ProjectSettings {
                 ask_me_about: x100_core::action::AskMeAbout::HighRiskOnly,
                 budget: setup.budget,
@@ -319,6 +316,7 @@ impl World {
                 remote_repo: false,
                 specs: true,
                 spec_dir: "specs".into(),
+                effort: EffortRange::FULL,
                 after_merge: None,
                 reflection: setup.reflection,
                 allowed,
@@ -551,7 +549,6 @@ impl World {
                 parent_tier: None,
                 parent_run: None,
                 handed_from: None,
-                fresh: false,
             }),
         };
         self.store
@@ -669,7 +666,7 @@ impl World {
                 .collect();
             out.push_str(&format!(
                 "{} {:?} waiting={} waits={} tasks={} connections={leases:?}\n",
-                a.role,
+                a.name,
                 a.state.name(),
                 a.inbox.waiting().count(),
                 a.waits.len(),
@@ -695,7 +692,7 @@ impl World {
                     _ => None,
                 })
                 .collect();
-            out.push_str(&format!("{} was given [{}]\n", a.role, items.join(" | ")));
+            out.push_str(&format!("{} was given [{}]\n", a.name, items.join(" | ")));
             let said: Vec<String> = self
                 .store
                 .threads
@@ -719,7 +716,7 @@ impl World {
                         text,
                         ..
                     } => Some(format!(
-                        "pack(role line: {:?})",
+                        "pack(name line: {:?})",
                         text.lines().find(|l| l.starts_with("NAME"))
                     )),
                     x100_core::thread::ItemBody::Text { text } => Some(format!(
@@ -730,9 +727,9 @@ impl World {
                 })
                 .collect();
             let tail = said.len().saturating_sub(12);
-            out.push_str(&format!("  {} did: {}\n", a.role, said[tail..].join(" / ")));
+            out.push_str(&format!("  {} did: {}\n", a.name, said[tail..].join(" / ")));
             let packs: Vec<&String> = said.iter().filter(|l| l.starts_with("pack")).collect();
-            out.push_str(&format!("  {} packs: {packs:?}\n", a.role));
+            out.push_str(&format!("  {} packs: {packs:?}\n", a.name));
         }
         for t in s.tasks() {
             let review = t
@@ -779,28 +776,22 @@ pub fn task_worktree(project: &Path, agent: AgentId, task: TaskId) -> PathBuf {
     x100_store::Git::new(project.to_path_buf()).task_worktree_path(agent, task)
 }
 
-pub fn agent(state: &ProjectState, role: &str) -> AgentId {
+pub fn agent(state: &ProjectState, name: &str) -> AgentId {
     state
         .agents()
-        .find(|a| a.role == role)
+        .find(|a| a.name == name)
         .map(|a| a.id)
-        .unwrap_or_else(|| panic!("no agent {role}"))
+        .unwrap_or_else(|| panic!("no agent {name}"))
 }
 
 pub fn quiet(s: &ProjectState) -> bool {
-    let busy = s.leases().any(|d| {
-        matches!(
-            d.state,
-            LeaseState::Starting | LeaseState::Running | LeaseState::Compacting
-        )
-    });
     let waits_for_room = |a: &x100_core::fold::AgentRecord| {
         matches!(
             a.state,
             x100_core::agent::AgentState::Waiting(x100_core::agent::Waiting::ForRoom(_))
         )
     };
-    !busy
+    !s.is_settling()
         && s.agents()
             .all(|a| a.inbox.waiting().next().is_none() || waits_for_room(a))
 }
@@ -880,12 +871,9 @@ pub fn written_by_itself(project: &Path, s: &ProjectState, agent: AgentId) -> Ve
         return own;
     }
     let workers: Vec<String> = s
-        .project()
-        .unwrap()
-        .team
-        .members()
-        .filter(|(_, p)| matches!(p, x100_core::agent::Position::Worker { .. }))
-        .flat_map(|(id, _)| branches_of(id).into_iter().map(|(b, _)| b))
+        .agents()
+        .filter(|a| !s.delegates(a.id))
+        .flat_map(|a| branches_of(a.id).into_iter().map(|(b, _)| b))
         .collect();
     let mut args = vec![
         "log".to_owned(),

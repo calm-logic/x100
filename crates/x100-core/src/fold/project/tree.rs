@@ -206,7 +206,7 @@ impl ProjectState {
         };
         let mut at = owner.unwrap_or(project.lead);
         while at != project.lead && !live(at) {
-            at = project.team.parent(at).unwrap_or(project.lead);
+            at = self.parent_of(at).unwrap_or(project.lead);
         }
         Some(at)
     }

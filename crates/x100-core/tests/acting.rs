@@ -1,4 +1,4 @@
-use x100_core::agent::{Agent, Position};
+use x100_core::agent::Agent;
 use x100_core::effort::Effort;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::Corrupt;
@@ -11,21 +11,11 @@ fn swarm() -> (LogBuilder, AgentId, TaskId, TaskId) {
     let f = fernleaf();
     let mut b = LogBuilder::after(f.log);
     let worker = b.id(AgentId::new);
-    let appearance = b.child_look(f.lead, worker);
     b.push(
         Actor::Agent(f.lead),
         ProjectEvent::AgentAdded(Agent {
             id: worker,
-            role: "Optimizer".into(),
-            charter: "Tries strategies side by side.".into(),
-            position: Position::Worker {
-                parent: f.lead,
-                effort: None,
-                manager: false,
-                budget: None,
-            },
-            appearance,
-            max_concurrency: 3,
+            name: "Optimizer".into(),
         }),
     );
     let from = Party::Agent(f.lead);
@@ -58,6 +48,13 @@ fn a_connection_started_for_a_task_acts_for_that_task_only() {
     );
     assert_eq!(s.acting_lease_for(worker, Some(c)), None);
     assert_eq!(s.acting_lease_for(worker, Some(a)), Some(on_a));
+    b.push(
+        Actor::Daemon,
+        ProjectEvent::Lease {
+            lease: on_a,
+            event: LeaseEvent::Stopped(x100_core::run::StopReason::DaemonRestarted),
+        },
+    );
     let on_c = started(&mut b, worker, c);
     assert_ne!(on_c.run, on_a.run, "each task has a run of its own");
     assert_eq!(b.state().acting_lease_for(worker, Some(c)), Some(on_c));

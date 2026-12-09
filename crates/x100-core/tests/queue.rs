@@ -6,7 +6,7 @@ use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, TaskId};
 use x100_core::party::{Actor, Party};
 use x100_core::task::{
-    Assignment, Opening, Outcome, Report, ReviewState, Task, TaskEvent, TaskState, Verdict,
+    Assignment, Opening, Outcome, Report, ReviewState, Task, TaskEvent, TaskState,
 };
 use x100_core::testing::fernleaf;
 use x100_core::time::Timestamp;
@@ -87,8 +87,7 @@ fn report() -> Report {
 }
 
 #[test]
-fn the_scheduler_starts_pending_work_by_priority_then_age_within_one_in_progress_and_three_in_review()
- {
+fn the_scheduler_starts_pending_work_by_priority_then_age_one_in_progress_at_a_time() {
     let f = fernleaf();
     let state = ProjectState::fold(&f.log).expect("the scenario folds");
     let (seq, at) = {
@@ -105,7 +104,7 @@ fn the_scheduler_starts_pending_work_by_priority_then_age_within_one_in_progress
     ));
     assert_eq!(
         log.state.slots(backend).unwrap().words(),
-        "0 of 1 in progress, 1 of 3 in review"
+        "0 in progress, 1 in review"
     );
 
     let first = log.queue(0x51, "First", tech, backend, Priority::Normal);
@@ -121,9 +120,8 @@ fn the_scheduler_starts_pending_work_by_priority_then_age_within_one_in_progress
     assert_eq!(log.state.queue(backend), [urgent, first, second, later]);
     assert_eq!(
         log.state.slots(backend).unwrap().words(),
-        "0 of 1 in progress, 1 of 3 in review, 4 pending"
+        "0 in progress, 1 in review, 4 pending"
     );
-    assert!(log.state.holds_work(backend));
     assert_eq!(log.state.promotions(), [(urgent, backend)]);
     log.task(Actor::Daemon, urgent, TaskEvent::Scheduled);
     assert!(log.state.promotions().is_empty());
@@ -140,7 +138,7 @@ fn the_scheduler_starts_pending_work_by_priority_then_age_within_one_in_progress
     );
     assert_eq!(
         log.state.slots(backend).unwrap().words(),
-        "1 of 1 in progress, 1 of 3 in review, 3 pending"
+        "1 in progress, 1 in review, 3 pending"
     );
     log.task(Actor::Agent(backend), urgent, TaskEvent::Started);
     assert!(matches!(
@@ -156,29 +154,13 @@ fn the_scheduler_starts_pending_work_by_priority_then_age_within_one_in_progress
     log.task(Actor::Agent(backend), first, TaskEvent::Reported(report()));
     assert_eq!(
         log.state.slots(backend).unwrap().words(),
-        "0 of 1 in progress, 3 of 3 in review, 2 pending"
+        "0 in progress, 3 in review, 2 pending"
     );
-    assert!(log.state.promotions().is_empty(), "three In review");
-    log.task(Actor::Agent(backend), f.api, TaskEvent::Reported(report()));
-    assert!(log.state.promotions().is_empty(), "still three In review");
-
-    log.task(
-        Actor::Agent(tech),
-        urgent,
-        TaskEvent::Reviewed(Verdict::Accept),
+    assert_eq!(
+        log.state.promotions(),
+        [(second, backend)],
+        "work in review holds no room"
     );
-    assert!(
-        log.state.promotions().is_empty(),
-        "approved is still In review"
-    );
-    log.task(
-        Actor::Daemon,
-        urgent,
-        TaskEvent::Merged {
-            commit: x100_core::git::CommitId("abc".into()),
-        },
-    );
-    assert_eq!(log.state.promotions(), [(second, backend)]);
 
     log.task(
         Actor::Agent(tech),

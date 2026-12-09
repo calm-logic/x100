@@ -53,11 +53,11 @@ repeat = true
 steps = [{ text = "noted: {{input}}" }]
 "#;
 
-fn reads(w: &World, team_lead: x100_core::id::AgentId) -> Vec<String> {
+fn reads(w: &World, delegator: x100_core::id::AgentId) -> Vec<String> {
     let items: Vec<_> = w
         .store
         .threads
-        .read_agent(team_lead, None, 1_000)
+        .read_agent(delegator, None, 1_000)
         .unwrap()
         .into_iter()
         .map(|(_, e)| e.body)
@@ -92,7 +92,7 @@ fn reads(w: &World, team_lead: x100_core::id::AgentId) -> Vec<String> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_team_lead_reviewing_its_workers_report_sees_the_merge_request_and_reads_it() {
+async fn a_delegator_reviewing_its_workers_report_sees_the_merge_request_and_reads_it() {
     let w = World::new(Setup::new(SCRIPT)).await;
     w.send("Convert files").await;
     w.until("the converter is reported", |s| {
@@ -101,10 +101,10 @@ async fn a_team_lead_reviewing_its_workers_report_sees_the_merge_request_and_rea
         })
     })
     .await;
-    let team_lead = w.agent("Tech");
+    let delegator = w.agent("Tech");
     let worker = w.agent("Converter");
     w.until("the lead's two reads are answered", |_| {
-        reads(&w, team_lead).len() == 2
+        reads(&w, delegator).len() == 2
     })
     .await;
     let state = w.state();
@@ -127,7 +127,7 @@ async fn a_team_lead_reviewing_its_workers_report_sees_the_merge_request_and_rea
     );
 
     let item =
-        x100_orch::pack::describe(&state, team_lead, &InboxItem::Report { task: task.task.id });
+        x100_orch::pack::describe(&state, delegator, &InboxItem::Report { task: task.task.id });
     let short = &change.commit.0[..12];
     for words in [
         format!("Merge request: {branch} at {short}"),
@@ -146,7 +146,7 @@ async fn a_team_lead_reviewing_its_workers_report_sees_the_merge_request_and_rea
         "{item}"
     );
 
-    let read = reads(&w, team_lead);
+    let read = reads(&w, delegator);
     let (diff, file) = (&read[0], &read[1]);
     assert!(
         diff.contains(&format!(

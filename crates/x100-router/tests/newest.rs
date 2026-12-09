@@ -53,12 +53,7 @@ fn worker_gets(models: Vec<ModelOffer>) -> String {
             credential: None,
         }),
     ]);
-    let mut p = Project::new(
-        &[CLAUDE],
-        EffortRange::FULL,
-        Money::from_dollars(10),
-        Money::from_dollars(50),
-    );
+    let mut p = Project::new(&[CLAUDE], EffortRange::FULL, Money::from_dollars(50));
     p.task(Effort::Low);
     let installed = Installed {
         machine: MACHINE,
@@ -67,7 +62,7 @@ fn worker_gets(models: Vec<ModelOffer>) -> String {
     let occupancy = occupied(0, None);
     let w = world(&daemon, p.state(), &installed, &occupancy, START);
     let need = Need {
-        agent: p.team_lead,
+        agent: p.tech,
         task: None,
         purpose: RunPurpose::Work,
         warm: None,

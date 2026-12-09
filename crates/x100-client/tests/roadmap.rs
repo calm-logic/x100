@@ -4,9 +4,8 @@ use x100_client::roadmap::{Folding, Roadmap, Row, Status, Thread, What, Who};
 use x100_client::task_view::{self, Column, Field, Value};
 use x100_client::timeline::{self, Lane, Timeline};
 use x100_core::action::AskMeAbout;
+use x100_core::agent::Agent;
 use x100_core::agent::AgentEvent;
-use x100_core::agent::{Agent, Position};
-use x100_core::appearance::Appearance;
 use x100_core::capacity::Priority;
 use x100_core::comment::{Comment, Target};
 use x100_core::control::{Stop, StopTarget};
@@ -66,9 +65,8 @@ impl Log {
         log.push(ProjectEvent::Created {
             name: "Fernleaf".into(),
             lead: LEAD,
-            charter: "Run it.".into(),
-            effort: EffortRange::FULL,
             settings: Settings {
+                effort: EffortRange::FULL,
                 ask_me_about: AskMeAbout::MediumAndUp,
                 budget: Money::from_micros(10_000_000),
 
@@ -83,33 +81,10 @@ impl Log {
                 reflection: Default::default(),
             },
         });
-        for (id, role, position) in [
-            (
-                TECH,
-                "Tech",
-                Position::TeamLead {
-                    effort: EffortRange::FULL,
-                    budget: Money::from_micros(1_000_000),
-                },
-            ),
-            (
-                UI,
-                "UI",
-                Position::Worker {
-                    parent: TECH,
-                    effort: None,
-                    manager: false,
-                    budget: None,
-                },
-            ),
-        ] {
+        for (id, name) in [(TECH, "Tech"), (UI, "UI")] {
             log.push(ProjectEvent::AgentAdded(Agent {
                 id,
-                role: role.into(),
-                charter: "Work.".into(),
-                position,
-                appearance: Appearance::default(),
-                max_concurrency: 1,
+                name: name.into(),
             }));
         }
         log
@@ -156,7 +131,6 @@ impl Log {
                     parent_tier: None,
                     handed_from: None,
                     parent_run: None,
-                    fresh: false,
                 }),
                 None => Opening::Raised,
             },
@@ -516,7 +490,6 @@ fn a_finished_branch_folds_once_everything_under_it_is_done_and_comes_back_with_
             parent_tier: None,
             handed_from: None,
             parent_run: None,
-            fresh: false,
         }),
     );
     log.finish(FOLLOW_UP);
@@ -602,7 +575,6 @@ fn tasks_from_a_log_before_the_tree_sit_at_the_top() {
                 parent_tier: None,
                 handed_from: None,
                 parent_run: None,
-                fresh: false,
             }),
         });
     }
@@ -747,7 +719,7 @@ fn a_task_shows_in_progress_only_while_its_assignee_is_on_it() {
 }
 
 #[test]
-fn a_team_lead_holding_several_tasks_is_on_only_the_one_it_works() {
+fn a_delegator_holding_several_tasks_is_on_only_the_one_it_works() {
     let mut log = Log::new();
     log.open(SITE, "Site epic", None, Some(LEAD));
     let stories = [FORM, MERGING, HALTED];
@@ -805,7 +777,6 @@ fn a_task_shows_its_specs_as_written_in_its_row_and_thread() {
             parent_tier: None,
             handed_from: None,
             parent_run: None,
-            fresh: false,
         }),
     });
 
@@ -879,7 +850,7 @@ fn the_timeline_has_a_lane_per_worker_grouped_by_the_tree() {
     let log = every_status();
     let now = later_now(&log);
     let tl = timeline::lay_out(&log.state, &TaskFilter::default(), &[], now, &[]);
-    let project_lead = log.state.agent(LEAD).unwrap().role.clone();
+    let project_lead = log.state.agent(LEAD).unwrap().name.clone();
     let names: Vec<&str> = tl.lanes.iter().map(|l| l.name.as_str()).collect();
     let mut sorted = vec![project_lead.as_str(), "Tech", "UI"];
     sorted.sort();
@@ -952,7 +923,6 @@ fn queued(log: &mut Log) {
                 parent_tier: None,
                 handed_from: None,
                 parent_run: None,
-                fresh: false,
             }),
         });
     }

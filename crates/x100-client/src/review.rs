@@ -287,7 +287,7 @@ pub fn rows(p: &ProjectState, diff: &MergeDiff) -> Vec<Row> {
     let who = |c: &Comment| match c.by {
         x100_core::party::Party::Builder => "You".to_owned(),
         x100_core::party::Party::Agent(a) => {
-            p.agent(a).map_or("An agent".into(), |r| r.role.clone())
+            p.agent(a).map_or("An agent".into(), |r| r.name.clone())
         }
     };
     let mut out = Vec::new();

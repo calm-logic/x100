@@ -179,13 +179,7 @@ fn a_planned_task_is_found_under_new_idea_with_the_id_a_discard_needs() {
 fn search_tasks_shows_each_status_with_its_review_state() {
     let mut s = scene();
     let polish = ToolCall::Delegate {
-        to: Delegatee::NewWorker {
-            role: "Polish".into(),
-            charter: "Polish the site.".into(),
-            effort: None,
-            manager: false,
-            max_concurrency: None,
-        },
+        name: Some("Polish".into()),
         task: Delegated::New {
             title: "Polish the footer".into(),
             ask: "Do it.".into(),
@@ -198,7 +192,6 @@ fn search_tasks_shows_each_status_with_its_review_state() {
         priority: Default::default(),
         models: vec![],
         size: None,
-        fresh: false,
     };
     s.state = s.folds(s.f.tech, &polish);
     let footer = s

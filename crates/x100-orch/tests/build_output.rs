@@ -53,7 +53,6 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Report on: " }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { delegate = { name = "Beta", task = { new = { title = "beta-work", ask = "Build.", attachments = [] } }, effort = "low" } }, save = "b" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Beta builds.", done = 50 } } } },
 ]
@@ -61,10 +60,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Report on: " }
 repeat = true
-steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Both built." } } },
-]
+steps = [{ text = "Both built; their work waits in review." }]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n" }
@@ -164,21 +160,19 @@ async fn both_built(w: &World) -> (AgentId, AgentId) {
     w.send("Start: build").await;
     let (alpha, beta) = loop {
         let s = w.state();
-        let find = |role: &str| s.agents().find(|a| a.role == role).map(|a| a.id);
+        let find = |role: &str| s.agents().find(|a| a.name == role).map(|a| a.id);
         if let (Some(a), Some(b)) = (find("Alpha"), find("Beta")) {
             break (a, b);
         }
-        w.until("the team is formed", |s| {
-            s.agents().any(|a| a.role == "Beta")
-        })
-        .await;
+        w.until("Beta is minted", |s| s.agents().any(|a| a.name == "Beta"))
+            .await;
     };
-    w.until("both leads built and the project lead finished", |s| {
+    w.until("both built and reported", |s| {
         measured(s, alpha).is_some()
             && measured(s, beta).is_some()
             && s.tasks()
                 .filter(|t| t.task.title == "alpha-work" || t.task.title == "beta-work")
-                .all(|t| matches!(t.state, TaskState::Done(..)))
+                .all(|t| matches!(t.state, TaskState::InReview(..)))
     })
     .await;
     w.settle().await;

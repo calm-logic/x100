@@ -186,7 +186,6 @@ impl Render for ReflectionPart {
                 .collect(),
         );
 
-        let reshape = settings.reshape_team;
         let rows = vec![
             ui::row(
                 "help-reflect-round-end",
@@ -228,20 +227,6 @@ impl Render for ReflectionPart {
                     .gap(px(6.))
                     .children(self.triggers_said.as_ref().map(notice::line))
                     .child(schedule_dropdown),
-            )
-            .into_any_element(),
-            ui::row(
-                "help-reshape-team",
-                "Project lead reshapes the team",
-                Some(SharedString::from(
-                    "When on, a reflection's team change is applied immediately; Team > History \
-                     can revert it.",
-                )),
-                ui::toggle("reshape-team", reshape, false)
-                    .debug_selector(|| "reshape-team".to_owned())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.change_trigger(SettingChange::ReshapeTeam(!reshape), cx)
-                    })),
             )
             .into_any_element(),
             ui::row(

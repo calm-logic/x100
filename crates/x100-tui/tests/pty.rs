@@ -111,7 +111,7 @@ fn open_row(x: &mut Pty, name: &str) {
         .collect();
     let at = rows
         .iter()
-        .position(|l| l.split_whitespace().nth(2) == Some(name))
+        .position(|l| l.split_whitespace().any(|w| w == name))
         .unwrap_or_else(|| panic!("{name} is not listed on\n{text}"));
     x.send(&"\x1b[B".repeat(at));
     x.send("\r");
@@ -165,10 +165,10 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     capture("chat", &text);
 
     x.send("\t");
-    let text = x.wait_for("the Team tab", |s| s.contains("Enter opens an agent."));
+    let text = x.wait_for("the Team tab", |s| s.contains("Enter opens its agent."));
     let p = run.client.project(project).unwrap();
     for a in p.agents() {
-        assert!(text.contains(&a.role), "{} is not on\n{text}", a.role);
+        assert!(text.contains(&a.name), "{} is not on\n{text}", a.name);
     }
     capture("team", &text);
     x.send("3");
@@ -196,12 +196,15 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     assert!(text.contains("each agent's next lease"), "{text}");
 
     x.send("2");
-    x.wait_for("the Team tab", |s| s.contains("Enter opens an agent."));
+    x.wait_for("the Team tab", |s| s.contains("Enter opens its agent."));
     x.send("\r");
     let text = x.wait_for("the project lead's page", |s| {
         s.contains("c agents") && s.contains("Product") && s.contains("…")
     });
     capture("agent-chief", &text);
+    x.send("\x1b[F\r");
+    x.wait_for("every run is listed", |s| s.contains("Show fewer"));
+    x.send("\x1b[H");
     open_row(&mut x, "Tech");
     x.wait_for("Tech's page", |s| s.contains("Lead > Tech"));
     x.send("c");
@@ -213,7 +216,7 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     open_row(&mut x, "Migrations");
     let text = x.wait_for("Migrations' thread", |s| {
         s.contains("Lead > Tech > Backend > Migrations")
-            && s.contains("Waiting for its next turn")
+            && s.contains("Ended · 0/1 agents active")
             && s.contains("↳ Input")
     });
     assert!(text.contains("↳ Input"), "{text}");

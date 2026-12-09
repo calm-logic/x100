@@ -28,7 +28,6 @@ use x100_tui::remember::Remember;
 use x100_tui::run::Tui;
 
 pub const START: Timestamp = Timestamp::from_millis(1_794_387_600_000);
-pub const SEED: u64 = 7;
 pub const WAIT: Duration = Duration::from_secs(60);
 pub const BRIEF: &str =
     "Launch Fernleaf\nA landing page for Fernleaf, a plant shop, with a waitlist.";
@@ -118,8 +117,6 @@ impl Daemon {
             .arg(binary("x100d-fake-harness"))
             .arg("--fake-clock")
             .arg(START.as_millis().to_string())
-            .arg("--seed")
-            .arg(SEED.to_string())
             .env("X100_NO_KEYCHAIN", "1")
             .env("X100_DOCKER", "/nonexistent/x100-test/docker")
             .env("X100_GH", "/nonexistent/x100-test/gh")
@@ -223,6 +220,7 @@ impl Run {
                     .expect("the script's harness")
             });
             let settings = Settings {
+                effort: x100_core::effort::EffortRange::FULL,
                 ask_me_about: AskMeAbout::HighRiskOnly,
                 budget: Money::from_dollars(50),
 
@@ -442,14 +440,7 @@ pub struct Stacked {
 pub const STACK_SCRIPT: &str = include_str!("../../../x100-client/tests/data/stack.toml");
 
 pub fn quiet(s: &ProjectState) -> bool {
-    use x100_core::run::LeaseState;
-    let busy = s.leases().any(|d| {
-        matches!(
-            d.state,
-            LeaseState::Starting | LeaseState::Running | LeaseState::Compacting
-        )
-    });
-    !busy && s.agents().all(|a| a.inbox.waiting().next().is_none())
+    !s.is_settling() && s.agents().all(|a| a.inbox.waiting().next().is_none())
 }
 
 pub fn screen_on(

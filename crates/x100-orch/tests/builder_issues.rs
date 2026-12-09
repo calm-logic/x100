@@ -52,11 +52,6 @@ steps = [{text = "Noted."}]
 async fn a_lead_reads_mid_turn_creations_and_delegates_only_the_unassigned_issue() {
     let w = World::new(Setup::new(SCRIPT)).await;
     w.say("Prepare for incoming issues").await;
-    w.until("project lead forms the team", |s| {
-        s.agents().any(|a| a.role == "Tech")
-    })
-    .await;
-    let tech = w.agent("Tech");
     let new = |title: &str, assigned: &str| {
         serde_json::from_value(json!({"request_id":title,"title":title,"assignee":assigned}))
             .unwrap()
@@ -85,14 +80,23 @@ async fn a_lead_reads_mid_turn_creations_and_delegates_only_the_unassigned_issue
     })
     .await;
     w.say(&format!(
-        "Dispatch these issues\nLead: {tech}\nPerson: {person}\nOpen: {open}"
+        "Dispatch these issues\nPerson: {person}\nOpen: {open}"
     ))
     .await;
-    w.until(
-        "Tech starts the issue",
-        |s| matches!(&s.task(open).unwrap().state,TaskState::InProgress(a) if a.assignee==tech),
-    )
+    w.until("a fresh Tech starts the issue", |s| {
+        matches!(&s.task(open).unwrap().state, TaskState::InProgress(a)
+            if s.agent(a.assignee).is_some_and(|t| t.name == "Tech"))
+    })
     .await;
+    let tech = w
+        .state()
+        .task(open)
+        .unwrap()
+        .state
+        .assignment()
+        .unwrap()
+        .assignee;
+    assert_eq!(w.state().parent_of(tech), Some(w.lead));
     assert!(matches!(
         w.state().task(person).unwrap().state,
         TaskState::Open

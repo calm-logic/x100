@@ -276,7 +276,7 @@ fn what_the_builder_sees_for_the_held_deploy() {
     );
     assert!(!shown.why.is_empty());
     assert_eq!(shown.who.agent, record.action.agent);
-    assert!(shown.who.role.is_some());
+    assert!(shown.who.name.is_some());
     assert!(!shown.always_held);
     assert_eq!(
         shown.judged_by,
@@ -301,20 +301,33 @@ fn a_merge_and_a_tool_call_read_in_plain_words() {
     );
     assert_eq!(shown.task.as_ref().map(|t| t.id), Some(f.brief));
 
-    let team = tool(
+    let delegate = tool(
         f.lead,
-        x100_core::tool::ToolCall::ProposeChange(x100_core::tool::Proposal::Team {
-            changes: vec![x100_core::team::TeamChange::Retire { agent: f.research }],
-            telemetry: "Research was idle for a week".into(),
-            team_toml: String::new(),
-            signals: Vec::new(),
-        }),
+        x100_core::tool::ToolCall::Delegate {
+            name: Some("Docs".into()),
+            task: x100_core::tool::Delegated::New {
+                title: "Write the API docs".into(),
+                ask: "Docs.".into(),
+                attachments: vec![],
+                parent: None,
+                specs: vec![],
+                codebases: vec![],
+            },
+            effort: x100_core::effort::Effort::Max,
+            priority: Default::default(),
+            size: None,
+            models: vec![],
+        },
     );
-    let ruling = ruling(&state, &team);
+    let ruling = ruling(&state, &delegate);
     assert!(ruling.is_held());
-    decide(&mut state, &team, Decision::Denied);
-    let shown = Shown::of(&state, state.action(team.id).expect("recorded")).expect("classified");
-    assert!(shown.what.contains("Research was idle"), "{}", shown.what);
+    decide(&mut state, &delegate, Decision::Denied);
+    let shown =
+        Shown::of(&state, state.action(delegate.id).expect("recorded")).expect("classified");
+    assert_eq!(
+        shown.what,
+        "Give the task \"Write the API docs\" to a new agent (Docs)"
+    );
 }
 
 #[test]

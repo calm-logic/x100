@@ -4,7 +4,6 @@ use std::sync::mpsc;
 use std::task::Poll;
 
 use x100_core::action::{ActionState, Request};
-use x100_core::dice::SeededDice;
 use x100_core::event::ProjectEvent;
 use x100_core::id::ProjectId;
 use x100_core::money::Percent;
@@ -40,13 +39,11 @@ async fn a_close_waits_for_a_call_admitted_before_it_which_takes_effect_once() {
         store.log.append(e.by, e.event.clone()).unwrap();
     }
     let jobs = Scheduler::new(store.log.clone(), Arc::clone(&clock));
-    let dice = Arc::new(SeededDice::new(7));
     let ctx = ProjectCtx::new(
         ProjectId::from_u128(1),
         store,
         dir.path().to_path_buf(),
         clock,
-        dice,
         Arc::new(DaemonSettings::default),
         jobs,
     );
@@ -163,7 +160,6 @@ async fn with_specs_off_no_tool_offers_a_specs_field_and_turning_them_on_offers_
         store,
         dir.path().to_path_buf(),
         clock,
-        Arc::new(SeededDice::new(7)),
         Arc::new(DaemonSettings::default),
         jobs,
     );

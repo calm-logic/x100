@@ -6,7 +6,6 @@ mod why;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use x100_core::agent::Position;
 use x100_core::fold::{ProjectState, TaskRecord};
 use x100_core::harness::{ModelName, Tier};
 use x100_core::id::{AgentId, TaskId};
@@ -210,27 +209,23 @@ fn calls_section(calls: &[history::Call], max: usize) -> String {
     }
 }
 
-fn always(position: guide::Position) -> &'static [&'static str] {
-    match position {
-        guide::Position::Lead => &[x100_skills::EXECUTIVE_SUMMARY],
-        guide::Position::TeamLead | guide::Position::Worker => &[],
+fn always(lead: bool) -> &'static [&'static str] {
+    match lead {
+        true => &[x100_skills::EXECUTIVE_SUMMARY],
+        false => &[],
     }
 }
 
-fn hidden(position: guide::Position) -> &'static [&'static str] {
-    match position {
-        guide::Position::Lead => &[],
-        guide::Position::TeamLead | guide::Position::Worker => &[x100_skills::EXECUTIVE_SUMMARY],
+fn hidden(lead: bool) -> &'static [&'static str] {
+    match lead {
+        true => &[],
+        false => &[x100_skills::EXECUTIVE_SUMMARY],
     }
 }
 
-fn skills_section(
-    data_dir: Option<&Path>,
-    project_dir: Option<&Path>,
-    position: guide::Position,
-) -> String {
-    let always = always(position);
-    let hidden = hidden(position);
+fn skills_section(data_dir: Option<&Path>, project_dir: Option<&Path>, lead: bool) -> String {
+    let always = always(lead);
+    let hidden = hidden(lead);
     let Some(data_dir) = data_dir else {
         return x100_skills::builtin_section(always, hidden);
     };
@@ -295,60 +290,19 @@ fn head_split(
             let identity = &project.identity;
             let _ = writeln!(sys, "PROJECT: {}\n{}", identity.name, identity.intent);
         }
-        let team = &project.team;
-        let (position, place) = match team.position(agent) {
-            Some(Position::Lead { .. }) => (
-                guide::Position::Lead,
-                "You are the project lead, and you answer to the builder.".to_owned(),
+        let lead = state.is_lead(agent);
+        let place = match state.parent_of(agent) {
+            _ if lead => "You are the project lead, and you answer to the builder.".to_owned(),
+            Some(parent) => format!(
+                "You were started by {} for one piece of its work.",
+                who(state, Party::Agent(parent))
             ),
-            Some(Position::TeamLead { budget, .. }) => (
-                guide::Position::TeamLead,
-                format!(
-                    "You are {}, a lead under the project lead, with a budget of {} micro-dollars.",
-                    a.role,
-                    budget.micros()
-                ),
-            ),
-            Some(Position::Worker {
-                parent,
-                manager: true,
-                budget,
-                ..
-            }) => (
-                guide::Position::TeamLead,
-                match budget {
-                    Some(b) => format!(
-                        "You are {}, a manager worker under {}, with a budget of {} micro-dollars.",
-                        a.role,
-                        who(state, Party::Agent(*parent)),
-                        b.micros()
-                    ),
-                    None => format!(
-                        "You are {}, a manager worker under {}.",
-                        a.role,
-                        who(state, Party::Agent(*parent))
-                    ),
-                },
-            ),
-            Some(Position::Worker { parent, .. }) => (
-                guide::Position::Worker,
-                format!(
-                    "You are {}, a worker under {}.",
-                    a.role,
-                    who(state, Party::Agent(*parent))
-                ),
-            ),
-            None => (
-                guide::Position::Worker,
-                format!("You are {}, no longer on the team.", a.role),
-            ),
+            None => "You are no longer on the project.".to_owned(),
         };
         let specs = state.specs_on();
-        let _ = write!(sys, "\nHOW YOU WORK:\n{}", guide::guide(position, specs));
+        let _ = write!(sys, "\nHOW YOU WORK:\n{}", guide::guide(lead, specs));
         let _ = write!(sys, "\nYOUR WORKING DIRECTORY:\n{}\n", for_.workspace);
-        if position == guide::Position::Lead
-            && let Some(objective) = crate::rounds::standing(state)
-        {
+        if lead && let Some(objective) = crate::rounds::standing(state) {
             let _ = write!(sys, "\nOBJECTIVE:\n{objective}\n");
         }
         if let Some(check) = state
@@ -373,57 +327,28 @@ fn head_split(
         if let Some(rules) = git.and_then(repository_rules) {
             sys.push_str(&rules);
         }
-        let skills = skills_section(data_dir, project_dir, position);
+        let skills = skills_section(data_dir, project_dir, lead);
         if !skills.is_empty() {
             let _ = write!(sys, "\n{skills}");
         }
 
-        let _ = writeln!(sys, "\nNAME: {}", a.role);
+        let _ = writeln!(sys, "\nNAME: {}", a.name);
         let _ = writeln!(sys, "Your id: {agent}");
         let _ = write!(sys, "\nYOU:\n{place}\n");
-        if let Some(range) = team.effort(agent) {
-            let _ = writeln!(
-                sys,
-                "Your effort range: {:?} to {:?}.",
-                range.min(),
-                range.max()
-            );
-        }
-        let _ = write!(sys, "\nCHARTER:\n{}\n", a.charter);
-        let children = state.children(agent);
-        let project_lead = position == guide::Position::Lead;
-        if project_lead && children.is_empty() {
-            sys.push_str(
-                "\nYOUR LEADS: none yet. You hand work only to leads, so form at least one with \
-                 `form_team`, named for an area of the work, before you hand any out.\n",
-            );
-        } else if project_lead && !children.is_empty() {
-            sys.push_str("\nYOUR LEADS (delegate your work to them):\n");
-            for c in children {
-                sys.push_str(&member(state, c));
-            }
-        }
-        let team_leads: Vec<_> = team
-            .members()
-            .filter(|(id, pos)| {
-                *id != agent && matches!(pos, Position::TeamLead { .. }) && !team.is_retired(*id)
-            })
-            .map(|(id, _)| id)
-            .collect();
-        if matches!(team.position(agent), Some(Position::TeamLead { .. })) && !team_leads.is_empty()
-        {
-            sys.push_str("\nTHE OTHER MANAGERS (coordinate via task comments and @mentions):\n");
-            for l in team_leads {
-                sys.push_str(&member(state, l));
-            }
-        }
+        let range = project.settings.effort;
+        let _ = writeln!(
+            sys,
+            "The project's effort range: {:?} to {:?}.",
+            range.min(),
+            range.max()
+        );
     } else {
-        let _ = writeln!(sys, "NAME: {}", a.role);
+        let _ = writeln!(sys, "NAME: {}", a.name);
         let _ = writeln!(sys, "Your id: {agent}");
     }
 
     if let Some(project) = state.project()
-        && matches!(project.team.position(agent), Some(Position::Lead { .. }))
+        && project.lead == agent
     {
         match (&project.preview, &project.preview_command) {
             (Some(url), _) => {
@@ -445,38 +370,35 @@ fn head_split(
             }
         }
     }
-    let is_lead = state.project().is_some_and(|p| p.lead == agent);
-    let is_manager = state.project().is_some_and(|p| p.team.is_manager(agent));
-    if is_manager {
-        if let Some((model, tier)) = &for_.connection_model {
-            if let Some(tier) = tier {
-                let leaf = x100_router::leaf_tier(*tier);
-                let _ = writeln!(
-                    init,
-                    "\nYour connection uses `{}` on the {} tier. Aim for your tier or a nearby tier \
-                     for child managers. The automatic target for your leaf workers is {}.",
-                    model.0,
-                    tier.name(),
-                    leaf.name(),
-                );
-            } else {
-                let _ = writeln!(
-                    init,
-                    "\nYour connection uses `{}`. Its tier is unavailable.",
-                    model.0
-                );
-            }
+    match &for_.connection_model {
+        Some((model, Some(tier))) => {
+            let _ = writeln!(
+                init,
+                "\nYour connection uses `{}` on the {} tier. The automatic target for the \
+                 agents you delegate to is {}.",
+                model.0,
+                tier.name(),
+                x100_router::child_tier(*tier).name(),
+            );
         }
-        init.push_str(
-            "\nUse an explicit `delegate.models` list to choose stronger models for hard \
-             architecture, security, concurrency or merge work. Follow the builder's model \
-             instructions for that work. For example, specify Opus on every subtask if the \
-             builder asks for Opus for all subworkers. If asked for Opus for managers and \
-             Sonnet for leaves, put the corresponding model first on each task's list. Pass \
-             the instruction down to each manager. Include compatible entries on other allowed \
-             harnesses so the task can fail over.",
-        );
+        Some((model, None)) => {
+            let _ = writeln!(
+                init,
+                "\nYour connection uses `{}`. Its tier is unavailable.",
+                model.0
+            );
+        }
+        None => {}
     }
+    init.push_str(
+        "\nUse an explicit `delegate.models` list to choose stronger models for hard \
+         architecture, security, concurrency or merge work. Follow the builder's model \
+         instructions for that work. For example, specify Opus on every subtask if the \
+         builder asks for Opus for every agent. If asked for Opus for agents that \
+         delegate and Sonnet for the rest, put the corresponding model first on each task's \
+         list. Pass the instruction down to each agent you delegate to. Include compatible \
+         entries on other allowed harnesses so the task can fail over.",
+    );
     let overview = state
         .project()
         .zip(git)
@@ -488,26 +410,13 @@ fn head_split(
              linked as `path#anchor`; read a file in your working directory):\n{overview}"
         );
     }
-    if is_manager && !for_.allowed_models.trim().is_empty() {
+    if !for_.allowed_models.trim().is_empty() {
         let _ = write!(
             init,
             "\nALLOWED HARNESSES & MODELS (for `models` on `delegate`, the ordered model and \
              effort pairs a task runs on; leave it out for the daemon to choose):\n{}\n",
             for_.allowed_models.trim_end()
         );
-    }
-    if !is_lead && is_manager {
-        let children = state.children(agent);
-        if !children.is_empty() {
-            init.push_str(
-                "\nYOUR WORKERS (prefer reusing an existing worker with `delegate` `to: { child }` \
-                 for continuity; start a `new_worker` only for a new enduring role, parallel work, \
-                 or a specialist):\n",
-            );
-            for c in children {
-                init.push_str(&member_detail(state, c));
-            }
-        }
     }
     if let Some(t) = for_.task(state, agent) {
         let _ = write!(
@@ -823,33 +732,6 @@ fn chat(state: &ProjectState) -> String {
     lines[skip..].concat()
 }
 
-fn member(state: &ProjectState, agent: AgentId) -> String {
-    let role = state.agent(agent).map_or("", |a| a.role.as_str());
-    match state.project().and_then(|p| p.team.position(agent)) {
-        Some(Position::Lead { .. }) => format!("Project lead: {agent}\n"),
-        Some(Position::TeamLead { .. }) => format!("Team lead {role}: {agent}\n"),
-        _ => format!("Worker {role}: {agent}\n"),
-    }
-}
-
-fn member_detail(state: &ProjectState, agent: AgentId) -> String {
-    let mut out = member(state, agent);
-    if let Some(a) = state.agent(agent) {
-        let mut line = format!("  status: {:?}", a.state);
-        if !state.manages(agent)
-            && let Some(slots) = state.slots(agent)
-        {
-            let _ = write!(line, "; tasks: {}", slots.words());
-        }
-        let clipped = one_line(&a.charter, 160);
-        if !clipped.is_empty() {
-            let _ = write!(line, "; charter: {clipped}");
-        }
-        let _ = writeln!(out, "{line}");
-    }
-    out
-}
-
 fn open_business(state: &ProjectState, agent: AgentId) -> String {
     let Some(a) = state.agent(agent) else {
         return String::new();
@@ -874,8 +756,8 @@ fn open_business(state: &ProjectState, agent: AgentId) -> String {
             } => {
                 format!("wakes {} with \"{note}\"", who(state, Party::Agent(*to)))
             }
-            ProjectJob::Delegate { to, title, .. } => {
-                format!("delegates \"{title}\" to {}", who(state, Party::Agent(*to)))
+            ProjectJob::Delegate { name, title, .. } => {
+                format!("delegates \"{title}\" to a new agent, {name}")
             }
             ProjectJob::Routine(_) => continue,
         };

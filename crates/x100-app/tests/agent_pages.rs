@@ -78,25 +78,34 @@ fn indent(o: &mut Open, selector: String, base: gpui::Pixels) -> f32 {
 }
 
 #[test]
-fn the_leads_page_is_a_headerless_table_by_hierarchy_with_one_grey_idle_row() {
+fn the_team_tab_is_the_run_lineage_indented_by_depth_and_named_by_task_title() {
     let mut o = settled();
     let p = o.state();
     let (rows, more) = x100_client::team_view::hierarchy(&p, false);
-    assert!(more, "the script leaves more than one idle agent");
-    assert!(rows.len() >= 2 && rows[0].depth == 0, "{} rows", rows.len());
-    assert!(rows.iter().any(|r| r.depth >= 1));
+    assert!(more, "the script leaves more than one idle run");
+    assert!(rows.len() >= 3, "{} rows", rows.len());
+    assert_eq!(rows[0].depth, 0);
+    assert!(p.is_lead(rows[0].agent));
+    assert_eq!(rows[0].title, "Fernleaf");
 
     for none in ["crumb-0", "drill-name", "thread-list-agent", "thread-input"] {
         assert!(bounds(&mut o.vcx, none).is_none(), "{none} above the table");
     }
-    let role = |id| p.agent(id).unwrap().role.clone();
-    let selector = |row: &x100_client::team_view::TeamRow| {
-        format!(
-            "{}-label-{}",
-            if row.idle { "idle" } else { "working" },
-            role(row.agent)
-        )
+    let lineage_holds = |rows: &[x100_client::team_view::TeamRow]| {
+        let run = |id| p.run(id).unwrap();
+        for (i, row) in rows.iter().enumerate().skip(1) {
+            let parent = rows[..i]
+                .iter()
+                .rev()
+                .find(|r| r.depth + 1 == row.depth)
+                .unwrap_or_else(|| panic!("{} has no row above it", row.title));
+            assert_eq!(run(row.run).run.parent, Some(parent.run), "{}", row.title);
+            let task = run(row.run).run.task.and_then(|t| p.task(t)).unwrap();
+            assert_eq!(row.title, task.task.title);
+        }
     };
+    lineage_holds(&rows);
+    let selector = |row: &x100_client::team_view::TeamRow| format!("run-{}", row.run);
     let base = bounds(&mut o.vcx, leak(selector(&rows[0])))
         .expect("the project lead's row")
         .left();
@@ -105,26 +114,23 @@ fn the_leads_page_is_a_headerless_table_by_hierarchy_with_one_grey_idle_row() {
         assert!(
             (at - row.depth as f32 * 18.).abs() < 0.5,
             "{} is {at}px in at depth {}",
-            role(row.agent),
+            row.title,
             row.depth
         );
     }
-    assert_eq!(rows.iter().filter(|r| r.idle).count(), 1);
 
     click(&mut o.vcx, "idle-agents");
     let (all, _) = x100_client::team_view::hierarchy(&p, true);
-    assert!(all.iter().filter(|r| r.idle).count() >= 2);
+    assert!(all.len() > rows.len());
+    assert!(all.iter().any(|r| r.depth >= 2), "three levels of lineage");
+    lineage_holds(&all);
     for row in &all {
         let at = indent(&mut o, selector(row), base);
-        assert!(
-            (at - row.depth as f32 * 18.).abs() < 0.5,
-            "{}",
-            role(row.agent)
-        );
+        assert!((at - row.depth as f32 * 18.).abs() < 0.5, "{}", row.title);
     }
 
     let worker = all.iter().rev().find(|r| r.depth >= 2).expect("a worker");
-    click(&mut o.vcx, leak(format!("agent-{}", role(worker.agent))));
+    click(&mut o.vcx, leak(selector(worker)));
     let team = o.team();
     assert_eq!(o.vcx.read(|cx| team.read(cx).focus()), Some(worker.agent));
 }
@@ -133,7 +139,7 @@ fn product(o: &Open) -> (AgentId, x100_core::id::TaskId) {
     let p = o.state();
     let id = p
         .agents()
-        .find(|a| a.role == "Product")
+        .find(|a| a.name == "Product")
         .expect("Product")
         .id;
     let task = p.current_task(id).expect("Product holds the PRD").task.id;
@@ -154,7 +160,7 @@ fn a_workers_page_is_its_header_over_its_thread_with_its_task_linked_and_sends_t
     o.open_agent(agent);
     let team = o.team();
 
-    let head = bounds(&mut o.vcx, "head").expect("the header row");
+    let head = bounds(&mut o.vcx, "drill-name").expect("the header row");
     let link = bounds(&mut o.vcx, "current-task").expect("the link to the task");
     let list = bounds(&mut o.vcx, "thread-list-agent").expect("the thread");
     let input = bounds(&mut o.vcx, "thread-input").expect("the composer");
@@ -180,7 +186,7 @@ fn a_workers_page_is_its_header_over_its_thread_with_its_task_linked_and_sends_t
     });
     pump(&mut o.vcx);
     assert_eq!(bounds(&mut o.vcx, "current-task"), Some(link));
-    let idle = o.state().agents().find(|a| a.role == "Backend").unwrap().id;
+    let idle = o.state().agents().find(|a| a.name == "Backend").unwrap().id;
     assert!(o.state().current_task(idle).is_none());
     team.update(&mut o.vcx, |t, cx| t.open(Some(idle), cx));
     pump(&mut o.vcx);

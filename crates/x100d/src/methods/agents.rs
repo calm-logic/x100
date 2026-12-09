@@ -1,8 +1,7 @@
 use x100_harness::terminal::Size;
 use x100_proto::{
     CancelJob, DecideAction, Done, ErrorCode, Inbox, InboxEntry, InterruptTurn, ReadInbox,
-    ReadWaits, ResizeTerminal, RevertTeamChange, RpcError, SetAppearance, SetEffortRange,
-    SetTeamLeadBudget, Waits,
+    ReadWaits, ResizeTerminal, RpcError, Waits,
 };
 
 use super::{project, refused, terminal_of};
@@ -107,40 +106,4 @@ pub async fn resize_terminal(hub: &Hub, p: ResizeTerminal) -> Result<Done, RpcEr
 
 fn ended() -> RpcError {
     RpcError::new(ErrorCode::WrongState, "the connection has ended already")
-}
-
-pub async fn set_budget(hub: &Hub, p: SetTeamLeadBudget) -> Result<Done, RpcError> {
-    project(hub, p.project)?;
-    hub.orch
-        .set_budget(p.project, p.team_lead, p.budget)
-        .await
-        .map_err(refused)?;
-    Ok(Done {})
-}
-
-pub async fn set_effort(hub: &Hub, p: SetEffortRange) -> Result<Done, RpcError> {
-    project(hub, p.project)?;
-    hub.orch
-        .set_effort(p.project, p.agent, p.range)
-        .await
-        .map_err(refused)?;
-    Ok(Done {})
-}
-
-pub async fn set_appearance(hub: &Hub, p: SetAppearance) -> Result<Done, RpcError> {
-    project(hub, p.project)?;
-    hub.orch
-        .set_appearance(p.project, p.agent, p.appearance)
-        .await
-        .map_err(refused)?;
-    Ok(Done {})
-}
-
-pub async fn revert_team_change(hub: &Hub, p: RevertTeamChange) -> Result<Done, RpcError> {
-    project(hub, p.project)?;
-    hub.orch
-        .revert_team_change(p.project, p.change)
-        .await
-        .map_err(refused)?;
-    Ok(Done {})
 }

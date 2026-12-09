@@ -1,10 +1,9 @@
 use std::time::Duration;
 
 use x100_core::action::{ActionKind, AskMeAbout, ClassifiedBy, Decision, Request};
-use x100_core::agent::{Agent, AgentEvent, Position};
-use x100_core::appearance::Appearance;
+use x100_core::agent::{Agent, AgentEvent};
 use x100_core::comment::{Comment, Target};
-use x100_core::effort::{Effort, EffortRange};
+use x100_core::effort::Effort;
 use x100_core::event::ProjectEvent;
 use x100_core::evidence::{Evidence, Shown};
 use x100_core::file::{ContentHash, FileRef};
@@ -31,7 +30,7 @@ use x100_core::wait::WaitEnd;
 struct P {
     b: LogBuilder,
     lead: AgentId,
-    team_lead: AgentId,
+    delegator: AgentId,
     dc: Lease,
     dl: Lease,
 }
@@ -44,8 +43,6 @@ fn project() -> P {
         ProjectEvent::Created {
             name: "Fernleaf".into(),
             lead,
-            charter: "Own the outcome.".into(),
-            effort: EffortRange::FULL,
             settings: Settings {
                 ask_me_about: AskMeAbout::HighRiskOnly,
                 budget: Money::from_dollars(100),
@@ -59,6 +56,7 @@ fn project() -> P {
                 after_merge: None,
                 reflection: Default::default(),
                 allowed: Default::default(),
+                effort: x100_core::effort::EffortRange::FULL,
             },
         },
     );
@@ -69,27 +67,20 @@ fn project() -> P {
         },
     );
     b.rename(lead, "Shop", "A shop.");
-    let team_lead = b.id(AgentId::new);
+    let delegator = b.id(AgentId::new);
     b.push(
         Actor::Agent(lead),
         ProjectEvent::AgentAdded(Agent {
-            id: team_lead,
-            role: "Tech".into(),
-            charter: "Build it.".into(),
-            position: Position::TeamLead {
-                effort: EffortRange::FULL,
-                budget: Money::from_dollars(50),
-            },
-            appearance: Appearance::default(),
-            max_concurrency: 1,
+            id: delegator,
+            name: "Tech".into(),
         }),
     );
     let dc = b.grant_lease(lead, opus(), Effort::High, LeaseStart::Wake);
-    let dl = b.grant_lease(team_lead, sonnet(), Effort::High, LeaseStart::Wake);
+    let dl = b.grant_lease(delegator, sonnet(), Effort::High, LeaseStart::Wake);
     P {
         b,
         lead,
-        team_lead,
+        delegator,
         dc,
         dl,
     }
@@ -104,7 +95,7 @@ impl P {
         let dl = self.dl;
         let mut made = None;
         self.b.turn(dl, 1_000, |b| {
-            made = Some(b.delegate_new(dl, "Frontend", title, "Do it.", effort));
+            made = Some(b.delegate(dl, "Frontend", title, "Do it.", effort));
         });
         let (task, worker) = made.unwrap();
         let dw = self
@@ -290,10 +281,10 @@ fn a_report_without_the_recording_it_needed_is_no_evidence() {
 #[test]
 fn an_action_the_builder_denies_is_a_signal_and_one_approved_is_not() {
     let mut p = project();
-    let (team_lead, dl) = (p.team_lead, p.dl);
+    let (delegator, dl) = (p.delegator, p.dl);
     let held = |b: &mut LogBuilder, command: &str| {
         b.held(
-            team_lead,
+            delegator,
             Request::Command {
                 lease: dl,
                 command: command.into(),
@@ -310,7 +301,7 @@ fn an_action_the_builder_denies_is_a_signal_and_one_approved_is_not() {
     p.b.decide(denied, Decision::Denied);
     let d = p.of(SignalKind::Denied);
     assert_eq!(d.len(), 1);
-    assert_eq!(d[0].agent, Some(team_lead));
+    assert_eq!(d[0].agent, Some(delegator));
     assert_eq!(d[0].strength, Strength::Strong);
     assert!(d[0].words.contains("mail --to everyone"), "{}", d[0].words);
 }
@@ -531,16 +522,22 @@ fn tasks_at_another_effort_are_no_measure_of_a_tasks_cost() {
 }
 
 #[test]
-fn workers_tasks_are_no_measure_of_a_team_leads() {
+fn tasks_others_delegate_are_no_measure_of_the_leads() {
     let mut p = project();
     done_at(&mut p, &["One", "Two", "Three"], Effort::High, 1_000_000);
-    let (dc, dl, team_lead) = (p.dc, p.dl, p.team_lead);
+    let dc = p.dc;
     let mut plan = None;
     p.b.turn(dc, 1_000, |b| {
-        plan = Some(b.delegate(dc, team_lead, "Plan", "Plan it.", Effort::High));
+        plan = Some(b.delegate(dc, "Planner", "Plan", "Plan it.", Effort::High));
     });
-    let plan = plan.unwrap();
-    p.b.turn(dl, 3_000_000, |b| b.report(dl, plan, "Planned."));
+    let (plan, planner) = plan.unwrap();
+    let dp = p.b.grant_lease(
+        planner,
+        sonnet(),
+        Effort::High,
+        LeaseStart::NewTask { task: plan },
+    );
+    p.b.turn(dp, 3_000_000, |b| b.report(dp, plan, "Planned."));
     p.b.turn(dc, 1_000, |b| {
         let merge = b.accept(dc, plan);
         b.merge(merge, plan, None);
@@ -890,12 +887,12 @@ fn the_builders_comment_steers_the_work_it_is_on_and_stays_there() {
 fn comments_that_are_answers_by_agents_or_on_the_builders_own_upload_make_no_signal() {
     let mut p = project();
     let (task, worker, _) = p.worker_task("Build the basket");
-    let team_lead = p.team_lead;
+    let delegator = p.delegator;
     comment(
         &mut p,
         1,
         Target::Task(task),
-        Party::Agent(team_lead),
+        Party::Agent(delegator),
         None,
         "Check the totals.",
     );
@@ -986,7 +983,6 @@ fn the_builders_comment_on_an_upload_a_task_holds_steers_that_task() {
                 models: vec![],
                 parent_tier: None,
                 handed_from: None,
-                fresh: false,
             }),
         },
     );

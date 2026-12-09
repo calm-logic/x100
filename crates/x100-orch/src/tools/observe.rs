@@ -28,8 +28,7 @@ impl At<'_> {
             return true;
         }
         let me = self.id();
-        let team = &self.project.team;
-        let own = |a: x100_core::id::AgentId| team.is_within(a, me);
+        let own = |a: x100_core::id::AgentId| self.state.descends_from(a, me);
         let rec = match self.state.task(task) {
             Some(rec) => rec,
             None => return false,
@@ -58,7 +57,7 @@ fn task_state(at: &At, task: TaskId) -> Result<Observed, Refusal> {
         .ok_or_else(|| {
             format!(
                 "task {task} is not one you may watch: you wait on tasks you hold, tasks you \
-                 delegated and tasks below them. A task in another branch is its own manager's"
+                 delegated and tasks below them. A task in another branch is its own delegator's"
             )
         })?;
     let a = rec.state.assignment();

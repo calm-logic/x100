@@ -44,8 +44,7 @@ steps = [
   { usage = { input = 4200, output = 900, cost_micros = 42000 } },
 ]
 
-# Tech starts two workers (Backend as a manager so it can run Migrations) and waits on the landing
-# page (and will propose the ADD to the project lead).
+# Tech delegates to two fresh agents, Backend and Frontend, and waits on the landing page.
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Build the site" }
 steps = [
@@ -55,24 +54,24 @@ steps = [
   { usage = { input = 3100, output = 700, cost_micros = 31000 } },
 ]
 
-# Product starts Research and asks Tech via a task comment (@Tech). Delegating to another lead is
-# refused first.
+# Product starts Research and asks in its task thread, where its delegator, the project lead, sees
+# it. Renaming the project is the project lead's, so that call is refused first.
 [[turn]]
 when = { start_pack_contains = "NAME: Product\n", input_contains = "Write the PRD" }
 steps = [
-  { call = { delegate = { name = "Tech", task = { new = { title = "Pick the stack", ask = "For the PRD.", attachments = [] } }, effort = "low" } } },
+  { call = { update_project_settings = { name = "Fernleaf PRD" } } },
   { call = { delegate = { name = "Research", task = { new = { title = "Research competitors", ask = "Three plant shops.", attachments = [] } }, effort = "low" } }, save = "competitors" },
-  { call = { post = { to = "{{input:Current task}}", text = "@Tech Which framework is the site on?" } } },
+  { call = { post = { to = "{{input:Current task}}", text = "Which framework is the site on?" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Outline done; asked Tech for the stack.", done = 20 } } } },
   { usage = { input = 1200, output = 300, cost_micros = 12000 } },
 ]
 
-# Supervisor alert when Product comments on its task: the project lead notes it without ping-ponging.
+# Supervisor alert when Product comments on its task: the project lead, its delegator, answers.
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Which framework is the site on?" }
 steps = [
-  { text = "Noted Product's question to Tech." },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Product and Tech are talking.", done = 20 } } } },
+  { call = { post = { to = "{{input:On}}", text = "Astro with Tailwind.", in_reply_to = "{{input:Comment}}" } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Answered Product's question.", done = 20 } } } },
   { usage = { input = 300, output = 40, cost_micros = 1500 } },
 ]
 
@@ -104,12 +103,11 @@ steps = [
   { usage = { input = 900, output = 200, cost_micros = 4000 } },
 ]
 
-# Tech answers Product in the task thread, accepts the landing page, raises the mobile layout bug
-# under its story and delegates it to Frontend, then waits on the API.
+# Tech accepts the landing page, raises the mobile layout bug under its story and delegates it to
+# a fresh Frontend, then waits on the API.
 [[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "Which framework is the site on?" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Landing page built." }
 steps = [
-  { call = { post = { to = "{{input:On}}", text = "Astro with Tailwind.", in_reply_to = "{{input:Comment}}" } } },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { raise_task = { title = "Check the mobile layout", ask = "The grid breaks under 400px.", attachments = [], parent = "{{input:Current task}}", size = 1 } }, save = "idea" },
   { call = { delegate = { name = "Frontend", task = { raised = "{{idea.task}}" }, effort = "medium" } }, save = "mobile" },

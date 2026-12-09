@@ -3,23 +3,20 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use x100_core::capacity::Priority;
 use x100_core::comment::{PostTarget, ReplyId};
-use x100_core::effort::{Effort, EffortRange};
+use x100_core::effort::Effort;
 use x100_core::event::Seq;
 use x100_core::evidence::{Step, Target};
 use x100_core::file::ContentHash;
 use x100_core::id::{AgentId, CommentId, FileId, JobId, MessageId, TaskId};
 use x100_core::job::{Interval, Schedule};
-use x100_core::money::{Money, Percent};
+use x100_core::money::Percent;
 use x100_core::process::ProcessName;
 use x100_core::skill::{SkillChange, SkillName};
 use x100_core::spec::SpecLink;
 use x100_core::task::{Progress, Verdict};
 use x100_core::task_search::{TaskFilter, TaskStatus};
-use x100_core::team::{TeamChange, TeamLeadSpec};
 use x100_core::time::Timestamp;
-use x100_core::tool::{
-    AgentOutcome, Delegated, Delegatee, JobRequest, Proposal, Recipient, ToolCall,
-};
+use x100_core::tool::{AgentOutcome, Delegated, JobRequest, Proposal, Recipient, ToolCall};
 
 use super::schema;
 use crate::tools::Tool;
@@ -32,15 +29,6 @@ fn progress(done: Option<u8>) -> Progress {
     Progress {
         note: "Half done.".into(),
         done: done.map(|d| Percent::new(d).unwrap()),
-    }
-}
-
-fn team_lead() -> TeamLeadSpec {
-    TeamLeadSpec {
-        role: "Tech".into(),
-        charter: "Builds it.".into(),
-        effort: EffortRange::new(Effort::Low, Effort::High).unwrap(),
-        budget: Money::from_dollars(5),
     }
 }
 
@@ -57,7 +45,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
     match tool {
         Tool::Delegate => vec![
             ToolCall::Delegate {
-                to: Delegatee::Child(agent(2)),
+                name: None,
                 task: Delegated::New {
                     title: "Build it".into(),
                     ask: "All of it.".into(),
@@ -81,46 +69,30 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                     },
                 ],
                 size: Some(x100_core::size::Size::new(4).unwrap()),
-                fresh: false,
             },
             ToolCall::Delegate {
-                to: Delegatee::NewWorker {
-                    role: "Tester".into(),
-                    charter: "Tests it.".into(),
-                    effort: Some(EffortRange::FULL),
-                    manager: true,
-                    max_concurrency: Some(3),
-                },
+                name: Some("Tester".into()),
                 task: Delegated::Raised(task),
                 effort: Effort::Max,
                 priority: Default::default(),
                 models: vec![],
                 size: None,
-                fresh: false,
             },
             ToolCall::Delegate {
-                to: Delegatee::NewWorker {
-                    role: "Tester".into(),
-                    charter: "Tests it.".into(),
-                    effort: None,
-                    manager: false,
-                    max_concurrency: None,
-                },
+                name: Some("Tester".into()),
                 task: Delegated::Raised(task),
                 effort: Effort::Low,
                 priority: Default::default(),
                 models: vec![],
                 size: None,
-                fresh: false,
             },
             ToolCall::Delegate {
-                to: Delegatee::Child(agent(2)),
+                name: None,
                 task: Delegated::Held(task),
                 effort: Effort::Medium,
                 priority: Default::default(),
                 models: vec![],
                 size: None,
-                fresh: false,
             },
         ],
         Tool::Review => vec![
@@ -247,7 +219,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                     every: Interval::new(Duration::from_millis(3_600_500)).unwrap(),
                 },
                 does: JobRequest::Delegate {
-                    to: agent(2),
+                    name: Some("Smoke".into()),
                     title: "Smoke tests".into(),
                     ask: "Run them.".into(),
                     effort: Effort::Low,
@@ -443,24 +415,6 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 found: None,
             },
         ],
-        Tool::CreateWorker => vec![
-            ToolCall::CreateWorker {
-                role: "Optimizer".into(),
-                charter: "Runs competing optimization strategies.".into(),
-                manager: false,
-                effort: None,
-                budget: None,
-                max_concurrency: Some(4),
-            },
-            ToolCall::CreateWorker {
-                role: "Platform".into(),
-                charter: "Manages platform work.".into(),
-                manager: true,
-                effort: Some(EffortRange::FULL),
-                budget: Some(Money::from_dollars(10)),
-                max_concurrency: None,
-            },
-        ],
         Tool::ListSecrets => vec![ToolCall::ListSecrets {}],
         Tool::UpdateProjectSettings => vec![
             ToolCall::UpdateProjectSettings {
@@ -647,17 +601,6 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
         Tool::Thread => vec![ToolCall::Thread {
             filter: Default::default(),
         }],
-        Tool::FormTeam => vec![ToolCall::FormTeam {
-            team_leads: vec![team_lead(), team_lead()],
-        }],
-        Tool::SetEffort => vec![ToolCall::SetEffort {
-            agent: agent(2),
-            range: EffortRange::FULL,
-        }],
-        Tool::SetBudget => vec![ToolCall::SetBudget {
-            team_lead: agent(2),
-            budget: Money::from_micros(1_500_000),
-        }],
         Tool::ReadLog => vec![
             ToolCall::ReadLog {
                 from: Seq(1),
@@ -681,24 +624,6 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                     name: skill(),
                     body: "Steps.".into(),
                 },
-                signals: Vec::new(),
-            }),
-            ToolCall::ProposeChange(Proposal::Team {
-                changes: vec![
-                    TeamChange::AddTeamLead(team_lead()),
-                    TeamChange::Fold {
-                        team_lead: agent(2),
-                        into: agent(3),
-                    },
-                    TeamChange::Promote {
-                        worker: agent(4),
-                        effort: EffortRange::FULL,
-                        budget: Money::from_dollars(2),
-                    },
-                    TeamChange::Retire { agent: agent(5) },
-                ],
-                telemetry: "Tech is idle.".into(),
-                team_toml: "[team]".into(),
                 signals: Vec::new(),
             }),
         ],
@@ -839,23 +764,21 @@ fn an_id_of_the_wrong_kind_is_refused() {
 
 #[test]
 fn a_proposal_reads_event_numbers_written_as_text() {
-    let team = |signals: Value| {
-        json!({ "team": {
-            "changes": [{ "retire": { "agent": AgentId::from_u128(1) } }],
-            "telemetry": "t",
-            "team_toml": "",
+    let skill = |signals: Value| {
+        json!({ "skill": {
+            "change": { "new_skill": { "name": "deploy", "body": "Steps." } },
             "signals": signals,
         }})
     };
     let call = Tool::ProposeChange
-        .parse(team(json!([12, "13", "#14", " #15 "])))
+        .parse(skill(json!([12, "13", "#14", " #15 "])))
         .unwrap();
     let ToolCall::ProposeChange(p) = call else {
         panic!("{call:?}")
     };
     assert_eq!(p.signals(), [Seq(12), Seq(13), Seq(14), Seq(15)]);
     let cited = |signals: Value| {
-        let call = Tool::ProposeChange.parse(team(signals)).unwrap();
+        let call = Tool::ProposeChange.parse(skill(signals)).unwrap();
         let ToolCall::ProposeChange(p) = call else {
             panic!("{call:?}")
         };
@@ -867,13 +790,13 @@ fn a_proposal_reads_event_numbers_written_as_text() {
     );
     assert_eq!(cited(json!(vec![json!("#7"); 20_000])), [Seq(7)]);
     for bad in ["the stall", "", "-1"] {
-        let refused = Tool::ProposeChange.parse(team(json!([bad]))).unwrap_err();
+        let refused = Tool::ProposeChange.parse(skill(json!([bad]))).unwrap_err();
         assert!(
             refused.contains(&format!("{bad:?} is not an event number")),
             "{refused}"
         );
     }
-    let stored = json!({ "propose_change": team(json!(["13"])) });
+    let stored = json!({ "propose_change": skill(json!(["13"])) });
     assert!(serde_json::from_value::<ToolCall>(stored).is_err());
 }
 

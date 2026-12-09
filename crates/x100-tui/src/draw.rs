@@ -99,12 +99,12 @@ fn hints(app: &App) -> String {
                 }
                 Tab::Team => match &ui.agent {
                     Some(a) if a.mode == crate::app::AgentMode::Skills => {
-                        "Esc back · n new skill · e rewrite it · c h w m k g switch · l look"
+                        "Esc back · n new skill · e rewrite it · c h w m k g switch"
                     }
                     Some(a) if a.mode == crate::app::AgentMode::Thread => {
                         "Esc back · Enter opens a row or a subagent · y copy · i message agent · t its task · T comment on it · R raw terminal · c h w m k g switch"
                     }
-                    Some(_) => "Esc back · c h w m k g switch what is shown · l look",
+                    Some(_) => "Esc back · c h w m k g switch what is shown",
                     None if ui.leases => "d agents",
                     None => "Enter opens · d connections · S stop or start again · P pause",
                 },

@@ -88,30 +88,25 @@ async fn the_three_arms_run_to_their_budget_and_the_report_draws_each_curve() {
     let csv = std::fs::read_to_string(out.join("evolving-1/curve.csv")).unwrap();
     assert!(csv.contains("\n5,2.50,0.50,3,3,"), "{csv}");
 
-    let by_lead: Vec<_> = evolving
-        .team_changes
-        .iter()
-        .filter(|c| c.by.starts_with("the project lead, from"))
-        .collect();
-    assert_eq!(by_lead.len(), 1, "{:#?}", evolving.team_changes);
-    assert_eq!(by_lead[0].round, Some(5));
-    assert!(by_lead[0].steps[0].starts_with("Product joins"));
-    assert!(by_lead[0].signals[0].starts_with("ScoreStalled"));
-    let team = |r: &RunResult, n: u32| r.rounds.iter().find(|x| x.round == n).unwrap().team.clone();
-    assert!(!team(evolving, 5).iter().any(|l| l.starts_with("Product")));
-    assert!(team(evolving, 6).iter().any(|l| l.starts_with("Product")));
-    assert_eq!(fixed.team_changes.len(), 1, "only the first team");
+    let stalled = |r: &RunResult| {
+        r.reflections
+            .iter()
+            .filter(|f| f.trigger.starts_with("the score stalled"))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(stalled(evolving).len(), 1, "{:#?}", evolving.reflections);
+    assert_eq!(stalled(evolving)[0].round, Some(5));
     assert!(fixed.reflections.is_empty());
-    assert!(evolving.reflections.iter().any(|f| f.proposals == 1));
 
     let curve = |r: &RunResult| {
         r.rounds
             .iter()
-            .map(|x| (x.round, x.spent, x.score, x.best, x.team.clone()))
+            .map(|x| (x.round, x.spent, x.score, x.best))
             .collect::<Vec<_>>()
     };
     assert_eq!(curve(evolving), curve(again));
-    assert_eq!(evolving.team_changes, again.team_changes);
+    assert_eq!(stalled(evolving), stalled(again));
     assert_eq!(evolving.figures, again.figures);
 
     for r in &runs {

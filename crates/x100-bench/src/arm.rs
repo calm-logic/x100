@@ -33,13 +33,8 @@ impl Arm {
     pub fn describe(self) -> &'static str {
         match self {
             Arm::Solo => "one coding agent, outside x100, told each round to improve the score",
-            Arm::Fixed => {
-                "x100 with the first team the project lead forms, never changed, reflection off"
-            }
-            Arm::Evolving => {
-                "x100 with reflection at each round's end and on a stall, and the project lead allowed \
-                 to reshape the team itself"
-            }
+            Arm::Fixed => "x100 with reflection off",
+            Arm::Evolving => "x100 with reflection at each round's end and on a stall",
         }
     }
 
@@ -51,12 +46,8 @@ impl Arm {
                 when_stalled: false,
                 after_accepted: false,
                 every: ReflectEvery::Off,
-                reshape_team: false,
             }),
-            Arm::Evolving => Some(ReflectionSettings {
-                reshape_team: true,
-                ..ReflectionSettings::NEW_PROJECT
-            }),
+            Arm::Evolving => Some(ReflectionSettings::NEW_PROJECT),
         }
     }
 
@@ -67,6 +58,7 @@ impl Arm {
         harness: HarnessId,
     ) -> Option<Settings> {
         Some(Settings {
+            effort: x100_core::effort::EffortRange::FULL,
             ask_me_about: operator.ask_me_about,
             budget: setup.budget,
 
@@ -85,13 +77,13 @@ impl Arm {
 pub(crate) const SOLO_DIFFERS: [(&str, &str); 9] = [
     (
         "It is one agent with no team, no tools of x100's and no project lead.",
-        "Fair: it is what the arm is. x100's project lead always works through a lead, so solo runs \
-         outside x100, on x100's own harness adapter, sandbox, vault, proxy and gate rules.",
+        "Fair: it is what the arm is. x100's project lead always delegates, so solo runs outside \
+         x100, on x100's own harness adapter, sandbox, vault, proxy and gate rules.",
     ),
     (
         "It works at one fixed effort, Medium, every turn.",
-        "Costs: the x100 arms choose an effort per lead within a range, and the project lead's is rated \
-         from the brief, so they can spend less on easy work and more on hard; solo cannot.",
+        "Costs: the x100 arms choose an effort per task within the project's range, so they can \
+         spend less on easy work and more on hard; solo cannot.",
     ),
     (
         "It keeps one conversation, on one connection, for the whole run.",

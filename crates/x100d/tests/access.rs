@@ -374,15 +374,15 @@ async fn a_file_and_a_folder_named_with_at_are_every_agents_of_the_project_and_n
         "{granted:?}"
     );
 
-    let team_lead = run
+    let delegator = run
         .client
         .wait_for(WAIT, |s| {
             let p = s.projects.get(&a)?;
-            p.agents().find(|r| r.role == "Ops").map(|r| r.id)
+            p.agents().find(|r| r.name == "Ops").map(|r| r.id)
         })
         .await
         .unwrap();
-    let said = run.until(a, team_lead, "MARK-lead").await;
+    let said = run.until(a, delegator, "MARK-lead").await;
     assert!(said.contains("the photo\nfirst-wrote"), "{said}");
     assert!(said.contains("from-lead.txt"), "{said}");
     assert_eq!(
@@ -456,7 +456,7 @@ async fn a_file_and_a_folder_named_with_at_are_every_agents_of_the_project_and_n
         })
         .await
         .unwrap();
-    let said = run.until(a, team_lead, "MARK-lead-again").await;
+    let said = run.until(a, delegator, "MARK-lead-again").await;
     let said = &said[said.rfind("MARK-lead").unwrap_or(0)..];
     assert!(said.contains("No such file or directory"), "{said}");
     assert!(

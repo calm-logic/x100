@@ -190,17 +190,17 @@ async fn a_script_branches_on_markers_in_the_start_pack_and_the_input() {
         other => panic!("expected a failure saying the script ran out, got {other:?}"),
     }
 
-    let mut team_lead_spec = spec(2, &s.work, "fake-small", Effort::Low);
-    team_lead_spec.start_pack = "NAME: lead, design".into();
-    let mut team_lead = s.harness.start(team_lead_spec).await.unwrap();
+    let mut delegator_spec = spec(2, &s.work, "fake-small", Effort::Low);
+    delegator_spec.start_pack = "NAME: lead, design".into();
+    let mut delegator = s.harness.start(delegator_spec).await.unwrap();
     for input in ["first task", "second task"] {
-        team_lead.turn(input).await.unwrap();
+        delegator.turn(input).await.unwrap();
         assert_eq!(
-            texts(&until_end(&mut team_lead).await),
+            texts(&until_end(&mut delegator).await),
             [format!("the lead got: {input}")]
         );
     }
-    team_lead.stop().await;
+    delegator.stop().await;
 }
 
 const LOOKING_UP: &str = r#"

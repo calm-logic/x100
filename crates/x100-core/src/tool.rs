@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::capacity::Priority;
 use crate::comment::{PostTarget, ReplyId};
-use crate::effort::{Effort, EffortRange};
+use crate::effort::Effort;
 use crate::environment::{EnvironmentKind, EnvironmentPurpose, EnvironmentStatus};
 use crate::event::Seq;
 use crate::evidence::{EvidenceDraft, EvidenceKind, Step, Target};
@@ -10,20 +10,19 @@ use crate::file::ContentHash;
 use crate::harness::ModelChoice;
 use crate::id::{AgentId, CodebaseId, EnvironmentId, FileId, JobId, MessageId, TaskId};
 use crate::job::Schedule;
-use crate::money::Money;
 use crate::process::ProcessName;
 use crate::size::Size;
 use crate::skill::{SkillChange, SkillName};
 use crate::spec::SpecLink;
 use crate::task::{Covered, Progress, Verdict};
-use crate::team::{TeamChange, TeamLeadSpec};
 use crate::time::Timestamp;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ToolCall {
     Delegate {
-        to: Delegatee,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
         task: Delegated,
         effort: Effort,
         #[serde(default, skip_serializing_if = "Priority::is_normal")]
@@ -32,8 +31,6 @@ pub enum ToolCall {
         size: Option<Size>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         models: Vec<ModelChoice>,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        fresh: bool,
     },
     Review {
         task: TaskId,
@@ -173,17 +170,6 @@ pub enum ToolCall {
         #[serde(flatten)]
         filter: Box<crate::thread_search::Query>,
     },
-    FormTeam {
-        team_leads: Vec<TeamLeadSpec>,
-    },
-    SetEffort {
-        agent: AgentId,
-        range: EffortRange,
-    },
-    SetBudget {
-        team_lead: AgentId,
-        budget: Money,
-    },
     ReadLog {
         from: Seq,
         to: Option<Seq>,
@@ -207,18 +193,6 @@ pub enum ToolCall {
         reason: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         found: Option<crate::access::Found>,
-    },
-    CreateWorker {
-        role: String,
-        charter: String,
-        #[serde(default, skip_serializing_if = "is_false")]
-        manager: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        effort: Option<EffortRange>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        budget: Option<Money>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        max_concurrency: Option<u32>,
     },
     ListSecrets {},
     UpdateProjectSettings {
@@ -275,25 +249,6 @@ pub struct ClassifyOption {
     pub description: String,
 }
 
-fn is_false(b: &bool) -> bool {
-    !*b
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Delegatee {
-    Child(AgentId),
-    NewWorker {
-        role: String,
-        charter: String,
-        effort: Option<EffortRange>,
-        #[serde(default, skip_serializing_if = "is_false")]
-        manager: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        max_concurrency: Option<u32>,
-    },
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Delegated {
@@ -341,7 +296,8 @@ pub enum JobRequest {
         note: String,
     },
     Delegate {
-        to: AgentId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
         title: String,
         ask: String,
         effort: Effort,
@@ -353,13 +309,6 @@ pub enum JobRequest {
 pub enum Proposal {
     Skill {
         change: SkillChange,
-        #[serde(default)]
-        signals: Vec<Seq>,
-    },
-    Team {
-        changes: Vec<TeamChange>,
-        telemetry: String,
-        team_toml: String,
         #[serde(default)]
         signals: Vec<Seq>,
     },
@@ -396,7 +345,7 @@ impl ToolCall {
 impl Proposal {
     pub fn signals(&self) -> &[Seq] {
         match self {
-            Proposal::Skill { signals, .. } | Proposal::Team { signals, .. } => signals,
+            Proposal::Skill { signals, .. } => signals,
         }
     }
 }

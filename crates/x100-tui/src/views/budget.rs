@@ -1,11 +1,11 @@
 use x100_client::capacity::CapacityView;
 use x100_client::objective::{self, Plot, Rounds};
 use x100_client::words;
-use x100_core::fold::{BudgetLine, CacheSummary};
+use x100_core::fold::CacheSummary;
 use x100_core::money::Money;
 
 use super::Ctx;
-use crate::page::{ACCENT, BAD, BOLD, DIM, Page, Target, cell, span, spans};
+use crate::page::{ACCENT, BAD, BOLD, DIM, Page, cell, span, spans};
 
 fn share(spent: Money, of: Money) -> usize {
     if of.micros() == 0 {
@@ -17,10 +17,6 @@ fn share(spent: Money, of: Money) -> usize {
 fn meter(percent: usize) -> String {
     let filled = percent / 5;
     format!("[{}{}]", "█".repeat(filled), "░".repeat(20 - filled))
-}
-
-fn of(l: &BudgetLine) -> String {
-    format!("{} of {}", words::money(l.spent), words::money(l.budget))
 }
 
 fn prompt_cache(page: &mut Page, c: &CacheSummary) {
@@ -147,10 +143,7 @@ pub fn page(c: &Ctx, room: Option<&x100_proto::MachineRoom>) -> Page {
             BAD,
         );
     }
-    page.styled(
-        "b sets the project budget, e sets the selected lead's.",
-        DIM,
-    );
+    page.styled("b sets the project budget.", DIM);
     let u = &v.usage;
     page.paragraph(
         &format!(
@@ -169,33 +162,13 @@ pub fn page(c: &Ctx, room: Option<&x100_proto::MachineRoom>) -> Page {
     }
     prompt_cache(&mut page, &v.cache);
     capacity(&mut page, c, room);
-    page.blank().heading("Leads");
-    if v.team_leads.is_empty() {
-        page.text("  No leads yet.");
-    }
-    let mut team_leads: Vec<_> = v.team_leads.iter().collect();
-    team_leads.sort_by_key(|(id, _)| c.p.agent(**id).map(|a| (a.joined, a.role.clone())));
-    for (id, l) in team_leads {
-        let mut parts = vec![
-            span(
-                format!("  {}", cell(&super::role(c.p, *id), 14)),
-                Default::default(),
-            ),
-            span(format!("{} ", meter(share(l.spent, l.budget))), DIM),
-            span(of(l), Default::default()),
-        ];
-        if l.stopped {
-            parts.push(span("  Stopped at its budget", BAD));
-        }
-        page.row(spans(parts), Target::TeamLead(*id));
-    }
     page.blank().heading("Spend per agent");
     let mut agents: Vec<_> = c.p.agents().collect();
     let lead = c.p.project().map(|p| p.lead);
-    agents.sort_by_key(|a| (Some(a.id) != lead, a.joined, a.role.clone()));
+    agents.sort_by_key(|a| (Some(a.id) != lead, a.joined, a.name.clone()));
     for a in agents {
         let spent = v.agents.get(&a.id).map(|s| s.cost).unwrap_or_default();
-        page.text(format!("  {}{}", cell(&a.role, 14), words::money(spent)));
+        page.text(format!("  {}{}", cell(&a.name, 14), words::money(spent)));
     }
     page
 }
@@ -330,7 +303,7 @@ mod tests {
     use x100_core::event::{Envelope, ProjectEvent, Seq};
     use x100_core::fold::{DaemonState, ProjectState};
     use x100_core::id::{AgentId, OneOffCallId};
-    use x100_core::ledger::{Charge, ChargeSource, CostBasis, Payer};
+    use x100_core::ledger::{Charge, ChargeSource, CostBasis};
     use x100_core::money::Usage;
     use x100_core::objective::{
         Direction, EvalOutcome, Objective, Round, RoundEnd, RoundEvent, RoundNo, Score, Scored,
@@ -344,7 +317,6 @@ mod tests {
     fn setback() -> ProjectState {
         let dollar = |n: u128| {
             ProjectEvent::Charged(Charge {
-                payer: Payer::Project,
                 source: ChargeSource::OneOff {
                     call: OneOffCallId::from_u128(n),
                 },
@@ -357,9 +329,8 @@ mod tests {
             ProjectEvent::Created {
                 name: "Fernleaf".into(),
                 lead: AgentId::from_u128(1),
-                charter: "Own the outcome.".into(),
-                effort: EffortRange::FULL,
                 settings: Settings {
+                    effort: EffortRange::FULL,
                     ask_me_about: AskMeAbout::HighRiskOnly,
                     budget: Money::from_dollars(50),
 
@@ -475,7 +446,6 @@ mod tests {
             p: &p,
             d: &d,
             width: 80,
-            colours: crate::look::Colours::Basic,
         };
         let text = page(&c, None).plain();
         assert!(
@@ -514,14 +484,12 @@ mod tests {
             p: &p,
             d: &d,
             width: 80,
-            colours: crate::look::Colours::Basic,
         };
         let text = page(&c, None).plain();
         assert!(text.contains("PROMPT CACHE"), "{text}");
         assert!(text.contains("74% cache hit"), "{text}");
-        assert!(text.contains("13 of 24 turns warm"), "{text}");
+        assert!(text.contains("13 of 25 turns warm"), "{text}");
         assert!(text.contains("Project lead"), "{text}");
-        assert!(text.contains("Team leads"), "{text}");
-        assert!(text.contains("Workers"), "{text}");
+        assert!(text.contains("Other agents"), "{text}");
     }
 }

@@ -37,9 +37,8 @@ fn main() {
         let created = ProjectEvent::Created {
             name: "Fernleaf".into(),
             lead,
-            charter: "survive".into(),
-            effort: EffortRange::FULL,
             settings: Settings {
+                effort: EffortRange::FULL,
                 ask_me_about: AskMeAbout::Nothing,
                 budget: Money::from_dollars(10),
 

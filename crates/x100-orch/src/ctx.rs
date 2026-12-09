@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use x100_core::dice::Dice;
 use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::ProjectState;
 use x100_core::id::ProjectId;
@@ -20,7 +19,6 @@ pub(crate) struct ProjectCtx {
     pub store: ProjectStore,
     pub data_dir: PathBuf,
     pub clock: Arc<dyn Clock>,
-    pub dice: Arc<dyn Dice>,
     pub settings: crate::Settings,
     jobs: Scheduler<ProjectState>,
     pub checking: Mutex<std::collections::HashSet<x100_core::id::TaskId>>,
@@ -34,7 +32,6 @@ impl ProjectCtx {
         store: ProjectStore,
         data_dir: PathBuf,
         clock: Arc<dyn Clock>,
-        dice: Arc<dyn Dice>,
         settings: crate::Settings,
         jobs: Scheduler<ProjectState>,
     ) -> Arc<Self> {
@@ -43,7 +40,6 @@ impl ProjectCtx {
             store,
             data_dir,
             clock,
-            dice,
             settings,
             jobs,
             checking: Mutex::new(Default::default()),
@@ -117,10 +113,6 @@ impl Writer<'_> {
         &*self.ctx.clock
     }
 
-    pub fn dice(&self) -> &dyn Dice {
-        &*self.ctx.dice
-    }
-
     pub fn append(&self, events: Events) -> x100_store::Result<Vec<Envelope<ProjectEvent>>> {
         self.append_with_items(events, Vec::new())
     }
@@ -175,7 +167,6 @@ pub(crate) fn git_of(state: &ProjectState) -> Option<Git> {
 mod tests {
     use std::sync::Arc;
 
-    use x100_core::dice::SeededDice;
     use x100_core::id::ProjectId;
     use x100_core::testing::fernleaf;
     use x100_core::time::{Clock, FakeClock};
@@ -197,7 +188,6 @@ mod tests {
             store,
             dir.path().to_path_buf(),
             clock,
-            Arc::new(SeededDice::new(7)),
             Arc::new(x100_core::settings::DaemonSettings::default),
             jobs.clone(),
         );

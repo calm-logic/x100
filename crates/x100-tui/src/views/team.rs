@@ -1,4 +1,5 @@
 use ratatui::text::Line;
+use x100_client::team_view::TeamRow;
 use x100_client::{output_log, words};
 use x100_core::agent::AgentState;
 use x100_core::id::AgentId;
@@ -6,123 +7,105 @@ use x100_core::id::AgentId;
 use super::Ctx;
 use crate::page::{ACCENT, DIM, GOOD, Page, Target, WARN, cell, clip, span, spans};
 
-pub fn agent_line(c: &Ctx, id: AgentId, depth: usize) -> Option<Line<'static>> {
-    let row = c.p.row(id)?;
-    let state = row.agent.state.clone();
-    let dot = match state {
+fn dot(state: &AgentState) -> ratatui::text::Span<'static> {
+    match state {
         AgentState::Working => span("● ", GOOD),
         AgentState::Retired => span("○ ", DIM),
         AgentState::Waiting(_) => span("◐ ", WARN),
         _ => span("○ ", ACCENT),
-    };
-    let task = row.task.map_or_else(String::new, |t| t.task.title.clone());
-    let progress = row
-        .progress
+    }
+}
+
+pub fn agent_line(c: &Ctx, id: AgentId, depth: usize) -> Option<Line<'static>> {
+    let agent = c.p.agent(id)?;
+    let task = c.p.current_task(id);
+    let title = task.map_or_else(String::new, |t| t.task.title.clone());
+    let progress = task
+        .and_then(|t| t.progress.as_ref()?.done)
         .map_or_else(String::new, |p| format!("{}%", p.value()));
-    let lease = row
-        .lease
-        .map_or_else(String::new, |d| output_log::lease_label(c.d, &d.grant));
-    let range = format!(
-        "{} to {}",
-        words::effort(row.effort.min()),
-        words::effort(row.effort.max())
-    );
-    let mut role_label = row.agent.role.clone();
-    if matches!(
-        row.position,
-        x100_core::agent::Position::Worker { manager: true, .. }
-    ) {
-        role_label.push_str(" [mgr]");
-    }
-    if row.agent.max_concurrency > 1 {
-        role_label.push_str(&format!(" [x{}]", row.agent.max_concurrency));
-    }
+    let lease =
+        c.p.acting_lease(id)
+            .and_then(|l| c.p.lease(l))
+            .map_or_else(String::new, |d| output_log::lease_label(c.d, &d.grant));
     let indent = depth * 2;
     let mut line = vec![
         span(" ".repeat(indent), DIM),
-        dot,
-        crate::look::face(row.agent.appearance, c.colours),
-        span(" ", DIM),
+        dot(&agent.state),
         span(
-            cell(&role_label, 20usize.saturating_sub(indent)),
+            cell(&agent.name, 20usize.saturating_sub(indent)),
             crate::page::BOLD,
         ),
-        span(cell(words::agent_state(&state), 17), DIM),
-        span(cell(&task, 24), Default::default()),
+        span(cell(words::agent_state(&agent.state), 17), DIM),
+        span(cell(&title, 24), Default::default()),
         span(cell(&progress, 5), DIM),
     ];
     if c.width >= 120 {
         line.push(span(cell(&lease, 38), DIM));
-        line.push(span(range, DIM));
-        if let Some(builds) = words::builds(
-            row.agent.build_output.as_ref(),
-            c.d.settings().build_output_cap,
-        ) {
+        if let Some(builds) =
+            words::builds(agent.build_output.as_ref(), c.d.settings().build_output_cap)
+        {
             line.push(span(format!("  {builds}"), DIM));
         }
     }
     Some(spans(line))
 }
 
-fn ordered(c: &Ctx, id: AgentId) -> Vec<AgentId> {
-    let mut children = c.p.children(id);
-    children.sort_by_key(|a| c.p.agent(*a).map(|r| (r.joined, r.role.clone())));
-    children
+fn run_line(c: &Ctx, row: &TeamRow) -> Option<Line<'static>> {
+    let agent = c.p.agent(row.agent)?;
+    let lease =
+        c.p.leases_of_run(row.run)
+            .last()
+            .map_or_else(String::new, |d| output_log::lease_label(c.d, &d.grant));
+    let indent = row.depth * 2;
+    let mut line = vec![
+        span(" ".repeat(indent), DIM),
+        dot(&agent.state),
+        span(
+            cell(&row.title, 32usize.saturating_sub(indent)),
+            crate::page::BOLD,
+        ),
+        span(cell(&row.name, 16), Default::default()),
+        span(cell(words::agent_state(&agent.state), 17), DIM),
+    ];
+    if c.width >= 120 {
+        line.push(span(cell(&lease, 38), DIM));
+    }
+    let mut line = spans(line);
+    if row.idle {
+        for span in &mut line.spans {
+            span.style = DIM;
+        }
+    }
+    Some(line)
 }
 
-fn tree(c: &Ctx, page: &mut Page, id: AgentId, depth: usize) {
-    if let Some(line) = agent_line(c, id, depth) {
-        page.row(line, Target::Agent(id));
+fn lineage(c: &Ctx, page: &mut Page, expanded: bool) {
+    let (rows, more) = x100_client::team_view::hierarchy(c.p, expanded);
+    for row in &rows {
+        if let Some(line) = run_line(c, row) {
+            page.row(line, Target::Agent(row.agent));
+        }
     }
-    for child in ordered(c, id) {
-        tree(c, page, child, depth + 1);
+    if more {
+        page.row(
+            Line::styled(if expanded { "Show fewer" } else { "…" }, DIM),
+            Target::IdleAgents,
+        );
     }
 }
 
 pub fn page(c: &Ctx) -> Page {
     let mut page = Page::new();
-    let Some(project) = c.p.project() else {
+    if c.p.project().is_none() {
         return page;
-    };
+    }
     page.styled(
-        "Enter opens an agent.  d lists connections.  x reverts the selected change to the team.",
+        "Each row is a run, under the run that delegated it.  Enter opens its agent.  d lists connections.",
         DIM,
     );
     page.blank();
-    tree(c, &mut page, project.lead, 0);
-    history(c, &mut page);
+    lineage(c, &mut page, true);
     page
-}
-
-fn history(c: &Ctx, page: &mut Page) {
-    page.blank().heading("History of the team");
-    let lines = x100_client::history::lines(c.p);
-    if lines.is_empty() {
-        page.text("  No team yet.");
-    }
-    for l in lines {
-        let round = l
-            .round
-            .map_or_else(String::new, |r| format!(" · round {r}"));
-        page.row(
-            spans(vec![
-                span(format!("  #{} ", l.seq.0), DIM),
-                span(format!("{} · {}{round}", l.when, l.by), DIM),
-            ]),
-            Target::TeamChange(l.seq),
-        );
-        page.paragraph(&l.what, "    ", c.width);
-        if !l.why.is_empty() {
-            page.paragraph(&format!("Why: {}", l.why), "    ", c.width);
-        }
-        for s in &l.signals {
-            page.paragraph(&format!("Signal {s}"), "    ", c.width);
-        }
-        match &l.revert {
-            Ok(()) => page.styled("    x reverts it.", GOOD),
-            Err(why) => page.styled(format!("    {why}"), DIM),
-        };
-    }
 }
 
 pub fn leases(c: &Ctx) -> Page {
@@ -166,30 +149,15 @@ pub fn leases(c: &Ctx) -> Page {
 }
 
 pub fn children(c: &Ctx, agent: AgentId, expanded: bool) -> Page {
-    if c.p.project().is_some_and(|p| p.lead == agent) {
-        let mut page = Page::new();
-        let (rows, more) = x100_client::team_view::hierarchy(c.p, expanded);
-        for row in rows {
-            if let Some(mut line) = agent_line(c, row.agent, row.depth) {
-                if row.idle {
-                    for span in &mut line.spans {
-                        span.style = DIM;
-                    }
-                }
-                page.row(line, Target::Agent(row.agent));
-            }
-        }
-        if more {
-            page.row(
-                Line::styled(if expanded { "Show fewer" } else { "…" }, DIM),
-                Target::IdleAgents,
-            );
-        }
+    let mut page = Page::new();
+    if c.p.is_lead(agent) {
+        lineage(c, &mut page, expanded);
         return page;
     }
-    let mut page = Page::new();
-    for child in ordered(c, agent) {
-        tree(c, &mut page, child, 0);
+    for child in c.p.children(agent) {
+        if let Some(line) = agent_line(c, child, 0) {
+            page.row(line, Target::Agent(child));
+        }
     }
     if page.items.is_empty() {
         page.text("It runs no agents.");

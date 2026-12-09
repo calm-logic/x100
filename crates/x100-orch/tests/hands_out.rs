@@ -58,8 +58,8 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The page is made." } } },
 ]
 
-# The project lead can create and delegate directly to a non-manager worker; that non-manager worker is
-# refused if it tries to delegate further.
+# The project lead delegates to a fresh agent, List, and List delegates the writing to a fresh
+# Helper of its own.
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Make the list" }
 steps = [
@@ -71,8 +71,21 @@ steps = [
 when = { start_pack_contains = "NAME: List\n", input_contains = "A task for you: Write the list" }
 steps = [
   { call = { delegate = { name = "Helper", task = { new = { title = "Help write the list", ask = "Help.", attachments = [] } }, effort = "low" } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Helper writes it.", done = 20 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Helper\n", input_contains = "A task for you: Help write the list" }
+steps = [
   { write = "list.js", content = "export const items = [];" },
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The list is written." } } },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Helper wrote the list." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: List\n", input_contains = "Helper wrote the list." }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The list is written." } } },
 ]
 
 [[turn]]
@@ -200,7 +213,7 @@ async fn a_leads_own_files_and_commits_never_reach_main() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_team_lead_can_edit_files_itself_while_lead_stays_delegate_only() {
+async fn a_delegated_agent_can_edit_files_itself_while_lead_stays_delegate_only() {
     let w = World::new(Setup::new(SCRIPT)).await;
     let task = w.send("Build the API").await;
     w.settle().await;
@@ -219,32 +232,25 @@ async fn a_team_lead_can_edit_files_itself_while_lead_stays_delegate_only() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_lead_can_start_workers_directly_and_non_managers_cannot_delegate() {
+async fn the_lead_and_the_agent_it_starts_both_delegate_to_fresh_agents() {
     let w = World::new(Setup::new(SCRIPT)).await;
     let task = w.send("Make the list").await;
     w.settle().await;
     let s = w.state();
     let project_lead = s.project().unwrap().lead;
     let list = agent(&s, "List");
+    let helper = agent(&s, "Helper");
 
-    let lead_delegates = refusals(&w, project_lead, "delegate");
+    assert_eq!(refusals(&w, project_lead, "delegate"), vec![None]);
     assert_eq!(
-        lead_delegates,
+        refusals(&w, list, "delegate"),
         vec![None],
-        "the project lead can create a worker directly"
+        "an agent the lead started delegates too"
     );
-    let worker_delegates = refusals(&w, list, "delegate");
-    assert_eq!(worker_delegates.len(), 1, "{worker_delegates:?}");
-    let refused = worker_delegates[0]
-        .as_deref()
-        .expect("a non-manager worker's delegate is refused");
-    assert!(refused.contains("only managers"), "{refused}");
-    assert!(
-        s.agents().all(|a| a.role != "Helper"),
-        "the non-manager worker started no sub-worker"
-    );
-
+    assert_eq!(s.parent_of(list), Some(project_lead));
+    assert_eq!(s.parent_of(helper), Some(list));
     assert_eq!(s.children(project_lead), vec![list]);
+    assert_eq!(s.children(list), vec![helper]);
     assert!(matches!(s.task(task).unwrap().state, TaskState::Done(..)));
     assert_eq!(
         read(&w.project_dir().join("list.js")).as_deref(),

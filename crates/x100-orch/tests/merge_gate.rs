@@ -114,7 +114,7 @@ fn told(w: &World, action: x100_core::id::ActionId) -> Option<Option<String>> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_approved_landing_on_main_is_done_and_the_team_lead_told() {
+async fn an_approved_landing_on_main_is_done_and_the_delegator_told() {
     let w = World::new(Setup::new(SCRIPT)).await;
     let (merge, task) = held_merge(&w).await;
     assert!(
@@ -145,7 +145,7 @@ async fn an_approved_landing_on_main_is_done_and_the_team_lead_told() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_denied_landing_sends_the_task_back_and_the_team_lead_is_told() {
+async fn a_denied_landing_sends_the_task_back_and_the_delegator_is_told() {
     let w = World::new(Setup::new(SCRIPT)).await;
     let (merge, task) = held_merge(&w).await;
     w.orch

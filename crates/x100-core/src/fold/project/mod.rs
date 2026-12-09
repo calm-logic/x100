@@ -3,8 +3,6 @@ mod after_merge;
 mod control;
 mod entities;
 mod gate;
-mod history;
-mod rating;
 mod review;
 mod rounds;
 mod signals;
@@ -15,8 +13,6 @@ mod work;
 
 pub use access::{Denial, GrantRecord, requested};
 pub use control::StopRecord;
-pub use history::{CannotRevert, ChangedBy, TeamChangeRecord};
-pub use rating::FirstMessage;
 pub use review::{MergeStage, MergeView};
 pub use tree::Rollup;
 pub use waiting::{Act, Key, Stuck, Waiting, WaitingKind};
@@ -35,9 +31,7 @@ use super::records::{
 use super::{Changes, Corrupt, Fail, FoldError, Record, expected_after, on, unknown};
 use crate::after_merge::AfterMergeRecord;
 use crate::agent::AgentState;
-use crate::appearance::Appearance;
 use crate::codebase::{Branch, Codebase, CommitRecord};
-use crate::effort::EffortRange;
 use crate::environment::Environment;
 use crate::event::{Envelope, ProjectEvent, Seq};
 use crate::id::{
@@ -45,13 +39,11 @@ use crate::id::{
     RunId, TaskId,
 };
 use crate::job::ProjectJob;
-use crate::ledger::{Budgets, Spend};
-use crate::money::Usage;
+use crate::money::{Money, Usage};
 use crate::objective::RoundNo;
 use crate::party::Actor;
 use crate::project::{Identity, SettingChange, Settings};
 use crate::run::{Lease, RunEvent};
-use crate::team::{Team, TeamOp};
 use crate::time::Timestamp;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -81,7 +73,6 @@ pub struct Project {
     pub preview: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview_command: Option<crate::process::PreviewCommand>,
-    pub team: Team,
     pub homebox: Option<crate::integration::HomeboxLink>,
     pub repository: Option<String>,
     #[serde(default)]
@@ -115,7 +106,7 @@ pub struct ProjectState {
     pub(super) actions: BTreeMap<ActionId, ActionRecord>,
     pub(super) files: BTreeMap<FileId, FileRecord>,
     pub(super) skills: Vec<SkillRecord>,
-    pub(super) spend: Spend,
+    pub(super) spent: Money,
     pub(super) usage: Usage,
     #[serde(default)]
     pub(super) rounds: BTreeMap<RoundNo, RoundRecord>,
@@ -123,20 +114,10 @@ pub struct ProjectState {
     pub(super) signals: Vec<crate::signal::Signal>,
     #[serde(default)]
     pub(super) reflections: Vec<ReflectionRecord>,
-    #[serde(default)]
-    pub(super) first_message: FirstMessage,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) rating: Option<rating::InForce>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) task_due: Option<TaskId>,
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    pub(super) builder_tasks: BTreeSet<TaskId>,
-    #[serde(default)]
-    pub(super) lead_range_set: bool,
     #[serde(default, with = "pairs")]
     pub(super) stops: BTreeMap<crate::control::StopTarget, StopRecord>,
-    #[serde(default, with = "pairs")]
-    pub(super) budgets_reached: BTreeMap<crate::ledger::BudgetReached, Timestamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) budget_spent: Option<Timestamp>,
     #[serde(default)]
     pub(super) room_wait_since: BTreeMap<AgentId, Timestamp>,
     #[serde(default)]
@@ -147,8 +128,6 @@ pub struct ProjectState {
     pub(super) stuck_told: BTreeMap<AgentId, crate::stuck::StuckTold>,
     #[serde(default)]
     pub(super) failures_in_row: BTreeMap<AgentId, waiting::FailureRun>,
-    #[serde(default)]
-    pub(super) team_history: Vec<history::TeamChangeRecord>,
     #[serde(default)]
     pub(super) access: access::AccessIndex,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -213,19 +192,11 @@ pub(super) struct Stamp {
 }
 
 impl AgentRecord {
-    fn new(
-        id: AgentId,
-        role: &str,
-        charter: &str,
-        joined: Timestamp,
-        appearance: Appearance,
-    ) -> Self {
+    fn new(id: AgentId, name: &str, joined: Timestamp) -> Self {
         Self {
             id,
-            role: role.to_owned(),
-            charter: charter.to_owned(),
+            name: name.to_owned(),
             joined,
-            appearance,
             state: AgentState::INITIAL,
             inbox: Default::default(),
             items: BTreeMap::new(),
@@ -237,7 +208,6 @@ impl AgentRecord {
             processes: BTreeMap::new(),
             build_output: None,
             spent: Spent::default(),
-            max_concurrency: 1,
         }
     }
 }
@@ -280,10 +250,8 @@ impl ProjectState {
                 run,
                 event: RunEvent::LeaseGranted { generation, grant },
             } => {
-                let agent = self.runs.get(run).map(|r| r.run.agent);
-                if let Some(agent) = agent
-                    && let Some(range) = project.team.effort(agent)
-                {
+                let range = project.settings.effort;
+                if let Some(agent) = self.runs.get(run).map(|r| r.run.agent) {
                     let picked = project.chat_pick.as_ref().is_some_and(|c| {
                         let project_lead = project.lead == agent;
                         let held = match grant.chosen {
@@ -331,16 +299,12 @@ impl ProjectState {
             at: e.at,
             by: e.by,
         };
-        let bare = self.bare_team_step(&e.event);
         self.event(stamp, &e.event, &mut ch)
             .map_err(|(record, cause)| FoldError {
                 seq: e.seq,
                 record,
                 cause: Box::new(cause),
             })?;
-        if let Some(step) = bare {
-            self.bare_team_history(stamp, step);
-        }
         if matches!(
             e.event,
             ProjectEvent::Task { .. } | ProjectEvent::Agent { .. }
@@ -348,7 +312,6 @@ impl ProjectState {
             self.close_runs(e.at, &mut ch);
         }
         self.signals_of(stamp, &e.event, &mut ch);
-        self.first_message_after(&e.event, e.by);
         self.seq = Some(e.seq);
         Ok(ch)
     }
@@ -362,15 +325,13 @@ impl ProjectState {
             P::Created {
                 name,
                 lead,
-                charter,
-                effort,
                 settings,
-            } => self.create(s.at, name, *lead, charter, *effort, settings, ch),
+            } => self.create(s.at, name, *lead, settings, ch),
             P::CodeDirSet { dir } => self.code_dir_set(dir, ch),
             P::Opened(_) => Ok(()),
             P::Renamed(identity) => self.identify(identity, ch),
             P::SettingChanged(
-                SettingChange::ReshapeTeam(_)
+                SettingChange::Effort(_)
                 | SettingChange::MergeReview(_)
                 | SettingChange::Check(_)
                 | SettingChange::Sandbox(_)
@@ -393,7 +354,7 @@ impl ProjectState {
                 Ok(())
             }
             P::AgentAdded(a) => self.agent_added(s, a, ch),
-            P::Agent { agent, event: e } => self.agent_event(s.seq, *agent, e, event, ch),
+            P::Agent { agent, event: e } => self.agent_event(s.seq, *agent, e, ch),
             P::RunOpened(r) => self.run_opened(s, r, ch),
             P::Run { run, event } => self.run_event(s, *run, event, ch),
             P::Lease { lease, event } => self.lease_event(s.at, *lease, event, ch),
@@ -420,9 +381,8 @@ impl ProjectState {
             }
             P::BuildOutputKept { agent, .. } => self.agent_mut(*agent).map(|_| ()),
             P::OneOffCalled(_) | P::CredentialUsed(_) => Ok(()),
-            P::LeadRated(r) => self.lead_rated(r, ch),
             P::Charged(c) => self.charged(c, ch),
-            P::BudgetReached(_) => {
+            P::BudgetSpent => {
                 ch.part(ProjectPart::Budget);
                 Ok(())
             }
@@ -578,7 +538,6 @@ impl ProjectState {
             P::Resumed => self.resumed(s, ch),
             P::Stopped(stop) => self.stopped(s, stop, ch),
             P::StartedAgain { target } => self.started_again(*target, ch),
-            P::TeamChanged(c) => self.team_changed(s, c, ch),
             P::AccessGranted(grant) => self.access_granted(s, grant, ch),
             P::AccessRevoked { path } => self.access_revoked(s, path, ch),
             P::CodebaseAdded(c) => self.codebase_added(c, ch),
@@ -609,7 +568,7 @@ impl ProjectState {
         if matches!(
             event,
             P::Charged(_)
-                | P::BudgetReached(_)
+                | P::BudgetSpent
                 | P::SettingChanged(_)
                 | P::AgentAdded(_)
                 | P::Agent { .. }
@@ -631,14 +590,11 @@ impl ProjectState {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn create(
         &mut self,
         at: Timestamp,
         name: &str,
         lead: AgentId,
-        charter: &str,
-        effort: EffortRange,
         settings: &Settings,
         ch: &mut Ch,
     ) -> Result<(), Fail> {
@@ -656,7 +612,6 @@ impl ProjectState {
             settings: settings.clone(),
             preview: None,
             preview_command: None,
-            team: Team::new(lead, effort),
             homebox: None,
             repository: None,
             objective: None,
@@ -664,10 +619,8 @@ impl ProjectState {
             chat_pick: None,
             after_merge: AfterMergeRecord::default(),
         });
-        self.agents.insert(
-            lead,
-            AgentRecord::new(lead, "Lead", charter, at, Appearance::default()),
-        );
+        self.agents
+            .insert(lead, AgentRecord::new(lead, crate::agent::LEAD_NAME, at));
         self.ensure_local_environment();
         for part in [
             ProjectPart::Team,
@@ -728,7 +681,7 @@ impl ProjectState {
             SettingChange::RemoteRepo(on) => settings.remote_repo = *on,
             SettingChange::Reflect { when, on } => settings.reflection.set(*when, *on),
             SettingChange::ReflectEvery(every) => settings.reflection.every = *every,
-            SettingChange::ReshapeTeam(on) => settings.reflection.reshape_team = *on,
+            SettingChange::Effort(range) => settings.effort = *range,
             SettingChange::MergeReview(review) => settings.review.merges = *review,
             SettingChange::Check(check) => settings.review.check = check.clone(),
             SettingChange::Sandbox(setup) => settings.sandbox = setup.clone(),
@@ -741,9 +694,6 @@ impl ProjectState {
             SettingChange::Specs(on) => settings.specs = *on,
             SettingChange::SpecDir(dir) => settings.spec_dir = dir.clone(),
         }
-        Budgets::in_force(&settings, &project.team)
-            .check_team_leads()
-            .map_err(|e| (None, e.into()))?;
         project.settings = settings;
         if let SettingChange::Homebox(link) = change {
             self.sync_homebox_environment(link.as_ref());
@@ -760,16 +710,6 @@ impl ProjectState {
         if matches!(change, SettingChange::Specs(_) | SettingChange::SpecDir(_)) {
             ch.part(ProjectPart::Specs);
         }
-        Ok(())
-    }
-
-    pub(super) fn change_team(&mut self, op: &TeamOp, record: Record) -> Result<(), Fail> {
-        let project = self.project_mut()?;
-        let team = project.team.apply(op).map_err(on(record))?;
-        Budgets::in_force(&project.settings, &team)
-            .check_team_leads()
-            .map_err(on(record))?;
-        project.team = team;
         Ok(())
     }
 

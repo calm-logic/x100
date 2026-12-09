@@ -15,7 +15,7 @@ stop() { for pid in "$app" "$daemon" "$xvfb"; do if [[ -n $pid ]]; then kill "$p
 trap stop EXIT
 Xvfb "$DISPLAY" -screen 0 1400x900x24 -nolisten tcp >"$work/xvfb.log" 2>&1 &
 xvfb=$!
-target/debug/x100d --data-dir "$work/data" --projects-root "$work/projects" --scripts-dir "$work/scripts" --fake-harness "$PWD/target/debug/x100d-fake-harness" --fake-clock 1794387600000 --seed 7 >"$work/daemon.log" 2>&1 &
+target/debug/x100d --data-dir "$work/data" --projects-root "$work/projects" --scripts-dir "$work/scripts" --fake-harness "$PWD/target/debug/x100d-fake-harness" --fake-clock 1794387600000 >"$work/daemon.log" 2>&1 &
 daemon=$!
 for _ in $(seq 100); do [[ -S $work/data/x100d.sock ]] && break; sleep .1; done
 target/debug/x100-app --socket "$work/data/x100d.sock" >"$work/app.log" 2>&1 &

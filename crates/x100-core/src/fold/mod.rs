@@ -12,16 +12,18 @@ pub use daemon::{
     BlockedRecord, CoolOffRecord, CredentialRecord, DaemonPart, DaemonState, ProjectEntry,
 };
 pub use project::{
-    Act, CannotRevert, ChangedBy, CurvePoint, Denial, FirstMessage, GrantRecord, Key, MergeStage,
-    MergeView, ObjectiveRecord, Project, ProjectPart, ProjectState, Rollup, RoundRecord,
-    StopRecord, Stuck, TeamChangeRecord, Waiting, WaitingKind, requested,
+    Act, CurvePoint, Denial, GrantRecord, Key, MergeStage, MergeView, ObjectiveRecord, Project,
+    ProjectPart, ProjectState, Rollup, RoundRecord, StopRecord, Stuck, Waiting, WaitingKind,
+    requested,
 };
 pub use records::{
     ActionRecord, AgentRecord, Answer, Approved, Candidate, ChatEntry, ChatItem, EvidenceEntry,
     FileRecord, JobRecord, LeaseRecord, LoadedSkill, MessageRecord, Queueing, ReflectionRecord,
     RunRecord, RunningProcess, SkillRecord, Spent, TaskOutcome, TaskRecord,
 };
-pub use views::{BudgetLine, BudgetView, CacheSummary, RoleCache, RoleGroup, Slots, TeamRow};
+pub use views::{
+    BudgetLine, BudgetView, CacheSummary, RoleCache, RoleGroup, RunPhase, RunRow, Slots,
+};
 
 use crate::Rejected;
 use crate::effort::{Effort, EffortRange};
@@ -31,9 +33,7 @@ use crate::id::{
     HarnessId, JobId, MachineId, MessageId, ProjectId, RunId, TaskId,
 };
 use crate::inbox::InboxError;
-use crate::ledger::TeamLeadsOverTotal;
 use crate::run::Lease;
-use crate::team::TeamError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -139,12 +139,12 @@ pub enum Corrupt {
     CodeDirAlreadySet,
     #[error(transparent)]
     Rejected(#[from] Rejected),
-    #[error(transparent)]
-    Team(#[from] TeamError),
+    #[error("{0} is retired")]
+    Retired(AgentId),
+    #[error("{0} is not on the project")]
+    NotAnAgent(AgentId),
     #[error(transparent)]
     Inbox(#[from] InboxError),
-    #[error(transparent)]
-    Budgets(#[from] TeamLeadsOverTotal),
     #[error("{0}")]
     EnvironmentHttpAuthority(&'static str),
     #[error("no such record")]
@@ -155,7 +155,7 @@ pub enum Corrupt {
     SecondLiveLease(Lease),
     #[error("{0} is open already for this agent and task")]
     SecondOpenRun(RunId),
-    #[error("{0} already has as many live leases as its agent may run at once")]
+    #[error("{0} is live already, and an agent holds one live lease at a time")]
     AgentFull(Lease),
     #[error("lease generation {expected} must be granted next")]
     GenerationOutOfOrder { expected: u32 },
@@ -165,7 +165,7 @@ pub enum Corrupt {
     RunOver(RunId),
     #[error(transparent)]
     Fenced(#[from] crate::run::Fenced),
-    #[error("a connection at {effort:?} is outside its agent's range {range:?}")]
+    #[error("a connection at {effort:?} is outside the project's effort range {range:?}")]
     OutOfRange { effort: Effort, range: EffortRange },
     #[error("the project has no objective")]
     NoObjective,
@@ -175,8 +175,6 @@ pub enum Corrupt {
     RoundStillOn,
     #[error("there is no round {0}")]
     NoSuchRound(crate::objective::RoundNo),
-    #[error("nothing of the builder's waits for this rating")]
-    RatingNotDue,
     #[error("the project is paused already")]
     AlreadyPaused,
     #[error("the project is not paused")]
@@ -193,14 +191,8 @@ pub enum Corrupt {
     AfterMergeRunning,
     #[error("no after-merge run is under way")]
     AfterMergeNotRunning,
-    #[error("the change to the team at event {} cannot be reverted", .0.0)]
-    NotRevertible(Seq),
-    #[error("a team change's step does not match what it says it replaced")]
-    NotAsStated,
-    #[error(
-        "the project lead's own change to the team cites no signal, or an event that made none"
-    )]
-    NotSignals,
+    #[error("the name {0:?} is the project lead's")]
+    LeadsName(String),
 }
 
 type Fail = (Option<Record>, Corrupt);

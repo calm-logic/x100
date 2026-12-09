@@ -7,7 +7,7 @@ use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::harness::{ModelName, OneOffCall, OneOffPurpose};
 use x100_core::id::{AgentId, OneOffCallId};
-use x100_core::ledger::{Charge, ChargeSource, CostBasis, Payer};
+use x100_core::ledger::{Charge, ChargeSource, CostBasis};
 use x100_core::money::Usage;
 use x100_core::party::Actor;
 use x100_core::run::Lease;
@@ -80,10 +80,9 @@ pub(crate) async fn call(
         return (Called::NotConnected, Vec::new());
     };
     let agent = one.agent;
-    let payer = match read(ctx, move |s| payer(s, agent)).await {
-        Ok(payer) => payer,
-        Err(why) => return (Called::NoAnswer { call: None, why }, Vec::new()),
-    };
+    if let Err(why) = read(ctx, budget_left).await {
+        return (Called::NoAnswer { call: None, why }, Vec::new());
+    }
     let Some(proxy) = shared.sandboxes.proxy() else {
         let why = "this daemon has no way out to the decision model".to_owned();
         return (Called::NoAnswer { call: None, why }, Vec::new());
@@ -108,7 +107,6 @@ pub(crate) async fn call(
         events.push((
             Actor::Daemon,
             ProjectEvent::Charged(Charge {
-                payer,
                 source: ChargeSource::OneOff { call },
                 usage,
                 cost: model.price().cost(&usage),
@@ -131,24 +129,12 @@ pub(crate) async fn call(
     (called, events)
 }
 
-fn payer(s: &ProjectState, agent: AgentId) -> Result<Payer, String> {
-    let project = s.project().ok_or("the project is not in the log")?;
-    let payer = project
-        .team
-        .payer(agent)
-        .ok_or("the agent is not on the team")?;
+fn budget_left(s: &ProjectState) -> Result<(), String> {
     let budget = s.budget().ok_or("the project has no budget")?;
-    let line = match payer {
-        Payer::Project => Some(&budget.project),
-        Payer::TeamLead(team_lead) => budget.team_leads.get(&team_lead),
-    };
-    if line.is_none_or(|l| l.stopped) {
-        return Err(match payer {
-            Payer::TeamLead(_) => "the lead's budget is spent, so it was not asked".into(),
-            Payer::Project => "the project's budget is spent, so it was not asked".into(),
-        });
+    if budget.project.stopped {
+        return Err("the project's budget is spent, so it was not asked".into());
     }
-    Ok(payer)
+    Ok(())
 }
 
 async fn ask(
@@ -237,10 +223,9 @@ pub(crate) async fn call_dynamic(
         return (CalledDynamic::NotConnected, Vec::new());
     };
     let agent = one.agent;
-    let payer = match read(ctx, move |s| payer(s, agent)).await {
-        Ok(payer) => payer,
-        Err(why) => return (CalledDynamic::NoAnswer { why }, Vec::new()),
-    };
+    if let Err(why) = read(ctx, budget_left).await {
+        return (CalledDynamic::NoAnswer { why }, Vec::new());
+    }
     let Some(proxy) = shared.sandboxes.proxy() else {
         let why = "this daemon has no way out to the decision model".to_owned();
         return (CalledDynamic::NoAnswer { why }, Vec::new());
@@ -265,7 +250,6 @@ pub(crate) async fn call_dynamic(
         events.push((
             Actor::Daemon,
             ProjectEvent::Charged(Charge {
-                payer,
                 source: ChargeSource::OneOff { call },
                 usage,
                 cost: model.price().cost(&usage),

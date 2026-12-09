@@ -12,7 +12,7 @@ use x100_core::task::TaskState;
 
 fn agent(s: &ProjectState, role: &str) -> AgentId {
     s.agents()
-        .find(|a| a.role == role)
+        .find(|a| a.name == role)
         .unwrap_or_else(|| panic!("no agent {role}"))
         .id
 }
@@ -435,7 +435,6 @@ price = {{ input = 5.0, output = 25.0 }}
                     parent_tier: None,
                     parent_run: None,
                     handed_from: None,
-                    fresh: false,
                 }),
             },
         )
@@ -565,7 +564,7 @@ steps = [
     w.send("Start: long-work").await;
     w.until("Dev is waiting on its scheduled job", |s| {
         s.agents()
-            .find(|a| a.role == "Dev")
+            .find(|a| a.name == "Dev")
             .is_some_and(|a| !a.waits.is_empty())
     })
     .await;

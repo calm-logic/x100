@@ -160,7 +160,6 @@ async fn a_score_stalled_for_two_rounds_starts_a_reflection_with_the_signals_sin
         when_stalled: true,
         after_accepted: true,
         every: ReflectEvery::Off,
-        reshape_team: false,
     };
     let w = World::new(setup(script(&[HARNESS, ROUNDS]), on)).await;
     let objective = Objective {
@@ -208,7 +207,10 @@ async fn a_score_stalled_for_two_rounds_starts_a_reflection_with_the_signals_sin
         !ask.contains(&format!("#{rose} ")),
         "the first reflection had it: {ask}"
     );
-    assert!(ask.contains("usually a different team"), "{ask}");
+    assert!(
+        ask.contains("usually a different split of the work"),
+        "{ask}"
+    );
     let said = given(&w);
     assert!(said.contains(&format!("#{stall} score stalled")), "{said}");
     assert!(said.contains("SIGNALS SINCE THE LAST REFLECTION"), "{said}");
@@ -610,7 +612,6 @@ const WORK_TRIGGERS: ReflectionSettings = ReflectionSettings {
     when_stalled: true,
     after_accepted: true,
     every: ReflectEvery::Off,
-    reshape_team: false,
 };
 
 #[tokio::test(flavor = "multi_thread")]
@@ -733,7 +734,6 @@ async fn a_rounds_task_accepted_starts_no_reflection_so_the_stall_at_its_score_s
         when_stalled: true,
         after_accepted: true,
         every: ReflectEvery::Off,
-        reshape_team: false,
     };
     let w = climb(
         on,
@@ -887,7 +887,7 @@ async fn the_schedule_falling_due_as_the_builders_task_is_accepted_starts_one_re
     let work = w.send("Build the shop.").await;
     let tech = |s: &ProjectState| {
         s.agents()
-            .find(|a| a.role == "Tech")
+            .find(|a| a.name == "Tech")
             .is_some_and(|a| !a.waits.is_empty())
     };
     w.until("the lead waits for the moment", |s| tech(s) && quiet(s))

@@ -2,10 +2,9 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use x100_core::action::AskMeAbout;
-use x100_core::agent::{Agent, Position};
-use x100_core::appearance::Appearance;
+use x100_core::agent::Agent;
 use x100_core::comment::Said;
-use x100_core::effort::{Effort, EffortRange};
+use x100_core::effort::Effort;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::evidence::Shown;
 use x100_core::fold::{Corrupt, ProjectState, TaskOutcome};
@@ -150,8 +149,6 @@ fn project() -> Log {
         ProjectEvent::Created {
             name: "Fernleaf".into(),
             lead: LEAD,
-            charter: "Run it.".into(),
-            effort: EffortRange::FULL,
             settings: Settings {
                 ask_me_about: AskMeAbout::MediumAndUp,
                 budget: Money::from_micros(10_000_000),
@@ -165,46 +162,16 @@ fn project() -> Log {
                 after_merge: None,
                 allowed: BTreeSet::new(),
                 reflection: Default::default(),
+                effort: x100_core::effort::EffortRange::FULL,
             },
         },
     );
-    for (id, role, position) in [
-        (
-            TECH,
-            "Tech",
-            Position::TeamLead {
-                effort: EffortRange::FULL,
-                budget: Money::from_micros(1_000_000),
-            },
-        ),
-        (
-            DESIGN,
-            "Design",
-            Position::TeamLead {
-                effort: EffortRange::FULL,
-                budget: Money::from_micros(1_000_000),
-            },
-        ),
-        (
-            WORKER,
-            "UI",
-            Position::Worker {
-                parent: TECH,
-                effort: None,
-                manager: false,
-                budget: None,
-            },
-        ),
-    ] {
+    for (id, role) in [(TECH, "Tech"), (DESIGN, "Design"), (WORKER, "UI")] {
         log.push_by(
             Actor::Daemon,
             ProjectEvent::AgentAdded(Agent {
                 id,
-                role: role.into(),
-                charter: "Work.".into(),
-                position,
-                appearance: Appearance::default(),
-                max_concurrency: 1,
+                name: role.into(),
             }),
         );
     }

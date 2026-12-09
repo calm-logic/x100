@@ -213,7 +213,7 @@ mod tests {
             x100_core::time::Timestamp::from_millis(0),
         )));
         let (ours, theirs) = (ProjectId::from_u128(1), ProjectId::from_u128(2));
-        let (lead, team_lead, worker) = (
+        let (lead, delegator, worker) = (
             AgentId::from_u128(1),
             AgentId::from_u128(2),
             AgentId::from_u128(3),
@@ -221,20 +221,20 @@ mod tests {
         fleet.managers(
             ours,
             Managers {
-                agents: BTreeSet::from([lead, team_lead]),
+                agents: BTreeSet::from([lead, delegator]),
                 logins: BTreeSet::from([login()]),
             },
         );
         assert_eq!(kept(&fleet), 2);
         let theirs_lease = Lease::first(RunId::from_u128(10));
-        fleet.allocate(theirs, team_lead, |_| ((), Some(taken(theirs_lease))));
+        fleet.allocate(theirs, delegator, |_| ((), Some(taken(theirs_lease))));
         let ours_worker = Lease::first(RunId::from_u128(11));
         fleet.allocate(ours, worker, |_| ((), Some(taken(ours_worker))));
         assert_eq!(kept(&fleet), 2);
-        let ours_team_lead = Lease::first(RunId::from_u128(12));
-        fleet.allocate(ours, team_lead, |_| ((), Some(taken(ours_team_lead))));
+        let ours_delegator = Lease::first(RunId::from_u128(12));
+        fleet.allocate(ours, delegator, |_| ((), Some(taken(ours_delegator))));
         assert_eq!(kept(&fleet), 1);
-        fleet.release(ours_team_lead);
+        fleet.release(ours_delegator);
         assert_eq!(kept(&fleet), 2);
         fleet.forget(ours);
         assert_eq!(kept(&fleet), 0);

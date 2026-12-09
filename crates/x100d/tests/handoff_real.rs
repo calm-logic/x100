@@ -79,6 +79,7 @@ async fn kill_test(first: Program, second: Program) {
     let folder = dir.path().join("handoff");
     std::fs::create_dir_all(&folder).unwrap();
     let settings = Settings {
+        effort: x100_core::effort::EffortRange::FULL,
         ask_me_about: AskMeAbout::HighRiskOnly,
         budget: Money::from_dollars(5),
 

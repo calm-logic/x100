@@ -109,8 +109,6 @@ impl Daemon {
             .arg(binary("x100d-fake-harness"))
             .arg("--fake-clock")
             .arg(START.to_string())
-            .arg("--seed")
-            .arg("7")
             .env("X100_NO_KEYCHAIN", "1")
             .env("X100_DOCKER", "/nonexistent/x100-test/docker")
             .env("X100_GH", "/nonexistent/x100-test/gh")
@@ -625,7 +623,9 @@ async fn the_builder_runs_a_project_over_mcp() {
     assert!(!inbox.contains("Held action"), "{inbox}");
 
     let team = call(&mcp, "team", json!({})).await;
-    assert!(team.starts_with("Lead agt_"), "{team}");
+    let first = team.lines().next().unwrap_or_default();
+    assert!(first.contains(" · Lead agt_"), "{team}");
+    assert!(!first.starts_with(' '), "{team}");
     let log = call(&mcp, "log", json!({ "last": 20 })).await;
     assert!(log.contains("Next: `log` after="), "{log}");
     let raw = call(&mcp, "log", json!({ "after": 0, "raw": true })).await;
@@ -1953,6 +1953,312 @@ async fn wait_until_inbox_returns_when_a_new_decision_card_arrives() {
 }
 
 fn throughput_script() -> String {
+    let team = "  { call = { delegate = { name = \"Tech\", ";
+    assert_eq!(REVIEW.matches(team).count(), 1);
+    let spare = r#"  { call = { raise_task = { title = "Spare page", ask = "A page nobody needs.", attachments = [], parent = "{{input:Task for the builder}}" } }, save = "spare" },
+  { call = { cancel_task = { task = "{{spare.task}}", reason = "One page is enough." } } },
+"#;
+    let script = REVIEW.replacen(team, &format!("{spare}{team}"), 1);
+    let first = script.find("[[turn]]").expect("a turn");
+    let reflect = r#"[[turn]]
+when = { input_contains = "Reflection: " }
+repeat = true
+steps = [
+  { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Nothing to change." } } },
+]
+
+"#;
+    format!("{}{reflect}{}", &script[..first], &script[first..])
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn task_throughput_counts_first_merges_and_reflections_apart_over_mcp_and_the_cli() {
+    use x100_core::task_history::throughput::{Bucket, Range, Row, Totals, label};
+    use x100_core::time::Timestamp;
+
+    let Session {
+        daemon,
+        mut server,
+        mcp,
+    } = session(&throughput_script()).await;
+    let mut options = Options::new(daemon.socket(), "test");
+    options.startup_timeout = WAIT;
+    let client = Client::connect(options).await.expect("the daemon answers");
+    let hour = |n: u64| Timestamp::from_millis(START + n * 3_600_000);
+
+    call(
+        &mcp,
+        "new_project",
+        json!({ "kind":"new", "name":"Fernleaf" }),
+    )
+    .await;
+    with_request(&mcp, &daemon, "Ship the Fernleaf site").await;
+    wait_for(&mcp, "inbox", "then say Go ahead").await;
+    let listed = call(&mcp, "projects", json!({})).await;
+    let project = id_in(&listed, "Fernleaf", "prj_");
+    let id: x100_core::id::ProjectId = project.parse().unwrap();
+    for when in [
+        x100_core::signal::AutoTrigger::Accepted,
+        x100_core::signal::AutoTrigger::Stalled,
+        x100_core::signal::AutoTrigger::RoundEnd,
+    ] {
+        client
+            .change_setting(
+                id,
+                x100_core::project::SettingChange::Reflect { when, on: false },
+            )
+            .await
+            .unwrap();
+    }
+    call(
+        &mcp,
+        "change_setting",
+        json!({ "change": { "merge_review": true } }),
+    )
+    .await;
+    call(
+        &mcp,
+        "change_setting",
+        json!({ "change": { "check": {
+            "command": "echo 'test result: ok. 1 passed'",
+            "dir": "",
+            "limit": { "secs": 600, "nanos": 0 },
+            "network": false,
+        } } }),
+    )
+    .await;
+    call(&mcp, "send", json!({ "message": "Go ahead" })).await;
+    let waiting = wait_for(&mcp, "inbox", "Merge to review").await;
+    let task = id_in(&waiting, "verdict=approve", "tsk_");
+    call(
+        &mcp,
+        "post",
+        json!({ "to": task, "text": "Name the farm in full.", "file": "site.html", "line": 9 }),
+    )
+    .await;
+    wait_for(&mcp, "event", "Agreed: I will name the farm in full.").await;
+
+    client
+        .request(x100_proto::SetClock { at: hour(1) })
+        .await
+        .unwrap();
+    call(
+        &mcp,
+        "review_merge",
+        json!({ "task": task, "verdict": "send_back", "note": "See my comment." }),
+    )
+    .await;
+    let deadline = Instant::now() + 2 * WAIT;
+    let mut seen = call(&mcp, "wait", json!({ "timeout_secs": 1 })).await;
+    loop {
+        let (diff, refused) = try_call(&mcp, "merge_diff", json!({ "task": task })).await;
+        let read = call(&mcp, "task", json!({ "task": task })).await;
+        if !refused
+            && diff.contains("<h1>Fernleaf Farms</h1>")
+            && read.contains("Merge: Waits for your review")
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "no new merge to review:\n{read}");
+        seen = call(
+            &mcp,
+            "wait",
+            json!({ "after": after(&seen), "timeout_secs": 10 }),
+        )
+        .await;
+    }
+    call(
+        &mcp,
+        "review_merge",
+        json!({ "task": task, "verdict": "approve" }),
+    )
+    .await;
+    let done = |p: &x100_core::fold::ProjectState, t| {
+        p.task(t)
+            .is_some_and(|r| matches!(r.state, x100_core::task::TaskState::Done(..)))
+    };
+    client
+        .wait_for(2 * WAIT, |s| {
+            let p = s.projects.get(&id)?;
+            let ids: Vec<_> = p
+                .tasks()
+                .filter(|t| !matches!(t.state, x100_core::task::TaskState::Cancelled(..)))
+                .map(|t| t.task.id)
+                .collect();
+            (ids.len() == 3 && ids.iter().all(|t| done(p, *t))).then_some(())
+        })
+        .await
+        .expect("the three tasks land");
+
+    client
+        .request(x100_proto::SetClock { at: hour(24) })
+        .await
+        .unwrap();
+    let reflection = client
+        .request(x100_proto::Reflect { project: id })
+        .await
+        .unwrap()
+        .task;
+    client
+        .wait_for(2 * WAIT, |s| {
+            done(s.projects.get(&id)?, reflection).then_some(())
+        })
+        .await
+        .expect("the reflection closes");
+
+    let p = client.project(id).unwrap();
+    let titles: Vec<_> = p.tasks().map(|t| t.task.title.clone()).collect();
+    assert_eq!(titles.len(), 5, "{titles:?}");
+    let by_hour = client
+        .request(x100_proto::TaskThroughput {
+            project: id,
+            range: Range {
+                bucket: Bucket::Hour,
+                from: Some(hour(0)),
+                to: Some(hour(25)),
+            },
+            filter: Default::default(),
+        })
+        .await
+        .unwrap();
+    let row = |start, c: [u32; 5]| Row {
+        start,
+        opened: c[0],
+        done: c[1],
+        cancelled: c[2],
+        reflections_closed: c[3],
+        open_at_end: c[4],
+    };
+    let mut expected: Vec<Row> = (0..25).map(|n| row(hour(n), [0; 5])).collect();
+    expected[0] = row(hour(0), [4, 0, 1, 0, 3]);
+    expected[1] = row(hour(1), [0, 3, 0, 0, 0]);
+    expected[24] = row(hour(24), [1, 0, 0, 1, 0]);
+    assert_eq!(by_hour.rows, expected, "{titles:?}");
+    let totals = Totals {
+        opened: 5,
+        done: 3,
+        cancelled: 1,
+        reflections_closed: 1,
+        open_at_start: 0,
+        open_at_end: 0,
+    };
+    assert_eq!(by_hour.totals, totals);
+
+    let by_day = client
+        .request(x100_proto::TaskThroughput {
+            project: id,
+            range: Range::default(),
+            filter: Default::default(),
+        })
+        .await
+        .unwrap();
+    let day = |n: u64| Timestamp::from_millis(START - START % 86_400_000 + n * 86_400_000);
+    assert_eq!(
+        by_day.rows,
+        [row(day(0), [4, 3, 1, 0, 0]), row(day(1), [1, 0, 0, 1, 0])]
+    );
+    assert_eq!(by_day.totals, totals);
+
+    let table = call(&mcp, "task_throughput", json!({ "project": project })).await;
+    let (d0, d1) = (label(Bucket::Day, day(0)), label(Bucket::Day, day(1)));
+    assert!(
+        table.ends_with(&format!(
+            "| {d0} | 4 | 3 | 1 | 0 | 0 |\n| {d1} | 1 | 0 | 0 | 1 | 0 |\n| total | 5 | 3 | 1 | 1 | 0 |"
+        )),
+        "{table}"
+    );
+    let hours = call(
+        &mcp,
+        "task_throughput",
+        json!({
+            "bucket": "hour",
+            "from": label(Bucket::Hour, hour(0)),
+            "to": label(Bucket::Hour, hour(1)),
+        }),
+    )
+    .await;
+    let (h0, h1) = (label(Bucket::Hour, hour(0)), label(Bucket::Hour, hour(1)));
+    assert!(
+        hours.ends_with(&format!(
+            "| {h0} | 4 | 0 | 1 | 0 | 3 |\n| {h1} | 0 | 3 | 0 | 0 | 0 |\n| total | 4 | 3 | 1 | 0 | 0 |"
+        )),
+        "{hours}"
+    );
+    let spare = call(
+        &mcp,
+        "task_throughput",
+        json!({ "project": project, "query": "Spare page" }),
+    )
+    .await;
+    assert!(
+        spare.ends_with(&format!(
+            "| {d0} | 1 | 0 | 1 | 0 | 0 |\n| {d1} | 0 | 0 | 0 | 0 | 0 |\n| total | 1 | 0 | 1 | 0 | 0 |"
+        )),
+        "{spare}"
+    );
+    let (refused, is_error) = try_call(
+        &mcp,
+        "task_throughput",
+        json!({ "from": label(Bucket::Day, day(2)), "to": label(Bucket::Day, day(0)) }),
+    )
+    .await;
+    assert!(
+        is_error && refused.contains("before it starts"),
+        "{refused}"
+    );
+
+    let cli = |args: &[&str]| {
+        let out = Command::new(binary_of("x100", "x100-tui"))
+            .arg("--socket")
+            .arg(daemon.socket())
+            .args(["tasks", "throughput", "--project", &project])
+            .args(args)
+            .env("X100_NO_KEYCHAIN", "1")
+            .output()
+            .expect("x100 runs");
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    assert_eq!(
+        cli(&[]),
+        format!("{d0}\t4\t3\t1\t0\t0\n{d1}\t1\t0\t0\t1\t0\ntotal\t5\t3\t1\t1\t0\t0\n")
+    );
+    let json: x100_core::task_history::throughput::Throughput = serde_json::from_str(&cli(&[
+        "--json",
+        "--bucket",
+        "hour",
+        "--from",
+        &h0,
+        "--to",
+        &label(Bucket::Hour, hour(24)),
+    ]))
+    .unwrap();
+    assert_eq!(json, by_hour);
+    assert_eq!(
+        cli(&["--status", "cancelled"]),
+        format!("{d0}\t1\t0\t1\t0\t0\n{d1}\t0\t0\t0\t0\t0\ntotal\t1\t0\t1\t0\t0\t0\n")
+    );
+
+    mcp.cancel().await.expect("the session ends");
+    let _ = server.wait().await;
+    drop(daemon);
+}
+
+const THREAD_SCRIPT: &str = r##"
+[harness]
+name = "fake-threads"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nShow a thread" }
+steps = [
+  { call = { raise_task = { title = "Show a thread", ask = "Show a thread.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { post = { to = "lead", text = "Ready to inspect the task.", attachments = [] } } },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting for the inspection request.", done = 5 } } } },

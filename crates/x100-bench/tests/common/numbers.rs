@@ -210,49 +210,7 @@ pub fn check(html: &str, runs: &[RunResult]) {
                 0,
                 &what(&format!("round {n}'s best")),
             );
-            let team = if round.team.is_empty() {
-                "no lead yet".to_owned()
-            } else {
-                round.team.join("; ")
-            };
-            assert_eq!(
-                one(row, "r-team"),
-                team,
-                "{}",
-                what(&format!("team at round {n}"))
-            );
             assert_eq!(one(row, "r-ended"), round.ended.words(), "round {n}");
-        }
-
-        let changes: Vec<&str> = s
-            .split("<h3>The team's changes</h3>")
-            .nth(1)
-            .and_then(|t| t.split("</table>").next())
-            .map(|t| rows(t).into_iter().skip(1).collect())
-            .unwrap_or_default();
-        assert_eq!(
-            changes.len(),
-            r.team_changes.len(),
-            "{}",
-            what("team changes")
-        );
-        for (row, c) in changes.iter().zip(&r.team_changes) {
-            let round = c.round.map_or("–".to_owned(), |n| n.to_string());
-            assert_eq!(one(row, "c-round"), round, "{}", what("change's round"));
-            assert_eq!(one(row, "c-by"), c.by, "{}", what("change's maker"));
-            assert_eq!(
-                one(row, "c-steps"),
-                c.steps.join("; "),
-                "{}",
-                what("change")
-            );
-            assert_eq!(one(row, "c-why"), c.why, "{}", what("change's reason"));
-            assert_eq!(
-                one(row, "c-signals"),
-                c.signals.join("; "),
-                "{}",
-                what("signals")
-            );
         }
 
         let acts: Vec<&str> = s

@@ -1,8 +1,6 @@
 use serde::{Deserialize, Serialize};
 use x100_core::action::Decision;
-use x100_core::appearance::Appearance;
 use x100_core::comment::Target;
-use x100_core::effort::EffortRange;
 use x100_core::event::Seq;
 use x100_core::evidence::EvidenceDraft;
 use x100_core::file::FileRef;
@@ -12,7 +10,6 @@ use x100_core::id::{
     TaskId,
 };
 use x100_core::inbox::InboxItem;
-use x100_core::money::Money;
 use x100_core::project::{SettingChange, Settings};
 use x100_core::skill::{SkillName, SkillOrigin, SkillScope, SkillVersion};
 use x100_core::wait::Wait;
@@ -269,33 +266,6 @@ pub struct DecideAction {
     pub project: ProjectId,
     pub action: ActionId,
     pub decision: Decision,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SetTeamLeadBudget {
-    pub project: ProjectId,
-    pub team_lead: AgentId,
-    pub budget: Money,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SetEffortRange {
-    pub project: ProjectId,
-    pub agent: AgentId,
-    pub range: EffortRange,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SetAppearance {
-    pub project: ProjectId,
-    pub agent: AgentId,
-    pub appearance: Appearance,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RevertTeamChange {
-    pub project: ProjectId,
-    pub change: x100_core::event::Seq,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

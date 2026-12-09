@@ -316,9 +316,7 @@ fn is_steer(s: &ProjectState, agent: AgentId, item: Option<&InboxItem>) -> bool 
         return s.message(*message).is_some_and(|m| match m.message.route {
             Route::BuilderToAgent { to } => to == agent,
             Route::Between { from, to } => {
-                to == agent
-                    && s.project()
-                        .is_some_and(|p| p.team.is_within(agent, from) && from != agent)
+                to == agent && from != agent && s.descends_from(agent, from)
             }
             _ => false,
         });
@@ -336,10 +334,7 @@ fn is_steer(s: &ProjectState, agent: AgentId, item: Option<&InboxItem>) -> bool 
     if !assigned {
         return false;
     }
-    let supervisor = s
-        .project()
-        .and_then(|p| p.team.parent(agent))
-        .map_or(Party::Builder, Party::Agent);
+    let supervisor = s.parent_of(agent).map_or(Party::Builder, Party::Agent);
     s.thread(on.clone())
         .and_then(|thread| {
             thread

@@ -26,16 +26,7 @@ pub enum Says {
     Fail(u16),
     Refuse,
     HangUp,
-    Rating {
-        difficulty: &'static str,
-        confidence: f64,
-    },
     Slow(Duration),
-    RatingAfter {
-        wait: Duration,
-        difficulty: &'static str,
-        confidence: f64,
-    },
     TurnRoute {
         effort: &'static str,
         intent: &'static str,
@@ -64,8 +55,8 @@ pub struct Received {
 }
 
 impl Received {
-    pub fn is_rating(&self) -> bool {
-        is_rating(&self.body)
+    pub fn is_turn_route(&self) -> bool {
+        is_turn_route(&self.body)
     }
 }
 
@@ -74,10 +65,6 @@ fn has_question(body: &Value, key: &str) -> bool {
         || body["questions"]
             .as_array()
             .is_some_and(|a| a.iter().any(|q| q["name"] == key))
-}
-
-fn is_rating(body: &Value) -> bool {
-    has_question(body, "difficulty")
 }
 
 fn is_turn_route(body: &Value) -> bool {
@@ -100,7 +87,6 @@ pub struct StandIn {
     pub port: u16,
     pub ca: PathBuf,
     says: Arc<Mutex<Says>>,
-    rates: Arc<Mutex<Says>>,
     triage: Arc<Mutex<Option<Says>>>,
     received: Arc<Mutex<Vec<Received>>>,
     task: tokio::task::JoinHandle<()>,
@@ -156,30 +142,24 @@ impl StandIn {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let says = Arc::new(Mutex::new(Says::HangUp));
-        let rates = Arc::new(Mutex::new(Says::Rating {
-            difficulty: "medium",
-            confidence: 0.9,
-        }));
         let triage: Arc<Mutex<Option<Says>>> = Arc::new(Mutex::new(None));
         let received: Arc<Mutex<Vec<Received>>> = Arc::default();
-        let (s, t, tr, r) = (
+        let (s, tr, r) = (
             Arc::clone(&says),
-            Arc::clone(&rates),
             Arc::clone(&triage),
             Arc::clone(&received),
         );
         let task = tokio::spawn(async move {
             while let Ok((tcp, _)) = listener.accept().await {
-                let (acceptor, s, t, tr, r) = (
+                let (acceptor, s, tr, r) = (
                     acceptor.clone(),
                     Arc::clone(&s),
-                    Arc::clone(&t),
                     Arc::clone(&tr),
                     Arc::clone(&r),
                 );
                 tokio::spawn(async move {
                     if let Ok(tls) = acceptor.accept(tcp).await {
-                        serve(tls, &s, &t, &tr, &r).await;
+                        serve(tls, &s, &tr, &r).await;
                     }
                 });
             }
@@ -188,7 +168,6 @@ impl StandIn {
             port,
             ca,
             says,
-            rates,
             triage,
             received,
             task,
@@ -197,10 +176,6 @@ impl StandIn {
 
     pub fn say(&self, says: Says) {
         *self.says.lock().unwrap() = says;
-    }
-
-    pub fn rate(&self, says: Says) {
-        *self.rates.lock().unwrap() = says;
     }
 
     pub fn set_triage(&self, says: Says) {
@@ -215,7 +190,6 @@ impl StandIn {
 async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
     mut s: S,
     says: &Mutex<Says>,
-    rates: &Mutex<Says>,
     triage: &Mutex<Option<Says>>,
     received: &Mutex<Vec<Received>>,
 ) {
@@ -244,14 +218,11 @@ async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
             .map(str::to_owned),
     }
     .unwrap_or_default();
-    let rating = is_rating(&body);
     let is_triage_req = is_turn_route(&body)
         || is_comment_wake(&body)
         || is_failure_triage(&body)
         || is_batch_classify(&body);
-    let says = if rating {
-        rates.lock().unwrap().clone()
-    } else if is_triage_req {
+    let says = if is_triage_req {
         triage.lock().unwrap().clone().unwrap_or(Says::HangUp)
     } else {
         says.lock().unwrap().clone()
@@ -265,35 +236,12 @@ async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
             let _ = s.shutdown().await;
         }
         Says::Fail(status) => reply(&mut s, status, &failure(provider, status, &key)).await,
-        Says::Refuse if rating => reply(&mut s, 200, &refused_rating(provider)).await,
         Says::Refuse => reply(&mut s, 200, &refusal(provider)).await,
         Says::Labels {
             kind,
             risk,
             confidence,
         } => reply(&mut s, 200, &answer(provider, kind, risk, confidence)).await,
-        Says::RatingAfter {
-            wait,
-            difficulty,
-            confidence,
-        } => {
-            tokio::time::sleep(wait).await;
-            let answer = shaped(
-                provider,
-                vec![("difficulty", choice(difficulty, confidence))],
-            );
-            reply(&mut s, 200, &answer).await
-        }
-        Says::Rating {
-            difficulty,
-            confidence,
-        } => {
-            let answer = shaped(
-                provider,
-                vec![("difficulty", choice(difficulty, confidence))],
-            );
-            reply(&mut s, 200, &answer).await
-        }
         Says::TurnRoute {
             effort,
             intent,
@@ -338,9 +286,7 @@ fn documented(provider: DecisionProvider, path: &str, body: &Value) -> Result<()
     if body["model"] != model {
         return Err(format!("unknown model {}", body["model"]));
     }
-    let (opens, asked) = if is_rating(body) {
-        (Some("The person's first message"), 1)
-    } else if is_turn_route(body) {
+    let (opens, asked) = if is_turn_route(body) {
         (Some("Agent role:"), 2)
     } else if is_comment_wake(body) {
         (Some("Thread:"), 1)
@@ -428,15 +374,6 @@ fn shaped(provider: DecisionProvider, answers: Vec<(&str, Value)>) -> Value {
             "answers": keyed(answers),
             "usage": {"input_tokens": INPUT_TOKENS, "output_tokens": 3},
         }),
-    }
-}
-
-fn refused_rating(provider: DecisionProvider) -> Value {
-    match provider {
-        DecisionProvider::Gemini => refusal(provider),
-        DecisionProvider::OpenAi => json!({"answers": [{"type": "refusal", "name": "difficulty"}],
-                   "usage": {"input_tokens": INPUT_TOKENS}}),
-        DecisionProvider::Jev => json!({"answers": {}, "usage": {"input_tokens": INPUT_TOKENS}}),
     }
 }
 

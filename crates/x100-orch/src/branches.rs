@@ -1,6 +1,5 @@
 use std::path::{Path, PathBuf};
 
-use x100_core::agent::Position;
 use x100_core::codebase::{Branch, BranchStatus, CommitRecord};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
@@ -28,13 +27,6 @@ pub(crate) fn worktree_dir(git: &Git, agent: AgentId, task: Option<TaskId>) -> P
         Some(t) => git.task_worktree_path(agent, t),
         None => git.worktree_path(agent),
     }
-}
-
-pub(crate) fn hands_out(state: &ProjectState, agent: AgentId) -> bool {
-    state
-        .project()
-        .and_then(|p| p.team.position(agent))
-        .is_some_and(|p| matches!(p, Position::Lead { .. }))
 }
 
 pub(crate) fn commit(git: &Git, agent: AgentId) -> Result<(), String> {
@@ -319,7 +311,7 @@ pub(crate) fn drop_build_output(
 pub(crate) fn adopt(git: &Git, state: &ProjectState, clock: &dyn Clock) -> Vec<ProjectEvent> {
     let mut events = Vec::new();
     for a in state.agents() {
-        if hands_out(state, a.id) || !git.worktree_path(a.id).exists() {
+        if state.is_lead(a.id) || !git.worktree_path(a.id).exists() {
             continue;
         }
         let held: Vec<TaskId> = state

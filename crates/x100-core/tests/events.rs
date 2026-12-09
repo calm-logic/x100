@@ -5,8 +5,7 @@ use x100_core::action::{
     Action, ActionEvent, ActionKind, AskMeAbout, Classification, ClassifiedBy, Decision, Ended,
     Request, Risk, RoutineEgress,
 };
-use x100_core::agent::{Agent, AgentEvent, Position};
-use x100_core::appearance::{Appearance, Hue, Outline};
+use x100_core::agent::{Agent, AgentEvent};
 use x100_core::capacity::{Account, Backoff, UsageWindow};
 use x100_core::comment::{Comment, Target};
 use x100_core::credential::{
@@ -25,7 +24,7 @@ use x100_core::harness::{
 use x100_core::id::*;
 use x100_core::inbox::InboxItem;
 use x100_core::job::{DaemonJob, Interval, Job, JobEvent, ProjectJob, Schedule};
-use x100_core::ledger::{BudgetReached, Charge, ChargeSource, CostBasis, Payer};
+use x100_core::ledger::{Charge, ChargeSource, CostBasis};
 use x100_core::message::{Message, Route};
 use x100_core::money::{LongContext, Money, Percent, Price, Rates, Usage};
 use x100_core::objective::{
@@ -35,7 +34,6 @@ use x100_core::objective::{
 use x100_core::party::{Actor, Party};
 use x100_core::process::{Exposed, Process, ProcessEnd, ProcessName};
 use x100_core::project::{Identity, SettingChange, Settings};
-use x100_core::rating::{Difficulty, LeadRating, Rated};
 use x100_core::run::{
     Failure, Handoff, HandoffCause, InFlight, Incompatible, Lease, LeaseEvent, LeaseGrant,
     LeaseStart, RetireReason, Run, RunEvent, RunPurpose, TakeoverCause, Unfit, View,
@@ -45,7 +43,7 @@ use x100_core::skill::{SkillName, SkillOrigin, SkillScope, SkillVersion};
 use x100_core::spec::SpecLink;
 use x100_core::task::{Assignment, Opening, Outcome, Report, Task, TaskEvent, TaskFailure};
 use x100_core::time::Timestamp;
-use x100_core::tool::{Delegated, Delegatee, ToolCall};
+use x100_core::tool::{Delegated, ToolCall};
 use x100_core::wait::Wait;
 
 fn agent(n: u128) -> AgentId {
@@ -86,6 +84,7 @@ fn project_events() -> Vec<ProjectEvent> {
         after_merge: None,
         reflection: Default::default(),
         allowed: BTreeSet::from([hm().harness]),
+        effort: x100_core::effort::EffortRange::FULL,
     };
     let assignment = Assignment {
         delegator: Party::Builder,
@@ -95,7 +94,6 @@ fn project_events() -> Vec<ProjectEvent> {
         models: vec![],
         parent_tier: None,
         handed_from: None,
-        fresh: false,
     };
     let wait = Wait {
         id: WaitId::from_u128(1),
@@ -106,8 +104,6 @@ fn project_events() -> Vec<ProjectEvent> {
         P::Created {
             name: "Fernleaf".into(),
             lead: agent(0),
-            charter: "Own the outcome.".into(),
-            effort: EffortRange::FULL,
             settings,
         },
         P::CodeDirSet {
@@ -149,25 +145,8 @@ fn project_events() -> Vec<ProjectEvent> {
         },
         P::AgentAdded(Agent {
             id: agent(1),
-            role: "Tech".into(),
-            charter: "Build it.".into(),
-            position: Position::TeamLead {
-                effort: EffortRange::new(Effort::Medium, Effort::Max).unwrap(),
-                budget: Money::from_dollars(10),
-            },
-            appearance: Appearance {
-                outline: Outline::Hexagon,
-                hue: Some(Hue::Teal),
-            },
-            max_concurrency: 1,
+            name: "Tech".into(),
         }),
-        P::Agent {
-            agent: agent(1),
-            event: AgentEvent::AppearanceSet(Appearance {
-                outline: Outline::Shield,
-                hue: None,
-            }),
-        },
         P::Agent {
             agent: agent(1),
             event: AgentEvent::Delivered {
@@ -190,7 +169,7 @@ fn project_events() -> Vec<ProjectEvent> {
                 Incompatible::LoginFull {
                     login: Login("/home/b/.claude".into()),
                 },
-                Incompatible::Budget(BudgetReached::TeamLead(agent(1))),
+                Incompatible::Budget,
                 Incompatible::RoundOver(RoundNo(2)),
                 Incompatible::HarnessBlocked(HarnessId::from_u128(1)),
             ]),
@@ -335,14 +314,6 @@ fn project_events() -> Vec<ProjectEvent> {
             model: ModelName("jev-1.14.0".into()),
         }),
         P::OneOffCalled(OneOffCall {
-            id: OneOffCallId::from_u128(2),
-            purpose: OneOffPurpose::Rate {
-                message: MessageId::from_u128(1),
-            },
-            provider: DecisionProvider::Gemini,
-            model: ModelName("gemini-decision-1".into()),
-        }),
-        P::OneOffCalled(OneOffCall {
             id: OneOffCallId::from_u128(3),
             purpose: OneOffPurpose::RouteTurn { agent: agent(1) },
             provider: DecisionProvider::Jev,
@@ -368,25 +339,7 @@ fn project_events() -> Vec<ProjectEvent> {
             provider: DecisionProvider::Jev,
             model: ModelName("jev-1.14.0".into()),
         }),
-        P::OneOffCalled(OneOffCall {
-            id: OneOffCallId::from_u128(7),
-            purpose: OneOffPurpose::RateTask {
-                task: TaskId::from_u128(1),
-            },
-            provider: DecisionProvider::Gemini,
-            model: ModelName("gemini-decision-1".into()),
-        }),
-        P::LeadRated(LeadRating::new(TaskId::from_u128(1), Rated::NotConnected)),
-        P::LeadRated(LeadRating::new(
-            MessageId::from_u128(1),
-            Rated::Answered {
-                call: OneOffCallId::from_u128(2),
-                difficulty: Difficulty::VeryHard,
-                confidence: Percent::new(88).unwrap(),
-            },
-        )),
         P::Charged(Charge {
-            payer: Payer::TeamLead(agent(1)),
             source: ChargeSource::Turn {
                 lease: Lease::first(x100_core::id::RunId::from_u128(2)),
                 agent: agent(1),
@@ -401,7 +354,7 @@ fn project_events() -> Vec<ProjectEvent> {
             cost: Money::from_micros(400),
             basis: CostBasis::Listed,
         }),
-        P::BudgetReached(BudgetReached::Project),
+        P::BudgetSpent,
         P::BuilderNotice {
             agent: AgentId::from_u128(2),
             item: InboxItemId::from_u128(3),
@@ -514,7 +467,7 @@ fn project_events() -> Vec<ProjectEvent> {
             },
             does: ProjectJob::Delegate {
                 scheduled_by: agent(0),
-                to: agent(1),
+                name: "Smoke".into(),
                 title: "Smoke tests".into(),
                 ask: "Run them.".into(),
                 effort: Effort::Low,
@@ -532,13 +485,7 @@ fn project_events() -> Vec<ProjectEvent> {
             request: Request::Tool {
                 lease: Lease::first(x100_core::id::RunId::from_u128(2)),
                 call: ToolCall::Delegate {
-                    to: Delegatee::NewWorker {
-                        role: "QA".into(),
-                        charter: "Test.".into(),
-                        effort: None,
-                        manager: false,
-                        max_concurrency: None,
-                    },
+                    name: Some("QA".into()),
                     task: Delegated::New {
                         title: "Test".into(),
                         ask: "Test it.".into(),
@@ -551,7 +498,6 @@ fn project_events() -> Vec<ProjectEvent> {
                     priority: Default::default(),
                     models: vec![],
                     size: None,
-                    fresh: false,
                 },
             },
         }),
@@ -765,7 +711,9 @@ fn project_events() -> Vec<ProjectEvent> {
         P::StartedAgain {
             target: x100_core::control::StopTarget::Agent(agent(2)),
         },
-        P::SettingChanged(SettingChange::ReshapeTeam(true)),
+        P::SettingChanged(SettingChange::Effort(
+            EffortRange::new(Effort::Low, Effort::High).unwrap(),
+        )),
         P::SettingChanged(SettingChange::MergeReview(Some(true))),
         P::SettingChanged(SettingChange::MergeReview(None)),
         P::SettingChanged(SettingChange::Check(Some(
@@ -1013,53 +961,6 @@ fn project_events() -> Vec<ProjectEvent> {
         P::Lease {
             lease: Lease::first(x100_core::id::RunId::from_u128(1)),
             event: LeaseEvent::Stopped(x100_core::run::StopReason::AccessTakenBack),
-        },
-        P::TeamChanged(x100_core::team::TeamChanged {
-            action: Some(ActionId::from_u128(1)),
-            signals: vec![Seq(40)],
-            why: "The score stalled for two rounds.".into(),
-            steps: vec![
-                x100_core::team::TeamStep::Charter {
-                    agent: AgentId::from_u128(2),
-                    from: "Builds the site.".into(),
-                    to: "Builds and measures the site.".into(),
-                },
-                x100_core::team::TeamStep::Reinstate {
-                    agent: AgentId::from_u128(3),
-                },
-                x100_core::team::TeamStep::Demote {
-                    agent: AgentId::from_u128(3),
-                    parent: AgentId::from_u128(2),
-                    worker_effort: None,
-                    effort: EffortRange::new(Effort::Low, Effort::High).unwrap(),
-                    budget: Money::from_dollars(5),
-                },
-            ],
-            reverts: Some(Seq(41)),
-        }),
-        P::Agent {
-            agent: AgentId::from_u128(3),
-            event: AgentEvent::Reinstated,
-        },
-        P::Agent {
-            agent: AgentId::from_u128(3),
-            event: AgentEvent::Demoted {
-                parent: AgentId::from_u128(2),
-                effort: None,
-            },
-        },
-        P::Agent {
-            agent: AgentId::from_u128(2),
-            event: AgentEvent::CharterSet {
-                charter: "Builds and measures the site.".into(),
-            },
-        },
-        P::Agent {
-            agent: AgentId::from_u128(1),
-            event: AgentEvent::Delivered {
-                item: InboxItemId::from_u128(9),
-                what: InboxItem::TeamReverted { change: Seq(41) },
-            },
         },
         P::Agent {
             agent: AgentId::from_u128(1),
@@ -1309,9 +1210,8 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::BuildOutputKept { .. } => "BuildOutputKept",
         P::BranchRefreshed { .. } => "BranchRefreshed",
         P::OneOffCalled(_) => "OneOffCalled",
-        P::LeadRated(_) => "LeadRated",
         P::Charged(_) => "Charged",
-        P::BudgetReached(_) => "BudgetReached",
+        P::BudgetSpent => "BudgetSpent",
         P::BuilderNotice { .. } => "BuilderNotice",
         P::BuilderTaskEdited { .. } => "BuilderTaskEdited",
         P::TaskOpened { .. } => "TaskOpened",
@@ -1344,7 +1244,6 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::Resumed => "Resumed",
         P::Stopped(_) => "Stopped",
         P::StartedAgain { .. } => "StartedAgain",
-        P::TeamChanged(_) => "TeamChanged",
         P::AccessGranted(_) => "AccessGranted",
         P::AccessRevoked { .. } => "AccessRevoked",
         P::CodebaseAdded(_) => "CodebaseAdded",
@@ -1414,7 +1313,7 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 69);
+    round_trip(&project_events(), project_variant, 67);
 }
 
 #[test]

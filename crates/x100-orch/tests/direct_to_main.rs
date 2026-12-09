@@ -51,7 +51,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Feature R" }
 steps = [
-  { call = { post = { to = "{{input:Task}}", text = "Coder is on it.\nCoder: {{c.agent}}" } } },
+  { call = { post = { to = "{{input:Task}}", text = "Coder is on it." } } },
   { call = { delegate = { name = "Coder", task = { new = { title = "Part X", ask = "Build X.", attachments = [] } }, effort = "low" } } },
   { call = { delegate = { name = "Coder", task = { new = { title = "Part Y", ask = "Build Y.", attachments = [] } }, effort = "low" } } },
   { call = { delegate = { name = "Coder", task = { new = { title = "Part Z", ask = "Build Z.", attachments = [] } }, effort = "low" } }, save = "z" },
@@ -261,8 +261,12 @@ async fn children_land_on_main_as_accepted_and_a_parent_sent_back_closes_after_i
         .count();
     assert_eq!(reports, 2, "the thread shows both rounds of R's report");
 
-    let coder = agent(&s, "Coder");
     let z = parts[2];
+    let coder = s
+        .task(z)
+        .and_then(|t| t.state.assignment())
+        .map(|a| a.assignee)
+        .expect("Z has its Coder");
     assert!(
         w.log().iter().any(|e| matches!(
             &e.event,
@@ -312,7 +316,6 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Ship it" }
 steps = [
-  { call = { post = { to = "{{input:Task}}", text = "Coder: {{c.agent}}" } } },
   { call = { delegate = { name = "Coder", task = { new = { title = "Add the list", ask = "Add list.txt.", attachments = [] } }, effort = "low" } }, save = "a" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder adds the list.", done = 20 } } } },
 ]
@@ -507,7 +510,13 @@ async fn a_landing_that_conflicts_with_main_goes_back_to_its_assignee() {
     let s = w.state();
     assert!(done(&s, "First colour"));
     let second = s.task(titled(&s, "Second colour")).unwrap();
-    assert_eq!(second.state.worked_by(), Some(agent(&s, "Coder")));
+    let assignee = second
+        .state
+        .assignment()
+        .map(|a| a.assignee)
+        .expect("the second colour is assigned");
+    assert_eq!(s.agent(assignee).unwrap().name, "Coder");
+    assert_eq!(second.state.worked_by(), Some(assignee));
     assert_eq!(
         second.state.review(),
         Some(ReviewState::ChangesRequested(ChangesBy::Conflict)),

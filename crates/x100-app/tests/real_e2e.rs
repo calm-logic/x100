@@ -8,14 +8,14 @@ use std::time::{Duration, Instant};
 use common::{bounds, click, pump, quiet};
 use e2e::{Account, browser_check, git, keep_records, nothing_left, read_terminal};
 use gpui::{Entity, TestAppContext, VisualTestContext, WindowHandle};
-use serde_json::{Value, json};
+use serde_json::json;
 use x100_app::budget::BudgetTab;
 use x100_app::log::LogView;
 use x100_app::shell::Shell;
 use x100_app::tabs::{MainPanel, Tab};
 use x100_app::team::TeamView;
 use x100_client::{Client, Options};
-use x100_core::agent::{AgentState, Position};
+use x100_core::agent::AgentState;
 use x100_core::id::{ProjectId, TaskId};
 use x100_core::message::Route;
 use x100_core::spec::SpecLink;
@@ -158,17 +158,16 @@ impl Models {
             name: format!("mcp__x100__{name}"),
             input,
         };
-        let delegate = |to: Value, title: &str, ask: &str| {
+        let delegate = |name: &str, title: &str, ask: &str| {
             tool(
                 "delegate",
                 json!({
-                    "to": to,
+                    "name": name,
                     "task": { "new": { "title": title, "ask": ask, "attachments": [] } },
                     "effort": "low",
                 }),
             )
         };
-        let worker = |role: &str| json!({ "new_worker": { "role": role, "charter": format!("Writes the todo app's {role}.") } });
         let wait_on_it = |note: &str| {
             tool(
                 "wait",
@@ -193,14 +192,10 @@ impl Models {
         for reply in [
             tool(
                 "post",
-                json!({ "to": "lead", "text": "A todo app with an API. A Tech lead runs it: a worker each for the UI and the API.", "attachments": [] }),
-            ),
-            tool(
-                "form_team",
-                json!({ "team_leads": [{ "role": "Tech", "charter": "Builds the todo app.", "effort": { "min": "low", "max": "medium" }, "budget": 5000000 }] }),
+                json!({ "to": "lead", "text": "A todo app with an API. Tech runs it and delegates the UI and the API.", "attachments": [] }),
             ),
             delegate(
-                json!({ "child": "{{last:\"Tech\":\"}}" }),
+                "Tech",
                 "Build the todo app",
                 "index.html and its API, server.js, as the brief says.",
             ),
@@ -225,7 +220,7 @@ impl Models {
         }
         for reply in [
             delegate(
-                worker("UI"),
+                "UI",
                 "Write the UI",
                 "index.html, which keeps the todos through /api/todos.",
             ),
@@ -233,7 +228,7 @@ impl Models {
             Reply::Text("Waiting on the UI.".into()),
             accept(),
             delegate(
-                worker("API"),
+                "API",
                 "Write the API",
                 "server.js, serving index.html and /api/todos.",
             ),
@@ -449,21 +444,21 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
     let api = git(&project_dir, &["show", "main:server.js"]).expect("server.js is on main");
     assert!(api.contains("todos.json"), "server.js keeps no todos.json");
     let handed = p.children(lead);
-    assert!(!handed.is_empty(), "the project lead formed no lead");
-    let team = &p.project().unwrap().team;
+    assert!(!handed.is_empty(), "the project lead delegated to no one");
     for a in &handed {
         let worked: Vec<_> = p
             .children(*a)
             .iter()
-            .map(|w| p.agent(*w).unwrap().role.clone())
+            .map(|w| p.agent(*w).unwrap().name.clone())
             .collect();
-        assert!(
-            matches!(team.position(*a), Some(Position::TeamLead { .. })),
-            "the project lead's agent {a} is not a lead"
+        assert_eq!(
+            p.parent_of(*a),
+            Some(lead),
+            "the project lead did not delegate to {a}"
         );
         eprintln!(
             "The project lead formed {}, which started: {}",
-            p.agent(*a).unwrap().role,
+            p.agent(*a).unwrap().name,
             worked.join(", ")
         );
     }

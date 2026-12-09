@@ -1,12 +1,13 @@
 use x100_core::action::{ActionKind, ActionState, AskMeAbout, ClassifiedBy, Risk};
-use x100_core::agent::{AgentState, Waiting};
-use x100_core::effort::{Effort, EffortRange};
+use x100_core::agent::AgentState;
+use x100_core::effort::Effort;
 use x100_core::event::ProjectEvent;
-use x100_core::fold::{ChatItem, ProjectPart, ProjectState, Record};
+use x100_core::fold::{ChatItem, ProjectPart, ProjectState, Record, RunPhase};
 use x100_core::job::JobState;
-use x100_core::money::{Money, Percent};
+use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
 use x100_core::process::ProcessName;
+use x100_core::project::SettingChange;
 use x100_core::run::{
     EndReason, Failure, HandoffCause, InFlight, LeaseStart, LeaseState, PlannedReason,
     TakeoverCause,
@@ -20,56 +21,50 @@ fn scenario() -> (Fernleaf, ProjectState) {
     (f, state)
 }
 
-fn range(min: Effort, max: Effort) -> EffortRange {
-    EffortRange::new(min, max).unwrap()
-}
-
 fn dollars(micros: u64) -> Money {
     Money::from_micros(micros)
 }
 
 #[test]
-fn the_team_tab_shows_the_tree_with_each_agents_task_connection_and_range() {
+fn the_team_tab_shows_the_lineage_of_runs_with_each_runs_task_and_lease() {
     let (f, s) = scenario();
-    assert_eq!(s.children(f.lead), vec![f.tech, f.product, f.marketing]);
+    assert_eq!(
+        s.children(f.lead),
+        vec![f.tech, f.product, f.marketing, f.smoker]
+    );
     assert_eq!(s.children(f.tech), vec![f.backend, f.frontend]);
     assert_eq!(s.children(f.backend), vec![f.migrations]);
     assert_eq!(s.children(f.product), vec![f.research]);
     assert_eq!(s.children(f.marketing), vec![]);
 
-    let lead = s.row(f.lead).unwrap();
-    assert_eq!(lead.agent.role, "Lead");
-    assert_eq!(lead.agent.state, AgentState::Waiting(Waiting::OnWaits));
-    assert_eq!(lead.task.unwrap().task.title, "Launch Fernleaf");
-    assert_eq!(lead.progress, Some(Percent::new(60).unwrap()));
-    let lease = lead.lease.unwrap();
+    let rows = s.run_rows();
+    let row = |agent| {
+        rows.iter()
+            .rfind(|r| r.run.agent == agent)
+            .expect("the agent has a run")
+    };
+    let lead = row(f.lead);
+    assert_eq!(lead.name, "Lead");
+    assert_eq!(lead.title, s.project().unwrap().identity.name);
+    assert_eq!(lead.run.parent, None);
     assert_eq!(
-        (lease.grant.harness, &lease.grant.model, lease.grant.effort),
-        (opus().harness, &opus().model, Effort::High)
+        lead.lease.as_ref().map(|g| (g.harness, &g.model, g.effort)),
+        Some((opus().harness, &opus().model, Effort::High))
     );
-    assert_eq!(lead.effort, EffortRange::FULL);
 
-    let tech = s.row(f.tech).unwrap();
-    assert_eq!(tech.agent.role, "Tech");
-    assert_eq!(tech.parent, Some(f.lead));
-    assert_eq!(tech.task.unwrap().task.title, "Build the site");
-    assert_eq!(tech.progress, Some(Percent::new(75).unwrap()));
-    assert_eq!(tech.lease.unwrap().grant.model, gpt().model);
-    assert_eq!(tech.effort, range(Effort::Medium, Effort::Max));
+    let tech = row(f.tech);
+    assert_eq!(tech.name, "Tech");
+    assert_eq!(tech.title, "Build the site");
+    assert_eq!(tech.run.parent, Some(lead.run.id));
+    assert_eq!(tech.lease.as_ref().unwrap().model, gpt().model);
 
-    let marketing = s.row(f.marketing).unwrap();
-    assert_eq!(marketing.agent.state, AgentState::Idle);
-    assert!(marketing.task.is_none());
-    assert_eq!(marketing.effort, range(Effort::Low, Effort::Medium));
+    let backend = row(f.backend);
+    assert_eq!(backend.title, "Build the API");
+    assert_eq!(backend.run.parent, Some(tech.run.id));
+    assert_eq!(backend.phase, RunPhase::Warm);
+    assert_eq!(backend.lease.as_ref().unwrap().effort, Effort::High);
 
-    let backend = s.row(f.backend).unwrap();
-    assert_eq!(backend.agent.state, AgentState::Working);
-    assert_eq!(backend.task.unwrap().task.title, "Build the API");
-    assert_eq!(backend.progress, Some(Percent::new(80).unwrap()));
-    assert_eq!(backend.lease.unwrap().grant.effort, Effort::High);
-    assert_eq!(backend.effort, range(Effort::Medium, Effort::Max));
-
-    assert!(s.row(f.research).unwrap().lease.is_none());
+    assert_eq!(row(f.research).phase, RunPhase::Ended);
     assert_eq!(
         s.trail(f.migrations),
         vec![f.lead, f.tech, f.backend, f.migrations]
@@ -254,22 +249,12 @@ fn the_files_tab_shows_what_the_project_holds_and_the_log_the_removal() {
 }
 
 #[test]
-fn the_budget_tab_shows_spend_against_each_budget() {
+fn the_budget_tab_shows_spend_against_the_project_budget() {
     let (f, s) = scenario();
     let b = s.budget().unwrap();
-    assert_eq!(b.project.budget, Money::from_dollars(50));
-    assert_eq!(b.project.spent, dollars(7_295_090));
+    assert_eq!(b.project.budget, Money::from_dollars(60));
+    assert_eq!(b.project.spent, dollars(7_315_090));
     assert!(!b.project.stopped);
-
-    let tech = b.team_leads[&f.tech];
-    assert_eq!(tech.budget, Money::from_dollars(18));
-    assert_eq!(tech.spent, dollars(1_235_000));
-    assert!(!tech.stopped);
-    let product = b.team_leads[&f.product];
-    assert_eq!(product.spent, dollars(350_000));
-    let marketing = b.team_leads[&f.marketing];
-    assert_eq!(marketing.spent, dollars(5_000_090));
-    assert!(marketing.stopped);
 
     assert_eq!(b.agents[&f.lead].cost, dollars(710_000));
     assert_eq!(b.agents[&f.marketing].cost, dollars(5_000_000));
@@ -370,7 +355,7 @@ fn specs_settings_preview_and_the_sidebar() {
     assert_eq!(project.preview.as_deref(), Some("http://localhost:4321"));
 
     assert!(s.is_live());
-    assert_eq!(s.agent_count(), 8);
+    assert_eq!(s.agent_count(), 9);
 }
 
 #[test]
@@ -391,6 +376,12 @@ fn each_event_says_which_parts_of_the_interface_it_changed() {
             ProjectEvent::FileRemoved { file } => {
                 assert!(ch.parts.contains(&ProjectPart::Files));
                 assert!(ch.records.contains(&Record::File(*file)));
+            }
+            ProjectEvent::SettingChanged(SettingChange::Budget(_)) => {
+                assert_eq!(
+                    ch.parts.iter().copied().collect::<Vec<_>>(),
+                    vec![ProjectPart::Budget, ProjectPart::Log, ProjectPart::Settings]
+                );
             }
             ProjectEvent::SettingChanged(_) => {
                 assert_eq!(

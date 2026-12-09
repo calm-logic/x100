@@ -2,7 +2,6 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use x100_core::dice::{Dice, SeededDice};
 use x100_core::time::{Clock, FakeClock, Timestamp};
 use x100_jobs::SystemClock;
 
@@ -75,7 +74,6 @@ pub struct Config {
     pub wait_hold: std::time::Duration,
     pub upgrade_check: std::time::Duration,
     pub upgraded_from: Option<String>,
-    pub dice: Arc<dyn Dice>,
     pub claude_login: Option<PathBuf>,
     pub codex_login: Option<PathBuf>,
     pub antigravity_login: Option<PathBuf>,
@@ -111,7 +109,6 @@ impl Config {
             wait_hold: x100_orch::WAIT_HOLD,
             upgrade_check: UPGRADE_CHECK,
             upgraded_from: None,
-            dice: Arc::new(x100_orch::OsDice),
             claude_login: home_dir(".claude", |k| std::env::var_os(k)),
             codex_login: home_dir(".codex", |k| std::env::var_os(k)),
             antigravity_login: home_dir(".gemini/antigravity-cli", |k| std::env::var_os(k)),
@@ -142,7 +139,7 @@ impl Config {
     ) -> Result<Self, String> {
         let (mut data, mut scripts, mut fake, mut clock) = (None, None, None, None);
         let (mut claude, mut codex, mut antigravity, mut root) = (None, None, None, None);
-        let (mut sandbox, mut helper, mut seed, mut hold) = (None, None, None, None);
+        let (mut sandbox, mut helper, mut hold) = (None, None, None);
         let mut orchestrate = None;
         let (mut check, mut upgraded) = (None, None);
         let mut args = args.into_iter();
@@ -159,7 +156,6 @@ impl Config {
                 Some("--sandbox") => &mut sandbox,
                 Some("--sandbox-helper") => &mut helper,
                 Some("--orchestrate-helper") => &mut orchestrate,
-                Some("--seed") => &mut seed,
                 Some("--wait-hold-secs") => &mut hold,
                 Some("--upgrade-check-ms") => &mut check,
                 Some("--upgraded-from") => &mut upgraded,
@@ -239,13 +235,6 @@ impl Config {
             config.github_git_base = base;
         }
         config.github_client_id = text(GITHUB_CLIENT_ID_ENV).filter(|id| !id.trim().is_empty());
-        if let Some(seed) = seed {
-            let seed: u64 = seed
-                .to_str()
-                .and_then(|s| s.parse().ok())
-                .ok_or("--seed needs a whole number")?;
-            config.dice = Arc::new(SeededDice::new(seed));
-        }
         if let Some(hold) = hold {
             if config.scripts_dir.is_none() {
                 return Err(
@@ -465,17 +454,6 @@ mod tests {
         let alone = |k: &str| (k == PROXY_UPSTREAM_CA_ENV).then(|| OsString::from("/t/ca.pem"));
         assert!(Config::from_args(["--data-dir".into(), "/d".into()], alone).is_err());
         let args = ["--data-dir", "/d", "--sandbox", "chroot"];
-        assert!(Config::from_args(args.map(OsString::from), no_env).is_err());
-    }
-
-    #[test]
-    fn a_seed_makes_the_dice_repeat() {
-        let rolls = |c: &Config| (0..4).map(|_| c.dice.roll()).collect::<Vec<_>>();
-        let args = ["--data-dir", "/d", "--seed", "7"];
-        let a = Config::from_args(args.map(OsString::from), no_env).unwrap();
-        let b = Config::from_args(args.map(OsString::from), no_env).unwrap();
-        assert_eq!(rolls(&a), rolls(&b));
-        let args = ["--data-dir", "/d", "--seed", "seven"];
         assert!(Config::from_args(args.map(OsString::from), no_env).is_err());
     }
 

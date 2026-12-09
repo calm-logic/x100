@@ -377,11 +377,30 @@ async fn every_connection_runs_contained_in_its_agents_sandbox() {
         "the project lead's own file is on main"
     );
 
+    let s = until(&client, a, "Ops's and Shipper's connections end", |p| {
+        p.agents()
+            .filter(|x| x.name == "Ops" || x.name == "Shipper")
+            .flat_map(|x| x.leases.iter())
+            .all(|d| !p.lease(*d).unwrap().state.is_live())
+            .then(|| p.clone())
+    })
+    .await;
+    for name in ["Ops", "Shipper"] {
+        let agent = s.agents().find(|x| x.name == name).unwrap();
+        assert!(!agent.leases.is_empty(), "{name} had a connection");
+        assert!(
+            agent
+                .leases
+                .iter()
+                .all(|d| !s.lease(*d).unwrap().state.is_live()),
+            "{name}'s connection ended with its task"
+        );
+    }
     let anchors: Vec<u32> = env.recorded_sandboxes().iter().map(|(_, p)| *p).collect();
     assert_eq!(
         anchors.len(),
-        4,
-        "one sandbox for each project lead, one for the lead and one for the worker"
+        2,
+        "one sandbox for each project lead; Ops's and Shipper's ended with their connections"
     );
     daemon.terminate();
     gone(&anchors).await;

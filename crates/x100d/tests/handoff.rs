@@ -104,7 +104,7 @@ async fn a_killed_connection_is_taken_over_by_the_other_provider_which_finishes_
     assert_eq!(rig.provider(old.lease), CHEAP);
     assert_eq!(rig.provider(new.lease), DEAR, "the other provider");
     let s = rig.state();
-    let range = s.project().unwrap().team.effort(lead).unwrap();
+    let range = s.project().unwrap().settings.effort;
     let needs = s.task(task).unwrap().state.assignment().unwrap().effort;
     assert!(
         range.admits(new.grant.effort, needs),

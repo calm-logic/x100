@@ -11,7 +11,6 @@ use crate::codebase::{Branch, BranchStatus, Codebase, CommitRecord};
 use crate::comment::Comment;
 use crate::control::{Stop, StopTarget};
 use crate::credential::CredentialUse;
-use crate::effort::EffortRange;
 use crate::environment::Environment;
 use crate::evidence::EvidenceItem;
 use crate::file::FileRef;
@@ -22,20 +21,18 @@ use crate::id::{
     TaskId,
 };
 use crate::job::{Job, JobEvent, ProjectJob};
-use crate::ledger::{BudgetReached, Charge};
+use crate::ledger::Charge;
 use crate::message::Message;
 use crate::objective::{Objective, Round, RoundEvent, RoundNo};
 use crate::party::Party;
 use crate::process::{Exposed, Process, ProcessEnd, ProcessName};
 use crate::project::{Identity, Opened, SettingChange, Settings};
-use crate::rating::LeadRating;
 use crate::review::{Approval, CheckRun, Remade};
 use crate::run::{Lease, LeaseEvent, LeaseGrant, Run, RunEvent};
 use crate::sandbox::BuildOutput;
 use crate::signal::Reflection;
 use crate::skill::{SkillName, SkillOrigin, SkillScope, SkillVersion};
 use crate::task::{Opening, Task, TaskEvent};
-use crate::team::TeamChanged;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -43,8 +40,6 @@ pub enum ProjectEvent {
     Created {
         name: String,
         lead: AgentId,
-        charter: String,
-        effort: EffortRange,
         settings: Settings,
     },
     CodeDirSet {
@@ -103,9 +98,8 @@ pub enum ProjectEvent {
         commit: CommitId,
     },
     OneOffCalled(OneOffCall),
-    LeadRated(LeadRating),
     Charged(Charge),
-    BudgetReached(BudgetReached),
+    BudgetSpent,
 
     BuilderNotice {
         agent: AgentId,
@@ -197,8 +191,6 @@ pub enum ProjectEvent {
     StartedAgain {
         target: StopTarget,
     },
-
-    TeamChanged(TeamChanged),
 
     AccessGranted(Grant),
     AccessRevoked {

@@ -168,7 +168,7 @@ pub(super) fn plan(
         })
     });
     let daemon = using.shared.as_ref().map(|s| s.daemon.state());
-    let (clock, dice) = (w.clock(), w.dice());
+    let clock = w.clock();
     w.read(|s| {
         let ctx = Ctx {
             project_id: Some(ctx.id),
@@ -178,7 +178,6 @@ pub(super) fn plan(
             now: clock.now(),
             settings: &using.settings,
             clock,
-            dice,
             file_stored,
             homebox: using.homebox.as_ref(),
             unmerged,
@@ -333,7 +332,7 @@ pub(super) fn execute(
                     Ok(None) => {}
                     Err(e) => return fail(head, e),
                 }
-            } else if !w.read(|s| branches::hands_out(s, *commit_agent))
+            } else if !w.read(|s| s.is_lead(*commit_agent))
                 && let Err(e) = branches::commit(g, *commit_agent)
             {
                 return fail(head, e);

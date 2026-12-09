@@ -1,5 +1,4 @@
-use super::{MINUTE, deploy_skill, range};
-use crate::agent::{Agent, Position};
+use super::{MINUTE, deploy_skill};
 use crate::effort::{Effort, EffortRange};
 use crate::event::ProjectEvent;
 use crate::file::{ContentHash, FileRef};
@@ -13,9 +12,8 @@ use crate::project::{Identity, Settings};
 use crate::run::{Lease, LeaseEvent, LeaseStart};
 use crate::spec::SpecLink;
 use crate::task::{Assignment, Opening as TaskOpening, Task};
-use crate::team::TeamLeadSpec;
 use crate::testing::{CLAUDE, CODEX, LogBuilder, gpt, opus, sonnet};
-use crate::tool::{JobRequest, Recipient, ToolCall};
+use crate::tool::{JobRequest, Recipient};
 
 pub(super) struct Opening {
     pub(super) lead: AgentId,
@@ -58,14 +56,13 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         after_merge: None,
         reflection: Default::default(),
         allowed: [CLAUDE, CODEX].into(),
+        effort: EffortRange::FULL,
     };
     b.push(
         Actor::Builder,
         ProjectEvent::Created {
             name: "Fernleaf".into(),
             lead,
-            charter: "Own Fernleaf's launch, from brief to a live site.".into(),
-            effort: EffortRange::FULL,
             settings,
         },
     );
@@ -142,7 +139,6 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
                 models: vec![],
                 parent_tier: None,
                 handed_from: None,
-                fresh: false,
             }),
         },
     );
@@ -153,65 +149,26 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         Effort::High,
         LeaseStart::NewTask { task: brief },
     );
-    let mut team_leads = Vec::new();
     let (mut site, mut prd, mut question) = (brief, brief, brief_message);
+    let (mut tech, mut product) = (lead, lead);
     b.turn(dc, 420_000, |b| {
-        b.post_lead(dc, "On it: BRD first, then a team.", None);
-        let specs = [
-            ("Tech", range(Effort::Medium, Effort::Max), 15),
-            ("Product", range(Effort::Low, Effort::High), 8),
-            ("Marketing", range(Effort::Low, Effort::Medium), 5),
-        ]
-        .map(|(role, effort, dollars)| TeamLeadSpec {
-            role: role.into(),
-            charter: format!("{role} for Fernleaf."),
-            effort,
-            budget: Money::from_dollars(dollars),
-        });
-        let call = ToolCall::FormTeam {
-            team_leads: specs.to_vec(),
-        };
-        b.tool(dc, call, |b| {
-            for spec in specs {
-                let id = b.id(AgentId::new);
-                let agent = Agent {
-                    id,
-                    role: spec.role,
-                    charter: spec.charter,
-                    position: Position::TeamLead {
-                        effort: spec.effort,
-                        budget: spec.budget,
-                    },
-                    appearance: b.child_look(lead, id),
-                    max_concurrency: 1,
-                };
-                b.push(Actor::Agent(lead), ProjectEvent::AgentAdded(agent));
-                team_leads.push(id);
-            }
-        });
-        site = b.delegate(
+        b.post_lead(dc, "On it: BRD first, then the work.", None);
+        (site, tech) = b.delegate(
             dc,
-            team_leads[0],
+            "Tech",
             "Build the site",
             "Astro site with a waitlist.",
             Effort::Medium,
         );
-        prd = b.delegate(
-            dc,
-            team_leads[1],
-            "Write the PRD",
-            "From the BRD.",
-            Effort::Low,
-        );
+        (prd, product) = b.delegate(dc, "Product", "Write the PRD", "From the BRD.", Effort::Low);
         question = b.post_lead(dc, "Forest greens or ocean blues?", None);
         b.wait(
             dc,
             brief,
-            "BRD drafted, team formed. Waiting on the palette.",
+            "BRD drafted, site and PRD delegated. Waiting on the palette.",
             15,
         );
     });
-    let [tech, product, marketing] = [team_leads[0], team_leads[1], team_leads[2]];
 
     let dt = b.grant_lease(
         tech,
@@ -222,14 +179,14 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
     let (mut api, mut backend, mut landing, mut frontend) = (site, tech, site, tech);
     b.turn(dt, 310_000, |b| {
         b.load_skill(dt, deploy_skill(), 2);
-        (api, backend) = b.delegate_new(
+        (api, backend) = b.delegate(
             dt,
             "Backend",
             "Build the API",
             "Waitlist API.",
             Effort::Medium,
         );
-        (landing, frontend) = b.delegate_new(
+        (landing, frontend) = b.delegate(
             dt,
             "Frontend",
             "Build the landing page",
@@ -247,7 +204,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
     );
     let (mut competitors, mut research, mut lead_question) = (prd, product, question);
     b.turn(dp, 120_000, |b| {
-        (competitors, research) = b.delegate_new(
+        (competitors, research) = b.delegate(
             dp,
             "Research",
             "Research competitors",
@@ -278,11 +235,11 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
     b.advance(20 * MINUTE);
     let answer = b.builder_says("Forest greens.", Some(question));
     let mut smoke_job = JobId::from_u128(0);
-    let mut copy = brief;
+    let (mut copy, mut marketing) = (brief, lead);
     b.turn(dc, 180_000, |b| {
-        copy = b.delegate(
+        (copy, marketing) = b.delegate(
             dc,
-            marketing,
+            "Marketing",
             "Write the launch copy",
             "Short and warm.",
             Effort::Low,
@@ -292,7 +249,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
             every: Interval::new(24 * 60 * MINUTE).expect("not zero"),
         };
         let does = JobRequest::Delegate {
-            to: tech,
+            name: Some("Tech".into()),
             title: "Run the smoke tests".into(),
             ask: "Every morning.".into(),
             effort: Effort::Low,

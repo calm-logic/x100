@@ -75,6 +75,7 @@ impl Run {
                 .expect("the script's harness")
         });
         let settings = Settings {
+            effort: x100_core::effort::EffortRange::FULL,
             ask_me_about: AskMeAbout::HighRiskOnly,
             budget: Money::from_dollars(50),
 
@@ -196,7 +197,7 @@ fn assignee(s: &ProjectState, title: &str) -> x100_core::id::AgentId {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_nearly_spent_window_queues_new_workers_until_its_reset_then_starts_them_in_order() {
+async fn a_nearly_spent_window_queues_new_agents_until_its_reset_then_starts_them_in_order() {
     let run = Run::start(SCRIPT).await;
     run.client
         .request(SendChat {
@@ -255,7 +256,7 @@ async fn a_nearly_spent_window_queues_new_workers_until_its_reset_then_starts_th
     let long = s.agent(assignee(&s, "long-one")).unwrap();
     assert_eq!(long.leases.len(), 1);
     assert_eq!(s.lease(long.leases[0]).unwrap().turns, 2);
-    let dev = s.agents().find(|a| a.role == "Dev").unwrap().id;
+    let dev = s.agents().find(|a| a.name == "Dev").unwrap().id;
     assert!(
         !run.log().await.iter().any(|e| matches!(
             &e.event,
@@ -475,6 +476,7 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
         .await
         .unwrap();
     let settings = Settings {
+        effort: x100_core::effort::EffortRange::FULL,
         ask_me_about: AskMeAbout::HighRiskOnly,
         budget: Money::from_dollars(50),
 
@@ -685,7 +687,7 @@ async fn a_limit_through_the_daemon_spends_the_login_until_the_time_in_the_zone_
         .unwrap();
     run.until("Dev is queued for the reset", |s| {
         s.agents()
-            .any(|a| a.role == "Dev" && matches!(a.state, AgentState::Waiting(Waiting::ForRoom(_))))
+            .any(|a| a.name == "Dev" && matches!(a.state, AgentState::Waiting(Waiting::ForRoom(_))))
     })
     .await;
     run.settle().await;
@@ -703,7 +705,7 @@ async fn a_limit_through_the_daemon_spends_the_login_until_the_time_in_the_zone_
     assert_eq!(window.limit.as_deref(), Some(SAID));
     assert!(run.client.with_state(|s| s.daemon.cool_offs().is_empty()));
     let s = run.state();
-    let dev = s.agents().find(|a| a.role == "Dev").unwrap();
+    let dev = s.agents().find(|a| a.name == "Dev").unwrap();
     assert_eq!(dev.leases.len(), 1, "no retry before the reset");
     let lines = run.lines().await;
     let queued = lines
@@ -751,6 +753,7 @@ async fn a_reset_that_fell_due_while_the_daemon_was_stopped_fires_when_it_starts
     uncontained_if_no_sandbox(&client).await;
     let harness = client.with_state(|s| s.daemon.harnesses().next().map(|h| h.id).unwrap());
     let settings = Settings {
+        effort: x100_core::effort::EffortRange::FULL,
         ask_me_about: AskMeAbout::HighRiskOnly,
         budget: Money::from_dollars(50),
 

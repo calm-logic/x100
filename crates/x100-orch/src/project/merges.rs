@@ -74,13 +74,13 @@ impl Loop {
         Ok(head)
     }
 
-    pub(super) fn carry_after_merge(&mut self, fresh: bool) {
+    pub(super) fn carry_after_merge(&mut self, just_merged: bool) {
         if let Some(run) = self.ctx.store.log.with_state(crate::after_merge::Run::of) {
             self.after_merges.spawn(crate::after_merge::carry(
                 Arc::clone(&self.shared),
                 Arc::clone(&self.ctx),
                 run,
-                fresh,
+                just_merged,
             ));
         }
     }

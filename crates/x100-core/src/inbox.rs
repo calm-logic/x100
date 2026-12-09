@@ -52,9 +52,6 @@ pub enum InboxItem {
         agent: AgentId,
         why: Vec<Incompatible>,
     },
-    BudgetReached {
-        team_lead: AgentId,
-    },
     Nudge {
         task: TaskId,
         turns: u32,
@@ -68,9 +65,6 @@ pub enum InboxItem {
     },
     Stopped {
         task: TaskId,
-    },
-    TeamReverted {
-        change: Seq,
     },
     NotMerged {
         task: TaskId,

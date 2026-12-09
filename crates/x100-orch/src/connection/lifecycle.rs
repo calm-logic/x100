@@ -109,8 +109,7 @@ impl Actor_ {
                         task.map_or(LeaseStart::Wake, |task| LeaseStart::NewTask { task })
                     }
                 };
-                let is_lead = s.project().is_some_and(|p| p.team.lead() == agent);
-                let purpose = if is_lead && self_task.is_none() {
+                let purpose = if s.is_lead(agent) && self_task.is_none() {
                     RunPurpose::Lead
                 } else {
                     RunPurpose::Work
@@ -120,14 +119,9 @@ impl Actor_ {
                     .and_then(|t| s.task(t))
                     .and_then(|r| r.state.assignment())
                     .and_then(|a| a.parent_run)
+                    .or_else(|| s.parent_run_of(agent))
                     .filter(|_| purpose == RunPurpose::Work);
-                let long_cache = matches!(
-                    s.project().and_then(|p| p.team.position(agent)),
-                    Some(
-                        x100_core::agent::Position::Lead { .. }
-                            | x100_core::agent::Position::TeamLead { .. }
-                    )
-                );
+                let long_cache = s.delegates(agent);
                 (
                     why,
                     s.agent(agent).and_then(|a| a.leases.last().copied()),
@@ -179,7 +173,7 @@ impl Actor_ {
         let (dir, hands_out) = self
             .read(move |s| {
                 let dir = git_of(s).map(|g| branches::worktree_dir(&g, agent, task));
-                (dir, branches::hands_out(s, agent))
+                (dir, s.is_lead(agent))
             })
             .await;
         let Some(dir) = dir else {

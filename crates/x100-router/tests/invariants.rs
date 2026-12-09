@@ -2,13 +2,12 @@ mod common;
 
 use common::*;
 use proptest::prelude::*;
-use x100_core::agent::{Agent, AgentEvent, Position};
+use x100_core::agent::Agent;
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{DaemonEvent, ProjectEvent};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::harness::{CoolOff, HarnessModel, Machine, ProviderFailure};
 use x100_core::id::{AgentId, HarnessId, JobId};
-use x100_core::ledger::{Budgets, Payer, Spend};
 use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
 use x100_core::project::SettingChange;
@@ -20,10 +19,9 @@ const CAP: u32 = 3;
 
 #[derive(Debug, Clone)]
 enum Op {
-    Charge { who: usize, micros: u64 },
-    SetBudget { team_lead: usize, dollars: u64 },
+    Charge { micros: u64 },
     SetTotal { dollars: u64 },
-    SetRange { who: usize, a: Effort, b: Effort },
+    SetRange { a: Effort, b: Effort },
     Allow { which: usize, on: bool },
     CoolOff { which: usize, on: bool },
     Turn { who: usize, effort: Effort },
@@ -35,10 +33,9 @@ fn effort() -> impl Strategy<Value = Effort> {
 
 fn op() -> impl Strategy<Value = Op> {
     prop_oneof![
-        (0..4usize, 0..4_000_000u64).prop_map(|(who, micros)| Op::Charge { who, micros }),
-        (0..2usize, 0..25u64).prop_map(|(team_lead, dollars)| Op::SetBudget { team_lead, dollars }),
+        (0..4_000_000u64).prop_map(|micros| Op::Charge { micros }),
         (0..60u64).prop_map(|dollars| Op::SetTotal { dollars }),
-        (0..4usize, effort(), effort()).prop_map(|(who, a, b)| Op::SetRange { who, a, b }),
+        (effort(), effort()).prop_map(|(a, b)| Op::SetRange { a, b }),
         (0..2usize, any::<bool>()).prop_map(|(which, on)| Op::Allow { which, on }),
         (0..3usize, any::<bool>()).prop_map(|(which, on)| Op::CoolOff { which, on }),
         (0..4usize, effort()).prop_map(|(who, effort)| Op::Turn { who, effort }),
@@ -60,51 +57,22 @@ struct Run {
 
 impl Run {
     fn new() -> Run {
-        let mut p = Project::new(
-            &HARNESSES,
-            EffortRange::FULL,
-            Money::from_dollars(10),
-            Money::from_dollars(30),
-        );
-        let (lead, team_lead) = (p.lead, p.team_lead);
+        let mut p = Project::new(&HARNESSES, EffortRange::FULL, Money::from_dollars(30));
+        let (lead, tech) = (p.lead, p.tech);
         let other = AgentId::from_u128(3);
         let worker = AgentId::from_u128(4);
-        let add = |p: &mut Project, id, role: &str, position| {
+        for (id, name) in [(other, "Product"), (worker, "Backend")] {
             p.b.push(
                 Actor::Agent(lead),
                 ProjectEvent::AgentAdded(Agent {
                     id,
-                    role: role.into(),
-                    charter: "c".into(),
-                    position,
-                    appearance: Default::default(),
-                    max_concurrency: 1,
+                    name: name.into(),
                 }),
-            )
-        };
-        add(
-            &mut p,
-            other,
-            "Product",
-            Position::TeamLead {
-                effort: EffortRange::FULL,
-                budget: Money::from_dollars(10),
-            },
-        );
-        add(
-            &mut p,
-            worker,
-            "Backend",
-            Position::Worker {
-                parent: team_lead,
-                effort: None,
-                manager: false,
-                budget: None,
-            },
-        );
+            );
+        }
         Run {
             p,
-            agents: [lead, team_lead, other, worker],
+            agents: [lead, tech, other, worker],
             cooling: Vec::new(),
         }
     }
@@ -136,45 +104,14 @@ impl Run {
     }
 
     fn apply(&mut self, op: &Op) -> Result<(), TestCaseError> {
-        let team_leads = [self.agents[1], self.agents[2]];
         match *op {
-            Op::Charge { who, micros } => {
-                let payer = self.team().payer(self.agents[who]).unwrap();
-                self.p.spend(payer, micros);
-            }
-            Op::SetBudget { team_lead, dollars } => {
-                let team = self.team().clone();
-                let op = x100_core::team::TeamOp::SetBudget {
-                    agent: team_leads[team_lead],
-                    budget: Money::from_dollars(dollars),
-                };
-                let settings = &self.state().project().unwrap().settings;
-                if Budgets::in_force(settings, &team.apply(&op).unwrap())
-                    .check_team_leads()
-                    .is_ok()
-                {
-                    self.agent_event(
-                        team_leads[team_lead],
-                        AgentEvent::BudgetSet(Money::from_dollars(dollars)),
-                    );
-                }
-            }
+            Op::Charge { micros } => self.p.spend(micros),
             Op::SetTotal { dollars } => {
-                let mut settings = self.state().project().unwrap().settings.clone();
-                settings.budget = Money::from_dollars(dollars);
-                if Budgets::in_force(&settings, self.team())
-                    .check_team_leads()
-                    .is_ok()
-                {
-                    self.setting(SettingChange::Budget(Money::from_dollars(dollars)));
-                }
+                self.setting(SettingChange::Budget(Money::from_dollars(dollars)))
             }
-            Op::SetRange { who, a, b } => {
-                self.agent_event(
-                    self.agents[who],
-                    AgentEvent::EffortSet(EffortRange::new(a.min(b), a.max(b)).unwrap()),
-                );
-            }
+            Op::SetRange { a, b } => self.setting(SettingChange::Effort(
+                EffortRange::new(a.min(b), a.max(b)).unwrap(),
+            )),
             Op::Allow { which, on } => self.setting(SettingChange::Allow {
                 harness: HARNESSES[which],
                 allowed: on,
@@ -191,16 +128,6 @@ impl Run {
         Ok(())
     }
 
-    fn team(&self) -> &x100_core::team::Team {
-        &self.state().project().unwrap().team
-    }
-
-    fn agent_event(&mut self, agent: AgentId, event: AgentEvent) {
-        self.p
-            .b
-            .push(Actor::Builder, ProjectEvent::Agent { agent, event });
-    }
-
     fn setting(&mut self, change: SettingChange) {
         self.p
             .b
@@ -208,7 +135,7 @@ impl Run {
     }
 
     fn turn(&mut self, agent: AgentId, effort: Effort) -> Result<(), TestCaseError> {
-        let from = match self.team().parent(agent) {
+        let from = match self.state().parent_of(agent) {
             Some(parent) => Party::Agent(parent),
             None => Party::Builder,
         };
@@ -335,25 +262,13 @@ fn compatible(
     holds_slot: bool,
 ) -> bool {
     let project = state.project().unwrap();
-    let range = project.team.effort(agent).unwrap();
+    let range = project.settings.effort;
     let rule1 = range.admits(effort, needs(state, agent, range));
     let rule2 = project.settings.allowed.contains(&of.harness);
     let rule4 = daemon.cooling_off(of).is_none();
     let others = state.live_leases().filter(|d| d.run.agent != agent).count() as u32;
     let rule6 = holds_slot || others < CAP;
-    let view = state.budget().unwrap();
-    let spend = Spend {
-        project: view.project.spent,
-        team_leads: view
-            .team_leads
-            .iter()
-            .map(|(id, l)| (*id, l.spent))
-            .collect(),
-    };
-    let payer: Payer = project.team.payer(agent).unwrap();
-    let rule7 = Budgets::in_force(&project.settings, &project.team)
-        .admits(&spend, payer)
-        .is_ok();
+    let rule7 = x100_core::ledger::admits(project.settings.budget, state.spent()).is_ok();
     rule1 && rule2 && rule4 && rule6 && rule7
 }
 

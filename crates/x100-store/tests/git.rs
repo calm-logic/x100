@@ -1131,7 +1131,7 @@ fn the_daemons_commit_works_from_a_worktree_with_a_private_store() {
 fn a_worktree_put_back_before_a_merge_names_what_committing_it_would_undo() {
     let (dir, git) = project_with_history();
     let main = dir.path();
-    let team_lead = git
+    let delegator = git
         .create_worktree(AgentId::from_u128(4), "x100/lead", "main")
         .unwrap();
     let worker = git
@@ -1143,7 +1143,7 @@ fn a_worktree_put_back_before_a_merge_names_what_committing_it_would_undo() {
     fs::remove_file(worker.join("src/old.rs")).unwrap();
     git.commit(&worker, "x100: work of worker").unwrap();
     sh(
-        &team_lead,
+        &delegator,
         &[
             "merge",
             "--no-ff",
@@ -1153,23 +1153,23 @@ fn a_worktree_put_back_before_a_merge_names_what_committing_it_would_undo() {
             "x100/worker",
         ],
     );
-    let merge = sh(&team_lead, &["rev-parse", "HEAD"]).trim().to_owned();
-    write(&team_lead.join("later.txt"), "the lead's later\n");
-    git.commit(&team_lead, "x100: work of lead").unwrap();
+    let merge = sh(&delegator, &["rev-parse", "HEAD"]).trim().to_owned();
+    write(&delegator.join("later.txt"), "the lead's later\n");
+    git.commit(&delegator, "x100: work of lead").unwrap();
     assert_eq!(
-        git.undone_merges(&team_lead).unwrap(),
+        git.undone_merges(&delegator).unwrap(),
         vec![],
         "a clean worktree undoes nothing"
     );
 
-    sh(&team_lead, &["checkout", "main", "--", "."]);
-    fs::remove_file(team_lead.join("merged.txt")).unwrap();
-    fs::remove_file(team_lead.join("later.txt")).unwrap();
+    sh(&delegator, &["checkout", "main", "--", "."]);
+    fs::remove_file(delegator.join("merged.txt")).unwrap();
+    fs::remove_file(delegator.join("later.txt")).unwrap();
     write(
-        &team_lead.join("src/main.rs"),
+        &delegator.join("src/main.rs"),
         "fn main() { println!(\"own\"); }\n",
     );
-    let undone = git.undone_merges(&team_lead).unwrap();
+    let undone = git.undone_merges(&delegator).unwrap();
     let named: Vec<(&str, &str, &str)> = undone
         .iter()
         .map(|u| (u.path.as_str(), u.merge.0.as_str(), u.subject.as_str()))
@@ -1183,8 +1183,8 @@ fn a_worktree_put_back_before_a_merge_names_what_committing_it_would_undo() {
         ],
         "each file the merge changed and the worktree puts back, and nothing else"
     );
-    assert!(!team_lead.join("merged.txt").exists());
-    assert_eq!(sh(&team_lead, &["rev-parse", "x100/lead^"]).trim(), merge);
+    assert!(!delegator.join("merged.txt").exists());
+    assert_eq!(sh(&delegator, &["rev-parse", "x100/lead^"]).trim(), merge);
     let _ = main;
 }
 
@@ -1192,7 +1192,7 @@ fn a_worktree_put_back_before_a_merge_names_what_committing_it_would_undo() {
 fn a_sandbox_tip_that_does_not_follow_its_branch_is_named_not_compared_with_the_old_tip() {
     let (_dir, git) = project_with_history();
     let project = git.project_dir().to_owned();
-    let team_lead = git
+    let delegator = git
         .create_worktree(AgentId::from_u128(4), "x100/lead", "main")
         .unwrap();
     let worker = git
@@ -1201,7 +1201,7 @@ fn a_sandbox_tip_that_does_not_follow_its_branch_is_named_not_compared_with_the_
     write(&worker.join("merged.txt"), "the worker's\n");
     git.commit(&worker, "x100: work of worker").unwrap();
     sh(
-        &team_lead,
+        &delegator,
         &[
             "merge",
             "--no-ff",
@@ -1211,7 +1211,7 @@ fn a_sandbox_tip_that_does_not_follow_its_branch_is_named_not_compared_with_the_
             "x100/worker",
         ],
     );
-    let daemon_tip = sh(&team_lead, &["rev-parse", "HEAD"]).trim().to_owned();
+    let daemon_tip = sh(&delegator, &["rev-parse", "HEAD"]).trim().to_owned();
     let main = sh(&project, &["rev-parse", "main"]).trim().to_owned();
     let agent_tip = sh(
         &project,
@@ -1226,11 +1226,11 @@ fn a_sandbox_tip_that_does_not_follow_its_branch_is_named_not_compared_with_the_
     )
     .trim()
     .to_owned();
-    let p = git.private_for(&team_lead, "x100/lead").unwrap();
+    let p = git.private_for(&delegator, "x100/lead").unwrap();
     write(&own_ref(&p), &format!("{agent_tip}\n"));
-    sh(&team_lead, &["read-tree", "-u", "--reset", "main"]);
+    sh(&delegator, &["read-tree", "-u", "--reset", "main"]);
 
-    let err = git.undone_merges(&team_lead).unwrap_err().to_string();
+    let err = git.undone_merges(&delegator).unwrap_err().to_string();
     assert!(
         err.contains("does not follow"),
         "the import refusal is named: {err}"
@@ -1245,7 +1245,7 @@ fn a_sandbox_tip_that_does_not_follow_its_branch_is_named_not_compared_with_the_
         "the daemon's branch stays where it was"
     );
     let err = git
-        .commit(&team_lead, "x100: work of lead")
+        .commit(&delegator, "x100: work of lead")
         .unwrap_err()
         .to_string();
     assert!(err.contains("does not follow"), "{err}");
@@ -1254,7 +1254,7 @@ fn a_sandbox_tip_that_does_not_follow_its_branch_is_named_not_compared_with_the_
 #[test]
 fn a_worktree_following_its_branch_commits_after_a_merge_deleted_files() {
     let (_dir, git) = project_with_history();
-    let team_lead = git
+    let delegator = git
         .create_worktree(AgentId::from_u128(4), "x100/lead", "main")
         .unwrap();
     let worker = git
@@ -1263,7 +1263,7 @@ fn a_worktree_following_its_branch_commits_after_a_merge_deleted_files() {
     fs::remove_file(worker.join("src/old.rs")).unwrap();
     git.commit(&worker, "x100: work of worker").unwrap();
     sh(
-        &team_lead,
+        &delegator,
         &[
             "merge",
             "--no-ff",
@@ -1273,16 +1273,16 @@ fn a_worktree_following_its_branch_commits_after_a_merge_deleted_files() {
             "x100/worker",
         ],
     );
-    let p = git.private_for(&team_lead, "x100/lead").unwrap();
-    commit_inside(&git, &team_lead, &p, "after.txt");
+    let p = git.private_for(&delegator, "x100/lead").unwrap();
+    commit_inside(&git, &delegator, &p, "after.txt");
     assert_eq!(
-        git.undone_merges(&team_lead).unwrap(),
+        git.undone_merges(&delegator).unwrap(),
         vec![],
         "a deletion the merge made undoes nothing"
     );
-    git.commit(&team_lead, "x100: work of lead").unwrap();
-    assert!(!team_lead.join("src/old.rs").exists());
-    assert!(team_lead.join("after.txt").exists());
+    git.commit(&delegator, "x100: work of lead").unwrap();
+    assert!(!delegator.join("src/old.rs").exists());
+    assert!(delegator.join("after.txt").exists());
 }
 
 #[test]

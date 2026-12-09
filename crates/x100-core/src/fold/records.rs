@@ -4,7 +4,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::action::{Action, ActionState, Classification};
 use crate::agent::AgentState;
-use crate::appearance::Appearance;
 use crate::capacity::Priority;
 use crate::comment::ThreadEntry;
 use crate::effort::Effort;
@@ -41,21 +40,11 @@ impl Spent {
     }
 }
 
-fn default_one() -> u32 {
-    1
-}
-
-fn is_one(n: &u32) -> bool {
-    *n == 1
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentRecord {
     pub id: AgentId,
-    pub role: String,
-    pub charter: String,
+    pub name: String,
     pub joined: Timestamp,
-    pub appearance: Appearance,
     pub state: AgentState,
     pub inbox: Inbox,
     pub items: BTreeMap<InboxItemId, InboxItem>,
@@ -69,8 +58,6 @@ pub struct AgentRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build_output: Option<BuildOutput>,
     pub spent: Spent,
-    #[serde(default = "default_one", skip_serializing_if = "is_one")]
-    pub max_concurrency: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,6 +78,7 @@ pub struct LoadedSkill {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunRecord {
     pub run: Run,
+    pub opened_at: Seq,
     pub opened: Timestamp,
     pub closed: Option<Timestamp>,
     pub generations: u32,

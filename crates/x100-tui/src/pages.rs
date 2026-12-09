@@ -30,7 +30,6 @@ impl App {
                 p,
                 d: &s.daemon,
                 width,
-                colours: self.colours,
             };
             let mut lines = if agent.mode == AgentMode::Children {
                 Vec::new()
@@ -58,7 +57,7 @@ impl App {
             lines.push(Line::styled(bar, DIM));
             if agent.mode == AgentMode::Thread {
                 lines.push(Line::styled("i message agent", DIM));
-                if let Some(task) = c.p.row(agent.id).and_then(|row| row.task) {
+                if let Some(task) = c.p.current_task(agent.id) {
                     lines.push(Line::styled(
                         format!("t open task · T message task · {}", task.task.title),
                         DIM,
@@ -80,7 +79,6 @@ impl App {
                 p,
                 d: &s.daemon,
                 width,
-                colours: self.colours,
             };
             match ui.tab {
                 Tab::Chat => views::chat::page(&c, ui.lead_thread.as_ref()),

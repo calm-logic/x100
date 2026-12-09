@@ -52,9 +52,9 @@ impl App {
                         self.change(project, SettingChange::RemoteRepo(!settings.remote_repo))
                     }
                     Setting::Specs => self.change(project, SettingChange::Specs(!settings.specs)),
-                    Setting::ReshapeTeam => self.change(
-                        project,
-                        SettingChange::ReshapeTeam(!settings.reflection.reshape_team),
+                    Setting::Effort => self.ask(
+                        "Effort range for every agent, such as low to high",
+                        Then::ProjectEffort,
                     ),
                     Setting::Reflect(when) => self.change(
                         project,
@@ -183,12 +183,11 @@ impl App {
                 Some(m) => self.change(project, SettingChange::Budget(m)),
                 None => self.fail("That is not an amount of dollars"),
             },
-            Then::TeamLeadBudget(team_lead) => match parse_money(&text) {
-                Some(m) => self.spawn(async move {
-                    client.set_team_lead_budget(project, team_lead, m).await?;
-                    Ok(String::new())
-                }),
-                None => self.fail("That is not an amount of dollars"),
+            Then::ProjectEffort => match x100_client::words::parse_effort_range(&text) {
+                Some(r) => self.change(project, SettingChange::Effort(r)),
+                None => {
+                    self.fail("Name one effort, or two from low to high: low, medium, high, max")
+                }
             },
             Then::Steer(agent) if !text.trim().is_empty() => self.spawn(async move {
                 client.steer(project, agent, text, vec![]).await?;
@@ -292,11 +291,6 @@ impl App {
             Then::Objective(asked) => self.objective_answered(project, asked, text),
             Then::ClearObjective if yes => self.clear_objective(project),
             Then::ClearObjective => {}
-            Then::RevertTeamChange(change) if yes => self.spawn(async move {
-                client.revert_team_change(project, change).await?;
-                Ok(format!("Reverted the change to the team at #{}", change.0))
-            }),
-            Then::RevertTeamChange(_) => {}
             Then::LineComment { task, at } if !text.is_empty() => self.spawn(async move {
                 client.comment_on_line(project, task, at, text).await?;
                 Ok("Comment left on the line: the agent that wrote it is woken to answer".into())

@@ -336,9 +336,9 @@ async fn each_decision_model_classifies_what_no_rule_covers() {
         }
 
         let sent = &r.standin.received()[from..];
-        assert_eq!(sent.iter().filter(|q| q.is_rating()).count(), 1);
-        assert_eq!(sent.iter().filter(|q| !q.is_rating()).count(), 7);
-        for req in sent.iter().filter(|q| !q.is_rating()) {
+        assert_eq!(sent.iter().filter(|q| q.is_turn_route()).count(), 1);
+        assert_eq!(sent.iter().filter(|q| !q.is_turn_route()).count(), 7);
+        for req in sent.iter().filter(|q| !q.is_turn_route()) {
             assert_eq!(req.host, provider.host());
             assert!(req.path.ends_with("decisions") || req.path == "/v1/systemone");
             let body = req.body.to_string();
@@ -398,12 +398,11 @@ async fn each_decision_model_classifies_what_no_rule_covers() {
         risk: "low",
         confidence: 0.95,
     });
-    r.standin.rate(Says::Fail(500));
     let classified = |r: &Rig| {
         r.standin
             .received()
             .iter()
-            .filter(|q| !q.is_rating())
+            .filter(|q| !q.is_turn_route())
             .count()
     };
     let asked = classified(&r);

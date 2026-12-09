@@ -8,11 +8,8 @@ pub(crate) fn raised(
     specs_on: bool,
     linked: bool,
 ) -> Result<Option<TaskId>, String> {
-    if is_worker(state, by) {
-        return Err(ONLY_MANAGERS_RAISE.into());
-    }
     let Some(parent) = parent else {
-        return match (is_lead(state, by), specs_on && !linked) {
+        return match (state.is_lead(by), specs_on && !linked) {
             (false, _) => Err(not_at_the_top(state, by)),
             (true, true) => Err(TOP_NEEDS_A_SPEC.into()),
             (true, false) => Ok(None),
@@ -42,11 +39,6 @@ const TOP_NEEDS_A_SPEC: &str = "A task at the top of the tree links the heading(
      for. Give `specs`: each a `path#anchor` link such as `specs/product.md#signup`. Work that is \
      part of another task goes under that task with `parent` instead.";
 
-const ONLY_MANAGERS_RAISE: &str = "Only managers (the project lead, team leads and manager workers) raise \
-     tasks. The steps of your own work are progress on your task: note them with `update_task`. \
-     If you find a bug or follow-up outside your task, comment on your task thread (or include it \
-     in your `report`) so your manager can raise a task if needed.";
-
 fn not_at_the_top(state: &ProjectState, agent: x100_core::id::AgentId) -> String {
     let head = "Only the project lead opens work at the top of the tree. Raise it under the task it \
                 belongs to with `parent`";
@@ -61,12 +53,4 @@ fn not_at_the_top(state: &ProjectState, agent: x100_core::id::AgentId) -> String
         ),
         None => format!("{head}, or tell your delegator about it in your report."),
     }
-}
-
-fn is_lead(state: &ProjectState, agent: x100_core::id::AgentId) -> bool {
-    state.project().is_some_and(|p| p.lead == agent)
-}
-
-fn is_worker(state: &ProjectState, agent: x100_core::id::AgentId) -> bool {
-    !state.project().is_some_and(|p| p.team.is_manager(agent))
 }

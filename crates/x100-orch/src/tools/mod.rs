@@ -17,8 +17,6 @@ mod work;
 
 use serde_json::{Value, json};
 use x100_core::agent::{AgentEvent, AgentState};
-use x100_core::appearance::{Appearance, Outline};
-use x100_core::dice::Dice;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{AgentRecord, DaemonState, Project, ProjectState};
 use x100_core::id::{ActionId, AgentId, FileId, TaskId};
@@ -47,7 +45,6 @@ pub(crate) struct Ctx<'a> {
     pub now: Timestamp,
     pub settings: &'a DaemonSettings,
     pub clock: &'a dyn Clock,
-    pub dice: &'a dyn Dice,
     pub file_stored: bool,
     pub homebox: Option<&'a Result<Vec<HomeboxProject>, String>>,
     pub unmerged: bool,
@@ -150,32 +147,23 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
     if tool.lead_only() && !at.is_lead() {
         return Err(format!("only the project lead calls `{}`", tool.name()));
     }
-    if tool.manager_only() && !at.is_manager() {
-        if tool == Tool::RaiseTask {
-            return Err(
-                "only managers (the project lead, team leads and manager workers) raise tasks: post \
-                 notes on your task thread with `post` (or update structured fields with \
-                 `update_task`, or include follow-ups in `report`)"
-                    .into(),
-            );
-        }
-        return Err(format!(
-            "only managers (the project lead, team leads and manager workers) call `{}`: non-manager workers \
-             cannot create workers, raise tasks, delegate, or review reports (though your driving \
-             agent may still use its own internal subagents inside your sandbox)",
-            tool.name()
-        ));
-    }
     match call {
         ToolCall::Delegate {
-            to,
+            name,
             task,
             effort,
             priority,
             size,
             models,
-            fresh,
-        } => work::delegate(&at, to, task, *effort, *priority, *size, models, *fresh),
+        } => work::delegate(
+            &at,
+            name.as_deref(),
+            task,
+            *effort,
+            *priority,
+            *size,
+            models,
+        ),
         ToolCall::SetTaskSize { task, size, why } => work::set_size(&at, *task, *size, why),
         ToolCall::Review { task, verdict } => work::review(&at, *task, verdict),
         ToolCall::Report {
@@ -288,9 +276,6 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
         } => talk::wait(&at, *deadline, *task, progress, *observe),
         ToolCall::Schedule { when, does } => talk::schedule(&at, *when, does),
         ToolCall::CancelJob { job } => talk::cancel(&at, *job),
-        ToolCall::FormTeam { team_leads } => team::form(&at, team_leads),
-        ToolCall::SetEffort { agent, range } => team::set_effort(&at, *agent, *range),
-        ToolCall::SetBudget { team_lead, budget } => team::set_budget(&at, *team_lead, *budget),
         ToolCall::ReadFile { file } => team::read_file(&at, *file),
         ToolCall::AddFile {
             name,
@@ -317,22 +302,6 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
         ToolCall::RequestAccess { access, found, .. } => {
             access::request(&at, *access, found.as_ref())
         }
-        ToolCall::CreateWorker {
-            role,
-            charter,
-            manager,
-            effort,
-            budget,
-            max_concurrency,
-        } => team::create_worker(
-            &at,
-            role,
-            charter,
-            *manager,
-            *effort,
-            *budget,
-            *max_concurrency,
-        ),
         ToolCall::ListSecrets {} => team::list_secrets(&at),
         ToolCall::UpdateProjectSettings {
             name,
@@ -416,7 +385,11 @@ impl At<'_> {
     }
 
     pub(crate) fn is_lead(&self) -> bool {
-        self.project.team.lead() == self.me.id
+        self.state.is_lead(self.me.id)
+    }
+
+    pub(crate) fn lease_run(&self) -> Option<x100_core::id::RunId> {
+        Some(self.ctx.lease?.run)
     }
 
     pub(crate) fn lease_task(&self) -> Option<TaskId> {
@@ -480,10 +453,6 @@ fn classify_batch(
 }
 
 impl At<'_> {
-    pub fn is_manager(&self) -> bool {
-        self.project.team.is_manager(self.me.id)
-    }
-
     pub(crate) fn live_agent(&self, agent: AgentId) -> Result<&AgentRecord, Refusal> {
         match self.state.agent(agent) {
             Some(a) if a.state != AgentState::Retired => Ok(a),
@@ -492,19 +461,8 @@ impl At<'_> {
         }
     }
 
-    pub fn child_look(&self, also_added: &[Outline]) -> Appearance {
-        let mut siblings: Vec<Outline> = self
-            .state
-            .children(self.id())
-            .into_iter()
-            .filter_map(|c| Some(self.state.agent(c)?.appearance.outline))
-            .collect();
-        siblings.extend_from_slice(also_added);
-        Appearance::child(self.me.appearance, &siblings, self.ctx.dice.roll())
-    }
-
-    pub(crate) fn is_my_child(&self, agent: AgentId) -> bool {
-        self.project.team.parent(agent) == Some(self.id())
+    pub(crate) fn is_my_delegate(&self, agent: AgentId) -> bool {
+        self.state.parent_of(agent) == Some(self.id())
     }
 
     pub(crate) fn files_exist(&self, files: &[FileId]) -> Result<(), Refusal> {
@@ -567,17 +525,14 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
     let mut out = match call {
         ToolCall::Delegate { .. } => {
             let agent = events.iter().find_map(|e| match e {
-                ProjectEvent::TaskOpened {
-                    opening: x100_core::task::Opening::Delegated(a),
-                    ..
-                }
-                | ProjectEvent::Task {
-                    event: TaskEvent::Delegated(a),
-                    ..
-                } => Some(a.assignee),
+                ProjectEvent::AgentAdded(a) => Some(a.id),
                 _ => None,
             });
-            json!({ "task": task(), "agent": agent, "pending": true })
+            let run = events.iter().find_map(|e| match e {
+                ProjectEvent::RunOpened(r) => Some(r.id),
+                _ => None,
+            });
+            json!({ "task": task(), "agent": agent, "run": run, "pending": true })
         }
         ToolCall::Review { task, .. } => json!({ "task": task }),
         ToolCall::Report { task, .. } => {
@@ -670,44 +625,6 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
             })
         }),
         ToolCall::CancelJob { job } => json!({ "job": job, "cancelled": true }),
-        ToolCall::FormTeam { .. } => {
-            let team_leads: serde_json::Map<_, _> = events
-                .iter()
-                .filter_map(|e| match e {
-                    ProjectEvent::AgentAdded(a) => Some((a.role.clone(), json!(a.id))),
-                    _ => None,
-                })
-                .collect();
-            Value::Object(team_leads)
-        }
-        ToolCall::ProposeChange(x100_core::tool::Proposal::Team { .. }) => {
-            let mut out = serde_json::Map::new();
-            for e in events {
-                if let ProjectEvent::TeamChanged(c) = e {
-                    out.insert("changed".into(), json!(true));
-                    for step in &c.steps {
-                        if let x100_core::team::TeamStep::Join(a) = step {
-                            out.insert(a.role.clone(), json!(a.id));
-                        }
-                    }
-                }
-            }
-            Value::Object(out)
-        }
-        ToolCall::SetEffort { agent, .. } => json!({ "agent": agent }),
-        ToolCall::SetBudget { team_lead, .. } => json!({ "agent": team_lead }),
-        ToolCall::CreateWorker { .. } => {
-            let added = events.iter().find_map(|e| match e {
-                ProjectEvent::AgentAdded(a) => Some(json!({
-                    "agent": a.id,
-                    "role": a.role,
-                    "manager": a.position.is_manager(),
-                    "max_concurrency": a.max_concurrency,
-                })),
-                _ => None,
-            });
-            added.unwrap_or_else(|| json!({}))
-        }
         ToolCall::UpdateProjectSettings { .. } => {
             let mut out = serde_json::Map::new();
             for e in events {
@@ -792,7 +709,7 @@ pub(crate) fn who(state: &ProjectState, party: Party) -> String {
         Party::Builder => "the builder".into(),
         Party::Agent(a) => state
             .agent(a)
-            .map_or_else(|| a.to_string(), |r| format!("{} ({a})", r.role)),
+            .map_or_else(|| a.to_string(), |r| format!("{} ({a})", r.name)),
     }
 }
 

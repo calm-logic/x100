@@ -144,8 +144,6 @@ pub struct ReflectionSettings {
     pub when_stalled: bool,
     pub after_accepted: bool,
     pub every: ReflectEvery,
-    #[serde(default)]
-    pub reshape_team: bool,
 }
 
 impl ReflectionSettings {
@@ -154,7 +152,6 @@ impl ReflectionSettings {
         when_stalled: true,
         after_accepted: true,
         every: ReflectEvery::Off,
-        reshape_team: false,
     };
 
     pub fn on(&self, trigger: AutoTrigger) -> bool {

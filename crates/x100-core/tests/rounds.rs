@@ -1,11 +1,10 @@
 use std::time::Duration;
 
 use x100_core::action::AskMeAbout;
-use x100_core::effort::EffortRange;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::{Corrupt, ProjectState};
 use x100_core::id::{AgentId, OneOffCallId};
-use x100_core::ledger::{Charge, ChargeSource, CostBasis, Payer};
+use x100_core::ledger::{Charge, ChargeSource, CostBasis};
 use x100_core::money::{Money, Usage};
 use x100_core::objective::{
     Direction, EvalFailure, EvalOutcome, Objective, Round, RoundEnd, RoundEvent, RoundNo,
@@ -34,8 +33,6 @@ fn start() -> Vec<ProjectEvent> {
         ProjectEvent::Created {
             name: "Fernleaf".into(),
             lead: LEAD,
-            charter: "Own the outcome.".into(),
-            effort: EffortRange::FULL,
             settings: Settings {
                 ask_me_about: AskMeAbout::HighRiskOnly,
                 budget: Money::from_dollars(50),
@@ -49,6 +46,7 @@ fn start() -> Vec<ProjectEvent> {
                 after_merge: None,
                 reflection: Default::default(),
                 allowed: Default::default(),
+                effort: x100_core::effort::EffortRange::FULL,
             },
         },
         ProjectEvent::CodeDirSet {
@@ -63,7 +61,6 @@ fn start() -> Vec<ProjectEvent> {
 
 fn charge(dollars: u64) -> ProjectEvent {
     ProjectEvent::Charged(Charge {
-        payer: Payer::Project,
         source: ChargeSource::OneOff {
             call: OneOffCallId::from_u128(dollars as u128),
         },

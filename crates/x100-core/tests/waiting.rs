@@ -6,7 +6,6 @@ use x100_core::control::{Stop, StopTarget};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{Key, ProjectState, Stuck, WaitingKind};
 use x100_core::job::{JobState, ProjectJob, ProjectRoutine, Schedule};
-use x100_core::ledger::BudgetReached;
 use x100_core::message::{Message, Route};
 use x100_core::money::Money;
 use x100_core::party::Actor;
@@ -29,11 +28,16 @@ fn some_lease(s: &ProjectState) -> Lease {
 }
 
 #[test]
-fn a_budget_and_a_question_wait_until_the_budget_is_raised_and_the_builder_answers() {
+fn a_spent_budget_and_a_question_wait_until_the_budget_is_raised_and_the_builder_answers() {
     let f = fernleaf();
     let mut b = LogBuilder::after(f.log);
-    let marketing = Key::Budget(BudgetReached::TeamLead(f.marketing));
+    let marketing = Key::Budget;
     let question = Key::Question(f.budget_question);
+    assert!(!has(b.state(), marketing), "{:?}", keys(b.state()));
+    b.push(
+        Actor::Builder,
+        ProjectEvent::SettingChanged(SettingChange::Budget(Money::from_dollars(5))),
+    );
     assert!(has(b.state(), marketing), "{:?}", keys(b.state()));
     assert!(has(b.state(), question), "{:?}", keys(b.state()));
     let budget = b
@@ -66,13 +70,6 @@ fn a_budget_and_a_question_wait_until_the_budget_is_raised_and_the_builder_answe
     b.push(
         Actor::Builder,
         ProjectEvent::SettingChanged(SettingChange::Budget(Money::from_dollars(1000))),
-    );
-    b.push(
-        Actor::Builder,
-        ProjectEvent::Agent {
-            agent: f.marketing,
-            event: AgentEvent::BudgetSet(Money::from_dollars(80)),
-        },
     );
     assert!(!has(b.state(), marketing), "{:?}", keys(b.state()));
 }
@@ -316,10 +313,6 @@ fn stopped_work_and_a_paused_project_wait_until_started_again_and_resumed() {
         }),
     );
     assert!(has(b.state(), Key::Stopped(target)));
-    assert!(has(
-        b.state(),
-        Key::Budget(BudgetReached::TeamLead(f.marketing))
-    ));
     let json = serde_json::to_string(b.state()).expect("a snapshot serialises");
     let back: ProjectState = serde_json::from_str(&json).unwrap();
     assert_eq!(&back, b.state());
@@ -492,7 +485,7 @@ fn every_reason() -> Vec<Incompatible> {
         Incompatible::LoginFull {
             login: Login("/l".into()),
         },
-        Incompatible::Budget(BudgetReached::Project),
+        Incompatible::Budget,
         Incompatible::Allowance {
             account: Account::Harness(harness),
             window: "5-hour".into(),
@@ -527,7 +520,7 @@ fn what_a_wait_for_a_connection_waits_for_is_decided_by_its_reasons_in_a_fixed_o
     use x100_core::objective::RoundNo;
     use x100_core::run::RoomWait::{self, *};
     let harness = HarnessId::from_u128(1);
-    let budget = Incompatible::Budget(BudgetReached::Project);
+    let budget = Incompatible::Budget;
     let cooling = Incompatible::CoolingOff(HarnessModel {
         harness,
         model: ModelName("m".into()),
@@ -992,7 +985,7 @@ fn the_builders_own_task_given_up_waits_until_the_builder_writes_to_the_lead() {
 }
 
 #[test]
-fn an_agent_retired_and_brought_back_by_a_revert_is_not_listed_for_what_came_before() {
+fn a_retired_agent_is_not_listed_for_what_came_before() {
     use x100_core::inbox::InboxItem;
     use x100_core::run::{Failure, LeaseEvent, LeaseStart};
     let f = fernleaf();
@@ -1073,14 +1066,6 @@ fn an_agent_retired_and_brought_back_by_a_revert_is_not_listed_for_what_came_bef
             .count()
     };
     assert_eq!(stuck(b.state()), 0, "{:?}", keys(b.state()));
-
-    let retired = b.state().team_history().last().unwrap().seq;
-    let undo = b.state().revert(retired).expect("revertible");
-    b.push(Actor::Builder, ProjectEvent::TeamChanged(undo));
-    let s = b.state();
-    assert!(!s.project().unwrap().team.is_retired(agent));
-    assert!(s.agent(agent).unwrap().inbox.waiting().next().is_some());
-    assert_eq!(stuck(s), 0, "{:?}", keys(s));
 }
 
 #[test]
@@ -1148,7 +1133,7 @@ fn a_failed_report_waits_until_its_delegator_reviews_it() {
 }
 
 #[test]
-fn an_agent_the_watchdog_told_its_manager_of_is_listed_as_waiting_too_long() {
+fn an_agent_the_watchdog_told_its_parent_of_is_listed_as_waiting_too_long() {
     use x100_core::inbox::InboxItem;
     use x100_core::stuck::{StuckKey, StuckWork};
     let f = fernleaf();
@@ -1166,7 +1151,7 @@ fn an_agent_the_watchdog_told_its_manager_of_is_listed_as_waiting_too_long() {
     let since = b.now();
     let late = Key::WaitedTooLong(f.backend);
     assert!(!has(b.state(), late), "a queue for capacity is not listed");
-    let manager = b.state().project().unwrap().team.parent(f.backend).unwrap();
+    let manager = b.state().parent_of(f.backend).unwrap();
     b.advance(Duration::from_secs(3600));
     let at = b.now();
     b.deliver(
@@ -1180,7 +1165,7 @@ fn an_agent_the_watchdog_told_its_manager_of_is_listed_as_waiting_too_long() {
             }],
         },
     );
-    let told = b.state().stuck_told(manager).expect("the manager was told");
+    let told = b.state().stuck_told(manager).expect("the parent was told");
     assert_eq!(
         told.keys.iter().copied().collect::<Vec<_>>(),
         [StuckKey::Room(f.backend)]

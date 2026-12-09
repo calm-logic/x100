@@ -132,7 +132,7 @@ async fn a_handed_on_task_is_reviewed_once_by_whoever_handed_it_on_and_lands_onc
             r.conflict.is_some()
                 && r.state
                     .worked_by()
-                    .is_some_and(|a| s.agent(a).is_some_and(|c| c.role == "Coder"))
+                    .is_some_and(|a| s.agent(a).is_some_and(|c| c.name == "Coder"))
         })
     })
     .await;

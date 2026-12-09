@@ -1,6 +1,6 @@
 use super::{Ch, ProjectPart, ProjectState, Stamp};
-use crate::agent::{self, Agent, AgentEvent, AgentState, Position};
-use crate::event::{ProjectEvent, Seq};
+use crate::agent::{self, Agent, AgentEvent, AgentState};
+use crate::event::Seq;
 use crate::fold::records::{AgentRecord, LeaseRecord, RunRecord, RunningProcess, Spent};
 use crate::fold::{Corrupt, Fail, Record, on, unknown};
 use crate::id::{AgentId, MessageId, RunId};
@@ -9,33 +9,22 @@ use crate::ledger::{Charge, ChargeSource};
 use crate::machine::{MachineKind, Rejected};
 use crate::process::{Exposed, Process, ProcessName};
 use crate::run::{self, Lease, LeaseEvent, LeaseGrant, Run, RunEvent};
-use crate::team::{TeamError, TeamOp};
 use crate::time::Timestamp;
 
 impl ProjectState {
     pub(super) fn agent_added(&mut self, s: Stamp, a: &Agent, ch: &mut Ch) -> Result<(), Fail> {
-        let op = TeamOp::Join {
-            agent: a.id,
-            position: a.position.clone(),
-        };
-        self.change_team(&op, Record::Agent(a.id))?;
-        let mut rec = AgentRecord::new(a.id, &a.role, &a.charter, s.at, a.appearance);
-        rec.max_concurrency = a.max_concurrency.max(1);
-        self.agents.insert(a.id, rec);
+        let record = Record::Agent(a.id);
+        if self.agents.contains_key(&a.id) {
+            return Err((Some(record), Corrupt::Duplicate));
+        }
+        if agent::takes_leads_name(&a.name) {
+            return Err((Some(record), Corrupt::LeadsName(a.name.clone())));
+        }
+        self.agents
+            .insert(a.id, AgentRecord::new(a.id, &a.name, s.at));
         ch.part(ProjectPart::Team)
             .part(ProjectPart::Sidebar)
-            .record(Record::Agent(a.id));
-        if matches!(
-            a.position,
-            Position::TeamLead { .. }
-                | Position::Worker {
-                    manager: true,
-                    budget: Some(_),
-                    ..
-                }
-        ) {
-            ch.part(ProjectPart::Budget).part(ProjectPart::Settings);
-        }
+            .record(record);
         Ok(())
     }
 
@@ -44,15 +33,7 @@ impl ProjectState {
         if self.runs.contains_key(&r.id) {
             return Err((Some(record), Corrupt::Duplicate));
         }
-        let team = &self.project_mut()?.team;
-        if team.is_retired(r.agent) {
-            return Err((
-                Some(Record::Agent(r.agent)),
-                TeamError::Retired(r.agent).into(),
-            ));
-        }
-        team.effort(r.agent)
-            .ok_or(unknown(Record::Agent(r.agent)))?;
+        self.live_agent(r.agent)?;
         if let Some(open) = self.open_run(r.agent, r.task) {
             return Err((Some(record), Corrupt::SecondOpenRun(open.run.id)));
         }
@@ -63,6 +44,7 @@ impl ProjectState {
             r.id,
             RunRecord {
                 run: r.clone(),
+                opened_at: s.seq,
                 opened: s.at,
                 closed: None,
                 generations: 0,
@@ -110,12 +92,7 @@ impl ProjectState {
         let record = Some(Record::Lease(lease));
         let r = self.runs.get(&id).ok_or(unknown(Record::Run(id)))?;
         let (run, open, generations) = (r.run.clone(), r.is_open(), r.generations);
-        if self.project_mut()?.team.is_retired(run.agent) {
-            return Err((
-                Some(Record::Agent(run.agent)),
-                TeamError::Retired(run.agent).into(),
-            ));
-        }
+        self.live_agent(run.agent)?;
         let acting = self.acting_leases(run.agent);
         let holding = run::Holding {
             open,
@@ -125,7 +102,6 @@ impl ProjectState {
             on_task: run
                 .task
                 .and_then(|task| self.acting_lease_for(run.agent, Some(task))),
-            limit: self.agents.get(&run.agent).map_or(1, |a| a.max_concurrency),
         };
         run::grantable(&holding, generation).map_err(|u| (record, ungranted(id, u)))?;
         self.agent_mut(run.agent)?.leases.push(lease);
@@ -172,11 +148,19 @@ impl ProjectState {
         }
     }
 
+    fn live_agent(&self, agent: AgentId) -> Result<(), Fail> {
+        match self.agents.get(&agent).map(|a| &a.state) {
+            None => Err((Some(Record::Agent(agent)), Corrupt::NotAnAgent(agent))),
+            Some(AgentState::Retired) => Err((Some(Record::Agent(agent)), Corrupt::Retired(agent))),
+            Some(_) => Ok(()),
+        }
+    }
+
     fn assignment_over(&self, run: &Run) -> bool {
         let retired = self
-            .project
-            .as_ref()
-            .is_some_and(|p| p.team.is_retired(run.agent));
+            .agents
+            .get(&run.agent)
+            .is_some_and(|a| a.state == AgentState::Retired);
         retired
             || run
                 .task
@@ -260,16 +244,12 @@ impl ProjectState {
         seq: Seq,
         id: AgentId,
         event: &AgentEvent,
-        whole: &ProjectEvent,
         ch: &mut Ch,
     ) -> Result<(), Fail> {
         let record = Record::Agent(id);
         let rec = self.agents.get(&id).ok_or(unknown(record))?;
         let next = agent::next(&rec.state, event).map_err(on(record))?;
         let was_working = rec.state == AgentState::Working;
-        if let Some(op) = TeamOp::from_event(whole) {
-            self.change_team(&op, record)?;
-        }
         let rec = self.agents.get_mut(&id).ok_or(unknown(record))?;
         match event {
             AgentEvent::Delivered { item, what } => {
@@ -295,30 +275,9 @@ impl ProjectState {
                     }),
                 ));
             }
-            AgentEvent::EffortSet(_) => {
-                ch.part(ProjectPart::Settings);
-            }
-            AgentEvent::BudgetSet(_) | AgentEvent::Promoted { .. } | AgentEvent::Reinstated => {
-                ch.part(ProjectPart::Settings).part(ProjectPart::Budget);
-            }
-            AgentEvent::AppearanceSet(look) => {
-                rec.appearance = *look;
-                ch.part(ProjectPart::Looks);
-            }
-            AgentEvent::MaxConcurrencySet(limit) => {
-                rec.max_concurrency = (*limit).max(1);
-                ch.part(ProjectPart::Team).part(ProjectPart::Settings);
-            }
-            AgentEvent::CharterSet { charter } => rec.charter = charter.clone(),
-            AgentEvent::Demoted { .. } => {
-                ch.part(ProjectPart::Settings).part(ProjectPart::Budget);
-            }
             _ => {}
         }
-        if was_working != (next == AgentState::Working)
-            || next == AgentState::Retired
-            || matches!(event, AgentEvent::Reinstated)
-        {
+        if was_working != (next == AgentState::Working) || next == AgentState::Retired {
             ch.part(ProjectPart::Sidebar);
         }
         rec.state = next;
@@ -373,15 +332,16 @@ impl ProjectState {
                 .collect();
             self.builder_read(&read, ch);
         }
-        let (current, limit) = self.agents.get(&agent).map_or((None, 1), |a| {
-            (a.open_tasks.last().copied(), a.max_concurrency)
-        });
+        let current = self
+            .agents
+            .get(&agent)
+            .and_then(|a| a.open_tasks.last().copied());
         let rec = self.leases.get_mut(&id).ok_or(unknown(record))?;
         let mut turn_on = None;
         match event {
             LeaseEvent::TurnStarted { .. } => {
                 rec.turns += 1;
-                rec.task = run::acts_for(limit, rec.run.task, current);
+                rec.task = run::acts_for(rec.run.task, current);
                 turn_on = rec.task;
             }
             LeaseEvent::Launched { session } => rec.session.clone_from(session),
@@ -421,7 +381,7 @@ impl ProjectState {
                 .record(Record::Lease(lease))
                 .record(Record::Agent(agent));
         }
-        self.spend.charge(c.payer, c.cost);
+        self.spent += c.cost;
         self.round_charged(c.cost);
         self.usage += c.usage;
         ch.part(ProjectPart::Budget);

@@ -48,13 +48,13 @@ impl LogBuilder {
                     note,
                 },
                 JobRequest::Delegate {
-                    to,
+                    name,
                     title,
                     ask,
                     effort,
                 } => ProjectJob::Delegate {
                     scheduled_by: by,
-                    to,
+                    name: name.unwrap_or_else(|| title.clone()),
                     title,
                     ask,
                     effort,

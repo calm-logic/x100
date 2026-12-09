@@ -4,7 +4,7 @@ use common::*;
 use ratatui::crossterm::event::KeyCode;
 use x100_core::fold::ProjectState;
 use x100_core::id::AgentId;
-use x100_core::run::Lease;
+use x100_core::run::{EndReason, Lease, LeaseState, RetireReason};
 use x100_core::time::Timestamp;
 use x100_proto::SetClock;
 use x100_tui::app::{AgentMode, Tab};
@@ -41,7 +41,7 @@ impl Open {
     }
 
     fn agent(&self, role: &str) -> Option<AgentId> {
-        self.state().agents().find(|a| a.role == role).map(|a| a.id)
+        self.state().agents().find(|a| a.name == role).map(|a| a.id)
     }
 
     fn wait(&mut self, what: &str, done: impl FnMut(&str) -> bool) -> String {
@@ -268,24 +268,25 @@ fn a_crashed_connections_work_is_taken_over_by_its_runs_next_lease() {
         },
         "the run's next lease took over"
     );
-    assert!(o.state().lease(after[1]).unwrap().state.is_live());
+    let task = o.state().current_task(research).map(|t| t.task.id);
+    assert_eq!(task, None, "Product accepted Research's report");
+    assert_eq!(
+        o.state().lease(after[1]).unwrap().state,
+        LeaseState::Ended(EndReason::Retired(RetireReason::AssignmentEnded)),
+        "the taken-over lease ends with the work it was given"
+    );
 
     o.screen.press(KeyCode::Esc);
     o.screen.press(KeyCode::Char('d'));
     let text = o.screen.text();
-    assert!(
-        text.contains("HARNESS") && text.contains("Research"),
-        "{text}"
-    );
-    let live = after[1];
-    let row = (0..12).find_map(|_| {
-        if o.screen.tui.app.selected() == Some(Target::Lease(live)) {
-            return Some(());
-        }
+    assert!(text.contains("HARNESS"), "{text}");
+    let mut listed = false;
+    for _ in 0..12 {
+        let at = o.screen.tui.app.selected();
+        listed |= matches!(at, Some(Target::Lease(l)) if l.run == first.run);
         o.screen.press(KeyCode::Down);
-        None
-    });
-    assert!(row.is_some(), "the live connection is listed");
+    }
+    assert!(!listed, "an ended connection is not listed:\n{text}");
 }
 
 #[test]
@@ -428,7 +429,7 @@ fn lead_rows(o: &Open) -> Vec<(AgentId, usize, bool)> {
 }
 
 #[test]
-fn the_leads_page_is_a_table_of_the_working_agents_by_hierarchy_with_one_grey_idle_row() {
+fn the_leads_page_is_a_table_of_open_runs_by_lineage_that_expands_to_every_run() {
     let mut o = started();
     o.run.settle(o.project);
     let p = o.state();
@@ -446,7 +447,17 @@ fn the_leads_page_is_a_table_of_the_working_agents_by_hierarchy_with_one_grey_id
         assert_eq!(*indent, row.depth * 2, "{row:?}");
         assert_eq!(*grey, row.idle);
     }
-    assert_eq!(drawn.iter().filter(|r| r.2).count(), 1);
+    for (i, row) in short.iter().enumerate().filter(|(_, r)| r.idle) {
+        let open = p.run(row.run).unwrap().is_open();
+        let below = short[i + 1..]
+            .iter()
+            .take_while(|r| r.depth > row.depth)
+            .any(|r| p.run(r.run).unwrap().is_open());
+        assert!(
+            open || below,
+            "an ended row stays only above an open run: {row:?}"
+        );
+    }
     assert!(
         drawn.iter().any(|r| r.1 > 0),
         "someone is under the project lead: {drawn:?}"

@@ -40,11 +40,11 @@ fn every_event_of_the_fernleaf_run_reads_as_a_sentence() {
     has("taking over from");
     has("Scheduled ");
     has("Fired ");
-    has("Started a Backend agent under Tech");
+    has("Started Backend for Tech");
     has("Added ");
     has("Held for the builder: ");
     has("Changed Ask me about to");
-    has("Brought in a Tech lead");
+    has("Started Tech for Lead");
     has("Created project \u{201c}Fernleaf\u{201d}");
     has("Renamed the project \u{201c}Fernleaf\u{201d}: A waitlist page");
     has("Keeps the project's code in /home/builder/x100/fernleaf");
@@ -150,7 +150,6 @@ fn a_reflection_reads_with_its_trigger_and_what_it_changed() {
                     parent_tier: None,
                     handed_from: None,
                     parent_run: None,
-                    fresh: false,
                 }),
             },
         ),
@@ -240,179 +239,6 @@ fn a_reflection_reads_with_its_trigger_and_what_it_changed() {
 }
 
 #[test]
-fn the_project_leads_first_connection_after_its_rating_says_its_tier_and_why() {
-    use x100_core::effort::{Effort, EffortRange};
-    use x100_core::id::{AgentId, MessageId, OneOffCallId};
-    use x100_core::message::{Message, Route};
-    use x100_core::money::{Money, Percent};
-    use x100_core::project::Settings;
-    use x100_core::rating::{Difficulty, LeadRating, Rated};
-    use x100_core::testing::{LogBuilder, START, opus, sonnet};
-
-    let daemon = DaemonState::fold(&daemon_log(START)).expect("folds");
-    let files = HashMap::new();
-    let lead = AgentId::from_u128(1);
-    let lines = |rated: Rated, on: x100_core::harness::HarnessModel| -> Vec<String> {
-        let mut b = LogBuilder::new(START);
-        b.push(
-            Actor::Builder,
-            ProjectEvent::Created {
-                name: "Fernleaf".into(),
-                lead,
-                charter: "c".into(),
-                effort: EffortRange::FULL,
-                settings: Settings {
-                    ask_me_about: x100_core::action::AskMeAbout::HighRiskOnly,
-                    budget: Money::from_dollars(50),
-
-                    review: Default::default(),
-                    sandbox: Default::default(),
-
-                    remote_repo: false,
-                    specs: true,
-                    spec_dir: "specs".into(),
-                    after_merge: None,
-                    reflection: Default::default(),
-                    allowed: Default::default(),
-                },
-            },
-        );
-        let message = MessageId::from_u128(1);
-        b.push(
-            Actor::Builder,
-            ProjectEvent::MessageSent(Message {
-                id: message,
-                route: Route::BuilderToLead,
-                body: "build it".into(),
-                attachments: Vec::new(),
-                in_reply_to: None,
-                question: None,
-            }),
-        );
-        b.push(
-            Actor::Daemon,
-            ProjectEvent::LeadRated(LeadRating::new(message, rated)),
-        );
-        let first = b.grant_lease(lead, on.clone(), Effort::High, LeaseStart::Wake);
-        b.push(
-            Actor::Daemon,
-            ProjectEvent::Lease {
-                lease: first,
-                event: x100_core::run::LeaseEvent::Failed(x100_core::run::Failure::StreamBroke),
-            },
-        );
-        b.grant_lease(lead, on, Effort::High, LeaseStart::Wake);
-        let state = b.state().clone();
-        let names = Names {
-            project: &state,
-            daemon: &daemon,
-            files: &files,
-        };
-        let log = b.finish();
-        log[2..]
-            .iter()
-            .filter(|e| {
-                matches!(
-                    e.event,
-                    ProjectEvent::LeadRated(_)
-                        | ProjectEvent::Run {
-                            event: x100_core::run::RunEvent::LeaseGranted { .. },
-                            ..
-                        }
-                )
-            })
-            .map(|e| line(e, &names).text)
-            .collect()
-    };
-    let hard = Rated::Answered {
-        call: OneOffCallId::from_u128(1),
-        difficulty: Difficulty::Hard,
-        confidence: Percent::new(86).unwrap(),
-    };
-    assert_eq!(
-        lines(hard.clone(), opus()),
-        [
-            "Rated the builder's first message hard, 86% sure: the project lead gets the top tier at \
-             high effort",
-            "Chose the top tier for a first message rated hard: Claude Code \u{b7} claude-opus \
-             at high effort for Lead to wake it",
-            "Chose Claude Code \u{b7} claude-opus at high effort for Lead to wake it",
-        ]
-    );
-    assert_eq!(
-        lines(hard, sonnet())[1],
-        "Chose the mid tier for a first message rated hard, as the builder allows nothing on \
-         the top tier: Claude Code \u{b7} claude-sonnet at high effort for Lead to wake it"
-    );
-    assert_eq!(
-        lines(Rated::NotConnected, sonnet())[..2],
-        [
-            "Did not rate the builder's first message, as no decision model is connected: the \
-             project lead gets the mid tier at the effort of its range",
-            "Chose the mid tier, as the first message was not rated: Claude Code \u{b7} \
-             claude-sonnet at high effort for Lead to wake it",
-        ]
-    );
-}
-
-#[test]
-fn held_team_change_names_what_it_changes_and_its_details() {
-    use x100_core::action::Request;
-    use x100_core::effort::{Effort, EffortRange};
-    use x100_core::money::Money;
-    use x100_core::team::{TeamChange, TeamLeadSpec};
-    use x100_core::tool::{Proposal, ToolCall};
-
-    let f = fernleaf();
-    let state = ProjectState::fold(&f.log).unwrap();
-    let daemon = DaemonState::fold(&daemon_log(x100_core::testing::START)).unwrap();
-    let files = HashMap::new();
-    let names = Names {
-        project: &state,
-        daemon: &daemon,
-        files: &files,
-    };
-    let req = Request::Tool {
-        lease: Lease::first(RunId::from_u128(1)),
-        call: ToolCall::ProposeChange(Proposal::Team {
-            changes: vec![TeamChange::AddTeamLead(TeamLeadSpec {
-                role: "Design".into(),
-                charter: "Makes mockups with an image model and hands them to Tech.".into(),
-                effort: EffortRange::new(Effort::Low, Effort::High).unwrap(),
-                budget: Money::from_dollars(5),
-            })],
-            telemetry: "Builder requested a Codex Design subagent for mockups.".into(),
-            team_toml: String::new(),
-            signals: Vec::new(),
-        }),
-    };
-    let headline = request(&names, &req);
-    assert!(
-        headline.contains("propose a change to the team")
-            && headline.contains("add team lead Design")
-            && headline.contains("$5.00"),
-        "{headline}"
-    );
-    let details = request_details(&names, &req);
-    assert!(
-        details.iter().any(|l| l.contains("Add team lead Design")),
-        "{details:?}"
-    );
-    assert!(
-        details
-            .iter()
-            .any(|l| l.contains("Charter:") && l.contains("mockups")),
-        "{details:?}"
-    );
-    assert!(
-        details
-            .iter()
-            .any(|l| l.contains("Reason:") && l.contains("Codex Design")),
-        "{details:?}"
-    );
-}
-
-#[test]
 fn a_connection_stopped_on_a_spent_account_names_the_account_why_and_until_when() {
     use x100_core::effort::{Effort, EffortRange};
     use x100_core::harness::ProviderFailure;
@@ -433,9 +259,8 @@ fn a_connection_stopped_on_a_spent_account_names_the_account_why_and_until_when(
             ProjectEvent::Created {
                 name: "Fernleaf".into(),
                 lead,
-                charter: "c".into(),
-                effort: EffortRange::FULL,
                 settings: Settings {
+                    effort: EffortRange::FULL,
                     ask_me_about: x100_core::action::AskMeAbout::HighRiskOnly,
                     budget: Money::from_dollars(50),
 
@@ -524,9 +349,8 @@ fn the_log_says_what_chose_each_connections_model_and_when_the_pick_changes() {
         ProjectEvent::Created {
             name: "Fernleaf".into(),
             lead,
-            charter: "c".into(),
-            effort: EffortRange::FULL,
             settings: Settings {
+                effort: EffortRange::FULL,
                 ask_me_about: x100_core::action::AskMeAbout::HighRiskOnly,
                 budget: Money::from_dollars(50),
 
@@ -676,12 +500,7 @@ fn a_connection_given_up_for_its_own_agents_next_task_says_so() {
         leases::retired(RetireReason::SlotNeeded),
         "another agent needed its connection slot while it sat warm"
     );
-    for next in [
-        NextTask::Carried,
-        NextTask::Fresh,
-        NextTask::NoSession,
-        NextTask::Kept,
-    ] {
+    for next in [NextTask::Carried, NextTask::NoSession, NextTask::Kept] {
         let said = leases::retired(RetireReason::NextTask(next));
         assert!(said.starts_with("its agent "), "{next:?}: {said}");
         assert!(!said.contains("another agent"), "{next:?}: {said}");
@@ -690,5 +509,8 @@ fn a_connection_given_up_for_its_own_agents_next_task_says_so() {
         leases::retired(RetireReason::NextTask(NextTask::Carried))
             .contains("its conversation goes on")
     );
-    assert!(leases::retired(RetireReason::NextTask(NextTask::Fresh)).contains("fresh"));
+    assert_eq!(
+        leases::retired(RetireReason::AssignmentEnded),
+        "the work it was given ended"
+    );
 }

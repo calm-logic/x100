@@ -3,7 +3,7 @@ mod common;
 use std::time::Duration;
 
 use common::*;
-use x100_core::agent::{Agent, Position};
+use x100_core::agent::Agent;
 use x100_core::capacity::{Account, ByteCount, Priority, Room, UsageWindow};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq};
@@ -66,31 +66,19 @@ fn team(dear: bool) -> Team {
     if dear {
         allowed.push(DEAR);
     }
-    let mut p = Project::new(
-        &allowed,
-        EffortRange::FULL,
-        Money::from_dollars(10),
-        Money::from_dollars(50),
-    );
+    let mut p = Project::new(&allowed, EffortRange::FULL, Money::from_dollars(50));
     p.b.push(
-        Actor::Agent(p.team_lead),
+        Actor::Agent(p.tech),
         ProjectEvent::AgentAdded(Agent {
             id: WORKER,
-            role: "Dev".into(),
-            charter: "c".into(),
-            position: Position::Worker {
-                parent: p.team_lead,
-                effort: None,
-                manager: false,
-                budget: None,
-            },
-            appearance: Default::default(),
-            max_concurrency: 1,
+            name: "Dev".into(),
         }),
     );
-    p.task(Effort::Low);
+    let tech_task = p.task(Effort::Low);
     let worker_task =
-        p.b.open_delegated(Party::Agent(p.team_lead), WORKER, "w", "a", Effort::Low);
+        p.b.open_delegated(Party::Agent(p.tech), WORKER, "w", "a", Effort::Low);
+    let tech_run = p.open_run(p.tech, tech_task, None);
+    p.open_run(WORKER, worker_task, Some(tech_run));
     Team { p, worker_task }
 }
 
@@ -134,7 +122,7 @@ fn started(d: Result<Decision, Vec<Incompatible>>) -> Choice {
 }
 
 #[test]
-fn a_window_past_where_new_work_stops_queues_a_new_worker_until_it_resets() {
+fn a_window_past_where_new_work_stops_queues_a_new_agent_until_it_resets() {
     let d = daemon_reporting(vec![
         window("5-hour", 96, Some(2 * HOUR)),
         window("7-day", 40, Some(90 * HOUR)),
@@ -224,13 +212,52 @@ fn a_worker_queued_for_a_window_when_the_round_ends_waits_for_the_window_then_fo
 }
 
 #[test]
-fn the_reserve_above_it_is_for_the_lead_the_team_leads_and_work_in_flight() {
+fn an_agent_joins_the_reserve_once_its_run_has_delegated_even_after_the_child_ends() {
+    let at = |used| daemon_reporting(vec![window("5-hour", used, Some(HOUR))]);
+    let mut p = Project::new(&[CHEAP], EffortRange::FULL, Money::from_dollars(50));
+    p.b.push(
+        Actor::Agent(p.tech),
+        ProjectEvent::AgentAdded(Agent {
+            id: WORKER,
+            name: "Dev".into(),
+        }),
+    );
+    let tech_task = p.task(Effort::Low);
+    let tech_run = p.open_run(p.tech, tech_task, None);
+    let t = Team {
+        p,
+        worker_task: tech_task,
+    };
+    let leaf = decide(&at(96), &t, &need(t.p.tech), None, START).unwrap_err();
+    assert!(
+        matches!(leaf[..], [Incompatible::Allowance { stops_at, .. }] if stops_at.value() == 90),
+        "{leaf:?}"
+    );
+    let mut t = t;
+    let worker_task =
+        t.p.b
+            .open_delegated(Party::Agent(t.p.tech), WORKER, "w", "a", Effort::Low);
+    t.p.open_run(WORKER, worker_task, Some(tech_run));
+    t.p.b.push(
+        Actor::Agent(t.p.tech),
+        ProjectEvent::Task {
+            task: worker_task,
+            event: TaskEvent::Cancelled {
+                reason: "Not needed.".into(),
+            },
+        },
+    );
+    started(decide(&at(96), &t, &need(t.p.tech), None, START));
+}
+
+#[test]
+fn the_reserve_above_it_is_for_the_lead_agents_that_delegated_and_work_in_flight() {
     let t = team(false);
     let at = |used| daemon_reporting(vec![window("5-hour", used, Some(HOUR))]);
-    started(decide(&at(96), &t, &need(t.p.team_lead), None, START));
+    started(decide(&at(96), &t, &need(t.p.tech), None, START));
     started(decide(&at(96), &t, &need(t.p.lead), None, START));
     assert!(matches!(
-        decide(&at(97), &t, &need(t.p.team_lead), None, START).unwrap_err()[..],
+        decide(&at(97), &t, &need(t.p.tech), None, START).unwrap_err()[..],
         [Incompatible::Allowance { stops_at, .. }] if stops_at.value() == 97
     ));
     let mut t = t;
@@ -317,8 +344,8 @@ fn a_project_with_a_build_room_keeps_that_much_disk_for_each_live_connection_and
     let floor = d.settings().disk_floor;
     assert_eq!(floor, ByteCount::gib(50));
     started(decide(&d, &t, &need(WORKER), Some(disk(90)), START));
-    let (lead, team_lead) = (t.p.lead, t.p.team_lead);
-    for agent in [lead, team_lead] {
+    let (lead, tech) = (t.p.lead, t.p.tech);
+    for agent in [lead, tech] {
         t.p.b.grant_lease(
             agent,
             small(),
@@ -341,12 +368,12 @@ fn a_project_with_a_build_room_keeps_that_much_disk_for_each_live_connection_and
 fn the_queue_goes_in_flight_first_then_by_place_then_by_mark() {
     let mut t = team(false);
     let worker = |t: &Team| rank(t.p.state(), &need(WORKER));
-    let team_lead = rank(t.p.state(), &need(t.p.team_lead));
+    let tech = rank(t.p.state(), &need(t.p.tech));
     let project_lead = rank(t.p.state(), &need(t.p.lead));
-    assert!(project_lead > team_lead && team_lead > worker(&t));
+    assert!(project_lead > tech && tech > worker(&t));
     let normal = worker(&t);
     t.p.b.push(
-        Actor::Agent(t.p.team_lead),
+        Actor::Agent(t.p.tech),
         ProjectEvent::Task {
             task: t.worker_task,
             event: TaskEvent::PrioritySet(Priority::Urgent),
@@ -365,7 +392,7 @@ fn the_queue_goes_in_flight_first_then_by_place_then_by_mark() {
         resuming,
         Rank {
             in_flight: true,
-            role: Role::Worker,
+            role: Role::Leaf,
             priority: Priority::Urgent,
         }
     );
@@ -595,12 +622,7 @@ fn a_full_window_with_no_reset_time_clears_the_fallback_after_it_was_heard() {
 
 #[test]
 fn a_reflection_held_alone_queues_as_the_leads_work_and_waits_out_a_rounds_end() {
-    let mut p = Project::new(
-        &[CHEAP],
-        EffortRange::FULL,
-        Money::from_dollars(10),
-        Money::from_dollars(50),
-    );
+    let mut p = Project::new(&[CHEAP], EffortRange::FULL, Money::from_dollars(50));
     let task = p.b.open_delegated(
         Party::Builder,
         p.lead,

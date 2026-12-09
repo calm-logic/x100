@@ -1,11 +1,9 @@
 use x100_core::capacity::Account;
 use x100_core::harness::{OneOffCall, OneOffPurpose, ProviderFailure};
-use x100_core::ledger::BudgetReached;
 use x100_core::money::Percent;
-use x100_core::rating::{LeadRating, Rated, Rates};
 use x100_core::run::{
     BringUnder, Failure, Handoff, HandoffCause, InFlight, Incompatible, Lease, LeaseEvent,
-    LeaseGrant, NextTask, OverShare, PlannedReason, RetireReason, StopReason, TakeoverCause, Unfit,
+    NextTask, OverShare, PlannedReason, RetireReason, StopReason, TakeoverCause, Unfit,
 };
 
 use super::{Names, duration, snippet};
@@ -33,15 +31,10 @@ pub fn incompatible(n: &Names, why: &Incompatible) -> String {
         Incompatible::MachineFull { .. } => "the machine is full".into(),
         Incompatible::LoginFull { login } => format!("the login at {} is full", login.0),
         Incompatible::LoginKeptForManagers { login } => format!(
-            "the login at {} keeps its last slots for the project lead and team leads",
+            "the login at {} keeps its last slots for agents that delegate",
             login.0
         ),
-        Incompatible::Budget(b) => match b {
-            BudgetReached::Project => "the project is at its budget".into(),
-            BudgetReached::TeamLead(team_lead) => {
-                format!("{} is at its budget", n.agent(*team_lead))
-            }
-        },
+        Incompatible::Budget => "the project is at its budget".into(),
         Incompatible::Allowance {
             account,
             window,
@@ -152,6 +145,7 @@ pub(crate) fn retired(r: RetireReason) -> &'static str {
         }
         RetireReason::SlotNeeded => "another agent needed its connection slot while it sat warm",
         RetireReason::NextTask(next) => next_task(next),
+        RetireReason::AssignmentEnded => "the work it was given ended",
     }
 }
 
@@ -160,7 +154,6 @@ fn next_task(n: NextTask) -> &'static str {
         NextTask::Carried => {
             "its agent moved on to its next task, and its conversation goes on in the connection there"
         }
-        NextTask::Fresh => "its agent moved on to a task delegated to start fresh",
         NextTask::NoSession => {
             "its agent moved on to its next task, and its conversation could not go with it"
         }
@@ -284,10 +277,6 @@ pub(super) fn one_off(n: &Names, c: &OneOffCall) -> String {
         OneOffPurpose::Classify { action } => {
             format!("Asked {by} to classify {}", n.action(action))
         }
-        OneOffPurpose::Rate { .. } => format!("Asked {by} how hard the builder's first message is"),
-        OneOffPurpose::RateTask { task } => {
-            format!("Asked {by} how hard the builder's task {} is", n.task(task))
-        }
         OneOffPurpose::RouteTurn { agent } => {
             format!(
                 "Asked {by} to route the effort tier for {}'s next turn",
@@ -309,72 +298,5 @@ pub(super) fn one_off(n: &Names, c: &OneOffCall) -> String {
         OneOffPurpose::ClassifyBatch { agent } => {
             format!("Ran a batch classification on {by} for {}", n.agent(agent))
         }
-    }
-}
-
-pub(super) fn rating(n: &Names, r: &LeadRating) -> String {
-    let what = match r.of {
-        Rates::Message(_) => "the builder's first message".to_owned(),
-        Rates::Task(t) => format!("the builder's task {}", n.task(t)),
-    };
-    let asks = match r.effort {
-        Some(e) => format!(
-            "{} at {} effort",
-            words::tier(r.tier),
-            words::effort(e).to_lowercase()
-        ),
-        None => format!("{} at the effort of its range", words::tier(r.tier)),
-    };
-    match &r.rated {
-        Rated::Answered {
-            difficulty,
-            confidence,
-            ..
-        } => format!(
-            "Rated {what} {}, {}% sure: the project lead gets {asks}",
-            words::difficulty(*difficulty),
-            confidence.value()
-        ),
-        Rated::NotConnected => {
-            format!(
-                "Did not rate {what}, as no decision model is connected: the project lead gets {asks}"
-            )
-        }
-        Rated::NoAnswer { why, .. } => format!(
-            "Could not rate {what} ({}): the project lead gets {asks}",
-            snippet(why)
-        ),
-    }
-}
-
-pub(super) fn rated_choice(n: &Names, lease: Lease, grant: &LeaseGrant) -> Option<String> {
-    let r = n.project.lead_rating()?;
-    if n.project.first_rated_lease() != Some(lease) {
-        return None;
-    }
-    let tier = n
-        .daemon
-        .harness(grant.harness)
-        .and_then(|h| h.models.iter().find(|m| m.model == grant.model))
-        .map(|m| m.tier)?;
-    let rated = match r.difficulty() {
-        Some(d) => format!(" for {} rated {}", rated_what(r), words::difficulty(d)),
-        None => match r.of {
-            Rates::Message(_) => ", as the first message was not rated".to_owned(),
-            Rates::Task(_) => ", as the new task was not rated".to_owned(),
-        },
-    };
-    let short = if tier < r.tier {
-        format!(", as the builder allows nothing on {}", words::tier(r.tier))
-    } else {
-        String::new()
-    };
-    Some(format!("{}{rated}{short}", words::tier(tier)))
-}
-
-fn rated_what(r: &LeadRating) -> &'static str {
-    match r.of {
-        Rates::Message(_) => "a first message",
-        Rates::Task(_) => "a new task",
     }
 }

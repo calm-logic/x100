@@ -330,7 +330,7 @@ pub(crate) fn steers_unread(
         };
         let text = format!(
             "{} did not read your steer before {on} closed; {then}: “{}”",
-            a.role,
+            a.name,
             clip(&said)
         );
         match (sender, task) {

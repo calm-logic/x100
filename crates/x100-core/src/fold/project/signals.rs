@@ -1,6 +1,5 @@
 use super::{Ch, ProjectPart, ProjectState, Stamp};
 use crate::action::{ActionEvent, Request};
-use crate::agent::Position;
 use crate::comment::{Comment, Said, Target, ThreadEntry};
 use crate::event::{ProjectEvent, Seq};
 use crate::evidence::Shown;
@@ -229,7 +228,8 @@ impl ProjectState {
         let effort = t.stated?;
         let place = |task: &crate::fold::TaskRecord| {
             let a = task.state.assignment()?;
-            self.project.as_ref()?.team.position(a.assignee).map(kind)
+            let from_lead = matches!(a.delegator, Party::Agent(d) if self.is_lead(d));
+            Some((self.is_lead(a.assignee), from_lead))
         };
         let here = place(t)?;
         let mut peers: Vec<Money> = self
@@ -513,21 +513,6 @@ impl ProjectState {
         self.tasks
             .get(&task)
             .map_or_else(|| "a task".into(), |t| format!("\"{}\"", t.task.title))
-    }
-}
-
-#[derive(PartialEq, Eq, Clone, Copy)]
-enum Place {
-    Lead,
-    TeamLead,
-    Worker,
-}
-
-fn kind(p: &Position) -> Place {
-    match p {
-        Position::Lead { .. } => Place::Lead,
-        Position::TeamLead { .. } => Place::TeamLead,
-        Position::Worker { .. } => Place::Worker,
     }
 }
 

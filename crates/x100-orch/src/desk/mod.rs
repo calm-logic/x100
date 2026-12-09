@@ -189,13 +189,9 @@ impl Desk {
         let fenced = blocking(move || {
             ctx.store.log.with_state(|s| {
                 let agent = fence(s, lease)?;
-                let pos = s.project().and_then(|p| p.team.position(agent));
-                let lead = matches!(pos, Some(x100_core::agent::Position::Lead { .. }));
-                let manager = pos.is_some_and(x100_core::agent::Position::is_manager);
+                let lead = s.is_lead(agent);
                 let specs = s.specs_on();
-                Ok(Tool::ALL
-                    .into_iter()
-                    .filter(|t| (lead || !t.lead_only()) && (manager || !t.manager_only()))
+                Ok(Tool::listed(lead)
                     .map(|t| (t, crate::tools::offered(t, specs)))
                     .collect())
             })
@@ -265,7 +261,7 @@ impl Desk {
             let is_lead = blocking(move || {
                 ctx.store.log.with_state(|s| {
                     let agent = fence(s, lease).ok()?;
-                    Some(s.project()?.team.lead() == agent)
+                    Some(s.is_lead(agent))
                 })
             })
             .await

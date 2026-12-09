@@ -8,12 +8,11 @@ use x100_core::action::{
     self, ActionEvent, ActionKind, ActionState, Classification, ClassifiedBy, Risk,
 };
 use x100_core::agent::{self, AgentEvent, AgentState, Waiting};
-use x100_core::effort::{Effort, EffortRange};
+use x100_core::effort::Effort;
 use x100_core::git::CommitId;
 use x100_core::id::{AgentId, InboxItemId, JobId, TaskId, WaitId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{self, Interval, JobEvent, JobState};
-use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
 use x100_core::run::{
     self, ContextFill, EndReason, Failure, Incompatible, LeaseEvent, LeaseState, PlannedReason,
@@ -152,27 +151,7 @@ fn agent_transitions() {
         end: WaitEnd::Expired,
     };
     let no_room = E::NoRoom(vec![Incompatible::NothingAllowed]);
-    let range = EffortRange::new(Effort::Low, Effort::High).unwrap();
-    let team_changes = [
-        E::EffortSet(range),
-        E::BudgetSet(Money::from_dollars(5)),
-        E::Moved {
-            under: AgentId::from_u128(9),
-        },
-        E::Promoted {
-            effort: range,
-            budget: Money::from_dollars(5),
-        },
-        E::AppearanceSet(x100_core::appearance::Appearance::default()),
-        E::Demoted {
-            parent: AgentId::from_u128(9),
-            effort: None,
-        },
-        E::CharterSet {
-            charter: "Measures the site.".into(),
-        },
-    ];
-    let mut events = vec![
+    let events = vec![
         delivered.clone(),
         E::WaitOpened(wait),
         wait_ended.clone(),
@@ -181,9 +160,7 @@ fn agent_transitions() {
         E::StillWaiting,
         E::WentIdle,
         E::Retired,
-        E::Reinstated,
     ];
-    events.extend(team_changes.iter().cloned());
 
     let mut accepted = vec![
         (S::Working, events[1].clone(), on_waits.clone()),
@@ -204,16 +181,12 @@ fn agent_transitions() {
         (for_lease.clone(), E::WentIdle, S::Idle),
         (S::Idle, E::Retired, S::Retired),
         (S::Planned, E::Retired, S::Retired),
-        (S::Retired, E::Reinstated, S::Idle),
     ];
     for s in [S::Working, on_waits.clone(), for_lease.clone()] {
         accepted.push((s.clone(), wait_ended.clone(), s));
     }
     for s in [S::Planned, S::Working, on_waits, for_lease, S::Idle] {
         accepted.push((s.clone(), delivered.clone(), S::Working));
-        for change in &team_changes {
-            accepted.push((s.clone(), change.clone(), s.clone()));
-        }
     }
     check_table(
         MachineKind::Agent,
@@ -357,7 +330,6 @@ fn task_transitions() {
         models: vec![],
         parent_tier: None,
         handed_from: None,
-        fresh: false,
     };
     let higher = Assignment {
         effort: Effort::High,
@@ -584,10 +556,10 @@ fn the_builders_work_starts_at_once_and_an_agents_is_pending() {
         task::next(&S::Open, &E::Delegated(builders.clone())),
         Ok(S::InProgress(builders))
     );
-    let team_leads = Assignment::new(Party::Agent(lead), AgentId::from_u128(2), Effort::Low);
+    let to_delegator = Assignment::new(Party::Agent(lead), AgentId::from_u128(2), Effort::Low);
     assert_eq!(
-        TaskState::initial(&x100_core::task::Opening::Delegated(team_leads.clone())),
-        S::Pending(team_leads)
+        TaskState::initial(&x100_core::task::Opening::Delegated(to_delegator.clone())),
+        S::Pending(to_delegator)
     );
 }
 
@@ -595,12 +567,12 @@ fn the_builders_work_starts_at_once_and_an_agents_is_pending() {
 fn a_task_handed_on_comes_back_to_whoever_handed_it() {
     use TaskEvent as E;
     use TaskState as S;
-    let (lead, team_lead, worker) = (
+    let (lead, delegator, worker) = (
         AgentId::from_u128(1),
         AgentId::from_u128(2),
         AgentId::from_u128(3),
     );
-    let held = Assignment::new(Party::Agent(lead), team_lead, Effort::Medium);
+    let held = Assignment::new(Party::Agent(lead), delegator, Effort::Medium);
     let given = Assignment {
         models: vec![x100_core::harness::ModelChoice {
             harness: None,
@@ -608,7 +580,7 @@ fn a_task_handed_on_comes_back_to_whoever_handed_it() {
             effort: Effort::Low,
         }],
         parent_tier: Some(x100_core::harness::Tier::Top),
-        ..Assignment::new(Party::Agent(team_lead), worker, Effort::Low)
+        ..Assignment::new(Party::Agent(delegator), worker, Effort::Low)
     };
     assert_eq!(
         task::next(&S::Open, &E::Delegated(given.clone())),

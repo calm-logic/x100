@@ -194,16 +194,15 @@ fn a_message_shows_its_reply_only_to_a_party_of_the_reply() {
 #[test]
 fn ancestors_observe_and_comment_but_only_the_direct_reviewer_reviews() {
     let mut s = scene();
-    let (lead, tech) = (s.f.lead, s.f.tech);
+    let lead = s.f.lead;
     let epic = s.f.brief;
     let story_call = ToolCall::Delegate {
-        to: Delegatee::Child(tech),
+        name: Some("Handoff".into()),
         task: under(epic, "Ship the handoff"),
         effort: Effort::High,
         priority: Default::default(),
         models: vec![],
         size: None,
-        fresh: false,
     };
     s.state = s.settles(lead, &story_call);
     let story = s
@@ -213,28 +212,21 @@ fn ancestors_observe_and_comment_but_only_the_direct_reviewer_reviews() {
         .unwrap()
         .task
         .id;
-    let hand_on = |to| ToolCall::Delegate {
-        to,
+    let hand_on = |name: &str| ToolCall::Delegate {
+        name: Some(name.into()),
         task: Delegated::Held(story),
         effort: Effort::High,
         priority: Default::default(),
         models: vec![],
         size: None,
-        fresh: false,
-    };
-    let hire = |role: &str, manager| Delegatee::NewWorker {
-        role: role.into(),
-        charter: "Do it.".into(),
-        effort: None,
-        manager,
-        max_concurrency: None,
     };
     let named =
-        |state: &ProjectState, role: &str| state.agents().find(|a| a.role == role).unwrap().id;
-    s.state = s.settles(tech, &ToolCall::StartTask { task: story });
-    s.state = s.settles(tech, &hand_on(hire("Platform", true)));
+        |state: &ProjectState, name: &str| state.agents().find(|a| a.name == name).unwrap().id;
+    let holder = named(&s.state, "Handoff");
+    s.state = s.settles(holder, &ToolCall::StartTask { task: story });
+    s.state = s.settles(holder, &hand_on("Platform"));
     let platform = named(&s.state, "Platform");
-    s.state = s.settles(platform, &hand_on(hire("Migrator", false)));
+    s.state = s.settles(platform, &hand_on("Migrator"));
     let migrator = named(&s.state, "Migrator");
     let report = ToolCall::Report {
         task: story,
@@ -249,14 +241,14 @@ fn ancestors_observe_and_comment_but_only_the_direct_reviewer_reviews() {
         task: story,
         verdict,
     };
-    for who in [lead, tech, platform] {
+    for who in [lead, holder, platform] {
         assert!(s.state.task(story).is_some());
         assert!(s.observes(who, story), "{who} watches the story");
     }
     assert!(!s.observes(s.f.product, story));
     assert!(!s.observes(s.f.frontend, story));
     s.refused(migrator, &review(Verdict::Accept));
-    for not_the_reviewer in [lead, tech] {
+    for not_the_reviewer in [lead, holder] {
         let why = s.refused(not_the_reviewer, &review(Verdict::Accept));
         assert!(why.contains("you did not delegate"), "{why}");
         assert!(why.contains("`post`"), "says what they may do: {why}");
@@ -270,22 +262,14 @@ fn ancestors_observe_and_comment_but_only_the_direct_reviewer_reviews() {
         approved.task(story).unwrap().state.review(),
         Some(ReviewState::Approved)
     );
-    let again = Scene {
-        state: approved,
-        f: fernleaf(),
-        clock: s.clock.clone(),
-        dice: s.dice.clone(),
-        settings: DaemonSettings::default(),
-        pages: Vec::new(),
-        texts: None,
-    };
+    let again = s.on(approved);
     let second = again.call(platform, &review(Verdict::Accept)).unwrap();
     assert!(
         second.merge.is_none() && second.events.is_empty(),
         "no second merge"
     );
     assert!(json(&second)["note"].as_str().unwrap().contains("merging"));
-    let by_tech = again.call(tech, &review(Verdict::Accept)).unwrap();
+    let by_tech = again.call(holder, &review(Verdict::Accept)).unwrap();
     assert!(by_tech.merge.is_none() && by_tech.events.is_empty());
     assert!(
         json(&by_tech)["note"]
@@ -317,23 +301,14 @@ impl Scene {
 fn an_early_review_explains_the_state_and_promises_the_report_only_to_its_reviewer() {
     let s = scene();
     let give = ToolCall::Delegate {
-        to: Delegatee::Child(s.f.backend),
+        name: None,
         task: under(s.f.site, "Add rate limits"),
         effort: Effort::Low,
         priority: Default::default(),
         models: vec![],
         size: None,
-        fresh: false,
     };
-    let s = Scene {
-        state: s.folds(s.f.tech, &give),
-        f: fernleaf(),
-        clock: s.clock.clone(),
-        dice: s.dice.clone(),
-        settings: DaemonSettings::default(),
-        pages: Vec::new(),
-        texts: None,
-    };
+    let s = s.on(s.folds(s.f.tech, &give));
     let task = s
         .state
         .tasks()
@@ -360,15 +335,14 @@ fn an_early_review_explains_the_state_and_promises_the_report_only_to_its_review
 fn an_identical_report_retry_returns_what_was_recorded_and_a_different_one_says_how_to_follow_up() {
     let mut s = scene();
     s.pages = vec!["index.html".into()];
-    let (tech, backend) = (s.f.tech, s.f.backend);
+    let tech = s.f.tech;
     let give = ToolCall::Delegate {
-        to: Delegatee::Child(backend),
+        name: None,
         task: under(s.f.site, "Add rate limits"),
         effort: Effort::Low,
         priority: Default::default(),
         models: vec![],
         size: None,
-        fresh: false,
     };
     s.state = s.settles(tech, &give);
     let task = s
@@ -378,6 +352,7 @@ fn an_identical_report_retry_returns_what_was_recorded_and_a_different_one_says_
         .unwrap()
         .task
         .id;
+    let backend = minted(&s.state, "Add rate limits");
     s.state = s.settles(backend, &ToolCall::StartTask { task });
     let draft = |summary: &str| EvidenceDraft {
         captured_on: None,
@@ -544,13 +519,12 @@ fn delegating_a_raised_task_at_the_size_it_has_records_no_second_size() {
         .task
         .id;
     let give = |size| ToolCall::Delegate {
-        to: Delegatee::Child(s.f.backend),
+        name: None,
         task: Delegated::Raised(raised),
         effort: Effort::Low,
         priority: Default::default(),
         models: vec![],
         size,
-        fresh: false,
     };
     let sizes = |plan: &Plan| {
         plan.events
@@ -586,23 +560,21 @@ fn delegating_a_raised_task_at_the_size_it_has_records_no_second_size() {
 fn a_parent_is_inferred_only_when_one_candidate_remains_and_otherwise_listed() {
     let mut s = scene();
     let give = |title: &str| ToolCall::Delegate {
-        to: Delegatee::Child(s.f.backend),
+        name: None,
         task: new_task(title),
         effort: Effort::Low,
         priority: Default::default(),
         models: vec![],
         size: None,
-        fresh: false,
     };
     assert!(s.call(s.f.tech, &give("One candidate")).is_ok());
     let other = ToolCall::Delegate {
-        to: Delegatee::Child(s.f.tech),
+        name: None,
         task: under(s.f.brief, "A second story"),
         effort: Effort::High,
         priority: Default::default(),
         models: vec![],
         size: None,
-        fresh: false,
     };
     s.state = s.settles(s.f.lead, &other);
     let second = s
@@ -612,6 +584,13 @@ fn a_parent_is_inferred_only_when_one_candidate_remains_and_otherwise_listed() {
         .unwrap()
         .task
         .id;
+    s.state = s.settles(
+        s.f.lead,
+        &ToolCall::ReassignTask {
+            task: second,
+            to: s.f.tech,
+        },
+    );
     s.state = s.settles(s.f.tech, &ToolCall::StartTask { task: second });
     let why = s.refused(s.f.tech, &give("Two candidates"));
     assert!(why.contains("more than one task"), "{why}");

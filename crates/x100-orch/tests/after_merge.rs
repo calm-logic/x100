@@ -377,7 +377,7 @@ async fn merges_during_a_run_are_run_once_after_it_on_the_newest() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_workers_task_its_team_lead_accepts_lands_on_main_and_runs_the_command() {
+async fn a_workers_task_its_delegator_accepts_lands_on_main_and_runs_the_command() {
     let w = world(TEAM_LEAD).await;
     let ran = file(&w, "ran");
     set(&w, Some(on_host(recording(&ran, None))));

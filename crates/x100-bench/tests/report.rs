@@ -2,7 +2,7 @@ mod common;
 
 use x100_bench::arm::{Arm, Given};
 use x100_bench::curve::{Scored, figures};
-use x100_bench::record::{Ending, OperatorAct, RoundEnding, RoundRow, RunResult, TeamChangeRow};
+use x100_bench::record::{Ending, OperatorAct, RoundEnding, RoundRow, RunResult};
 use x100_bench::task::{Task, Waits, dollars};
 
 fn row(round: u32, spent: f64, score: Option<f64>, best: f64, ended: RoundEnding) -> RoundRow {
@@ -19,11 +19,6 @@ fn row(round: u32, spent: f64, score: Option<f64>, best: f64, ended: RoundEnding
             .is_none()
             .then(|| "the eval ran past its limit".to_owned())
             .filter(|_| ended != RoundEnding::Open),
-        team: if round == 1 {
-            Vec::new()
-        } else {
-            vec!["Tech, with 2 workers".into(), "Design".into()]
-        },
     }
 }
 
@@ -36,29 +31,6 @@ fn result(arm: Arm, run: u32, rounds: Vec<RoundRow>, ending: Ending) -> RunResul
             score: r.score,
         })
         .collect();
-    let team_changes = if arm == Arm::Solo {
-        Vec::new()
-    } else {
-        vec![
-            TeamChangeRow {
-                round: None,
-                by: "the project lead, forming the first team".into(),
-                steps: vec![
-                    "Tech joins: builds it".into(),
-                    "Design joins: draws it".into(),
-                ],
-                why: "The brief needs both.".into(),
-                signals: Vec::new(),
-            },
-            TeamChangeRow {
-                round: Some(3),
-                by: "the project lead, from a reflection".into(),
-                steps: vec!["Product joins: owns search & history".into()],
-                why: "The score stalled <twice>.".into(),
-                signals: vec!["ScoreStalled: no rise in 2 rounds".into()],
-            },
-        ]
-    };
     let operator = vec![
         OperatorAct {
             round: None,
@@ -93,11 +65,9 @@ fn result(arm: Arm, run: u32, rounds: Vec<RoundRow>, ending: Ending) -> RunResul
         spent: rounds.iter().map(|r| r.spent).max().unwrap_or_default(),
         figures: figures(&scored, dollars(3.0), 25.0),
         rounds,
-        team_changes,
         reflections: Vec::new(),
         operator,
         waiting_at_end: Vec::new(),
-        lead: None,
         windows: Vec::new(),
         cache: None,
         seconds: 12.0,

@@ -4,19 +4,16 @@ use std::time::{Duration, Instant};
 
 use x100_client::Client;
 use x100_core::action::Decision;
-use x100_core::agent::{AgentState, Position};
 use x100_core::event::{Envelope, ProjectEvent};
-use x100_core::fold::{ChangedBy, Key, ProjectState, Stuck, Waiting, WaitingKind};
+use x100_core::fold::{Key, ProjectState, Stuck, Waiting, WaitingKind};
 use x100_core::id::ProjectId;
-use x100_core::ledger::BudgetReached;
 use x100_core::objective::{Direction, EvalOutcome, Objective, RoundEnd, RoundState};
 use x100_core::signal::Trigger;
-use x100_core::team::TeamStep;
 use x100_proto::{CreateProject, PauseProject, ResumeProject, SetDaemonSetting};
 
 use crate::arm::Given;
 use crate::record::{
-    CacheRow, Ending, OperatorAct, ReflectionRow, RoundEnding, RoundRow, RunResult, TeamChangeRow,
+    CacheRow, Ending, OperatorAct, ReflectionRow, RoundEnding, RoundRow, RunResult,
 };
 use crate::run::Ctx;
 use crate::task::{Rule, Waits};
@@ -352,10 +349,7 @@ fn waits(kind: &WaitingKind) -> Option<Waits> {
         WaitingKind::Merge { .. } => Waits::Merge,
         WaitingKind::Check { .. } => Waits::Check,
         WaitingKind::Question { .. } => Waits::Question,
-        WaitingKind::Budget { budget, .. } => match budget {
-            BudgetReached::Project => return None,
-            BudgetReached::TeamLead(_) => Waits::TeamLeadBudget,
-        },
+        WaitingKind::Budget { .. } => return None,
         WaitingKind::Stuck { why, .. } => match why {
             Stuck::NoRoom(_) => Waits::NoRoom,
             Stuck::WaitedTooLong { .. } => Waits::WaitedTooLong,
@@ -371,7 +365,7 @@ fn waits(kind: &WaitingKind) -> Option<Waits> {
 }
 
 fn words(p: &ProjectState, item: &Waiting) -> String {
-    let role = |a| p.agent(a).map_or("an agent".to_owned(), |r| r.role.clone());
+    let role = |a| p.agent(a).map_or("an agent".to_owned(), |r| r.name.clone());
     match &item.kind {
         WaitingKind::Held { action, agent } => {
             let what = p
@@ -393,7 +387,7 @@ fn words(p: &ProjectState, item: &Waiting) -> String {
                 .unwrap_or_default();
             format!("the project lead's question: {}", first_line(&body))
         }
-        WaitingKind::Budget { budget, .. } => format!("{budget}"),
+        WaitingKind::Budget { .. } => format!("{}", x100_core::ledger::BudgetSpent),
         WaitingKind::Stuck { agent, why } => format!("{} is stuck: {why:?}", role(*agent)),
         WaitingKind::Stopped { target } => format!("stopped work: {target:?}"),
         WaitingKind::Paused => "the project is paused".into(),
@@ -438,7 +432,6 @@ pub async fn result(
         (Err(_), Ending::Failed { .. }) => Vec::new(),
         (Err(e), _) => return Err(format!("the project's log could not be read: {e}")),
     };
-    let at_opening = teams_at_openings(&events)?;
     let spent = p.budget().map_or(Default::default(), |b| b.project.spent);
     let mut best = crate::curve::FLOOR;
     let rounds: Vec<RoundRow> = p
@@ -471,56 +464,12 @@ pub async fn result(
                 best,
                 summary: scored.map(|s| s.summary.clone()).unwrap_or_default(),
                 eval_failed,
-                team: at_opening
-                    .iter()
-                    .find(|(n, _)| *n == r.round.number.0)
-                    .map(|(_, t)| t.clone())
-                    .unwrap_or_default(),
             }
-        })
-        .collect();
-    let team_changes = p
-        .team_history()
-        .iter()
-        .map(|c| TeamChangeRow {
-            round: c.round.map(|r| r.0),
-            by: match c.by {
-                ChangedBy::Formed => "the project lead, forming the first team",
-                ChangedBy::Approved => "the builder, approving the project lead's proposal",
-                ChangedBy::Lead => "the project lead, from a reflection",
-                ChangedBy::Reverted => "the builder, reverting",
-            }
-            .into(),
-            steps: c.change.steps.iter().map(|s| step_words(&p, s)).collect(),
-            why: c.change.why.clone(),
-            signals: c
-                .change
-                .signals
-                .iter()
-                .map(|seq| {
-                    p.signals()
-                        .iter()
-                        .find(|g| g.seq == *seq)
-                        .map_or(format!("event {}", seq.0), |g| {
-                            format!("{:?}: {}", g.kind, g.words)
-                        })
-                })
-                .collect(),
         })
         .collect();
     let reflections = reflection_rows(&events, &p);
     let mut waiting = p.waiting();
     waiting.extend(client.with_state(|s| s.daemon.waiting([&p])));
-    let project_lead = p.lead_rating().map(|r| {
-        let rated = match r.difficulty() {
-            Some(d) => format!("rated {d:?}"),
-            None => "not rated (no decision model connected)".into(),
-        };
-        let effort = r
-            .effort
-            .map_or("its default effort".to_owned(), |e| format!("effort {e:?}"));
-        format!("{rated}: the {:?} tier at {effort}", r.tier)
-    });
     let windows = client.with_state(|s| {
         s.daemon
             .allowances()
@@ -557,11 +506,9 @@ pub async fn result(
         spent,
         figures: crate::curve::figures(&scored, ctx.setup.budget, ctx.task.max_score),
         rounds,
-        team_changes,
         reflections,
         operator: ran.operator,
         waiting_at_end: waiting.iter().map(|w| words(&p, w)).collect(),
-        lead: project_lead,
         windows,
         cache,
         seconds,
@@ -573,65 +520,6 @@ fn round_ending(end: &RoundEnd) -> RoundEnding {
         RoundEnd::Reported { .. } => RoundEnding::Reported,
         RoundEnd::Budget => RoundEnding::Budget,
         RoundEnd::Time => RoundEnding::Time,
-    }
-}
-
-fn teams_at_openings(events: &[Envelope<ProjectEvent>]) -> Result<Vec<(u32, Vec<String>)>, String> {
-    let mut s = ProjectState::default();
-    let mut out = Vec::new();
-    for e in events {
-        s.apply(e)
-            .map_err(|err| format!("the log does not fold at {}: {err:?}", e.seq.0))?;
-        if let ProjectEvent::RoundOpened(r) = &e.event {
-            out.push((r.number.0, team_lines(&s)));
-        }
-    }
-    Ok(out)
-}
-
-pub(crate) fn team_lines(p: &ProjectState) -> Vec<String> {
-    let Some(project) = p.project() else {
-        return Vec::new();
-    };
-    let team = &project.team;
-    let live = |a: &&x100_core::fold::AgentRecord| a.state != AgentState::Retired;
-    p.agents()
-        .filter(live)
-        .filter(|a| matches!(team.position(a.id), Some(Position::TeamLead { .. })))
-        .map(|team_lead| {
-            let workers = p
-                .agents()
-                .filter(live)
-                .filter(|w| team.parent(w.id) == Some(team_lead.id))
-                .count();
-            match workers {
-                0 => team_lead.role.clone(),
-                1 => format!("{}, with 1 worker", team_lead.role),
-                n => format!("{}, with {n} workers", team_lead.role),
-            }
-        })
-        .collect::<std::collections::BTreeSet<_>>()
-        .into_iter()
-        .collect()
-}
-
-fn step_words(p: &ProjectState, step: &TeamStep) -> String {
-    let role = |a| p.agent(a).map_or("an agent".to_owned(), |r| r.role.clone());
-    match step {
-        TeamStep::Join(agent) => format!("{} joins: {}", agent.role, agent.charter),
-        TeamStep::Retire { agent } => format!("{} retires", role(*agent)),
-        TeamStep::Reinstate { agent } => format!("{} comes back", role(*agent)),
-        TeamStep::Move { agent, from, to } => {
-            format!(
-                "{} moves from {} to {}",
-                role(*agent),
-                role(*from),
-                role(*to)
-            )
-        }
-        TeamStep::Promote { agent, .. } => format!("{} becomes a lead", role(*agent)),
-        TeamStep::Demote { agent, .. } => format!("{} is a worker again", role(*agent)),
-        TeamStep::Charter { agent, to, .. } => format!("{}'s charter: {to}", role(*agent)),
     }
 }
 

@@ -89,8 +89,6 @@ impl Run {
         let created = ProjectEvent::Created {
             name: "Fernleaf".into(),
             lead,
-            charter: "Own Fernleaf's launch.".into(),
-            effort: EffortRange::FULL,
             settings: ProjectSettings {
                 ask_me_about: x100_core::action::AskMeAbout::HighRiskOnly,
                 budget: Money::from_dollars(5),
@@ -101,6 +99,7 @@ impl Run {
                 remote_repo: false,
                 specs: true,
                 spec_dir: "specs".into(),
+                effort: EffortRange::FULL,
                 after_merge: None,
                 reflection: Default::default(),
                 allowed: Default::default(),
@@ -149,7 +148,6 @@ impl Run {
         common::add_harnesses(&daemon, &harnesses, &[]);
         let orch = Orchestrator::new(Config {
             clock: Arc::clone(&shared),
-            dice: Arc::new(x100_orch::OsDice),
             harnesses,
             machine: common::MACHINE,
             daemon,
@@ -229,7 +227,6 @@ impl Run {
                 parent_tier: None,
                 parent_run: None,
                 handed_from: None,
-                fresh: false,
             }),
         };
         self.store.log.append(Actor::Agent(lead), opened).unwrap();

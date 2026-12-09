@@ -89,14 +89,14 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "READY FOR A MESSAGE" }
 steps = [
-  { call = { message = { to = { agent = "{{team.Tech}}" }, body = "MESSAGE THIS WAY", attachments = [] } } },
+  { call = { message = { to = { agent = "{{input:Tech}}" }, body = "MESSAGE THIS WAY", attachments = [] } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Messaged Tech.", done = 20 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Message me" }
 steps = [
-  { call = { post = { to = "{{input:Task}}", text = "READY FOR A MESSAGE" } } },
+  { call = { post = { to = "{{input:Task}}", text = "READY FOR A MESSAGE\nTech: {{pack:Your id}}" } } },
   { sleep_ms = 3000 },
   { call = { update_task = { task = "{{input:Task}}", progress = { note = "Working.", done = 50 } } } },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Messaged." } } },
@@ -251,7 +251,7 @@ impl Rig {
                         .map(|a| (a.action.id, a.state, a.error.clone()))
                         .collect::<Vec<_>>(),
                     p.agents()
-                        .map(|a| (a.role.clone(), a.state.clone(), a.inbox.waiting().count()))
+                        .map(|a| (a.name.clone(), a.state.clone(), a.inbox.waiting().count()))
                         .collect::<Vec<_>>(),
                     p.leases()
                         .map(|d| (d.run.agent, d.state.clone()))
@@ -337,7 +337,7 @@ fn given_kinds(events: &[ProjectEvent], lease: Lease) -> Vec<&'static str> {
 }
 
 fn agent_named(s: &ProjectState, role: &str) -> Option<AgentId> {
-    s.agents().find(|a| a.role == role).map(|a| a.id)
+    s.agents().find(|a| a.name == role).map(|a| a.id)
 }
 
 fn task_titled(s: &ProjectState, title: &str) -> Option<TaskId> {
