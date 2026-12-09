@@ -5,6 +5,65 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **K5b2, reuse of a finished child run, child-run discovery and the delegation bounds (2026-12-09).** Built on
+  `t3/8b9570fa` from df3232c3 (main after K5b1). The brief is K5b2 of the owner's plan of record (2026-12-05):
+  items 4 to 6 and 35, sections 15 and 15.1, with the Sonnet check's changes 6 and 7 and the owner's answers of
+  2026-12-08.
+  - What changed. `delegate { reuse: <run> }` gives a new task to the agent of one of the caller's finished
+    child runs, in a new run with `Run.continues` and `Assignment.reuse` naming it. One rule,
+    `ProjectState::reuse_refused` (`fold/admission.rs`, `NotReusable`), answers `delegate`, `schedule` and
+    `runs.list`: a Work run, whose parent is a run of the caller's agent, whose agent is not retired, whose latest
+    lease did not fail, and whose agent has no run open, no connection working and no open child. Anything else
+    is refused `busy` with the reason and that a fresh delegation works; nothing is queued. A lease ended with
+    its assignment keeps its provider session resumable for the warm period; the reused run's first lease
+    resumes it (`LeaseStart::Resumed`) when the router's choice matches, and otherwise starts with
+    `LeaseStart::Continued { from }`, whose start pack names the earlier run's thread. A reader also reads the
+    runs it continues, transitively. `thread { kind: subagent }` on a run thread of the caller's agent lists the
+    child runs of every run of that agent with their `SessionState` and why a reuse would be refused; another
+    agent's run is refused. The project settings `max_delegation_depth` (4) and `max_open_children` (6) refuse a
+    `delegate` past them, naming the setting; the app's and the terminal's Settings and MCP's `change_setting`
+    set them. `runs.list` gains `continues` and `reuse_refused`, and the Team tab of both clients marks a run
+    that continues another. The guide and the orchestrate skills say to reuse a finished child only when its
+    context is relevant, and never for a review.
+  - A choice made here. A `schedule`d `delegate { reuse }` is refused when scheduled if the run can never be
+    reused, and when it fires reuses the run if it is free then, and otherwise gives the task to a fresh agent.
+  - Scripts. Only the router test meant reuse; its spare and `reassign_task` route became `delegate { reuse }`.
+    The other tests that give an agent a second task while it still holds a run stay with `reassign_task`
+    (`run_identity`, `issue_statuses`, `merge_review`, `one_slot_tasks`, `queued_delegations`, the terminal's
+    `threads` and x100d's `task_sandbox`). `TaskEvent::Scheduled`, `ProjectState::promotions` and `Slots` stay
+    until K5c removes `reassign_task`, which can still queue a task on a busy agent. A reused agent never has two
+    open runs, so dispatch by agent stays right and keying it by run (Q6) is not needed.
+  - Stored shapes changed with no migration: the fixtures were written again by `scripts/save-stored-log.sh` as
+    `f235edb3`, the `b5bf37a9` folder is deleted, and the round trip passes.
+  - Checked on Linux under WSL2, not verified on macOS. The nine new orchestrator tests (`tests/reuse.rs`) ran on
+    the base: eight failed for a behaviour reason (the reply named a new agent, a seventh child was admitted, the
+    listing was empty, `runs.list` had no `reuse_refused`, no `thread` call was made) and the depth test ran
+    past nextest's 600 s limit, since the chain has no bound there. The unit tests of the two bounds and review
+    reuse, the catalogue's schema check, the store's child-run listing and the router's two renamed tests do not
+    compile on the base. The terminal's Team test fails with the `continues` mark taken out, and the app's
+    bounds check fails with the depth field mapped to the other setting. `verify/takeover.rs` adds a reuse step,
+    proves "while a reused run is open its agent holds no other open run" and finds a reused run finishing on
+    the warm lease carried from the run it continues; the models pass 26 of 26. `cargo build --workspace`, `cargo
+    clippy --workspace --all-targets -- -D warnings` and `cargo fmt --check` pass. Nextest over the 14 crates it
+    changed: the libraries 1,192 of 1,193 (the stored-log round trip, before the fixtures were written again; it
+    passes after), x100-app and x100-tui 240 of 240, x100d 184 of 185. None was skipped through `X100_SKIP`; the
+    ten `#[ignore]` tests (real providers, the dogfood run, the sandbox measure, the lock helper and the
+    reference printer) were not run.
+  - Flaky. x100d `process`
+    `a_connection_that_fails_is_recorded_with_its_reason_and_its_message_is_kept` failed in the full run and
+    once in 40 runs alone: the lead's last thread entry was not its failed turn end when the three failed leases
+    were in the state. The cause was not found. Before the final run, three tests failed once each under load and
+    then passed three times alone: x100-app `agent_pages`, x100d `terminal`
+    `a_brief_runs_on_codexs_terminal_and_is_followed_live` and x100d `integrations`
+    `a_deploy_cut_off_by_the_daemon_stopping_fails_when_it_starts_again`.
+  - Not checked. A sandboxed reuse after the merge sweep destroyed the slot's files starts `Continued` rather
+    than `Resumed`, because the sweep now drops a resumable session whose files are gone; no test covers it. The
+    takeover model has no seeded refute for its new always property.
+  - Screenshots: `capture-reuse.sh` (with `reuse.toml` and `run-of.py`) takes the app's Team tab with Docs's
+    second run marked "continues" and the settings scrolled to the two bounds; `settings.png` was retaken by
+    `capture.sh`; each was looked at. The terminal's `settings`, `chat`, `team-reuse` and `settings-bounds`
+    screens were written by x100-tui's tests with `X100_SCREENS`.
+
 - **K5b1, the agent shape and the team deleted (2026-12-09).** Built on `t3/2724fb2f` from 807c519a (main after
   K5a). The brief is K5b1 of the owner's plan of record (2026-12-05): items 1 to 3 and 7 to 10, the gate,
   reflection and bench of Sonnet's change 10, the router of item 7 and change 11, changes 5 (the Work half), 12
