@@ -1,6 +1,9 @@
 nextest-version = { required = "0.9.152", recommended = "0.9.152" }
 experimental = ["wrapper-scripts"]
 
+[store]
+dir = "target/nextest"
+
 # Groups for the tests that use a lot of the machine or whose checks depend on the speed of
 # other things on it. A group caps how many of its tests run at once; everything else runs at the
 # profile's test-threads, and a group's tests take slots from that total. Nothing here retries.

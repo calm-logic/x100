@@ -26,8 +26,7 @@ elif [[ $1 == -- ]]; then
     shift
 fi
 
-target=${CARGO_TARGET_DIR:-target}
-report=$target/nextest/$profile/junit.xml
+report=target/nextest/$profile/junit.xml
 rm -f -- "$report" || exit
 
 status=0
