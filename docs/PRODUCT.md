@@ -112,22 +112,26 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    `start_task`, which makes it In progress. Changes requested always go to their assignee.
    A task can be cancelled with `cancel_task` from any status, and given to another agent with `reassign_task`,
    its status kept. Workers are told to report a task failed only for a real blocker, never to put work off.
-   A reuse is refused as busy while the agent has any run open, and nothing is queued: the refusal says a fresh
-   delegation works (plan of record, 2026-12-05, section 15.1 point 2; one assignment at a time, the Sonnet
-   check's change 7 adopted by the owner, 2026-12-08). A `delegate` is also refused past either of two project
+   A reuse is refused as busy while the agent has any run open or any task open or waiting for it, and nothing is
+   queued: the refusal says a fresh delegation works (plan of record, 2026-12-05, section 15.1 point 2; one assignment at a time, the Sonnet
+   check's change 7 adopted by the owner, 2026-12-08). A scheduled `delegate { reuse }` is held to the same rule
+   when it fires and, refused, delegates nothing and tells the scheduler why. A `delegate`, scheduled or not, is
+   also refused past either of two project
    bounds, named with its value: `max_delegation_depth`, how far below the project lead a run may be (4), and
    `max_open_children`, how many children one run may have open at once (6). Both count open Work runs only
    (section 15.1 point 1).
 7. Every agent may raise tasks, delegate and review what it delegated; only the project lead is held to
    delegating, and x100 does not block other agents from editing code themselves. A connection ends with its
-   task: the next task starts on a fresh connection (the warm carry ended with the owner's plan of record, 2026-12-05, section 15.1).
+   task (the warm carry ended with the owner's plan of record, 2026-12-05, section 15.1): a fresh agent's next task
+   starts on a fresh connection, and a reused agent resumes its earlier provider session when x100 still has it,
+   as rule 3 says.
 8. Work reports up: each agent to its delegator, up to the project lead, and the project lead to the builder. An agent reports a task done only
    once the work it delegated under it is in: while a task under it is queued, in progress or waits for its
    review, a completed report is refused, naming each such task and what to do. A failed report always goes, so an agent
    can always give up.
 9. An agent may message the agent of its parent run, or any agent whose run is under its own in the run lineage, for direct run-to-run steering and questions (`message { to: agent }`, delivered as an input item in the recipient's run thread). The project lead talks to the builder in the lead thread with `post { to: "lead" }` (including question cards). Task discussions stay on their threads via `post`, which carries zero state changes. The owner decided this on 2026-12-03 and updated it with K3b on 2026-12-07; spec discussions were dropped on 2026-12-08 (owner, Q7).
-10. No agent is tied to a connection or a provider. A task runs within the project's effort range, Low through Max
-    for a new project, which the builder sets in Settings (owner's plan of record, 2026-12-05, section 18.1 point 1). The router can choose a different harness for each task and switch providers after a failure.
+10. No agent is tied to a connection or a provider. A task runs within the project's effort range, Low to High by
+    default (owner, 2026-12-09), which the builder sets in Settings (owner's plan of record, 2026-12-05, section 18.1 point 1). The router can choose a different harness for each task and switch providers after a failure.
 11. There is no team to reshape (owner's plan of record, 2026-12-05, section 15): what a reflection changes is how the project lead
     delegates, through its corrections and skills.
 12. An agent acts when work is delegated to it, a message reaches it, or a job wakes it. It can wait for any of
@@ -428,8 +432,8 @@ Each item is tagged:
   what, the scheduler and liveness.
 - **v1** The Tasks tab is a living roadmap. **Decided (owner, 2026-11-17).** In the owner's words: "old /
   fully completed tasks are out of sight while currently-working and next-planning status tasks are visible,
-  collapsable, and drillable (to see the thread/leave comments)". The tab draws the tree with Task, Workers (the
-  initials of the agents working on each task, named on hover) and Status columns, and opens on what is in progress and what is planned.
+  collapsable, and drillable (to see the thread/leave comments)". The tab draws the tree with Task, Agents (the
+  initials of the agents working on each task, named on hover; column renamed Agents (owner, 2026-12-09)) and Status columns, and opens on what is in progress and what is planned.
   Finished work is an ordinary status filter: the tab opens with the statuses not yet finished chosen, a
   finished task with a follow-up open under it stays in sight with it, and clearing the filter shows finished tasks
   in place in the tree. Task rows do not have Stop buttons. Any branch collapses and opens, and a collapsed one
@@ -443,8 +447,8 @@ Each item is tagged:
   dropdowns) ... once applied, the filter icon appears on the column in a pill that shows filter icon alongside an x
   to clear", with "a sticky header row above the tasks table ... a search button (left) ... and then a form factor
   dropdown (right) which is initially 'table' but lets you switch to 'timeline' or 'chart'". There is no filter
-  button. Clicking a column header opens that column's filters: Status (the statuses with their colours), Workers
-  (assignees by name), and under Task the level, priority, size, the task work is under, the
+  button. Clicking a column header opens that column's filters: Status (the statuses with their colours), Agents
+  (assignees by name; column renamed Agents (owner, 2026-12-09)), and under Task the level, priority, size, the task work is under, the
   spec link it carries and how recently it was opened. A set filter shows on its header as a pill with an x that clears
   it, and several columns filter at once; a task kept only for what is under it shows dimmed. The row above the view
   stays put while the list scrolls: the search button opens a field that filters as it is typed over titles,
@@ -688,7 +692,7 @@ unknown outcome and the builder checks what happened upstream before another wri
   reports it offers, so no setting names a model. A new project allows every local login x100 finds, and no API
   key until the builder allows it. Turning one off hands the work of any connection using it to another. A `+` button connects additional Claude Code, Codex or Antigravity accounts, each with its own
   local login directory or vault API key, so multiple subscriptions or keys can run with seamless handover.
-- **v1** Effort: one range for the whole project, Low through Max for a new project, which the builder sets in
+- **v1** Effort: one range for the whole project, Low to High by default (owner, 2026-12-09), which the builder sets in
   Settings, the terminal interface and MCP `change_setting` (`projects.set` with `effort`). Every task's effort is
   clamped into it (owner's plan of record, 2026-12-05, section 18.1 point 1; agents have no ranges of their own, and the project lead
   no longer sets any).

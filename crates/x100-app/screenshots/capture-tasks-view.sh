@@ -114,12 +114,12 @@ settled
 drive click 1281 113
 settled
 shot tasks-view-column-popover
-# Workers filtered to Ops and Forms as well: a pill on each column.
+# Agents filtered to Ops and Forms as well: a pill on each column.
 drive click 900 650 sleep 0.5 click 1136 113 sleep 1 click 1010 270 sleep 0.4 click 1017 238
 drive sleep 0.5 click 900 650
 settled
 shot tasks-view-two-pills
-# The Workers filter cleared from its pill, and a search for the newsletter.
+# The Agents filter cleared from its pill, and a search for the newsletter.
 drive click 1207 113 sleep 0.6 click 622 70 sleep 0.6 type "newsletter"
 settled
 shot tasks-view-search

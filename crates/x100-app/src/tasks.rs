@@ -233,11 +233,11 @@ impl Render for TaskRow {
             );
         let max_shown = 4usize;
         let overflow = m.workers.len().saturating_sub(max_shown);
-        let workers = div()
+        let agents = div()
             .flex()
             .items_center()
             .gap(px(5.))
-            .debug_selector(move || format!("task-workers-{number}"))
+            .debug_selector(move || format!("task-agents-{number}"))
             .children(m.workers.iter().take(max_shown).enumerate().map(|(wi, w)| {
                 let name: SharedString = w.name.clone().into();
                 let initial: String = w.name.chars().take(1).collect();
@@ -271,7 +271,7 @@ impl Render for TaskRow {
             .text_color(status_colour(m.status))
             .child(widgets::dot(7., status_colour(m.status)))
             .child(select::label(m.status.label()));
-        columns(task, workers, status)
+        columns(task, agents, status)
             .id(("task", number))
             .debug_selector(move || format!("task-row-{number}"))
             .h(px(ROW_HEIGHT))
@@ -1156,7 +1156,7 @@ impl TasksView {
         let name = column.label();
         let key: &'static str = match column {
             Column::Task => "task",
-            Column::Workers => "workers",
+            Column::Agents => "agents",
             Column::Status => "status",
         };
         div()
@@ -1263,7 +1263,7 @@ impl TasksView {
             .child(
                 columns(
                     self.header(Column::Task, cx),
-                    self.header(Column::Workers, cx),
+                    self.header(Column::Agents, cx),
                     self.header(Column::Status, cx),
                 )
                 .debug_selector(|| "tasks-header".into())

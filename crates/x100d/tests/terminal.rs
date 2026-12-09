@@ -653,7 +653,7 @@ async fn a_terminal_harness_whose_login_is_missing_is_passed_over_and_a_new_proj
     );
     assert_eq!(
         (state.settings.effort.min(), state.settings.effort.max()),
-        (Effort::Low, Effort::Max)
+        (Effort::Low, Effort::High)
     );
     r.daemon.terminate();
 }

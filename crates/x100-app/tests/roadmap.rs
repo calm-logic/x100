@@ -763,9 +763,9 @@ fn task_rows_have_no_stop_button_show_their_workers_and_open_over_the_whole_pane
         .expect("epic row");
     assert!(
         !epic.workers.is_empty(),
-        "Workers column populated for active tasks"
+        "Agents column populated for active tasks"
     );
-    assert!(bounds(&mut o.vcx, leak(format!("task-workers-{}", epic.number))).is_some());
+    assert!(bounds(&mut o.vcx, leak(format!("task-agents-{}", epic.number))).is_some());
 
     o.click(format!("task-row-{}", epic.number));
     pump_until(&mut o.vcx, "full-panel task detail opens", |vcx| {
@@ -795,14 +795,14 @@ fn a_column_header_filters_and_its_pill_clears_the_filter(o: &mut Open) {
     pump_until(&mut o.vcx, "the roadmap is drawn", |vcx| {
         titles(&rows(vcx, &tasks)) == owned(&FOLDED)
     });
-    assert!(bounds(&mut o.vcx, "tasks-pill-workers").is_none());
-    o.click("tasks-head-workers".into());
-    pump_until(&mut o.vcx, "the Workers popover opens", |vcx| {
+    assert!(bounds(&mut o.vcx, "tasks-pill-agents").is_none());
+    o.click("tasks-head-agents".into());
+    pump_until(&mut o.vcx, "the Agents popover opens", |vcx| {
         bounds(vcx, "tasks-menu-assignee").is_some()
     });
     assert_eq!(
         o.vcx.read(|cx| tasks.read(cx).menu()),
-        Some(Menu::Column(Column::Workers))
+        Some(Menu::Column(Column::Agents))
     );
     let state = o.state();
     let deploy = state.task(task(&state, "Deploy")).unwrap();
@@ -827,7 +827,7 @@ fn a_column_header_filters_and_its_pill_clears_the_filter(o: &mut Open) {
             && shown.len() < FOLDED.len()
     });
     assert_eq!(filter_of(&o.vcx, &tasks).assignee, vec![role.clone()]);
-    assert!(bounds(&mut o.vcx, "tasks-pill-workers").is_some());
+    assert!(bounds(&mut o.vcx, "tasks-pill-agents").is_some());
     assert!(
         bounds(&mut o.vcx, "tasks-pill-status").is_some(),
         "two columns filter at once, each with its pill"
@@ -842,12 +842,12 @@ fn a_column_header_filters_and_its_pill_clears_the_filter(o: &mut Open) {
     pump_until(&mut o.vcx, "the popover closes", |vcx| {
         bounds(vcx, "tasks-menu-assignee").is_none()
     });
-    o.click("tasks-pill-clear-workers".into());
+    o.click("tasks-pill-clear-agents".into());
     pump_until(&mut o.vcx, "the pill's x clears the column", |vcx| {
         titles(&rows(vcx, &tasks)) == owned(&FOLDED)
     });
     assert!(filter_of(&o.vcx, &tasks).assignee.is_empty());
-    assert!(bounds(&mut o.vcx, "tasks-pill-workers").is_none());
+    assert!(bounds(&mut o.vcx, "tasks-pill-agents").is_none());
 }
 
 fn search_filters_the_rows_as_it_is_typed_and_escape_clears_it(o: &mut Open) {

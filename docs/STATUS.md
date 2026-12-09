@@ -25,14 +25,16 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     set them. `runs.list` gains `continues` and `reuse_refused`, and the Team tab of both clients marks a run
     that continues another. The guide and the orchestrate skills say to reuse a finished child only when its
     context is relevant, and never for a review.
-  - A choice made here. A `schedule`d `delegate { reuse }` is refused when scheduled if the run can never be
-    reused, and when it fires reuses the run if it is free then, and otherwise gives the task to a fresh agent.
+  - A choice made here, undone by the repair below. A `schedule`d `delegate { reuse }` whose agent was busy when it
+    fired gave the task to a fresh agent; it is now refused like `delegate`, and the scheduler is told.
   - Scripts. Only the router test meant reuse; its spare and `reassign_task` route became `delegate { reuse }`.
     The other tests that give an agent a second task while it still holds a run stay with `reassign_task`
     (`run_identity`, `issue_statuses`, `merge_review`, `one_slot_tasks`, `queued_delegations`, the terminal's
     `threads` and x100d's `task_sandbox`). `TaskEvent::Scheduled`, `ProjectState::promotions` and `Slots` stay
-    until K5c removes `reassign_task`, which can still queue a task on a busy agent. A reused agent never has two
-    open runs, so dispatch by agent stays right and keying it by run (Q6) is not needed.
+    until K5c removes `reassign_task`, which can still queue a task on a busy agent. This overstated it: accepting a
+    run and reusing it in the same turn, while `reassign_task` had queued a task on its agent, could give the
+    agent a second run. The repair below refuses a reuse while the agent holds any open or queued task, so a reused
+    agent never has two open runs, dispatch by agent stays right and keying it by run (Q6) is not needed.
   - Stored shapes changed with no migration: the fixtures were written again by `scripts/save-stored-log.sh` as
     `f235edb3`, the `b5bf37a9` folder is deleted, and the round trip passes.
   - Checked on Linux under WSL2, not verified on macOS. The nine new orchestrator tests (`tests/reuse.rs`) ran on
@@ -43,7 +45,8 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     compile on the base. The terminal's Team test fails with the `continues` mark taken out, and the app's
     bounds check fails with the depth field mapped to the other setting. `verify/takeover.rs` adds a reuse step,
     proves "while a reused run is open its agent holds no other open run" and finds a reused run finishing on
-    the warm lease carried from the run it continues; the models pass 26 of 26. `cargo build --workspace`, `cargo
+    the warm lease carried from the run it continues (a mechanism the code does not use for a reuse; the repair
+    below models end and resume instead); the models pass 26 of 26. `cargo build --workspace`, `cargo
     clippy --workspace --all-targets -- -D warnings` and `cargo fmt --check` pass. Nextest over the 14 crates it
     changed: the libraries 1,192 of 1,193 (the stored-log round trip, before the fixtures were written again; it
     passes after), x100-app and x100-tui 240 of 240, x100d 184 of 185. None was skipped through `X100_SKIP`; the
@@ -52,7 +55,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   - Flaky. x100d `process`
     `a_connection_that_fails_is_recorded_with_its_reason_and_its_message_is_kept` failed in the full run and
     once in 40 runs alone: the lead's last thread entry was not its failed turn end when the three failed leases
-    were in the state. The cause was not found. Before the final run, three tests failed once each under load and
+    were in the state. The cause was not found then; the repair below found it. Before the final run, three tests failed once each under load and
     then passed three times alone: x100-app `agent_pages`, x100d `terminal`
     `a_brief_runs_on_codexs_terminal_and_is_followed_live` and x100d `integrations`
     `a_deploy_cut_off_by_the_daemon_stopping_fails_when_it_starts_again`.

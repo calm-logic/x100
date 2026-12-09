@@ -1071,9 +1071,9 @@ fn a_field_s_choices_toggle_the_shared_filter_and_its_column_clears_it() {
     let roles = Field::Assignee.choices(&log.state, &filter, now);
     assert!(roles.iter().any(|c| c.label == "UI"));
     task_view::toggle(&mut filter, &Value::Assignee("UI".into()), now);
-    assert!(Column::Workers.is_set(&filter));
+    assert!(Column::Agents.is_set(&filter));
     Column::Status.clear(&mut filter);
-    Column::Workers.clear(&mut filter);
+    Column::Agents.clear(&mut filter);
     assert!(filter.is_empty());
 }
 

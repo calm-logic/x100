@@ -449,6 +449,19 @@ fn every_method_is_real_and_listed_here() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_new_project_gets_the_effort_range_low_to_high() {
+    use x100_core::effort::{Effort, EffortRange};
+    let d = Local::start(|_| {}).await;
+    let c = d.client().await;
+    let project = create_project(&c, &d.env, "ranged").await;
+    let got = c.request(GetProject { project }).await.unwrap();
+    assert_eq!(
+        got.project().unwrap().settings.effort,
+        EffortRange::new(Effort::Low, Effort::High).unwrap()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn projects_files_tasks_and_settings_work_through_the_protocol() {
     use x100_core::project::SettingChange;
     let d = Local::start(|_| {}).await;

@@ -852,7 +852,8 @@ the next turn, not only the next lease.
 
 **Effort is one project setting (owner's plan of record, 2026-12-05, section 18.1 point 1; this replaces the defaults decided by
 the owner, 2026-11-29, that a new leaf defaulted to Low through High and a manager inherited its parent's
-range).** The project has one `effort: EffortRange`, Low through Max for a new project, which the builder sets
+range).** The project has one `effort: EffortRange`, Low to High by default (owner, 2026-12-09;
+`EffortRange::NEW_PROJECT`), which the builder sets
 (`projects.set`, `SettingChange::Effort`); there are no per-agent ranges and no tool to set one. A delegation states the
 effort its task needs, and it is clamped into the project's range. A task's effort can change when its delegator
 sends it back asking for more or its assignee asks for more in `update_task`; either is clamped the same way.
@@ -1327,28 +1328,52 @@ changes reach nothing, by the rule below.
 
 The daemon enforces it, and the prompts explain it. Every `delegate` without `reuse` mints a fresh agent; one
 named `Lead` is refused, since the project lead alone has that name. A scheduled job's `delegate` mints a fresh
-agent each time it fires; one that names `reuse` is refused when scheduled if the run can never be reused, and
-when it fires reuses the run if it is free then, and otherwise gives the task to a fresh agent.
+agent each time it fires, and one that names `reuse` takes it like `delegate` (the plan of record's K5 note:
+`schedule`'s delegate "takes `reuse` like `delegate`; nothing else about jobs changes"; no implicit queue, section
+15.1 point 2). So it is refused when scheduled if the run can never be reused, and when it fires it reuses the
+run if `delegate` would; otherwise nothing is delegated and the scheduler's inbox says why, with the same `busy`
+reason. A scheduled `delegate` is held to the two bounds below when it is scheduled, against the scheduler's
+run, and again when it fires, against the run it will be parented on, since the tree may have grown; a firing
+past either delegates nothing and tells the scheduler the same way.
 
 **decided (owner's plan of record, 2026-12-05, sections 15 and 15.1; the Sonnet check's changes 6 and 7, adopted
-by the owner, 2026-12-08). Built in K5b2.** Reuse, discovery and admission:
+by the owner, 2026-12-08), except where a point says proposed. Built in K5b2.** Reuse, discovery and admission:
 
 - **Reuse.** `delegate { reuse: <run> }` gives the new task to the agent of `<run>` in a new run with
   `continues: Some(<run>)` and `Assignment.reuse` naming it. `ProjectState::reuse_refused` decides, and is the
-  one rule `delegate`, `schedule` and `runs.list` use: the run is a Work run (a Review run is never reused), its
-  parent is a run of the caller's agent (so a delegator that was itself reused keeps its children), its agent is
-  not retired, its latest lease did not fail, and its agent has no run open at all, no connection working and no
-  open child run. These are run states, so the rule holds with tasks off. Otherwise the call is refused
-  `busy`, with the reason and that a fresh delegation works; nothing is queued. A `name` with `reuse` is refused:
-  the agent keeps its name.
+  one rule `delegate`, `schedule`, a fired job and `runs.list` use: the run is a Work run (a Review run is never
+  reused), its parent is a run of the caller's agent (so a delegator that was itself reused keeps its children),
+  its agent is not retired, and its agent works one assignment at a time: it has no run open at all, no task open
+  or waiting for it (a task `reassign_task` queued has no run yet), no connection working and no open child run.
+  Otherwise the call is refused `busy`, with the reason and that a fresh delegation works; nothing is queued.
+- **Resume.** The reused run's first lease resumes the earlier provider session when x100 still holds it and the
+  router's choice keeps its harness, model and machine; the router prefers that choice for a reuse
+  (`Need.resumes`). Otherwise the lease starts `LeaseStart::Continued { from, why }`, and `why`
+  (`NotResumed`) says whether there was no session, the harness cannot resume, or the grant ran elsewhere.
 - **Discovery.** `thread { kind: subagent }` naming a run thread of the caller's agent (`self` or its id) lists
   the child runs of every run of that agent, newest first, beside native subagents: the run, the agent's name,
   the task and its state, the outcome, the model, the last activity, the context size, whether the session is
-  live, resumable or gone (`SessionState`), and why a reuse would be refused. Another agent's run is refused
-  before anything is listed.
-- **Bounds.** Two project settings, builder-only: `max_delegation_depth` (4) is how many Work runs below the
-  project lead a child may be, and `max_open_children` (6) is how many open Work child runs one run may have. A
-  `delegate` past either is refused naming the setting and its value. Review runs count toward neither. Any agent can `message` the agent of its parent run, or any agent whose run is under its own in the run
+  live, resumable or gone (`SessionState`; resumable means inside its warm window now and not continued by a
+  newer run), and why a reuse would be refused.
+- **Bounds.** Two project settings: `max_delegation_depth` (4) is how many Work runs below the project lead a
+  child may be, and `max_open_children` (6) is how many open Work child runs one run may have. A `delegate`, a
+  `schedule` of one, and a fired one past either are refused naming the setting and its value
+  (`ProjectState::over_bounds`). Review runs count toward neither.
+
+**proposed (K5b2 and its repair, 2026-12-09)** Choices the plan of record and the owner's answers do not state,
+built this way until the owner decides:
+
+- A `name` with `reuse` is refused: the agent keeps its name.
+- A run whose latest lease failed cannot be reused.
+- A run that was already continued cannot be reused; the refusal names the newest run of the chain to reuse
+  instead ("run X cannot be reused, since it was continued by run Y; reuse run Y").
+- The two bounds are set by the builder only, each to 1 or more.
+- `thread { kind: subagent }` on a run thread of another agent lists no child runs, and the rest of the query
+  answers as usual.
+- Resuming a real Claude Code or Codex session from a new worktree, after the sweep destroyed the slot's files,
+  is untested; the sweep drops a resumable session whose files are gone, so such a reuse starts `Continued`.
+
+Any agent can `message` the agent of its parent run, or any agent whose run is under its own in the run
 lineage, so the project lead can reach every agent; a message hands over no task.
 
 **decided (owner, 2026-11-14)** Git enforces it, and the prompts only explain it. The reason is what x100 can
@@ -1781,7 +1806,7 @@ The statuses a control offers are `task_search::ALL`, and the ones the tab opens
 status renamed in the fold is renamed in every control. `Roadmap::read` draws the tasks the filter passes, each
 with the tasks above it for context (`Row::context`), in tree order. `x100_client::task_view` gives each field its
 control for both interfaces: the choices the project offers, the table column whose header holds it (Task holds
-level, priority, size, under, spec and opened; Workers the assignee; Status the status), and a pill's words. The
+level, priority, size, under, spec and opened; Agents the assignee; Status the status), and a pill's words. The
 app's Tasks tab has a row above the view that stays put: search on the left and the form factor (Table, Timeline,
 Chart) on the right, and in Timeline and Chart the filter icon and the pills. The terminal interface's `f` toggles
 between the open statuses and every status.
@@ -3915,8 +3940,9 @@ one tool that returns both, with full-text search and filters by field, and thei
   SQLite sees a word, so snippets, counts, rankings and windows all obey it. A run reads the shared record of
   its own tasks (the ones it raised, was assigned or delegated, and the current one) and of finished work that
   landed, and the transcripts of its own agent on its current task, including leases a handoff or a crash
-  replaced. Outside a review it also reads the runs of its parent, of its agent's children and the runs it
-  continues, transitively (K5b2). It never reads any other agent's transcript, so a fresh reviewer cannot rebuild
+  replaced. Outside a review it also reads three kinds of related run (K5b2): its parent run, one level and no
+  further up; the child runs its own agent delegated, one level; and the run it continues, then the run that one
+  continues, back to the first. It never reads any other agent's transcript, so a fresh reviewer cannot rebuild
   the author's session through search, and the builder's hidden evaluator command never matches. A delegation links to the child
   task's shared record only. The builder reads everything.
 - **Evidence.** A passage is quoted evidence with its author and position. It never authorizes an action: only

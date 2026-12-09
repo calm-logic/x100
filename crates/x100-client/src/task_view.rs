@@ -33,17 +33,17 @@ impl Form {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Column {
     Task,
-    Workers,
+    Agents,
     Status,
 }
 
 impl Column {
-    pub const EVERY: [Column; 3] = [Column::Task, Column::Workers, Column::Status];
+    pub const EVERY: [Column; 3] = [Column::Task, Column::Agents, Column::Status];
 
     pub fn label(self) -> &'static str {
         match self {
             Column::Task => "Task",
-            Column::Workers => "Workers",
+            Column::Agents => "Agents",
             Column::Status => "Status",
         }
     }
@@ -58,7 +58,7 @@ impl Column {
                 Field::Spec,
                 Field::Opened,
             ],
-            Column::Workers => &[Field::Assignee],
+            Column::Agents => &[Field::Assignee],
             Column::Status => &[Field::Status],
         }
     }

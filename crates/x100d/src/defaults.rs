@@ -9,7 +9,7 @@ use x100_core::project::Settings;
 
 pub fn settings(daemon: &DaemonState, scripted: bool) -> Settings {
     Settings {
-        effort: EffortRange::FULL,
+        effort: EffortRange::NEW_PROJECT,
         ask_me_about: AskMeAbout::HighRiskOnly,
         budget: Money::from_dollars(100),
 
