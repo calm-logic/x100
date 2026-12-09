@@ -93,11 +93,3 @@ fn the_source_picker_filters_and_explains_setup_before_opening_a_project() {
             .any(|p| p.project().map(|p| p.name()) == Some("Arrival") && p.leases().count() == 0)
     }));
 }
-
-struct Open {
-    run: Run,
-    client: Client,
-    project: ProjectId,
-    window: WindowHandle<Shell>,
-    vcx: VisualTestContext,
-}
