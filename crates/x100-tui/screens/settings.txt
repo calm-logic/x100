@@ -7,6 +7,8 @@ THIS PROJECT
   Ask me about              High risk only
   Project budget            $100.00
   Effort range              Low to Max
+  Delegation depth          4  delegations below the project lead, at most
+  Open children per run     6  delegated runs open at once, at most
   Remote repository         Off (creates private GitHub repo on enable)
   Specs                     On  specs/ on main · off hides it and task links · takes effect at each agent's next lease
 
@@ -35,6 +37,4 @@ PATHS GIVEN TO THE AGENTS
 
 OBJECTIVE
   Objective                 None. Enter sets one.
-  Its hidden directory is made when the objective is set.
-  The command runs at the end of each round in a sandbox of its own, which no agent can reach, on a clean copy of main, with a
 Enter changes or connects · c credential · v value · x remove · r range · Ctrl-G for every project  ·  Tab next · p projects · q …

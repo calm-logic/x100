@@ -1,0 +1,61 @@
+# A reused run, for the fake harness: the project lead delegates the API docs to Docs, accepts its
+# report, then gives Docs a second task with `delegate { reuse }` naming Docs's first run, which the
+# builder's message carries on its "Run:" line. Docs works on the second in a new run that continues
+# the first. Read by capture-reuse.sh.
+
+[harness]
+name = "fake-reuse"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { input_contains = "\nWRITE THE DOCS" }
+steps = [
+  { call = { raise_task = { title = "Fernleaf's API docs", ask = "Write the API docs and extend them.", attachments = [], specs = ["specs/brief.md#launch"] } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
+  { call = { delegate = { name = "Docs", task = { new = { title = "Write the API docs", ask = "The docs.", attachments = [] } }, effort = "low" } } },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on Docs.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Report on: " }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The first part is in.", done = 50 } } } },
+]
+
+[[turn]]
+when = { input_contains = "\nAND THE NEW ROUTE" }
+steps = [
+  { call = { delegate = { reuse = "{{input:Run}}", task = { new = { title = "Document the new route", ask = "The new route.", attachments = [] } }, effort = "low" } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Docs continues its first run.", done = 60 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n" }
+repeat = true
+steps = [{ text = "Noted." }]
+
+[[turn]]
+when = { input_contains = "A task for you: Write the API docs" }
+steps = [
+  { text = "Writing the docs." },
+  { run = "mkdir -p docs && printf '# API\\n' > docs/api.md" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The API docs are written." } } },
+]
+
+[[turn]]
+when = { input_contains = "A task for you: Document the new route" }
+steps = [
+  { text = "Documenting the new route." },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Halfway through the route.", done = 50 } } } },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "Noted." }]
