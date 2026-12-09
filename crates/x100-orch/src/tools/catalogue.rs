@@ -545,7 +545,7 @@ impl Tool {
                  `thread` (`self`, `parent`, `lead`, `run_...`, `tsk_...`, `T-...`, \
                  or `agt_.../run_...`) or `run` (`run_...`), with `byte_budget` and \
                  `continuation` for bounded paging. Filters: `thread_kind` (run, lead, \
-                 task), `kind` (message, thinking, tool, subagent), `agent`, `role`, `task`, \
+                 task), `kind` (message, thinking, tool, subagent), `agent`, `name`, `task`, \
                  `task_state`, `landed`, `author`, `since`, `until`, `around`, `limit`, and \
                  `after` or `before`, which are positions within one `thread`. A direct child run may read its immediate parent run (never its \
                  grandparent); a review run reads the task discussion and never the author's run. \

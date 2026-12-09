@@ -959,7 +959,7 @@ impl OneLogin {
     fn kept() -> Vec<Incompatible> {
         vec![
             Incompatible::NothingAllowed,
-            Incompatible::LoginKeptForManagers {
+            Incompatible::LoginKeptForDelegators {
                 login: Login(CHEAP_LOGIN.into()),
             },
         ]

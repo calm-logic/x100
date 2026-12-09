@@ -37,11 +37,11 @@ fn clip(text: &str, max: usize) -> String {
 fn party(p: &ProjectState, by: Party) -> String {
     match by {
         Party::Builder => "You".into(),
-        Party::Agent(a) => role(p, a),
+        Party::Agent(a) => name_of(p, a),
     }
 }
 
-fn role(p: &ProjectState, a: AgentId) -> String {
+fn name_of(p: &ProjectState, a: AgentId) -> String {
     p.agent(a)
         .map_or_else(|| "an agent".into(), |r| r.name.clone())
 }
@@ -454,8 +454,8 @@ pub(crate) fn found_tasks(p: &ProjectState, found: &task_search::Search<'_>) -> 
         let assignee = if m.task.assigned_to_builder {
             "  builder".to_owned()
         } else if let Some(a) = m.task.state.assignment() {
-            let role = p.agent(a.assignee).map_or("unknown", |r| r.name.as_str());
-            format!("  {role} {}", a.assignee)
+            let name = p.agent(a.assignee).map_or("unknown", |r| r.name.as_str());
+            format!("  {name} {}", a.assignee)
         } else {
             String::new()
         };
@@ -518,7 +518,7 @@ pub fn task(p: &ProjectState, task: TaskId) -> Option<String> {
             let _ = writeln!(
                 out,
                 "Assignee: {} ({}) · {status} · effort {}",
-                role(p, a.assignee),
+                name_of(p, a.assignee),
                 a.assignee,
                 words::effort(a.effort)
             );

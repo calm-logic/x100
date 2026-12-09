@@ -652,7 +652,7 @@ allows a harness on the login and is not paused; an agent the builder stopped ke
 nothing in reach, neither working nor waiting and with nothing in its inbox, so an idle project on a shared login
 holds back no other project's workers). A worker's new connection
 starts only if those slots are still free after it starts; otherwise the worker waits with
-`LoginKeptForManagers`, a capacity reason like `LoginFull`. The project lead and the leads use the whole cap, and a
+`LoginKeptForDelegators`, a capacity reason like `LoginFull`. The project lead and the leads use the whole cap, and a
 warm connection keeps its slot whoever its agent is. At most all but one slot is kept, so a team with at least as
 many managers as the cap still gets its workers' work done. Each project's turn loop tells the daemon's fleet
 its project lead and leads and its logins on every pass, and the fleet counts them across projects as it counts leases.

@@ -37,7 +37,7 @@ fn prompt_cache(page: &mut Page, c: &CacheSummary) {
             return;
         }
     }
-    for r in &c.by_role {
+    for r in &c.by_group {
         if r.leases == 0 && r.usage.all_input() == 0 {
             continue;
         }
@@ -52,7 +52,7 @@ fn prompt_cache(page: &mut Page, c: &CacheSummary) {
         };
         page.line(spans(vec![
             span(
-                format!("  {}", cell(r.role.label(), 14)),
+                format!("  {}", cell(r.group.label(), 14)),
                 Default::default(),
             ),
             span(format!("{} ", meter(pct)), DIM),

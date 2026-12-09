@@ -15,7 +15,7 @@ pub const LONGEST_REQUEST: usize = 4_000;
 pub struct Approval {
     pub action: ActionId,
     pub agent: AgentId,
-    pub role: String,
+    pub name: String,
     pub task: Option<(TaskId, String)>,
     pub run: Option<ThreadKey>,
     pub what: String,
@@ -129,7 +129,7 @@ fn approval(
     Some(Approval {
         action: id,
         agent: a.action.agent,
-        role: p
+        name: p
             .agent(a.action.agent)
             .map_or_else(|| "An agent".into(), |r| r.name.clone()),
         task,

@@ -588,7 +588,7 @@ fn reasons(daemon: &DaemonState, why: &[Incompatible]) -> String {
                 "the login at {} has as many terminal connections as the daemon allows",
                 login.0
             ),
-            Incompatible::LoginKeptForManagers { login } => format!(
+            Incompatible::LoginKeptForDelegators { login } => format!(
                 "the login at {} keeps its free slots for the project lead and the agents that \
                  delegated and have no connection, so they can always review and merge",
                 login.0

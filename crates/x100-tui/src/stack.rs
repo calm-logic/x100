@@ -43,7 +43,7 @@ pub fn dock(item: &Item, at: (usize, usize), width: usize, now: Timestamp) -> Do
                 .task
                 .as_ref()
                 .map_or(String::new(), |(_, t)| format!(" \u{b7} {t}"));
-            page.paragraph(&format!("{} wants to {}{task}", a.role, a.what), "", width);
+            page.paragraph(&format!("{} wants to {}{task}", a.name, a.what), "", width);
             for line in &a.details {
                 page.paragraph(line, "  ", width);
             }

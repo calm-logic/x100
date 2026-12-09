@@ -136,13 +136,13 @@ impl Loop {
         let resuming: HashSet<AgentId> = self.handoffs.keys().map(|(a, _)| *a).collect();
         let live: Vec<Slot> = self.pool.live.keys().copied().collect();
         let shared = Arc::clone(&self.shared);
-        let (managers, mut waiting): (_, Vec<_>) = blocking(move || {
+        let (delegators, mut waiting): (_, Vec<_>) = blocking(move || {
             ctx.store.log.with_state(|s| {
-                let managers = shared
+                let delegators = shared
                     .daemon
-                    .with_state(|d| x100_router::Managers::of(s, d));
+                    .with_state(|d| x100_router::Delegators::of(s, d));
                 if s.is_paused() {
-                    return (managers, Vec::new());
+                    return (delegators, Vec::new());
                 }
                 let mut out = Vec::new();
                 for a in s
@@ -182,11 +182,11 @@ impl Loop {
                         out.push((slot, items, (since, order), rank));
                     }
                 }
-                (managers, out)
+                (delegators, out)
             })
         })
         .await;
-        self.shared.fleet.managers(self.ctx.id, managers);
+        self.shared.fleet.delegators(self.ctx.id, delegators);
         waiting
             .sort_by_key(|(_, _, since, rank)| (rank.is_none(), std::cmp::Reverse(*rank), *since));
         for (slot, items, _, _) in waiting {
@@ -276,7 +276,7 @@ impl Loop {
                 matches!(
                     w,
                     Incompatible::LoginFull { .. }
-                        | Incompatible::LoginKeptForManagers { .. }
+                        | Incompatible::LoginKeptForDelegators { .. }
                         | Incompatible::MachineFull { .. }
                         | Incompatible::MemoryLow { .. }
                 )
@@ -284,7 +284,7 @@ impl Loop {
             let login_blocked = why.iter().any(|w| {
                 matches!(
                     w,
-                    Incompatible::LoginFull { .. } | Incompatible::LoginKeptForManagers { .. }
+                    Incompatible::LoginFull { .. } | Incompatible::LoginKeptForDelegators { .. }
                 )
             });
             if slot_blocked && let Some(victim) = self.lru_warm_victim(&[slot], login_blocked) {

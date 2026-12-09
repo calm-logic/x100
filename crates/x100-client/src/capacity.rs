@@ -104,14 +104,14 @@ impl CapacityView {
             files: &Default::default(),
         };
         let place = |a: &x100_core::fold::AgentRecord| {
-            let role = match (project.is_lead(a.id), project.delegates(a.id)) {
+            let rank = match (project.is_lead(a.id), project.delegates(a.id)) {
                 (true, _) => 0,
                 (false, true) => 1,
                 (false, false) => 2,
             };
             let task = project.current_task(a.id);
             (
-                role,
+                rank,
                 std::cmp::Reverse(task.map(|t| t.priority).unwrap_or_default()),
                 task.map_or(usize::MAX, |t| t.seq),
             )

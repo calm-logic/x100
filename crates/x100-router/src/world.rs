@@ -27,15 +27,15 @@ pub struct Slot {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Managers {
+pub struct Delegators {
     pub agents: BTreeSet<AgentId>,
     pub logins: BTreeSet<Login>,
 }
 
-impl Managers {
+impl Delegators {
     pub fn of(project: &ProjectState, daemon: &DaemonState) -> Self {
         let Some(p) = project.project().filter(|_| !project.is_paused()) else {
-            return Managers::default();
+            return Delegators::default();
         };
         let agents = project
             .agents()
@@ -53,7 +53,7 @@ impl Managers {
             .iter()
             .filter_map(|h| daemon.harness(*h)?.login.clone())
             .collect();
-        Managers { agents, logins }
+        Delegators { agents, logins }
     }
 }
 
@@ -80,18 +80,18 @@ impl Occupancy {
                 o.take(&slot(daemon, d.grant.harness, d.grant.machine));
             }
             let driving: BTreeSet<AgentId> = s.live_leases().map(|d| d.run.agent).collect();
-            o.keep_for(&Managers::of(s, daemon), |a| driving.contains(&a));
+            o.keep_for(&Delegators::of(s, daemon), |a| driving.contains(&a));
         }
         o
     }
 
-    pub fn keep_for(&mut self, managers: &Managers, driving: impl Fn(AgentId) -> bool) {
-        let without = managers.agents.iter().filter(|a| !driving(**a)).count();
+    pub fn keep_for(&mut self, delegators: &Delegators, driving: impl Fn(AgentId) -> bool) {
+        let without = delegators.agents.iter().filter(|a| !driving(**a)).count();
         let without = u32::try_from(without).unwrap_or(u32::MAX);
         if without == 0 {
             return;
         }
-        for login in &managers.logins {
+        for login in &delegators.logins {
             *self.kept.entry(login.clone()).or_default() += without;
         }
     }

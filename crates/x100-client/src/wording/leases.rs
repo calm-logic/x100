@@ -30,7 +30,7 @@ pub fn incompatible(n: &Names, why: &Incompatible) -> String {
         ),
         Incompatible::MachineFull { .. } => "the machine is full".into(),
         Incompatible::LoginFull { login } => format!("the login at {} is full", login.0),
-        Incompatible::LoginKeptForManagers { login } => format!(
+        Incompatible::LoginKeptForDelegators { login } => format!(
             "the login at {} keeps its last slots for agents that delegate",
             login.0
         ),

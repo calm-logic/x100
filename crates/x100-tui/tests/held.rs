@@ -36,7 +36,7 @@ fn a_mixed_stack_is_decided_in_order_from_the_dock_above_the_input() {
         .find_map(Item::approval)
         .expect("an approval is first");
     assert!(
-        text.contains(&format!("{} wants to {}", first.role, first.what)),
+        text.contains(&format!("{} wants to {}", first.name, first.what)),
         "{text}"
     );
     let dock = first_line_of(&text, "Approval · 1 of 3").unwrap();
@@ -76,7 +76,7 @@ fn a_mixed_stack_is_decided_in_order_from_the_dock_above_the_input() {
         .expect("the last approval is on screen");
     assert_eq!(last.action, s.last);
     assert!(
-        text.contains(&format!("{} wants to {}", last.role, last.what)),
+        text.contains(&format!("{} wants to {}", last.name, last.what)),
         "{text}"
     );
 

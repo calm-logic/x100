@@ -162,11 +162,11 @@ impl ThreadView {
                                 .collect();
                             own.iter()
                                 .map(|i| {
-                                    let role = p
+                                    let name = p
                                         .agent(i.key.agent)
                                         .map_or_else(|| "An agent".into(), |a| a.name.clone());
                                     let label = format!(
-                                        "Run {} \u{b7} {role} \u{b7} {}",
+                                        "Run {} \u{b7} {name} \u{b7} {}",
                                         x100_client::thread_view::number(p, &i.key, &list.threads),
                                         x100_client::thread_view::run_state(i)
                                     );

@@ -77,25 +77,25 @@ pub struct BudgetLine {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum RoleGroup {
+pub enum AgentGroup {
     Lead,
     Others,
 }
 
-impl RoleGroup {
-    pub const ALL: [RoleGroup; 2] = [RoleGroup::Lead, RoleGroup::Others];
+impl AgentGroup {
+    pub const ALL: [AgentGroup; 2] = [AgentGroup::Lead, AgentGroup::Others];
 
     pub fn label(self) -> &'static str {
         match self {
-            RoleGroup::Lead => "Project lead",
-            RoleGroup::Others => "Other agents",
+            AgentGroup::Lead => "Project lead",
+            AgentGroup::Others => "Other agents",
         }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RoleCache {
-    pub role: RoleGroup,
+pub struct GroupCache {
+    pub group: AgentGroup,
     pub usage: Usage,
     pub hit_rate: Option<Percent>,
     pub leases: u32,
@@ -111,7 +111,7 @@ pub struct CacheSummary {
     pub warm_turns: u32,
     pub cold_starts: u32,
     pub resumed_starts: u32,
-    pub by_role: [RoleCache; 2],
+    pub by_group: [GroupCache; 2],
 }
 
 fn cache_hit_rate(u: &Usage) -> Option<Percent> {
@@ -767,8 +767,8 @@ impl ProjectState {
     }
 
     fn cache_summary(&self, lead: AgentId) -> CacheSummary {
-        let mut by_role = RoleGroup::ALL.map(|role| RoleCache {
-            role,
+        let mut by_group = AgentGroup::ALL.map(|group| GroupCache {
+            group,
             usage: Usage::default(),
             hit_rate: None,
             leases: 0,
@@ -783,7 +783,7 @@ impl ProjectState {
 
         for rec in self.leases.values() {
             let idx = usize::from(rec.run.agent != lead);
-            let bucket = &mut by_role[idx];
+            let bucket = &mut by_group[idx];
             bucket.usage += rec.spent.usage;
             bucket.leases = bucket.leases.saturating_add(1);
             let is_resumed = matches!(rec.grant.why, LeaseStart::Resumed { .. });
@@ -799,7 +799,7 @@ impl ProjectState {
             turns = turns.saturating_add(rec.turns);
             warm_turns = warm_turns.saturating_add(warm);
         }
-        for bucket in &mut by_role {
+        for bucket in &mut by_group {
             bucket.hit_rate = cache_hit_rate(&bucket.usage);
         }
         CacheSummary {
@@ -808,7 +808,7 @@ impl ProjectState {
             warm_turns,
             cold_starts,
             resumed_starts,
-            by_role,
+            by_group,
         }
     }
 }
@@ -819,7 +819,7 @@ mod tests {
 
     #[test]
     fn no_role_group_says_the_retired_title() {
-        for group in RoleGroup::ALL {
+        for group in AgentGroup::ALL {
             assert!(
                 !group
                     .label()
@@ -827,8 +827,8 @@ mod tests {
                     .contains(crate::testing::RETIRED_TITLE)
             );
         }
-        assert_eq!(RoleGroup::Lead.label(), "Project lead");
-        assert_eq!(RoleGroup::Others.label(), "Other agents");
+        assert_eq!(AgentGroup::Lead.label(), "Project lead");
+        assert_eq!(AgentGroup::Others.label(), "Other agents");
     }
     use crate::effort::Effort;
     use crate::event::{Envelope, ProjectEvent, Seq};
@@ -968,13 +968,13 @@ mod tests {
         let cache = s.budget().unwrap().cache;
         assert_eq!(cache.resumed_starts, 1);
         assert!(cache.cold_starts >= 2);
-        let project_lead = &cache.by_role[0];
-        assert_eq!(project_lead.role, RoleGroup::Lead);
+        let project_lead = &cache.by_group[0];
+        assert_eq!(project_lead.group, AgentGroup::Lead);
         assert_eq!(project_lead.resumed, 1);
         assert!(project_lead.warm_turns >= 1);
         assert!(project_lead.hit_rate.is_some());
-        let others = &cache.by_role[1];
-        assert_eq!(others.role, RoleGroup::Others);
+        let others = &cache.by_group[1];
+        assert_eq!(others.group, AgentGroup::Others);
         assert!(others.leases >= 1);
         assert!(others.hit_rate.is_some());
     }

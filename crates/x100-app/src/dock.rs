@@ -345,7 +345,7 @@ impl Dock {
 
     fn folded_line(item: &Item) -> String {
         match &item.body {
-            Body::Approval(a) => format!("{} wants to {}", a.role, a.what),
+            Body::Approval(a) => format!("{} wants to {}", a.name, a.what),
             Body::Question(card) => card.body.clone(),
         }
     }
@@ -375,7 +375,7 @@ impl Dock {
         }
         if let Some(run) = a.run.clone() {
             meta = meta.child(
-                link("dock-thread", format!("{}\u{2019}s thread", a.role)).on_click(cx.listener(
+                link("dock-thread", format!("{}\u{2019}s thread", a.name)).on_click(cx.listener(
                     move |this, _, window, cx| {
                         let run = run.clone();
                         this.open(window, cx, move |m, cx| m.open_run(run, cx))
@@ -388,7 +388,7 @@ impl Dock {
             div()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(px(theme::TEXT))
-                .child(select::text(format!("{} wants to {}", a.role, a.what)))
+                .child(select::text(format!("{} wants to {}", a.name, a.what)))
                 .into_any_element(),
             meta.into_any_element(),
         ];

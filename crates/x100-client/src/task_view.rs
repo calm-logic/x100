@@ -214,8 +214,8 @@ impl Field {
                 .map(|s| choice(s.label().into(), Value::Status(*s), f.status.contains(s)))
                 .collect(),
             Field::Assignee => {
-                let roles: BTreeSet<&str> = p.agents().map(|a| a.name.as_str()).collect();
-                roles
+                let names: BTreeSet<&str> = p.agents().map(|a| a.name.as_str()).collect();
+                names
                     .into_iter()
                     .map(|r| {
                         let on = f.assignee.iter().any(|a| a.eq_ignore_ascii_case(r));

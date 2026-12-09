@@ -287,7 +287,7 @@ fn documented(provider: DecisionProvider, path: &str, body: &Value) -> Result<()
         return Err(format!("unknown model {}", body["model"]));
     }
     let (opens, asked) = if is_turn_route(body) {
-        (Some("Agent role:"), 2)
+        (Some("Agent:"), 2)
     } else if is_comment_wake(body) {
         (Some("Thread:"), 1)
     } else if is_failure_triage(body) {

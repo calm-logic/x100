@@ -569,14 +569,14 @@ pub(crate) fn landing_message(state: &ProjectState, plan: &MergePlan) -> String 
         }
         _ => "",
     };
-    let role = state.agent(plan.from).map_or("agent", |a| a.name.as_str());
+    let name = state.agent(plan.from).map_or("agent", |a| a.name.as_str());
     let mut message = format!("{code}: {}\n\n", rec.task.title.trim());
     if !summary.is_empty() {
         message.push_str(summary);
         message.push_str("\n\n");
     }
     message.push_str(&format!(
-        "Closes {code}\n\nCo-authored-by: {role} <{}@x100.localhost>",
+        "Closes {code}\n\nCo-authored-by: {name} <{}@x100.localhost>",
         plan.from
     ));
     message

@@ -5,7 +5,7 @@ use tokio::sync::watch;
 use x100_core::id::{AgentId, HarnessId, ProjectId};
 use x100_core::run::Lease;
 use x100_core::time::Clock;
-use x100_router::{Managers, Occupancy, Slot};
+use x100_router::{Delegators, Occupancy, Slot};
 
 use crate::retry::{Block, Schedule};
 
@@ -18,7 +18,7 @@ struct Held {
 #[derive(Default)]
 struct Room {
     slots: BTreeMap<Lease, Held>,
-    managers: BTreeMap<ProjectId, Managers>,
+    delegators: BTreeMap<ProjectId, Delegators>,
     retries: Schedule,
 }
 
@@ -58,8 +58,8 @@ impl Fleet {
         for held in room.slots.values() {
             occupancy.take(&held.slot);
         }
-        for (p, managers) in &room.managers {
-            occupancy.keep_for(managers, |a| {
+        for (p, delegators) in &room.delegators {
+            occupancy.keep_for(delegators, |a| {
                 room.slots.values().any(|h| h.project == *p && h.agent == a)
             });
         }
@@ -83,14 +83,14 @@ impl Fleet {
         r
     }
 
-    pub fn managers(&self, project: ProjectId, managers: Managers) {
+    pub fn delegators(&self, project: ProjectId, delegators: Delegators) {
         let old = self
             .room
             .lock()
             .expect("fleet lock")
-            .managers
-            .insert(project, managers.clone());
-        if old.is_some_and(|old| old != managers) {
+            .delegators
+            .insert(project, delegators.clone());
+        if old.is_some_and(|old| old != delegators) {
             self.changed();
         }
     }
@@ -100,7 +100,7 @@ impl Fleet {
             .room
             .lock()
             .expect("fleet lock")
-            .managers
+            .delegators
             .remove(&project)
             .is_some();
         if had {
@@ -218,9 +218,9 @@ mod tests {
             AgentId::from_u128(2),
             AgentId::from_u128(3),
         );
-        fleet.managers(
+        fleet.delegators(
             ours,
-            Managers {
+            Delegators {
                 agents: BTreeSet::from([lead, delegator]),
                 logins: BTreeSet::from([login()]),
             },

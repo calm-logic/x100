@@ -22,7 +22,7 @@ pub use records::{
     RunRecord, RunningProcess, SkillRecord, Spent, TaskOutcome, TaskRecord,
 };
 pub use views::{
-    BudgetLine, BudgetView, CacheSummary, RoleCache, RoleGroup, RunPhase, RunRow, Slots,
+    AgentGroup, BudgetLine, BudgetView, CacheSummary, GroupCache, RunPhase, RunRow, Slots,
 };
 
 use crate::Rejected;

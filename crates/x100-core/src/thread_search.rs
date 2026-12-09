@@ -65,7 +65,7 @@ pub struct Query {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<AgentId>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub role: Option<String>,
+    pub name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub task: Option<TaskId>,
     #[serde(skip_serializing_if = "Option::is_none")]

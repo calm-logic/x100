@@ -488,7 +488,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ),
                 ("run", id(RunId::PREFIX, "Run id to read directly.")),
                 ("agent", json!({"type":"string","description":"Agent id."})),
-                ("role", json!({"type":"string","description":"Agent name."})),
+                ("name", json!({"type":"string","description":"Agent name."})),
                 ("task", json!({"type":"string","description":"Task id."})),
                 (
                     "task_state",

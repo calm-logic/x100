@@ -323,7 +323,7 @@ pub(crate) fn machine(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
     }
     let kept = ask.occupancy.kept_on(login).min(cap.saturating_sub(1));
     if !ask.delegates && live + kept >= cap {
-        return Err(Incompatible::LoginKeptForManagers {
+        return Err(Incompatible::LoginKeptForDelegators {
             login: login.clone(),
         });
     }

@@ -900,7 +900,7 @@ async fn task(c: &Client, a: &Args) -> Result<String, String> {
         })
         .await
         .map_err(failed)?;
-    let role = |agent: AgentId| {
+    let name_of = |agent: AgentId| {
         read(c, a, |p, _| {
             Ok(p.agent(agent)
                 .map_or_else(|| agent.to_string(), |r| r.name.clone()))
@@ -908,7 +908,7 @@ async fn task(c: &Client, a: &Args) -> Result<String, String> {
         .unwrap_or_else(|_| agent.to_string())
     };
     text.push_str("\nThreads that acted for this task (read one with `thread`):\n");
-    text.push_str(&x100_client::threads::list(&listed.threads, &role));
+    text.push_str(&x100_client::threads::list(&listed.threads, &name_of));
     Ok(text)
 }
 
@@ -921,7 +921,7 @@ async fn thread(c: &Client, a: &Args) -> Result<String, String> {
         "thread",
         "run",
         "agent",
-        "role",
+        "name",
         "task",
         "task_state",
         "landed",

@@ -365,19 +365,22 @@ fn waits(kind: &WaitingKind) -> Option<Waits> {
 }
 
 fn words(p: &ProjectState, item: &Waiting) -> String {
-    let role = |a| p.agent(a).map_or("an agent".to_owned(), |r| r.name.clone());
+    let name_of = |a| p.agent(a).map_or("an agent".to_owned(), |r| r.name.clone());
     match &item.kind {
         WaitingKind::Held { action, agent } => {
             let what = p
                 .action(*action)
                 .and_then(|a| a.classification.as_ref().map(|c| c.why.clone()))
                 .unwrap_or_default();
-            format!("an action of {} held for the builder: {what}", role(*agent))
+            format!(
+                "an action of {} held for the builder: {what}",
+                name_of(*agent)
+            )
         }
-        WaitingKind::Merge { agent, .. } => format!("a merge of {}'s work held", role(*agent)),
+        WaitingKind::Merge { agent, .. } => format!("a merge of {}'s work held", name_of(*agent)),
         WaitingKind::Check { agent, outcome, .. } => format!(
             "the check before a merge of {}'s work did not run its course: {outcome:?}",
-            role(*agent)
+            name_of(*agent)
         ),
         WaitingKind::Question { message } => {
             let body = p
@@ -388,7 +391,7 @@ fn words(p: &ProjectState, item: &Waiting) -> String {
             format!("the project lead's question: {}", first_line(&body))
         }
         WaitingKind::Budget { .. } => format!("{}", x100_core::ledger::BudgetSpent),
-        WaitingKind::Stuck { agent, why } => format!("{} is stuck: {why:?}", role(*agent)),
+        WaitingKind::Stuck { agent, why } => format!("{} is stuck: {why:?}", name_of(*agent)),
         WaitingKind::Stopped { target } => format!("stopped work: {target:?}"),
         WaitingKind::Paused => "the project is paused".into(),
         WaitingKind::Harness { why, .. } => format!("a harness is blocked: {why:?}"),

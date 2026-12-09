@@ -363,7 +363,7 @@ pub enum Incompatible {
     LoginFull {
         login: Login,
     },
-    LoginKeptForManagers {
+    LoginKeptForDelegators {
         login: Login,
     },
     Budget,
@@ -400,7 +400,7 @@ impl Incompatible {
                 | Incompatible::BuildRoom { .. }
                 | Incompatible::MachineFull { .. }
                 | Incompatible::LoginFull { .. }
-                | Incompatible::LoginKeptForManagers { .. }
+                | Incompatible::LoginKeptForDelegators { .. }
                 | Incompatible::CoolingOff(_)
         )
     }

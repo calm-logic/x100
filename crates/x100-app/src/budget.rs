@@ -346,7 +346,7 @@ fn prompt_cache(
             .details(["No input tokens yet.".to_owned()]),
     };
     out = out.child(all.render(open, cx));
-    for r in &c.by_role {
+    for r in &c.by_group {
         if r.leases == 0 && r.usage.all_input() == 0 {
             continue;
         }
@@ -360,8 +360,8 @@ fn prompt_cache(
             format!("{} connections", r.leases)
         };
         let row = Row::new(
-            format!("cache-{}", r.role.label()),
-            r.role.label(),
+            format!("cache-{}", r.group.label()),
+            r.group.label(),
             pct,
             value,
         )

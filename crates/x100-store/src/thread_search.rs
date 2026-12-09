@@ -575,7 +575,7 @@ fn visible(
             .is_none_or(|v| v == &r.thread || task_child || own_task_link)
         && resolved.run_id.is_none_or(|v| Some(v) == r.run)
         && q.agent.is_none_or(|v| Some(v) == r.agent)
-        && q.role.as_ref().is_none_or(|v| {
+        && q.name.as_ref().is_none_or(|v| {
             r.agent
                 .and_then(|a| state.agent(a))
                 .is_some_and(|a| &a.name == v)

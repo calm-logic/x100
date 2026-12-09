@@ -59,7 +59,7 @@ fn partial_words(why: &[Partial]) -> String {
         .join("; ")
 }
 
-pub(crate) fn info_line(t: &ThreadInfo, role: &dyn Fn(AgentId) -> String) -> String {
+pub(crate) fn info_line(t: &ThreadInfo, name_of: &dyn Fn(AgentId) -> String) -> String {
     let mut out = format!("{}", t.key);
     if t.key.is_child() {
         let what = t.kind.as_deref().unwrap_or("subagent");
@@ -69,7 +69,7 @@ pub(crate) fn info_line(t: &ThreadInfo, role: &dyn Fn(AgentId) -> String) -> Str
         }
         let _ = write!(out, " of {}", t.key.parent());
     } else {
-        let _ = write!(out, " · {}", role(t.key.agent));
+        let _ = write!(out, " · {}", name_of(t.key.agent));
     }
     if let Some(task) = t.task {
         let _ = write!(out, " · {task}");
@@ -97,13 +97,13 @@ pub(crate) fn info_line(t: &ThreadInfo, role: &dyn Fn(AgentId) -> String) -> Str
     out
 }
 
-pub fn list(threads: &[ThreadInfo], role: &dyn Fn(AgentId) -> String) -> String {
+pub fn list(threads: &[ThreadInfo], name_of: &dyn Fn(AgentId) -> String) -> String {
     if threads.is_empty() {
         return "No threads.\n".into();
     }
     let mut out = String::new();
     for t in threads {
-        let _ = writeln!(out, "- {}", info_line(t, role));
+        let _ = writeln!(out, "- {}", info_line(t, name_of));
     }
     out
 }
@@ -114,9 +114,9 @@ pub fn page(
     next: Option<Pos>,
     more: bool,
     show: Show,
-    role: &dyn Fn(AgentId) -> String,
+    name_of: &dyn Fn(AgentId) -> String,
 ) -> String {
-    let mut out = format!("Thread {}\n", info_line(info, role));
+    let mut out = format!("Thread {}\n", info_line(info, name_of));
     let mut view = View::default();
     view.extend(rows);
     if view.blocks.is_empty() {

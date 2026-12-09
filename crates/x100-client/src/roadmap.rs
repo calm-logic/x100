@@ -412,7 +412,7 @@ pub(crate) fn waits_on(p: &ProjectState, w: &Waiting) -> Option<TaskId> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Who {
     Builder,
-    Agent { id: AgentId, role: String },
+    Agent { id: AgentId, name: String },
     Daemon,
 }
 
@@ -420,7 +420,7 @@ impl Who {
     pub fn name(&self) -> &str {
         match self {
             Who::Builder => "You",
-            Who::Agent { role, .. } => role,
+            Who::Agent { name, .. } => name,
             Who::Daemon => "x100",
         }
     }
@@ -515,7 +515,7 @@ impl Thread {
         let said = p.thread(on.clone())?;
         let reaches = p
             .comment_route(on.clone())
-            .map_or_else(|| "the project lead".to_owned(), |a| role(p, a));
+            .map_or_else(|| "the project lead".to_owned(), |a| name_of(p, a));
         let mut entries = Vec::with_capacity(said.len() + 1);
         let (title, about, specs, finished) = match &on {
             Target::Task(id) => {
@@ -747,7 +747,7 @@ pub fn recorded(e: &x100_core::evidence::Evidence) -> String {
     }
 }
 
-fn role(p: &ProjectState, a: AgentId) -> String {
+fn name_of(p: &ProjectState, a: AgentId) -> String {
     p.agent(a)
         .map_or_else(|| "an agent".into(), |a| a.name.clone())
 }
@@ -755,7 +755,7 @@ fn role(p: &ProjectState, a: AgentId) -> String {
 fn party(p: &ProjectState, by: Party) -> String {
     match by {
         Party::Builder => "You".into(),
-        Party::Agent(a) => role(p, a),
+        Party::Agent(a) => name_of(p, a),
     }
 }
 
@@ -764,7 +764,7 @@ fn who(p: &ProjectState, by: Party) -> Who {
         Party::Builder => Who::Builder,
         Party::Agent(id) => Who::Agent {
             id,
-            role: role(p, id),
+            name: name_of(p, id),
         },
     }
 }

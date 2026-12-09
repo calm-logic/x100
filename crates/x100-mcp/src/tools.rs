@@ -380,7 +380,7 @@ pub(crate) const TOOLS: &[Spec] = &[
             opt("thread", Kind::Text, "A returned thread id."),
             opt("run", Kind::Text, "Run id (run_...)."),
             opt("agent", Kind::Text, "Agent id."),
-            opt("role", Kind::Text, "Agent role."),
+            opt("name", Kind::Text, "Agent name."),
             opt("task", Kind::Text, "Task id."),
             opt(
                 "task_state",
@@ -501,7 +501,7 @@ pub(crate) const TOOLS: &[Spec] = &[
             opt(
                 "assignee",
                 Kind::OneOrMany,
-                "Only tasks assigned to one of these agents, each by its id or its role.",
+                "Only tasks assigned to one of these agents, each by its id or its name.",
             ),
             opt(
                 "parent",
@@ -737,7 +737,7 @@ pub(crate) const TOOLS: &[Spec] = &[
             opt(
                 "assignee",
                 Kind::OneOrMany,
-                "Only tasks assigned to one of these agents, each by its id or its role.",
+                "Only tasks assigned to one of these agents, each by its id or its name.",
             ),
             opt(
                 "parent",

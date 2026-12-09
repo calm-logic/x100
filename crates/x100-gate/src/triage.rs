@@ -73,7 +73,7 @@ const TURN_EFFORT: Choice = Choice {
         (
             "medium",
             "Standard feature work, bug fix, code review, triage, or coordination across a few \
-             files or workers.",
+             files or agents.",
         ),
         (
             "high",
@@ -120,7 +120,7 @@ static TURN_QUESTIONS: [&Choice; 2] = [&TURN_EFFORT, &TURN_INTENT];
 
 const COMMENT_WAKE: Choice = Choice {
     key: "wake",
-    instructions: "An AI worker posted a comment on a task thread. Decide \
+    instructions: "An AI agent posted a comment on a task thread. Decide \
          whether the notified recipient needs to wake up and take action, or whether this \
          comment is purely an FYI or acknowledgment requiring no reply or work. When unsure, \
          choose action_required.",
@@ -178,12 +178,9 @@ fn quote(text: &str) -> String {
     out
 }
 
-pub fn turn_asking(role: &str, summary: &str) -> Asking {
+pub fn turn_asking(name: &str, summary: &str) -> Asking {
     Asking {
-        input: format!(
-            "Agent role: {role}\n\nIncoming turn items:\n{}",
-            quote(summary)
-        ),
+        input: format!("Agent: {name}\n\nIncoming turn items:\n{}", quote(summary)),
         questions: &TURN_QUESTIONS,
     }
 }
@@ -212,10 +209,10 @@ pub fn turn_decision(picks: &[Picked]) -> TurnRoute {
     }
 }
 
-pub fn comment_asking(target_desc: &str, author_role: &str, body: &str) -> Asking {
+pub fn comment_asking(target_desc: &str, author: &str, body: &str) -> Asking {
     Asking {
         input: format!(
-            "Thread: {target_desc}\nAuthor: {author_role}\n\nComment:\n{}",
+            "Thread: {target_desc}\nAuthor: {author}\n\nComment:\n{}",
             quote(body)
         ),
         questions: &COMMENT_QUESTIONS,
