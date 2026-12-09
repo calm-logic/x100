@@ -344,7 +344,7 @@ fn the_tool_texts_carry_the_review_coverage_and_hard_input_rules() {
         "send back any required item not met, missing, or with no evidence",
         "Refuse a diff that deletes work outside the task's scope.",
         "If you cannot see the work, that is an x100 blocker to report up to the builder, never \
-         a reason to accept on the worker's word.",
+         a reason to accept on the assignee's word.",
     ] {
         assert!(review.contains(words), "{words:?} is not in: {review}");
     }

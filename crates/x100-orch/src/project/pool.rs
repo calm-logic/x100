@@ -184,7 +184,13 @@ impl Loop {
                 .collect();
             (s.project().map(|p| p.lead), delegators)
         });
-        let spare_delegators = login_blocked && exclude.iter().all(|s| !delegators.contains(&s.0));
+        let login_keeps_slots = self
+            .shared
+            .daemon
+            .with_state(|d| d.settings().terminal_connections_per_login > 1);
+        let spare_delegators = login_blocked
+            && login_keeps_slots
+            && exclude.iter().all(|s| !delegators.contains(&s.0));
         self.pool
             .live
             .iter()

@@ -662,7 +662,8 @@ is lowered while connections run, where more delegators wait than the cap less o
 project's loop has said that an agent delegated. Then the delegator waits for a connection to end or go warm, and
 a warm connection of an agent that has not delegated is retired for it (`SlotNeeded`, below). An agent that has
 not delegated, held back by a login, never retires a delegator's warm connection, since the login would keep that
-slot for the delegator: it waits until that connection ends or its warm period does.
+slot for the delegator: it waits until that connection ends or its warm period does. A login with one slot
+keeps none, so there a delegator's warm connection yields like any other.
 
 **proposed** Parts of the daemon need a model's answer without an agent: the gate's classifier and the triage
 below (see [Gate](#gate)). None runs in a harness. Each is a **one-off call** to a decision model, made by the
@@ -1085,8 +1086,8 @@ Room comes from `machines.room`, which the tab asks for every five seconds while
 - **Session resume and LRU slot eviction.** Provider session continuity is decoupled from a live OS process.
   When a working agent hits a machine or login concurrency cap (`terminal_connections_per_login`), or a login's slots
   kept for delegators, the daemon evicts the oldest idle warm connection (`RetireReason::SlotNeeded`) to free its
-  slot, never a delegator's for an agent that has not delegated and is held back by a login, and the project lead's
-  last. On `SlotNeeded` or
+  slot, never a delegator's for an agent that has not delegated and is held back by a login that keeps slots (one
+  with more than one), and the project lead's last. On `SlotNeeded` or
   `SandboxChanged`, the orchestrator remembers the connection's provider session id (`Ready.session`) until its cache
   expires; if the agent wakes before expiry on the same harness, model, effort and machine, the run's next lease
   resumes that provider session (`claude --resume`, Codex `thread/resume`, or Antigravity `session/resume`,
