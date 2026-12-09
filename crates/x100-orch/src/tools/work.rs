@@ -146,7 +146,7 @@ pub(super) fn delegate(
     );
     let agent = Agent {
         id: assignee,
-        name: x100_core::agent::agent_name(name.as_deref(), &title),
+        name: x100_core::agent::agent_name(name, &title),
     };
     events.insert(0, (Actor::Agent(me), ProjectEvent::AgentAdded(agent)));
     let run = new_id(at.ctx.clock, RunId::new);
