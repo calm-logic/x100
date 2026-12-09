@@ -30,7 +30,7 @@ x100.dev. Changed with the owner's decisions since.
 
 An agentic management environment (the category's name, **decided (owner, 2026-11-28)**): a desktop app that
 runs teams of coding agents as an organisation. You talk to one agent per project, the project lead. The project lead plans the
-work, forms a team of leads, and reports back. Leads run their own workers. The name is the goal: one builder in effective control of 100 or more agents.
+work, delegates it to agents it names, and reports back. Any agent may delegate in turn. The name is the goal: one builder in effective control of 100 or more agents.
 
 x100 is free and open source.
 
@@ -58,27 +58,14 @@ Every client is a view onto the same daemon, so each shows the same projects, ch
 |---|---|
 | Builder | The person using x100. Say "builder", not "developer". |
 | Project | One body of work with one project lead. Projects are separate from each other. |
-| Worker | A durable member of a project's team: the project lead, a lead, a manager worker, or a leaf worker. It keeps its role, sandbox ownership, and work while its runs' connections come and go. Stored logs preserve the wire id `agt_` and field name `agent`. |
-| Project lead | The project manager-type worker: the single worker a builder talks to in main chat. It owns the outcome, keeps the project's spec files, curates tasks, and delegates work. Not "CEO". |
-| Team lead | A standing lead under the project lead, shown by its role (for example "Tech") and called a team lead where a label is empty, repeated or could be taken for the project lead's. **Decided by the owner, 2026-12-05:** the top agent is the project lead, and standing team leads go in phase 3b of the design, when any agent may delegate and only the project's lead is special. |
-| Manager | A worker allowed to create workers under it, raise tasks, delegate, review reports, and update operational project settings, codebases, and environments: the project lead, leads, and workers created with `manager: true`. |
-| Leaf worker | A non-manager worker (`manager: false`) that executes assigned tasks and reports back. It cannot create workers, raise tasks, delegate, or review reports in x100, though the coding agent driving it may use internal subagents inside its sandbox. |
-| Run | A durable piece of a worker's work: one for each task it holds, and one for the project lead's whole conversation. Its thread carries on across its leases. Its wire id is `run_`. |
+| Agent | An id and a name. The project lead is one; every other agent is minted fresh by `delegate` for one task, with the name its delegator gives it (owner's plan of record, 2026-12-05, section 15). It keeps its sandbox and work while its runs' connections come and go. Stored logs keep the wire id `agt_` and field name `agent`. |
+| Project lead | The agent a builder talks to in main chat. It owns the outcome, keeps the project's spec files, curates tasks, and delegates work. Not "CEO". |
+| Lineage | Where an agent sits: the run that delegated its task is its parent run, back to the project lead. The Team tab and the MCP `team` tool show it. **Decided by the owner, 2026-12-05:** the top agent is the project lead; the standing team leads it formed went in K5b1, when any agent became able to delegate (owner's plan of record, 2026-12-05, section 15). |
+| Run | A durable piece of an agent's work: one for each task it holds, and one for the project lead's whole conversation. Its thread carries on across its leases. Its wire id is `run_`. |
 | Lease | One start of a run, numbered by generation (`run_<ulid>/N`). A takeover, a handoff, a wake or a restart starts the run's next generation, and a call from an older one is refused. |
 | Connection | The swappable harness and model runtime behind a lease, on a local or remote environment: the harness process and its provider conversation. Not pinned 1:1 to a worker: when a connection fails or hands off, the run's next lease takes over on another. |
-| Swarm | One durable worker with `max_concurrency > 1` running multiple tasks concurrently, each in its own run, `(Worker, Task)` sandbox, and per-task branch of its own (`x100/<agent>-<task>`, so a task handed on to another such agent has a branch for each), sharing the project's skills. |
-| Team | The project lead and all workers beneath it. |
-| Effort | How much capability a task needs, and a connection gives: Low, Medium, High or Max. |
-| Harness | An agent program x100 runs: Claude Code, Codex, Antigravity, or a custom harness around an LLM. |
-| Model | A provider's LLM that a harness runs, for example a Claude model. |
-| Environment | A first-class local or Homebox remote environment attached to a project for sandbox compute, live preview, dev/staging/production deployment, and evidence capture. |
-| Codebase / Branch / Commit | First-class git repositories (`0..*` per project), per-task branches (one per agent working on the task, `x100/<agent>-<task>`), and commit records linked to `(Codebase, Branch, Task, Worker)`. |
-| Spec | A Markdown file under the project's spec folder (`specs/` by default) in the repository. A spec item is a heading, linked as `path#anchor`. |
-| Evidence | First-class verification artifacts (`BrowserRecording`, `Screenshot`, `CommandLog`, `Metric`, `Artifact`) linked to a task and the environment they were captured on. |
-| Vault / Secret | Global vault (shared across projects) and per-project vaults storing encrypted secrets. Workers read only placeholder references via `list_secrets`, never raw values. |
-| Machine | A computer or VM that runs connections. In v1, the builder's own plus Homebox remote environments. |
 | Handoff | A worker's work moving from one connection to another, under the run's next lease, mid-task included. The worker and its work carry on. |
-| Delegate | Give a task to a worker below you. It reports back to you. A task you hold with nothing under it can be handed on whole, with no new task opened: once you accept the work, the task is back with you to report. Handing it on, even further down, takes nobody's wait away: each delegator above is woken by the report that comes to it, and keeps its own progress note on the task. |
+| Delegate | Give a task to a fresh agent, named by you, whose run's parent is yours. It reports back to you. A task you hold with nothing under it can be handed on whole, with no new task opened: once you accept the work, the task is back with you to report. Handing it on, even further down, takes nobody's wait away: each delegator above is woken by the report that comes to it, and keeps its own progress note on the task. |
 | Job | Something x100 does at a set time or on a repeat: wake a worker, or delegate a task to it. |
 | Skill | A reusable, versioned instruction set a worker can load, stored in the machine-wide library or overridden per project, with optional read-only assets. |
 | Objective | A number the builder wants raised or lowered: a command x100 runs on the project's main branch, in a sandbox of its own, which prints a score. |
@@ -93,12 +80,11 @@ These are the product's behaviour, not suggestions. Other documents cite them by
 1. Every project has exactly one project lead. The daemon creates the named project, its repository and its project lead
    before the builder sends a message. The project lead starts on the first message.
 2. The builder talks to the project lead. The project lead answers first, then delegates.
-3. The project lead works out the team early, while it talks to the builder about the goal. The builder can direct who is
-   on it. There is no fixed roster.
-4. The project lead is a manager-type worker that manages the project and never merges code of its own: it plans,
+3. There is no team to form and no fixed roster: each `delegate` mints a fresh agent for its task (owner's plan of record, 2026-12-05,
+   section 15). The builder can direct how the project lead delegates.
+4. The project lead manages the project and never merges code of its own: it plans,
    keeps the project's spec files, routes, delegates and checks, and talks to the builder in
-   main chat. The project lead may create both manager workers (including leads) and non-manager workers directly under
-   it. When a worker's report is incomplete or fails checks, its manager sends it back across as many internal
+   main chat. When an agent's report is incomplete or fails checks, its delegator sends it back across as many internal
    rounds as needed until it is finished, or discards a losing competing strategy (`Discard`) without merging,
    which ends the task Cancelled, never Done. The
    project lead still answers the builder's questions itself, and may read the code and run it to decide. x100 enforces
@@ -112,32 +98,28 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    its work is on main. A parent (an epic or a story) is reported once its children are Done or Cancelled; its
    review is a real review of what they landed, and a send-back returns it to its assignee, who raises follow-up
    children and reports it again.
-5. A lead or worker is not started until there is work for it.
-6. Each manager is autonomous inside its budget and effort range, can create manager and non-manager workers under
-   it, and can run parallel copies of a single durable worker (`max_concurrency > 1`) across competing tasks in
-   separate per-task branches and sandboxes. **Decided by the owner, 2026-12-01:** scheduling is x100's job, not
-   the managers'. Every task delegated is Pending, with nothing delivered and no branch made, and the delegator
-   is told its place. x100 starts each agent on its Pending work as it has room, 1 In progress and 3 In review
-   by default: urgent first, then normal, then later, and the one assigned first within each. The agent calls
-   `start_task`, which makes it In progress. Changes requested always go to their assignee, even past its limit.
+5. An agent is minted when there is work for it, and is not started until it has room.
+6. Each agent is autonomous inside the project's budget and effort range, and may delegate parts of its task to
+   fresh agents, competing strategies included, each in its own branch and sandbox. **Decided by the owner,
+   2026-12-01:** scheduling is x100's job, not the delegators'. Every task delegated is Pending, with nothing
+   delivered and no branch made, and the delegator is told its place. x100 starts each agent on its Pending work
+   as it has room, one task at a time (the rule was 1 In progress and 3 In review; one task at a time by the
+   owner's plan of record, 2026-12-05, sections 15 and 15.1): urgent first, then normal, then later, and the one assigned first within each. The agent calls
+   `start_task`, which makes it In progress. Changes requested always go to their assignee.
    A task can be cancelled with `cancel_task` from any status, and given to another agent with `reassign_task`,
    its status kept. Workers are told to report a task failed only for a real blocker, never to put work off.
-7. Non-project-lead managers are encouraged to delegate and reuse a durable team of workers, though x100 does not hard
-   block them from editing code themselves. Non-manager workers (`manager: false`) cannot create workers, raise
-   tasks, delegate, or review reports in x100 (their driving coding agent may still use internal subagents inside
-   its sandbox). A worker given its next task while it sits warm on its last carries that conversation on, with
-   its prompt cache, unless the delegator sets `fresh`, the task runs on another model or effort, or the
-   conversation has grown too old or too long; a long one is compacted first.
-8. Work reports up: worker to its manager, manager to project lead, project lead to builder. A manager reports a task done only
+7. Every agent may raise tasks, delegate and review what it delegated; only the project lead is held to
+   delegating, and x100 does not block other agents from editing code themselves. A connection ends with its
+   task: the next task starts on a fresh connection (the warm carry ended with the owner's plan of record, 2026-12-05, section 15.1).
+8. Work reports up: each agent to its delegator, up to the project lead, and the project lead to the builder. An agent reports a task done only
    once the work it delegated under it is in: while a task under it is queued, in progress or waits for its
    review, a completed report is refused, naming each such task and what to do. A failed report always goes, so an agent
    can always give up.
-9. An agent may message its immediate manager or any agent below it for direct run-to-run steering and questions (`message { to: agent }`, delivered as an input item in the recipient's run thread). The project lead talks to the builder in the lead thread with `post { to: "lead" }` (including question cards). Task discussions stay on their threads via `post`, which carries zero state changes. The owner decided this on 2026-12-03 and updated it with K3b on 2026-12-07; spec discussions were dropped on 2026-12-08 (owner, Q7).
-10. No agent is tied to a connection or a provider. A task runs within its assignee's effort range. New leaf workers
-    default to Low through High when the project lead supplies no range. Manager workers inherit their parent's range
-    by default. The router can choose a different harness for each task and switch providers after a failure.
-11. The project lead can reshape the team after a piece of work: add a lead, fold one into another, or promote a worker
-    to a lead.
+9. An agent may message the agent of its parent run or an agent it delegated to for direct run-to-run steering and questions (`message { to: agent }`, delivered as an input item in the recipient's run thread). The project lead talks to the builder in the lead thread with `post { to: "lead" }` (including question cards). Task discussions stay on their threads via `post`, which carries zero state changes. The owner decided this on 2026-12-03 and updated it with K3b on 2026-12-07; spec discussions were dropped on 2026-12-08 (owner, Q7).
+10. No agent is tied to a connection or a provider. A task runs within the project's effort range, Low through Max
+    for a new project, which the builder sets in Settings (owner's plan of record, 2026-12-05, section 18.1 point 1). The router can choose a different harness for each task and switch providers after a failure.
+11. There is no team to reshape (owner's plan of record, 2026-12-05, section 15): what a reflection changes is how the project lead
+    delegates, through its corrections and skills.
 12. An agent acts when work is delegated to it, a message reaches it, or a job wakes it. It can wait for any of
     these, and spends nothing while it waits.
 13. x100's own bookkeeping stays out of an agent's way (owner, 2026-12-03): gating and sandboxing are for outside
@@ -290,12 +272,12 @@ Each item is tagged:
 
 ### Team
 
-- **v1** **decided (owner, 2026-11-28)** The project lead invents any lead role it needs, each described in a short
-  charter the builder can read; there is no list of roles to choose from.
-- **v1 (owner, 2026-12-03)** The project lead's Team page lists the active organisation, one row per agent, indented
-  under its manager. After the working and waiting agents it shows the most recently used idle agent in grey.
-  The ellipsis opens the remaining idle rows. Opening a worker or lead shows its header and full-height thread.
-  Its current task stays linked above the thread.
+- **v1** **decided (owner, 2026-11-28; changed by the owner's plan of record, 2026-12-05, section 15)** The project lead names each
+  agent it delegates to for the work it does; there is no list of roles to choose from.
+- **v1 (owner, 2026-12-03; changed by the owner's plan of record, 2026-12-05, section 15)** The Team tab lists the lineage of runs,
+  one row per run, indented under the run that delegated it, and named by its task's title (the project's name
+  for the project lead's own run). It opens on the open runs and their ancestors; the rest are behind a fold.
+  Opening a row shows its agent's header and full-height thread. Its current task stays linked above the thread.
 - **v1** The project lead chat, agent pages and task discussions share thread primitives. Messages can have
   attachments. Tool calls, thinking and linked subagent threads appear in agent conversations. Between two
   pieces of text, the agent's tool calls, thinking and x100's routine outcomes for its actions form one work
@@ -334,17 +316,7 @@ Each item is tagged:
   carries them (`threads.list`, `threads.read`, `threads.subscribe`), the Team view of the app and of the terminal
   interface shows them as above, and a task's discussion lists the runs that acted for it, each a link that opens
   that run's thread on its agent's page.
-- **v1** Every agent has a look: an outline and a colour. The project lead starts as a plain circle. An agent created by
-  the project lead or a lead takes its creator's colour and a different outline. The builder changes any look, the project lead's
-  included, from the agent's page in the Team tab. The project lead's face appears only where it says who acted or whose
-  page it is, never on the first screen or in the chat.
 - **v1** An agent's page shows the skills available to the project (from the machine-wide library, project overrides and shipped defaults), with each skill's origin, revision, shadowing and any read-only assets. The builder can read and write skills in the app, the terminal interface (`x100 skills`) and the builder's MCP server (`skills`, `read_skill`, `write_skill`).
-- **v1 (owner, 2026-11-17)** The history of the team: every change after the project lead was created, newest first,
-  with when it was made, by whom (the project lead forming the team, the project lead by the project's setting, the builder's
-  approval or the builder's revert), in which round, what it did, what prompted it and the signals behind it in
-  words. Each change the team has not moved on from has Revert, which puts the team back as the change found
-  it; one that cannot be reverted says why. In the app it is the Team tab's History; in the terminal interface,
-  under the Team tab's tree.
 - **v1** The Team tab can list connections instead of agents: every live and warm connection in the project, with its
   agent, harness, model, effort, machine, state, how full its context is, and what it has cost.
 - **later** Richer per-agent views: a live browser view for an agent driving a browser, an editor view with the
@@ -446,8 +418,8 @@ Each item is tagged:
   what, the scheduler and liveness.
 - **v1** The Tasks tab is a living roadmap. **Decided (owner, 2026-11-17).** In the owner's words: "old /
   fully completed tasks are out of sight while currently-working and next-planning status tasks are visible,
-  collapsable, and drillable (to see the thread/leave comments)". The tab draws the tree with Task, Workers (face
-  icons of workers working on each task) and Status columns, and opens on what is in progress and what is planned.
+  collapsable, and drillable (to see the thread/leave comments)". The tab draws the tree with Task, Workers (the
+  initials of the agents working on each task, named on hover) and Status columns, and opens on what is in progress and what is planned.
   Finished work is an ordinary status filter: the tab opens with the statuses not yet finished chosen, a
   finished task with a follow-up open under it stays in sight with it, and clearing the filter shows finished tasks
   in place in the tree. Task rows do not have Stop buttons. Any branch collapses and opens, and a collapsed one
@@ -462,7 +434,7 @@ Each item is tagged:
   to clear", with "a sticky header row above the tasks table ... a search button (left) ... and then a form factor
   dropdown (right) which is initially 'table' but lets you switch to 'timeline' or 'chart'". There is no filter
   button. Clicking a column header opens that column's filters: Status (the statuses with their colours), Workers
-  (assignees by role, each with its face), and under Task the level, priority, size, the task work is under, the
+  (assignees by name), and under Task the level, priority, size, the task work is under, the
   spec link it carries and how recently it was opened. A set filter shows on its header as a pill with an x that clears
   it, and several columns filter at once; a task kept only for what is under it shows dimmed. The row above the view
   stays put while the list scrolls: the search button opens a field that filters as it is typed over titles,
@@ -481,7 +453,7 @@ Each item is tagged:
   `search_tasks` again to check for a duplicate before raising one: it filters by words (in the title,
   description and comments), status, assignees, parent, any task above, spec, priorities, sizes, levels and when a
   task was opened, across every state, as the Tasks tab does. `read_task` reads one task in full by id or number. The project lead can
-  call `cancel_task` anywhere, a task's reviewer on its own tasks, and other managers in a branch they hold or
+  call `cancel_task` anywhere, a task's reviewer on its own tasks, and other agents in a branch they hold or
   where they hand out the task. A cancel takes the Open and Pending tasks under it, with a reason that stays in
   the Log and task details; a duplicate names its survivor ("duplicate of T-270"). Numbers keep their original
   opening order, including cancelled tasks. A cancelled task stays in the roadmap as Cancelled, with any
@@ -595,22 +567,18 @@ Each item is tagged:
   whole project. A new project starts at $100.
 - **v1** Shows spend against the project budget, spend per agent, and tokens used.
 - **v1** Nothing new starts once the project budget is reached, and the project lead tells the builder.
-- **v1** Every lead has a budget of its own, taken out of the project's total. The project lead sets it, and the builder
-  can set or change it directly. A lead's workers spend from that lead's budget. The tab shows each lead's
-  spend against its own budget.
-- **v1** A lead that reaches its budget stops starting work and tells the project lead.
 - **v1** **Decided (owner, 2026-11-17).** Capacity, beside the money: each login's usage windows (a subscription's
   five-hour and weekly ones) with how full each is and when it resets, the work queued because a window or the
   machine is short, with why and when it is expected to start, and the machine's free memory and disk against the
   floors below which no new agent starts. Also in the terminal interface.
-- **v1** **Decided (owner, 2026-11-17).** x100 slows before a window is spent: past 90% no new worker starts, past
-  97% the project lead and the leads wait too, and work already begun runs to the end of the window. A turn that stops on
+- **v1** **Decided (owner, 2026-11-17).** x100 slows before a window is spent: past 90% no new work starts for a run
+  that has not delegated, past 97% the project lead and runs that have delegated wait too, and work already begun runs to the end of the window. A turn that stops on
   a limit anyway moves its work to another allowed harness, or queues it until the time the limit names; nothing
   is retried in a loop. A limit that comes back on the same model before the reset it named counts toward the
   three connection failures that hold an agent for a while. **v1 (T-226)** The builder can release a window x100
   held wrongly with `x100 release-window` or the MCP tool `release_window`. The window then reads as unknown
-  until its harness reports it again. When the window resets, queued work starts in order: work in flight, the project lead, the leads,
-  then workers, urgent before normal before later as the delegator marked them. The thresholds are settings.
+  until its harness reports it again. When the window resets, queued work starts in order: work in flight, the project lead, runs that have delegated,
+  then the rest, urgent before normal before later as the delegator marked them. The thresholds are settings.
 - **v1 (owner, 2026-11-17)** A project with an objective shows it here: which way is better, the current
   round's spend against the round's budget, the curve of the best score so far against money spent, and a
   table of rounds, newest first, with how each ended, its score or why it has none, the best so far, what it
@@ -623,8 +591,8 @@ Each item is tagged:
 ### Log
 
 - **v1** Every action by every agent, newest first: who, when, what. Includes connection choices and handoffs, jobs
-  scheduled and fired, workers started, files added or removed, deploys, settings the builder changed, and the
-  rating of the builder's first message with the project lead's model and effort it chose.
+  scheduled and fired, agents started, files added or removed, deploys and settings the builder changed. The rating
+  of the builder's first message is dropped (owner's answer Q8, 2026-12-08).
 - **v1** Each line about a network request names its method, its path and its host, such as "POST
   /o/r.git/git-upload-pack to github.com". Nothing of the request's query is shown or kept, so a token in a
   link never reaches the record.
@@ -706,17 +674,19 @@ unknown outcome and the builder checks what happened upstream before another wri
   reports it offers, so no setting names a model. A new project allows every local login x100 finds, and no API
   key until the builder allows it. Turning one off hands the work of any connection using it to another. A `+` button connects additional Claude Code, Codex or Antigravity accounts, each with its own
   local login directory or vault API key, so multiple subscriptions or keys can run with seamless handover.
-- **v1** Each agent's effort range is the project lead's to manage. Settings does not show it, and the builder does
-  not set it there.
+- **v1** Effort: one range for the whole project, Low through Max for a new project, which the builder sets in
+  Settings, the terminal interface and MCP `change_setting` (`projects.set` with `effort`). Every task's effort is
+  clamped into it (owner's plan of record, 2026-12-05, section 18.1 point 1; agents have no ranges of their own, and the project lead
+  no longer sets any).
 - **v1** Credentials and vaults: one global vault (shared across projects) and per-project vaults. Add a secret to
   the global vault or a project's vault, limit the hosts it may reach and the commands that may receive it, and
   replace or remove it. Values are never read back; workers inspect available placeholder references (`ref_...`),
   names, vault scope, allowed hosts, and allowed commands via `list_secrets`.
 - **v1** Two-tier project settings: operational Tier 1 settings (`name`, `intent`, `preview`, `remote_repo`) can be
-  updated by the project lead or managers via `update_project_settings`; security, approval, budget, sandbox, and review
+  updated by the project lead via `update_project_settings`; security, approval, budget, sandbox, and review
   guardrails remain builder-only.
 - **v1** Remote repository: a per-project toggle (`remote_repo`, off by default), controllable by the builder in
-  Settings and by managers or the project lead through `update_project_settings`. Turning it on for the first time creates
+  Settings and by the project lead through `update_project_settings`. Turning it on for the first time creates
   a private GitHub repository through the connected `gh` integration and pushes `main`; turning it off pauses
   synchronisation while keeping the recorded repository, and turning it back on reuses that repository. While on,
   x100 automatically fast-forward pulls `main` on project open and before merges into `main`, and automatically
@@ -728,16 +698,14 @@ unknown outcome and the builder checks what happened upstream before another wri
   Decisions API, or TypeSafe AI's Jev). One or more providers can be added with `+`, toggled on or off
   independently, and configured via a settings cog shown on hover to the left of the toggle (to adjust confidence
   threshold, replace the API key, or remove the provider). The active enabled provider rates the risk of actions no
-  rule covers, rates how hard the builder's first message and each new task of the builder's are (see [Runs
-  and handoff](#runs-and-handoff)), routes cold follow-up turns within a lead's effort range, suppresses wakes on FYI-only worker comments that
+  rule covers, routes cold turns, the project lead's first included, within the project's effort range, suppresses wakes on FYI-only worker comments that
   mention no one, auto-retries flaky merge checks once before failing the merge, and backs the `classify_batch`
   tool so agents can classify batches of items in parallel without burning frontier tokens. With none enabled,
   unruled reads go through, unruled writes are held, triage defaults safely (no effort override, comments wake,
   failed checks do not auto-retry), and `classify_batch` returns an error explaining that no decision model is
   connected.
-  - **decided (owner, 2026-11-28; R5)** The rating has no switch of its own: it is one call per request rated,
-    whose input is cut to 4,000 characters, under a fiftieth of a cent at the listed prices, and disconnecting the
-    decision model, or picking a model or an effort in the chat, stops it.
+  - The rating of the builder's requests, and its decided paragraph (owner, 2026-11-28; R5), are dropped (owner's
+    answer Q8, 2026-12-08).
 - **v1 (owner, 2026-11-17)** Objective: a command, the directory it runs in, whether higher or lower is
   better, the eval's time limit, a round's budget, optionally a round's time limit, and whether the eval may
   use the network (off by default). The builder sets, changes and clears it; only the builder does, and the
@@ -807,8 +775,6 @@ unknown outcome and the builder checks what happened upstream before another wri
   grant and a revoke are each in the Log.
 - **v1 (owner, 2026-11-17)** When the project lead reflects by itself: at the end of each round, when the score
   stalls, after the builder's task is accepted, and on a schedule the builder sets. Each is on or off.
-- **v1 (owner, 2026-11-17)** The project lead reshapes the team: on or off, off for a new project. On, the team changes
-  the project lead's reflections call for are applied without the builder's approval. Only the builder sets it.
   - **decided (owner, 2026-11-28; R2)** A new project has the first three on and no schedule. The
     schedule is every 6 hours, daily, or off, the choices this document listed before R2. A project stored
     before R2 has all four off, which is what it meant then.
@@ -907,34 +873,24 @@ say whether its teams climb better than a lone agent or a team that never change
 ### Runs and handoff
 
 - **v1 (PRD-83)** The builder's model and effort pick in chat stays in force for the project lead until the builder
-  changes it. Managers can give each task an ordered list of model and effort pairs with `delegate.models`.
+  changes it. A delegator can give each task an ordered list of model and effort pairs with `delegate.models`.
   Include an entry for another allowed harness so a task can fail over when the first runs out or fails.
-- **v1 (owner, 2026-11-29)** With no list or once it is exhausted, child managers target the delegator's model
-  tier. Leaves target Mid under a Top-tier manager and Small under a Mid- or Small-tier manager. The router
+- **v1 (owner, 2026-11-29; changed by the owner's plan of record, 2026-12-05, section 18.1 point 1, and the owner's answer Q2,
+  2026-12-08)** With no list or once it is exhausted, a child targets one tier below its delegator's: Mid under
+  Top, Small under Mid or Small. There are no manager and leaf roles to tell apart. The router
   looks across every allowed harness for the cheapest eligible model at the target tier (the newest of those at
   one price), then steps down one tier at a
   time, then steps up to the nearest higher tier that fits. The Log explains the tier and any fallback when a
-  connection starts. For difficult architecture, security, concurrency or merge work, managers can
-  explicitly choose stronger models. The builder can ask for Opus on all subtasks, or for Opus on manager tasks
-  and Sonnet on leaf tasks. Managers apply that instruction with per-task lists and pass it to their managers.
-- **v1 (owner, 2026-11-17, asked 2026-11-14)** The project lead's model and effort fit what the builder asked for.
-  Before the project lead's first turn, the decision model rates the builder's first message for difficulty, and the
-  project lead's model is chosen from those the harnesses the builder allows offer: the mid tier (Sonnet's class) at
-  least, the top tier (Opus's or Fable's class) only for hard and very hard work. The rating also sets the project lead's
-  effort. With no decision model connected, the project lead gets the mid tier at its default effort. **decided (owner,
-  2026-11-28)** Each new task of the builder's is rated too, not only the first message, and only while the chat's
-  picker is on Automatic: a pick decides the project lead's model and effort itself.
-  - **decided (owner, 2026-11-28; R5)** The scale is easy, medium, hard and very hard: easy is the mid tier at Low,
-    medium the mid tier at Medium, hard the top tier at High, very hard the top tier at Max. The project lead's effort
-    range becomes that one level until the next rating, unless the builder or the project lead set the project lead's range,
-    which stays. A rating that cannot be had (no decision model, an error, a refusal, or no answer within five
-    seconds) gives the mid tier and
-    leaves the project lead's range as it was, Medium to High for a new project. If no allowed harness offers a
-    model on the rated tier, the project lead runs on the highest tier one does offer, so it always starts. Each harness
-    says which tier each of its models is in, so a harness with other model names maps onto the same tiers.
-    The Log has the rating and its reason, and the line for the project lead's first connection names its model, effort
-    and tier and the rating that chose them. The first task, set up from the first message, is that message's
-    request and is not rated again; a reflection is never rated, and a task started again is not new.
+  connection starts. For difficult architecture, security, concurrency or merge work, a delegator can
+  explicitly choose stronger models. The builder can ask for Opus on all subtasks, and delegators apply that
+  instruction with per-task lists and pass it on to the agents they delegate to.
+- **v1 (owner, 2026-11-17, asked 2026-11-14; the rating dropped by the owner's answer Q8, 2026-12-08)** The project
+  lead's model and effort fit what the builder asked for. Its model is the builder's pick in the chat, or else the
+  router's cheapest compatible model, as for any agent, and its effort the decision model's triage of its turn,
+  clamped into the project's effort range. Three decided paragraphs stood here (owner, 2026-11-17 and 2026-11-28,
+  and R5's scale): the decision model rated the builder's first message and each new task of the builder's for
+  difficulty, the rating chose the project lead's tier and effort, and the scale was easy, medium, hard and very
+  hard. The owner dropped the rating.
 - **v1** When a connection fails mid-task (it crashes, hangs, or its provider fails), x100 starts a compatible one,
   from another provider if need be, under the run's next lease, which carries on from where the work stood. The agent, its task, its files
   and its history are unchanged, and the Log says what happened.
@@ -949,10 +905,10 @@ say whether its teams climb better than a lone agent or a team that never change
   starts by itself once capacity returns, and the list of what needs the builder shows it with the reasons
   until then. A worker queued behind a weekly usage limit loses nothing.
 - **v1 (T-211, 2026-12-01)** Nothing sits stuck silently. A watchdog looks over each project when something
-  could have become stuck and tells the manager who can act, in one inbox item, most urgent first: a report it
+  could have become stuck and tells the delegator who can act (`parent_of`, else the project lead), in one inbox item, most urgent first: a report it
   has not reviewed (failed, or with nothing under it still going) after an hour, tasks waiting in a busy
-  worker's queue after two hours (with how many, since when and in what order), and an agent waiting for
-  room an hour past when it was expected to start, or held after its connections kept failing. A manager is not
+  agent's queue after two hours (with how many, since when and in what order), and an agent waiting for
+  room an hour past when it was expected to start, or held after its connections kept failing. A delegator is not
   told the same thing again for four hours, but is told at once of anything new. Each of these lengths is a
   daemon setting. A paused project, or one where nothing is stuck, hears nothing.
 - **v1 (T-226, 2026-11-30)** A model that refuses a turn's prompt as longer than its context window ("Prompt
@@ -1131,21 +1087,9 @@ say whether its teams climb better than a lone agent or a team that never change
   none without something new: there is no cap per reflection.
 - **v1** Reflection commits project skill changes directly. The builder can inspect and revert each commit, or promote
   a project skill into the machine-wide library.
-- **v1 (owner, 2026-11-17)** The project lead applies team changes itself where a project setting allows it, off unless
-  the builder turns it on: adding a lead, folding one into another, retiring one, rewriting a charter. Each
-  change says which signals prompted it, shows in the history of the team, and can be reverted by the builder.
-  With the setting off, the project lead proposes them with the evidence from its telemetry, and the builder accepts.
-  - **decided (owner, 2026-11-28; R3)** The project lead applies a change itself only from a reflection,
-    citing only signals that reflection was given, and at most one per reflection. Each change is small: at
-    most three changes at once, no more than six leads, and never a team left with no lead. The minimum budget
-    for a lead the project lead adds (a dollar as built) is not decided here: it goes with the Usage task
-    (tsk_01M8HHRC81618E1X90V92GTY25). A new lead's budget must come from money no lead holds and no retired lead
-    spent. Anything outside that waits for the builder, as it does with the setting off, and the builder can still
-    approve it. The limits on the team apply either way, among them a charter of at most 2,000 characters.
-    Only the builder reverts; the project lead undoes its own change with a new one. "Ask me about" holds the project lead's
-    own change only at "Every decision". **decided (owner, 2026-11-28; R3 round 3)** Under the builder's pause
-    and stop the project lead's changes behave as built: one from a turn running when the pause landed is held for the
-    builder, a revert goes through in a pause, and an agent a stop holds is not retired, folded or demoted.
+- **v1 (owner, 2026-11-17)** The project lead applied team changes itself where a project setting allowed it, and
+  R3 decided how (owner, 2026-11-28). Both decided paragraphs are removed with the team (owner's plan of record, 2026-12-05, section
+  15): every `delegate` mints a fresh agent, so there is no team to change.
 
 ### Maximum performance
 
@@ -1157,7 +1101,7 @@ say whether its teams climb better than a lone agent or a team that never change
 ### Free, forever. Make it yours
 
 - **v1** The source is public on GitHub under an open-source licence.
-- **later** Settings for appearance. Anything further is done by forking.
+- **later** Settings for the app's look. Anything further is done by forking.
 
 ## What the website shows that is not a requirement
 
