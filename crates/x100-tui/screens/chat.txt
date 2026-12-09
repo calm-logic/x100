@@ -1,8 +1,11 @@
 x100 · Fernleaf · 8 agents · Needs you 1 * (Ctrl-W)
  1 Chat(1)  2 Team•  3 Specs  4 Tasks•  5 Budget•  6 Log•  7 Preview  8 Settings•
+
+Nov 11, 3:00am
+      Launch Fernleaf
       A landing page for Fernleaf, a plant shop, with a waitlist.
 ── Woken by its inbox · 11 Nov 09:00:00 ──
-── Started from a start pack of 21413 characters ──
+── Started from a start pack of 20966 characters ──
 ── The agent's first connection, on fake-brief ──
 ↳ Input · PREVIEW: none yet. ▾
 ↳ Input · A message from the builder. ▾
@@ -10,16 +13,12 @@ x100 · Fernleaf · 8 agents · Needs you 1 * (Ctrl-W)
 
 Nov 11, 3:00am
   Reading the brief, then a team.
-›_ Used 5 tools and took 2 x100 actions ▾
-── Started from a start pack of 27188 characters ──
+›_ Used 4 tools and took 2 x100 actions ▾
+── Started from a start pack of 25673 characters ──
 ── A new connection took over, on fake-brief ──
 ↳ Input · PREVIEW: none yet. ▾
-↳ Input · A comment from Product (agt_01M74XBRM0N4HSBB4R8XNSEY58) on the task "Write the PRD". ▾
-›_ Took 1 x100 action ▾
-
-Nov 11, 3:00am
-  Noted Product's question to Tech.
-›_ Used 1 tool ▾
+↳ Input · A comment from Product (agt_01M74XBRM0898WECKQ6HBZJ5P6) on the task "Write the PRD". ▾
+›_ Used 2 tools ▾
 ↳ Input · A report on Build the site: completed. ▾
 ›_ Used 2 tools ▾
 
@@ -29,7 +28,8 @@ Nov 11, 3:00am
 Nov 11, 3:00am  (asks you)
   Forest greens or ocean blues?
 
-Working · 1/1 agents active
+Waiting for its next turn · 1/1 agents active
+
 Decision · 1 of 1  since Nov 11, 3:00am
 Question
 Forest greens or ocean blues?

@@ -1,11 +1,11 @@
-x100 · strategies · 3 agents · Needs you 0 (Ctrl-W)
- 1 Chat•  2 Team  3 Specs  4 Tasks•  5 Budget•  6 Log•  7 Preview  8 Settings•
+x100 · strategies · 4 agents · Needs you 0 (Ctrl-W)
+ 1 Chat•  2 Team  3 Specs  4 Tasks•  5 Budget  6 Log•  7 Preview  8 Settings
 Lead > Tech > Optimizer
-◐ ⯄ Optimizer [x2]      Waiting on inbox Strategy B              30%  fake-two-runs · fake-small · Low      Low to High
+◐ Optimizer           Waiting on inbox Strategy B              30%  fake-two-runs · fake-small · Low
  c agents  [h thread]  w waits and jobs   k skills   g events
 i message agent
 t open task · T message task · Strategy B
-strategies · local · x100/agt_01M74XBRM0J9RPTWXNJ6NNX3M8-tsk_01M74XBRM0CFV30YDEB51SFTT0 · fake-two-runs · fake-small · low
+strategies · local · x100/agt_01M74XBRM0KMCH8TQDC1P53EF1-tsk_01M74XBRM0ZX8XWRW3YB5Q6J5T · fake-two-runs · fake-small · low
 Thread Run 1 › Subagent · look at the index   Esc goes back
 
 Nov 11, 3:00am
