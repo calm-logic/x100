@@ -1025,7 +1025,7 @@ async fn the_daemons_settings_are_read_and_changed_over_mcp() {
     assert!(refused, "{why}");
     assert!(
         why.contains(
-            "new work must stop at or below where the project lead's and the team leads' turns stop"
+            "new work must stop at or below where the turns of the project lead and of runs that have delegated stop"
         ),
         "{why}"
     );

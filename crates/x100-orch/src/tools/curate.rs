@@ -238,7 +238,7 @@ pub(super) fn reassign(at: &At, task: TaskId, to: AgentId) -> Result<Plan, Refus
     at.live_agent(to)?;
     if !at.is_lead() && !at.is_my_delegate(to) {
         return Err(format!(
-            "{} is not one of your workers: give it to one of your own",
+            "{} is not an agent you delegated to: give it to one of your own",
             who(at.state, Party::Agent(to))
         ));
     }

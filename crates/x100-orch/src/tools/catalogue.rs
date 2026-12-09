@@ -320,12 +320,12 @@ impl Tool {
                  task's merge request: accepting approves it and lands the assignee's branch on \
                  main as one commit for the task (a task with tasks under it has nothing more to \
                  land: they landed as you accepted them). Read the merge request before you \
-                 accept: the report gives its commit, its files and the worker's coverage, and \
+                 accept: the report gives its commit, its files and the assignee's coverage, and \
                  `read_merge_request` the whole diff and any file at that commit. Check the \
                  coverage against the ask and the spec yourself, and send back any required item \
                  not met, missing, or with no evidence. Refuse a diff that deletes work outside \
                  the task's scope. If you cannot see the work, that is an x100 blocker to report \
-                 up to the builder, never a reason to accept on the worker's word. Returns the \
+                 up to the builder, never a reason to accept on the assignee's word. Returns the \
                  task's id, and the landing commit or the conflict that stopped it, in which case \
                  the task goes back to the assignee. Only the delegator of the report reviews it. \
                  Calling it on a task that is not reported yet, or already settled, tells you \
@@ -347,8 +347,8 @@ impl Tool {
                  delegated it. Your working directory is committed with the report, so there is \
                  no need to commit first. Completed work that changed the app's pages (HTML, CSS, \
                  components) is refused until it has a recording from `record_evidence` by the \
-                 worker that did it, or by an agent under you; if it truly cannot be recorded, \
-                 the worker gives `no_evidence` saying why, and its delegator is told. For the \
+                 agent that did it, or by an agent under you; if it truly cannot be recorded, \
+                 the assignee gives `no_evidence` saying why, and its delegator is told. For the \
                  builder's task, the summary goes to the builder; if a top-level builder task \
                  failed into `InReview`, the project lead can also call `report` on it directly once the \
                  work is ready. A completed report opens the task's merge request: its branch's \
@@ -439,7 +439,7 @@ impl Tool {
                 "Cancel a task from any status before Done, with a reason: \
                  declined, a duplicate (name the survivor: \"duplicate of T-270\"), superseded. \
                  The Open and Pending tasks under it are cancelled with it; cancel any under it \
-                 In progress or In review first. Its worker is told if it had started it, and \
+                 In progress or In review first. Its assignee is told if it had started it, and \
                  nobody if it was Pending. The project lead can cancel anywhere, the task's reviewer \
                  (whoever assigned it) its own, and others in a branch they hold. Use \
                  `search_tasks` for the id. The tasks keep their numbers and history."

@@ -1018,7 +1018,7 @@ pub(super) fn start(at: &At, task: TaskId) -> Result<Plan, Refusal> {
         TaskState::Open => {
             return Err(format!(
                 "task {task} is Open: nobody is assigned, and only the project lead takes up the \
-                 builder's work. Its manager assigns it with `delegate`"
+                 builder's work. Whoever holds the task above it hands it out with `delegate`"
             ));
         }
         other => {
@@ -1038,7 +1038,7 @@ pub(super) fn start(at: &At, task: TaskId) -> Result<Plan, Refusal> {
     if let Some(above) = live_above {
         return Err(format!(
             "task {task} is part of {above}, which is not finished: work under live work is \
-             handed out by whoever holds it. If that is you, `delegate` it to a lead."
+             handed out by whoever holds it. If that is you, `delegate` it."
         ));
     }
     let me = at.id();

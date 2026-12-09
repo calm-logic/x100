@@ -243,7 +243,7 @@ impl Field {
             F::StuckReviewAfter => "A report unreviewed is stuck after",
             F::StuckQueueAfter => "Queued work is stuck after",
             F::StuckConnectionAfter => "A wait for a connection is stuck after",
-            F::StuckRenudgeAfter => "Tell a manager again after",
+            F::StuckRenudgeAfter => "Tell an agent again after",
             F::SandboxPrograms => "Also shown to every sandbox",
             F::RunWithoutSandbox => "Run without a sandbox (unsafe)",
             F::BuildSlots => "Builds at once, at most",
@@ -335,15 +335,15 @@ impl Field {
                  the delegator: a failed report, or one with nothing under it still going."
             }
             F::StuckQueueAfter => {
-                "How long tasks may wait in a busy worker's queue before the watchdog tells the \
-                 worker's manager, with the queue's depth and order."
+                "How long tasks may wait in a busy agent's queue before the watchdog tells the \
+                 agent that delegated them, with the queue's depth and order."
             }
             F::StuckConnectionAfter => {
                 "How long an agent may wait for a connection past when it was expected to start, or \
-                 be held after its connections kept failing, before the watchdog tells its manager."
+                 be held after its connections kept failing, before the watchdog tells its delegator."
             }
             F::StuckRenudgeAfter => {
-                "The watchdog tells a manager of the same stuck work again only after this long. \
+                "The watchdog tells an agent of the same stuck work again only after this long. \
                  Anything new that is stuck is told at once."
             }
             F::SandboxPrograms => {

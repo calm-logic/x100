@@ -362,7 +362,7 @@ worker is not live. The derived "Assigned, waiting" status is gone: its rule (`P
 not a status. A worker that misses its heartbeat gets a new connection automatically (the handoff and takeover
 below). An agent that is gone, retired or stopped by the builder, is raised to the task's reviewer by the
 watchdog (`StuckWork::Gone`), who, or the project lead over MCP, reassigns it; the status does not change. An agent
-held after its connections kept failing is told to its manager as before (`StuckWork::Room { held }`).
+held after its connections kept failing is told to the agent of its parent run as before (`StuckWork::Room { held }`).
 
 **Job.** Scheduled → Done when a one-off job fires, or back to Scheduled with its next time when a repeating job
 fires. Scheduled → Cancelled.
@@ -507,7 +507,7 @@ Pending, and the scheduler starts each agent on its Pending work as it has room:
 
 **The watchdog. built (2026-12-01, T-211, PRD-111 part D, ADD-33 item 6)** Nothing sits stuck silently. Each
 project has at most one `ProjectRoutine::Watchdog` job (`x100-orch` `watchdog.rs`). A sweep finds work stuck past
-a daemon setting and tells the manager who can act on it, with one `InboxItem::Stuck { at, work }` listing every
+a daemon setting and tells the agent who can act on it, with one `InboxItem::Stuck { at, work }` listing every
 piece of stuck work under it, urgent before normal before later, then the oldest first:
 
 - `StuckWork::Review { task, failed, since }`: a task in review its delegator has not reviewed for
@@ -517,7 +517,7 @@ piece of stuck work under it, urgent before normal before later, then the oldest
   behind a worker that is full, stopped by the builder or not finishing. `tasks` is the queue in the order it is
   promoted, so the item carries its depth, `since` how long the oldest has waited. A queued task a free slot
   could take is not told: the tick starts it (`tools::promoted`), catching anything the sweep after each
-  append missed. Told to the worker's manager.
+  append missed. Told to the agent of the worker's parent run.
 - `StuckWork::Open { tasks, since }`: tasks Open, with nobody assigned, for `OPEN_TOO_LONG` (1 day, **proposed
   by the builder, 2026-12-01**), all of them in one batched triage nudge. Told to the project lead.
 - `StuckWork::Gone { task, agent, retired, since }`: a task whose assignee is retired or stopped by the builder.
@@ -525,14 +525,14 @@ piece of stuck work under it, urgent before normal before later, then the oldest
 - `StuckWork::Room { agent, held, since }`: an agent waiting for room for `stuck_connection_after` (default 1h)
   past when it was expected to start (a usage window's reset, so a known weekly wait is not stuck while it runs),
   or held that long after its connections kept failing. A wait on the round's end is the daemon's own and never
-  told. Told to the agent's manager, and an agent named as waiting is listed for the builder as "waited too
+  told. Told to the agent of its parent run, and an agent named as waiting is listed for the builder as "waited too
   long" until its wait ends.
 
-The builder is no one's manager here: the project lead's own waits, and reports the builder has not reviewed, are on
+The builder is told none of these: the project lead's own waits, and reports the builder has not reviewed, are on
 the builder's list instead. A task the builder stopped, or an agent a stop holds, is not stuck.
 
-Throttle. A manager is told again of a set it was told only after `stuck_renudge_after` (default 4h); a set with
-anything new in it is told at once, and a set that only shrank is not news. The fold keeps each manager's last
+Throttle. An agent is told again of a set it was told only after `stuck_renudge_after` (default 4h); a set with
+anything new in it is told at once, and a set that only shrank is not news. The fold keeps each told agent's last
 nudge (`ProjectState::stuck_told`), derived from the delivery in the log, so a restart forgets nothing and tells
 nobody again.
 
@@ -645,23 +645,24 @@ How one login is shared among many connections is open until M3T tries it on a r
 and their limits assume one person's use. So the builder sets how many terminal connections may run at once on each
 login, 4 by default (the owner's choice, 2026-11-12), and the router counts it like a machine's cap.
 
-**proposed (2026-12-01)** The project lead, the leads and the workers share that cap. Workers that started first once
-held every slot of a login mid-turn while their lead waited to review and merge, so the whole team stalled. So a
-login keeps a slot for each project lead and lead that has no live lease, of every project that may run on it (one that
-allows a harness on the login and is not paused; an agent the builder stopped keeps nothing, and so does one with
-nothing in reach, neither working nor waiting and with nothing in its inbox, so an idle project on a shared login
-holds back no other project's workers). A worker's new connection
-starts only if those slots are still free after it starts; otherwise the worker waits with
-`LoginKeptForDelegators`, a capacity reason like `LoginFull`. The project lead and the leads use the whole cap, and a
-warm connection keeps its slot whoever its agent is. At most all but one slot is kept, so a team with at least as
-many managers as the cap still gets its workers' work done. Each project's turn loop tells the daemon's fleet
-its project lead and leads and its logins on every pass, and the fleet counts them across projects as it counts leases.
+**proposed (2026-12-01)** Every agent shares that cap. Agents that started first once held every slot of a login
+mid-turn while their delegator waited to review and merge, so the whole project stalled. So a login keeps a slot for
+the project lead and for each agent whose open run has delegated (`ProjectState::delegates`) that has no live lease,
+of every project that may run on it (one that allows a harness on the login and is not paused; an agent the
+builder stopped keeps nothing, and so does one with nothing in reach, neither working nor waiting and with nothing
+in its inbox, so an idle project on a shared login holds back no other project's agents). Any other agent's new
+connection starts only if those slots are still free after it starts; otherwise it waits with
+`LoginKeptForDelegators`, a capacity reason like `LoginFull`. Delegators use the whole cap, and a warm connection
+keeps its slot whoever its agent is. At most all but one slot is kept, so a project with at least as many
+delegators as the cap still gets its other agents' work done. Each project's turn loop tells the daemon's fleet its
+delegators and its logins on every pass, and the fleet counts them across projects as it counts leases.
 
 Nothing is ended mid-turn: the kept slots stop the starved state from arising. It can still arise where the cap
-is lowered while connections run, where more managers wait than the cap less one, or in the moment before a
-project's loop has said that a new lead joined. Then the manager waits for a connection to end or go warm, and a
-warm worker's connection is retired for it (`SlotNeeded`, below). A worker held back by a login never retires a
-manager's warm connection, since the login would keep that slot for the manager.
+is lowered while connections run, where more delegators wait than the cap less one, or in the moment before a
+project's loop has said that an agent delegated. Then the delegator waits for a connection to end or go warm, and
+a warm connection of an agent that has not delegated is retired for it (`SlotNeeded`, below). An agent that has
+not delegated, held back by a login, never retires a delegator's warm connection, since the login would keep that
+slot for the delegator: it waits until that connection ends or its warm period does.
 
 **proposed** Parts of the daemon need a model's answer without an agent: the gate's classifier and the triage
 below (see [Gate](#gate)). None runs in a harness. Each is a **one-off call** to a decision model, made by the
@@ -1078,12 +1079,14 @@ Room comes from `machines.room`, which the tab asks for every five seconds while
 - **Warm connections and observed cache TTL.** A lease whose turn ends goes to Warm instead of ending, its
   connection kept. Its warm period is the longer of its model's published `cache_lifetime` and the TTL observed
   from its provider usage (when a connection reports `cache_write_long > 0`, x100 treats its cache lifetime as one
-  hour instead of five minutes). The end of that time is a job. Project lead and lead connections request extended cache TTL where their harness
-  supports it, since their turns are separated by worker waits, while workers keep the short sliding cache.
+  hour instead of five minutes). The end of that time is a job. The connections of the project lead and of agents whose open run has delegated request
+  extended cache TTL where their harness supports it, since their turns are separated by waits on their children,
+  while other agents keep the short sliding cache.
 - **Session resume and LRU slot eviction.** Provider session continuity is decoupled from a live OS process.
   When a working agent hits a machine or login concurrency cap (`terminal_connections_per_login`), or a login's slots
-  kept for managers, the daemon evicts the oldest idle warm connection (`RetireReason::SlotNeeded`) to free its slot,
-  never a project lead's or a lead's for a worker held back by a login. On `SlotNeeded` or
+  kept for delegators, the daemon evicts the oldest idle warm connection (`RetireReason::SlotNeeded`) to free its
+  slot, never a delegator's for an agent that has not delegated and is held back by a login, and the project lead's
+  last. On `SlotNeeded` or
   `SandboxChanged`, the orchestrator remembers the connection's provider session id (`Ready.session`) until its cache
   expires; if the agent wakes before expiry on the same harness, model, effort and machine, the run's next lease
   resumes that provider session (`claude --resume`, Codex `thread/resume`, or Antigravity `session/resume`,
@@ -1919,12 +1922,12 @@ completed report carries its merge request and its coverage, both in the `Report
 Both default empty, so a log from before reads as having none. The reviewer's inbox item (`pack::items`) shows
 the merge request in a few lines and the coverage with what is not met first; for the two-file converter of
 `review_sees_work.rs` the merge request is about 330 characters, some 85 tokens, and at the cap of 12 files about
-200 tokens. The builder's `task` (MCP) shows the same. `read_merge_request` (managers, read-only, gate
+200 tokens. The builder's `task` (MCP) shows the same. `read_merge_request` (every agent, read-only, gate
 `tool.recall`) gives a task's delegator, or a delegator above it, the whole diff of the reported commit against
 main (or of the assignee's branch tip before any report names one), 600 changed lines a page
 (`AGENT_PAGE_LINES`), or one file at that commit, 400 lines a page. The desk reads it from the repository
 before the plan (`tools::merge_request::fetch`), as it reads a report's pages. Nothing refuses an accept made
-without a read: the owner said not to overanchor on it. The `review` and `report` descriptions and the managers'
+without a read: the owner said not to overanchor on it. The `review` and `report` descriptions and the agents'
 guide say the rest: read the merge request before you accept, check the coverage against the ask and the spec,
 send back what is not met, missing or shown by nothing, try a hard case when the work is risky, refuse a diff that
 deletes work outside the task's scope, and report work you cannot see as an x100 blocker. The tools that write an
@@ -2261,7 +2264,7 @@ a fact of the log, never by a mark the builder sets:
 | Question | The project lead's message to the builder that asks a written question and calls for a reply, or a message with an explicit structured question when question cards are available. Each is its own item, however many are open. | The builder answers it with a message in reply to it. Clients select the newest open question for an ordinary send; a new thread answers none. | Answer |
 | Budget reached | The project's budget stops turns. | The builder raises it past what was spent. | Raise the budget |
 | Stuck: no room | An agent waits for room and only a setting clears the wait: nothing it may run on is allowed, or nothing runs in its effort range (`RoomWait::Setting`). | Room is found, or the wait's reasons come to something that clears by itself or is an item of its own. | Look at the agent |
-| Stuck: waited too long | An agent that still waits for room after its wait's deadline fired, or after the watchdog told its manager of the wait. Nothing is given up: its tasks stay in progress with it (the owner's rule of 2026-12-01, infrastructure never fails a task). Not listed while it is listed as "no room". | Room is found and its wait ends. | Look at the agent |
+| Stuck: waited too long | An agent that still waits for room after its wait's deadline fired, or after the watchdog told the agent of its parent run of the wait. Nothing is given up: its tasks stay in progress with it (the owner's rule of 2026-12-01, infrastructure never fails a task). Not listed while it is listed as "no room". | Room is found and its wait ends. | Look at the agent |
 | Stuck: connections failed | An agent whose connections failed three times running, so the daemon holds it, with what reached it still unread and nothing new since (word of its own turn failing is not new). It names the count, the task the last lease was on, the last failure in the daemon's own words, and when the daemon tries it again. Its task stays with it. Not listed while a connection of its tries again. | A turn of its ends, or anything new reaches it, which has it try again. | Look at the agent |
 | Stuck: given up | A task reported failed: by its assignee, or by the daemon for it after the turns without progress. Not a reflection, whose failed report closes it in the same append. | Its delegator reviews the report; for the builder's own task, the builder writes to the project lead after it. | Look at the agent |
 | Stuck: unanswered | The project lead is idle, or holds only a reflection and is idle or waiting in it (R6a's reminders count a reflection as no work of the builder's), and is out of reminders (R6a's `Unanswered`), with messages of the builder's it was reminded of still neither answered nor taken up. A log from before the reminders holds none, so its old messages are never brought up. | It answers them or takes work up, or anything new reaches it. | Answer, Look at the agent |

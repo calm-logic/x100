@@ -279,8 +279,8 @@ pub async fn set_setting(hub: &Hub, p: SetDaemonSetting) -> Result<Done, RpcErro
     if order {
         return Err(RpcError::new(
             ErrorCode::Rejected,
-            "new work must stop at or below where the project lead's and the team leads' turns stop, so the \
-             reserve is theirs",
+            "new work must stop at or below where the turns of the project lead and of runs that have delegated stop, so \
+             the reserve is theirs",
         ));
     }
     let log = hub.log.clone();

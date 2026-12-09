@@ -16,7 +16,7 @@ Only to what reaches the builder:
 - a `message` whose recipient is the builder
 - the summary of your `report` on a task the builder gave you
 
-It does not apply to your own work, your specs (BRD, PRD, ADD), your messages to leads and workers,
+It does not apply to your own work, your specs (BRD, PRD, ADD), your messages to other agents,
 the tasks you delegate, your progress notes, or anything else you write. Those are as long as the work
 needs.
 

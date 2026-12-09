@@ -2568,7 +2568,7 @@ Errors: not_found, rejected
 
 ### `agents.inbox`
 
-What has been delivered to an agent and not yet handled. Among the items, `turn_failed` tells an agent that a turn of its own failed after its connection started, with the connection's failure in the daemon's own words and the items that turn held, which wait again; and `could_not_start` tells a delegator that a connection for the agent it gave a task could not start, with the failure; and `stuck` is the watchdog's word to a manager of work under it stuck past the daemon's thresholds, each piece with since when, most urgent first.
+What has been delivered to an agent and not yet handled. Among the items, `turn_failed` tells an agent that a turn of its own failed after its connection started, with the connection's failure in the daemon's own words and the items that turn held, which wait again; and `could_not_start` tells a delegator that a connection for the agent it gave a task could not start, with the failure; and `stuck` is the watchdog's word to an agent about work under it stuck past the daemon's thresholds, each piece with since when, most urgent first.
 
 Params type `ReadInbox`, result type `Inbox`.
 

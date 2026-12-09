@@ -367,8 +367,8 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 (
                     "mentions",
                     array(
-                        id(AgentId::PREFIX, "A worker to alert about this post."),
-                        "Optional explicit list of worker ids to alert on task threads.",
+                        id(AgentId::PREFIX, "An agent to alert about this post."),
+                        "Optional explicit list of agent ids to alert on task threads.",
                     ),
                 ),
                 (

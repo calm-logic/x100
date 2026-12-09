@@ -503,7 +503,7 @@ fn stuck_text(state: &ProjectState, at: Timestamp, work: &[StuckWork]) -> String
                 format!(
                     "{} task{} waiting in the queue of {}{slots} for {waited}, in the order they \
                      start: {}. Its tasks in progress are not finishing. Wait, look at what holds \
-                     it, or give a Pending task to another worker with `reassign_task`.\nAgent: \
+                     it, or give a Pending task to another agent with `reassign_task`.\nAgent: \
                      {worker}",
                     tasks.len(),
                     if tasks.len() == 1 { "" } else { "s" },

@@ -66,7 +66,7 @@ fn task_state(at: &At, task: TaskId) -> Result<Observed, Refusal> {
         TaskState::Cancelled(..) => (true, "it was discarded and will not be worked".to_owned()),
         TaskState::Open => (
             false,
-            "nobody holds it yet: it ends when its manager delegates it, and then its \
+            "nobody holds it yet: it ends when whoever holds the task above it delegates it, and then its \
              assignee reports it"
                 .to_owned(),
         ),

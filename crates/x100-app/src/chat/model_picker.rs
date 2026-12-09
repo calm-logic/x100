@@ -1017,9 +1017,9 @@ impl Render for ModelPicker {
         let can_fix = active_selection.model.is_some();
         let fixed = can_fix && active_selection.fix_subagents;
         let tip = if can_fix {
-            "Every lead and worker runs on this model too"
+            "Every agent runs on this model too"
         } else {
-            "Pick a model first: every lead and worker then runs on it too"
+            "Pick a model first: every agent then runs on it too"
         };
         let fix = div()
             .flex_none()

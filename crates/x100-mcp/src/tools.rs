@@ -348,7 +348,7 @@ pub(crate) const TOOLS: &[Spec] = &[
             opt(
                 "fix_subagents",
                 Kind::Flag,
-                "True runs every lead and worker of the project on the picked model \
+                "True runs every agent of the project on the picked model \
                  too, each at its own effort, overriding a task's list of models; false lets the \
                  router choose theirs again. Needs a model picked, now or before. Left out, it \
                  stays as it is.",

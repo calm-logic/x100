@@ -51,7 +51,7 @@ pub(crate) fn stop(
             Some(_) if worked_on(state, task).is_some() => vec![task],
             Some(other) => {
                 return Err(Refused::WrongState(format!(
-                    "task {task} is {}: only work its worker has the turn on can be stopped",
+                    "task {task} is {}: only work its agent has the turn on can be stopped",
                     other.name()
                 )));
             }
@@ -171,7 +171,7 @@ mod tests {
         }
         for task in &stop.tasks {
             let Some(a) = worked_on(&s, *task) else {
-                panic!("{task} is not its worker's turn");
+                panic!("{task} is not its agent's turn");
             };
             assert!(stop.agents.contains(&a));
         }

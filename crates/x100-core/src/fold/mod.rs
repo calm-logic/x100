@@ -59,7 +59,7 @@ pub enum Record {
 impl fmt::Display for Record {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Record::Agent(id) => write!(f, "worker {id}"),
+            Record::Agent(id) => write!(f, "agent {id}"),
             Record::Run(id) => write!(f, "run {id}"),
             Record::Lease(id) => write!(f, "lease {id}"),
             Record::Task(id) => write!(f, "task {id}"),
