@@ -340,7 +340,11 @@ fn only_the_delegator_or_the_builder_may_change_a_size() {
     assert_eq!(s.size_authority(STEP, agent(DESIGN)), Err(refusal(STEP)));
     assert_eq!(s.size_authority(STEP, agent(LEAD)), Err(refusal(STEP)));
     assert_eq!(s.size_authority(STORY, agent(TECH)), Err(refusal(STORY)));
-    assert_eq!(s.size_authority(EPIC, agent(LEAD)), Ok(()), "its raise, not started");
+    assert_eq!(
+        s.size_authority(EPIC, agent(LEAD)),
+        Ok(()),
+        "its raise, not started"
+    );
     assert_eq!(s.size_authority(IDEA, agent(TECH)), Ok(()));
     assert_eq!(s.size_authority(LOOSE, agent(LEAD)), Ok(()));
     assert_eq!(s.size_authority(IDEA, agent(DESIGN)), Err(refusal(IDEA)));
