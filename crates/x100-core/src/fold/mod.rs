@@ -18,9 +18,9 @@ pub use project::{
     Rollup, StopRecord, Stuck, Waiting, WaitingKind, requested,
 };
 pub use records::{
-    ActionRecord, AgentRecord, Answer, Approved, Candidate, ChatEntry, ChatItem, EvidenceEntry,
-    FileRecord, JobRecord, LeaseRecord, LoadedSkill, MessageRecord, Queueing, ReflectionRecord,
-    RunRecord, RunningProcess, SkillRecord, Spent, TaskOutcome, TaskRecord,
+    ActionRecord, AgentRecord, Answer, Approved, Candidate, CannotSee, ChatEntry, ChatItem,
+    EvidenceEntry, FileRecord, JobRecord, LeaseRecord, LoadedSkill, MessageRecord, Queueing,
+    ReflectionRecord, RunRecord, RunningProcess, SkillRecord, Spent, TaskOutcome, TaskRecord,
 };
 pub use views::{AgentGroup, BudgetLine, BudgetView, CacheSummary, GroupCache, RunPhase, RunRow};
 
@@ -166,6 +166,8 @@ pub enum Corrupt {
         "run {0} would review a task its own author or delegator worked on, or one not waiting for review"
     )]
     NotAReviewer(RunId),
+    #[error("{0} has no open Review run that waits on the builder")]
+    NotWaitingOnTheBuilder(AgentId),
     #[error(transparent)]
     Fenced(#[from] crate::run::Fenced),
     #[error("a connection at {effort:?} is outside the project's effort range {range:?}")]

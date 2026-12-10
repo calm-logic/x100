@@ -103,6 +103,23 @@ impl App {
                     });
                 }
             }
+            KeyCode::Char('l') => {
+                if let Some(Item {
+                    project: Some(project),
+                    waiting,
+                }) = item
+                    && let WaitingKind::Stuck {
+                        why: Stuck::CannotSee { task, .. },
+                        ..
+                    } = waiting.kind
+                {
+                    let client = self.client.clone();
+                    self.spawn(async move {
+                        client.look_again(project, task, "").await?;
+                        Ok("Its Review run looks again".into())
+                    });
+                }
+            }
             KeyCode::Char('g') => {
                 if let Some(Item {
                     project: Some(project),
@@ -176,16 +193,7 @@ impl App {
         else {
             return;
         };
-        let WaitingKind::Stuck {
-            why:
-                Stuck::GaveUp {
-                    task,
-                    builders: true,
-                    ..
-                },
-            ..
-        } = waiting.kind
-        else {
+        let Some(task) = waiting.builders_review() else {
             return self.fail("Only a report you review is cancelled");
         };
         let client = self.client.clone();
@@ -207,15 +215,7 @@ impl App {
             return;
         };
         if decision == Decision::Approved
-            && let WaitingKind::Stuck {
-                why:
-                    Stuck::GaveUp {
-                        task,
-                        builders: true,
-                        ..
-                    },
-                ..
-            } = waiting.kind
+            && let Some(task) = waiting.builders_review()
         {
             let client = self.client.clone();
             self.spawn(async move {
@@ -396,5 +396,6 @@ fn key_of(a: Act) -> &'static str {
         Act::Resume => "r resume",
         Act::RunAfterMerge => "m run again",
         Act::Cancel => "x cancel",
+        Act::LookAgain => "l look again",
     }
 }

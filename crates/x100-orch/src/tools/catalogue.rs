@@ -6,6 +6,7 @@ use x100_core::tool::ToolCall;
 pub(crate) enum Tool {
     Delegate,
     Review,
+    CannotSee,
     ReadMergeRequest,
     Report,
     Message,
@@ -57,9 +58,10 @@ pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now.
      inbox.";
 
 impl Tool {
-    pub const ALL: [Tool; 36] = [
+    pub const ALL: [Tool; 37] = [
         Tool::Delegate,
         Tool::Review,
+        Tool::CannotSee,
         Tool::ReadMergeRequest,
         Tool::Report,
         Tool::Message,
@@ -100,6 +102,7 @@ impl Tool {
         match call {
             ToolCall::Delegate { .. } => Tool::Delegate,
             ToolCall::Review { .. } => Tool::Review,
+            ToolCall::CannotSee { .. } => Tool::CannotSee,
             ToolCall::ReadMergeRequest { .. } => Tool::ReadMergeRequest,
             ToolCall::Report { .. } => Tool::Report,
             ToolCall::Message { .. } => Tool::Message,
@@ -145,6 +148,7 @@ impl Tool {
         match self {
             Tool::Delegate => "delegate",
             Tool::Review => "review",
+            Tool::CannotSee => "cannot_see",
             Tool::ReadMergeRequest => "read_merge_request",
             Tool::Report => "report",
             Tool::Message => "message",
@@ -193,6 +197,7 @@ impl Tool {
             RunPurpose::Review => matches!(
                 self,
                 Tool::Review
+                    | Tool::CannotSee
                     | Tool::Thread
                     | Tool::Task
                     | Tool::ReadMergeRequest
@@ -207,7 +212,7 @@ impl Tool {
                     | Tool::RequestAccess
             ),
             RunPurpose::Work | RunPurpose::Lead => {
-                self != Tool::Review && (lead || !self.lead_only())
+                !matches!(self, Tool::Review | Tool::CannotSee) && (lead || !self.lead_only())
             }
         }
     }
@@ -248,7 +253,7 @@ impl Tool {
     }
 
     pub(crate) fn ends_turn(self) -> bool {
-        matches!(self, Tool::Wait | Tool::Report)
+        matches!(self, Tool::Wait | Tool::Report | Tool::CannotSee)
     }
 
     pub fn parse(self, arguments: Value) -> Result<ToolCall, String> {
@@ -325,12 +330,22 @@ impl Tool {
                  against the ask and the spec yourself, and send back any required item not met, \
                  missing, or with no evidence. Do not accept incomplete or failing work. Refuse a \
                  diff that deletes work outside the task's scope. If you cannot see the work, that is \
-                 an x100 blocker for the builder, never a reason to accept: say on the task what \
-                 you cannot see. The delegator \
+                 an x100 blocker for the builder, never a reason to accept: tell the builder with \
+                 `cannot_see`, which gives no verdict. The delegator \
                  hears the verdict: after the merge on accept, at once otherwise. Returns the task's \
                  id, and the landing commit or the conflict that stopped it, in which case the task \
                  goes back to the assignee. Called after the task left review, it says where it \
                  stands and records nothing."
+            }
+            Tool::CannotSee => {
+                "Tell the builder you cannot see the work you review, instead of a verdict: the \
+                 commit or a file is missing, the page or app will not load or start, or the \
+                 evidence is not there. Say in `what` exactly what you cannot see and what you \
+                 tried. It is not a verdict: the task stays In review, and the builder either \
+                 fixes what you could not see and has you look again in this same run, or \
+                 reviews the task itself. End your turn after it: you are not nudged while the \
+                 builder holds it. Never accept work you cannot see. Called again before the \
+                 builder answers, it records nothing."
             }
             Tool::ReadMergeRequest => {
                 "Read the merge request of the task you review, or of a task you delegated or one under it, \
@@ -718,7 +733,8 @@ mod tests {
             "add_codebase",
             "upsert_environment",
         ];
-        const REVIEW: [&str; 13] = [
+        const REVIEW: [&str; 14] = [
+            "cannot_see",
             "env_http",
             "environments",
             "load_skill",

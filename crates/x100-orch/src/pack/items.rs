@@ -447,6 +447,18 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                  project lead, the builder."
             )
         }
+        InboxItem::LookAgain { task, note } => {
+            let said = match note.trim() {
+                "" => String::new(),
+                note => format!(" The builder says: {note}"),
+            };
+            format!(
+                "The builder has fixed what you could not see on the work you review, and asks \
+                 you to look again.{said}\nLook at the work again, then give your verdict with \
+                 `review`. If you still cannot see it, say so again with `cannot_see`.\nTask: \
+                 {task}"
+            )
+        }
         InboxItem::Nudge { task, turns } if state.review_run_of(reader).is_some() => format!(
             "Your last {turns} turn(s) ended with no verdict on the report you review. Read what \
              you need, then `review` it: accept it, send it back with a note, or discard it with \

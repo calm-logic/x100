@@ -443,59 +443,94 @@ pub enum BuilderVerdict {
     Cancel { reason: String },
 }
 
+pub(crate) fn look_again(ctx: &ProjectCtx, task: TaskId, note: String) -> Result<(), Refused> {
+    ctx.commit(|s, clock| -> Decided<()> {
+        if s.task(task).is_none() {
+            return refused(Refused::NotFound(format!("no task {task}")));
+        }
+        let Some((run, _)) = s.cannot_see_on(task) else {
+            return refused(Refused::WrongState(format!(
+                "no Review run of task {task} waits on you: it has not said it cannot see the \
+                 work, or it was answered already"
+            )));
+        };
+        let what = InboxItem::LookAgain {
+            task,
+            note: note.trim().to_owned(),
+        };
+        let (_, event) = deliver(clock, run.run.agent, what);
+        (vec![(Actor::Builder, event)], Ok(()))
+    })?
+}
+
 pub(crate) fn review(
     ctx: &ProjectCtx,
     task: TaskId,
     verdict: BuilderVerdict,
 ) -> Result<Option<x100_core::review::MergeKey>, Refused> {
     use x100_core::task::{ReviewState, TaskEvent, Verdict};
-    ctx.commit(
-        |s, _clock| -> Decided<Option<x100_core::review::MergeKey>> {
-            let Some(rec) = s.task(task) else {
-                return refused(Refused::NotFound(format!("no task {task}")));
-            };
-            match &rec.state {
-                TaskState::InReview(a, _, ReviewState::Requested)
-                    if a.reviewer() == Party::Builder => {}
-                TaskState::InReview(a, ..) if a.reviewer() != Party::Builder => {
-                    return refused(Refused::WrongState(format!(
-                        "task {task} is reviewed by {}, not by you",
-                        crate::tools::reviewer(s, task).unwrap_or_default()
-                    )));
-                }
-                other => {
-                    return refused(Refused::WrongState(format!(
-                        "task {task} is {}{}: only a report waiting on your review is approved or \
-                     cancelled",
-                        other.name(),
-                        other
-                            .review()
-                            .map_or(String::new(), |r| format!(", {}", r.words()))
-                    )));
-                }
+    ctx.commit(|s, clock| -> Decided<Option<x100_core::review::MergeKey>> {
+        let Some(rec) = s.task(task) else {
+            return refused(Refused::NotFound(format!("no task {task}")));
+        };
+        let unseen = s.cannot_see_on(task).map(|(r, _)| r.run.id);
+        match &rec.state {
+            TaskState::InReview(a, _, ReviewState::Requested)
+                if a.reviewer() == Party::Builder || unseen.is_some() => {}
+            TaskState::InReview(a, ..) if a.reviewer() != Party::Builder => {
+                return refused(Refused::WrongState(format!(
+                    "task {task} is reviewed by {}, not by you",
+                    crate::tools::reviewer(s, task).unwrap_or_default()
+                )));
             }
-            let (verdict, lands) = match verdict {
-                BuilderVerdict::Approve => (Verdict::Accept, true),
-                BuilderVerdict::Cancel { reason } => {
-                    let reason = reason.trim().to_owned();
-                    if reason.is_empty() {
-                        return refused(Refused::Rejected(
-                            "say why it is cancelled: the log keeps the reason".into(),
-                        ));
-                    }
-                    (Verdict::Discard { reason }, false)
+            other => {
+                return refused(Refused::WrongState(format!(
+                    "task {task} is {}{}: only a report waiting on your review is approved or \
+                     cancelled",
+                    other.name(),
+                    other
+                        .review()
+                        .map_or(String::new(), |r| format!(", {}", r.words()))
+                )));
+            }
+        }
+        let (verdict, lands) = match verdict {
+            BuilderVerdict::Approve => (Verdict::Accept, true),
+            BuilderVerdict::Cancel { reason } => {
+                let reason = reason.trim().to_owned();
+                if reason.is_empty() {
+                    return refused(Refused::Rejected(
+                        "say why it is cancelled: the log keeps the reason".into(),
+                    ));
                 }
-            };
-            (
-                vec![(
-                    Actor::Builder,
-                    ProjectEvent::Task {
-                        task,
-                        event: TaskEvent::Reviewed(verdict),
-                    },
-                )],
-                Ok(s.merge_key(task).filter(|_| lands)),
-            )
-        },
-    )?
+                (Verdict::Discard { reason }, false)
+            }
+        };
+        let delegator = rec.state.assignment().and_then(|a| match a.delegator {
+            Party::Agent(d) => Some(d),
+            Party::Builder => None,
+        });
+        let told = match (unseen, delegator, &verdict) {
+            (Some(run), Some(d), Verdict::Discard { .. }) => {
+                let what = InboxItem::Reviewed {
+                    task,
+                    run,
+                    verdict: verdict.clone(),
+                };
+                Some(deliver(clock, d, what))
+            }
+            _ => None,
+        };
+        let reviewed = (
+            Actor::Builder,
+            ProjectEvent::Task {
+                task,
+                event: TaskEvent::Reviewed(verdict),
+            },
+        );
+        (
+            std::iter::once(reviewed).chain(told).collect(),
+            Ok(s.merge_key(task).filter(|_| lands)),
+        )
+    })?
 }

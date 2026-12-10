@@ -5,11 +5,16 @@ use common::*;
 use serde_json::{Value, json};
 use x100_core::agent::AgentEvent;
 use x100_core::event::ProjectEvent;
+use x100_core::fold::{Key, Stuck, WaitingKind};
 use x100_core::fold::{ProjectState, RunRecord};
 use x100_core::id::{AgentId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
+use x100_core::party::Actor;
+use x100_core::run::RunEvent;
 use x100_core::run::RunPurpose;
-use x100_core::task::{TaskEvent, TaskState, Verdict};
+use x100_core::stuck::StuckWork;
+use x100_core::task::{ReviewState, TaskEvent, TaskState, Verdict};
+use x100_core::thread::ItemBody;
 use x100_core::thread::ThreadKey;
 use x100_core::thread_search::Query;
 use x100_store::thread_search::Reader;
@@ -26,6 +31,60 @@ context_window = 200000
 cache_lifetime_secs = 604800
 efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { start_pack_contains = "PURPOSE: review\n", input_contains = "Part H is in." }
+steps = [{ call = { cannot_see = { task = "{{input:Report on}}", what = "The page at / answers 502: no dev server runs in my checkout." } } }]
+
+[[turn]]
+when = { start_pack_contains = "PURPOSE: review\n", input_contains = "Part K is in." }
+steps = [{ call = { cannot_see = { task = "{{input:Report on}}", what = "The recording of the form is empty." } } }]
+
+[[turn]]
+when = { start_pack_contains = "PURPOSE: review\n", input_contains = "asks you to look again" }
+steps = [{ call = { review = { task = "{{input:Task}}", verdict = "accept" } } }]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Hide it" }
+steps = [
+  { call = { delegate = { name = "Tech", task = { new = { title = "Hold the parts", ask = "Hide.", attachments = [] } }, effort = "low" } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Mine it" }
+steps = [
+  { call = { delegate = { name = "Tech", task = { new = { title = "Hold the parts", ask = "Mine.", attachments = [] } }, effort = "low" } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Hide." }
+steps = [
+  { call = { delegate = { name = "Coder", task = { new = { title = "Hidden part", ask = "Build H.", attachments = [] } }, effort = "low" } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Delegated.", done = 20 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Mine." }
+steps = [
+  { call = { delegate = { name = "Coder", task = { new = { title = "Kept part", ask = "Build K.", attachments = [] } }, effort = "low" } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Delegated.", done = 20 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Hidden part" }
+steps = [
+  { write = "h.txt", content = "H\n" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Part H is in." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Kept part" }
+steps = [
+  { write = "k.txt", content = "K\n" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Part K is in." } } },
+]
 
 [[turn]]
 when = { start_pack_contains = "PURPOSE: review\n", input_contains = "Feature written." }
@@ -539,6 +598,20 @@ async fn the_delegator_hears_each_verdict_never_the_report_and_cannot_review() {
         2,
         "a second report opens a second Review run"
     );
+    for r in &reviews {
+        assert!(
+            cannot_see_events(&w, r.run.id).is_empty(),
+            "a Review run that gives a verdict raises nothing"
+        );
+    }
+    assert!(!waits_on_the_builder(&s));
+    assert!(
+        w.store
+            .threads
+            .read_thread_kind("lead", "cannot_see")
+            .expect("the lead thread")
+            .is_empty()
+    );
     assert_ne!(reviews[0].run.id, reviews[1].run.id);
     assert_ne!(reviews[0].run.agent, reviews[1].run.agent);
     for r in &reviews {
@@ -673,5 +746,210 @@ async fn a_review_run_that_never_gives_a_verdict_hands_the_report_to_a_fresh_one
         .collect();
     assert_eq!(reviewed.len(), 1, "{reviewed:?}");
     assert!(!fresh.is_open() && retired(&s, fresh.run.agent));
+    w.finish().await;
+}
+
+fn cannot_see_events(w: &World, run: RunId) -> Vec<String> {
+    w.log()
+        .iter()
+        .filter_map(|e| match &e.event {
+            ProjectEvent::Run {
+                run: r,
+                event: RunEvent::CannotSee { what },
+            } if *r == run => Some(what.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn waits_on_the_builder(s: &ProjectState) -> bool {
+    s.waiting().iter().any(|i| {
+        matches!(
+            i.kind,
+            WaitingKind::Stuck {
+                why: Stuck::CannotSee { .. },
+                ..
+            }
+        )
+    })
+}
+
+fn stuck_reviews_told(w: &World, to: AgentId, task: TaskId) -> usize {
+    delivered(w, to)
+        .into_iter()
+        .filter(|(_, i)| match i {
+            InboxItem::Stuck { work, .. } => work
+                .iter()
+                .any(|s| matches!(s, StuckWork::Review { task: t, .. } if *t == task)),
+            _ => false,
+        })
+        .count()
+}
+
+async fn waiting_on_the_builder(brief: &str, title: &str) -> (World, TaskId) {
+    let mut setup = Setup::new(SCRIPT);
+    setup.serve = true;
+    setup.settings.stuck_review_after = std::time::Duration::from_secs(3600);
+    let w = World::new(setup).await;
+    w.send(brief).await;
+    w.until("a Review run waits on the builder", waits_on_the_builder)
+        .await;
+    w.settle().await;
+    let task = titled(&w.state(), title);
+    (w, task)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_review_run_that_cannot_see_the_work_waits_on_the_builder_and_looks_again_in_the_same_run()
+ {
+    let (w, part) = waiting_on_the_builder("Hide it", "Hidden part").await;
+    let s = w.state();
+    let tech = w.agent("Tech");
+    let reviews = reviews_of(&s, part);
+    assert_eq!(reviews.len(), 1, "one Review run");
+    let (run, reviewer) = (reviews[0].run.id, reviews[0].run.agent);
+    let what = "The page at / answers 502: no dev server runs in my checkout.";
+    assert_eq!(
+        cannot_see_events(&w, run),
+        [what],
+        "one event, in the reviewer's words"
+    );
+
+    let items: Vec<_> = s
+        .waiting()
+        .into_iter()
+        .filter(|i| i.key() == Key::CannotSee(run))
+        .collect();
+    assert_eq!(items.len(), 1, "{:?}", s.waiting());
+    assert_eq!(
+        items[0].kind,
+        WaitingKind::Stuck {
+            agent: reviewer,
+            why: Stuck::CannotSee {
+                task: part,
+                run,
+                what: what.into(),
+            },
+        },
+        "the builder's item names the task, the Review run and its words"
+    );
+    let cards = w
+        .store
+        .threads
+        .read_thread_kind("lead", "cannot_see")
+        .expect("the lead thread");
+    assert_eq!(cards.len(), 1, "one card in the lead thread");
+    assert_eq!(
+        cards[0].body,
+        ItemBody::CannotSee {
+            task: part,
+            run,
+            what: what.into(),
+        }
+    );
+
+    assert!(
+        matches!(
+            s.task(part).unwrap().state,
+            TaskState::InReview(_, _, ReviewState::Requested)
+        ),
+        "the task stays In review"
+    );
+    assert!(
+        !task_events(&w, part)
+            .iter()
+            .any(|(_, e)| matches!(e, TaskEvent::Reviewed(_))),
+        "no verdict"
+    );
+    assert!(verdicts_to(&w, tech, part).is_empty(), "no Reviewed");
+    assert!(reviews[0].is_open(), "the Review run stays open");
+
+    let since = s.run(run).unwrap().cannot_see.as_ref().unwrap().at;
+    w.clock_to(since + std::time::Duration::from_secs(3 * 3600))
+        .await;
+    w.settle().await;
+    let s = w.state();
+    assert!(
+        nudges_to(&w, reviewer).is_empty(),
+        "never nudged while it waits"
+    );
+    assert_eq!(reviews_of(&s, part).len(), 1, "never replaced");
+    assert_eq!(
+        stuck_reviews_told(&w, tech, part),
+        0,
+        "the delegator gets no stuck-review notice past stuck_review_after"
+    );
+    assert!(waits_on_the_builder(&s), "the item still waits");
+
+    w.orch
+        .look_again(w.project, part, "The dev server runs again.".into())
+        .await
+        .expect("the builder answers");
+    w.until("the hidden part is merged", |s| {
+        s.task(part).is_some_and(|t| t.merged.is_some())
+    })
+    .await;
+    w.settle().await;
+    let s = w.state();
+    assert!(!waits_on_the_builder(&s), "the item left with the answer");
+    let looked: Vec<_> = delivered(&w, reviewer)
+        .into_iter()
+        .filter(|(_, i)| matches!(i, InboxItem::LookAgain { task, note } if *task == part && note == "The dev server runs again."))
+        .collect();
+    assert_eq!(
+        looked.len(),
+        1,
+        "the same Review run got the builder's answer"
+    );
+    assert_eq!(reviews_of(&s, part).len(), 1, "the same Review run went on");
+    assert_eq!(
+        verdicts_to(&w, tech, part),
+        [(run, Verdict::Accept)],
+        "and gave the verdict the delegator hears"
+    );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_builder_reviews_a_task_whose_review_run_cannot_see_the_work_itself() {
+    let (w, part) = waiting_on_the_builder("Mine it", "Kept part").await;
+    let s = w.state();
+    let run = reviews_of(&s, part)[0].run.id;
+    let tech = w.agent("Tech");
+    w.orch
+        .review(w.project, part, x100_orch::BuilderVerdict::Approve)
+        .await
+        .expect("the builder accepts through tasks.review");
+    w.until("the kept part is merged", |s| {
+        s.task(part).is_some_and(|t| t.merged.is_some())
+    })
+    .await;
+    w.settle().await;
+    let s = w.state();
+    assert!(matches!(s.task(part).unwrap().state, TaskState::Done(..)));
+    let reviewed: Vec<_> = w
+        .log()
+        .into_iter()
+        .filter(|e| {
+            matches!(
+                &e.event,
+                ProjectEvent::Task { task, event: TaskEvent::Reviewed(Verdict::Accept) } if *task == part
+            )
+        })
+        .map(|e| e.by)
+        .collect();
+    assert_eq!(reviewed, [Actor::Builder], "the builder's verdict");
+    assert!(!waits_on_the_builder(&s));
+    let reviews = reviews_of(&s, part);
+    assert_eq!(reviews.len(), 1);
+    assert!(
+        !reviews[0].is_open(),
+        "the Review run closed with the verdict"
+    );
+    assert_eq!(
+        verdicts_to(&w, tech, part),
+        [(run, Verdict::Accept)],
+        "the delegator hears the accept after the merge"
+    );
     w.finish().await;
 }

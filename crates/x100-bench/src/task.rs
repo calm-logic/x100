@@ -212,6 +212,7 @@ pub enum Waits {
     Merge,
     Check,
     GaveUp,
+    CannotSee,
     Unanswered,
     NoRoom,
     WaitedTooLong,

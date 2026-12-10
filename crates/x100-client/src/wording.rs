@@ -307,6 +307,14 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             run,
             event: RunEvent::Checkpointed { .. },
         } => format!("Saved a checkpoint of {}'s work", n.run_agent(*run)),
+        P::Run {
+            run,
+            event: RunEvent::CannotSee { what },
+        } => format!(
+            "{} told you it cannot see the work it reviews: {}",
+            n.run_agent(*run),
+            snippet(what)
+        ),
         P::Lease { lease, event } => lease_event(n, *lease, event),
         P::ProcessStarted(p) => format!(
             "Started {} for {}: {}",
@@ -954,6 +962,9 @@ pub fn inbox(n: &Names, item: &InboxItem) -> String {
         InboxItem::Nudge { task, .. } => format!("a nudge on {}", n.task(*task)),
         InboxItem::Unanswered { .. } => "a reminder of the builder's unanswered message".into(),
         InboxItem::Raised { task } => format!("the raised task {}", n.task(*task)),
+        InboxItem::LookAgain { task, .. } => {
+            format!("the builder's word to look again at {}", n.task(*task))
+        }
         InboxItem::Stopped { task } => format!("word that the builder stopped {}", n.task(*task)),
         InboxItem::NotMerged { task, .. } => {
             format!("word that {} did not merge", n.task(*task))

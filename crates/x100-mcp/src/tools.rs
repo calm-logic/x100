@@ -27,6 +27,7 @@ pub enum Tool {
     UpdateTask,
     SetTaskSize,
     ReviewReport,
+    LookAgain,
     TaskThroughput,
     MergeDiff,
     ReviewMerge,
@@ -672,10 +673,28 @@ pub(crate) const TOOLS: &[Spec] = &[
         ],
     },
     Spec {
+        tool: Tool::LookAgain,
+        name: "look_again",
+        about: "Answer a Review run that told you it cannot see the work it reviews (`inbox` lists \
+                it): once you have fixed what it could not see, it looks again in the same run, \
+                with your `note`, and gives its verdict. To decide the task yourself instead, use \
+                `review_report`.",
+        params: &[
+            PROJECT,
+            req(
+                "task",
+                Kind::Text,
+                "The task's id (tsk_...) or number (T-004).",
+            ),
+            opt("note", Kind::Text, "What you fixed, for the Review run."),
+        ],
+    },
+    Spec {
         tool: Tool::ReviewReport,
         name: "review_report",
         about: "Approve or cancel a report that waits on your review: the project lead's report on your \
-                own task, which stays In review when it reports the work failed. `approve` lands \
+                own task, which stays In review when it reports the work failed, or a report whose \
+                Review run cannot see the work, which you then review yourself. `approve` lands \
                 what the task holds, if anything, and it is Done; `cancel` closes it Cancelled \
                 with `reason`. `inbox` lists the reports waiting on you.",
         params: &[

@@ -354,7 +354,7 @@ impl ProjectState {
                 Ok(())
             }
             P::AgentAdded(a) => self.agent_added(s, a, ch),
-            P::Agent { agent, event: e } => self.agent_event(s.seq, *agent, e, ch),
+            P::Agent { agent, event: e } => self.agent_event(s, *agent, e, ch),
             P::RunOpened(r) => self.run_opened(s, r, ch),
             P::Run { run, event } => self.run_event(s, *run, event, ch),
             P::Lease { lease, event } => self.lease_event(s.at, *lease, event, ch),

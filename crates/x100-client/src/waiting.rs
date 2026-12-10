@@ -183,6 +183,13 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
                     gave_up(failure)
                 )
             }
+            Stuck::CannotSee { task, what, .. } => format!(
+                "{} cannot see the work it reviews on {}: {}. Fix it and have it look again, or \
+                 review the task yourself",
+                n.agent(*agent),
+                n.task(*task),
+                wording::snippet(what)
+            ),
             Stuck::Unanswered { messages } => format!(
                 "The project lead stopped without answering {} of your messages",
                 messages.len()
@@ -343,6 +350,7 @@ pub fn act(a: Act) -> &'static str {
         Act::Resume => "Resume",
         Act::RunAfterMerge => "Run it again",
         Act::Cancel => "Cancel",
+        Act::LookAgain => "Look again",
     }
 }
 

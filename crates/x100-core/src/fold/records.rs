@@ -81,6 +81,13 @@ pub struct RunRecord {
     pub closed: Option<Timestamp>,
     pub generations: u32,
     pub checkpoint: Option<CommitId>,
+    pub cannot_see: Option<CannotSee>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CannotSee {
+    pub what: String,
+    pub at: Timestamp,
 }
 
 impl RunRecord {

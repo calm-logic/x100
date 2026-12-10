@@ -99,6 +99,16 @@ pub(crate) fn schema(tool: Tool) -> Value {
             ],
             &[],
         ),
+        Tool::CannotSee => object(
+            &[
+                ("task", id(TaskId::PREFIX, "The task you review.")),
+                (
+                    "what",
+                    text("What of the work you cannot see, and what you tried, for the builder."),
+                ),
+            ],
+            &[],
+        ),
         Tool::Report => object(
             &[
                 ("task", id(TaskId::PREFIX, "The task you were given.")),

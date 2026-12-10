@@ -187,6 +187,7 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             models,
         ),
         ToolCall::Review { task, verdict } => work::review(&at, *task, verdict),
+        ToolCall::CannotSee { task, what } => work::cannot_see(&at, *task, what),
         ToolCall::Report {
             task,
             outcome,
@@ -376,6 +377,7 @@ fn not_offered(tool: Tool, purpose: x100_core::run::RunPurpose) -> Refusal {
 fn reviews_only(state: &ProjectState, call: &ToolCall, bound: TaskId) -> Result<(), Refusal> {
     let named = match call {
         ToolCall::Review { task, .. }
+        | ToolCall::CannotSee { task, .. }
         | ToolCall::ReadMergeRequest { task, .. }
         | ToolCall::RecordEvidence { task, .. } => Some(*task),
         ToolCall::Task(TaskOp::Read { task }) => x100_core::task_search::find(state, task)
@@ -399,6 +401,7 @@ fn reviews_only(state: &ProjectState, call: &ToolCall, bound: TaskId) -> Result<
     };
     let doing = match call {
         ToolCall::Review { .. } => "review",
+        ToolCall::CannotSee { .. } => "raise what you cannot see on",
         ToolCall::ReadMergeRequest { .. } => "read the merge request of",
         ToolCall::RecordEvidence { .. } => "record evidence on",
         ToolCall::Post { .. } => "post on",
@@ -654,6 +657,12 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
             })
         }
         ToolCall::Review { task, .. } => json!({ "task": task }),
+        ToolCall::CannotSee { task, .. } => json!({
+            "task": task,
+            "raised": true,
+            "note": "The builder is told, and the task stays In review. The builder's answer \
+                     comes to your inbox: look again, or the builder reviews it.",
+        }),
         ToolCall::Report { task, .. } => {
             let comment = events.iter().find_map(|e| match e {
                 ProjectEvent::Commented(c) => Some(c.id),

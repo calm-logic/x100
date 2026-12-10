@@ -5,6 +5,35 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A Review run raises work it cannot see to the builder (2026-12-10).** On `t3/e7057827` after a63fa1f9, by the
+  owner's decision of 2026-12-10, "Reviewer raises it to you", which settles the gap K5d left open.
+  - A Review run says it cannot see the work with `cannot_see { task, what }`, a tool offered only to Review runs
+    (`tools/catalogue.rs`, `tools/work.rs` `cannot_see`). It is not a verdict and ends the turn: one event,
+    `RunEvent::CannotSee` on the run, and the task stays In review. A separate tool, so `review` stays a verdict
+    every time with a required `verdict` (**proposed**).
+  - The builder gets one item, `Stuck::CannotSee { task, run, what }` (`inbox`, `x100 waiting`, the app and the
+    terminal, with Look again, Approve, Cancel and Look at the agent), and the lead thread one card,
+    `ItemBody::CannotSee`, also on the task thread. No new drawing: the clients show it as they show other items.
+  - While the builder holds it the Review run is not nudged or replaced (`turns::unfinished`), and the delegator
+    gets no stuck-review notice (`watchdog::candidates`).
+  - The builder answers with `tasks.look_again` (MCP `look_again`), which gives the same Review run
+    `InboxItem::LookAgain` with the builder's note, or with `tasks.review` (MCP `review_report`), which now takes a
+    task whose Review run waits on the builder. The look-again delivery clears the run's blocker in the fold.
+  - The guide, the `review` and `cannot_see` texts, PRODUCT, ARCHITECTURE ("Review runs", the waiting list and the
+    merge request text), MCP.md and PROTOCOL.md say to use `cannot_see` instead of `post`.
+  - Tests: `review_runs.rs` (a Review run raises it, the builder's item and the lead card, the task In review with no
+    `Reviewed`, no nudge, replacement or stuck notice three hours past `stuck_review_after`, then look again in the
+    same run, which accepts; the builder accepts through `tasks.review`; the verdict test is the control and raises
+    nothing), `watchdog.rs` (a stuck review at the limit, then none once raised), `x100-core/tests/waiting.rs` (only
+    the Review run's agent raises it, only the builder answers it). They do not build on a63fa1f9, which has none
+    of the new types. Undoing the turns rule fails both new `review_runs.rs` tests, and undoing the watchdog rule
+    fails the watchdog test and the look-again test.
+  - No stored shape of an existing row changed; new event and item kinds were added, and the `stored_logs` round
+    trip passes on the existing fixtures without writing them again.
+  - Checked on Linux under WSL2, not verified on macOS: the build, clippy, fmt, and each changed crate's tests one
+    at a time (x100-core, x100-store, x100-gate, x100-orch, x100-proto, x100-client, x100-mcp, x100-bench, x100-tui,
+    x100-app, x100d) and the readers x100-router and x100-harness. The full `scripts/test.sh` is the orchestrator's.
+
 - **K5e part 1: run-keying (2026-12-10).** On `t3/68d0240d-keying` after 844a8d0c, by the owner's plan of record
   (K5 item 31) and the owner's approval of the rename to `x100/<agent>-<run>` on 2026-12-10.
   - Branches are `x100/<agent>-<run>`, worktrees `.x100/worktrees/<a>-<r>` and checkpoints

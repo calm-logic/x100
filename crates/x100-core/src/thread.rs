@@ -396,6 +396,11 @@ pub enum ItemBody {
         outcome: Outcome,
         summary: String,
     },
+    CannotSee {
+        task: TaskId,
+        run: RunId,
+        what: String,
+    },
     TaskOpened {
         title: String,
         ask: String,
@@ -453,6 +458,7 @@ impl ItemBody {
             ItemBody::Post { .. } => "post",
             ItemBody::LeadMessage { .. } => "lead_message",
             ItemBody::LeadReport { .. } => "lead_report",
+            ItemBody::CannotSee { .. } => "cannot_see",
             ItemBody::TaskOpened { .. } => "task_opened",
             ItemBody::Report { .. } => "report",
             ItemBody::Review { .. } => "review",
@@ -473,7 +479,8 @@ impl ItemBody {
             | ItemBody::Thinking { text }
             | ItemBody::Post { text, .. }
             | ItemBody::LeadMessage { text, .. }
-            | ItemBody::TaskNote { text, .. } => text.clone(),
+            | ItemBody::TaskNote { text, .. }
+            | ItemBody::CannotSee { what: text, .. } => text.clone(),
             ItemBody::LeadReport { summary, .. } | ItemBody::Report { summary, .. } => {
                 summary.clone()
             }
@@ -913,6 +920,12 @@ pub enum Block {
         outcome: Outcome,
         summary: String,
     },
+    CannotSee {
+        at: Timestamp,
+        task: TaskId,
+        run: RunId,
+        what: String,
+    },
     Post {
         at: Timestamp,
         author: String,
@@ -1198,6 +1211,15 @@ impl View {
                     seq,
                     outcome,
                     summary,
+                },
+            ),
+            ItemBody::CannotSee { task, run, what } => self.upsert_block(
+                key,
+                Block::CannotSee {
+                    at: stamp.at,
+                    task,
+                    run,
+                    what,
                 },
             ),
             ItemBody::Post {

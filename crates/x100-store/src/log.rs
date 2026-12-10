@@ -11,10 +11,10 @@ use x100_core::comment::Target;
 use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq};
 use x100_core::evidence::EvidenceKind;
 use x100_core::fold::{DaemonState, FoldError, ProjectState};
-use x100_core::id::{AgentId, TaskId};
+use x100_core::id::{AgentId, RunId, TaskId};
 use x100_core::message::Route;
 use x100_core::party::{Actor, Party};
-use x100_core::run::{Lease, LeaseEvent};
+use x100_core::run::{Lease, LeaseEvent, RunEvent};
 use x100_core::task::{Outcome, Report, TaskEvent, TaskFailure};
 use x100_core::thread::{
     ActionBrief, ActionStep, ItemBody, NewThreadItem, Step, ThreadItem, ThreadKey, Visibility,
@@ -184,6 +184,38 @@ fn task_items(
     }
 }
 
+fn cannot_see(
+    state: &ProjectState,
+    envelope: &Envelope<ProjectEvent>,
+    run: RunId,
+    what: &str,
+) -> Vec<NewThreadItem> {
+    let Some((agent, task)) = state
+        .run(run)
+        .and_then(|r| Some((r.run.agent, r.run.task?)))
+    else {
+        return Vec::new();
+    };
+    let id = format!("cannot_see:{run}:seq:{}", envelope.seq.0);
+    let body = || ItemBody::CannotSee {
+        task,
+        run,
+        what: what.to_owned(),
+    };
+    let author = agent.to_string();
+    vec![
+        NewThreadItem::for_task(
+            task,
+            id.clone(),
+            Some(agent),
+            author.clone(),
+            envelope.at,
+            body(),
+        ),
+        NewThreadItem::for_lead(id, Some(agent), Some(task), author, envelope.at, body()),
+    ]
+}
+
 fn lead_report(
     state: &ProjectState,
     envelope: &Envelope<ProjectEvent>,
@@ -321,6 +353,10 @@ impl Folded for ProjectState {
                     ));
                 }
             }
+            ProjectEvent::Run {
+                run,
+                event: RunEvent::CannotSee { what },
+            } => out.extend(cannot_see(self, envelope, *run, what)),
             ProjectEvent::MessageSent(m) => {
                 let project_lead = self.project().map(|p| p.lead);
                 let (agent_id, author) = match m.route {

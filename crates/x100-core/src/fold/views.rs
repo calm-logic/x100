@@ -201,6 +201,12 @@ impl ProjectState {
         self.review_runs_on(task).max_by_key(|r| r.opened_at)
     }
 
+    pub fn cannot_see_on(&self, task: TaskId) -> Option<(&RunRecord, &crate::fold::CannotSee)> {
+        self.review_runs_on(task)
+            .filter(|r| r.is_open())
+            .find_map(|r| Some((r, r.cannot_see.as_ref()?)))
+    }
+
     pub fn reviews_of_latest_report(&self, task: TaskId) -> usize {
         let reported = self.tasks.get(&task).and_then(|t| {
             t.thread

@@ -576,7 +576,8 @@ fn item_to_passage(item: &ThreadItem, snippet: Option<String>) -> Option<(BlockK
         | ItemBody::Text { text }
         | ItemBody::Post { text, .. }
         | ItemBody::LeadMessage { text, .. }
-        | ItemBody::TaskNote { text, .. } => {
+        | ItemBody::TaskNote { text, .. }
+        | ItemBody::CannotSee { what: text, .. } => {
             (BlockKind::Message, snippet.unwrap_or_else(|| text.clone()))
         }
         ItemBody::LeadReport { summary, .. } | ItemBody::Report { summary, .. } => (

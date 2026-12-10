@@ -101,6 +101,21 @@ impl NeedsView {
         let Some(project) = item.project else {
             return;
         };
+        if let (Act::Approve | Act::Cancel, Some(task)) = (act, item.waiting.builders_review()) {
+            let verdict = if act == Act::Approve {
+                x100_proto::ReportVerdict::Approve
+            } else {
+                x100_proto::ReportVerdict::Cancel {
+                    reason: "Cancelled by the builder.".into(),
+                }
+            };
+            self.request(
+                key,
+                async move { client.review_report(project, task, verdict).await },
+                cx,
+            );
+            return;
+        }
         match (act, &item.waiting.kind) {
             (Act::Review, WaitingKind::Merge { task, .. } | WaitingKind::Check { task, .. }) => {
                 let task = *task;
@@ -142,28 +157,16 @@ impl NeedsView {
                 );
             }
             (
-                Act::Approve | Act::Cancel,
+                Act::LookAgain,
                 WaitingKind::Stuck {
-                    why:
-                        x100_core::fold::Stuck::GaveUp {
-                            task,
-                            builders: true,
-                            ..
-                        },
+                    why: x100_core::fold::Stuck::CannotSee { task, .. },
                     ..
                 },
             ) => {
                 let task = *task;
-                let verdict = if act == Act::Approve {
-                    x100_proto::ReportVerdict::Approve
-                } else {
-                    x100_proto::ReportVerdict::Cancel {
-                        reason: "Cancelled by the builder.".into(),
-                    }
-                };
                 self.request(
                     key,
-                    async move { client.review_report(project, task, verdict).await },
+                    async move { client.look_again(project, task, "").await },
                     cx,
                 );
             }

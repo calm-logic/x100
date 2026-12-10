@@ -875,6 +875,22 @@ pub fn items(view: &View) -> Vec<Shown> {
                     answered: None,
                 }),
             }),
+            Block::CannotSee {
+                at,
+                task,
+                run,
+                what,
+            } => out.push(Shown {
+                key: format!("cannot_see:{run}:{}", at.as_millis()),
+                item: Item::Posted(Posted {
+                    by: By::Named(format!("Review run of {task}, which cannot see the work")),
+                    at: *at,
+                    text: what.clone(),
+                    files: Vec::new(),
+                    question: None,
+                    answered: None,
+                }),
+            }),
             Block::Post {
                 at,
                 author,

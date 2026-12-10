@@ -203,6 +203,10 @@ fn reviewing(state: &ProjectState, lease: Lease) -> Option<TaskId> {
         .flatten()
 }
 
+fn waits_on_the_builder(state: &ProjectState, lease: Lease) -> bool {
+    state.run(lease.run).is_some_and(|r| r.cannot_see.is_some())
+}
+
 fn reviewed(state: &ProjectState, agent: AgentId) -> bool {
     state.review_run_of(agent).is_some_and(|r| !r.is_open())
 }
@@ -223,12 +227,8 @@ fn review_replaced(
 fn unfinished(state: &ProjectState, agent: AgentId, lease: Lease, waited: bool) -> Option<TaskId> {
     let a = state.agent(agent)?;
     if let Some(task) = reviewing(state, lease) {
-        return a
-            .inbox
-            .unread_steers(lease)
-            .next()
-            .is_none()
-            .then_some(task);
+        let quiet = a.inbox.unread_steers(lease).next().is_none();
+        return (quiet && !waits_on_the_builder(state, lease)).then_some(task);
     }
     let pinned = state.lease(lease).and_then(|d| d.run.task);
     let task = match pinned {

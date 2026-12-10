@@ -2276,7 +2276,7 @@ Errors: not_found, wrong_state, rejected
 
 ### `tasks.review`
 
-The builder approves or cancels a report that waits on its review: the project lead's report on the builder's own task, which stays In review when it reports the work failed. Approving lands what the task holds, if anything, and the task is Done once it has landed; cancelling closes it Cancelled with the reason. A task whose report waits on anyone else's review, or that is not In review with review requested, is `wrong_state`; a cancel with no reason is `rejected`.
+The builder approves or cancels a report that waits on its review: the project lead's report on the builder's own task, which stays In review when it reports the work failed, or a report whose Review run said it cannot see the work (`cannot_see`), which the builder then reviews itself. Approving lands what the task holds, if anything, and the task is Done once it has landed; cancelling closes it Cancelled with the reason, and for a task an agent delegated tells that agent at once. A task whose report waits on anyone else's review, or that is not In review with review requested, is `wrong_state`; a cancel with no reason is `rejected`.
 
 Params type `ReviewReport`, result type `Done`.
 
@@ -2291,6 +2291,26 @@ Errors: not_found, wrong_state, rejected
       "reason": "Superseded by the new brief."
     }
   }
+}
+```
+
+```json result
+{}
+```
+
+### `tasks.look_again`
+
+The builder answers a Review run that said it cannot see the work it reviews: the same Review run gets a new input saying the builder fixed what it could not see, with the builder's `note` if any, and goes on to its verdict. The other answer is `tasks.review`, where the builder decides the task itself. A task with no Review run waiting on the builder is `wrong_state`.
+
+Params type `LookAgain`, result type `Done`.
+
+Errors: not_found, wrong_state
+
+```json params
+{
+  "note": "The dev server is up again on port 5173.",
+  "project": "prj_01M74XBRM00000000000000001",
+  "task": "tsk_01M74XBRM00000000000000005"
 }
 ```
 

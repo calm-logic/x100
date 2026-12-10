@@ -39,6 +39,9 @@ fn tool(n: &Names, call: &ToolCall) -> String {
             },
             n.task(*task)
         ),
+        ToolCall::CannotSee { task, .. } => {
+            format!("tell you it cannot see the work on {}", n.task(*task))
+        }
         ToolCall::Report { task, .. } => format!("report on {}", n.task(*task)),
         ToolCall::Message { to, .. } => {
             let Recipient::Agent(a) = to;

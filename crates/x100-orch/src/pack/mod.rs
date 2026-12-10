@@ -1019,6 +1019,7 @@ fn entry_line(entry: &ThreadItem) -> Option<String> {
         | ItemBody::Post { .. }
         | ItemBody::LeadMessage { .. }
         | ItemBody::LeadReport { .. }
+        | ItemBody::CannotSee { .. }
         | ItemBody::TaskOpened { .. }
         | ItemBody::Report { .. }
         | ItemBody::Review { .. }

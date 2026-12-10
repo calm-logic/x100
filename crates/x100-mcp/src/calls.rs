@@ -155,6 +155,15 @@ pub async fn call(
         }
         Tool::SetTaskSize => set_task_size(c, a).await,
         Tool::ReviewReport => review_report(c, a).await,
+        Tool::LookAgain => {
+            let id = project(c, a)?;
+            let task = read(c, a, |p, _| task_id(p, a.needed("task")))?;
+            let note = a.text("note").unwrap_or_default().to_owned();
+            c.look_again(id, task, note).await.map_err(failed)?;
+            Ok(format!(
+                "Its Review run looks at {task} again, in the same run, and gives its verdict."
+            ))
+        }
         Tool::TaskThroughput => task_throughput(c, a).await,
         Tool::MergeDiff => {
             let id = project(c, a)?;

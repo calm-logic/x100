@@ -67,6 +67,14 @@ pub async fn review_report(hub: &Hub, p: x100_proto::ReviewReport) -> Result<Don
     Ok(Done {})
 }
 
+pub async fn look_again(hub: &Hub, p: x100_proto::LookAgain) -> Result<Done, RpcError> {
+    hub.orch
+        .look_again(p.project, p.task, p.note)
+        .await
+        .map_err(refused)?;
+    Ok(Done {})
+}
+
 pub async fn set_task_size(hub: &Hub, p: ChangeTaskSize) -> Result<Done, RpcError> {
     hub.orch
         .set_task_size(p.project, p.task, p.size, p.why)

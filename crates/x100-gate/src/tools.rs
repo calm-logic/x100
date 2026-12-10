@@ -70,6 +70,7 @@ pub fn rule(
             _ => &rule::DEPLOY_PUBLISH,
         },
         T::Review { .. }
+        | T::CannotSee { .. }
         | T::Report { .. }
         | T::Message { .. }
         | T::Wait { .. }

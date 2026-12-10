@@ -422,6 +422,7 @@ fn every_method_is_real_and_listed_here() {
         "specs.read",
         "tasks.set_size",
         "tasks.review",
+        "tasks.look_again",
         "tasks.series",
         "tasks.times",
         "projects.reflect",

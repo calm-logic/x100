@@ -49,6 +49,13 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
             "tool.routine",
         ),
         (
+            ToolCall::CannotSee {
+                task: t,
+                what: "the page".into(),
+            },
+            "tool.routine",
+        ),
+        (
             ToolCall::Report {
                 task: t,
                 outcome: AgentOutcome::Completed,
@@ -399,6 +406,7 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::ReadMergeRequest { .. } => 39,
         ToolCall::Environments {} => 40,
         ToolCall::EnvHttp(_) => 41,
+        ToolCall::CannotSee { .. } => 42,
     }
 }
 
@@ -410,7 +418,7 @@ fn every_tool_variant_has_a_rule() {
     seen.sort_unstable();
     assert_eq!(
         seen,
-        (0..42).collect::<Vec<_>>(),
+        (0..43).collect::<Vec<_>>(),
         "a case per variant and kind of proposal"
     );
     for (call, expected) in calls {

@@ -1,7 +1,6 @@
 use super::{Ch, ProjectPart, ProjectState, Stamp};
 use crate::agent::{self, Agent, AgentEvent, AgentState};
-use crate::event::Seq;
-use crate::fold::records::{AgentRecord, LeaseRecord, RunRecord, RunningProcess, Spent};
+use crate::fold::records::{AgentRecord, CannotSee, LeaseRecord, RunRecord, RunningProcess, Spent};
 use crate::fold::{Corrupt, Fail, Record, on, unknown};
 use crate::id::{AgentId, MessageId, RunId};
 use crate::inbox::InboxItem;
@@ -62,6 +61,7 @@ impl ProjectState {
                 closed: None,
                 generations: 0,
                 checkpoint: None,
+                cannot_see: None,
             },
         );
         self.lineage.opened(r);
@@ -88,7 +88,51 @@ impl ProjectState {
                 ch.record(Record::Run(id));
                 Ok(())
             }
+            RunEvent::CannotSee { what } => self.cannot_see(s, id, what, ch),
         }
+    }
+
+    fn cannot_see(&mut self, s: Stamp, id: RunId, what: &str, ch: &mut Ch) -> Result<(), Fail> {
+        let record = Record::Run(id);
+        let run = self.runs.get(&id).ok_or(unknown(record))?;
+        let task = run
+            .run
+            .task
+            .and_then(|t| self.tasks.get(&t))
+            .map(|t| &t.state);
+        let reviewing = run.run.purpose == run::RunPurpose::Review
+            && run.is_open()
+            && s.by == crate::party::Actor::Agent(run.run.agent)
+            && !run::run_over(&run.run, task);
+        if !reviewing {
+            return Err((Some(record), Corrupt::NotAReviewer(id)));
+        }
+        let run = self.runs.get_mut(&id).ok_or(unknown(record))?;
+        run.cannot_see = Some(CannotSee {
+            what: what.to_owned(),
+            at: s.at,
+        });
+        ch.part(ProjectPart::Team).record(record);
+        Ok(())
+    }
+
+    fn looked_again(&mut self, s: Stamp, agent: AgentId) -> Result<(), Fail> {
+        let record = Record::Agent(agent);
+        if s.by != crate::party::Actor::Builder {
+            return Err((Some(record), Corrupt::BuildersOnly));
+        }
+        let run = self
+            .lineage
+            .runs_of(agent)
+            .iter()
+            .filter_map(|r| self.runs.get(r))
+            .find(|r| r.is_open() && r.cannot_see.is_some())
+            .map(|r| r.run.id)
+            .ok_or((Some(record), Corrupt::NotWaitingOnTheBuilder(agent)))?;
+        if let Some(r) = self.runs.get_mut(&run) {
+            r.cannot_see = None;
+        }
+        Ok(())
     }
 
     fn lease_granted(
@@ -261,12 +305,20 @@ impl ProjectState {
 
     pub(super) fn agent_event(
         &mut self,
-        seq: Seq,
+        s: Stamp,
         id: AgentId,
         event: &AgentEvent,
         ch: &mut Ch,
     ) -> Result<(), Fail> {
         let record = Record::Agent(id);
+        if let AgentEvent::Delivered {
+            what: InboxItem::LookAgain { .. },
+            ..
+        } = event
+        {
+            self.looked_again(s, id)?;
+        }
+        let seq = s.seq;
         let rec = self.agents.get(&id).ok_or(unknown(record))?;
         let next = agent::next(&rec.state, event).map_err(on(record))?;
         let was_working = rec.state == AgentState::Working;

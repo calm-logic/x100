@@ -271,6 +271,21 @@ impl Client {
         Ok(())
     }
 
+    pub async fn look_again(
+        &self,
+        project: ProjectId,
+        task: TaskId,
+        note: impl Into<String>,
+    ) -> Result<(), ClientError> {
+        self.request(x100_proto::LookAgain {
+            project,
+            task,
+            note: note.into(),
+        })
+        .await?;
+        Ok(())
+    }
+
     pub async fn set_task_size(
         &self,
         project: ProjectId,

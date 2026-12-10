@@ -10,7 +10,7 @@ use crate::fold::records::ChatItem;
 use crate::fold::{Answer, DaemonState};
 use crate::git::CommitId;
 use crate::harness::Blocked;
-use crate::id::{ActionId, AgentId, HarnessId, MessageId, TaskId};
+use crate::id::{ActionId, AgentId, HarnessId, MessageId, RunId, TaskId};
 use crate::inbox::InboxItem;
 use crate::job::{JobEvent, JobState, ProjectJob, ProjectRoutine};
 use crate::message::Route;
@@ -91,6 +91,11 @@ pub enum Stuck {
     Unanswered {
         messages: Vec<MessageId>,
     },
+    CannotSee {
+        task: TaskId,
+        run: RunId,
+        what: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -109,6 +114,7 @@ pub enum Key {
     Paused,
     Harness(HarnessId),
     AfterMerge,
+    CannotSee(RunId),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -126,6 +132,7 @@ pub enum Act {
     Resume,
     RunAfterMerge,
     Cancel,
+    LookAgain,
 }
 
 impl Waiting {
@@ -143,6 +150,7 @@ impl Waiting {
                 Stuck::Unanswered { .. } => Key::Unanswered(*agent),
                 Stuck::WaitedTooLong { .. } => Key::WaitedTooLong(*agent),
                 Stuck::ConnectionsFailed { .. } => Key::ConnectionsFailed(*agent),
+                Stuck::CannotSee { run, .. } => Key::CannotSee(*run),
             },
             WaitingKind::Stopped { target } => Key::Stopped(*target),
             WaitingKind::Paused => Key::Paused,
@@ -166,11 +174,31 @@ impl Waiting {
                 why: Stuck::GaveUp { builders: true, .. },
                 ..
             } => &[Act::Approve, Act::Cancel, Act::LookAtAgent],
+            WaitingKind::Stuck {
+                why: Stuck::CannotSee { .. },
+                ..
+            } => &[Act::LookAgain, Act::Approve, Act::Cancel, Act::LookAtAgent],
             WaitingKind::Stuck { .. } => &[Act::LookAtAgent],
             WaitingKind::Stopped { .. } => &[Act::StartAgain],
             WaitingKind::Paused => &[Act::Resume],
             WaitingKind::Harness { .. } => &[],
             WaitingKind::AfterMerge { .. } => &[Act::RunAfterMerge],
+        }
+    }
+
+    pub fn builders_review(&self) -> Option<TaskId> {
+        match &self.kind {
+            WaitingKind::Stuck {
+                why:
+                    Stuck::GaveUp {
+                        task,
+                        builders: true,
+                        ..
+                    }
+                    | Stuck::CannotSee { task, .. },
+                ..
+            } => Some(*task),
+            _ => None,
         }
     }
 
@@ -359,6 +387,22 @@ impl ProjectState {
                     },
                 },
                 since: reported.map_or(t.opened, |r| r.at),
+            });
+        }
+        for r in self.runs.values() {
+            let (Some(task), Some(c), true) = (r.run.task, &r.cannot_see, r.is_open()) else {
+                continue;
+            };
+            out.push(Waiting {
+                kind: WaitingKind::Stuck {
+                    agent: r.run.agent,
+                    why: Stuck::CannotSee {
+                        task,
+                        run: r.run.id,
+                        what: c.what.clone(),
+                    },
+                },
+                since: c.at,
             });
         }
         let on_task = |a: &crate::fold::AgentRecord| {

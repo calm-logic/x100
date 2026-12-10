@@ -363,6 +363,7 @@ fn waits(kind: &WaitingKind) -> Option<Waits> {
             Stuck::WaitedTooLong { .. } => Waits::WaitedTooLong,
             Stuck::ConnectionsFailed { .. } => Waits::ConnectionsFailed,
             Stuck::GaveUp { .. } => Waits::GaveUp,
+            Stuck::CannotSee { .. } => Waits::CannotSee,
             Stuck::Unanswered { .. } => Waits::Unanswered,
         },
         WaitingKind::Stopped { .. } => Waits::Stopped,

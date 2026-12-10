@@ -244,6 +244,14 @@ pub fn page(
                     clip(summary, 800)
                 );
             }
+            Block::CannotSee { at, task, what, .. } => {
+                let _ = writeln!(
+                    out,
+                    "{} cannot see the work on {task}: {}",
+                    words::moment(*at),
+                    clip(what, 800)
+                );
+            }
             Block::Post {
                 at, author, text, ..
             } => {

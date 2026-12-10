@@ -1016,7 +1016,9 @@ fn a_review_run_reads_the_work_it_reviews_and_every_agent_names_the_hard_inputs(
          `start_process`, and use it as a person would; for code, read the diff and run its tests.",
         "Refuse a diff that deletes work outside the task's scope.",
         "If you cannot see the work, that is an x100 blocker for the builder, never a reason to \
-         accept: say with `post` on the task what you cannot see.",
+         accept: call `cannot_see` with what you cannot see and what you tried, and end your \
+         turn. It gives no verdict: the builder fixes it and has you look again, or reviews the \
+         task itself.",
         "for text, non-Latin scripts, emoji and right-to-left; for documents, embedded images, \
          tables, links and nested structure; empty, very large and corrupt inputs",
         "Call `review` once, on your task, and your verdict is final",

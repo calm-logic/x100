@@ -103,6 +103,7 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::CreateTasks(p) => out(chat::create_tasks(hub, p).await),
         Call::ChangeTaskSize(p) => out(chat::set_task_size(hub, p).await),
         Call::ReviewReport(p) => out(chat::review_report(hub, p).await),
+        Call::LookAgain(p) => out(chat::look_again(hub, p).await),
         Call::ReadTaskSeries(p) => out(daemon::task_series(hub, p).await),
         Call::ReadTaskTimes(p) => out(daemon::task_times(hub, p).await),
         Call::UploadFile(p) => out(files::upload(hub, p).await),

@@ -125,6 +125,10 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 },
             },
         ],
+        Tool::CannotSee => vec![ToolCall::CannotSee {
+            task,
+            what: "The page at / answers 502.".into(),
+        }],
         Tool::Report => vec![
             ToolCall::Report {
                 task,

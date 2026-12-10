@@ -153,6 +153,11 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
                 }
             }
         }
+        T::CannotSee { task, what } => format!(
+            "Tell the builder it cannot see the work on {}: {}",
+            title(state, *task),
+            shorten(what, 160)
+        ),
         T::Review { task, verdict } => match verdict {
             x100_core::task::Verdict::Accept => {
                 format!("Accept the report on {}", title(state, *task))

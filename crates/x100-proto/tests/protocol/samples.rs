@@ -791,6 +791,14 @@ pub fn samples() -> Vec<Sample> {
             Done {},
         ),
         s(
+            LookAgain {
+                project: prj,
+                task: tsk,
+                note: "The dev server is up again on port 5173.".into(),
+            },
+            Done {},
+        ),
+        s(
             ReadTaskSeries {
                 project: prj,
                 range: x100_core::task_history::Range::Day,

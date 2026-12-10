@@ -555,6 +555,14 @@ Each item is tagged:
     question listed its right answer first, which one look would have shown). Work a
     reviewer cannot see is an x100 blocker for the builder, never a reason to accept. Nothing refuses an accept
     made without a read: the owner said not to overanchor on it.
+  - **decided (owner, 2026-12-10: "Reviewer raises it to you")** A Review run that cannot see the work it reviews
+    says so with `cannot_see { task, what }`, which gives no verdict. The task stays In review, and the builder
+    gets one item in `inbox`, with the task, the Review run and the reviewer's words, and one card in the lead
+    thread. While the builder holds it, the Review run is not nudged or replaced for its silent turns, and its
+    delegator gets no stuck-review notice. The builder answers with one call: `look_again` (protocol
+    `tasks.look_again`), and the same Review run gets a new input saying the builder fixed what it could not see,
+    with the builder's note, and goes on to its verdict; or `review_report` (`tasks.review`), and the builder
+    decides the task itself.
   - Leads are told to keep the builder's wait short (2026-12-03, the efficiency loop, agreed with a second model
     family): start an independent evaluator at the same time as the build, preparing its own inputs and checks
     while the build runs; build with at most two workers at first, along clean boundaries, one owning the shared

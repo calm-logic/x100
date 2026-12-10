@@ -374,6 +374,53 @@ pub(super) fn review(at: &At, task: TaskId, verdict: &Verdict) -> Result<Plan, R
     }
 }
 
+pub(super) fn cannot_see(at: &At, task: TaskId, what: &str) -> Result<Plan, Refusal> {
+    let run = at
+        .ctx
+        .lease
+        .filter(|_| at.review_task() == Some(task))
+        .map(|l| l.run)
+        .ok_or_else(|| {
+            format!("you raise what you cannot see on task {task} only from its Review run")
+        })?;
+    let what = what.trim();
+    if what.is_empty() {
+        return Err(
+            "say in `what` what you cannot see and what you tried: the builder reads it".into(),
+        );
+    }
+    let rec = at
+        .state
+        .task(task)
+        .ok_or_else(|| format!("no task {task}"))?;
+    if !matches!(rec.state, TaskState::InReview(_, _, ReviewState::Requested)) {
+        return Ok(settled(task, &rec.state));
+    }
+    if at.state.run(run).is_some_and(|r| r.cannot_see.is_some()) {
+        return Ok(Plan {
+            reply: Some(
+                serde_json::json!({
+                    "task": task,
+                    "raised": false,
+                    "note": format!(
+                        "The builder already holds what you cannot see. Nothing was recorded. {}",
+                        super::catalogue::END_THE_TURN
+                    ),
+                })
+                .to_string(),
+            ),
+            ..Plan::default()
+        });
+    }
+    let event = x100_core::run::RunEvent::CannotSee {
+        what: what.to_owned(),
+    };
+    Ok(Plan {
+        events: vec![(Actor::Agent(at.id()), ProjectEvent::Run { run, event })],
+        ..Plan::default()
+    })
+}
+
 fn settled(task: TaskId, state: &TaskState) -> Plan {
     let now = match state {
         TaskState::InReview(_, _, ReviewState::Approved) => "it is approved and x100 is merging it",

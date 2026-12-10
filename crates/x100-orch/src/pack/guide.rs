@@ -251,7 +251,9 @@ const REVIEW: &str = "Review. A report is its task's merge request, and you acce
      would; for code, read the diff and run its tests. \
      When the work is risky, try at least one hard case yourself. Refuse a diff that deletes work \
      outside the task's scope. If you cannot see the work, that is an x100 blocker for the builder, \
-     never a reason to accept: say with `post` on the task what you cannot see.";
+     never a reason to accept: call `cannot_see` with what you cannot see and what you tried, \
+     and end your turn. It gives no verdict: the builder fixes it and has you look again, or \
+     reviews the task itself.";
 
 const COVERAGE: &str = "Before you report work completed, check it yourself against each \
      requirement of the ask and each hard input it names, with inputs of your own and not only \

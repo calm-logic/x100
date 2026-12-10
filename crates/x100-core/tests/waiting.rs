@@ -1184,3 +1184,113 @@ fn an_agent_the_watchdog_told_its_parent_of_is_listed_as_waiting_too_long() {
     );
     assert!(!has(b.state(), late), "{:?}", keys(b.state()));
 }
+
+#[test]
+fn a_review_run_that_cannot_see_the_work_waits_on_the_builder_until_it_looks_again() {
+    use x100_core::effort::Effort;
+    use x100_core::event::{Envelope, Seq};
+    use x100_core::fold::Act;
+    use x100_core::inbox::InboxItem;
+    use x100_core::run::{LeaseStart, RunEvent};
+    use x100_core::task::ReviewState;
+
+    let f = fernleaf();
+    let mut b = LogBuilder::after(f.log);
+    let mut opened = None;
+    b.turn(f.backend_lease, 1_000, |b| {
+        opened = Some(b.delegate(
+            f.backend_lease,
+            "Docs",
+            "Write the docs",
+            "Docs.",
+            Effort::Low,
+        ));
+    });
+    let (task, writer) = opened.expect("delegated");
+    let on = x100_core::testing::sonnet();
+    let lease = b.grant_lease(writer, on, Effort::Low, LeaseStart::NewTask { task });
+    b.report(lease, task, "Docs written.");
+    let run = b
+        .state()
+        .review_run_on(task)
+        .expect("a Review run")
+        .run
+        .clone();
+    let what = "The docs site answers 502.";
+    let raise = ProjectEvent::Run {
+        run: run.id,
+        event: RunEvent::CannotSee { what: what.into() },
+    };
+    let refused = |b: &LogBuilder, by: Actor, event: ProjectEvent| {
+        let mut s = b.state().clone();
+        let next = Seq(s.seq().expect("a log").0 + 1);
+        s.apply(&Envelope {
+            seq: next,
+            at: b.now(),
+            by,
+            event,
+        })
+        .is_err()
+    };
+    for by in [
+        Actor::Agent(writer),
+        Actor::Agent(f.backend),
+        Actor::Builder,
+        Actor::Daemon,
+    ] {
+        assert!(refused(&b, by, raise.clone()), "{by:?} raises nothing");
+    }
+    b.push(Actor::Agent(run.agent), raise);
+
+    let item = b
+        .state()
+        .waiting()
+        .into_iter()
+        .find(|w| w.key() == Key::CannotSee(run.id))
+        .expect("the builder's item");
+    assert_eq!(
+        item.kind,
+        WaitingKind::Stuck {
+            agent: run.agent,
+            why: Stuck::CannotSee {
+                task,
+                run: run.id,
+                what: what.into(),
+            },
+        }
+    );
+    assert_eq!(
+        item.acts(),
+        [Act::LookAgain, Act::Approve, Act::Cancel, Act::LookAtAgent]
+    );
+    assert_eq!(item.builders_review(), Some(task));
+    assert!(matches!(
+        b.state().task(task).unwrap().state,
+        TaskState::InReview(_, _, ReviewState::Requested)
+    ));
+
+    let look_again = |n: u128, note: &str| ProjectEvent::Agent {
+        agent: run.agent,
+        event: AgentEvent::Delivered {
+            item: x100_core::id::InboxItemId::from_u128(0x1000 + n),
+            what: InboxItem::LookAgain {
+                task,
+                note: note.into(),
+            },
+        },
+    };
+    assert!(
+        refused(&b, Actor::Daemon, look_again(1, "Up.")),
+        "only the builder answers it"
+    );
+    b.push(Actor::Builder, look_again(2, "Up again."));
+    assert!(!has(b.state(), Key::CannotSee(run.id)));
+    assert!(
+        b.state().review_run_on(task).unwrap().is_open(),
+        "the same run goes on"
+    );
+    assert!(
+        refused(&b, Actor::Builder, look_again(3, "Again.")),
+        "nothing waits on the builder any more"
+    );
+}

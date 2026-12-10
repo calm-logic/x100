@@ -1467,17 +1467,36 @@ Review run, and only for its own task (`tools/catalogue.rs` `Tool::listed`, `too
   commit (`turns::review_replaced`, `tools::review_opened`); the new one's start pack says a run before it closed
   with no verdict. This happens once per report: a second silent run stays open, and after `stuck_review_after`
   the watchdog tells the delegator, which can cancel the task and cannot review it.
+- **Work it cannot see.** **decided (owner, 2026-12-10: "Reviewer raises it to you")** A Review run that cannot see
+  the work tells the builder directly, without a verdict, shown as a card in the lead thread; the task stays In
+  review and waits for the builder. The Review run says it with `cannot_see { task, what }`, offered only to Review
+  runs and only for its own task. It writes one event, `RunEvent::CannotSee { what }` on the Review run
+  (`RunRecord::cannot_see`), and the tool ends the turn. The builder gets one item, `Stuck::CannotSee { task, run,
+  what }` under the reviewer's agent, and the lead thread one card, `ItemBody::CannotSee { task, run, what }`, which
+  the task thread also holds. While the run holds it, `turns::unfinished` returns nothing for the run, so it is not
+  nudged or replaced, and the watchdog leaves its task out of `StuckWork::Review`. The builder answers with one
+  call. `tasks.look_again { task, note }` (MCP `look_again`) delivers `InboxItem::LookAgain { task, note }` to the
+  same Review run, whose next turn goes on to its verdict. `tasks.review` (MCP `review_report`) has the builder
+  decide the task, as for its own tasks.
+  **proposed** A separate tool rather than a form of `review`, so that `review` is a verdict every time, final and
+  with a required `verdict`, and the catalogue offers and describes the blocker on its own. The look-again
+  delivery, by the builder, clears the run's `cannot_see` in the fold, so the item leaves by a fact of the log and
+  no second event is needed. On the builder's accept the delegator hears `Reviewed` after the merge and on its
+  cancel at once, as from a Review run, naming the Review run that raised it. The answered Review run's agent
+  retires as a closed run's agent does, by the watchdog once its lease ends, since its turn ended before the
+  builder decided.
 - **What it sees.** The Review run's checkout is a worktree on a branch of its own at the reported commit, or main
   when the report records none (`branches::ready_review`), so a sandbox sets up its git as for a task's worktree;
-  nothing it writes is merged, and the sweep removes the worktree once the run closes. Its tools are `review`, `thread`, `task`, `read_merge_request`, `read_file`, `post`, `load_skill`,
+  nothing it writes is merged, and the sweep removes the worktree once the run closes. Its tools are `review`, `cannot_see`, `thread`, `task`, `read_merge_request`, `read_file`, `post`, `load_skill`,
   `start_process`, `stop_process`, `record_evidence`, `environments`, `env_http` and `request_access`. `task` `read`,
-  `read_merge_request`, `record_evidence` and `post` must name its own task; `task` `search` is allowed but changes to
+  `read_merge_request`, `record_evidence`, `cannot_see` and `post` must name its own task; `task` `search` is allowed but changes to
   tasks are refused. The schema still lists every `task` op, and the restriction holds at call time. **proposed
   (K5d)** Thread scope is the Review purpose's isolation: no parent, no lead thread, no run outside its lineage.
 - **Its guide.** The start pack carries `PURPOSE: review` after `NAME`, and the guide is the review guide: who it is,
   the REVIEW text, the hard inputs and the verdict. A Work or Lead guide instead says that reviews come back as
   `Reviewed`.
-- **The builder's tasks.** A task delegated by the builder is still reviewed by the builder (`tasks.review`).
+- **The builder's tasks.** A task delegated by the builder is still reviewed by the builder (`tasks.review`), and so
+  is a task whose Review run told the builder it cannot see the work, while it waits.
 
 **decided (owner, 2026-12-01)** Accepting a task lands the assignee's branch for it on main as one squash
 commit: see [Landing on main](#landing-on-main). The landing is an action the gate can hold. If it conflicts, the
@@ -2052,7 +2071,8 @@ before the plan (`tools::merge_request::fetch`), as it reads a report's pages. N
 without a read: the owner said not to overanchor on it. The `review` and `report` descriptions and the agents'
 guide say the rest: read the merge request before you accept, check the coverage against the ask and the spec,
 send back what is not met, missing or shown by nothing, try a hard case when the work is risky, refuse a diff that
-deletes work outside the task's scope, and report work you cannot see as an x100 blocker. The tools that write an
+deletes work outside the task's scope, and raise work you cannot see to the builder with `cannot_see`, which gives
+no verdict (see [Review runs](#review-runs)). The tools that write an
 ask or a requirement (`delegate`, `task` `raise`) and the project lead's and
 leads' guides name the inputs that make it hard (`HARD_INPUTS`).
 
@@ -2394,6 +2414,7 @@ a fact of the log, never by a mark the builder sets:
 | Stuck: waited too long | An agent that still waits for room after its wait's deadline fired, or after the watchdog told the agent of its parent run of the wait. Nothing is given up: its tasks stay in progress with it (the owner's rule of 2026-12-01, infrastructure never fails a task). Not listed while it is listed as "no room". | Room is found and its wait ends. | Look at the agent |
 | Stuck: connections failed | An agent whose connections failed three times running, so the daemon holds it, with what reached it still unread and nothing new since (word of its own turn failing is not new). It names the count, the task the last lease was on, the last failure in the daemon's own words, and when the daemon tries it again. Its task stays with it. Not listed while a connection of its tries again. | A turn of its ends, or anything new reaches it, which has it try again. | Look at the agent |
 | Stuck: given up | A task reported failed: by its assignee, or by the daemon for it after the turns without progress. Not a reflection, whose failed report closes it in the same append. | Its Review run reviews the report; for the builder's own task, the builder writes to the project lead after it. | Look at the agent |
+| Stuck: cannot see the work | A Review run said with `cannot_see` that it cannot see the work it reviews, and its run is open: the task, the Review run and the reviewer's words. | The builder answers it: `tasks.look_again` gives the same Review run a new input, or `tasks.review` decides the task, which closes the run. | Look again, Approve, Cancel, Look at the agent |
 | Stuck: unanswered | The project lead is idle, or holds only a reflection and is idle or waiting in it (R6a's reminders count a reflection as no work of the builder's), and is out of reminders (R6a's `Unanswered`), with messages of the builder's it was reminded of still neither answered nor taken up. A log from before the reminders holds none, so its old messages are never brought up. | It answers them or takes work up, or anything new reaches it. | Answer, Look at the agent |
 | Stopped | A stop of the builder's. | The builder starts it again. | Start again |
 | Paused | The project is paused. | The builder resumes it. | Resume |

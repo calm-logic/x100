@@ -34,6 +34,10 @@ pub enum InboxItem {
     Raised {
         task: TaskId,
     },
+    LookAgain {
+        task: TaskId,
+        note: String,
+    },
     Comment {
         on: Target,
         comment: CommentId,

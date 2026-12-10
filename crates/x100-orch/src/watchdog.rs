@@ -152,6 +152,7 @@ fn candidates(state: &ProjectState, limits: Limits) -> Vec<Candidate> {
         };
         if state.reflection_of(t.task.id).is_some()
             || state.stop_covering(t.task.id).is_some()
+            || state.cannot_see_on(t.task.id).is_some()
             || retired(delegator)
         {
             continue;
@@ -666,6 +667,53 @@ mod tests {
             "the views leave it out"
         );
         assert!(super::sweep(s, b.now(), limits).retire.is_empty());
+    }
+
+    #[test]
+    fn a_review_run_that_told_the_builder_it_cannot_see_the_work_is_never_a_stuck_review() {
+        let f = fernleaf();
+        let mut b = LogBuilder::after(f.log);
+        let (task, docs) = docs_under_backend(&mut b, f.backend_lease);
+        let lease = b.grant_lease(
+            docs,
+            x100_core::testing::sonnet(),
+            x100_core::effort::Effort::Low,
+            x100_core::run::LeaseStart::NewTask { task },
+        );
+        b.report(lease, task, "Docs written.");
+        let reported = b.now();
+        let at = reported + limits().review;
+        let told_of_it = |b: &LogBuilder| {
+            sweep(b.state(), at, limits())
+                .nudges
+                .into_iter()
+                .any(|(manager, work)| {
+                    manager == f.backend
+                        && work
+                            .iter()
+                            .any(|w| matches!(w, StuckWork::Review { task: t, .. } if *t == task))
+                })
+        };
+        assert!(
+            told_of_it(&b),
+            "a Review run silent past the limit is told to the delegator"
+        );
+        let run = b
+            .state()
+            .review_run_on(task)
+            .expect("a Review run")
+            .run
+            .clone();
+        b.push(
+            Actor::Agent(run.agent),
+            ProjectEvent::Run {
+                run: run.id,
+                event: x100_core::run::RunEvent::CannotSee {
+                    what: "The docs site answers 502.".into(),
+                },
+            },
+        );
+        assert!(!told_of_it(&b), "one that waits on the builder is not told");
     }
 
     #[test]

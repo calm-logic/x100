@@ -444,6 +444,16 @@ impl Orchestrator {
         blocking(move || builder::set_task_size(&ctx, task, size, why)).await
     }
 
+    pub async fn look_again(
+        &self,
+        project: ProjectId,
+        task: TaskId,
+        note: String,
+    ) -> Result<(), Refused> {
+        let ctx = self.ctx(project)?;
+        blocking(move || builder::look_again(&ctx, task, note)).await
+    }
+
     pub async fn review(
         &self,
         project: ProjectId,

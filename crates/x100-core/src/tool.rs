@@ -38,6 +38,10 @@ pub enum ToolCall {
         task: TaskId,
         verdict: Verdict,
     },
+    CannotSee {
+        task: TaskId,
+        what: String,
+    },
     Report {
         task: TaskId,
         outcome: AgentOutcome,

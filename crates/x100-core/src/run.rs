@@ -53,6 +53,7 @@ pub struct LeaseGrant {
 pub enum RunEvent {
     LeaseGranted { generation: u32, grant: LeaseGrant },
     Checkpointed { commit: CommitId },
+    CannotSee { what: String },
 }
 
 impl RunEvent {
@@ -60,6 +61,7 @@ impl RunEvent {
         match self {
             RunEvent::LeaseGranted { .. } => "LeaseGranted",
             RunEvent::Checkpointed { .. } => "Checkpointed",
+            RunEvent::CannotSee { .. } => "CannotSee",
         }
     }
 }
