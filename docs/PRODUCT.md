@@ -828,9 +828,10 @@ unknown outcome and the builder checks what happened upstream before another wri
 say whether its teams climb better than a lone agent or a team that never changes (`docs/BENCHMARK.md`).
 
 - `x100-bench run` runs one arm of a task to its budget: solo (one agent outside x100), a fixed team, or an
-  evolving one. The runner, not x100, scores the project's main branch each time the team comes to rest and
-  tells the project lead the score in a message. `x100-bench report` writes one HTML page with every arm's curve of best score against dollars,
+  evolving one. `x100-bench report` writes one HTML page with every arm's curve of best score against dollars,
   its area, final score and plateaus broken, the team at each round, and everything the operator did.
+- **proposed (2026-12-09)** The runner, not x100, scores the project's main branch each time the team comes to
+  rest and tells the project lead the score in a message.
 - **proposed (R4, 2026-11-18)** The first task is the product build: Shelf, a book-lending app scored by 25
   user flows played in a browser. Runs on the fake harness cost nothing and check the runner; runs on a real
   provider are the pilot, which waits for the owner. **decided (owner, 2026-11-28; objective removed (owner,

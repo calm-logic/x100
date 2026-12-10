@@ -23,9 +23,8 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     directory, scores main each time the team comes to rest (quiet 3 s on the fake harness, 30 minutes on a real
     one) in a bubblewrap sandbox of its own, and sends the project lead the score as the builder's message, the
     text solo gets as input. No round budget is left anywhere; the pilot's warning about rounds ended by their
-    budget went with it. On the fake harness the evolving arm differs from the fixed one only by its reflections'
-    cost, five rounds of sixty cents against six of fifty, since a reflection cannot change scripted work. The
-    product build's fake runs gave fixed 34.0 (45.3%) and evolving 31.8 (42.4%), both ending at 15 of 25.
+    budget went with it. The first fake script left the evolving arm below the fixed one (31.8 against 34.0);
+    the repair below gives it a plateau to break.
   - Tests: 63 test functions deleted with the feature, two of them kept in a shorter form under new names
     (`a_reflection_held_alone_queues_as_the_leads_work`, `the_plan_says_where_the_suite_belongs_first`), and the
     summary parser's test moved to `x100-bench`. The bench tests were rewritten for the runner's rounds.
@@ -40,6 +39,39 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     and `capture-reflection.sh` now play a builder's task that is accepted and reflected on, and the five
     `reflection-*` shots were retaken and looked at. The terminal interface's `settings.txt` and
     `settings-bounds.txt` were written again by its tests with `X100_SCREENS`.
+  - Repair, from the independent review's "accept after fixes" (commits 38d926c6 code and tests, 1796704c
+    fixtures, then documents).
+    - The check command's sandbox is tested again: x100d `check_contained` ports the two deleted eval tests to
+      the check command. Five mutations each failed a test and were restored: the network always on, the
+      resolver's mount dropped, the builder's `HOME` passed in, no sandbox at all, and the test's folder mounted
+      read-write. The network test is in `CANNOT_RUN_NESTED`.
+    - Names: `x100-orch::eval` is `command_sandbox`, `EvalBox` `CommandBox`, `eval_box` `command_box`, and its
+      removal error names the check or after-merge command.
+    - `AutoTrigger` is gone: `SettingChange::ReflectAfterAccepted(bool)` sets `ReflectionSettings.after_accepted`.
+      PROTOCOL.md is unchanged by it, since no sample sets it.
+    - Round boundaries: the runner's team is at rest only with no agent at work, no agent with an inbox item that
+      would wake it and no accepted task waiting to merge, then the quiet time. With the budget spent, no agent
+      at work is enough. The fake quiet time stays 3 s: every handoff in a round shows in that state, and a
+      reflection after an accepted task opens in the same batch of events as the merge.
+    - The fake climb: the runner's message says how many rounds the best has not risen, the project lead names
+      its round task by it, and the reflection on the task after two flat rounds hands the work to Product.
+      Product builds search and removal, so the product build's fake runs give evolving 8, 15, 15, 15, 21 (area
+      34.0, 45.3%, one plateau broken), fixed 8 and 15 five times (34.0, 45.3%) and solo 15 throughout (37.5,
+      50.0%). The climb test asserts the plateau broken and evolving ending above fixed; it failed on 03129579's
+      runner and script (evolving stayed at 2) and passes now.
+    - A summary line is cut at 200 characters, without control or format characters (`review::is_format`, now
+      shared with the bench), with a test. ARCHITECTURE's owner's defaults are numbered 1 to 19 again; the
+      decided benchmark-runner paragraph is back word for word, and PRODUCT's sentence on the runner's scoring
+      is a bullet of its own, proposed.
+    - Not done: the runner still starts each round with a builder's message, which x100 records as a correction
+      of the project lead's last report. A builder's task from `tasks.create` records nothing, but its notice
+      starts no turn (decided, owner, 2026-12-03), so the project lead never took the round up and the run went
+      idle after round 1; every other way the builder wakes the project lead records a signal. Changing either
+      rule waits for the owner. BENCHMARK's risks say so.
+    - Checks: build, clippy and fmt pass. Nextest one crate at a time: x100-core 279, x100-client 112,
+      x100-mcp 32, x100-orch 446, x100-tui 87, x100-app 149, x100-proto 25, x100-bench 24, x100d 181 and
+      x100-store 94 with the new fixtures; the bench profile's 15 (climb, endings, reach, fair, suite). Skipped
+      only `#[ignore]` tests. Not run: `scripts/test.sh` as a whole, the doc tests. Not verified on macOS.
 - **K5b2 repair batch (2026-12-09).** On `t3/8b9570fa` after ebaebfc4, from the independent review's "accept after
   fixes" and the orchestrator's full run (1917 of 1918), with two owner decisions of 2026-12-09.
   - Scheduled delegations. `ProjectState::over_bounds` is the one check of `max_delegation_depth` and

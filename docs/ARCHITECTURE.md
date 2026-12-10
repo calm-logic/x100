@@ -2589,8 +2589,8 @@ A job firing costs nothing. The work it causes is charged as usual.
 
 ## The benchmark runner
 
-**decided (owner, 2026-11-17; objective removed (owner, 2026-12-09))** `x100-bench` drives an arm of
-`docs/BENCHMARK.md`'s climb from an operator script, meters spend, scores the work itself and collects the curve; the first task is the product build with a hidden acceptance suite (R4).
+**decided (owner, 2026-11-17)** `x100-bench` drives an arm of `docs/BENCHMARK.md`'s climb from an operator script,
+meters spend and collects the curve; the first task is the product build with a hidden acceptance suite (R4).
 
 **proposed (R4, 2026-11-18)** How, in brief; `docs/BENCHMARK.md`, "The runner, as built in R4", has the whole:
 
@@ -2599,13 +2599,15 @@ A job firing costs nothing. The work it causes is charged as usual.
   the project with the arm's settings, sends the brief, and watches the project's state. Nothing in the daemon,
   the protocol or the core changed for it.
 - **Rounds, by the runner.** **proposed (2026-12-09, the objective removed by the owner)** The runner copies the
-  suite into a directory of the run's own (`hidden`, mode 0700) outside the project. Each time no agent is at
-  work and nothing has changed for a quiet time (3 s on the fake harness, 30 minutes on a real one), it
-  scores the project's main branch: `git archive` of the checkout's `HEAD` into `evals/<round>/main`, and
+  suite into a directory of the run's own (`hidden`, mode 0700) outside the project. The team is at rest when
+  no agent is at work, no agent has an inbox item waiting that would wake it, no accepted task waits to merge,
+  and nothing has changed for a quiet time (3 s on the fake harness, 30 minutes on a real one); with the budget
+  spent, no agent at work is enough. Each time the team comes to rest the runner scores the project's main
+  branch: `git archive` of the checkout's `HEAD` into `evals/<round>/main`, and
   `x100-bench score` run in a bubblewrap sandbox of its own that sees the copy, the suite, the programs and
   the browser, with no network but loopback. It records the round, then sends the project lead, as the
   builder's message, the text solo is given as input: the round's number, "Improve the score.", the best so
-  far and the failures' names from the score's `summary:` lines, never a step. `x100-bench score` plays the
+  far, how many rounds in a row it has not risen and the failures' names from the score's `summary:` lines, never a step. `x100-bench score` plays the
   suite against the copy in headless Chromium, fresh app and page per scenario, and prints the failures'
   names as `summary:` lines and the number passed last.
 - **The operator** answers R8's list by the task's script, and a kind with no rule ends the run as blocked. The
@@ -3922,7 +3924,7 @@ in `docs/BENCHMARK.md`, and what Track C, learning across tasks, measures.
   next reflection. The setting gates starts only: turning a trigger off leaves a reflection it started
   running until the project lead reports it.
 - **Settings.** `Settings::reflection: ReflectionSettings { after_accepted, every }`,
-  changed by `SettingChange::Reflect { when, on }` and `SettingChange::ReflectEvery(Off | SixHours | Daily)`.
+  changed by `SettingChange::ReflectAfterAccepted(bool)` and `SettingChange::ReflectEvery(Off | SixHours | Daily)`.
   A new project has the work trigger on and no schedule: it follows the work, so a project being worked
   on reflects at the moments that matter, and a quiet one spends nothing. A project stored before R2 reads as all
   off, which is what it meant then.
@@ -4451,25 +4453,25 @@ None of these blocks work. Each is built as written unless the owner says otherw
    reported failed for it (the owner overruled the earlier default on 2026-12-01, after T-214).
 8. A compatible lease only has to meet the task's effort, so a takeover may run at a lower effort level than the
    lease it replaces when the task needs no more.
-12. Accepting a task merges the assignee's branch into its delegator's, and the project lead's report merges its branch
+9. Accepting a task merges the assignee's branch into its delegator's, and the project lead's report merges its branch
     into the project's main branch.
-13. There is no team to change (owner's plan of record, 2026-12-05, section 15): every `delegate` mints a fresh agent
+10. There is no team to change (owner's plan of record, 2026-12-05, section 15): every `delegate` mints a fresh agent
     or reuses a finished child of the delegator's agent.
-14. Budgets count cost at list price, also under a subscription login.
-15. A headless connection's provider login is an API key in the vault. A terminal connection uses the builder's local
+11. Budgets count cost at list price, also under a subscription login.
+12. A headless connection's provider login is an API key in the vault. A terminal connection uses the builder's local
     login, of which its sandbox shows only what the program needs, read-write since the program rewrites it on
     a refresh (see [What a sandbox shows of a login](#what-a-sandbox-shows-of-a-login)). x100 itself never reads
     it.
-16. Opening an agent shows its terminal for watching. The builder does not type into it.
-17. Without an OS keychain the vault's key is a file only the builder's user can read.
-19. The task tree names only its top two levels, epic and story, and is as deep as the work. The project lead links the work it opens at the top to a spec heading, `path#anchor`, while `specs` is on (owner's plan of record, 2026-12-05, section 19.2). The builder can create an issue directly at any level.
-20. A comment on finished work reopens nothing. It reaches the owner, which answers; a change it asks for is a
+13. Opening an agent shows its terminal for watching. The builder does not type into it.
+14. Without an OS keychain the vault's key is a file only the builder's user can read.
+15. The task tree names only its top two levels, epic and story, and is as deep as the work. The project lead links the work it opens at the top to a spec heading, `path#anchor`, while `specs` is on (owner's plan of record, 2026-12-05, section 19.2). The builder can create an issue directly at any level.
+16. A comment on finished work reopens nothing. It reaches the owner, which answers; a change it asks for is a
     follow-up the owner raises under the finished task, and the project lead takes it up as new builder's work.
-21. Evidence lives in its own task's thread; an epic counts the recordings under it rather than listing them.
-22. (R12) A worktree's ignored files are removed once its agent's work has merged and it holds no other task,
+17. Evidence lives in its own task's thread; an epic counts the recordings under it rather than listing them.
+18. (R12) A worktree's ignored files are removed once its agent's work has merged and it holds no other task,
     with no setting to keep them: the next task builds again. A new project keeps no build room until the builder
     sets one.
-23. (R12) Every start pack carries the repository's `AGENTS.md` from main, and no other instruction file: not
+19. (R12) Every start pack carries the repository's `AGENTS.md` from main, and no other instruction file: not
     `CLAUDE.md`, which in this repository only points at `AGENTS.md`, and never a file outside git such as
     `CLAUDE.local.md`.
 

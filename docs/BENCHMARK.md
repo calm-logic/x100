@@ -164,15 +164,19 @@ none of the daemon's internals.
   spec `specs/request.md` under the heading "Request", and creates the project on it, with the arm's settings, so
   the project lead has a spec heading to link its task at the top to. It sends the brief as the operator's first message, and copies the suite into a
   directory of the run's own, `hidden`, which only the builder's user can read and no sandbox of the project shows.
-- **The rounds** (proposed, 2026-12-09, the objective removed by the owner). Each time no agent is at work and
-  nothing has changed for a quiet time (three seconds on the fake harness, thirty minutes on a real provider),
-  the runner scores the project's main branch: `git archive` of the checkout's `HEAD` into `evals/<round>/main`
+- **The rounds** (proposed, 2026-12-09, the objective removed by the owner). The team is at rest when no agent
+  is at work, no agent has an inbox item waiting that would wake it, no accepted task waits to merge, and
+  nothing has changed for a quiet time (three seconds on the fake harness, thirty minutes on a real provider).
+  With the budget spent, no agent at work is enough, since nothing waiting can start. Each time the team comes
+  to rest the runner scores the project's main branch: `git archive` of the checkout's `HEAD` into `evals/<round>/main`
   in the run's directory, and the runner's own copy of itself, `x100-bench score`, given the hidden directory,
   the copy of main and the browser, in a bubblewrap sandbox of its own with no network but loopback. It records
   the round, then sends the project lead, as the builder's message, "Round N. Improve the score.", the best so
-  far and the last round's public summary, the text solo is given. The daemon shows the runner's copy and the
-  browser's directory to every sandbox through its `sandbox_programs` setting, so agents get a browser and a
-  program that holds nothing of the suite (a test checks the copy for a line of the suite).
+  far, how many rounds in a row it has not risen and the last round's public summary, the text solo is given.
+  x100 counts that message as the builder correcting the project lead's last report (see "Risks"). The daemon
+  shows the runner's copy and the browser's directory to every sandbox through its `sandbox_programs` setting,
+  so agents get a browser and a program that holds nothing of the suite (a test checks the copy for a line of
+  the suite).
 - **What ends a run, each named in its result.** *Budget*: the project's budget is reached and no agent is at
   work; if anything was spent since the last score, main is scored once more first. A turn running when the
   budget is reached finishes. *Idle*: the team came to rest and nothing was spent since the last score, with
@@ -405,26 +409,31 @@ and say nothing about the mission.
 
 `bench/tasks/product-build/fake` holds the scripts. One script serves both x100 arms, so what differs between
 their runs is their settings alone. Its workers write the reference solution's parts as files: the books in
-round 1 and the loans in round 2, then Tech's polishing leaves the score at 15 of 25 in both arms. A reflection
-changes notes and skills, never the work, and the fake harness's scripted turns do not read them, so the
-evolving arm differs only by what its reflections cost: one turn of the project lead's after each accepted round.
-Solo builds the books and the loans in its first turn and only polishes after. A round of the fixed arm costs
-fifty cents and one of the evolving arm sixty, so a budget of three dollars is six rounds and five.
+round 1 and the loans in round 2, then Tech only polishes, which leaves the score at 15 of 25. Each round the
+project lead raises a task named for the best score and the rounds it has not risen. With reflection on, it
+reflects after each accepted task; a reflection that only reads its signals costs nothing on this script. The
+reflection on the task raised after two rounds without a rise hands the work to a new agent, Product, which
+builds search and removal, so the evolving arm breaks the plateau in round 5 and ends at 21. Solo builds the
+books and the loans in its first turn and only polishes after. Every round costs fifty cents but the evolving
+arm's fifth, which costs a dollar with Product's work, so a budget of three dollars is six rounds and five.
 
 | Arm | Scores, by round | Area | Share | Final | Plateaus broken |
 |---|---|---|---|---|---|
 | Solo | 15, 15, 15, 15, 15, 15 | 37.5 | 50.0% | 15 | 0 |
 | Fixed | 8, 15, 15, 15, 15, 15 | 34.0 | 45.3% | 15 | 0 |
-| Evolving | 8, 15, 15, 15, 15 | 31.8 | 42.4% | 15 | 0 |
+| Evolving | 8, 15, 15, 15, 21 | 34.0 | 45.3% | 21 | 1 |
+
+The evolving arm's area equals the fixed arm's: its rise comes in the round that spends the last of the budget,
+and the area counts a best score only over the dollars spent after it.
 
 These are scripted and say nothing about the mission.
 
 **The tests** (R4 round 2, 2026-11-19). The check's test runs the three arms, and the evolving arm a second time
 to show two runs give the same curve, on a small task of the climb's own: the product build with one scenario of
 each part of the reference solution, so the parts score 1, 2, 3 and 4, and the team script's turns that read the
-score reading those. The four runs go at once, since they share nothing; the scores are 1, 2, 2, 2, 2 for
-evolving, with a reflection after each of its five rounds, 1, 2, 2, 2, 2, 2 for fixed and 2 throughout for solo,
-with areas of 4.2, 4.5 and 5.0 of a most of 12.
+score reading those. The four runs go at once, since they share nothing; the scores are 1, 2, 2, 2, 3 for
+evolving, with a reflection after each accepted task, two in round 5, and one plateau broken, 1, 2, 2, 2, 2, 2
+for fixed and 2 throughout for solo, with areas of 4.5, 4.5 and 5.0 of a most of 12.
 The product build's own suite is proved apart, by scoring its starting state and each part of the reference
 solution. R4's test files together took 174 seconds in the round-2 builder's run, at load averages of 13 to 23 with
 another agent's build beside it: `climb.rs` 62, `endings.rs` 64, `suite.rs` 27, `reach.rs` 13, `fair.rs` 8, and
@@ -490,6 +499,11 @@ owner's say-so first.
 - **Three runs are few.** Results between runs vary. Report the range, and say plainly when arms overlap.
 - **The operator is a variable.** A person who knows one tool better will use it better. The script limits this
   and does not remove it.
+- **Each round reads as a correction.** The runner starts a round with a builder's message, and x100 records a
+  builder's message after the project lead's report as a correction of that report, so every round adds one to
+  the signals the evolving arm reflects on. A builder's task (`tasks.create`) records nothing, but its notice
+  starts no turn (**decided (owner, 2026-12-03)**), so the project lead would never take it up; changing either
+  rule waits for the owner.
 
 ## Automated benchmark tests
 
