@@ -30,9 +30,8 @@ steps = [
 when = { input_contains = "Improve the score." }
 repeat = true
 steps = [
-  { call = { task = { raise = { title = "Improve the score", ask = "Improve the score.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { usage = { input = 1000, output = 100, cost_micros = 250000 } },
-  { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Done.", no_evidence = "Nothing to show.", coverage = [{ requirement = "Record the request", spec = "specs/request.md#request", met = true, how = "Read the request spec." }] } } },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done.", no_evidence = "Nothing to show.", coverage = [{ requirement = "Record the request", spec = "specs/request.md#request", met = true, how = "Read the request spec." }] } } },
 ]
 
 [[turn]]
@@ -147,9 +146,8 @@ price = { input = 1.0, output = 5.0 }
 when = { input_contains = "Improve the score." }
 repeat = true
 steps = [
-  { call = { task = { raise = { title = "Improve the score", ask = "Improve the score.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { usage = { input = 1000, output = 100, cost_micros = 100000 } },
-  { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Done.", no_evidence = "Nothing to show.", coverage = [{ requirement = "Record the request", spec = "specs/request.md#request", met = true, how = "Read the request spec." }] } } },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done.", no_evidence = "Nothing to show.", coverage = [{ requirement = "Record the request", spec = "specs/request.md#request", met = true, how = "Read the request spec." }] } } },
 ]
 
 [[turn]]

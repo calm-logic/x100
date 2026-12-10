@@ -5,6 +5,47 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **K5c: one `task` tool, and a task starts in the commit that accepts its prompt (2026-12-10).** On
+  `t3/7e2bf6c5` after ecd5b376, by the owner's plan of record of 2026-12-08 (K5 items 12 to 17 and the K5c split).
+  - Agents have one `task` tool, `task { raise | read | search | update | cancel | size }` (`TaskOp`,
+    `x100-core/src/tool.rs`), in place of six tools. Each operation keeps its old tool's authority and gate rule,
+    and a refusal names the operation ("`task` `raise` refused: ...", `x100-orch/src/tools/mod.rs`). The start
+    and reassign tools are gone: no tool starts a task or hands one to another agent. `message` stays. The builder's
+    surface keeps its names: MCP `update_task`, `set_task_size` and `create_task`, and the `tasks.*` methods.
+  - x100 starts a task. `connection::prompt_accepted` (`x100-orch/src/connection/mod.rs`) commits `Started`, by
+    the daemon, in the same commit as `PromptAccepted` for the task the run acts for when it is Pending with the
+    run's agent (`ProjectState::starts_on_accept`, `x100-core/src/fold/views.rs`); on a later turn, with that
+    turn's first accepted output. A run that ends before its prompt is accepted leaves the task Pending and counts
+    no failure. The project lead resumes its own failed builder task with `task { update }`.
+  - A top-level raise, a raise under work that has all finished and a task the builder creates are Pending with
+    the project lead at once (`builder::held_by_lead`, `ProjectState::builders_work`) and start on its next
+    accepted prompt that acts for them; a builder's task wakes an idle lead. A task that becomes held while
+    Pending goes to the front of the agent's open tasks (`x100-core/src/fold/project/work.rs`), so it waits
+    behind the lead's current task instead of taking its place. A raise under live work is still planned (Open).
+    A nudge waits while a Raised item for the task is still to come (`x100-orch/src/turns.rs`), and the header
+    "Task for the builder" names a builder's task that is Pending as well as In progress.
+  - A top-level raise needs a spec link only while specs are on and a spec file is on record; the refusal and
+    the guide say so under `task { raise }`.
+  - `TaskEvent::Scheduled`, `ProjectState::promotions` and `Slots` stay as the path that starts an agent's
+    Pending work, though no worker now holds a second task. Deleted with the reassign tool: `queued_delegations`
+    (nine tests of a busy worker's queue), the reassigned case of `issue_statuses`, the urgent case of
+    `one_slot_tasks`, the reassigned window of `reuse` and the message-beside-a-task case of `run_identity`; the
+    restart case of `one_slot_tasks` now finishes one task. x100d's `task_sandbox` checks a sandbox cannot see
+    another worktree of its agent by planting one, since no agent holds two tasks. Scripts were rewritten by two
+    scripts kept with the build's briefs, then by hand where a run's order changed.
+  - Tests that failed on ecd5b376: `x100-orch/tests/started_on_accept.rs` (a delegated task stays Pending until
+    its prompt is accepted and starts in that commit; a crash before acceptance leaves it Pending with no failure,
+    and after acceptance it is In progress and taken over; the lead's top-level raise and a builder's task start
+    on the lead's next accepted prompt; a raise while at work waits behind that work, which failed with the new
+    task pushed to the back), and in `x100-orch/src/tools/tests/tree.rs` the spec rule with its two controls and
+    the operation names in refusals.
+  - Stored shapes changed with no migration: the fixtures were written again as `60a26f05`, `38d926c6` is
+    deleted, and the round trip passes.
+  - Checked on Linux under WSL2, not verified on macOS: build, clippy and fmt clean; one crate at a time,
+    x100-core 279, -gate 64, -client 112, -store 94, -proto 25, -orch 453, -mcp 32, -bench 24 and its bench
+    profile 15, x100d 183, -tui 87 and -app 149 passed, with only `#[ignore]` tests passed over. The full suite
+    is the orchestrator's.
+
 - **Fixes from the Fourier end-to-end run (2026-12-10).** On `t3/fec31d36` after b147bca5. The run took a project
   from an empty folder to merged on main in about 7.5 minutes and showed five problems; each is fixed with a test
   that failed before the change.
@@ -1515,8 +1556,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     and `AgentRecord.queued` and `TaskRecord.queued` are new fields left out when empty, so older logs fold as
     before. No migration and no new fixture.
   - Tests, each shown failing with its part reverted (eleven reverts, run by a script and restored): x100-orch
-    queued delegations (deleted by K5c, which gives no worker a second task; nine: one at a time in order, priority beats age, a restart mid-queue, a slot freed
-    just before the daemon stopped, a discard, a lead, a send-back past the limit, the builder's stop of a task,
+    queued delegations (deleted by K5c, which gives no worker a second task; nine: one at a time in order,
+    priority beats age, a restart mid-queue, a slot freed just before the daemon stopped, a discard, a lead, a
+    send-back past the limit, the builder's stop of a task,
     a stop of the worker), x100-core `queue` and `transitions` (Queued rows and a queued hand-on), x100-orch
     `tools::tests::a_task_delegated_to_a_busy_worker_is_queued_and_its_delegator_told_its_place` and
     `pack::tests::a_queued_task_is_in_its_workers_queue_and_its_managers_list_of_workers`. Each new test file
