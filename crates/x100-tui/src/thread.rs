@@ -1,15 +1,14 @@
-use std::collections::{HashMap, HashSet};
-
 use tokio::sync::mpsc::UnboundedSender;
-use tokio::task::JoinHandle;
+use tokio_util::task::AbortOnDropHandle;
 use x100_client::chrome::Chrome;
+use x100_client::thread_controller::{self as tc, Adapter, Delivery, ThreadController};
 use x100_client::thread_view as tv;
 use x100_client::{Client, ClientError};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::id::{AgentId, ProjectId};
 use x100_core::run::Lease;
 use x100_core::terminal::{Chunk, ChunkKind};
-use x100_core::thread::{ItemBody, Pos, ThreadInfo, ThreadItem, ThreadKey, View};
+use x100_core::thread::{ThreadAddress, ThreadInfo, ThreadItem, ThreadKey, View};
 use x100_proto::{ErrorCode, ListThreads};
 
 use crate::msg::Msg;
@@ -51,119 +50,22 @@ impl Screen {
     }
 }
 
-struct Loaded {
-    key: ThreadKey,
-    pub view: View,
-    notice: Option<String>,
-    follow: JoinHandle<()>,
-}
-
-pub struct ThreadUi {
-    pub agent: AgentId,
-    project: ProjectId,
-    token: u64,
+struct Link {
     client: Client,
     tx: UnboundedSender<Msg>,
     handle: tokio::runtime::Handle,
-    infos: Vec<ThreadInfo>,
-    listed: bool,
-    run: Option<ThreadKey>,
-    pub path: Vec<ThreadKey>,
-    loaded: Option<Loaded>,
-    concurrent: HashMap<ThreadKey, Loaded>,
-    lead_view: View,
-    lead_follow: Option<JoinHandle<()>>,
-    pub history: HashMap<ThreadKey, View>,
-    reading: Option<JoinHandle<()>>,
-    pub history_error: Option<String>,
-    expanded: HashMap<Option<ThreadKey>, HashSet<String>>,
-    reveal: Option<ThreadKey>,
-    pub raw_on: bool,
-    pub screen: Option<Screen>,
-    screen_follow: Option<JoinHandle<()>>,
-    listing: Option<bool>,
-    sized: Option<(Lease, (u16, u16))>,
+    project: ProjectId,
+    token: u64,
 }
 
-fn backoff(tries: u32) -> std::time::Duration {
-    std::time::Duration::from_millis(500u64 << tries.saturating_sub(1).min(6))
-        .min(std::time::Duration::from_secs(30))
-}
+impl Adapter for Link {
+    type Handle = AbortOnDropHandle<()>;
 
-impl Drop for ThreadUi {
-    fn drop(&mut self) {
-        for run in self.concurrent.values() {
-            run.follow.abort();
-        }
-        if let Some(job) = &self.reading {
-            job.abort();
-        }
-        if let Some(l) = &self.loaded {
-            l.follow.abort();
-        }
-        if let Some(f) = &self.lead_follow {
-            f.abort();
-        }
-        if let Some(f) = &self.screen_follow {
-            f.abort();
-        }
-    }
-}
-
-impl ThreadUi {
-    pub fn open(
-        client: Client,
-        project: ProjectId,
-        agent: AgentId,
-        token: u64,
-        tx: UnboundedSender<Msg>,
-        handle: tokio::runtime::Handle,
-    ) -> ThreadUi {
-        let mut ui = ThreadUi {
-            agent,
-            project,
-            token,
-            client,
-            tx,
-            handle,
-            infos: Vec::new(),
-            listed: false,
-            run: None,
-            path: Vec::new(),
-            loaded: None,
-            concurrent: HashMap::new(),
-            lead_view: View::default(),
-            lead_follow: None,
-            history: HashMap::new(),
-            reading: None,
-            history_error: None,
-            expanded: HashMap::new(),
-            reveal: None,
-            raw_on: false,
-            screen: None,
-            screen_follow: None,
-            listing: None,
-            sized: None,
-        };
-        ui.relist();
-        ui
-    }
-
-    pub fn token(&self) -> u64 {
-        self.token
-    }
-
-    pub fn relist(&mut self) {
-        if let Some(again) = &mut self.listing {
-            *again = true;
-            return;
-        }
-        self.listing = Some(false);
-        let (client, tx, project, agent, token) = (
+    fn list(&mut self, agent: AgentId) {
+        let (client, tx, project, token) = (
             self.client.clone(),
             self.tx.clone(),
             self.project,
-            self.agent,
             self.token,
         );
         self.handle.spawn(async move {
@@ -179,381 +81,201 @@ impl ThreadUi {
         });
     }
 
+    fn follow(&mut self, key: ThreadKey) -> AbortOnDropHandle<()> {
+        let (client, tx, project, token) = (
+            self.client.clone(),
+            self.tx.clone(),
+            self.project,
+            self.token,
+        );
+        AbortOnDropHandle::new(self.handle.spawn(async move {
+            let address = ThreadAddress::Run(key.clone());
+            tc::follow(&client, project, address, tokio::time::sleep, |delivery| {
+                let notice = match delivery {
+                    Delivery::Rows(rows) => {
+                        return rows.into_iter().all(|row| {
+                            let key = key.clone();
+                            let row = Box::new(row);
+                            tx.send(Msg::ThreadRow { token, key, row }).is_ok()
+                        });
+                    }
+                    Delivery::Open => None,
+                    Delivery::Lost(why) => Some(why),
+                };
+                let key = key.clone();
+                tx.send(Msg::ThreadFollow { token, key, notice }).is_ok()
+            })
+            .await;
+        }))
+    }
+
+    fn follow_lead(&mut self) -> AbortOnDropHandle<()> {
+        let (client, tx, project, token) = (
+            self.client.clone(),
+            self.tx.clone(),
+            self.project,
+            self.token,
+        );
+        AbortOnDropHandle::new(self.handle.spawn(async move {
+            let lead = ThreadAddress::lead();
+            tc::follow(&client, project, lead, tokio::time::sleep, |delivery| {
+                let Delivery::Rows(rows) = delivery else {
+                    return true;
+                };
+                rows.into_iter().all(|row| {
+                    let row = Box::new(row);
+                    tx.send(Msg::LeadRow { token, row }).is_ok()
+                })
+            })
+            .await;
+        }))
+    }
+
+    fn read_older(&mut self, key: ThreadKey) -> AbortOnDropHandle<()> {
+        let (client, tx, project, token) = (
+            self.client.clone(),
+            self.tx.clone(),
+            self.project,
+            self.token,
+        );
+        AbortOnDropHandle::new(self.handle.spawn(async move {
+            let result = tv::read_run(&client, project, &key).await;
+            let _ = tx.send(Msg::OlderRun { token, key, result });
+        }))
+    }
+}
+
+pub type Controller = ThreadController<AbortOnDropHandle<()>>;
+
+pub struct ThreadUi {
+    controller: Controller,
+    link: Link,
+    pub raw_on: bool,
+    pub screen: Option<Screen>,
+    screen_follow: Option<AbortOnDropHandle<()>>,
+    sized: Option<(Lease, (u16, u16))>,
+}
+
+impl std::ops::Deref for ThreadUi {
+    type Target = Controller;
+
+    fn deref(&self) -> &Controller {
+        &self.controller
+    }
+}
+
+impl ThreadUi {
+    pub fn open(
+        client: Client,
+        project: ProjectId,
+        agent: AgentId,
+        token: u64,
+        tx: UnboundedSender<Msg>,
+        handle: tokio::runtime::Handle,
+    ) -> ThreadUi {
+        let mut ui = ThreadUi {
+            controller: ThreadController::new(agent),
+            link: Link {
+                client,
+                tx,
+                handle,
+                project,
+                token,
+            },
+            raw_on: false,
+            screen: None,
+            screen_follow: None,
+            sized: None,
+        };
+        ui.relist();
+        ui
+    }
+
+    pub fn token(&self) -> u64 {
+        self.link.token
+    }
+
+    pub fn relist(&mut self) {
+        self.controller.relist(&mut self.link);
+    }
+
     pub fn threads_arrived(
         &mut self,
         result: Result<Vec<ThreadInfo>, ClientError>,
         p: &ProjectState,
         d: &DaemonState,
     ) {
-        let again = self.listing.take().unwrap_or(false);
-        if let Ok(threads) = result {
-            self.listed = true;
-            self.history.retain(|key, _| {
-                let old = self.infos.iter().find(|i| &i.key == key);
-                let new = threads.iter().find(|i| &i.key == key);
-                new.is_some() && old == new
-            });
-            self.infos = threads;
-            self.infos.sort_by_key(|info| (info.started, info.key.run));
+        if self.controller.listed(result.ok(), &mut self.link) {
             self.sync(p, d);
         }
-        if again {
-            self.relist();
-        }
-    }
-
-    pub fn runs(&self, p: &ProjectState) -> tv::Runs {
-        let keep: Vec<ThreadInfo> = self
-            .infos
-            .iter()
-            .filter(|i| tv::is_work(p, &i.key))
-            .cloned()
-            .collect();
-        tv::runs(&keep)
-    }
-
-    pub fn root(&self, p: &ProjectState) -> Option<ThreadKey> {
-        self.run
-            .clone()
-            .or_else(|| self.runs(p).current().map(|t| t.key.clone()))
-    }
-
-    pub fn pinned_run(&self) -> Option<&ThreadKey> {
-        self.run.as_ref()
-    }
-
-    pub fn shown_key(&self, p: &ProjectState) -> Option<ThreadKey> {
-        self.path.last().cloned().or_else(|| self.root(p))
-    }
-
-    pub fn info(&self, key: &ThreadKey) -> Option<&ThreadInfo> {
-        self.infos.iter().find(|i| &i.key == key)
-    }
-
-    pub fn prior_view(&self, key: &ThreadKey) -> Option<&View> {
-        self.concurrent
-            .get(key)
-            .map(|l| &l.view)
-            .or_else(|| self.history.get(key))
-    }
-
-    pub fn view(&self) -> Option<&View> {
-        self.loaded.as_ref().map(|l| &l.view)
-    }
-
-    pub fn lead_view(&self) -> &View {
-        &self.lead_view
     }
 
     pub fn lead_row(&mut self, row: ThreadItem) {
-        self.lead_view.push(row);
+        self.controller.lead_rows([row]);
     }
 
     pub fn follow_lead(&mut self) {
-        if self.lead_follow.is_some() {
-            return;
-        }
-        let (client, tx, project, token) = (
-            self.client.clone(),
-            self.tx.clone(),
-            self.project,
-            self.token,
-        );
-        self.lead_follow = Some(self.handle.spawn(async move {
-            let mut after: Option<Pos> = None;
-            let mut tries = 0u32;
-            loop {
-                if let Ok(mut stream) = client
-                    .follow_thread(project, x100_core::thread::ThreadAddress::lead(), after)
-                    .await
-                {
-                    tries = 0;
-                    while let Some((cursor, row)) = stream.next().await {
-                        after = cursor;
-                        if tx
-                            .send(Msg::LeadRow {
-                                token,
-                                row: Box::new(row),
-                            })
-                            .is_err()
-                        {
-                            return;
-                        }
-                    }
-                }
-                tries += 1;
-                tokio::time::sleep(backoff(tries)).await;
-            }
-        }));
+        self.controller.follow_lead(&mut self.link);
     }
 
     pub fn sync(&mut self, p: &ProjectState, d: &DaemonState) {
-        if let Some(run) = &self.run
-            && self.listed
-            && self.info(run).is_none()
-        {
-            self.run = None;
-            self.path.clear();
-        }
-        let root = self.root(p);
-        if self.path.first().is_some_and(|k| Some(k.parent()) != root) {
-            self.path.clear();
-        }
-        let want = self.shown_key(p);
-        if self.loaded.as_ref().map(|l| &l.key) != want.as_ref() {
-            self.load(want);
-        }
-        if self.path.is_empty() {
-            let active = self.runs(p).active;
-            let ended: Vec<ThreadKey> = self
-                .concurrent
-                .keys()
-                .filter(|key| !active.iter().any(|run| &run.key == *key))
-                .cloned()
-                .collect();
-            for key in ended {
-                if let Some(done) = self.concurrent.remove(&key) {
-                    done.follow.abort();
-                    self.history.insert(key, done.view);
-                }
-            }
-            for run in active {
-                if !self.loaded.as_ref().is_some_and(|l| l.key == run.key)
-                    && !self.concurrent.contains_key(&run.key)
-                {
-                    let live = self.follow(run.key.clone());
-                    self.concurrent.insert(run.key, live);
-                }
-            }
-        }
+        let runs = self.controller.runs(p);
+        self.controller.sync(&runs, &mut self.link);
         if self.raw_on {
             self.ensure_screen(p, d);
         }
     }
 
-    fn load(&mut self, key: Option<ThreadKey>) {
-        if let Some(old) = self.loaded.take() {
-            old.follow.abort();
-            if !old.key.is_child() && !old.view.blocks.is_empty() {
-                self.history.insert(old.key, old.view);
-            }
-        }
-        let Some(key) = key else { return };
-        self.loaded = Some(
-            self.concurrent
-                .remove(&key)
-                .unwrap_or_else(|| self.follow(key)),
-        );
-    }
-
-    fn follow(&self, key: ThreadKey) -> Loaded {
-        let (client, tx, project, token) = (
-            self.client.clone(),
-            self.tx.clone(),
-            self.project,
-            self.token,
-        );
-        let followed = key.clone();
-        let follow = self.handle.spawn(async move {
-            let mut after: Option<Pos> = None;
-            let mut tries = 0u32;
-            loop {
-                let why = match client.follow_thread(project, followed.clone(), after).await {
-                    Ok(mut stream) => {
-                        tries = 0;
-                        let msg = Msg::ThreadFollow {
-                            token,
-                            key: followed.clone(),
-                            notice: None,
-                        };
-                        if tx.send(msg).is_err() {
-                            return;
-                        }
-                        while let Some((cursor, row)) = stream.next().await {
-                            after = cursor;
-                            let msg = Msg::ThreadRow {
-                                token,
-                                key: followed.clone(),
-                                row: Box::new(row),
-                            };
-                            if tx.send(msg).is_err() {
-                                return;
-                            }
-                        }
-                        "its subscription ended".to_owned()
-                    }
-                    Err(e) => e.to_string(),
-                };
-                tries += 1;
-                let msg = Msg::ThreadFollow {
-                    token,
-                    key: followed.clone(),
-                    notice: Some(why),
-                };
-                if tx.send(msg).is_err() {
-                    return;
-                }
-                tokio::time::sleep(backoff(tries)).await;
-            }
-        });
-        Loaded {
-            key,
-            view: View::default(),
-            notice: None,
-            follow,
-        }
-    }
-
     pub fn following(&mut self, key: &ThreadKey, notice: Option<String>) {
-        if let Some(loaded) = self
-            .loaded
-            .as_mut()
-            .filter(|l| &l.key == key)
-            .or_else(|| self.concurrent.get_mut(key))
-        {
-            loaded.notice = notice;
-        }
-    }
-
-    pub fn follow_notice(&self) -> Option<&str> {
-        self.loaded.as_ref().and_then(|l| l.notice.as_deref())
-    }
-
-    fn fold_bucket(key: &ThreadKey) -> Option<ThreadKey> {
-        key.is_child().then(|| key.clone())
-    }
-
-    pub fn is_open(&self, key: &str) -> bool {
-        self.loaded
-            .as_ref()
-            .and_then(|l| self.expanded.get(&Self::fold_bucket(&l.key)))
-            .is_some_and(|open| open.contains(key))
-    }
-
-    pub fn infos(&self) -> &[ThreadInfo] {
-        &self.infos
+        self.controller.following(key, notice);
     }
 
     pub fn row(&mut self, key: &ThreadKey, row: ThreadItem) {
-        let Some(loaded) = self
-            .loaded
-            .as_mut()
-            .filter(|l| &l.key == key)
-            .or_else(|| self.concurrent.get_mut(key))
-        else {
-            return;
-        };
-        let stands = matches!(
-            &row.body,
-            ItemBody::SubagentStart { .. }
-                | ItemBody::SubagentEnd { .. }
-                | ItemBody::TurnEnded { .. }
-                | ItemBody::TurnStarted
-        );
-        loaded.view.push(row);
-        if stands {
-            self.relist();
-        }
+        self.controller.rows(key, [row], &mut self.link);
     }
 
     pub fn pick_run(&mut self, key: ThreadKey, p: &ProjectState, d: &DaemonState) {
-        self.run = Some(key.clone());
-        self.path.clear();
-        self.reveal = Some(key);
+        self.controller.select_run(key);
         self.sync(p, d);
         self.read_older(p);
     }
 
     pub fn follow_newest(&mut self, p: &ProjectState, d: &DaemonState) {
-        if self.path.is_empty() && self.run.take().is_some() {
+        if self.controller.follow_newest() {
             self.sync(p, d);
         }
     }
 
-    pub fn read_older(&mut self, project: &ProjectState) {
-        if self.raw_on || !self.path.is_empty() || self.reading.is_some() {
+    pub fn read_older(&mut self, p: &ProjectState) {
+        if self.raw_on {
             return;
         }
-        let current = self.root(project);
-        let unread = |i: &&ThreadInfo| {
-            !i.key.is_child()
-                && tv::is_work(project, &i.key)
-                && Some(&i.key) != current.as_ref()
-                && !self.history.contains_key(&i.key)
-                && !self.concurrent.contains_key(&i.key)
-        };
-        let key = self
-            .infos
-            .iter()
-            .filter(&unread)
-            .find(|i| self.reveal.as_ref() == Some(&i.key))
-            .or_else(|| self.infos.iter().rev().find(&unread))
-            .map(|i| i.key.clone());
-        let Some(key) = key else { return };
-        let (client, tx, project, token) = (
-            self.client.clone(),
-            self.tx.clone(),
-            self.project,
-            self.token,
-        );
-        self.reading = Some(self.handle.spawn(async move {
-            let result = tv::read_run(&client, project, &key).await;
-            let _ = tx.send(Msg::OlderRun { token, key, result });
-        }));
+        let runs = self.controller.runs(p);
+        self.controller.read_older(&runs, &mut self.link);
     }
 
     pub fn older_arrived(&mut self, key: ThreadKey, result: Result<View, ClientError>) {
-        self.reading = None;
-        self.history_error = None;
-        match result {
-            Ok(view) => {
-                self.history.insert(key, view);
-            }
-            Err(error) => self.history_error = Some(error.to_string()),
-        }
+        self.controller
+            .older_arrived(key, result.map_err(|e| e.to_string()));
     }
 
     pub fn open_child(&mut self, call: &str, p: &ProjectState, d: &DaemonState) {
-        let Some(parent) = self
-            .infos
-            .iter()
-            .find(|i| !i.key.is_child() && call.starts_with(&format!("{}:subagent:", i.key)))
-            .map(|i| i.key.clone())
-            .or_else(|| self.shown_key(p))
-        else {
-            return;
-        };
-        if parent.is_child() {
-            return;
+        let runs = self.controller.runs(p);
+        if self.controller.open_child(call, &runs) {
+            self.sync(p, d);
         }
-        let call = call
-            .strip_prefix(&format!("{parent}:subagent:"))
-            .unwrap_or(call);
-        let key = parent.child(call.to_owned());
-        self.run = Some(parent);
-        self.path.push(key);
-        self.sync(p, d);
     }
 
     pub fn back(&mut self, p: &ProjectState, d: &DaemonState) -> bool {
-        if self.path.pop().is_none() {
+        if !self.controller.back() {
             return false;
-        }
-        if self.path.is_empty() {
-            self.run = None;
         }
         self.sync(p, d);
         true
     }
 
     pub fn toggle(&mut self, key: &str) {
-        let Some(thread) = self.loaded.as_ref().map(|l| l.key.clone()) else {
-            return;
-        };
-        let open = self.expanded.entry(Self::fold_bucket(&thread)).or_default();
-        if !open.remove(key) {
-            open.insert(key.to_owned());
-        }
+        self.controller.toggle(key);
     }
 
     pub fn toggle_raw(&mut self, p: &ProjectState, d: &DaemonState) {
@@ -563,14 +285,8 @@ impl ThreadUi {
         }
     }
 
-    pub fn has_terminal(&self, p: &ProjectState) -> bool {
-        self.root(p)
-            .and_then(|k| self.info(&k))
-            .is_some_and(|i| i.terminal)
-    }
-
     fn ensure_screen(&mut self, p: &ProjectState, d: &DaemonState) {
-        let Some(root) = self.root(p) else {
+        let Some(root) = self.controller.root(&self.controller.runs(p)) else {
             self.screen = None;
             return;
         };
@@ -581,11 +297,11 @@ impl ThreadUi {
         if self.screen.as_ref().is_some_and(|s| s.lease == lease) {
             return;
         }
-        if let Some(f) = self.screen_follow.take() {
-            f.abort();
-        }
+        self.screen_follow = None;
         self.screen = None;
-        let Some(info) = self.info(&root) else { return };
+        let Some(info) = self.controller.info(&root) else {
+            return;
+        };
         if !info.terminal {
             return;
         }
@@ -601,12 +317,12 @@ impl ThreadUi {
             state: ScreenState::Opening,
         });
         let (client, tx, project, token) = (
-            self.client.clone(),
-            self.tx.clone(),
-            self.project,
-            self.token,
+            self.link.client.clone(),
+            self.link.tx.clone(),
+            self.link.project,
+            self.link.token,
         );
-        self.screen_follow = Some(self.handle.spawn(async move {
+        let follow = self.link.handle.spawn(async move {
             let mut stream = match client.follow_terminal(project, lease, None).await {
                 Ok(s) => s,
                 Err(e) => {
@@ -634,7 +350,8 @@ impl ThreadUi {
                     return;
                 }
             }
-        }));
+        });
+        self.screen_follow = Some(AbortOnDropHandle::new(follow));
     }
 
     pub fn terminal_opened(&mut self, lease: Lease) {
@@ -688,8 +405,8 @@ impl ThreadUi {
             return;
         }
         self.sized = Some((lease, (cols, rows)));
-        let (client, project) = (self.client.clone(), self.project);
-        self.handle.spawn(async move {
+        let (client, project) = (self.link.client.clone(), self.link.project);
+        self.link.handle.spawn(async move {
             let _ = client.resize_terminal(project, lease.run, cols, rows).await;
         });
     }

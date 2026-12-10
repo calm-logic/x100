@@ -11,7 +11,7 @@ use crate::page::{ACCENT, BAD, DIM, GOOD, Page, Target, WARN, clip, span, spans}
 use crate::thread::{ScreenState, ThreadUi};
 
 pub fn header(c: &Ctx, t: &ThreadUi) -> Vec<Line<'static>> {
-    let root = t.root(c.p);
+    let root = t.root(&t.runs(c.p));
     let mut out = Vec::new();
     if let Some(why) = t.follow_notice() {
         out.push(spans(vec![span(
@@ -26,9 +26,9 @@ pub fn header(c: &Ctx, t: &ThreadUi) -> Vec<Line<'static>> {
         let h = tv::header(c.p, c.d, info);
         out.push(spans(vec![span(clip(&h.meta, c.width), DIM)]));
     }
-    if !t.path.is_empty() {
+    if !t.path().is_empty() {
         let mut trail = vec![span("Thread ", DIM)];
-        let all: Vec<ThreadKey> = root.into_iter().chain(t.path.iter().cloned()).collect();
+        let all: Vec<ThreadKey> = root.into_iter().chain(t.path().iter().cloned()).collect();
         for (i, key) in all.iter().enumerate() {
             if i > 0 {
                 trail.push(span(" › ", DIM));
@@ -64,14 +64,15 @@ pub fn page(c: &Ctx, t: &ThreadUi) -> Page {
 
 pub(super) fn timeline(c: &Ctx, t: &ThreadUi, lead_chat: bool) -> Page {
     let mut page = Page::new();
+    let runs = t.runs(c.p);
     page.anchor = t
-        .shown_key(c.p)
+        .shown_key(&runs)
         .map(|k| format!("{k}{}", if t.raw_on { " raw" } else { "" }));
     if t.raw_on {
         raw(&mut page, t);
         return page;
     }
-    let (Some(key), Some(view)) = (t.shown_key(c.p), t.view()) else {
+    let (Some(key), Some(view)) = (t.shown_key(&runs), t.view()) else {
         if lead_chat {
             for row in tv::merge_lead_view(vec![], t.lead_view(), c.p, false) {
                 item(&mut page, c, t, &row, false);
@@ -89,7 +90,7 @@ pub(super) fn timeline(c: &Ctx, t: &ThreadUi, lead_chat: bool) -> Page {
             item(&mut page, c, t, &shown, live);
         }
     } else {
-        if let Some(reason) = &t.history_error {
+        if let Some(reason) = t.history_error() {
             page.styled(format!("Could not load earlier turns: {reason}"), WARN);
         }
         let mut rows = Vec::new();
@@ -123,7 +124,7 @@ pub(super) fn timeline(c: &Ctx, t: &ThreadUi, lead_chat: bool) -> Page {
         if let Some(waiting) = &foot.waiting {
             page.styled(format!("{waiting} · {} agents active", foot.count()), DIM);
         }
-        if t.has_terminal(c.p) && !key.is_child() {
+        if t.has_terminal(&runs) && !key.is_child() {
             page.styled("R shows the raw terminal", DIM);
         }
     }

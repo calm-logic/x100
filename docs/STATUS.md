@@ -5,6 +5,36 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **K6a: one thread controller in `x100-client`, and the client files split (2026-12-10).** On `t3/a0fb817e` after
+  7dc3ca80, by brief K6a (S3b and the K6 split). A refactor with no visible change: no new UI, no protocol change,
+  no stored-shape change.
+  - `x100-client::thread_controller::ThreadController` holds what the app's `team/threads` pane and the terminal's
+    `thread.rs` each did: the run listing, the shown and pinned run (now selected by its `ThreadKey`), the trail
+    into a subagent and back, fold keys, older pages, follows and the lead stream. Each client implements its
+    `Adapter` and keeps drawing, input, invalidation and the raw terminal (the app's `team/threads/mod.rs` went
+    from 976 to 735 lines, the terminal's `thread.rs` from 764 to 481). One follow loop replaces the four
+    copies, with the back-off both had (0.5 s doubling to 30 s, from the last row). The terminal's tasks are now
+    `tokio_util::task::AbortOnDropHandle`s, so dropping a follow stops it as the hand-written aborts did.
+  - Where the two differed, each keeps its own rule as a guard in its adapter: the app reads no older page after
+    a failed read until scrolled to the top, the terminal none while the raw terminal is shown. Opening a subagent
+    pins its run in both (the app kept a pin it already had, which was always the same run).
+  - Controller tests in `x100-client` (`thread_controller/tests.rs`, 11) include the four parity cases: returning
+    from a child, switching pinned runs, retrying a follow (the loop on a scripted opener: delays, the cursor it
+    resumes from, the notices), and an older page arriving after a switch.
+  - Split into modules under 1,000 lines: `thread_view.rs` 1,684 to 600 (with `group`, `runs`, `tests`,
+    `post_order_tests`), `wording.rs` 1,160 to 912 (with `project`, `tasks`), `settings/mod.rs` 1,528 to 741
+    (`connect`, `draw`), `tasks.rs` 1,330 to 720 (`draw`), `model_picker.rs` 1,327 to 906 (`draw`), `select.rs`
+    1,191 to 959 (`text`), `input.rs` 1,001 to 880 (`field`). The moved code is unchanged apart from module
+    wrappers, visibility and imports. Integration test files over 1,000 lines (`x100-app/tests/held.rs`,
+    `agent_terminal.rs`, `x100-client/tests/roadmap.rs`) are left whole. `merge_lead_view` is unchanged.
+  - Two `x100-client` unit-test builders, of a run's `ThreadInfo` and of a run's `ThreadItem`, are shared in
+    `fixtures.rs` now that the controller's tests make a third copy. One terminal test helper reads `path()`
+    where it read the field.
+  - Checked on Linux under WSL2, not verified on macOS: `cargo build --workspace`, clippy with `-D warnings` on
+    the three client crates, `cargo fmt --check`, and the tests of x100-client (123), x100-tui (87), x100-app (149,
+    one ignored real-provider test not run), x100-mcp (33) and x100d (183, seven ignored tests not run), one crate
+    at a time, none skipped for a missing prerequisite. The full `scripts/test.sh` is the orchestrator's.
+
 - **The builder's answer to a Review run that cannot see the work, repaired after review (2026-12-10).** On
   `t3/e7057827` after 61ea1ad0, by the five fixes an independent review of 61ea1ad0 required.
   - The builder's cancel has the consequences of any discard: one function, `tools::curate::nothing_lands`, now

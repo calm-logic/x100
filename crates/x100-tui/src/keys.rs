@@ -352,7 +352,10 @@ impl App {
             KeyCode::Char('a') if ctrl => self.ask("File to attach (a path)", Then::AttachPath),
             KeyCode::Char('y') if ctrl => self.copy_selected(),
             KeyCode::Esc
-                if ui.lead_thread.as_ref().is_some_and(|t| !t.path.is_empty())
+                if ui
+                    .lead_thread
+                    .as_ref()
+                    .is_some_and(|t| !t.path().is_empty())
                     && ui.input.is_empty() =>
             {
                 self.thread_act(|t, p, d| {
@@ -620,7 +623,9 @@ impl App {
                     self.open_agent(id);
                 }
             }
-            (Some(a), KeyCode::Esc) if a.mode == AgentMode::Thread && !a.thread.path.is_empty() => {
+            (Some(a), KeyCode::Esc)
+                if a.mode == AgentMode::Thread && !a.thread.path().is_empty() =>
+            {
                 self.thread_act(|t, p, d| {
                     t.back(p, d);
                 });

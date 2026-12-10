@@ -17,9 +17,11 @@ impl ThreadPane {
 
     fn title(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let key = self.shown_key(cx)?;
-        let info = self.info(&key)?;
+        let info = self.controller.info(&key)?;
         let (header, current) = self.session.read(cx).project(self.project, |p, d| {
-            let current = p.current_task(self.agent).map(|t| t.task.title.clone());
+            let current = p
+                .current_task(self.controller.agent())
+                .map(|t| t.task.title.clone());
             (tv::header(p, d, info), current)
         })?;
         let title = (self.chat.is_some() || current.as_ref() != Some(&header.title))
@@ -93,7 +95,7 @@ impl ThreadPane {
     }
 
     fn crumbs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.path.is_empty() {
+        if self.controller.path().is_empty() {
             return None;
         }
         let trail = self.trail(cx);
@@ -103,7 +105,7 @@ impl ThreadPane {
             .project(self.project, |p, _| {
                 trail
                     .iter()
-                    .map(|k| match self.info(k) {
+                    .map(|k| match self.controller.info(k) {
                         Some(i) if k.is_child() => {
                             let what = tv::one_line(
                                 i.description
@@ -114,7 +116,9 @@ impl ThreadPane {
                             );
                             format!("Subagent · {what}")
                         }
-                        Some(i) => format!("Run {}", tv::number(p, &i.key, &self.infos)),
+                        Some(i) => {
+                            format!("Run {}", tv::number(p, &i.key, self.controller.infos()))
+                        }
                         None => "Thread".into(),
                     })
                     .collect()
@@ -232,11 +236,11 @@ impl ThreadPane {
             return div().into_any_element();
         };
         let live = self
-            .loaded
-            .as_ref()
-            .and_then(|l| self.info(&l.key))
+            .controller
+            .loaded_key()
+            .and_then(|k| self.controller.info(k))
             .is_some_and(tv::live);
-        let open = self.is_open(&shown.key);
+        let open = self.controller.is_open(&shown.key);
         let key = shown.key.clone();
         let place = format!("{}-{i}", self.host());
         let body = match shown.item {
@@ -548,7 +552,7 @@ impl ThreadPane {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let part_key = format!("{key}:{}", part.key());
-        let open = self.is_open(&part_key);
+        let open = self.controller.is_open(&part_key);
         let failed = part.failed();
         let k = part_key.clone();
         let toggle = cx.listener(move |this, _, _, cx| this.toggle(&k, cx));
@@ -622,7 +626,7 @@ impl ThreadPane {
     }
 
     fn thread_body(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        if self.loaded.is_none() && self.drawn.is_empty() {
+        if self.controller.loaded_key().is_none() && self.drawn.is_empty() {
             return div()
                 .p(px(14.))
                 .text_size(px(theme::SMALL))
@@ -858,8 +862,8 @@ impl Render for ThreadPane {
             .children(self.title(cx))
             .when(self.chat.is_none(), |d| d.child(self.bar(cx)))
             .children(
-                self.history_error
-                    .clone()
+                self.controller
+                    .history_error()
                     .map(|error| div().child(format!("Could not load earlier turns: {error}"))),
             )
             .children(self.crumbs(cx))

@@ -1,12 +1,13 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use gpui::{Context, Entity, FollowMode, ListState, Subscription, Task, prelude::*};
-use x100_client::Change;
 use x100_client::chrome::Chrome;
+use x100_client::thread_controller::{self as tc, Adapter, Delivery, Synced, ThreadController};
 use x100_client::thread_view::{self as tv, Item, Part, Shown, call_input, call_line, call_output};
+use x100_client::{Change, Client};
 use x100_core::fold::ProjectPart;
 use x100_core::id::{AgentId, ProjectId};
-use x100_core::thread::{ItemBody, Pos, ThreadInfo, ThreadItem, ThreadKey, View};
+use x100_core::thread::{ThreadAddress, ThreadInfo, ThreadItem, ThreadKey};
 use x100_proto::ListThreads;
 
 mod draw;
@@ -18,16 +19,71 @@ use crate::term::{Sizing, TerminalView};
 
 const OPEN_CHARS: usize = 6_000;
 
-fn backoff(tries: u32) -> std::time::Duration {
-    std::time::Duration::from_millis(500u64 << tries.saturating_sub(1).min(6))
-        .min(std::time::Duration::from_secs(30))
+struct Io<'a, 'b> {
+    client: Client,
+    project: ProjectId,
+    cx: &'a mut Context<'b, ThreadPane>,
 }
 
-struct Loaded {
-    key: ThreadKey,
-    view: View,
-    notice: Option<String>,
-    _follow: Task<()>,
+impl Adapter for Io<'_, '_> {
+    type Handle = Task<()>;
+
+    fn list(&mut self, agent: AgentId) {
+        let (client, project) = (self.client.clone(), self.project);
+        self.cx
+            .spawn(async move |this, cx| {
+                let listed = client
+                    .request(ListThreads {
+                        project,
+                        agent: Some(agent),
+                        task: None,
+                    })
+                    .await;
+                let _ = this.update(cx, |t, cx| t.listed(listed.ok().map(|l| l.threads), cx));
+            })
+            .detach();
+    }
+
+    fn follow(&mut self, key: ThreadKey) -> Task<()> {
+        let (client, project) = (self.client.clone(), self.project);
+        self.cx.spawn(async move |this, cx| {
+            let timer = cx.background_executor().clone();
+            let address = ThreadAddress::Run(key.clone());
+            let sleep = |wait| timer.timer(wait);
+            tc::follow(&client, project, address, sleep, |delivery| {
+                this.update(cx, |t, cx| t.delivered(&key, delivery, cx))
+                    .is_ok()
+            })
+            .await;
+        })
+    }
+
+    fn follow_lead(&mut self) -> Task<()> {
+        let (client, project) = (self.client.clone(), self.project);
+        self.cx.spawn(async move |this, cx| {
+            let lead = ThreadAddress::lead();
+            tc::follow(&client, project, lead, tokio::time::sleep, |delivery| {
+                let Delivery::Rows(rows) = delivery else {
+                    return true;
+                };
+                this.update(cx, |t, cx| t.lead_rows(rows, cx)).is_ok()
+            })
+            .await;
+        })
+    }
+
+    fn read_older(&mut self, key: ThreadKey) -> Task<()> {
+        let (client, project) = (self.client.clone(), self.project);
+        self.cx.spawn(async move |this, cx| {
+            let result = tv::read_run(&client, project, &key).await;
+            let _ = this.update(cx, |pane, cx| {
+                pane.controller
+                    .older_arrived(key, result.map_err(|e| e.to_string()));
+                pane.dirty = true;
+                cx.notify();
+            });
+        })
+    }
 }
 
 #[derive(PartialEq)]
@@ -46,32 +102,18 @@ pub struct ItemShown {
 pub struct ThreadPane {
     session: Entity<Session>,
     project: ProjectId,
-    agent: AgentId,
-    infos: Vec<ThreadInfo>,
-    listed: bool,
-    run: Option<ThreadKey>,
-    path: Vec<ThreadKey>,
-    history: HashMap<ThreadKey, View>,
-    reading: Option<Task<()>>,
-    history_error: Option<String>,
-    loaded: Option<Loaded>,
-    concurrent: HashMap<ThreadKey, Loaded>,
-    reveal: Option<ThreadKey>,
+    controller: ThreadController<Task<()>>,
     dirty: bool,
     chat: Option<(
         Entity<crate::chat::Composer>,
         gpui::WeakEntity<crate::tabs::MainPanel>,
     )>,
-    lead_view: View,
-    lead_follow: Option<Task<()>>,
-    expanded: HashMap<Option<ThreadKey>, HashSet<String>>,
     drawn: Vec<Drawn>,
     markdown: HashMap<String, (String, Markdown)>,
     list: ListState,
     raw_on: bool,
     raw: Option<Raw>,
     raw_scroll: gpui::ScrollHandle,
-    listing: Option<bool>,
     renders: usize,
     copied: Entity<crate::thread::Copied>,
     _subscriptions: [Subscription; 2],
@@ -107,39 +149,28 @@ impl ThreadPane {
         let list = crate::thread::new_list();
         list.set_scroll_handler(cx.listener(|this, e: &gpui::ListScrollEvent, _, cx| {
             if e.visible_range.start == 0 {
-                this.history_error = None;
+                this.controller.clear_history_error();
                 this.read_older(cx);
             }
-            if e.is_following_tail && this.reveal.is_none() && this.run.is_some() {
+            if e.is_following_tail
+                && this.controller.revealing().is_none()
+                && this.controller.pinned_run().is_some()
+            {
                 this.follow_newest(cx);
             }
         }));
         let mut pane = Self {
             session,
             project,
-            agent,
-            infos: Vec::new(),
-            listed: false,
-            run: None,
-            path: Vec::new(),
-            history: HashMap::new(),
-            reading: None,
-            history_error: None,
-            loaded: None,
-            concurrent: HashMap::new(),
-            reveal: None,
+            controller: ThreadController::new(agent),
             chat: None,
-            lead_view: View::default(),
-            lead_follow: None,
             dirty: true,
-            expanded: HashMap::new(),
             drawn: Vec::new(),
             markdown: HashMap::new(),
             list,
             raw_on: false,
             raw: None,
             raw_scroll: gpui::ScrollHandle::new(),
-            listing: None,
             renders: 0,
             copied,
             _subscriptions: [subscription, copies],
@@ -149,272 +180,104 @@ impl ThreadPane {
     }
 
     pub fn agent(&self) -> AgentId {
-        self.agent
+        self.controller.agent()
     }
 
     pub fn renders(&self) -> usize {
         self.renders
     }
 
-    fn relist(&mut self, cx: &mut Context<Self>) {
-        if let Some(again) = &mut self.listing {
-            *again = true;
-            return;
+    fn io<'a, 'b>(&self, cx: &'a mut Context<'b, Self>) -> Io<'a, 'b> {
+        Io {
+            client: self.session.read(cx).client().clone(),
+            project: self.project,
+            cx,
         }
-        self.listing = Some(false);
-        let client = self.session.read(cx).client().clone();
-        let (project, agent) = (self.project, self.agent);
-        cx.spawn(async move |this, cx| {
-            let listed = client
-                .request(ListThreads {
-                    project,
-                    agent: Some(agent),
-                    task: None,
-                })
-                .await;
-            let _ = this.update(cx, |t, cx| {
-                let again = t.listing.take().unwrap_or(false);
-                if let Ok(list) = listed {
-                    t.listed = true;
-                    t.history.retain(|key, _| {
-                        let old = t.infos.iter().find(|i| &i.key == key);
-                        let new = list.threads.iter().find(|i| &i.key == key);
-                        new.is_some() && old == new
-                    });
-                    t.dirty = true;
-                    t.infos = list.threads;
-                    t.infos.sort_by_key(|info| (info.started, info.key.run));
-                    t.sync(cx);
-                }
-                if again {
-                    t.relist(cx);
-                }
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
     fn runs(&self, cx: &gpui::App) -> tv::Runs {
-        let keep: Vec<ThreadInfo> = self
-            .session
+        self.session
             .read(cx)
-            .project(self.project, |p, _| {
-                self.infos
-                    .iter()
-                    .filter(|i| tv::is_work(p, &i.key))
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default();
-        tv::runs(&keep)
+            .project(self.project, |p, _| self.controller.runs(p))
+            .unwrap_or_else(|| tv::runs(&[]))
     }
 
-    fn root(&self, cx: &gpui::App) -> Option<ThreadKey> {
-        self.run
-            .clone()
-            .or_else(|| self.runs(cx).current().map(|t| t.key.clone()))
+    fn relist(&mut self, cx: &mut Context<Self>) {
+        let mut io = self.io(cx);
+        self.controller.relist(&mut io);
+    }
+
+    fn listed(&mut self, threads: Option<Vec<ThreadInfo>>, cx: &mut Context<Self>) {
+        let mut io = self.io(cx);
+        if self.controller.listed(threads, &mut io) {
+            self.dirty = true;
+            self.sync(cx);
+        }
+        cx.notify();
     }
 
     pub fn pinned_run(&self) -> Option<ThreadKey> {
-        self.run.clone()
+        self.controller.pinned_run().cloned()
     }
 
     pub fn shown_key(&self, cx: &gpui::App) -> Option<ThreadKey> {
-        self.path.last().cloned().or_else(|| self.root(cx))
-    }
-
-    fn info(&self, key: &ThreadKey) -> Option<&ThreadInfo> {
-        self.infos.iter().find(|i| &i.key == key)
+        self.controller.shown_key(&self.runs(cx))
     }
 
     fn sync(&mut self, cx: &mut Context<Self>) {
-        if let Some(run) = &self.run
-            && self.listed
-            && self.info(run).is_none()
-        {
-            self.run = None;
-            self.path.clear();
-        }
-        let root = self.root(cx);
-        if self.path.first().is_some_and(|k| Some(k.parent()) != root) {
-            self.path.clear();
-        }
-        let want = self.shown_key(cx);
-        if self.loaded.as_ref().map(|l| &l.key) != want.as_ref() {
-            self.load(want, cx);
-        }
-        if self.path.is_empty() {
-            let active = self.runs(cx).active;
-            let ended: Vec<ThreadKey> = self
-                .concurrent
-                .keys()
-                .filter(|key| !active.iter().any(|run| &run.key == *key))
-                .cloned()
-                .collect();
-            for key in ended {
-                if let Some(done) = self.concurrent.remove(&key) {
-                    self.history.insert(key, done.view);
-                    self.dirty = true;
-                }
-            }
-            for run in active {
-                if !self.loaded.as_ref().is_some_and(|l| l.key == run.key)
-                    && !self.concurrent.contains_key(&run.key)
-                {
-                    let live = self.follow(run.key.clone(), cx);
-                    self.concurrent.insert(run.key, live);
-                }
-            }
-        }
+        let runs = self.runs(cx);
+        let mut io = self.io(cx);
+        let synced = self.controller.sync(&runs, &mut io);
+        self.synced(synced, cx);
         if self.raw_on {
             self.ensure_raw(cx);
         }
     }
 
-    fn load(&mut self, key: Option<ThreadKey>, cx: &mut Context<Self>) {
-        self.dirty = true;
-        if let Some(old) = self.loaded.take()
-            && !old.key.is_child()
-            && !old.view.blocks.is_empty()
-        {
-            self.history.insert(old.key, old.view);
+    fn synced(&mut self, synced: Synced, cx: &mut Context<Self>) {
+        self.dirty |= synced.ended;
+        if !synced.switched {
+            return;
         }
+        self.dirty = true;
         self.drawn.clear();
         self.markdown.clear();
         self.list.reset(0);
         self.list.set_follow_mode(FollowMode::Tail);
-        let Some(key) = key else {
-            cx.notify();
-            return;
-        };
-        self.loaded = Some(
-            self.concurrent
-                .remove(&key)
-                .unwrap_or_else(|| self.follow(key, cx)),
-        );
         cx.notify();
     }
 
-    fn follow(&self, key: ThreadKey, cx: &mut Context<Self>) -> Loaded {
-        let client = self.session.read(cx).client().clone();
-        let project = self.project;
-        let followed = key.clone();
-        let follow = cx.spawn(async move |this, cx| {
-            let mut after: Option<Pos> = None;
-            let mut tries = 0u32;
-            loop {
-                let why = match client.follow_thread(project, followed.clone(), after).await {
-                    Ok(mut stream) => {
-                        tries = 0;
-                        if this
-                            .update(cx, |t, cx| t.following(&followed, None, cx))
-                            .is_err()
-                        {
-                            return;
-                        }
-                        let mut batch = Vec::new();
-                        while stream.next_batch(&mut batch).await > 0 {
-                            if let Some((cursor, _)) = batch.last() {
-                                after = *cursor;
-                            }
-                            if this
-                                .update(cx, |t, cx| {
-                                    t.rows(&followed, batch.drain(..).map(|(_, row)| row), cx)
-                                })
-                                .is_err()
-                            {
-                                return;
-                            }
-                        }
-                        "its subscription ended".to_owned()
-                    }
-                    Err(e) => e.to_string(),
-                };
-                tries += 1;
-                let why = Some(why);
-                if this
-                    .update(cx, |t, cx| t.following(&followed, why, cx))
-                    .is_err()
-                {
-                    return;
-                }
-                cx.background_executor().timer(backoff(tries)).await;
-            }
-        });
-        Loaded {
-            key,
-            view: View::default(),
-
-            notice: None,
-            _follow: follow,
-        }
-    }
-
-    fn following(&mut self, key: &ThreadKey, notice: Option<String>, cx: &mut Context<Self>) {
-        if let Some(loaded) = self
-            .loaded
-            .as_mut()
-            .filter(|l| &l.key == key)
-            .or_else(|| self.concurrent.get_mut(key))
-            && loaded.notice != notice
-        {
-            loaded.notice = notice;
+    fn delivered(&mut self, key: &ThreadKey, delivery: Delivery, cx: &mut Context<Self>) {
+        let notice = match delivery {
+            Delivery::Rows(rows) => return self.rows(key, rows, cx),
+            Delivery::Open => None,
+            Delivery::Lost(why) => Some(why),
+        };
+        if self.controller.following(key, notice) {
             cx.notify();
         }
     }
 
     pub fn follow_notice(&self) -> Option<String> {
-        self.loaded.as_ref().and_then(|l| l.notice.clone())
+        self.controller.follow_notice().map(str::to_owned)
     }
 
-    fn fold_bucket(key: &ThreadKey) -> Option<ThreadKey> {
-        key.is_child().then(|| key.clone())
-    }
-
-    fn is_open(&self, key: &str) -> bool {
-        self.loaded
-            .as_ref()
-            .and_then(|l| self.expanded.get(&Self::fold_bucket(&l.key)))
-            .is_some_and(|open| open.contains(key))
-    }
-
-    fn rows(
-        &mut self,
-        key: &ThreadKey,
-        rows: impl Iterator<Item = ThreadItem>,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(loaded) = self
-            .loaded
-            .as_mut()
-            .filter(|l| &l.key == key)
-            .or_else(|| self.concurrent.get_mut(key))
-        else {
-            return;
-        };
-        let mut stands = false;
-        for row in rows {
-            stands |= matches!(
-                &row.body,
-                ItemBody::SubagentStart { .. }
-                    | ItemBody::SubagentEnd { .. }
-                    | ItemBody::TurnEnded { .. }
-                    | ItemBody::TurnStarted
-            );
-            loaded.view.push(row);
+    fn rows(&mut self, key: &ThreadKey, rows: Vec<ThreadItem>, cx: &mut Context<Self>) {
+        let mut io = self.io(cx);
+        if self.controller.rows(key, rows, &mut io) {
+            self.dirty = true;
+            cx.notify();
         }
+    }
+
+    fn lead_rows(&mut self, rows: Vec<ThreadItem>, cx: &mut Context<Self>) {
+        self.controller.lead_rows(rows);
         self.dirty = true;
-        if stands {
-            self.relist(cx);
-        }
         cx.notify();
     }
 
     pub fn pick_run(&mut self, key: ThreadKey, cx: &mut Context<Self>) {
-        self.run = Some(key.clone());
-        self.path.clear();
-        self.reveal = Some(key);
+        self.controller.select_run(key);
         self.sync(cx);
         self.read_older(cx);
         self.dirty = true;
@@ -422,7 +285,7 @@ impl ThreadPane {
     }
 
     pub fn follow_newest(&mut self, cx: &mut Context<Self>) {
-        if self.path.is_empty() && self.run.take().is_some() {
+        if self.controller.follow_newest() {
             self.sync(cx);
         }
         self.list.set_follow_mode(FollowMode::Tail);
@@ -430,106 +293,47 @@ impl ThreadPane {
     }
 
     fn open_child_from(&mut self, index: usize, call: &str, cx: &mut Context<Self>) {
-        if let Some(row) = self.drawn.get(index)
-            && let Some(info) = self
-                .infos
-                .iter()
-                .find(|info| row.shown.key.starts_with(&format!("{}:", info.key)))
-        {
-            self.run = Some(info.key.clone());
+        let row = self
+            .drawn
+            .get(index)
+            .map_or(call, |d| d.shown.key.as_str())
+            .to_owned();
+        let runs = self.runs(cx);
+        if self.controller.open_child(&row, &runs) {
+            self.sync(cx);
+            cx.notify();
         }
-        self.open_child(call, cx);
-    }
-
-    pub fn open_child(&mut self, call: &str, cx: &mut Context<Self>) {
-        let Some(parent) = self.shown_key(cx) else {
-            return;
-        };
-        if parent.is_child() {
-            return;
-        }
-        let key = parent.child(call.to_owned());
-        self.run.get_or_insert_with(|| parent.clone());
-        self.path.push(key);
-        self.sync(cx);
-        cx.notify();
     }
 
     pub fn back(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.path.pop().is_none() {
+        if !self.controller.back() {
             return false;
         }
-        self.unpin_at_the_run();
         self.sync(cx);
         cx.notify();
         true
     }
 
     pub fn go_to(&mut self, depth: usize, cx: &mut Context<Self>) {
-        self.path.truncate(depth);
-        self.unpin_at_the_run();
+        self.controller.go_to(depth);
         self.sync(cx);
         cx.notify();
     }
 
-    fn unpin_at_the_run(&mut self) {
-        if self.path.is_empty() {
-            self.run = None;
-        }
-    }
-
     pub fn toggle(&mut self, key: &str, cx: &mut Context<Self>) {
-        let Some(thread) = self.loaded.as_ref().map(|l| l.key.clone()) else {
-            return;
-        };
-        self.dirty = true;
-        let open = self.expanded.entry(Self::fold_bucket(&thread)).or_default();
-        if !open.remove(key) {
-            open.insert(key.to_owned());
+        if self.controller.toggle(key) {
+            self.dirty = true;
+            cx.notify();
         }
-        cx.notify();
     }
 
     fn read_older(&mut self, cx: &mut Context<Self>) {
-        if !self.path.is_empty() || self.reading.is_some() || self.history_error.is_some() {
+        if self.controller.history_error().is_some() {
             return;
         }
-        let Some(root) = self.root(cx) else { return };
         let runs = self.runs(cx);
-        let next = runs
-            .active
-            .iter()
-            .chain(&runs.earlier)
-            .filter(|info| {
-                info.key != root
-                    && !self.history.contains_key(&info.key)
-                    && !self.concurrent.contains_key(&info.key)
-            })
-            .max_by_key(|info| {
-                (
-                    self.reveal.as_ref() == Some(&info.key),
-                    info.started,
-                    info.key.run,
-                )
-            });
-        let Some(info) = next else { return };
-        let key = info.key.clone();
-        let project = self.project;
-        let client = self.session.read(cx).client().clone();
-        self.reading = Some(cx.spawn(async move |this, cx| {
-            let result = tv::read_run(&client, project, &key).await;
-            let _ = this.update(cx, |pane, cx| {
-                pane.reading = None;
-                match result {
-                    Ok(view) => {
-                        pane.history.insert(key, view);
-                    }
-                    Err(err) => pane.history_error = Some(err.to_string()),
-                }
-                pane.dirty = true;
-                cx.notify();
-            });
-        }));
+        let mut io = self.io(cx);
+        self.controller.read_older(&runs, &mut io);
     }
 
     pub fn set_raw(&mut self, on: bool, cx: &mut Context<Self>) {
@@ -545,13 +349,11 @@ impl ThreadPane {
     }
 
     pub fn has_terminal(&self, cx: &gpui::App) -> bool {
-        self.root(cx)
-            .and_then(|k| self.info(&k))
-            .is_some_and(|i| i.terminal)
+        self.controller.has_terminal(&self.runs(cx))
     }
 
     fn ensure_raw(&mut self, cx: &mut Context<Self>) {
-        let Some(root) = self.root(cx) else {
+        let Some(root) = self.controller.root(&self.runs(cx)) else {
             self.raw = None;
             return;
         };
@@ -570,10 +372,11 @@ impl ThreadPane {
             return;
         }
         self.raw = None;
-        if !self.info(&root).is_some_and(|i| i.terminal) {
+        if !self.controller.info(&root).is_some_and(|i| i.terminal) {
             return;
         }
         let chrome = self
+            .controller
             .info(&root)
             .and_then(|i| i.harness)
             .and_then(|h| {
@@ -656,44 +459,8 @@ impl ThreadPane {
     ) {
         self.chat = Some((composer, main));
         self.dirty = true;
-        if self.lead_follow.is_none() {
-            let client = self.session.read(cx).client().clone();
-            let project = self.project;
-            self.lead_follow = Some(cx.spawn(async move |this, cx| {
-                let mut after: Option<Pos> = None;
-                let mut tries = 0u32;
-                loop {
-                    if let Ok(mut stream) = client
-                        .follow_thread(project, x100_core::thread::ThreadAddress::lead(), after)
-                        .await
-                    {
-                        tries = 0;
-                        let mut batch = Vec::new();
-                        while stream.next_batch(&mut batch).await > 0 {
-                            for (cursor, _) in &batch {
-                                after = *cursor;
-                            }
-                            let rows: Vec<ThreadItem> =
-                                batch.drain(..).map(|(_, row)| row).collect();
-                            if this
-                                .update(cx, |t, cx| {
-                                    for row in rows {
-                                        t.lead_view.push(row);
-                                    }
-                                    t.dirty = true;
-                                    cx.notify();
-                                })
-                                .is_err()
-                            {
-                                return;
-                            }
-                        }
-                    }
-                    tries += 1;
-                    tokio::time::sleep(backoff(tries)).await;
-                }
-            }));
-        }
+        let mut io = self.io(cx);
+        self.controller.follow_lead(&mut io);
     }
 
     fn rebuild(&mut self, cx: &gpui::App) {
@@ -704,23 +471,19 @@ impl ThreadPane {
             .session
             .read(cx)
             .project(self.project, |project, _| {
-                if let Some(loaded) = &self.loaded
-                    && loaded.key.is_child()
+                if let (Some(key), Some(view)) =
+                    (self.controller.loaded_key(), self.controller.view())
+                    && key.is_child()
                 {
-                    return tv::items(&loaded.view);
+                    return tv::items(view);
                 }
                 let mut older_unread = false;
                 let items = self
-                    .infos
+                    .controller
+                    .infos()
                     .iter()
                     .filter_map(|info| {
-                        let view = self
-                            .loaded
-                            .as_ref()
-                            .filter(|l| l.key == info.key)
-                            .map(|l| &l.view)
-                            .or_else(|| self.concurrent.get(&info.key).map(|l| &l.view))
-                            .or_else(|| self.history.get(&info.key));
+                        let view = self.controller.view_of(&info.key);
                         older_unread |= view.is_none()
                             && !info.key.is_child()
                             && tv::is_work(project, &info.key);
@@ -729,14 +492,14 @@ impl ThreadPane {
                     .flatten()
                     .collect();
                 if self.chat.is_some() {
-                    tv::merge_lead_view(items, &self.lead_view, project, older_unread)
+                    tv::merge_lead_view(items, self.controller.lead_view(), project, older_unread)
                 } else {
                     items
                 }
             })
             .unwrap_or_default();
         self.relayout(rows);
-        if let Some(key) = self.reveal.clone() {
+        if let Some(key) = self.controller.revealing().cloned() {
             let prefix = format!("{key}:");
             if let Some(ix) = self
                 .drawn
@@ -748,7 +511,7 @@ impl ThreadPane {
                     item_ix: ix,
                     offset_in_item: gpui::px(0.),
                 });
-                self.reveal = None;
+                self.controller.revealed();
             }
         }
     }
@@ -756,7 +519,7 @@ impl ThreadPane {
     fn relayout(&mut self, rows: Vec<Shown>) {
         let open_in = |s: &Shown| -> Vec<String> {
             let mut keys: Vec<String> = Vec::new();
-            if self.is_open(&s.key) {
+            if self.controller.is_open(&s.key) {
                 keys.push(s.key.clone());
             }
             if let Item::Group(g) = &s.item {
@@ -764,7 +527,7 @@ impl ThreadPane {
                     g.parts
                         .iter()
                         .map(|p| format!("{}:{}", s.key, p.key()))
-                        .filter(|k| self.is_open(k)),
+                        .filter(|k| self.controller.is_open(k)),
                 );
             }
             keys
@@ -814,13 +577,13 @@ impl ThreadPane {
         let live = self
             .shown_key(cx)
             .as_ref()
-            .and_then(|key| self.info(key))
+            .and_then(|key| self.controller.info(key))
             .is_some_and(tv::live);
         self.drawn
             .iter()
             .map(|drawn| {
                 let s = &drawn.shown;
-                let open = self.is_open(&s.key);
+                let open = self.controller.is_open(&s.key);
                 match &s.item {
                     Item::Posted(post) => ItemShown {
                         kind: "message",
@@ -889,7 +652,7 @@ impl ThreadPane {
     }
 
     fn part_lines(&self, key: &str, part: &Part) -> Vec<String> {
-        let open = self.is_open(&format!("{key}:{}", part.key()));
+        let open = self.controller.is_open(&format!("{key}:{}", part.key()));
         match part {
             Part::Thinking { text, .. } => {
                 let mut rows = vec![format!("thinking: {}", tv::first_line(text))];
@@ -919,8 +682,8 @@ impl ThreadPane {
     }
 
     pub fn latest_thought(&self) -> Option<String> {
-        let loaded = self.loaded.as_ref()?;
-        loaded.view.blocks.iter().rev().find_map(|b| match b {
+        let view = self.controller.view()?;
+        view.blocks.iter().rev().find_map(|b| match b {
             x100_core::thread::Block::Text(_, t) | x100_core::thread::Block::Thinking(_, t) => t
                 .lines()
                 .rev()
@@ -933,7 +696,7 @@ impl ThreadPane {
 
     pub fn title_text(&self, cx: &gpui::App) -> Option<String> {
         let key = self.shown_key(cx)?;
-        let info = self.info(&key)?;
+        let info = self.controller.info(&key)?;
         self.session.read(cx).project(self.project, |p, d| {
             x100_client::thread_view::header(p, d, info).title
         })
@@ -944,10 +707,7 @@ impl ThreadPane {
     }
 
     pub fn trail(&self, cx: &gpui::App) -> Vec<ThreadKey> {
-        self.root(cx)
-            .into_iter()
-            .chain(self.path.iter().cloned())
-            .collect()
+        self.controller.trail(&self.runs(cx))
     }
 
     pub fn run_keys(&self, cx: &gpui::App) -> Vec<(ThreadKey, bool)> {
@@ -960,10 +720,9 @@ impl ThreadPane {
     }
 
     pub fn foot(&self, cx: &gpui::App) -> Option<tv::Foot> {
-        let loaded = self.loaded.as_ref()?;
-        let info = self.info(&loaded.key)?;
+        let info = self.controller.info(self.controller.loaded_key()?)?;
         let _ = cx;
-        Some(tv::foot(info, &loaded.view))
+        Some(tv::foot(info, self.controller.view()?))
     }
 
     pub fn raw_terminal(&self) -> Option<Entity<TerminalView>> {

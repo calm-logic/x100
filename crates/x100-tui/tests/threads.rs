@@ -182,7 +182,7 @@ impl Open {
             .app
             .project_ui()
             .and_then(|u| u.agent.as_ref())
-            .map_or(0, |a| a.thread.path.len())
+            .map_or(0, |a| a.thread.path().len())
     }
 
     fn wait_for_runs_of(&mut self, calls: &[&str]) {

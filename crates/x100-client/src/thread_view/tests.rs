@@ -1,32 +1,14 @@
 use super::*;
+use crate::fixtures::{info, run_item};
 use serde_json::Value;
-use x100_core::thread::{
-    Capture, ItemBody, Pos, SubEnd, ThreadItem, ThreadKind, ThreadState, Visibility,
-};
+use x100_core::thread::{ItemBody, Pos, SubEnd, ThreadItem, ThreadKind, ThreadState, Visibility};
 use x100_core::time::Timestamp;
 
 fn view(items: Vec<ItemBody>) -> View {
     let mut v = View::default();
     for (i, body) in items.into_iter().enumerate() {
-        let at = Timestamp::from_millis(1_000 + i as u64);
-        v.push(ThreadItem {
-            thread: "run:test".into(),
-            position: Pos(i as u64 + 1),
-            thread_kind: ThreadKind::Run,
-            run_id: None,
-            task_id: None,
-            agent_id: None,
-            lease: None,
-            parent_call: None,
-            turn: Some(1),
-            author: "agent".into(),
-            at,
-            visibility: Visibility::RunPrivate,
-            item_id: format!("i-{i}"),
-            streaming: false,
-            read_state: None,
-            body,
-        });
+        let n = i as u64;
+        v.push(run_item(n + 1, 1_000 + n, format!("i-{i}"), body));
     }
     v
 }
@@ -211,29 +193,6 @@ fn a_thought_shows_its_first_line() {
         first_line("\n  **Checking the schema**\nThen the rest."),
         "Checking the schema"
     );
-}
-
-fn info(run: u128, state: ThreadState, started: u64) -> ThreadInfo {
-    ThreadInfo {
-        key: ThreadKey::run(
-            x100_core::id::AgentId::from_u128(1),
-            x100_core::id::RunId::from_u128(run),
-        ),
-        run: None,
-        task: None,
-        harness: None,
-        model: None,
-        effort: None,
-        started: Some(Timestamp::from_millis(started)),
-        ended: None,
-        state,
-        how: None,
-        entries: 0,
-        capture: Capture::Whole,
-        kind: None,
-        description: None,
-        terminal: false,
-    }
 }
 
 #[test]

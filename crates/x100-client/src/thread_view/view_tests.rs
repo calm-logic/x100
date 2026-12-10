@@ -1,8 +1,9 @@
 use super::*;
+use crate::fixtures::{info, run_item};
 use serde_json::json;
-use x100_core::id::{ActionId, AgentId, RunId};
+use x100_core::id::ActionId;
 use x100_core::thread::{
-    ActionStep, Capture, ItemBody, Pos, ThreadItem, ThreadKind, ThreadState, Visibility,
+    ActionStep, ItemBody, Pos, ThreadItem, ThreadKind, ThreadState, Visibility,
 };
 
 struct Thread {
@@ -20,24 +21,12 @@ impl Thread {
 
     fn push(&mut self, body: ItemBody) -> &mut Thread {
         self.next += 1;
-        self.view.push(ThreadItem {
-            thread: "run:test".into(),
-            position: Pos(self.next),
-            thread_kind: ThreadKind::Run,
-            run_id: None,
-            task_id: None,
-            agent_id: None,
-            lease: None,
-            parent_call: None,
-            turn: Some(1),
-            author: "agent".into(),
-            at: Timestamp::from_millis(1_000 + self.next),
-            visibility: Visibility::RunPrivate,
-            item_id: format!("i-{}", self.next),
-            streaming: false,
-            read_state: None,
+        self.view.push(run_item(
+            self.next,
+            1_000 + self.next,
+            format!("i-{}", self.next),
             body,
-        });
+        ));
         self
     }
 
@@ -340,23 +329,7 @@ fn a_completed_turn_draws_no_separator_so_its_work_joins_the_next_turns() {
 #[test]
 fn a_run_change_divides_groups() {
     let p = ProjectState::fold(&x100_core::testing::fernleaf().log).expect("the log folds");
-    let info = |run: u128, started: u64| ThreadInfo {
-        key: ThreadKey::run(AgentId::from_u128(1), RunId::from_u128(run)),
-        run: None,
-        task: None,
-        harness: None,
-        model: None,
-        effort: None,
-        started: Some(Timestamp::from_millis(started)),
-        ended: None,
-        state: ThreadState::Ended,
-        how: None,
-        entries: 0,
-        capture: Capture::Whole,
-        kind: None,
-        description: None,
-        terminal: false,
-    };
+    let info = |run: u128, started: u64| info(run, ThreadState::Ended, started);
     let mut first = Thread::new();
     first.call("a", "Bash");
     let mut second = Thread::new();

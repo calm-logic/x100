@@ -1,4 +1,6 @@
 mod calls;
+#[cfg(test)]
+mod fixtures;
 mod integrations;
 mod manager;
 mod platform;
@@ -17,6 +19,7 @@ pub mod roadmap;
 pub mod stack;
 pub mod task_view;
 pub mod team_view;
+pub mod thread_controller;
 pub mod thread_view;
 pub mod threads;
 pub mod throughput;

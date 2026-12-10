@@ -4480,6 +4480,24 @@ Neither interface holds logic of its own beyond drawing and input.
   `x100-client::timeline` its timeline layout, for both interfaces; the app's `tasks` module draws the table, the
   timeline (`tasks/timeline_view.rs`) and the chart (`tasks/chart.rs`), the two last from the daemon's
   `tasks.times` and `tasks.series`.
+- **As built (K6a, 2026-12-10).** One thread controller, `x100-client::thread_controller::ThreadController`,
+  decides an agent's thread for both interfaces: the listing of the agent's runs, the run shown and the run pinned
+  (`select_run`, `follow_newest`), the trail into a subagent's thread and back (`open_child`, `back`, `go_to`), the
+  fold keys (one set for the runs, one per subagent thread), the older pages read as the reader scrolls up
+  (`read_older`, `older_arrived`), the follows of the shown run and of the other live runs, and the lead stream.
+  Its selection is a run's `ThreadKey`; the agent only scopes the listing. Each interface implements its
+  `Adapter` (list, follow a run, follow the lead, read an older page) on its own runtime: the app's `ThreadPane`
+  with GPUI tasks, the terminal's `ThreadUi` with tokio tasks whose messages come back through its event loop.
+  One follow loop, `thread_controller::follow`, retries a lost follow from its last row after 0.5 s, doubling to
+  30 s. The interfaces keep drawing, input mapping, invalidation and the raw terminal, and each adds one guard
+  before an older page: the app reads none after a failed read until the reader scrolls to the top again, the
+  terminal none while the raw terminal is shown.
+- **The clients' modules (K6a).** No source file of `x100-client`, `x100-app` or `x100-tui` is over 1,000 lines.
+  `x100-client::thread_view` keeps the rows of a thread and has `group` (work groups and their call lines) and
+  `runs` (the run listing, headers, foots and subagent states); `wording` has `actions`, `leases`, `project`
+  (settings, project setup and jobs) and `tasks`. In the app, `settings` has `connect` (the harness connect form)
+  and `draw`; `tasks`, `chat/model_picker` and `team/threads` each have a `draw`; `select` has `text` (selectable
+  text) and `input` has `field` (the text field element).
 - Settings has Integrations, the project's Homebox link and Deploy now. The Homebox key is typed masked. GitHub's
   sign-in by code is offered where the daemon offers it and is untested.
 - **proposed (2026-11-20)** Settings for every project. `x100-client::daemon_settings` holds the daemon's
