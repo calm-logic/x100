@@ -5,6 +5,39 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Follow-ups after the objective removal (2026-12-09).** On `t3/491d1727` after 2191add3, four parts with the
+  owner's decisions of 2026-12-09.
+  - A new project's first task is never blocked by specs. While specs are on and neither main nor the caller's
+    committed branch holds a spec file (a Markdown file with a heading under the spec folder), a top-level
+    `raise_task` needs no link (`x100-orch::specs::on_record`, `tree::raised`). Once one exists, a raise without a
+    link is refused naming the spec files. A link to a missing file or heading says to write it in the checkout,
+    commit it on the branch and raise the task again; the spec lands on main with the task's merge. The project
+    lead's guide says it may write a spec on its branch before the task that links it, and the start pack says
+    "PROJECT SPECS: none yet" when there is no spec file. Tests in `x100-orch` `spec_links` (three, each failed
+    on 2191add3) and `pack::tests` (failed on the old pack).
+  - A builder's new task wakes an idle project lead. `builder_issues::create` delivers the notice as a waking item
+    when the task is not assigned to the builder and the project lead is planned or idle; created while the lead
+    is at work or waiting, it is passive, as edits are. `x100-orch` `builder_task_wakes` failed on 2191add3 (the
+    lead never woke) and passes 5 of 5. The benchmark runner gives each round with `tasks.create`, titled "Round
+    N: raise B, flat for F" and asking the text solo gets; the product build's fake project lead takes it up with
+    `start_task`. The climb test now asserts a team run records no `Corrected` signal: it failed on the old runner
+    (4 in the evolving run) and passes. The bench profile's 15 tests pass with their expected numbers unchanged.
+  - Lighter test runs. The daemon's runtime has four worker threads and its relay one; every multi-thread tokio
+    test and the test runtimes of the app and terminal interface have two. 23 x100d test binaries and x100-mcp's
+    `builder`, whose fake connections start bubblewrap sandboxes, joined the `sandbox` nextest group. On x100d's
+    tests, from a load under 5: peak threads for the user 815 before, 613 and 511 after; peak running/total
+    tasks in `/proc/loadavg` 32/2750 before, 11/2686 and 15/2496 after; peak one-minute load 12.0 before, 5.8 and
+    4.6 after; nextest's time 110 s before, 94 s after. The first after run had two known flakes
+    (`archive_unarchive_and_delete_project_respects_remote_cleanup_scope`,
+    `a_reference_works_only_where_allowed_and_the_value_is_found_nowhere`, both recorded failing once before);
+    the second passed 181 of 181.
+  - The store's crash test. The test's writer named each thread item `appender:{i}:{ms}`, with `i` restarting in
+    each killed child and `ms` from the wall clock, which on WSL2 steps back about 3.5 s every 30 s or so. A
+    repeated name is the same item to the store, which returns the earlier item's position, as designed, so the
+    test saw a number far below the one it expected. The writer now names each item by the sequence number of
+    the event it committed just before, which no later child can repeat. The test passed 50 of 50 alone after the change (989 s, so many clock steps fell inside its runs); it was not reproduced alone before the change in 30 runs on a quiet machine, which matches a failure that needs a backward step to land inside a run.
+  - Checks. `cargo build --workspace`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --check` pass. Nextest one crate at a time through `scripts/test.sh -- -p`: x100-orch 450, x100d 181, x100-mcp 32, x100-tui 87, x100-app 149 (one `#[ignore]` skipped), x100-store 94, x100-bench 24, x100-skills 17, x100-orchestrate 44, x100-recorder 6, x100-sandbox 32 (23 filtered or ignored), and the bench profile's 15. None skipped through `X100_SKIP`. Not run: `scripts/test.sh` as a whole and the doc tests (the orchestrator runs them). Tests left in a capped group of their own though they start sandboxes: x100-tui and x100-app tests (`tui`, `app`), x100d `capacity` (`real-clock`), `terminal` and `sandbox_real` (`real-cli`), `toolchain` (`browser`); groups are exclusive, so moving them would merge two caps. Not verified on macOS.
+
 - **The objective removed (owner, 2026-12-09).** On `t3/c2975b97` after a727a922. The owner's decision, "remove the
   test and the 'objective' feature", overrides the decided paragraphs of 2026-11-17 that described it.
   - Gone: `x100-core::objective` (the setting, `Direction`, `EvalOutcome`, the round machine and its states), the
@@ -63,15 +96,17 @@ for the session that orchestrates it. The full running log, run by run, is in `g
       shared with the bench), with a test. ARCHITECTURE's owner's defaults are numbered 1 to 19 again; the
       decided benchmark-runner paragraph is back word for word, and PRODUCT's sentence on the runner's scoring
       is a bullet of its own, proposed.
-    - Not done: the runner still starts each round with a builder's message, which x100 records as a correction
-      of the project lead's last report. A builder's task from `tasks.create` records nothing, but its notice
-      starts no turn (decided, owner, 2026-12-03), so the project lead never took the round up and the run went
-      idle after round 1; every other way the builder wakes the project lead records a signal. Changing either
-      rule waits for the owner. BENCHMARK's risks say so.
+    - The bench's false correction (the runner started each round with a builder's message, recorded as a
+      correction of the project lead's last report) is fixed by the follow-ups below: a builder's new task now
+      wakes an idle project lead (owner, 2026-12-09), and the runner gives each round as one.
     - Checks: build, clippy and fmt pass. Nextest one crate at a time: x100-core 279, x100-client 112,
       x100-mcp 32, x100-orch 446, x100-tui 87, x100-app 149, x100-proto 25, x100-bench 24, x100d 181 and
       x100-store 94 with the new fixtures; the bench profile's 15 (climb, endings, reach, fair, suite). Skipped
       only `#[ignore]` tests. Not run: `scripts/test.sh` as a whole, the doc tests. Not verified on macOS.
+    - The orchestrator's run of 2191add3: `cargo build --workspace` passes; `scripts/test.sh` passed 1,871 of
+      1,872 (40 skipped, none for prerequisites); the one failure was x100-store `crash`
+      (`every_event_and_entry_a_killed_writer_reported_is_there_after_reopening`), fixed by the follow-ups below.
+      The doc tests, clippy and fmt pass.
 - **K5b2 repair batch (2026-12-09).** On `t3/8b9570fa` after ebaebfc4, from the independent review's "accept after
   fixes" and the orchestrator's full run (1917 of 1918), with two owner decisions of 2026-12-09.
   - Scheduled delegations. `ProjectState::over_bounds` is the one check of `max_delegation_depth` and

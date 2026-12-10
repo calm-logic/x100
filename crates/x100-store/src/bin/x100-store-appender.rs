@@ -73,8 +73,10 @@ fn main() {
         } else {
             vec![(Actor::Daemon, ProjectEvent::PreviewSet { url })]
         };
+        let mut last = 0;
         for e in store.log.append_all(events).expect("appends") {
             writeln!(out, "event {}", e.seq.0).expect("stdout");
+            last = e.seq.0;
         }
         out.flush().expect("flush");
         let key = ThreadKey::run(lead, lease.run);
@@ -82,7 +84,7 @@ fn main() {
             &key,
             lease,
             lease.run,
-            format!("appender:{i}:{}", SystemClock.now().as_millis()),
+            format!("appender:{last}"),
             SystemClock.now(),
             ItemBody::Text {
                 text: format!("line {i}"),
