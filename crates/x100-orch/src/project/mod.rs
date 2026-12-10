@@ -178,7 +178,6 @@ impl Loop {
             let mut events = settle::reconcile(s, clock);
             events.extend(crate::decide::unfinished(s, clock));
             events.extend(crate::reflect::schedule_job(s, clock));
-            events.extend(crate::tools::promoted(s, clock));
             events.extend(crate::watchdog::armed(s, clock, limits));
             events
         })

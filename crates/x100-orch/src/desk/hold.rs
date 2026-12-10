@@ -246,7 +246,7 @@ impl Desk {
                     return (Vec::new(), Vec::new(), None);
                 }
                 let text = pack::turn_input(s, agent, task, &still, &ready.notes);
-                let acting = s.lease(lease).and_then(|d| d.task).or(task);
+                let acting = s.acting_now(lease).or(task);
                 let stored_text = redactor.redact_str(&text);
                 let first_id = still[0];
                 let (kind, read_state, source, via) = match which {
@@ -290,6 +290,10 @@ impl Desk {
                         event: LeaseEvent::ItemsGiven { given: still, via },
                     },
                 ));
+                events.extend(s.starts_on_given(lease).map(|task| {
+                    let event = x100_core::task::TaskEvent::Started;
+                    (Actor::Daemon, ProjectEvent::Task { task, event })
+                }));
                 (events, vec![item], Some(text))
             })
         })

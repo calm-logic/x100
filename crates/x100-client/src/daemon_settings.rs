@@ -95,7 +95,6 @@ pub enum Field {
     DefaultWaitDeadline,
     MinimumRepeat,
     StuckReviewAfter,
-    StuckQueueAfter,
     StuckConnectionAfter,
     StuckRenudgeAfter,
     SandboxPrograms,
@@ -112,7 +111,7 @@ const DAEMON_ROOT: &str = "~/x100, or the folder the daemon was started with";
 const OWN_SLOTS: &str = "x100's own, in its data folder";
 
 impl Field {
-    pub const ALL: [Field; 32] = [
+    pub const ALL: [Field; 31] = [
         Field::RetireAtContext,
         Field::CompactAtContext,
         Field::RetireAfterTasks,
@@ -135,7 +134,6 @@ impl Field {
         Field::DefaultWaitDeadline,
         Field::MinimumRepeat,
         Field::StuckReviewAfter,
-        Field::StuckQueueAfter,
         Field::StuckConnectionAfter,
         Field::StuckRenudgeAfter,
         Field::SandboxPrograms,
@@ -168,10 +166,7 @@ impl Field {
             | F::BuildOutputCap
             | F::BuildCleanupMargin => Group::Room,
             F::DefaultWaitDeadline | F::MinimumRepeat => Group::Scheduling,
-            F::StuckReviewAfter
-            | F::StuckQueueAfter
-            | F::StuckConnectionAfter
-            | F::StuckRenudgeAfter => Group::Stuck,
+            F::StuckReviewAfter | F::StuckConnectionAfter | F::StuckRenudgeAfter => Group::Stuck,
             F::SandboxPrograms
             | F::RunWithoutSandbox
             | F::BuildSlots
@@ -204,7 +199,6 @@ impl Field {
             | F::DefaultWaitDeadline
             | F::MinimumRepeat
             | F::StuckReviewAfter
-            | F::StuckQueueAfter
             | F::StuckConnectionAfter
             | F::StuckRenudgeAfter => Kind::Time,
             F::MemoryFloor
@@ -241,7 +235,6 @@ impl Field {
             F::DefaultWaitDeadline => "A wait with no deadline ends after",
             F::MinimumRepeat => "Shortest repeat",
             F::StuckReviewAfter => "A report unreviewed is stuck after",
-            F::StuckQueueAfter => "Queued work is stuck after",
             F::StuckConnectionAfter => "A wait for a connection is stuck after",
             F::StuckRenudgeAfter => "Tell an agent again after",
             F::SandboxPrograms => "Also shown to every sandbox",
@@ -334,10 +327,6 @@ impl Field {
                 "How long a task may wait for its delegator's review before the watchdog tells \
                  the delegator: a failed report, or one with nothing under it still going."
             }
-            F::StuckQueueAfter => {
-                "How long tasks may wait in a busy agent's queue before the watchdog tells the \
-                 agent that delegated them, with the queue's depth and order."
-            }
             F::StuckConnectionAfter => {
                 "How long an agent may wait for a connection past when it was expected to start, or \
                  be held after its connections kept failing, before the watchdog tells its delegator."
@@ -423,7 +412,6 @@ impl Field {
             F::DefaultWaitDeadline => words::duration(s.default_wait_deadline),
             F::MinimumRepeat => words::duration(s.minimum_repeat.get()),
             F::StuckReviewAfter => words::duration(s.stuck_review_after),
-            F::StuckQueueAfter => words::duration(s.stuck_queue_after),
             F::StuckConnectionAfter => words::duration(s.stuck_connection_after),
             F::StuckRenudgeAfter => words::duration(s.stuck_renudge_after),
             F::SandboxPrograms if s.sandbox_programs.is_empty() => "none".to_owned(),
@@ -474,7 +462,6 @@ impl Field {
             F::DefaultWaitDeadline => "default_wait_deadline",
             F::MinimumRepeat => "minimum_repeat",
             F::StuckReviewAfter => "stuck_review_after",
-            F::StuckQueueAfter => "stuck_queue_after",
             F::StuckConnectionAfter => "stuck_connection_after",
             F::StuckRenudgeAfter => "stuck_renudge_after",
             F::SandboxPrograms => "sandbox_programs",
@@ -531,7 +518,6 @@ impl Field {
             F::DefaultWaitDeadline => S::DefaultWaitDeadline(s.default_wait_deadline),
             F::MinimumRepeat => S::MinimumRepeat(s.minimum_repeat),
             F::StuckReviewAfter => S::StuckReviewAfter(s.stuck_review_after),
-            F::StuckQueueAfter => S::StuckQueueAfter(s.stuck_queue_after),
             F::StuckConnectionAfter => S::StuckConnectionAfter(s.stuck_connection_after),
             F::StuckRenudgeAfter => S::StuckRenudgeAfter(s.stuck_renudge_after),
             F::SandboxPrograms => S::SandboxPrograms(s.sandbox_programs.clone()),
@@ -581,7 +567,6 @@ impl Field {
                 Interval::new(time(text)?).map_err(|_| "A repeat must be above zero".to_owned())?,
             ),
             F::StuckReviewAfter => S::StuckReviewAfter(time(text)?),
-            F::StuckQueueAfter => S::StuckQueueAfter(time(text)?),
             F::StuckConnectionAfter => S::StuckConnectionAfter(time(text)?),
             F::StuckRenudgeAfter => S::StuckRenudgeAfter(time(text)?),
             F::SandboxPrograms => S::SandboxPrograms(path_list(text)),
@@ -847,7 +832,6 @@ mod tests {
             last_turn_limit: Duration::from_secs(240),
             turns_without_progress: 5,
             stuck_review_after: Duration::from_secs(1800),
-            stuck_queue_after: Duration::from_secs(3 * 3600),
             stuck_connection_after: Duration::from_secs(2 * 3600),
             stuck_renudge_after: Duration::from_secs(8 * 3600),
             cool_off: Duration::from_secs(1200),

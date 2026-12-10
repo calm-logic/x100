@@ -179,7 +179,6 @@ fn all_settings(s: &DaemonSettings) -> Vec<DaemonSetting> {
         D::LastTurnLimit(s.last_turn_limit),
         D::TurnsWithoutProgress(s.turns_without_progress),
         D::StuckReviewAfter(s.stuck_review_after),
-        D::StuckQueueAfter(s.stuck_queue_after),
         D::StuckConnectionAfter(s.stuck_connection_after),
         D::StuckRenudgeAfter(s.stuck_renudge_after),
         D::CoolOff(s.cool_off),

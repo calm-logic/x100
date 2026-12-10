@@ -164,6 +164,11 @@ pub(super) fn delegate(
             continues: reuse,
         }),
     ));
+    events.push(deliver(
+        at.ctx.clock,
+        assignee,
+        InboxItem::Task { task: id },
+    ));
     if !priority.is_normal() {
         events.push(task_event(
             Actor::Agent(me),
@@ -993,14 +998,10 @@ pub(super) fn raise(
         Some(lead) => crate::builder::the_leads(at.state, lead),
         None => Opening::Raised,
     };
-    let planned = opening == Opening::Raised;
     let mut events = vec![(
         Actor::Agent(at.id()),
         ProjectEvent::TaskOpened { task, opening },
     )];
-    if !planned {
-        events.push(crate::builder::held_by_lead(id));
-    }
     if let Some(size) = size {
         events.push(task_event(
             Actor::Agent(at.id()),
@@ -1333,19 +1334,6 @@ fn last_child_in(state: &ProjectState, task: TaskId) -> Option<(TaskId, AgentId)
         .filter(|c| **c != task)
         .all(|c| state.task(*c).is_none_or(|r| r.state.is_finished()))
         .then_some((parent, holder))
-}
-
-pub(crate) fn promoted(state: &ProjectState, clock: &dyn Clock) -> Events {
-    state
-        .promotions()
-        .into_iter()
-        .flat_map(|(task, agent)| {
-            [
-                task_event(Actor::Daemon, task, TaskEvent::Scheduled),
-                deliver(clock, agent, InboxItem::Task { task }),
-            ]
-        })
-        .collect()
 }
 
 pub(crate) fn report_failed(

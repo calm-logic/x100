@@ -988,7 +988,6 @@ fn task_event(n: &Names, task: TaskId, event: &TaskEvent) -> String {
             n.agent(a.assignee)
         ),
         TaskEvent::Started => format!("Started {title}: In progress"),
-        TaskEvent::Scheduled => format!("Started its assignee on {title}: it had room"),
         TaskEvent::ProgressNoted(p) => match p.done {
             Some(done) => format!(
                 "Progress on {title}, {}%: {}",

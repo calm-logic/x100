@@ -344,3 +344,82 @@ async fn a_task_the_lead_raises_while_at_work_waits_pending_behind_that_work() {
     );
     w.finish().await;
 }
+
+const IN_ONE_TURN: &str = r#"
+[harness]
+name = "fake-one-turn"
+supports = { holds_calls = true }
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Ship the shop" }
+steps = [
+  { call = { task = { raise = { title = "Shop", ask = "Ship the shop.", attachments = [] } } }, save = "shop" },
+  { call = { delegate = { name = "Coder", task = { new = { title = "Part X", ask = "Build X.", attachments = [], parent = "{{shop.task}}" } }, effort = "low" } }, save = "x" },
+  { call = { wait = { task = "{{shop.task}}", progress = { note = "Coder has X." } } } },
+  { call = { review = { task = "{{x.task}}", verdict = "accept" } } },
+  { call = { report = { task = "{{shop.task}}", outcome = "completed", summary = "The shop is in.", no_evidence = "Nothing to show." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Part X" }
+steps = [
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "X is in.", no_evidence = "Nothing to show." } } },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "Noted." }]
+"#;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_task_the_lead_raises_and_works_in_one_turn_starts_on_the_answer_to_its_wait() {
+    let mut setup = Setup::new(IN_ONE_TURN);
+    setup.serial = false;
+    let w = World::new(setup).await;
+    w.say("Ship the shop").await;
+    w.until("the shop is reported", |s| {
+        titled(s, "Shop")
+            .is_some_and(|t| matches!(s.task(t).unwrap().state, TaskState::InReview(..)))
+    })
+    .await;
+    let log = w.log();
+    let s = w.state();
+    let shop = titled(&s, "Shop").unwrap();
+    let started = started_at(&log, shop);
+    assert!(
+        matches!(
+            &log[started - 1].event,
+            ProjectEvent::Lease {
+                event: LeaseEvent::ItemsGiven { .. },
+                ..
+            }
+        ),
+        "the shop starts in the commit that gives the lead its wait's answer: {:?}",
+        log[started - 1].event
+    );
+    let reported = log
+        .iter()
+        .position(|e| {
+            matches!(&e.event, ProjectEvent::Task { task, event: TaskEvent::Reported(_) } if *task == shop)
+        })
+        .unwrap();
+    assert!(started < reported, "In progress before its report");
+    let lead_turns = log[..reported]
+        .iter()
+        .filter(|e| {
+            matches!(&e.event, ProjectEvent::Lease { lease, event: LeaseEvent::TurnStarted { .. } }
+                if s.lease(*lease).is_some_and(|d| d.run.agent == s.project().unwrap().lead))
+        })
+        .count();
+    assert_eq!(
+        lead_turns, 1,
+        "raised, delegated, waited on and reported in one turn"
+    );
+}

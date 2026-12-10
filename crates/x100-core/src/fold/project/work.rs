@@ -208,15 +208,11 @@ impl ProjectState {
         if let Some(a) = state.assignment() {
             self.gate.assigned(a.assignee);
         }
-        if let Some(agent) = state.worked_by() {
-            self.agent_mut(agent)?.open_tasks.push(task.id);
+        if let Some(agent) = held_by(&state) {
+            self.agent_mut(agent)?.open_tasks.insert(0, task.id);
             ch.part(ProjectPart::Team).record(Record::Agent(agent));
         }
-        let queued = queued_with(&state);
-        if let Some(a) = queued {
-            self.agent_mut(a)?.queued.push(task.id);
-            ch.part(ProjectPart::Team).record(Record::Agent(a));
-        }
+        let pending = matches!(state, TaskState::Pending(_));
         self.tasks.insert(
             task.id,
             TaskRecord {
@@ -227,11 +223,10 @@ impl ProjectState {
                 task: task.clone(),
                 state,
                 opened: s.at,
-                queued: queued.map(|_| Queueing {
+                queued: pending.then_some(Queueing {
                     seq: s.seq,
                     at: s.at,
                 }),
-                scheduled: None,
                 seq: self.tasks.len(),
                 progress: None,
                 handed_notes: BTreeMap::new(),
@@ -321,30 +316,8 @@ impl ProjectState {
         if let Some(a) = next.assignment() {
             self.gate.assigned(a.assignee);
         }
-        let (was_queued, now_queued) = (queued_with(&rec.state), queued_with(&next));
-        let scheduled = match event {
-            TaskEvent::BuilderReopened => None,
-            TaskEvent::Scheduled => next.assignment().map(|a| a.assignee),
-            TaskEvent::Delegated(_) if matches!(next, TaskState::Pending(_)) => None,
-            _ if next.assignment().map(|a| a.assignee)
-                != rec.state.assignment().map(|a| a.assignee) =>
-            {
-                next.assignment().map(|a| a.assignee)
-            }
-            _ => rec.scheduled,
-        };
-        let before = held_by(&rec.state, rec.scheduled);
-        let after = held_by(&next, scheduled);
-        if was_queued != now_queued {
-            if let Some(was) = was_queued {
-                self.agent_mut(was)?.queued.retain(|t| *t != id);
-                ch.part(ProjectPart::Team).record(Record::Agent(was));
-            }
-            if let Some(now) = now_queued {
-                self.agent_mut(now)?.queued.push(id);
-                ch.part(ProjectPart::Team).record(Record::Agent(now));
-            }
-        }
+        let before = held_by(&rec.state);
+        let after = held_by(&next);
         if before != after {
             if let Some(was) = before {
                 self.agent_mut(was)?.open_tasks.retain(|t| *t != id);
@@ -358,6 +331,11 @@ impl ProjectState {
                 }
                 ch.part(ProjectPart::Team).record(Record::Agent(now));
             }
+        } else if let (Some(now), TaskEvent::Started) = (after, event) {
+            let held = &mut self.agent_mut(now)?.open_tasks;
+            held.retain(|t| *t != id);
+            held.push(id);
+            ch.part(ProjectPart::Team).record(Record::Agent(now));
         }
         let reflection = self
             .reflection_of(id)
@@ -487,7 +465,6 @@ impl ProjectState {
         if let Some(note) = back_with.and_then(|agent| rec.handed_notes.remove(&agent)) {
             rec.progress = Some(note);
         }
-        rec.scheduled = scheduled;
         rec.state = next;
         ch.part(ProjectPart::Tasks)
             .part(ProjectPart::Team)
@@ -630,17 +607,10 @@ fn state_effort(opening: &Opening) -> Option<crate::effort::Effort> {
     }
 }
 
-fn held_by(state: &TaskState, scheduled: Option<AgentId>) -> Option<AgentId> {
-    match state {
-        TaskState::Pending(a) if scheduled == Some(a.assignee) => Some(a.assignee),
-        s => s.worked_by(),
-    }
-}
-
-fn queued_with(state: &TaskState) -> Option<AgentId> {
+fn held_by(state: &TaskState) -> Option<AgentId> {
     match state {
         TaskState::Pending(a) => Some(a.assignee),
-        _ => None,
+        s => s.worked_by(),
     }
 }
 

@@ -124,8 +124,6 @@ impl Writer<'_> {
     ) -> x100_store::Result<Vec<Envelope<ProjectEvent>>> {
         let mut appended = self.append_settled_with_items(events, items)?;
         if !appended.is_empty() {
-            let promoted = self.read(|s| crate::tools::promoted(s, &*self.ctx.clock));
-            appended.extend(self.append_settled_with_items(promoted, Vec::new())?);
             let limits = crate::watchdog::Limits::of(&(self.ctx.settings)());
             let armed = self.read(|s| crate::watchdog::armed(s, &*self.ctx.clock, limits));
             appended.extend(self.append_settled_with_items(armed, Vec::new())?);

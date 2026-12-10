@@ -13,11 +13,6 @@ pub enum StuckWork {
         failed: bool,
         since: Timestamp,
     },
-    Queue {
-        worker: AgentId,
-        tasks: Vec<TaskId>,
-        since: Timestamp,
-    },
     Room {
         agent: AgentId,
         held: bool,
@@ -39,7 +34,6 @@ pub enum StuckWork {
 #[serde(rename_all = "snake_case")]
 pub enum StuckKey {
     Review(TaskId),
-    Queue(AgentId),
     Room(AgentId),
     Open,
     Gone(TaskId),
@@ -49,7 +43,6 @@ impl StuckWork {
     pub fn key(&self) -> StuckKey {
         match self {
             StuckWork::Review { task, .. } => StuckKey::Review(*task),
-            StuckWork::Queue { worker, .. } => StuckKey::Queue(*worker),
             StuckWork::Room { agent, .. } => StuckKey::Room(*agent),
             StuckWork::Open { .. } => StuckKey::Open,
             StuckWork::Gone { task, .. } => StuckKey::Gone(*task),
@@ -59,7 +52,6 @@ impl StuckWork {
     pub fn since(&self) -> Timestamp {
         match self {
             StuckWork::Review { since, .. }
-            | StuckWork::Queue { since, .. }
             | StuckWork::Room { since, .. }
             | StuckWork::Open { since, .. }
             | StuckWork::Gone { since, .. } => *since,

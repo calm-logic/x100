@@ -82,16 +82,6 @@ pub(crate) fn the_leads(state: &ProjectState, lead: AgentId) -> Opening {
     Opening::Delegated(Assignment::new(Party::Builder, lead, builder_effort(state)))
 }
 
-pub(crate) fn held_by_lead(task: TaskId) -> (Actor, ProjectEvent) {
-    (
-        Actor::Daemon,
-        ProjectEvent::Task {
-            task,
-            event: x100_core::task::TaskEvent::Scheduled,
-        },
-    )
-}
-
 pub(crate) fn builder_effort(state: &ProjectState) -> Effort {
     state
         .project()

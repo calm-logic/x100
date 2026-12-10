@@ -148,7 +148,7 @@ impl ProjectState {
         let open_task = self
             .agents
             .get(&agent)
-            .and_then(|a| a.open_tasks.first().or(a.queued.first()).copied());
+            .and_then(|a| a.open_tasks.first().copied());
         let busy = NotReusable::agent_busy(
             self.open_runs_of(agent).next().map(|r| r.run.id),
             open_task,

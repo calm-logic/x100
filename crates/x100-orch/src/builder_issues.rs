@@ -138,9 +138,6 @@ fn create(
         false => Opening::Raised,
     };
     let mut events = vec![(Actor::Builder, ProjectEvent::TaskOpened { task, opening })];
-    if the_leads {
-        events.push(crate::builder::held_by_lead(id));
-    }
     if let Some(priority) = issue.priority {
         events.push((
             Actor::Builder,

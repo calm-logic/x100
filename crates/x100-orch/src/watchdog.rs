@@ -20,7 +20,6 @@ use x100_core::time::{Clock, Timestamp};
 use crate::ctx::Events;
 use crate::ids::new_id;
 use crate::settle::deliver;
-use crate::tools::promoted;
 
 pub(crate) const OPEN_TOO_LONG: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -29,7 +28,6 @@ const SETTLE: Duration = Duration::from_secs(10 * 60);
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Limits {
     review: Duration,
-    queue: Duration,
     lease: Duration,
     again: Duration,
     retire_after: Duration,
@@ -40,7 +38,6 @@ impl Limits {
     pub fn of(s: &DaemonSettings) -> Self {
         Self {
             review: s.stuck_review_after,
-            queue: s.stuck_queue_after,
             lease: s.stuck_connection_after,
             again: s.stuck_renudge_after,
             retire_after: s.retire_after_age,
@@ -233,36 +230,10 @@ fn candidates(state: &ProjectState, limits: Limits) -> Vec<Candidate> {
             });
         }
     }
-    let promoting: BTreeSet<TaskId> = state.promotions().into_iter().map(|(t, _)| t).collect();
     for a in state.agents() {
         let Some(m) = manager(a.id) else {
             continue;
         };
-        let queue: Vec<_> = state
-            .queue(a.id)
-            .into_iter()
-            .filter(|t| !promoting.contains(t))
-            .filter_map(|t| state.task(t))
-            .filter(|t| t.scheduled != Some(a.id))
-            .collect();
-        if let Some(head) = queue.first() {
-            let since = queue
-                .iter()
-                .map(|t| t.queued.map_or(t.opened, |q| q.at))
-                .min()
-                .unwrap_or(head.opened);
-            out.push(Candidate {
-                manager: m,
-                work: StuckWork::Queue {
-                    worker: a.id,
-                    tasks: queue.iter().map(|t| t.task.id).collect(),
-                    since,
-                },
-                due: since + limits.queue,
-                priority: head.priority,
-                seq: head.seq,
-            });
-        }
         if state.stop_holding(a.id).is_some() {
             continue;
         }
@@ -329,7 +300,7 @@ pub(crate) fn tick(state: &ProjectState, clock: &dyn Clock, limits: Limits) -> E
         return Vec::new();
     }
     let now = clock.now();
-    let mut out = promoted(state, clock);
+    let mut out = Vec::new();
     let found = sweep(state, now, limits);
     for (manager, work) in found.nudges {
         out.push(deliver(clock, manager, InboxItem::Stuck { at: now, work }));
@@ -421,7 +392,6 @@ mod tests {
     fn limits() -> Limits {
         Limits {
             review: 100 * HOUR,
-            queue: 100 * HOUR,
             lease: HOUR,
             again: 4 * HOUR,
             retire_after: 1000 * HOUR,
@@ -582,32 +552,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_nudge_says_how_deep_the_queue_is_how_long_it_waited_and_its_order() {
-        use x100_core::inbox::InboxItem;
-        let f = fernleaf();
-        let b = LogBuilder::after(f.log.clone());
-        let since = b.now();
-        let item = InboxItem::Stuck {
-            at: since + 2 * HOUR + Duration::from_secs(300),
-            work: vec![StuckWork::Queue {
-                worker: f.backend,
-                tasks: vec![f.schema, f.api],
-                since,
-            }],
-        };
-        let text = crate::pack::describe(b.state(), f.tech, &item);
-        assert!(text.starts_with("Work under you is stuck"), "{text}");
-        assert!(text.contains("2 tasks waiting in the queue of"), "{text}");
-        assert!(text.contains("for 2h 5m"), "{text}");
-        let (schema, api) = (
-            text.find(&f.schema.to_string()).unwrap(),
-            text.find(&f.api.to_string()).unwrap(),
-        );
-        assert!(schema < api, "in the order they start: {text}");
-        assert!(text.contains(&format!("Agent: {}", f.backend)), "{text}");
-    }
-
     fn docs_under_backend(
         b: &mut LogBuilder,
         lease: x100_core::run::Lease,
@@ -684,73 +628,6 @@ mod tests {
         };
         assert_eq!(told(docs), Some(f.backend), "Docs' run is under Backend's");
         assert_eq!(told(loose), Some(f.lead), "no run: the lead hears of it");
-    }
-
-    #[test]
-    fn a_queue_behind_a_busy_agent_is_stuck_work_for_its_parent() {
-        use x100_core::task::{Assignment, Opening, Task};
-        let f = fernleaf();
-        let mut b = LogBuilder::after(f.log);
-        let (_, busy) = docs_under_backend(&mut b, f.backend_lease);
-        assert_eq!(
-            b.state().slots(busy).map(|s| s.free()),
-            Some(0),
-            "Docs is busy"
-        );
-        let parent = b.state().parent_of(busy).unwrap();
-        let queued = b.id(x100_core::id::TaskId::new);
-        b.push(
-            Actor::Agent(parent),
-            ProjectEvent::TaskOpened {
-                task: Task {
-                    id: queued,
-                    title: "Paginate the API".into(),
-                    ask: "Pages of fifty.".into(),
-                    part: None,
-                    raised_by: x100_core::party::Party::Agent(parent),
-                    attachments: vec![],
-                    parent: b.state().current_task(parent).map(|t| t.task.id),
-                    specs: vec![],
-                    codebases: vec![],
-                },
-                opening: Opening::Delegated(Assignment::new(
-                    x100_core::party::Party::Agent(parent),
-                    busy,
-                    x100_core::effort::Effort::Low,
-                )),
-            },
-        );
-        assert_eq!(b.state().queue(busy), [queued]);
-        let since = b.now();
-        let limits = Limits {
-            queue: HOUR,
-            ..limits()
-        };
-        let early = sweep(b.state(), since + HOUR - MINUTE, limits);
-        assert!(
-            early
-                .nudges
-                .iter()
-                .all(|(_, w)| !w.iter().any(|w| matches!(w, StuckWork::Queue { .. })))
-        );
-        let found = sweep(b.state(), since + HOUR, limits);
-        let queues: Vec<_> = found
-            .nudges
-            .iter()
-            .flat_map(|(m, w)| w.iter().map(move |w| (*m, w.clone())))
-            .filter(|(_, w)| matches!(w, StuckWork::Queue { .. }))
-            .collect();
-        assert_eq!(
-            queues,
-            [(
-                parent,
-                StuckWork::Queue {
-                    worker: busy,
-                    tasks: vec![queued],
-                    since,
-                }
-            )]
-        );
     }
 
     #[test]

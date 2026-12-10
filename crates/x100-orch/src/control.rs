@@ -125,7 +125,7 @@ pub(crate) fn start_again(state: &ProjectState, target: StopTarget) -> Result<Ev
 fn worked_on(state: &ProjectState, task: TaskId) -> Option<AgentId> {
     let t = state.task(task)?;
     match &t.state {
-        TaskState::Pending(a) if t.scheduled == Some(a.assignee) => Some(a.assignee),
+        TaskState::Pending(a) => Some(a.assignee),
         s => s.worked_by(),
     }
 }

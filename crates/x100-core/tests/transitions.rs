@@ -386,7 +386,6 @@ fn task_transitions() {
     let events = [
         E::Delegated(a.clone()),
         E::Started,
-        E::Scheduled,
         cancelled.clone(),
         progress.clone(),
         E::EffortChanged(Effort::High),
@@ -417,7 +416,6 @@ fn task_transitions() {
             E::Reported(done.clone()),
             review(requested),
         ),
-        (S::Pending(a.clone()), E::Scheduled, S::Pending(a.clone())),
         (S::Pending(a.clone()), cancelled.clone(), gone.clone()),
         (S::Pending(a.clone()), links.clone(), S::Pending(a.clone())),
         (
@@ -428,11 +426,6 @@ fn task_transitions() {
         (
             S::InProgress(a.clone()),
             progress.clone(),
-            S::InProgress(a.clone()),
-        ),
-        (
-            S::InProgress(a.clone()),
-            E::Scheduled,
             S::InProgress(a.clone()),
         ),
         (
@@ -452,7 +445,6 @@ fn task_transitions() {
         ),
         (S::InProgress(a.clone()), cancelled.clone(), gone.clone()),
         (review(requested), links.clone(), review(requested)),
-        (review(requested), E::Scheduled, review(requested)),
         (review(requested), cancelled.clone(), gone_at_review.clone()),
         (review(requested), discard.clone(), gone_at_review.clone()),
         (
@@ -467,7 +459,6 @@ fn task_transitions() {
             S::Done(a.clone(), done.clone()),
         ),
         (review(changes), links.clone(), review(changes)),
-        (review(changes), E::Scheduled, review(changes)),
         (review(changes), cancelled.clone(), gone_at_review.clone()),
         (review(changes), discard, gone_at_review),
         (review(changes), progress, review(changes)),
@@ -482,7 +473,6 @@ fn task_transitions() {
             review(requested),
         ),
         (review(approved), links, review(approved)),
-        (review(approved), E::Scheduled, review(approved)),
         (review(approved), merged, S::Done(a.clone(), done.clone())),
         (
             review(approved),

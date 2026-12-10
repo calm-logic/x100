@@ -145,7 +145,6 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
             }),
         },
     );
-    b.task_event(Actor::Daemon, brief, TaskEvent::Scheduled);
     b.deliver(lead, InboxItem::Task { task: brief });
     let dc = b.grant_lease(
         lead,

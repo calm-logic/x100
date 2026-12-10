@@ -497,22 +497,6 @@ fn stuck_text(state: &ProjectState, at: Timestamp, work: &[StuckWork]) -> String
                  {}. `review` it: accept it, send it back or discard it.",
                 task_line(*task)
             ),
-            StuckWork::Queue { worker, tasks, .. } => {
-                let slots = state
-                    .slots(*worker)
-                    .map_or_else(String::new, |s| format!(" ({})", s.words()));
-                let order: Vec<String> = tasks.iter().map(|t| task_line(*t)).collect();
-                format!(
-                    "{} task{} waiting in the queue of {}{slots} for {waited}, in the order they \
-                     start: {}. Its tasks in progress are not finishing. Wait, look at what holds \
-                     it, or cancel a Pending task with `task` `cancel` and delegate it afresh.\nAgent: \
-                     {worker}",
-                    tasks.len(),
-                    if tasks.len() == 1 { "" } else { "s" },
-                    party(state, Party::Agent(*worker)),
-                    order.join("; ")
-                )
-            }
             StuckWork::Room {
                 agent, held: true, ..
             } => format!(
@@ -647,9 +631,10 @@ fn comment_text(state: &ProjectState, on: &Target, id: CommentId) -> String {
     }
     let finished = matches!(on, Target::Task(t)
         if state.task(*t).is_some_and(|r| r.state.is_finished()));
+    let all_finished = matches!(on, Target::Task(t) if state.builders_work(Some(*t)));
     let project_lead = state.project().map(|p| p.lead);
     text.push_str(
-        if finished && state.comment_route(on.clone()) == project_lead {
+        if all_finished && state.comment_route(on.clone()) == project_lead {
             "\nThat work is finished. Reply in its thread with `post` and `in_reply_to` if a \
          response is needed. If the comment asks for a change, raise it with `task` `raise` under \
          that task, which is Pending with you at once, delegate it, and say so in your reply."

@@ -22,9 +22,7 @@ pub use records::{
     FileRecord, JobRecord, LeaseRecord, LoadedSkill, MessageRecord, Queueing, ReflectionRecord,
     RunRecord, RunningProcess, SkillRecord, Spent, TaskOutcome, TaskRecord,
 };
-pub use views::{
-    AgentGroup, BudgetLine, BudgetView, CacheSummary, GroupCache, RunPhase, RunRow, Slots,
-};
+pub use views::{AgentGroup, BudgetLine, BudgetView, CacheSummary, GroupCache, RunPhase, RunRow};
 
 use crate::Rejected;
 use crate::effort::{Effort, EffortRange};

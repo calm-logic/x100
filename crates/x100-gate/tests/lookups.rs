@@ -246,9 +246,8 @@ impl Run {
             parent_run: None,
         });
         self.push(Actor::Builder, ProjectEvent::TaskOpened { task, opening });
-        for event in [TaskEvent::Scheduled, TaskEvent::Started] {
-            self.push(Actor::Daemon, ProjectEvent::Task { task: id, event });
-        }
+        let event = TaskEvent::Started;
+        self.push(Actor::Daemon, ProjectEvent::Task { task: id, event });
         id
     }
 

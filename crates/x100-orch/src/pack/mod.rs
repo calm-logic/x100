@@ -529,7 +529,7 @@ fn head_split(
     let queue = state.queue_words(agent);
     if !queue.is_empty() {
         init.push_str(
-            "\nYOUR QUEUE (tasks given to you that start, in this order, as your slots free; \
+            "\nYOUR QUEUE (tasks given to you that start, in this order, after the one you are on; \
              nothing to do on them yet, and no reason to report on them):\n",
         );
         for line in queue {

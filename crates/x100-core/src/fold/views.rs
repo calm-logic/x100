@@ -17,34 +17,6 @@ use crate::run::{Lease, LeaseGrant, LeaseStart, LeaseState, Run};
 use crate::task::TaskState;
 use crate::time::Timestamp;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Slots {
-    pub active: u32,
-    pub stopped: u32,
-    pub queued: u32,
-    pub reviewing: u32,
-}
-
-impl Slots {
-    pub fn free(&self) -> u32 {
-        1u32.saturating_sub(self.active)
-    }
-
-    pub fn words(&self) -> String {
-        let mut words = format!("{} in progress", self.active);
-        if self.reviewing > 0 {
-            words.push_str(&format!(", {} in review", self.reviewing));
-        }
-        if self.stopped > 0 {
-            words.push_str(&format!(", {} stopped", self.stopped));
-        }
-        if self.queued > 0 {
-            words.push_str(&format!(", {} pending", self.queued));
-        }
-        words
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RunPhase {
@@ -206,7 +178,22 @@ impl ProjectState {
 
     pub fn starts_on_accept(&self, lease: Lease) -> Option<TaskId> {
         let d = self.leases.get(&lease)?;
-        let task = d.task.filter(|_| d.state == LeaseState::Running)?;
+        self.starting(d, d.task)
+    }
+
+    pub fn acting_now(&self, lease: Lease) -> Option<TaskId> {
+        let d = self.leases.get(&lease)?;
+        let current = self.current_task(d.run.agent).map(|t| t.task.id);
+        crate::run::acts_for(d.run.task, current)
+    }
+
+    pub fn starts_on_given(&self, lease: Lease) -> Option<TaskId> {
+        let d = self.leases.get(&lease)?;
+        self.starting(d, self.acting_now(lease))
+    }
+
+    fn starting(&self, d: &LeaseRecord, task: Option<TaskId>) -> Option<TaskId> {
+        let task = task.filter(|_| d.state == LeaseState::Running)?;
         matches!(&self.tasks.get(&task)?.state, TaskState::Pending(a) if a.assignee == d.run.agent)
             .then_some(task)
     }
@@ -320,50 +307,21 @@ impl ProjectState {
         self.tasks.get(id)
     }
 
-    pub fn slots(&self, agent: AgentId) -> Option<Slots> {
-        self.agents.get(&agent)?;
-        let mut slots = Slots {
-            active: 0,
-            stopped: 0,
-            queued: 0,
-            reviewing: 0,
-        };
-        let open_below = |t: &TaskRecord| {
-            t.children
-                .iter()
-                .any(|c| self.tasks.get(c).is_some_and(|c| !c.state.is_finished()))
-        };
-        for t in self.tasks.values() {
-            if t.state.assignment().is_none_or(|x| x.assignee != agent) {
-                continue;
-            }
-            let started = matches!(t.state, TaskState::InProgress(_))
-                || (matches!(t.state, TaskState::Pending(_)) && t.scheduled == Some(agent));
-            match &t.state {
-                _ if started && self.stop_covering(t.task.id).is_some() => slots.stopped += 1,
-                TaskState::Pending(_) if t.scheduled == Some(agent) => slots.active += 1,
-                TaskState::Pending(_) => slots.queued += 1,
-                TaskState::InProgress(_) if !open_below(t) => slots.active += 1,
-                TaskState::InReview(..) if !open_below(t) => slots.reviewing += 1,
-                _ => {}
-            }
-        }
-        Some(slots)
-    }
-
-    fn promotion_held(&self, agent: AgentId) -> bool {
-        self.stops()
-            .contains_key(&crate::control::StopTarget::Agent(agent))
-    }
-
     pub fn queue(&self, agent: AgentId) -> Vec<TaskId> {
         let Some(a) = self.agents.get(&agent) else {
             return Vec::new();
         };
-        let mut queue: Vec<&TaskRecord> =
-            a.queued.iter().filter_map(|t| self.tasks.get(t)).collect();
-        queue.sort_by_key(|r| (std::cmp::Reverse(r.priority), r.queued, r.seq));
-        queue.into_iter().map(|r| r.task.id).collect()
+        a.open_tasks
+            .iter()
+            .rev()
+            .skip(1)
+            .filter(|t| {
+                self.tasks
+                    .get(t)
+                    .is_some_and(|r| matches!(r.state, TaskState::Pending(_)))
+            })
+            .copied()
+            .collect()
     }
 
     pub fn queue_words(&self, agent: AgentId) -> Vec<String> {
@@ -385,41 +343,6 @@ impl ProjectState {
                 )
             })
             .collect()
-    }
-
-    pub fn promotions(&self) -> Vec<(TaskId, AgentId)> {
-        let mut out = Vec::new();
-        for a in self.agents.values() {
-            if self.promotion_held(a.id) {
-                continue;
-            }
-            for t in self.tasks.values() {
-                if let Some(x) = t.state.assignment()
-                    && x.assignee == a.id
-                    && !matches!(t.state, TaskState::Pending(_))
-                    && !t.state.is_finished()
-                    && t.scheduled.is_some_and(|s| s != a.id)
-                {
-                    out.push((t.task.id, a.id));
-                }
-            }
-            if a.queued.is_empty() {
-                continue;
-            }
-            let room = if self.is_lead(a.id) {
-                usize::MAX
-            } else {
-                self.slots(a.id).map_or(0, |s| s.free() as usize)
-            };
-            out.extend(
-                self.queue(a.id)
-                    .into_iter()
-                    .filter(|t| self.tasks.get(t).is_some_and(|r| r.scheduled != Some(a.id)))
-                    .take(room)
-                    .map(|t| (t, a.id)),
-            );
-        }
-        out
     }
 
     pub fn run_rows(&self) -> Vec<RunRow> {
@@ -580,7 +503,6 @@ impl ProjectState {
         if self.is_lead(agent)
             || !matches!(a.state, AgentState::Idle | AgentState::Planned)
             || !a.open_tasks.is_empty()
-            || !a.queued.is_empty()
             || self.merging_into(agent).is_some()
         {
             return None;

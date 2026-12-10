@@ -181,10 +181,6 @@ impl Scene {
         });
         let batch: Vec<_> = head.into_iter().chain(plan.events).chain(landed).collect();
         self.append(&mut state, &mut seq, batch, settle);
-        if settle {
-            let promoted = crate::tools::promoted(&state, &self.clock);
-            self.append(&mut state, &mut seq, promoted, true);
-        }
         state
     }
 
@@ -1824,15 +1820,19 @@ fn a_task_delegated_is_pending_with_its_fresh_agent_and_the_reply_names_both() {
     let plan = s
         .call(tech, &give("Paginate the API", Priority::Normal))
         .expect("delegated");
-    assert!(
-        !plan.events.iter().any(|(_, e)| matches!(
-            e,
-            ProjectEvent::Agent {
-                event: AgentEvent::Delivered { .. },
-                ..
-            }
-        )),
-        "assigning delivers nothing: x100 starts the agent on it"
+    assert_eq!(
+        plan.events
+            .iter()
+            .filter(|(_, e)| matches!(
+                e,
+                ProjectEvent::Agent {
+                    event: AgentEvent::Delivered { .. },
+                    ..
+                }
+            ))
+            .count(),
+        1,
+        "the delegation's own commit delivers the task to its agent"
     );
     let reply: serde_json::Value = serde_json::from_str(plan.reply.as_deref().unwrap()).unwrap();
     assert_eq!(reply["pending"], true, "{reply}");

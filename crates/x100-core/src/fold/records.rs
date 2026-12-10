@@ -50,8 +50,6 @@ pub struct AgentRecord {
     pub items: BTreeMap<InboxItemId, InboxItem>,
     pub waits: BTreeMap<WaitId, Wait>,
     pub open_tasks: Vec<TaskId>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub queued: Vec<TaskId>,
     pub leases: Vec<Lease>,
     pub skills: Vec<LoadedSkill>,
     pub processes: BTreeMap<ProcessName, RunningProcess>,
@@ -143,8 +141,6 @@ pub struct TaskRecord {
     pub priority: Priority,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queued: Option<Queueing>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub scheduled: Option<AgentId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<Size>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

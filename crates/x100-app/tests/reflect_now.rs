@@ -35,6 +35,12 @@ steps = [
 ]
 
 [[turn]]
+when = { input_contains = "\nCARRY ON" }
+steps = [
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Holding.", done = 10 } } } },
+]
+
+[[turn]]
 when = { input_contains = "Reflect on the last piece of work" }
 repeat = true
 steps = [
@@ -47,6 +53,8 @@ repeat = true
 steps = [{ text = "noted" }]
 "##;
 
+type Step<'a> = (&'a str, fn(&ProjectState) -> bool);
+
 struct Open {
     run: Run,
     client: Client,
@@ -56,7 +64,7 @@ struct Open {
 }
 
 impl Open {
-    fn start(first: &str, done: impl Fn(&ProjectState) -> bool) -> Open {
+    fn start(steps: &[Step]) -> Open {
         let mut run = Run::scripted(SCRIPT);
         let client = run.client();
         let dir = run.daemon.dir.path().join("reflection");
@@ -83,19 +91,22 @@ impl Open {
                 .await
                 .expect("the client holds it");
             seed_request(&client, project).await;
-            client
-                .send_chat(project, first, vec![], None)
-                .await
-                .expect("the first message is sent");
+            for &(message, done) in steps {
+                client
+                    .send_chat(project, message, vec![], None)
+                    .await
+                    .expect("the message is sent");
+                client
+                    .wait_for(WAIT, |s| {
+                        let p = s.projects.get(&project)?;
+                        done(p).then_some(())
+                    })
+                    .await
+                    .expect("the project lead has done what it was sent");
+            }
             project
         });
         let lead = client.project(project).unwrap().project().unwrap().lead;
-        run.rt
-            .block_on(client.wait_for(WAIT, |s| {
-                let p = s.projects.get(&project)?;
-                done(p).then_some(())
-            }))
-            .expect("the project lead has done what it was sent");
         idle(&run, &client, project, lead);
         let (window, mut vcx) = run.open(client.clone());
         pump_until(&mut vcx, "the main panel opens", |vcx| {
@@ -157,18 +168,28 @@ fn idle(run: &Run, client: &Client, project: ProjectId, lead: AgentId) {
         .expect("the project goes quiet");
 }
 
+fn hold(p: &ProjectState) -> Option<&TaskState> {
+    let lead = p.project()?.lead;
+    p.tasks()
+        .find(|t| t.task.title == "HOLD")
+        .map(|t| &t.state)
+        .filter(|s| s.assignment().is_some_and(|a| a.assignee == lead))
+}
+
 fn the_lead_holds(p: &ProjectState) -> bool {
-    let lead = p.project().map(|x| x.lead);
-    p.tasks().any(|t| {
-        t.task.title == "HOLD"
-            && matches!(&t.state, TaskState::Pending(a) | TaskState::InProgress(a) if Some(a.assignee) == lead)
-    })
+    matches!(hold(p), Some(TaskState::InProgress(_)))
+}
+
+fn waiting(p: &ProjectState) -> bool {
+    p.agents().any(|a| !a.waits.is_empty())
 }
 
 #[test]
 fn reflect_now_runs_beside_the_builders_task() {
-    let held = |p: &ProjectState| the_lead_holds(p) && p.agents().any(|a| !a.waits.is_empty());
-    let mut o = Open::start("HOLD", held);
+    let raised: fn(&ProjectState) -> bool =
+        |p| matches!(hold(p), Some(TaskState::Pending(_))) && waiting(p);
+    let held: fn(&ProjectState) -> bool = |p| the_lead_holds(p) && waiting(p);
+    let mut o = Open::start(&[("HOLD", raised), ("CARRY ON", held)]);
     let part = o.reflection_part();
     let before = o.state().tasks().count();
 

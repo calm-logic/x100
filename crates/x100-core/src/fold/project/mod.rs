@@ -200,7 +200,6 @@ impl AgentRecord {
             items: BTreeMap::new(),
             waits: BTreeMap::new(),
             open_tasks: Vec::new(),
-            queued: Vec::new(),
             leases: Vec::new(),
             skills: Vec::new(),
             processes: BTreeMap::new(),

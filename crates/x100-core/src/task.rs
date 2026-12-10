@@ -383,7 +383,6 @@ pub enum TaskEvent {
     },
     Delegated(Assignment),
     Started,
-    Scheduled,
     ProgressNoted(Progress),
     EffortChanged(Effort),
     PrioritySet(Priority),
@@ -414,7 +413,6 @@ impl TaskEvent {
             TaskEvent::BuilderReopened => "Reopened",
             TaskEvent::Delegated(_) => "Delegated",
             TaskEvent::Started => "Started",
-            TaskEvent::Scheduled => "Scheduled",
             TaskEvent::Cancelled { .. } => "Cancelled",
             TaskEvent::ProgressNoted(_) => "ProgressNoted",
             TaskEvent::EffortChanged(_) => "EffortChanged",
@@ -475,11 +473,10 @@ pub fn next(state: &TaskState, event: &TaskEvent) -> Result<TaskState, Rejected>
         (S::Pending(a), E::Reported(r)) => {
             Some(S::InReview(a.clone(), r.clone(), ReviewState::Requested))
         }
-        (S::Pending(a), E::Scheduled) => Some(S::Pending(a.clone())),
         (S::Pending(a), E::Cancelled { .. }) => Some(ended(a, &|a| S::Cancelled(Some(a), None))),
         (S::Pending(a), _) if unchanged => Some(S::Pending(a.clone())),
         (S::Pending(a), E::EffortChanged(e)) => Some(S::Pending(effort(a, *e))),
-        (S::InProgress(a), E::ProgressNoted(_) | E::Scheduled) => Some(S::InProgress(a.clone())),
+        (S::InProgress(a), E::ProgressNoted(_)) => Some(S::InProgress(a.clone())),
         (S::InProgress(a), _) if unchanged => Some(S::InProgress(a.clone())),
         (S::InProgress(a), E::EffortChanged(e)) => Some(S::InProgress(effort(a, *e))),
         (S::InProgress(a), E::Reported(r)) => {
@@ -512,7 +509,6 @@ pub fn next(state: &TaskState, event: &TaskEvent) -> Result<TaskState, Rejected>
         (S::InReview(a, r, rs @ ReviewState::ChangesRequested(_)), E::EffortChanged(e)) => {
             Some(S::InReview(effort(a, *e), r.clone(), *rs))
         }
-        (S::InReview(a, r, rs), E::Scheduled) => Some(S::InReview(a.clone(), r.clone(), *rs)),
         (S::InReview(a, _, ReviewState::ChangesRequested(_)), E::Reported(r)) => {
             Some(S::InReview(a.clone(), r.clone(), ReviewState::Requested))
         }

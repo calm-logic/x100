@@ -1118,7 +1118,8 @@ fn reopening_cancelled_agent_work_drops_the_old_assignment_and_slot() {
     );
     let r = state.task(task).unwrap();
     assert!(matches!(r.state, TaskState::Open));
-    assert!(r.assigned_to_builder && r.scheduled.is_none());
+    assert!(r.assigned_to_builder);
+    assert!(!state.agents().any(|a| a.open_tasks.contains(&task)));
 }
 
 #[test]
@@ -1219,4 +1220,24 @@ fn each_task_operation_names_itself_when_refused() {
         }),
     );
     assert!(why.starts_with("`task` `cancel` refused: "), "{why}");
+}
+
+#[test]
+fn the_raiser_sizes_its_top_level_raise_while_it_waits_pending_with_the_lead() {
+    let mut s = scene();
+    s.state = s.folds(s.f.lead, &raise("Dark mode", None, &[]));
+    let task = opened(&s.state, "Dark mode");
+    assert!(matches!(&s.state.task(task).unwrap().state,
+        TaskState::Pending(a) if a.assignee == s.f.lead));
+    let size = |n| {
+        ToolCall::Task(TaskOp::Size {
+            task,
+            size: x100_core::size::Size::new(n).unwrap(),
+            why: "Bigger than it looked.".into(),
+        })
+    };
+    let after = s.folds(s.f.lead, &size(3));
+    assert_eq!(after.task(task).unwrap().size.map(|z| z.get()), Some(3));
+    let why = s.refused(s.f.tech, &size(2));
+    assert!(why.contains("you did not delegate task"), "{why}");
 }

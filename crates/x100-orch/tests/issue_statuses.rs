@@ -161,7 +161,6 @@ async fn a_task_goes_forward_from_pending_to_done_through_review_rounds_and_wake
         states,
         [
             "Pending",
-            "Pending",
             "InProgress",
             "InReview (review requested)",
             "InReview (changes requested)",
@@ -176,7 +175,6 @@ async fn a_task_goes_forward_from_pending_to_done_through_review_rounds_and_wake
         events,
         [
             "Opened",
-            "Scheduled",
             "Started",
             "Reported",
             "Reviewed(SendBack)",
@@ -187,11 +185,10 @@ async fn a_task_goes_forward_from_pending_to_done_through_review_rounds_and_wake
     );
     let actor = |seq: u64| log.iter().find(|e| e.seq.0 == seq).unwrap().by;
     assert_eq!(actor(seq_of(&x_history, "Started", 0)), Actor::Daemon);
-    assert_eq!(actor(seq_of(&x_history, "Scheduled", 0)), Actor::Daemon);
     let r_states: Vec<String> = history(&log, r).into_iter().map(|(_, _, s)| s).collect();
     assert_eq!(
-        r_states[..3],
-        ["Pending", "Pending", "InProgress"],
+        r_states[..2],
+        ["Pending", "InProgress"],
         "{r_states:?}"
     );
     assert_eq!(r_states.last().map(String::as_str), Some("Done"));

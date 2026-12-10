@@ -27,8 +27,6 @@ pub struct DaemonSettings {
     pub turns_without_progress: u32,
     #[serde(default = "an_hour")]
     pub stuck_review_after: Duration,
-    #[serde(default = "two_hours")]
-    pub stuck_queue_after: Duration,
     #[serde(default = "an_hour")]
     pub stuck_connection_after: Duration,
     #[serde(default = "four_hours")]
@@ -94,10 +92,6 @@ fn an_hour() -> Duration {
     minutes(60)
 }
 
-fn two_hours() -> Duration {
-    minutes(2 * 60)
-}
-
 fn four_hours() -> Duration {
     minutes(4 * 60)
 }
@@ -125,7 +119,6 @@ impl Default for DaemonSettings {
             last_turn_limit: minutes(3),
             turns_without_progress: 3,
             stuck_review_after: an_hour(),
-            stuck_queue_after: two_hours(),
             stuck_connection_after: an_hour(),
             stuck_renudge_after: four_hours(),
             cool_off: minutes(10),
@@ -173,7 +166,6 @@ pub enum DaemonSetting {
     LastTurnLimit(Duration),
     TurnsWithoutProgress(u32),
     StuckReviewAfter(Duration),
-    StuckQueueAfter(Duration),
     StuckConnectionAfter(Duration),
     StuckRenudgeAfter(Duration),
     CoolOff(Duration),
@@ -216,7 +208,6 @@ impl DaemonSettings {
             S::LastTurnLimit(v) => self.last_turn_limit = v,
             S::TurnsWithoutProgress(v) => self.turns_without_progress = v,
             S::StuckReviewAfter(v) => self.stuck_review_after = v,
-            S::StuckQueueAfter(v) => self.stuck_queue_after = v,
             S::StuckConnectionAfter(v) => self.stuck_connection_after = v,
             S::StuckRenudgeAfter(v) => self.stuck_renudge_after = v,
             S::CoolOff(v) => self.cool_off = v,

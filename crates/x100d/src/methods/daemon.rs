@@ -367,7 +367,6 @@ fn invalid(setting: &DaemonSetting) -> Option<&'static str> {
         | DaemonSetting::LastTurnLimit(d)
         | DaemonSetting::CoolOff(d)
         | DaemonSetting::StuckReviewAfter(d)
-        | DaemonSetting::StuckQueueAfter(d)
         | DaemonSetting::StuckConnectionAfter(d)
         | DaemonSetting::StuckRenudgeAfter(d)
             if zero(d) =>

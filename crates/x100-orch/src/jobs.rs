@@ -179,6 +179,7 @@ fn delegated(
                 },
             ),
             (Actor::Daemon, ProjectEvent::RunOpened(run)),
+            deliver(clock, agent, InboxItem::Task { task: id }),
         ])
         .collect()
 }

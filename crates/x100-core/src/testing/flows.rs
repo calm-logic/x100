@@ -235,7 +235,6 @@ impl LogBuilder {
             handed_from: None,
         });
         self.push(from.into(), ProjectEvent::TaskOpened { task, opening });
-        self.task_event(Actor::Daemon, id, TaskEvent::Scheduled);
         self.deliver(to, InboxItem::Task { task: id });
         self.task_event(Actor::Daemon, id, TaskEvent::Started);
         id

@@ -268,20 +268,31 @@ Commits, Merge Requests mirror how a tech org usually works with GitHub (Issues 
 - **Creator, assignee and reviewer are separate.** The creator is `Task::raised_by`. The assignee does the
   work. The reviewer is whoever assigned it (`Assignment::reviewer`, the delegator). The project lead creates tasks
   Open and assigns them to a lead when sequencing makes sense, which is one of its core responsibilities.
-  Work the builder gives the project lead is Pending with it at once, delegator the builder: a task at the top
-  of the tree the project lead raises (`task` `raise`), a follow-up it or anyone raises under finished work, a
-  task the builder creates, and a reflection (`builder::held_by_lead`). It starts like any other task.
+  Work the builder gives the project lead is Pending with it at once, delegator the builder
+  (`builder::the_leads`): a task at the top of the tree the project lead raises (`task` `raise`), a task the
+  builder creates, and a reflection. It starts like any other task. **Proposed (K5c), not yet answered by the
+  owner:** a follow-up anyone raises under work that has all finished is the builder's work held by the project
+  lead too, since nobody else holds anything above it to plan it for; and the project lead's `delegate` of an
+  Open task at the top as `raised` hands it out directly, without first making it the project lead's own,
+  since the lead is handing it out in that same call.
 - **The accepted prompt starts the task. Decided in the owner's plan of record, 2026-12-08 (K5 item 14).**
-  Assigning delivers nothing and no tool starts a task. The scheduler (below) starts the worker on a Pending
-  task, and x100 records `TaskEvent::Started`, by the daemon, in the commit that records that the turn's prompt
-  was accepted, for the task the turn acts for (`run::acts_for`) when it is Pending with the run's agent
-  (`ProjectState::starts_on_accept`, `connection::prompt_accepted`). A connection's first turn records it with
-  the `PromptAccepted` receipt; a later turn records it with that turn's first accepted output. A start that is
-  never accepted leaves the task Pending: a daemon stopped before acceptance rewinds the connection and counts no
-  failure, and the next accepted prompt starts the task. The project lead's own Pending work starts on its next
-  accepted prompt that acts for it. A task that becomes held while Pending goes behind the work its holder is on
-  (the front of `AgentRecord::open_tasks`), so a raise never takes the place of the task the project lead acts
-  for, and the earliest raised is acted for next.
+  No tool starts a task. x100 records `TaskEvent::Started`, by the daemon, in the commit that records that the
+  turn's prompt was accepted, for the task the turn acts for (`run::acts_for`) when it is Pending with the run's
+  agent (`ProjectState::starts_on_accept`, `connection::prompt_accepted`). A connection's first turn records it
+  with the `PromptAccepted` receipt; a later turn records it with that turn's first accepted output. Items given
+  to a running turn, such as the answer to its `wait`, are accepted input too: the commit that gives them
+  (`LeaseEvent::ItemsGiven`) points the lease at the task its agent now acts for and records `Started` when that
+  task is Pending with the agent (`ProjectState::starts_on_given`), so a task the project lead raises, works and
+  reports in one turn is In progress before its report. A start that is never accepted leaves the task Pending:
+  a daemon stopped before acceptance rewinds the connection and counts no failure, and the next accepted prompt
+  starts the task. The project lead's own Pending work starts on its next accepted prompt that acts for it.
+- **The order of an agent's held work. Proposed (K5c), not yet answered by the owner.** A task that becomes
+  held while Pending goes behind the work its holder is on (the front of `AgentRecord::open_tasks`), and a task
+  that starts becomes the one its holder acts for (the back). Why: the task an agent acts for is the last it
+  holds, and without this a raise would take the place of the task the project lead is on, so its next
+  delegation would land under the raise. So the earliest raised is acted for next, and priority does not order
+  the project lead's held work. A Reflect now reflection waits behind the task the project lead is on in the
+  same way: its turn acts for that task, and it reports the reflection by its id.
 - **In review never goes back.** The task stays In review for every round, and its merge request carries a
   review state beside the status (`TaskState::InReview(Assignment, Report, ReviewState)`), as a GitHub pull
   request does:
@@ -341,31 +352,28 @@ A woken agent reads only what is new since its last turn: the item for a task wi
 report item for a review asked again, list the comments of others and the failed checks on the task's thread
 since the last report (`pack::items::since_review`). One wake carries everything waiting.
 
-**Scheduling is x100's job, not the delegators'. Decided by the owner, 2026-12-01.** After every append, and at
-each watchdog tick, the sweep (`ProjectState::promotions`, `tools::promoted`) finds the Pending tasks not yet
-started on and starts each worker with room on the oldest, urgent before normal before later: it writes
-`TaskEvent::Scheduled` and delivers the task in one append, so a restart neither loses a delivery nor makes one
-twice. The project lead and the agents that delegate also review.
+**Scheduling is x100's job, not the delegators'. Decided by the owner, 2026-12-01.** The commit that makes a
+task Pending with an agent delivers it to that agent and makes it held: a Pending task is among its assignee's
+`open_tasks` from that commit on, so there is one write, and a restart between a delegation and its delivery
+cannot happen. x100 then starts it when the agent's prompt is accepted. The project lead and the agents that
+delegate also review.
 
 - **Capacity per agent: one task at a time. Decided by the owner, 2026-12-01; changed by the owner's plan of record, 2026-12-05,
   sections 15 and 15.1, with the Sonnet check's change 7 the owner adopted on 2026-12-08.** The rule was 1 In
   progress + 3 In review per worker. Every `delegate` now mints a fresh agent for its task or reuses an agent
   with no run open, an agent holds at most
   one live lease (`run::grantable` refuses a second with `AgentFull`), and In review no longer limits room.
-  `Slots { active, stopped, queued, reviewing }` from `ProjectState::slots`: `active` counts its tasks In
-  progress and the Pending ones x100 started it on, and its room is one less that. Since K5c removed the
-  reassign tool, no worker waits on a second task: a reuse is refused while the agent has a run open. Only the
-  project lead holds several, its top-level work and its follow-ups under finished work, each Pending with it
-  at once. `TaskEvent::Scheduled`, `ProjectState::promotions` and `Slots` stay as the path that delivers a
-  Pending task to its assignee once and marks it held; `Slots` counts a held Pending task as active.
-  `words()` reads "1 in progress, 2 in review, 1 pending".
+  Only the reassign tool gave an agent a second task, and K5c removed it, so no worker waits on a second task:
+  a reuse is refused while the agent has a run open. Only the project lead holds several, its top-level work
+  and the builder's, each Pending with it at once. `TaskEvent::Scheduled`, `ProjectState::promotions` and
+  `Slots` are gone with it, as planned (the Sonnet check's change 15, adopted by the owner).
 - **Proposed by the builder, 2026-12-01, built, not yet answered by the owner:**
   - The project lead and agents that have delegated are started on every task they are given, as before: they hold
     a task while the work they give out is done below it, and a story just assigned has no children yet to
     tell it from its own coding. In counting an agent's room, a parent In progress or In review while its children
     are worked does not count.
-  - The sweep starts a Pending task as soon as there is room (the owner's "Pending for X minutes" with X = 0); a
-    worker given work is woken by the sweep in the append after the assignment.
+  - A Pending task starts as soon as its agent's prompt is accepted (the owner's "Pending for X minutes" with
+    X = 0); a worker given work is woken by the delivery in the commit that assigns it.
 
 **Progress is commits on the worker's branch.** Workers commit at each stopping point; the landing squashes
 them into one commit on main (GitHub standard). x100's own checkpoint commits stay only for uncommitted edits
@@ -501,15 +509,13 @@ branches `BranchStatus::Discarded`).
 
 **Agent concurrency and the scheduler. Decided by the owner, 2026-12-01** (replacing the queue of
 T-209/T-212; one task at a time by the owner's plan of record, 2026-12-05, sections 15 and 15.1). Every assignment is
-Pending, and the scheduler starts each agent on its Pending work as it has room: see "Task" under
-[State machines](#state-machines-to-make-explicit-and-verify) for the sweep and the capacity of one task at a time.
+Pending and held by its assignee from the commit that assigns it, and x100 starts it when the agent's prompt is
+accepted: see "Task" under [State machines](#state-machines-to-make-explicit-and-verify) for the capacity of one
+task at a time.
 
-- One projection, `x100_core::fold::Slots`, from `ProjectState::slots`, says where an agent stands. The builder's
-  `tasks` reads it.
-- An agent's Pending tasks are `AgentRecord.queued`, `TaskRecord.queued` when each was assigned, and
-  `ProjectState::queue` orders them urgent, normal, later, then the one assigned first. `TaskRecord.scheduled`
-  is the assignee x100 started on it; a Pending task x100 started an agent on is among its `open_tasks`, as its
-  tasks In progress and In review with changes requested are.
+- An agent's Pending tasks are among its `open_tasks`, as its tasks In progress and In review with changes
+  requested are, and `TaskRecord.queued` says when each was assigned. `ProjectState::queue` lists the Pending
+  ones other than the task it acts for, in the order it will act for them.
 - `ctx::Writer::append` runs the sweep after every append it makes, in an append of its own. The loop also runs
   it when a project attaches, for a daemon that stopped between an append that freed room and the sweep after
   it. Room frees when a task is reported, handed on, cancelled, or stopped by the builder.
@@ -526,11 +532,6 @@ piece of stuck work under it, urgent before normal before later, then the oldest
 - `StuckWork::Review { task, failed, since }`: a task in review its delegator has not reviewed for
   `stuck_review_after` (default 1h), counted from the report. A failed report counts whatever is under it; a
   completed one only when nothing under it is queued, in progress or in review. Told to the delegator.
-- `StuckWork::Queue { worker, tasks, since }`: tasks in a worker's queue for `stuck_queue_after` (default 2h),
-  behind a worker that is full, stopped by the builder or not finishing. `tasks` is the queue in the order it is
-  promoted, so the item carries its depth, `since` how long the oldest has waited. A queued task a free slot
-  could take is not told: the tick starts it (`tools::promoted`), catching anything the sweep after each
-  append missed. Told to the agent of the worker's parent run.
 - `StuckWork::Open { tasks, since }`: tasks Open, with nobody assigned, for `OPEN_TOO_LONG` (1 day, **proposed
   by the builder, 2026-12-01**), all of them in one batched triage nudge. Told to the project lead.
 - `StuckWork::Gone { task, agent, retired, since }`: a task whose assignee is retired or stopped by the builder.
@@ -551,7 +552,7 @@ nobody again.
 Scheduling. The job is `Schedule::Once`, due when the next piece of work would become stuck or be told again,
 and no sooner. `ctx::Writer::append` re-arms it after every append (`watchdog::armed`): it keeps a job due no
 later than that time, and otherwise cancels and schedules one; it cancels every one in a paused project or where
-nothing could become stuck, so a project at rest has none. The tick (`watchdog::tick`) promotes, tells, and
+nothing could become stuck, so a project at rest has none. The tick (`watchdog::tick`) tells, and
 schedules the next. When a project attaches, the loop arms it too, with the settings in force, for a daemon that
 stopped between an append and its arming. A paused project's jobs do not fire, and a tick that finds the project
 paused does nothing. The thresholds and the window are daemon settings, changed as any other is. The nudge is a
@@ -1149,7 +1150,7 @@ Room comes from `machines.room`, which the tab asks for every five seconds while
 These thresholds are settings with defaults, measured and tuned in M17. They are daemon settings, the same for
 every project, along with `compact_at_context`, the stall timeout, the default wait deadline, the minimum repeat,
 the start pack's share, the limit on turns that neither report nor wait, and the watchdog's thresholds and window
-(`stuck_review_after`, `stuck_queue_after`, `stuck_connection_after`, `stuck_renudge_after`). Changing one is an event in the
+(`stuck_review_after`, `stuck_connection_after`, `stuck_renudge_after`). Changing one is an event in the
 daemon's log.
 
 ## Handoff
@@ -1665,7 +1666,7 @@ their report. There is no spec tool (owner's plan of record, 2026-12-05, section
 |---|---|
 | At the top | While the project's `specs` setting is on and the spec folder on main or on the project lead's committed branch holds a spec file (a Markdown file with a heading), the project lead links at least one spec heading, and a raise without one is refused naming those files. While it holds none, a top-level task needs no link (owner, 2026-12-09). The builder may create a task from a title alone. Reflection's task names none: it is about the team, not the product. |
 | `delegate` | The new task goes under a task the delegator holds, or a planned one under it; left out, under the one task it holds. May attach `specs` to tie a story or worker task directly to spec headings. A raised task is delegated only by whoever holds the task above it; one at the top or under finished work is Pending with the project lead from its raise, and the project lead hands it on whole or delegates its parts under it. A task the delegator holds with no tasks under it is handed on whole (`task: { held }`), opening nothing: only by the agent that holds it, only to one of its own agents, and never a task with parts or a reflection. A task the caller holds named as `raised` is handed on whole the same way (2026-12-10: the Fourier end-to-end run's lead raised a task, started it, then delegated it as `raised` and was refused; the `raised` form names no one else's work, so nothing is lost by reading it as a hand-on). |
-| `task` `size` | Every agent (`tool.routine`). Changes the size of a task the caller delegated, or raised and has not handed out, with a nonempty `why` that the timeline shows; refused for anyone else and for a number outside 1 to 5. See "Task size". |
+| `task` `size` | Every agent (`tool.routine`). Changes the size of a task the caller delegated, or raised and has not handed out (a raise that is Pending with the project lead and not started counts), with a nonempty `why` that the timeline shows; refused for anyone else and for a number outside 1 to 5. See "Task size". |
 | `task` `search` | Read-only (`tool.recall`), offered to every agent. Finds tasks in any state, discarded included, by the Tasks tab's filter (see [The roadmap](#the-roadmap), "Filtering"): `query` (every word, ignoring case, in the number, id, title, ask, comments or spec links), `status` (any of `new_idea`, `queued`, `in_progress`, `assigned`, `in_review`, `promoting`, `done`, `discarded`, the shown status of "Task" under [State machines](#state-machines-to-make-explicit-and-verify), so `in_progress` is a task someone is on now and `assigned` one nobody is), `assignee` (agent ids or roles), `parent` (a task id or `T-` number), `under` (any task above), `spec` (a spec link as a task carries it, `path#anchor`, or its path or anchor alone; ignored while the project's `specs` setting is off), `priority`, `size`, `level`, `opened_after` and `opened_before`, combined, with `limit` (twenty by default, at most 100). Returns the matches in opening order with their stable roadmap numbers, and the total. The numbers are the roadmap's whatever the filter. The MCP `tasks` tool takes the same filter and reuses the same matching in `x100_core::task_search`. |
 | `task` `read` | Read-only (`tool.recall`), offered to every agent. Reads one task by id or `T-` number: its ask, status, requestor and owner, progress, parent and subtasks, linked specs, attachments, merge and whole thread, as the fold holds them. The MCP `task` tool reads the same record. |
 | `discard_task` | A manager closes a planned task with a nonempty reason. The project lead can discard anywhere. Other managers can discard in a branch they hold or where they hand out the task. Planned descendants are discarded in the same append. A descendant that was taken up prevents discard. Each task retains its record, comments and reason. |

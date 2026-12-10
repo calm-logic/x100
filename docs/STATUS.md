@@ -5,46 +5,48 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
-- **K5c: one `task` tool, and a task starts in the commit that accepts its prompt (2026-12-10).** On
-  `t3/7e2bf6c5` after ecd5b376, by the owner's plan of record of 2026-12-08 (K5 items 12 to 17 and the K5c split).
+- **K5c: one `task` tool, and a task starts on accepted input (2026-12-10).** On `t3/7e2bf6c5` after ecd5b376,
+  by the owner's plan of record of 2026-12-08 (K5 items 12 to 17 and the K5c split), with one repair after review.
   - Agents have one `task` tool, `task { raise | read | search | update | cancel | size }` (`TaskOp`,
     `x100-core/src/tool.rs`), in place of six tools. Each operation keeps its old tool's authority and gate rule,
-    and a refusal names the operation ("`task` `raise` refused: ...", `x100-orch/src/tools/mod.rs`). The start
-    and reassign tools are gone: no tool starts a task or hands one to another agent. `message` stays. The builder's
-    surface keeps its names: MCP `update_task`, `set_task_size` and `create_task`, and the `tasks.*` methods.
-  - x100 starts a task. `connection::prompt_accepted` (`x100-orch/src/connection/mod.rs`) commits `Started`, by
-    the daemon, in the same commit as `PromptAccepted` for the task the run acts for when it is Pending with the
-    run's agent (`ProjectState::starts_on_accept`, `x100-core/src/fold/views.rs`); on a later turn, with that
-    turn's first accepted output. A run that ends before its prompt is accepted leaves the task Pending and counts
-    no failure. The project lead resumes its own failed builder task with `task { update }`.
-  - A top-level raise, a raise under work that has all finished and a task the builder creates are Pending with
-    the project lead at once (`builder::held_by_lead`, `ProjectState::builders_work`) and start on its next
-    accepted prompt that acts for them; a builder's task wakes an idle lead. A task that becomes held while
-    Pending goes to the front of the agent's open tasks (`x100-core/src/fold/project/work.rs`), so it waits
-    behind the lead's current task instead of taking its place. A raise under live work is still planned (Open).
-    A nudge waits while a Raised item for the task is still to come (`x100-orch/src/turns.rs`), and the header
-    "Task for the builder" names a builder's task that is Pending as well as In progress.
-  - A top-level raise needs a spec link only while specs are on and a spec file is on record; the refusal and
-    the guide say so under `task { raise }`.
-  - `TaskEvent::Scheduled`, `ProjectState::promotions` and `Slots` stay as the path that starts an agent's
-    Pending work, though no worker now holds a second task. Deleted with the reassign tool: `queued_delegations`
-    (nine tests of a busy worker's queue), the reassigned case of `issue_statuses`, the urgent case of
-    `one_slot_tasks`, the reassigned window of `reuse` and the message-beside-a-task case of `run_identity`; the
-    restart case of `one_slot_tasks` now finishes one task. x100d's `task_sandbox` checks a sandbox cannot see
-    another worktree of its agent by planting one, since no agent holds two tasks. Scripts were rewritten by two
-    scripts kept with the build's briefs, then by hand where a run's order changed.
-  - Tests that failed on ecd5b376: `x100-orch/tests/started_on_accept.rs` (a delegated task stays Pending until
-    its prompt is accepted and starts in that commit; a crash before acceptance leaves it Pending with no failure,
-    and after acceptance it is In progress and taken over; the lead's top-level raise and a builder's task start
-    on the lead's next accepted prompt; a raise while at work waits behind that work, which failed with the new
-    task pushed to the back), and in `x100-orch/src/tools/tests/tree.rs` the spec rule with its two controls and
-    the operation names in refusals.
-  - Stored shapes changed with no migration: the fixtures were written again as `60a26f05`, `38d926c6` is
-    deleted, and the round trip passes.
-  - Checked on Linux under WSL2, not verified on macOS: build, clippy and fmt clean; one crate at a time,
-    x100-core 279, -gate 64, -client 112, -store 94, -proto 25, -orch 453, -mcp 32, -bench 24 and its bench
-    profile 15, x100d 183, -tui 87 and -app 149 passed, with only `#[ignore]` tests passed over. The full suite
-    is the orchestrator's.
+    and a refusal names the operation ("`task` `raise` refused: ...", `x100-orch/src/tools/mod.rs`); the schema
+    takes exactly one operation. The start and reassign tools are gone: no tool starts a task or hands one to
+    another agent. `message` stays. The builder's surface keeps its names: MCP `update_task`, `set_task_size`
+    and `create_task`, and the `tasks.*` methods.
+  - x100 starts a task. `connection::prompt_accepted` commits `Started`, by the daemon, with `PromptAccepted` for
+    the task the run acts for when it is Pending with the run's agent (`ProjectState::starts_on_accept`); on a
+    later turn, with that turn's first accepted output. Items given to a running turn, such as a `wait`'s answer,
+    count as accepted input: the `ItemsGiven` commit points the lease at the task its agent now acts for and
+    starts it there (`ProjectState::starts_on_given`, `desk/hold.rs`), so a task the project lead raises,
+    delegates under, waits on and reports in one turn is In progress before its report. A run that ends before
+    acceptance leaves the task Pending and counts no failure.
+  - The scheduler is gone: `TaskEvent::Scheduled`, `ProjectState::promotions`, `tools::promoted`, `Slots`,
+    `AgentRecord.queued`, `StuckWork::Queue` and the `stuck_queue_after` setting. The commit that makes a task
+    Pending delivers it and makes it held by its assignee. A top-level raise, a task the builder creates and a
+    reflection are Pending with the project lead at once (`builder::the_leads`). Proposed (K5c): a raise under
+    work that has all finished is too, and a task that becomes held while Pending goes behind the work its holder
+    is on while a task that starts becomes the one it acts for, so the earliest raised is acted for next and
+    priority does not order the lead's held work. A raise under live work is still planned (Open).
+  - A top-level raise needs a spec link only while specs are on and a spec file is on record. The raiser may
+    still size its raise while it is Pending with the project lead and not started.
+  - Deleted with the reassign tool and the scheduler: `queued_delegations` (nine tests), x100-core's `queue` test,
+    the reassigned case of `issue_statuses`, the urgent case of `one_slot_tasks`, the reassigned window of
+    `reuse`, the message-beside-a-task case of `run_identity` and the watchdog's two queue tests. The restart
+    case of `one_slot_tasks` now finishes one task, and x100d's `task_sandbox` plants a second worktree, since no
+    agent holds two tasks. Scripts were rewritten by two scripts kept with the build's briefs, then by hand where
+    a run's order changed; the benchmark's round turns report the round task.
+  - Tests that failed on ecd5b376 or d9c157c2: `x100-orch/tests/started_on_accept.rs` (a delegated task starts
+    in its accept commit; a crash before acceptance leaves it Pending with no failure, and after acceptance it
+    is taken over; the lead's top-level raise and a builder's task start on the lead's next accepted prompt; a
+    raise while at work waits behind that work; a raise worked in one turn starts on its wait's answer), and in
+    `x100-orch/src/tools/tests/tree.rs` the spec rule with its controls, the operation names in refusals and the
+    raiser's size.
+  - The review's run found three `x100-router` failures, which the first run had not covered: the router reads
+    the task a connection acts for, and a second task given to an agent stayed behind its first. A task that
+    starts now becomes the one its holder acts for; with that rule taken out the three fail again.
+  - Stored shapes changed with no migration: the fixtures were written again, and the round trip passes.
+  - Checked on Linux under WSL2, not verified on macOS. The counts are in the build's report; the full suite is
+    the orchestrator's.
 
 - **Fixes from the Fourier end-to-end run (2026-12-10).** On `t3/fec31d36` after b147bca5. The run took a project
   from an empty folder to merged on main in about 7.5 minutes and showed five problems; each is fixed with a test
@@ -81,9 +83,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   - `delegate` of a task the caller holds, named as `raised`, hands it on whole as `task: { held }` does, with the
     same refusals (a task with parts is not handed on). Nothing in the documents forbids it: `raised` names no one
     else's work. `x100-orch` `a_task_its_caller_holds_named_as_raised_is_handed_on_whole` replays the run (raise,
-    the start tool, `delegate` as `raised`) and failed on main with "only a raised task that nobody holds".
-  - The start tool by the holder of a task In progress recorded nothing and said "already ... and yours: nothing
-    changed"; any other agent was still refused. K5c removed the start tool and that test with it.
+    `start_task`, `delegate` as `raised`) and failed on main with "only a raised task that nobody holds".
+  - `start_task` by the holder of a task In progress records nothing and says "already ... and yours: nothing
+    changed"; any other agent is still refused. `start_by_the_holder_of_a_task_in_progress_changes_nothing_and_says_so`
+    failed on main.
   - `report` on a Done task says it is done and merged on main at its commit, that no report follows a merge, and
     that `post` with `to: "lead"` tells the builder (an agent is told to `post` on the thread). The guide and the
     `delegate` tool no longer say a handed-on task comes back to be reported after its accept (the owner's
@@ -111,7 +114,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   owner's decisions of 2026-12-09.
   - A new project's first task is never blocked by specs. While specs are on and neither main nor the caller's
     committed branch holds a spec file (a Markdown file with a heading under the spec folder), a top-level
-    `task { raise }` needs no link (`x100-orch::specs::on_record`, `tree::raised`). Once one exists, a raise without a
+    `raise_task` needs no link (`x100-orch::specs::on_record`, `tree::raised`). Once one exists, a raise without a
     link is refused naming the spec files. A link to a missing file or heading says to write it in the checkout,
     commit it on the branch and raise the task again; the spec lands on main with the task's merge. The project
     lead's guide says it may write a spec on its branch before the task that links it. The start pack counts spec
@@ -126,7 +129,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     failed on 2191add3 (the lead never woke) and on 4b18d765 (the task raised mid-turn was never taken up); the
     builder-assigned and waiting cases passed on 4b18d765 too. All pass 5 of 5. The benchmark runner gives each round with `tasks.create`, titled "Round
     N: raise B, flat for F" and asking the text solo gets; the product build's fake project lead takes it up with
-    the start tool. The climb test now asserts a team run records no `Corrected` signal: it failed on the old runner
+    `start_task`. The climb test now asserts a team run records no `Corrected` signal: it failed on the old runner
     (4 in the evolving run) and passes. The bench profile's 15 tests pass with their expected numbers unchanged.
   - Lighter test runs. The daemon's runtime has four worker threads and its relay one; every multi-thread tokio
     test, the test runtimes of the app and terminal interface, and `x100-mcp` and `x100-bench` have two
@@ -236,7 +239,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     note in the scheduler's inbox with the reason; a busy scheduled reuse no longer goes to a fresh agent, as the
     plan of record's "takes `reuse` like `delegate`" asks.
   - Eligibility. A reuse is refused while its agent holds a task open or queued for it (`NotReusable::OpenTask`),
-    so accepting a run and reusing it in the same turn while the reassign tool queued a task cannot give the agent
+    so accepting a run and reusing it in the same turn while `reassign_task` queued a task cannot give the agent
     two runs, and for a run already continued, naming the newest run (`NotReusable::ContinuedBy`).
     `NotReusable::passes` is `is_transient`.
   - Resume. The router prefers a reuse's continued session's harness, model and machine (`Need.resumes`). A lease
@@ -315,14 +318,14 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     context is relevant, and never for a review.
   - A choice made here, undone by the repair below. A `schedule`d `delegate { reuse }` whose agent was busy when it
     fired gave the task to a fresh agent; it is now refused like `delegate`, and the scheduler is told.
-  - Scripts. Only the router test meant reuse; its spare and reassign route became `delegate { reuse }`.
-    The other tests that gave an agent a second task while it still held a run stayed with the reassign tool
-    (`run_identity`, `issue_statuses`, `merge_review`, `one_slot_tasks`, the queued delegations test, the
-    terminal's `threads` and x100d's `task_sandbox`) until K5c removed that tool: those tests now give the second
-    task to a fresh agent or were deleted, and the queued delegations test is gone (see K5c above).
-    `TaskEvent::Scheduled`, `ProjectState::promotions` and `Slots` stay after K5c as the path that starts each
-    agent's Pending work, though no worker now holds a second task. This overstated it: accepting a
-    run and reusing it in the same turn, while the reassign tool had queued a task on its agent, could give the
+  - Scripts. Only the router test meant reuse; its spare and `reassign_task` route became `delegate { reuse }`.
+    The other tests that give an agent a second task while it still holds a run stay with `reassign_task`
+    (`run_identity`, `issue_statuses`, `merge_review`, `one_slot_tasks`, `queued_delegations`, the terminal's
+    `threads` and x100d's `task_sandbox`). `TaskEvent::Scheduled`, `ProjectState::promotions` and `Slots` stay
+    until K5c removes `reassign_task`, which can still queue a task on a busy agent. K5c removed all of them: those
+    tests now give the second task to a fresh agent or were deleted, `queued_delegations` with them, and the
+    commit that makes a task Pending delivers it and makes it held. This overstated it: accepting a
+    run and reusing it in the same turn, while `reassign_task` had queued a task on its agent, could give the
     agent a second run. The repair below refuses a reuse while the agent holds any open or queued task, so a reused
     agent never has two open runs, dispatch by agent stays right and keying it by run (Q6) is not needed.
   - Stored shapes changed with no migration: the fixtures were written again by `scripts/save-stored-log.sh` as
@@ -380,10 +383,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     `agents.set_budget`, `agents.set_effort`, `agents.set_appearance` and `team.revert`, the reshape setting and
     MCP's `reshape_team` change, and the benchmark's team-shape report. `projects.create` loses the charter and
     effort; `projects.set` gains `effort`. `TaskEvent::Scheduled`, `ProjectState::promotions` and `Slots` stay,
-    because the reassign tool could still give a busy agent a second task (K5c removed it).
+    because `reassign_task` can still give a busy agent a second task.
   - Scripts. `ROLE:` became `NAME:` and every `form_team` and `new_worker` step became `delegate { name }`, each by
     a script kept with the build's briefs (`k5b1-scripts/`). Tests that gave an existing agent a second task
-    now delegate to a Spare and the reassign tool. The deleted tests and each replacement are listed outside the
+    now delegate to a Spare and `reassign_task`. The deleted tests and each replacement are listed outside the
     repository with the build's tools (`k5b1/deleted-tests.md`).
   - Stored shapes changed with no migration. After the repair renamed `LoginKeptForManagers`, the fixtures were
     regenerated by `scripts/save-stored-log.sh` itself as `b5bf37a9`, the `5d4c4362` folder is deleted, and the
@@ -482,7 +485,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     folder was swept. The orchestrator's full run is still to do.
   - Repair after review (one round, on c1703a05). With `specs` off, a task's links are hidden everywhere they
     showed: the app's and the terminal's task rows, thread headers and `Spec` filter field, the search's `spec`
-    filter and words, the agent's `task { read }`, and the start pack's `Spec:` and epic lines
+    filter and words, the agent's `read_task`, and the start pack's `Spec:` and epic lines
     (`ProjectState::shown_specs`); they stay stored and show again when it is on. The thread header shows each
     link once, as a chip or a row. The terminal's settings page has a Specs row that Enter toggles, and both
     settings texts say a change reaches each agent at its next lease. A link opens its file at its heading: the
@@ -491,7 +494,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     task views mark a link main does not have. Headings come from `pulldown-cmark` (Setext, emphasis, fences,
     block quotes and list items) and slugs keep GitHub's letter, mark, number and connector classes. Coverage
     names each linked heading by `path#anchor`, matched on the resolved heading, and a bare anchor covers
-    nothing. `new_project { message }` is tested again over MCP. Also: `task { update }` checks only links the task
+    nothing. `new_project { message }` is tested again over MCP. Also: `update_task` checks only links the task
     does not carry, an ambiguous code anchor names every heading it begins, `missing` leaves out cancelled tasks,
     a symlink under the spec folder is not listed, and the folder name comes from `SPEC_DIR`.
   - Repair checks, Linux under WSL2, not verified on macOS. Each new test failed first: the orchestrator's and
@@ -741,7 +744,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     were regenerated wholesale in this change; the unrelated ones are restored from 4b44d1fe. The entries below
     this one keep the names they were written with, drivers included, so the brief's check for old names leaves
     out `docs/STATUS.md` as it leaves out `docs/V1_PLAN.md`. The outbox, prompt-accepted start, unread-steer
-    recovery, review runs and the start tool are later parts of K4.
+    recovery, review runs and `start_task` are later parts of K4.
   - Checked on Linux/WSL2 with targeted runs of every changed crate (x100-core with its models, -store, -proto,
     -client, -orch, -harness, -router, -vault, -gate, -mcp, -app, -tui, -bench, -sandbox with its Docker contract,
     and all of x100d's default tests), clippy and fmt. Two Antigravity harness tests fail against the installed
@@ -759,10 +762,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     input item in the recipient's run thread.
   - `post { to: task | spec | spec_item | file | lead, text, attachments, in_reply_to, mentions, question }`
     changes no state. Only the project lead posts to the lead chat. `message { to: agent }` stays.
-    `request_review` and `no_evidence` are on `report`; `stop` is gone (`agents.interrupt_turn` and `task { cancel }`
-    stop work). A text-only `progress` on `task { update }` is a post on the task, and the start pack shows the newest
+    `request_review` and `no_evidence` are on `report`; `stop` is gone (`agents.interrupt_turn` and `cancel_task`
+    stop work). A text-only `progress` on `update_task` is a post on the task, and the start pack shows the newest
     of the progress note and that post.
-  - `thread` (and `task { read }` and the builder's MCP `thread`) take `byte_budget`, a UTF-8-safe `continuation`,
+  - `thread` (and `read_task` and the builder's MCP `thread`) take `byte_budget`, a UTF-8-safe `continuation`,
     `RunId` addresses, return the bound runs of a task the reader may read, and keep unattributed children
     (`Partial::Unattributed`). One rule, the SQL scope in `push_auth_cond`, decides what a run reads: its
     immediate parent and not its grandparent, and for a `Review` run and the runs under it, never the author's runs.
@@ -919,13 +922,13 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     - An identical `report` retry (same outcome, summary and coverage, task In review awaiting or approved, or Done)
       returns what was recorded: no commit, comment, evidence or delivery. A different one is refused with how to
       `comment`. A sent-back task is the assignee's again, and the project lead's failed builder task still takes a fresh
-      report. An `task { update }` note on a reported or done task is the caller's comment.
+      report. An `update_task` note on a reported or done task is the caller's comment.
     - `stop_process` on a name the caller has no process under succeeds and says so. `delegate` at a size a raised
       task already has records nothing more (a handed-on task already did).
-    - `task { raise }` spec links: a line item that matches nothing is tried as a first-class specification's id, code or
+    - `raise_task` spec links: a line item that matches nothing is tried as a first-class specification's id, code or
       full title of that document, exactly and then ignoring case and punctuation, taking one match only; several are
       listed; none raises the task with the reference kept in its ask and said in the reply. The project lead cannot
-      start such a top-level task with the start tool until it is linked (`task { update }`, now allowed on a task nobody holds for
+      `start_task` such a top-level task until it is linked (`update_task`, now allowed on a task nobody holds for
       its raiser and the project lead). `delegate` already inferred `parent` only from one held task, and lists them.
     - `remember` turns a free name into a slug (or the body's first words if nothing is left), names what it used,
       and takes the next free `-2`, `-3` name rather than overwrite another note. The index's name becomes
@@ -966,9 +969,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     - `report` 15 of 63 (Done, InReview) become no-ops when identical, and explained refusals when different, which
       still count as failures; the commit and diff failures are F2.
     - `review` 23 of 31 (InProgress, Done) become explanations; the 2 "you did not delegate" stay refusals.
-    - `task { update }` 12 wrong-state notes become comments; of the 12 "not yours", those from an ancestor become
+    - `update_task` 12 wrong-state notes become comments; of the 12 "not yours", those from an ancestor become
       comments and those from a sibling branch stay refused.
-    - `stop_process` 25 and `remember` 9 go to 0. `task { raise }` 12 are raised with the reference noted. `delegate`
+    - `stop_process` 25 and `remember` 9 go to 0. `raise_task` 12 are raised with the reference noted. `delegate`
       size 7 were already accepted on the base when equal; the parent cases still refuse, now listing candidates.
     - `record_evidence` 22 limit failures drop to those over 300 s. Egress: 18 `play.googleapis.com` and Datadog
       holds or denials stop for the harness that sends them; `api.openai.com` is unchanged.
@@ -1190,7 +1193,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     result). The reviewer's inbox item shows both, what is not met first; the builder's `task` too. A report that
     leaves out a section or line item its task links is refused, naming it. `read_merge_request` (managers) reads
     the diff a page at a time, or a file at the reported commit. No gate refuses an accept made without a read.
-  - The guide and the `review`, `report`, `delegate` and `task { raise }` texts, and those of the spec-writing tools
+  - The guide and the `review`, `report`, `delegate` and `raise_task` texts, and those of the spec-writing tools
     K5a removed, carry the rules; [ARCHITECTURE.md](ARCHITECTURE.md#review-the-merge-request-in-the-report-and-coverage).
   - Stored shape: `Report` gains `coverage` and `change`, and `ToolCall` gains `read_merge_request` and
     `report.coverage`, all defaulting empty, so older logs read unchanged and need no migration: the previous
@@ -1296,7 +1299,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     6ed6be40 a discarded task is never reopened. Rows are `{start, opened, done, discarded, reflections_closed,
     open_at_end}` for UTC hours or days, with totals and `open_at_start`.
   - It takes the Tasks view's one filter (`TaskFilter`, read through the same `Matcher` as `tasks.series` and
-    `task { search }`) at each bucket's end, so `--under T-004` counts one epic's flow.
+    `search_tasks`) at each bucket's end, so `--under T-004` counts one epic's flow.
   - The daemon answers `tasks.throughput` (PROTOCOL.md updated). The CLI's `x100 tasks throughput --bucket
     day|hour --from --to [--json]` with the filter's flags and the builder MCP's `task_throughput` with the
     `tasks` tool's filters print the same answer through `x100_client::throughput`.
@@ -1556,9 +1559,8 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     and `AgentRecord.queued` and `TaskRecord.queued` are new fields left out when empty, so older logs fold as
     before. No migration and no new fixture.
   - Tests, each shown failing with its part reverted (eleven reverts, run by a script and restored): x100-orch
-    queued delegations (deleted by K5c, which gives no worker a second task; nine: one at a time in order,
-    priority beats age, a restart mid-queue, a slot freed just before the daemon stopped, a discard, a lead, a
-    send-back past the limit, the builder's stop of a task,
+    `queued_delegations` (deleted by K5c; nine: one at a time in order, priority beats age, a restart mid-queue, a slot freed
+    just before the daemon stopped, a discard, a lead, a send-back past the limit, the builder's stop of a task,
     a stop of the worker), x100-core `queue` and `transitions` (Queued rows and a queued hand-on), x100-orch
     `tools::tests::a_task_delegated_to_a_busy_worker_is_queued_and_its_delegator_told_its_place` and
     `pack::tests::a_queued_task_is_in_its_workers_queue_and_its_managers_list_of_workers`. Each new test file
@@ -1705,7 +1707,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     driver's context under half its window. The tail takes at most 20,000 and ends with the position to read
     back from with the new agent tool `read_transcript`, a low-risk recall of the caller's own transcript, at
     most 200 entries and 20,000 characters a call. Each other open task is one line, its note cut to 160
-    characters, pointing to `task { read }`. A turn's input takes at most 60,000 characters.
+    characters, pointing to `read_task`. A turn's input takes at most 60,000 characters.
   - Claude 4 models are offered a 200,000-token window and Claude 5 models a million
     (`claude::context_window`, for the listed and the discovered models alike).
   - `retire_at_context` defaults to 50%, not 70%, decided by the owner. Kept stored-log fixtures folded the old
@@ -1758,7 +1760,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   12 on base. Tech's rerun of the merged tree, with X100_SKIP=browser,containers and no skips: fmt and workspace
   Clippy clean, x100-orch 342 passed and x100d capacity 4 passed. Linux only; macOS and Windows not verified.
 - **Task size 1 to 5, daemon half (T-223, PRD-115, 2026-11-30).** A task has an optional `size` (1 to 5). It is set by
-  `task { raise }` and `delegate`, and changed only by its delegator (`task { size }`) or the builder (`tasks.set_size`,
+  `raise_task` and `delegate`, and changed only by its delegator (`set_task_size`) or the builder (`tasks.set_size`,
   MCP `set_task_size`). Each change is a `SizeSet { size, why }` event shown in the task's timeline. The five
   meanings live in `x100_core::size`, which the tool text and the pack guidance use. A read-only outcomes
   projection holds size, first size, turns, send-backs and time to Done. The pack's task lists and the MCP
@@ -3352,8 +3354,8 @@ In the order they were accepted.
   builder's run unless said otherwise:
   - Tasks are a tree tied to the specs. A task names its `parent`, or at the top the part of a spec it
     `serves` (a section by its heading). The project lead raises new work at the top and takes it up with
-    the start tool; delegated work goes under the delegator's own task; a worker's own steps are refused as
-    tasks and sent to `task { update }`; a bug a worker raises reaches whoever holds the task above it. A
+    `start_task`; delegated work goes under the delegator's own task; a worker's own steps are refused as
+    tasks and sent to `update_task`; a bug a worker raises reaches whoever holds the task above it. A
     builder's message opens no task. Tests: `x100-core/tests/tree.rs`, `x100-orch/src/tools/tests/tree.rs`,
     `x100-orch/tests/beginning.rs` (a rename and a question answered in a line leave the task list as it was),
     `x100-orch/tests/steps.rs` (a worker's three steps raised as tasks: before, three tasks; now none).
@@ -3396,7 +3398,7 @@ In the order they were accepted.
     and the catalogue's fixed replies fails on a run of spaces or a line break; it found only the four strings
     the verifier named. `x100-orch/tests/thread_edges.rs` runs, on the fake harness, a comment on a retired
     owner's task (it reaches the lead above, which answers; the retired worker is not woken), one on an upload
-    no task holds (it reaches the project lead), and a project lead that never calls the start tool (first recorded as a
+    no task holds (it reaches the project lead), and a project lead that never calls `start_task` (first recorded as a
     loss, now closed: see below).
     A spec part's section defaults to the whole document, which a test pins. Each new test failed under a
     mutation of the round-2 builder's and passed once it was restored. Crate tests only so far; the
@@ -3408,7 +3410,7 @@ In the order they were accepted.
     in the project lead's inbox, counted like a task's nudge; at the same limit the chat shows a notice from the
     daemon instead. Tests, each failing under a mutation that removes what it shows:
     `x100-orch/tests/thread_edges.rs` (a project lead whose `delegate` is refused is reminded once, then takes the
-    request up with the start tool and reports it), `x100-orch/tests/unanswered.rs` (two reminders then the
+    request up with `start_task` and reports it), `x100-orch/tests/unanswered.rs` (two reminders then the
     notice and nothing more; a second message makes one reminder naming both; a message that arrives during a
     turn, before the project lead's answer to another, is judged by the turn that reads it; one that joins work the
     project lead holds brings none; a read, unanswered message from an earlier build is never brought up),
@@ -3490,7 +3492,7 @@ In the order they were accepted.
   - A new project's triggers are on, so scripts whose project lead meets a reflection gained a rule for it: the e2e dry
     run's (`screenshots/e2e-dry-run.toml`) and the fake provider's replies in `x100-app/tests/real_e2e.rs`.
   - Where R2 meets R6a, by the rebasing subagent: the builder's task whose acceptance starts a reflection is
-    the work the project lead takes up for the builder (an epic or a follow-up, with the start tool), the only work that
+    the work the project lead takes up for the builder (an epic or a follow-up, with `start_task`), the only work that
     merges into main; a story under it starts none, and a question answered in a line opens no task and starts
     none (`a_question_answered_in_a_line_opens_no_task_and_starts_no_reflection`). A reflection's task opens
     at the top naming no spec, which only the daemon does, and no work is delegated under it

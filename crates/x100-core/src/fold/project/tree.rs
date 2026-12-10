@@ -261,12 +261,13 @@ impl ProjectState {
             Actor::Daemon => return Err("the daemon does not size tasks".to_owned()),
             Actor::Agent(me) => me,
         };
-        let may = match rec.state.assignment() {
-            Some(a) => a.delegated_by(Party::Agent(me)),
-            None => {
-                rec.task.raised_by == Party::Agent(me)
-                    || rec.task.parent.is_some_and(|p| self.holds_branch(me, p))
-            }
+        let raised = rec.task.raised_by == Party::Agent(me);
+        let may = match &rec.state {
+            TaskState::Pending(a) if raised && a.delegator == Party::Builder => true,
+            state => match state.assignment() {
+                Some(a) => a.delegated_by(Party::Agent(me)),
+                None => raised || rec.task.parent.is_some_and(|p| self.holds_branch(me, p)),
+            },
         };
         if may {
             Ok(())

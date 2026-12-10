@@ -102,11 +102,12 @@ These are the product's behaviour, not suggestions. Other documents cite them by
 5. An agent is minted when there is work for it, and is not started until it has room.
 6. Each agent is autonomous inside the project's budget and effort range, and may delegate parts of its task to
    fresh agents, competing strategies included, each in its own branch and sandbox. **Decided by the owner,
-   2026-12-01:** scheduling is x100's job, not the delegators'. Every task delegated is Pending, with nothing
-   delivered and no branch made, and the delegator is told it starts when there is room (a fresh agent has no queue to give it a place in). x100 starts each agent on its Pending work
-   as it has room, one task at a time (the rule was 1 In progress and 3 In review; one task at a time by the
-   owner's plan of record, 2026-12-05, sections 15 and 15.1): urgent first, then normal, then later, and the one assigned first within each. No
-   tool starts a task: it goes In progress in the same commit as the acceptance of the prompt of the agent's run
+   2026-12-01:** scheduling is x100's job, not the delegators'. Every task delegated is Pending with its assignee
+   and delivered to it in the commit that delegates it, with no branch made yet, and the delegator is told it
+   starts when the assignee's prompt is accepted. An agent works one task at a time (the rule was 1 In progress
+   and 3 In review; one task at a time by the owner's plan of record, 2026-12-05, sections 15 and 15.1); only
+   the project lead holds several, and **proposed (K5c)** it acts for the earliest raised of them next, whatever
+   their priority. No tool starts a task: it goes In progress in the same commit as the acceptance of the prompt of the agent's run
    that acts for it, and a run that dies before its prompt is accepted leaves the task Pending, with no failure
    counted (the owner's plan of record, 2026-12-08, K5 item 14). A task the project lead raises at the top of the
    tree or under finished work, and a task the builder creates, is Pending with the project lead at once and
@@ -906,8 +907,7 @@ say whether its teams climb better than a lone agent or a team that never change
   until then. A worker queued behind a weekly usage limit loses nothing.
 - **v1 (T-211, 2026-12-01)** Nothing sits stuck silently. A watchdog looks over each project when something
   could have become stuck and tells the delegator who can act (`parent_of`, else the project lead), in one inbox item, most urgent first: a report it
-  has not reviewed (failed, or with nothing under it still going) after an hour, tasks waiting in a busy
-  agent's queue after two hours (with how many, since when and in what order), and an agent waiting for
+  has not reviewed (failed, or with nothing under it still going) after an hour, and an agent waiting for
   room an hour past when it was expected to start, or held after its connections kept failing. A delegator is not
   told the same thing again for four hours, but is told at once of anything new. Each of these lengths is a
   daemon setting. A paused project, or one where nothing is stuck, hears nothing.
