@@ -15,10 +15,7 @@ const USAGE: &str = "usage:
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .expect("a runtime");
+    let runtime = x100_client::runtime(2).expect("a runtime");
     let done = match args.first().map(String::as_str) {
         Some("run") => runtime.block_on(run(&args[1..])),
         Some("report") => report(&args[1..]),

@@ -30,6 +30,21 @@ when = { input_contains = "Anything new?" }
 steps = [{ call = { post = { to = "lead", text = "Two tasks.", attachments = [] } } }]
 
 [[turn]]
+when = { input_contains = "A task was raised for you to hand out: Ship the login" }
+steps = [
+  { call = { start_task = { task = "{{input:Task}}" } } },
+  { call = { delegate = { name = "Worker", task = { new = { title = "Do the login", ask = "Build it.", attachments = [] } }, effort = "low" } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "With Worker.", done = 10 } } } },
+]
+
+[[turn]]
+when = { input_contains = "A task for you: Do the login" }
+steps = [
+  { sleep_ms = 1500 },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Built.", no_evidence = "Nothing to show." } } },
+]
+
+[[turn]]
 repeat = true
 steps = [{ text = "Noted." }]
 "#;
@@ -69,29 +84,36 @@ fn edit_of(w: &World, task: TaskId) -> InboxItemId {
         .unwrap_or_else(|| panic!("the lead was told of the edit to {task}"))
 }
 
-async fn create(w: &World, title: &str) -> TaskId {
-    let issue = serde_json::from_value(
-        json!({"request_id": title, "title": title, "assignee": "unassigned"}),
-    )
-    .unwrap();
+async fn create_for(w: &World, title: &str, assignee: &str) -> TaskId {
+    let issue =
+        serde_json::from_value(json!({"request_id": title, "title": title, "assignee": assignee}))
+            .unwrap();
     w.orch.create_issue(w.project, issue).await.unwrap().task
 }
 
-async fn idle(w: &World, what: &str) {
-    w.until(what, |s| s.agent(w.lead).unwrap().state == AgentState::Idle)
-        .await;
+async fn create(w: &World, title: &str) -> TaskId {
+    create_for(w, title, "unassigned").await
+}
+
+fn taken(
+    s: &x100_core::fold::ProjectState,
+    lead: x100_core::id::AgentId,
+    item: InboxItemId,
+) -> bool {
+    let lead = s.agent(lead).unwrap();
+    !lead.inbox.waiting().any(|i| i == item)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_builders_task_wakes_an_idle_lead_and_an_edit_or_a_task_raised_mid_turn_starts_none() {
+async fn a_builders_task_wakes_an_idle_lead_an_edit_starts_no_turn_and_one_raised_mid_turn_is_taken_up_next()
+ {
     let w = World::new(Setup::new(SCRIPT)).await;
     assert_eq!(w.state().agent(w.lead).unwrap().state, AgentState::Planned);
 
     let login = create(&w, "Fix the login").await;
     let told = notice_of(&w, login);
     w.until("the idle lead takes up the builder's task", |s| {
-        let lead = s.agent(w.lead).unwrap();
-        !lead.inbox.waiting().any(|i| i == told) && lead.state == AgentState::Idle
+        taken(s, w.lead, told) && s.agent(w.lead).unwrap().state == AgentState::Idle
     })
     .await;
     assert_eq!(lead_turns(&w), vec![vec![told]], "one turn, for the task");
@@ -101,40 +123,102 @@ async fn a_builders_task_wakes_an_idle_lead_and_an_edit_or_a_task_raised_mid_tur
     let edit = edit_of(&w, login);
 
     w.say("Busy work").await;
-    w.until("the lead is at work", |s| {
-        s.agent(w.lead).unwrap().state == AgentState::Working
+    w.until("the lead is at work on the message and the edit", |s| {
+        taken(s, w.lead, edit) && s.agent(w.lead).unwrap().state == AgentState::Working
     })
     .await;
-    let signup = create(&w, "Fix the signup").await;
-    let mid_turn = notice_of(&w, signup);
-    idle(&w, "the lead is idle after its busy turn").await;
     let turns = lead_turns(&w);
     assert_eq!(
         turns.len(),
         2,
-        "the edit and the task raised mid-turn start no turn: {turns:?}"
+        "the edit started no turn of its own: {turns:?}"
     );
     assert!(
         turns[1].contains(&edit),
         "the edit joins the next turn: {turns:?}"
     );
+
+    let signup = create(&w, "Fix the signup").await;
+    let mid_turn = notice_of(&w, signup);
+    w.until("the next turn takes up the task raised mid-turn", |s| {
+        taken(s, w.lead, mid_turn) && s.agent(w.lead).unwrap().state == AgentState::Idle
+    })
+    .await;
+    let turns = lead_turns(&w);
+    assert_eq!(turns.len(), 3, "no second turn at once: {turns:?}");
     assert!(
         !turns[1].contains(&mid_turn),
         "raised after the turn began: {turns:?}"
     );
+    assert_eq!(
+        turns[2],
+        vec![mid_turn],
+        "the next turn takes it up: {turns:?}"
+    );
+    w.finish().await;
+}
 
-    w.say("Anything new?").await;
-    w.until("the lead reads what waited", |s| {
-        !s.agent(w.lead)
-            .unwrap()
-            .inbox
-            .waiting()
-            .any(|i| i == mid_turn)
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_task_the_builder_assigns_to_themself_starts_no_turn() {
+    let w = World::new(Setup::new(SCRIPT)).await;
+    let manual = create_for(&w, "Fix it by hand", "builder").await;
+    let manual = notice_of(&w, manual);
+    let login = create(&w, "Fix the login").await;
+    let login = notice_of(&w, login);
+    w.until("the lead takes up the builder's tasks", |s| {
+        taken(s, w.lead, manual) && taken(s, w.lead, login)
     })
     .await;
-    idle(&w, "the lead is idle again").await;
     let turns = lead_turns(&w);
-    assert_eq!(turns.len(), 3, "{turns:?}");
-    assert!(turns[2].contains(&mid_turn), "{turns:?}");
+    assert_eq!(
+        turns.len(),
+        1,
+        "only the unassigned task woke the lead: {turns:?}"
+    );
+    assert!(
+        turns[0].contains(&manual) && turns[0].contains(&login),
+        "{turns:?}"
+    );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_task_created_while_the_lead_waits_is_taken_up_when_the_wait_ends() {
+    let w = World::new(Setup::new(SCRIPT)).await;
+    let ship = create(&w, "Ship the login").await;
+    w.until("the lead waits on its worker", |s| {
+        matches!(s.agent(w.lead).unwrap().state, AgentState::Waiting(_))
+    })
+    .await;
+    let signup = create(&w, "Fix the signup").await;
+    let during = notice_of(&w, signup);
+    assert!(
+        !w.state().agent(w.lead).unwrap().inbox.wakes(during),
+        "a waiting lead is not woken: its wait still ends on the worker's report"
+    );
+    w.until("the wait's end takes up the task", |s| {
+        taken(s, w.lead, during)
+    })
+    .await;
+    let s = w.state();
+    let report = s
+        .agent(w.lead)
+        .unwrap()
+        .items
+        .iter()
+        .find_map(|(id, what)| matches!(what, InboxItem::Report { .. }).then_some(*id))
+        .expect("the worker's report reached the lead");
+    let given_with_report = w.log().into_iter().any(|e| match e.event {
+        ProjectEvent::Lease {
+            event: LeaseEvent::ItemsGiven { given, .. } | LeaseEvent::TurnStarted { given },
+            ..
+        } => given.contains(&during) && given.contains(&report),
+        _ => false,
+    });
+    assert!(
+        given_with_report,
+        "the task comes with the report that ended the wait"
+    );
+    assert!(s.task(ship).is_some());
     w.finish().await;
 }

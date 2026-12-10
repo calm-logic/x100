@@ -49,7 +49,7 @@ fn main() -> ExitCode {
     if let Some(t) = timeout {
         options.startup_timeout = t;
     }
-    let runtime = match tokio::runtime::Runtime::new() {
+    let runtime = match x100_client::runtime(2) {
         Ok(r) => r,
         Err(e) => {
             eprintln!("x100-mcp: could not start: {e}");

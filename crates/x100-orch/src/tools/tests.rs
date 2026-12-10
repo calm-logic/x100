@@ -108,9 +108,10 @@ impl Scene {
             .get_or_insert_with(|| Ok(crate::specs::Texts::default()));
         let texts = texts.as_mut().expect("the scene reads its specs");
         texts.files.insert(path.into(), [None, Some(text.into())]);
-        if !x100_core::spec::headings(text).is_empty() && !texts.on_record.iter().any(|p| p == path)
+        if let Some(file) = crate::specs::SpecFile::of(path, text)
+            && !texts.on_record.iter().any(|f| f.path == path)
         {
-            texts.on_record.push(path.into());
+            texts.on_record.push(file);
         }
     }
 

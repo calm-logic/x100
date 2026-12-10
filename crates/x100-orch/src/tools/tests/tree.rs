@@ -129,6 +129,10 @@ fn a_task_that_names_no_spec_and_has_no_parent_is_refused() {
         why.contains("`specs`") && why.contains("`path#anchor`") && why.contains("`parent`"),
         "{why}"
     );
+    assert!(
+        why.contains("such as `specs/brd.md#brd`") && !why.contains("#signup"),
+        "the example links the file's first heading: {why}"
+    );
 
     let why = s.refused(
         s.f.lead,

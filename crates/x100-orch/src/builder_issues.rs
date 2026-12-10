@@ -113,8 +113,12 @@ fn create(
         .ok_or_else(|| Refused::NotFound("no project".into()))?
         .lead;
     let wakes = issue.assignee != Some(PersonAssignment::Builder)
-        && s.agent(project_lead)
-            .is_some_and(|a| matches!(a.state, AgentState::Planned | AgentState::Idle));
+        && s.agent(project_lead).is_some_and(|a| {
+            matches!(
+                a.state,
+                AgentState::Planned | AgentState::Idle | AgentState::Working
+            )
+        });
     let id = new_id(clock, TaskId::new);
     let task = Task {
         id,

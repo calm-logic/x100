@@ -485,3 +485,10 @@ impl Client {
 
 pub mod project_picker;
 pub mod questions;
+
+pub fn runtime(workers: usize) -> std::io::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(workers)
+        .enable_all()
+        .build()
+}

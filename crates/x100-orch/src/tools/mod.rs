@@ -384,7 +384,7 @@ impl At<'_> {
     pub(crate) fn unlinked_specs(
         &self,
         links: &[x100_core::spec::SpecLink],
-    ) -> Result<Vec<String>, String> {
+    ) -> Result<Vec<crate::specs::SpecFile>, String> {
         if !self.project.settings.specs || !links.is_empty() {
             return Ok(Vec::new());
         }

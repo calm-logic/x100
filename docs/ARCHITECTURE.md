@@ -92,10 +92,13 @@ daemon. Closing the window does not stop the agents.
 
 **proposed (Tech, 2026-12-09)** The daemon's tokio runtime has four worker threads (`x100d/src/main.rs`), not one
 per core. Its async work waits on sockets, pipes, child processes and timers; the event store, git and file work
-runs on tokio's separate blocking pool through `spawn_blocking`, so the workers only poll futures. Four let several
+mostly runs on tokio's separate blocking pool through `spawn_blocking`. Not all of it: `ProcessRegistry::record_named`
+(`x100-orch/src/processes.rs`) runs `ps` and rewrites the registry file under a `std::sync::Mutex` on the async
+path, once per process or sandbox started, so a worker can block for that long. Four let several
 clients and connections make progress at once, and a test run that starts dozens of daemons holds four threads
 for each instead of 32 on a 32-core machine. `x100d relay`, which only copies between its standard streams and
-the daemon's socket, has one. The tests' runtimes have two.
+the daemon's socket, has one. The tests' runtimes have two, as do `x100-mcp` and `x100-bench`, which tests
+start (`x100_client::runtime`).
 
 **proposed (Tech, 2026-12-01)** `open_daemon_log` in `x100-store` takes a POSIX record lock (`fcntl(2)`
 `F_SETLK`) on `daemon.lock` beside `daemon.sqlite`. A POSIX record lock belongs to the process, not to the
@@ -4529,4 +4532,4 @@ selected by key, the time it came on screen, the fold per item and, in the app, 
 Alt+N are ignored for one second after an item comes on screen, on the clock the tests control: the executor's in
 the app, an injected `Clock` in the terminal. Nothing else reads the stack: the Needs you list is unchanged.
 
-**Decided (owner, 2026-12-03; spec revisions replaced by spec files, plan of record, 2026-12-05, section 19.2; builder's new task for the project lead wakes it (owner, 2026-12-09)).** Builder task edits use issue fields. The project writer applies each patch to the latest folded record under its write lock and checks an optional expected revision there. A builder creation records its client request id for replay and retries. The builder edits the project's spec files in the repository like any other file; x100 keeps no spec record of its own. Person assignments prevent agent delegation. Edit notices enter the agent inbox without starting a turn or ending a wait. The one exception is a new task the builder creates for the project lead: when it is not assigned to the builder and the project lead is idle (planned or idle, holding no turn and no wait), its notice is delivered as a waking item and starts a turn (`builder_issues::create`). Created while the project lead is at work or waiting, it is a passive notice like an edit. The daemon writes the edit summary to the thread. Reflection counts direct builder comments as steering and excludes these automatic summaries. A passive edit can join a running worker turn or a turn started by another item. It cannot wake a held wait.
+**Decided (owner, 2026-12-03; spec revisions replaced by spec files, plan of record, 2026-12-05, section 19.2; builder's new task for the project lead wakes it (owner, 2026-12-09)).** Builder task edits use issue fields. The project writer applies each patch to the latest folded record under its write lock and checks an optional expected revision there. A builder creation records its client request id for replay and retries. The builder edits the project's spec files in the repository like any other file; x100 keeps no spec record of its own. Person assignments prevent agent delegation. Edit notices enter the agent inbox without starting a turn or ending a wait. The one exception is a new task the builder creates for the project lead and does not assign to the builder: while the project lead is planned, idle or at work, its notice is delivered as a waking item (`builder_issues::create`), so it starts a turn, or the next turn after the one running. While the project lead holds a wait, the notice joins the inbox without ending the wait, and the end of the wait gives it with the items that ended it. The daemon writes the edit summary to the thread. Reflection counts direct builder comments as steering and excludes these automatic summaries. A passive edit can join a running worker turn or a turn started by another item. It cannot wake a held wait.

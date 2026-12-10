@@ -508,23 +508,30 @@ fn with_no_spec_file_the_pack_says_so_and_that_the_first_top_level_task_needs_no
         cap: None,
         task: None,
     };
-    let (_, init) = head_split(
-        &s,
-        f.lead,
-        &for_,
-        None,
-        None,
-        Some(&repo.git),
-        &history::History::default(),
-    );
+    let init_of = |agent| {
+        head_split(
+            &s,
+            agent,
+            &for_,
+            None,
+            None,
+            Some(&repo.git),
+            &history::History::default(),
+        )
+        .1
+    };
+    let none = "PROJECT SPECS: none yet. Until the project has a spec file, a task at the top of \
+                the tree needs no spec link.";
+    let first = "You may write a spec file in your checkout and commit it on your branch first";
+    let lead = init_of(f.lead);
+    assert!(lead.contains(none) && lead.contains(first), "{lead}");
+    assert!(!lead.contains("PROJECT SPECS ("), "{lead}");
+    let tech = init_of(f.tech);
+    assert!(tech.contains(none), "{tech}");
     assert!(
-        init.contains(
-            "PROJECT SPECS: none yet. The spec folder `specs/` on main holds no spec file, so the \
-             first task at the top of the tree needs no spec link."
-        ),
-        "{init}"
+        !tech.contains(first),
+        "only the project lead is told to write one: {tech}"
     );
-    assert!(!init.contains("PROJECT SPECS ("), "{init}");
 }
 
 #[test]

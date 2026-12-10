@@ -271,6 +271,45 @@ fn repository_rules(git: &Git) -> Option<String> {
 
 const RULES_FILE: &str = "AGENTS.md";
 
+const LEAD_FIRST_SPEC: &str = " You may write a spec file in your checkout and commit it on your \
+     branch first, then raise the task that links it; the spec lands on main with that task's merge.";
+
+fn specs_section(
+    state: &ProjectState,
+    agent: AgentId,
+    task: Option<x100_core::id::TaskId>,
+    git: &Git,
+) -> Option<String> {
+    let project = state.project()?;
+    let overview = crate::specs::summary(git, &project.settings, SPECS_CHARS)?;
+    if !overview.is_empty() {
+        return Some(format!(
+            "\nPROJECT SPECS (the Markdown files under the spec folder on main, each heading \
+             linked as `path#anchor`; read a file in your working directory):\n{overview}"
+        ));
+    }
+    let branch = crate::specs::caller_branch(git, agent, task);
+    let on_branch =
+        crate::specs::on_record(git, &branch, &project.settings.spec_dir).unwrap_or_default();
+    if !on_branch.is_empty() {
+        let named: Vec<String> = on_branch.iter().map(|f| format!("`{}`", f.path)).collect();
+        return Some(format!(
+            "\nPROJECT SPECS: none on main yet. Your branch {branch} has {}, so a task at the top \
+             of the tree links one of their headings.\n",
+            named.join(", ")
+        ));
+    }
+    let lead = if project.lead == agent {
+        LEAD_FIRST_SPEC
+    } else {
+        ""
+    };
+    Some(format!(
+        "\nPROJECT SPECS: none yet. Until the project has a spec file, a task at the top of the \
+         tree needs no spec link.{lead}\n"
+    ))
+}
+
 fn head_split(
     state: &ProjectState,
     agent: AgentId,
@@ -396,25 +435,9 @@ fn head_split(
          list. Pass the instruction down to each agent you delegate to. Include compatible \
          entries on other allowed harnesses so the task can fail over.",
     );
-    let overview = state.project().zip(git).and_then(|(p, git)| {
-        crate::specs::summary(git, &p.settings, SPECS_CHARS).map(|o| (o, &p.settings.spec_dir))
-    });
-    match overview {
-        Some((overview, dir)) if overview.is_empty() => {
-            let _ = writeln!(
-                init,
-                "\nPROJECT SPECS: none yet. The spec folder `{dir}/` on main holds no spec file, \
-                 so the first task at the top of the tree needs no spec link."
-            );
-        }
-        Some((overview, _)) => {
-            let _ = write!(
-                init,
-                "\nPROJECT SPECS (the Markdown files under the spec folder on main, each heading \
-                 linked as `path#anchor`; read a file in your working directory):\n{overview}"
-            );
-        }
-        None => {}
+    let task = for_.task(state, agent).map(|t| t.task.id);
+    if let Some(section) = git.and_then(|git| specs_section(state, agent, task, git)) {
+        init.push_str(&section);
     }
     if !for_.allowed_models.trim().is_empty() {
         let _ = write!(

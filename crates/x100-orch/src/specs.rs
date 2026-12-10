@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use x100_core::id::{AgentId, TaskId};
 use x100_core::project::Settings;
@@ -15,7 +15,23 @@ pub(crate) const OFF: &str = "specs are off in this project: leave out `specs`";
 pub(crate) struct Texts {
     pub branch: Option<String>,
     pub files: BTreeMap<String, [Option<String>; 2]>,
-    pub on_record: Vec<String>,
+    pub on_record: Vec<SpecFile>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SpecFile {
+    pub path: String,
+    pub anchor: String,
+}
+
+impl SpecFile {
+    pub(crate) fn of(path: &str, text: &str) -> Option<SpecFile> {
+        let first = spec::headings(text).into_iter().next()?;
+        Some(SpecFile {
+            path: path.to_owned(),
+            anchor: first.anchor,
+        })
+    }
 }
 
 pub(crate) fn caller_branch(git: &Git, agent: AgentId, task: Option<TaskId>) -> String {
@@ -65,16 +81,19 @@ fn spec_files(git: &Git, rev: &str, dir: &str) -> Result<Vec<(String, String)>, 
         .collect())
 }
 
-pub(crate) fn on_record(git: &Git, branch: &str, dir: &str) -> Result<Vec<String>, String> {
+pub(crate) fn on_record(git: &Git, branch: &str, dir: &str) -> Result<Vec<SpecFile>, String> {
     let main = crate::branches::main_branch(git)?;
-    let mut paths: BTreeSet<String> = spec_files(git, &main, dir)?
-        .into_iter()
-        .map(|(p, _)| p)
-        .collect();
+    let mut files = spec_files(git, &main, dir)?;
     if git.resolve(branch).is_ok() {
-        paths.extend(spec_files(git, branch, dir)?.into_iter().map(|(p, _)| p));
+        files.extend(spec_files(git, branch, dir)?);
     }
-    Ok(paths.into_iter().collect())
+    let mut found: BTreeMap<String, SpecFile> = BTreeMap::new();
+    for (path, text) in files {
+        if let Some(file) = SpecFile::of(&path, &text) {
+            found.entry(path).or_insert(file);
+        }
+    }
+    Ok(found.into_values().collect())
 }
 
 pub(crate) fn check(

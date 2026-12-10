@@ -154,7 +154,8 @@ pub(super) fn plan(
         ),
         _ => None,
     };
-    let at_the_top = matches!(call, ToolCall::RaiseTask { parent: None, .. });
+    let at_the_top =
+        matches!(call, ToolCall::RaiseTask { parent: None, specs, .. } if specs.is_empty());
     let links = linked(call)
         .map(<[_]>::to_vec)
         .or_else(|| w.read(|s| reported(s, call)))
