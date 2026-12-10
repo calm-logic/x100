@@ -62,6 +62,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     The nextest skips are `#[ignore]` tests; none skipped through `X100_SKIP`. No stored shape changed (two new
     enum variants), so no fixture was regenerated. Not run: `scripts/test.sh` as a whole and the doc tests (the
     orchestrator runs them). Not verified on macOS.
+  - The orchestrator's run, 2026-12-10. On ff4a045c before the repairs: `scripts/test.sh` 1,886 of 1,886 (40
+    skipped, none for a missing prerequisite), doc tests, clippy and fmt pass. On efe338d1 after them:
+    `scripts/test.sh` 1,889 of 1,889 (40 skipped, none for a missing prerequisite), doc tests, clippy and fmt
+    pass. Both on Linux (WSL2) under the load guard, which never paused. Not verified on macOS.
 
 - **Follow-ups after the objective removal (2026-12-09).** On `t3/491d1727` after 2191add3, four parts with the
   owner's decisions of 2026-12-09.
