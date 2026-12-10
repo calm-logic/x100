@@ -121,24 +121,6 @@ impl ReflectionSettings {
         after_accepted: true,
         every: ReflectEvery::Off,
     };
-
-    pub fn on(&self, trigger: AutoTrigger) -> bool {
-        match trigger {
-            AutoTrigger::Accepted => self.after_accepted,
-        }
-    }
-
-    pub fn set(&mut self, trigger: AutoTrigger, on: bool) {
-        match trigger {
-            AutoTrigger::Accepted => self.after_accepted = on,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AutoTrigger {
-    Accepted,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]

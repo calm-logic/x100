@@ -24,10 +24,10 @@ async fn the_three_arms_run_to_their_budget_and_the_report_draws_each_curve() {
     let out = dir.path().join("out");
     let some = |v: &[f64]| v.iter().map(|s| Some(*s)).collect::<Vec<_>>();
     let arms: [(Arm, u32, &[f64]); 4] = [
-        (Arm::Evolving, 1, &[1.0, 2.0, 2.0, 2.0, 2.0]),
+        (Arm::Evolving, 1, &[1.0, 2.0, 2.0, 2.0, 3.0]),
         (Arm::Fixed, 1, &[1.0, 2.0, 2.0, 2.0, 2.0, 2.0]),
         (Arm::Solo, 1, &[2.0; 6]),
-        (Arm::Evolving, 2, &[1.0, 2.0, 2.0, 2.0, 2.0]),
+        (Arm::Evolving, 2, &[1.0, 2.0, 2.0, 2.0, 3.0]),
     ];
     let ran = futures::future::join_all(arms.iter().map(|(arm, run, _)| {
         let mut plan = common::plan(&task, *arm, *run, &out, &browser);
@@ -72,20 +72,21 @@ async fn the_three_arms_run_to_their_budget_and_the_report_draws_each_curve() {
 
     close(solo.figures.area, 5.0, "solo's area");
     close(fixed.figures.area, 4.5, "fixed's area");
-    close(evolving.figures.area, 4.2, "evolving's area");
-    close(evolving.figures.share, 4.2 / 12.0, "evolving's share");
+    close(evolving.figures.area, 4.5, "evolving's area");
+    close(evolving.figures.share, 4.5 / 12.0, "evolving's share");
     assert_eq!(
         [solo, fixed, evolving].map(|r| (r.figures.final_score, r.figures.plateau_breaks)),
-        [(2.0, 0), (2.0, 0), (2.0, 0)]
+        [(2.0, 0), (2.0, 0), (3.0, 1)]
     );
+    assert!(evolving.figures.final_score > fixed.figures.final_score);
     let csv = std::fs::read_to_string(out.join("evolving-1/curve.csv")).unwrap();
-    assert!(csv.contains("\n2,1.20,0.60,2,2,"), "{csv}");
+    assert!(csv.contains("\n5,3.00,1.00,3,3,"), "{csv}");
 
     let rounds: Vec<Option<u32>> = evolving.reflections.iter().map(|f| f.round).collect();
     assert_eq!(
         rounds,
-        [1, 2, 3, 4, 5].map(Some),
-        "a reflection after each round's accepted task: {:#?}",
+        [1, 2, 3, 4, 5, 5].map(Some),
+        "a reflection after each accepted task, two in round 5 where Product's task is accepted too: {:#?}",
         evolving.reflections
     );
     assert!(

@@ -48,7 +48,7 @@ pub enum Setting {
     Effort,
     MaxDelegationDepth,
     MaxOpenChildren,
-    Reflect(x100_core::signal::AutoTrigger),
+    ReflectAfterAccepted,
     ReflectEvery,
     Allow(x100_core::id::HarnessId),
     DecisionModel,

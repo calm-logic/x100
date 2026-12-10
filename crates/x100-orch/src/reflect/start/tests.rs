@@ -10,7 +10,7 @@ use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
 use x100_core::project::{Identity, SettingChange, Settings};
 use x100_core::run::LeaseStart;
-use x100_core::signal::{AutoTrigger, ReflectEvery, ReflectionSettings, SignalKind, Trigger};
+use x100_core::signal::{ReflectEvery, ReflectionSettings, SignalKind, Trigger};
 use x100_core::task::TaskEvent;
 use x100_core::testing::{LogBuilder, START, opus};
 use x100_core::time::{Clock, FakeClock};
@@ -124,13 +124,16 @@ impl Scene {
     }
 }
 
-fn every_trigger(work: TaskId) -> [(Trigger, Option<AutoTrigger>); 2] {
+fn every_trigger(work: TaskId) -> [(Trigger, SettingChange); 2] {
     [
         (
             Trigger::Accepted { task: work },
-            Some(AutoTrigger::Accepted),
+            SettingChange::ReflectAfterAccepted(false),
         ),
-        (Trigger::Schedule, None),
+        (
+            Trigger::Schedule,
+            SettingChange::ReflectEvery(ReflectEvery::Off),
+        ),
     ]
 }
 
@@ -140,12 +143,8 @@ fn each_trigger_starts_a_reflection_while_on_and_none_once_the_builder_turns_it_
     for (trigger, _) in every_trigger(on.work) {
         assert_eq!(on.starts(trigger), Some(trigger), "{trigger:?} while on");
     }
-    for (trigger, setting) in every_trigger(on.work) {
+    for (trigger, change) in every_trigger(on.work) {
         let mut off = scene(ALL_ON);
-        let change = match setting {
-            Some(when) => SettingChange::Reflect { when, on: false },
-            None => SettingChange::ReflectEvery(ReflectEvery::Off),
-        };
         off.b
             .push(Actor::Builder, ProjectEvent::SettingChanged(change));
         assert_eq!(

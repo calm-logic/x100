@@ -142,8 +142,7 @@ pub async fn run(
         way.gate
             .round
             .store(n, std::sync::atomic::Ordering::Relaxed);
-        let summary = rounds.last().map_or(&[][..], |r| &r.summary[..]);
-        if let Err(e) = control.turn(crate::eval::told(n, best, summary)).await {
+        if let Err(e) = control.turn(crate::eval::told(n, best, &rounds)).await {
             break Ending::Failed {
                 why: format!("the agent took no turn: {e}"),
             };

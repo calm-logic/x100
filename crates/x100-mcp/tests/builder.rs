@@ -2000,10 +2000,7 @@ async fn task_throughput_counts_first_merges_and_reflections_apart_over_mcp_and_
     client
         .change_setting(
             id,
-            x100_core::project::SettingChange::Reflect {
-                when: x100_core::signal::AutoTrigger::Accepted,
-                on: false,
-            },
+            x100_core::project::SettingChange::ReflectAfterAccepted(false),
         )
         .await
         .unwrap();

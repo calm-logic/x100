@@ -108,7 +108,7 @@ pub(crate) fn inside(checkout: &Path, dir: &Path) -> Result<PathBuf, String> {
 }
 
 pub(crate) struct Contained<'a> {
-    pub eval_box: &'a crate::sandbox::EvalBox,
+    pub command_box: &'a crate::sandbox::CommandBox,
     pub command: &'a str,
     pub dir: &'a Path,
     pub tmp: &'a Path,
@@ -130,17 +130,17 @@ pub(crate) enum Ran {
 }
 
 pub(crate) async fn in_sandbox(c: Contained<'_>) -> Result<Ran, String> {
-    let line = c.eval_box.wrap.apply(x100_harness::CommandLine {
+    let line = c.command_box.wrap.apply(x100_harness::CommandLine {
         program: "/bin/sh".into(),
         args: vec!["-c".into(), c.command.to_owned().into()],
     });
     let mut cmd = tokio::process::Command::new(&line.program);
     cmd.args(&line.args);
-    if !c.eval_box.contained() {
+    if !c.command_box.contained() {
         cmd.env("TMPDIR", c.tmp);
     }
-    std::fs::create_dir_all(&c.eval_box.home)
-        .map_err(|e| format!("could not make {}: {e}", c.eval_box.home.display()))?;
+    std::fs::create_dir_all(&c.command_box.home)
+        .map_err(|e| format!("could not make {}: {e}", c.command_box.home.display()))?;
     cmd.current_dir(c.dir)
         .env_clear()
         .envs(
@@ -148,8 +148,8 @@ pub(crate) async fn in_sandbox(c: Contained<'_>) -> Result<Ran, String> {
                 .into_iter()
                 .filter_map(|k| std::env::var(k).ok().map(|v| (k, v))),
         )
-        .env("HOME", &c.eval_box.home)
-        .envs(c.eval_box.build_env.iter().map(|(k, v)| (k, v)))
+        .env("HOME", &c.command_box.home)
+        .envs(c.command_box.build_env.iter().map(|(k, v)| (k, v)))
         .envs(c.env.iter().copied())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

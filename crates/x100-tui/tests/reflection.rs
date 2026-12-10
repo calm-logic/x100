@@ -3,7 +3,7 @@ mod common;
 use common::*;
 use ratatui::crossterm::event::KeyCode;
 use x100_core::id::ProjectId;
-use x100_core::signal::{AutoTrigger, ReflectEvery, ReflectionSettings};
+use x100_core::signal::{ReflectEvery, ReflectionSettings};
 use x100_proto::CreateProject;
 use x100_tui::app::Tab;
 use x100_tui::page::{Setting, Target};
@@ -52,10 +52,9 @@ fn each_trigger_and_each_schedule_is_set_from_settings_and_held_by_the_daemon() 
     assert_eq!(held(&run, project), want, "a new project's");
 
     for on in [false, true] {
-        let when = AutoTrigger::Accepted;
-        assert!(screen.select(&Target::Setting(Setting::Reflect(when))));
+        assert!(screen.select(&Target::Setting(Setting::ReflectAfterAccepted)));
         screen.press(KeyCode::Enter);
-        want.set(when, on);
+        want.after_accepted = on;
         until_held(&run, project, want);
     }
 

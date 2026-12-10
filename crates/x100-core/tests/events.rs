@@ -132,10 +132,7 @@ fn project_events() -> Vec<ProjectEvent> {
             allowed: false,
         }),
         P::SettingChanged(SettingChange::RemoteRepo(true)),
-        P::SettingChanged(SettingChange::Reflect {
-            when: x100_core::signal::AutoTrigger::Accepted,
-            on: false,
-        }),
+        P::SettingChanged(SettingChange::ReflectAfterAccepted(false)),
         P::SettingChanged(SettingChange::ReflectEvery(
             x100_core::signal::ReflectEvery::Daily,
         )),

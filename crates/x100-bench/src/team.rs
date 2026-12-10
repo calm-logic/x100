@@ -144,9 +144,22 @@ impl Climb {
     }
 
     fn told(&self) -> String {
-        let summary = self.rounds.last().map_or(&[][..], |r| &r.summary[..]);
-        crate::eval::told(self.rounds.len() as u32 + 1, self.best, summary)
+        crate::eval::told(self.rounds.len() as u32 + 1, self.best, &self.rounds)
     }
+}
+
+fn at_rest(p: &ProjectState) -> bool {
+    if p.is_live() {
+        return false;
+    }
+    let all_spent = p
+        .budget()
+        .is_some_and(|b| b.project.spent >= b.project.budget);
+    let waking = p
+        .agents()
+        .any(|a| a.state != x100_core::agent::AgentState::Retired && a.inbox.has_waking_item());
+    let merging = p.tasks().any(|t| p.merge_of(t.task.id).is_some());
+    all_spent || !(waking || merging)
 }
 
 fn spent(p: &ProjectState) -> Money {
@@ -178,7 +191,7 @@ async fn watch(
         if started.elapsed() >= ctx.wall_limit {
             return Ending::WallClock;
         }
-        if !p.is_live() && last_change.elapsed() >= ctx.quiet {
+        if at_rest(&p) && last_change.elapsed() >= ctx.quiet {
             match rested(ctx, client, project, &p, climb).await {
                 Ok(Some(ending)) => return ending,
                 Ok(None) => last_change = Instant::now(),

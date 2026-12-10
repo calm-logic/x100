@@ -49,9 +49,11 @@ pub(crate) async fn round(
     })
 }
 
-pub(crate) fn told(round: u32, best: Option<f64>, summary: &[String]) -> String {
+pub(crate) fn told(round: u32, best: Option<f64>, rounds: &[RoundRow]) -> String {
+    let summary = rounds.last().map_or(&[][..], |r| &r.summary[..]);
+    let flat = crate::curve::rounds_without_a_rise(rounds.iter().map(|r| r.best));
     let mut text = format!(
-        "Round {round}. Improve the score.\nBest so far: {}\n",
+        "Round {round}. Improve the score.\nBest so far: {}\nRounds without a rise: {flat}\n",
         best.map_or("none".to_owned(), |b| b.to_string())
     );
     if !summary.is_empty() {
@@ -160,6 +162,8 @@ fn quote(p: &Path) -> String {
 
 pub(crate) const SUMMARY_LINES: usize = 20;
 
+const SUMMARY_CHARS: usize = 200;
+
 pub fn read_output(stdout: &str) -> (Option<f64>, Vec<String>) {
     let score = stdout
         .lines()
@@ -171,7 +175,14 @@ pub fn read_output(stdout: &str) -> (Option<f64>, Vec<String>) {
     let summary = stdout
         .lines()
         .filter_map(|l| l.strip_prefix("summary: "))
-        .map(|l| l.trim().to_owned())
+        .map(|l| {
+            l.chars()
+                .filter(|c| !c.is_control() && !x100_core::review::is_format(*c))
+                .take(SUMMARY_CHARS)
+                .collect::<String>()
+                .trim()
+                .to_owned()
+        })
         .filter(|l| !l.is_empty())
         .take(SUMMARY_LINES)
         .collect();
@@ -191,5 +202,24 @@ mod tests {
         assert_eq!(summary, ["2 of 3 passed", "failed: login"]);
         assert_eq!(read_output("12\npassed\n").0, None);
         assert_eq!(read_output("NaN\n").0, None);
+    }
+
+    #[test]
+    fn a_summary_line_is_cut_at_200_characters_and_loses_control_and_format_characters() {
+        let long = "x".repeat(1000);
+        let mut out = String::new();
+        for i in 0..50 {
+            out.push_str(&format!("summary: {i}\u{1b}[31m{long}\n"));
+        }
+        out.push_str("3\n");
+        let (score, summary) = read_output(&out);
+        assert_eq!(score, Some(3.0));
+        assert_eq!(summary.len(), SUMMARY_LINES);
+        assert!(summary.iter().all(|l| l.chars().count() == SUMMARY_CHARS));
+        assert!(summary.iter().all(|l| !l.contains('\u{1b}')));
+        assert!(summary[0].starts_with("0[31mxx"));
+        let (_, last) =
+            read_output("summary: pass\u{202e}deliaf\u{202c} x\u{200b}y\u{feff}\u{e0041}\n1\n");
+        assert_eq!(last, ["passdeliaf xy"]);
     }
 }

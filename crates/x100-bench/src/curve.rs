@@ -74,6 +74,16 @@ pub fn figures(rounds: &[Scored], budget: Money, max: f64) -> Figures {
     }
 }
 
+pub fn rounds_without_a_rise(bests: impl IntoIterator<Item = f64>) -> u32 {
+    let mut before = FLOOR;
+    let mut flat = 0;
+    for best in bests {
+        flat = if best > before { 0 } else { flat + 1 };
+        before = best;
+    }
+    flat
+}
+
 fn plateau_breaks(steps: &[Step]) -> u32 {
     let mut before = FLOOR;
     let mut flat = 0;

@@ -8,7 +8,7 @@ use x100_core::fold::ProjectState;
 use x100_core::job::{JobEvent, JobState, ProjectJob, ProjectRoutine};
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
-use x100_core::signal::{AutoTrigger, ReflectEvery, ReflectionSettings, SignalKind, Trigger};
+use x100_core::signal::{ReflectEvery, ReflectionSettings, SignalKind, Trigger};
 use x100_core::task::TaskState;
 
 const HARNESS: &str = r#"
@@ -331,10 +331,7 @@ async fn a_trigger_the_builder_turns_off_starts_nothing() {
         ReflectionSettings::NEW_PROJECT,
     ))
     .await;
-    let off = SettingChange::Reflect {
-        when: AutoTrigger::Accepted,
-        on: false,
-    };
+    let off = SettingChange::ReflectAfterAccepted(false);
     w.store
         .log
         .append(Actor::Builder, ProjectEvent::SettingChanged(off))
@@ -612,10 +609,7 @@ async fn turning_a_trigger_off_leaves_the_reflection_it_started_running() {
     })
     .await;
     assert_eq!(triggers(&w.state()), [Trigger::Accepted { task: first }]);
-    let off = SettingChange::Reflect {
-        when: AutoTrigger::Accepted,
-        on: false,
-    };
+    let off = SettingChange::ReflectAfterAccepted(false);
     w.store
         .log
         .append(Actor::Builder, ProjectEvent::SettingChanged(off))

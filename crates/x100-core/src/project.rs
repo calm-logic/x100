@@ -11,7 +11,7 @@ use crate::integration::HomeboxLink;
 use crate::money::Money;
 use crate::review::{CheckCommand, Review};
 use crate::sandbox::SandboxSetup;
-use crate::signal::{AutoTrigger, ReflectEvery, ReflectionSettings};
+use crate::signal::{ReflectEvery, ReflectionSettings};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Identity {
@@ -57,7 +57,7 @@ pub enum SettingChange {
     Homebox(Option<HomeboxLink>),
     Repository(String),
     RemoteRepo(bool),
-    Reflect { when: AutoTrigger, on: bool },
+    ReflectAfterAccepted(bool),
     ReflectEvery(ReflectEvery),
     Effort(EffortRange),
     MergeReview(Option<bool>),

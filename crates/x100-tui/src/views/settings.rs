@@ -386,16 +386,15 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
         "  The project lead also reflects by itself, on what you leave on here:",
         DIM,
     );
-    let accepted = x100_core::signal::AutoTrigger::Accepted;
     page.row(
         spans(vec![
             span(
-                format!("  {} ", on(s.reflection.on(accepted))),
+                format!("  {} ", on(s.reflection.after_accepted)),
                 Default::default(),
             ),
             span("After your task is accepted", Default::default()),
         ]),
-        Target::Setting(Setting::Reflect(accepted)),
+        Target::Setting(Setting::ReflectAfterAccepted),
     );
     page.row(
         spans(vec![

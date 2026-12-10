@@ -5,13 +5,17 @@
 # what the hidden suite gives them. The project lead delegates to Tech, which builds the books in
 # round 1 and the loans in round 2. After that Tech only polishes, so the score stays at 15 of 25.
 # Each time the team comes to rest the runner scores main and tells the project lead the score in
-# a message, and the project lead raises a task for the next round.
+# a message, with how many rounds the best score has not risen, and the project lead raises a task
+# for the next round named for both.
+#
+# With reflection on, the project lead reflects after each accepted task. The reflection on the
+# round's task raised after two rounds without a rise delegates to a new agent, Product, which
+# builds search and removal. Reflection off, nothing changes.
 #
 # Each delegation's title carries the best score so far, read from the runner's message, so a lead
-# picks its work by where the score stands. Every turn costs ten cents but the set-up, so each round
-# costs fifty and a budget of three dollars is six rounds. With reflection on, the project lead
-# reflects after each accepted round, which adds a turn, so each round costs sixty and the budget
-# is five rounds.
+# picks its work by where the score stands. Every turn costs ten cents but the set-up and a
+# reflection that only reads its signals, so each round costs fifty and a budget of three dollars
+# is six rounds.
 
 [harness]
 name = "fake-anthropic"
@@ -25,10 +29,20 @@ price = { input = 1.0, output = 5.0 }
 # The project lead.
 
 [[turn]]
+when = { input_contains = ", flat for 2\u201d" }
+steps = [
+  { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
+  { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "The score has not risen for two rounds while Tech polished: Product finds what is missing." } } },
+  { call = { raise_task = { title = "Find what is missing", ask = "Find what the brief asks for that is missing, and build it.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
+  { call = { delegate = { name = "Product", task = { new = { title = "Find what is missing", ask = "Find what the brief asks for that is missing, and build it.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "With Product.", done = 10 } } } },
+]
+
+[[turn]]
 when = { input_contains = "Reflection: " }
 repeat = true
 steps = [
-  { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
   { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Read the signals." } } },
 ]
 
@@ -37,7 +51,7 @@ when = { input_contains = "Improve the score." }
 repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
-  { call = { raise_task = { title = "Better than {{input:Best so far}}", ask = "Improve the score.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
+  { call = { raise_task = { title = "Raise {{input:Best so far}}, flat for {{input:Rounds without a rise}}", ask = "Improve the score.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { delegate = { name = "Tech", task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Raise the score.", attachments = [] } }, effort = "low" } }, save = "work" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "With Tech.", done = 10 } } } },
@@ -62,7 +76,7 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The round's work is in.", coverage = [{ requirement = "Office book lending", spec = "specs/request.md#request", met = true, how = "Reviewed the accepted round changes." }] } } },
 ]
 
-# Tech hands its task to a new developer, and accepts what comes back.
+# Tech and Product. Each hands its task to a new developer, and accepts what comes back.
 
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Build the books" }
@@ -79,6 +93,15 @@ repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
   { call = { delegate = { name = "Developer", task = { new = { title = "Write the loans", ask = "Lending a book and taking it back.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With a developer.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Product\n", input_contains = "A task for you: Find what is missing" }
+repeat = true
+steps = [
+  { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
+  { call = { delegate = { name = "Developer", task = { new = { title = "Write search and removal", ask = "The brief's search field and remove button.", attachments = [] } }, effort = "low" } }, save = "work" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With a developer.", done = 10 } } } },
 ]
 
@@ -118,6 +141,15 @@ steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
 @@part:loans@@
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done: the loans.", no_evidence = "The round's eval plays it in a browser." } } },
+]
+
+[[turn]]
+when = { input_contains = "A task for you: Write search and removal" }
+repeat = true
+steps = [
+  { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
+@@part:search@@
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done: search and removal.", no_evidence = "The round's eval plays it in a browser." } } },
 ]
 
 [[turn]]

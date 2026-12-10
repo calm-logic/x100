@@ -64,12 +64,9 @@ impl App {
                         "Most children one run may have open at once, 1 or more",
                         Then::MaxOpenChildren,
                     ),
-                    Setting::Reflect(when) => self.change(
+                    Setting::ReflectAfterAccepted => self.change(
                         project,
-                        SettingChange::Reflect {
-                            when,
-                            on: !settings.reflection.on(when),
-                        },
+                        SettingChange::ReflectAfterAccepted(!settings.reflection.after_accepted),
                     ),
                     Setting::ReflectEvery => {
                         use x100_core::signal::ReflectEvery as E;

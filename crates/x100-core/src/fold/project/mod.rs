@@ -674,7 +674,7 @@ impl ProjectState {
                 project.repository = Some(full_name.clone());
             }
             SettingChange::RemoteRepo(on) => settings.remote_repo = *on,
-            SettingChange::Reflect { when, on } => settings.reflection.set(*when, *on),
+            SettingChange::ReflectAfterAccepted(on) => settings.reflection.after_accepted = *on,
             SettingChange::ReflectEvery(every) => settings.reflection.every = *every,
             SettingChange::Effort(range) => settings.effort = *range,
             SettingChange::MergeReview(review) => settings.review.merges = *review,

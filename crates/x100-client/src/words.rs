@@ -530,13 +530,6 @@ pub fn parse_duration(text: &str) -> Option<std::time::Duration> {
         .then_some(std::time::Duration::from_secs(secs))
 }
 
-pub(crate) fn auto_trigger(t: x100_core::signal::AutoTrigger) -> &'static str {
-    use x100_core::signal::AutoTrigger as T;
-    match t {
-        T::Accepted => "after the project lead's report on your task is accepted",
-    }
-}
-
 pub fn reflect_every(e: x100_core::signal::ReflectEvery) -> &'static str {
     use x100_core::signal::ReflectEvery as E;
     match e {

@@ -682,10 +682,9 @@ fn setting(n: &Names, change: &SettingChange) -> String {
         SettingChange::RemoteRepo(false) => {
             "Turned off remote repository sync (auto-pull and auto-push paused)".into()
         }
-        SettingChange::Reflect { when, on } => format!(
-            "Turned {} reflection {}",
-            if *on { "on" } else { "off" },
-            words::auto_trigger(*when)
+        SettingChange::ReflectAfterAccepted(on) => format!(
+            "Turned {} reflection after the project lead's report on your task is accepted",
+            if *on { "on" } else { "off" }
         ),
         SettingChange::ReflectEvery(every) => {
             format!(

@@ -6,8 +6,8 @@ use x100_core::event::ProjectEvent;
 use x100_core::review::{CheckOutcome, CheckRun, OUTPUT_BYTES, OUTPUT_LINES, tail};
 
 use crate::Shared;
+use crate::command_sandbox::{Contained, Ran, export, in_sandbox, inside, short};
 use crate::ctx::ProjectCtx;
-use crate::eval::{Contained, Ran, export, in_sandbox, inside, short};
 use crate::merging::{self, CheckJob, Next, Tell, WholeOutput};
 use crate::store::blocking;
 
@@ -267,7 +267,7 @@ async fn contained(
     let setup = ctx.sandbox_setup();
     let made = shared
         .sandboxes
-        .eval_box(
+        .command_box(
             &(shared.settings)(),
             &format!("c{}", short(job.task)),
             files,
@@ -293,7 +293,7 @@ async fn contained(
         .collect();
     let ran = tokio::select! {
         ran = in_sandbox(Contained {
-            eval_box: &check_box,
+            command_box: &check_box,
             command: &command,
             dir: &dir,
             tmp: &tmp,

@@ -44,7 +44,10 @@ pub(crate) enum Tell {
 }
 
 pub(crate) fn scratch(ctx: &ProjectCtx, task: TaskId) -> PathBuf {
-    ctx.store.dir.join(SCRATCH).join(crate::eval::short(task))
+    ctx.store
+        .dir
+        .join(SCRATCH)
+        .join(crate::command_sandbox::short(task))
 }
 
 pub(crate) const SCRATCH: &str = "merges";
@@ -515,7 +518,7 @@ pub(crate) fn checked(
             id: new_id(clock, FileId::new),
             name: format!(
                 "check-{}-{}.log",
-                crate::eval::short(run.task),
+                crate::command_sandbox::short(run.task),
                 run.commit.0.get(..10).unwrap_or(&run.commit.0)
             ),
             media_type: "text/plain".into(),

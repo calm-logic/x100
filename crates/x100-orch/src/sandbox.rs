@@ -801,7 +801,7 @@ impl Sandboxes {
         }
     }
 
-    pub(crate) async fn eval_box(
+    pub(crate) async fn command_box(
         &self,
         settings: &DaemonSettings,
         id: &str,
@@ -809,13 +809,13 @@ impl Sandboxes {
         run_in: &Path,
         network: bool,
         shown: &[Mount],
-    ) -> Result<EvalBox, String> {
+    ) -> Result<CommandBox, String> {
         if settings.run_without_sandbox {
             eprintln!(
                 "x100: the check or after-merge command runs without a sandbox, as the \
                  daemon's run_without_sandbox setting allows: it can do anything you can"
             );
-            return Ok(EvalBox {
+            return Ok(CommandBox {
                 wrap: CommandWrapper::identity(),
                 home: checkout.with_extension("home"),
                 build_env: Vec::new(),
@@ -856,7 +856,7 @@ impl Sandboxes {
         if let Err(e) = self.registry.record_named(&key(&name), sandbox.anchor()) {
             eprintln!("x100: could not write down sandbox {name}'s process: {e}");
         }
-        Ok(EvalBox {
+        Ok(CommandBox {
             wrap: sandbox.wrap(),
             home: sandbox.home().to_path_buf(),
             build_env: self.build_env(settings, &sandbox),
@@ -1175,7 +1175,7 @@ pub(crate) struct StartedPreview {
     pub exit: tokio::sync::oneshot::Receiver<Option<i32>>,
 }
 
-pub(crate) struct EvalBox {
+pub(crate) struct CommandBox {
     pub wrap: CommandWrapper,
     pub home: PathBuf,
     pub build_env: Vec<(String, String)>,
@@ -1184,7 +1184,7 @@ pub(crate) struct EvalBox {
     registry: Arc<ProcessRegistry>,
 }
 
-impl EvalBox {
+impl CommandBox {
     pub fn contained(&self) -> bool {
         self.sandbox.is_some()
     }
@@ -1193,12 +1193,14 @@ impl EvalBox {
         if let Some(sandbox) = self.sandbox.take()
             && let Err(e) = sandbox.destroy().await
         {
-            eprintln!("x100: an eval's sandbox could not be removed: {e}");
+            eprintln!(
+                "x100: the sandbox of a check or after-merge command could not be removed: {e}"
+            );
         }
     }
 }
 
-impl Drop for EvalBox {
+impl Drop for CommandBox {
     fn drop(&mut self) {
         if !self.name.is_empty() {
             let _ = self.registry.forget_named(&key(&self.name));

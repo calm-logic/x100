@@ -404,7 +404,7 @@ pub fn paginate(lines: &[u32], per_page: u32) -> (Vec<usize>, usize) {
     (pages, count)
 }
 
-fn is_format(c: char) -> bool {
+pub fn is_format(c: char) -> bool {
     matches!(
         c as u32,
         0x00AD

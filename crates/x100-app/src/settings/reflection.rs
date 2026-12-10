@@ -4,7 +4,7 @@ use x100_client::Change;
 use x100_core::fold::ProjectPart;
 use x100_core::id::{ProjectId, TaskId};
 use x100_core::project::SettingChange;
-use x100_core::signal::{AutoTrigger, ReflectEvery, ReflectionSettings};
+use x100_core::signal::{ReflectEvery, ReflectionSettings};
 
 use crate::notice::{self, Outcome};
 use crate::session::{Session, SessionEvent};
@@ -146,14 +146,12 @@ impl Render for ReflectionPart {
             None => None,
         };
 
-        let trigger_toggle = |when: AutoTrigger, key: &'static str, cx: &mut Context<Self>| {
-            let on = settings.on(when);
-            ui::toggle(key, on, false)
-                .debug_selector(move || key.to_owned())
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.change_trigger(SettingChange::Reflect { when, on: !on }, cx)
-                }))
-        };
+        let on = settings.after_accepted;
+        let accepted_toggle = ui::toggle("reflect-accepted", on, false)
+            .debug_selector(|| "reflect-accepted".to_owned())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.change_trigger(SettingChange::ReflectAfterAccepted(!on), cx)
+            }));
 
         let schedule_dropdown = ui::dropdown(
             "reflect-every-trigger",
@@ -193,7 +191,7 @@ impl Render for ReflectionPart {
                 Some(SharedString::from(
                     "When the project lead's report on your request is merged.",
                 )),
-                trigger_toggle(AutoTrigger::Accepted, "reflect-accepted", cx),
+                accepted_toggle,
             )
             .into_any_element(),
             ui::row(

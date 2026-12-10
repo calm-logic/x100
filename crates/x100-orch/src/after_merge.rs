@@ -18,8 +18,8 @@ use x100_core::review::{OUTPUT_BYTES, OUTPUT_LINES, tail};
 use x100_core::time::{Clock, Timestamp};
 
 use crate::Shared;
+use crate::command_sandbox::{Contained, Ran, export, in_sandbox, short};
 use crate::ctx::{Events, ProjectCtx};
-use crate::eval::{Contained, Ran, export, in_sandbox, short};
 use crate::ids::new_id;
 use crate::store::blocking;
 
@@ -354,7 +354,7 @@ async fn in_its_box(
     });
     let made = shared
         .sandboxes
-        .eval_box(
+        .command_box(
             &(shared.settings)(),
             &format!("m{}", short(ctx.id)),
             &files,
@@ -381,7 +381,7 @@ async fn in_its_box(
         .map(|(k, v)| (k.as_str(), v.as_os_str()))
         .collect();
     let ran = in_sandbox(Contained {
-        eval_box: &the_box,
+        command_box: &the_box,
         command: &command,
         dir: &files,
         tmp: &tmp,
