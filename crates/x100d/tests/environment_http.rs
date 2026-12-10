@@ -46,8 +46,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { input_contains = "SETUP ENV HTTP" }
 steps = [
-  { call = { raise_task = { title = "Check the environment HTTP capability", ask = "Check the environment HTTP capability.", attachments = [], specs = ["specs/request.md#request"] } }, save = "setup" },
-  { call = { start_task = { task = "{{setup.task}}" } } },
+  { call = { task = { raise = { title = "Check the environment HTTP capability", ask = "Check the environment HTTP capability.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "setup" },
 ]
 
 [[turn]]

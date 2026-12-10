@@ -52,7 +52,7 @@ impl Reader {
         }
     }
 
-    fn can_read_task(self, state: &ProjectState, task: TaskId) -> bool {
+    fn can_see_task(self, state: &ProjectState, task: TaskId) -> bool {
         match self {
             Self::Builder => true,
             Self::Run {
@@ -190,7 +190,7 @@ impl Scope {
 
         let mut allowed_tasks = BTreeSet::new();
         for rec in state.tasks() {
-            if reader.can_read_task(state, rec.task.id) {
+            if reader.can_see_task(state, rec.task.id) {
                 allowed_tasks.insert(rec.task.id);
             }
         }

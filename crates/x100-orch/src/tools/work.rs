@@ -84,7 +84,6 @@ pub(super) fn delegate(
                 }
             }
             let parent = delegated_parent(at, *parent)?;
-            events.extend(started_by(at, parent));
             let id = new_id(at.ctx.clock, TaskId::new);
             let task = Task {
                 id,
@@ -121,14 +120,8 @@ pub(super) fn delegate(
                 ));
             }
             match raised.task.parent {
-                None if at.is_lead() && raised.builder_request_id.is_some() => {}
-                None if at.is_lead() => {
-                    return Err(format!(
-                        "task {id} is at the top of the tree, which is the builder's work: take \
-                         it up yourself with `start_task`, then delegate its parts"
-                    ));
-                }
-                Some(p) if at.state.holds_branch(me, p) => events.extend(started_by(at, p)),
+                _ if at.is_lead() && at.state.builders_work(raised.task.parent) => {}
+                Some(p) if at.state.holds_branch(me, p) => {}
                 _ => {
                     return Err(format!(
                         "task {id} is not part of a task you hold: you delegate only parts of \
@@ -250,12 +243,6 @@ fn reused(at: &At, run: RunId, name: Option<&str>) -> Result<AgentId, Refusal> {
         .ok_or_else(|| format!("there is no run {run}"))
 }
 
-fn started_by(at: &At, task: TaskId) -> Option<(Actor, ProjectEvent)> {
-    let rec = at.state.task(task)?;
-    matches!(&rec.state, TaskState::Pending(a) if a.assignee == at.id())
-        .then(|| task_event(Actor::Agent(at.id()), task, TaskEvent::Started))
-}
-
 fn pending_reply(
     task: TaskId,
     agent: AgentId,
@@ -278,9 +265,9 @@ fn pending_reply(
         "continues": reuse,
         "pending": true,
         "note": format!(
-            "The task is Pending with {with} on run {run}{words}. x100 starts it when there is \
-             room; it calls `start`. Wait on its report as for any task; cancel it with \
-             `cancel_task` if it is no longer needed."
+            "The task is Pending with {with} on run {run}{words}. It starts when that run's \
+             first prompt is accepted. Wait on its report as for any task; cancel it with `task` \
+             `cancel` if it is no longer needed."
         ),
     })
     .to_string()
@@ -850,8 +837,8 @@ fn open_below_words(state: &ProjectState, me: AgentId, task: TaskId, open: &[Tas
                     who(a.assignee)
                 ),
                 TaskState::Pending(a) => format!(
-                    "- {name}, Pending with {} until it starts it: its report reaches your \
-                     inbox, so `wait` for it, or cancel it with `cancel_task`",
+                    "- {name}, Pending with {} until its prompt is accepted: its report reaches \
+                     your inbox, so `wait` for it, or cancel it with `task` `cancel`",
                     who(a.assignee)
                 ),
                 _ => format!("- {name}"),
@@ -927,9 +914,9 @@ fn delegated_parent(at: &At, parent: Option<TaskId>) -> Result<TaskId, Refusal> 
         [] if work.len() < at.me.open_tasks.len() => Err(REFLECTION_DELEGATES_NOTHING.into()),
         [] if at.is_lead() => Err(
             "You hold no task, and delegated work is always part of the \
-             task it serves. Open the work first: `raise_task` at the top of the tree, linked \
-             with `specs` to the spec headings it is for, then take it up with `start_task`, \
-             then delegate its parts under it."
+             task it serves. Open the work first: `task` `raise` at the top of the tree, linked \
+             with `specs` to the spec headings it is for while the project has a spec file. It \
+             is Pending with you at once: delegate its parts under it."
                 .into(),
         ),
         [] => Err(
@@ -946,8 +933,8 @@ fn delegated_parent(at: &At, parent: Option<TaskId>) -> Result<TaskId, Refusal> 
 
 const REFLECTION_DELEGATES_NOTHING: &str = "A reflection changes notes and skills, never the \
      product, and merges nothing, so no work goes under it: propose what should change with \
-     `propose_change`. Work on the product goes under the task it belongs to: `raise_task` at the \
-     top of the tree, then take it up with `start_task`.";
+     `propose_change`. Work on the product goes under the task it belongs to: `task` `raise` at \
+     the top of the tree, which is Pending with you at once.";
 
 fn held(at: &At) -> String {
     let tasks: Vec<String> = at
@@ -1001,13 +988,19 @@ pub(super) fn raise(
         codebases: codebases.to_vec(),
     };
     let id = task.id;
+    let lead = at.state.project().map(|p| p.lead);
+    let opening = match lead.filter(|_| at.state.builders_work(parent)) {
+        Some(lead) => crate::builder::the_leads(at.state, lead),
+        None => Opening::Raised,
+    };
+    let planned = opening == Opening::Raised;
     let mut events = vec![(
         Actor::Agent(at.id()),
-        ProjectEvent::TaskOpened {
-            task,
-            opening: Opening::Raised,
-        },
+        ProjectEvent::TaskOpened { task, opening },
     )];
+    if !planned {
+        events.push(crate::builder::held_by_lead(id));
+    }
     if let Some(size) = size {
         events.push(task_event(
             Actor::Agent(at.id()),
@@ -1051,106 +1044,6 @@ pub(super) fn set_size(at: &At, task: TaskId, size: Size, why: &str) -> Result<P
                 size,
                 why: why.to_owned(),
             },
-        )],
-        ..Plan::default()
-    })
-}
-
-pub(super) fn start(at: &At, task: TaskId) -> Result<Plan, Refusal> {
-    if at.state.task(task).is_some_and(|r| r.assigned_to_builder) {
-        return Err("this task is assigned to the builder".into());
-    }
-    if let Some(a) = failed_builder_task(at, task) {
-        return Ok(Plan {
-            events: vec![task_event(
-                Actor::Agent(a.assignee),
-                task,
-                TaskEvent::Reviewed(Verdict::SendBack {
-                    note: "Resumed by the project lead.".into(),
-                    effort: None,
-                }),
-            )],
-            ..Plan::default()
-        });
-    }
-    let rec = at
-        .state
-        .task(task)
-        .ok_or_else(|| format!("there is no task {task}"))?;
-    match &rec.state {
-        TaskState::Pending(a) if a.assignee == at.id() => {
-            return Ok(Plan {
-                events: vec![task_event(Actor::Agent(at.id()), task, TaskEvent::Started)],
-                ..Plan::default()
-            });
-        }
-        TaskState::Pending(a) => {
-            return Err(format!(
-                "task {task} is Pending with {}: only its assignee starts it",
-                who(at.state, Party::Agent(a.assignee))
-            ));
-        }
-        TaskState::Open if at.is_lead() => {}
-        TaskState::Open => {
-            return Err(format!(
-                "task {task} is Open: nobody is assigned, and only the project lead takes up the \
-                 builder's work. Whoever holds the task above it hands it out with `delegate`"
-            ));
-        }
-        other if other.worked_by() == Some(at.id()) => {
-            return Ok(Plan {
-                reply: Some(
-                    serde_json::json!({
-                        "task": task,
-                        "state": other.name(),
-                        "already": "started",
-                        "note": format!(
-                            "Task {task} is already {} and yours: nothing changed. Carry on \
-                             with its work.",
-                            other.name()
-                        ),
-                    })
-                    .to_string(),
-                ),
-                ..Plan::default()
-            });
-        }
-        other => {
-            return Err(format!(
-                "task {task} is {}: only a Pending task assigned to you, or for the project lead a \
-                 planned task nobody holds or a failed builder task in review, is started",
-                other.name()
-            ));
-        }
-    }
-    let live_above = at
-        .state
-        .ancestry(task)
-        .into_iter()
-        .skip(1)
-        .find(|t| at.state.task(*t).is_some_and(|r| !r.state.is_finished()));
-    if let Some(above) = live_above {
-        return Err(format!(
-            "task {task} is part of {above}, which is not finished: work under live work is \
-             handed out by whoever holds it. If that is you, `delegate` it."
-        ));
-    }
-    let me = at.id();
-    let assignment = Assignment {
-        reuse: None,
-        delegator: Party::Builder,
-        assignee: me,
-        effort: crate::builder::builder_effort(at.state),
-        models: vec![],
-        parent_tier: None,
-        parent_run: None,
-        handed_from: None,
-    };
-    Ok(Plan {
-        events: vec![task_event(
-            Actor::Agent(me),
-            task,
-            TaskEvent::Delegated(assignment),
         )],
         ..Plan::default()
     })
@@ -1234,6 +1127,9 @@ pub(super) fn update(
                 .into(),
         );
     }
+    if let Some(a) = failed_builder_task(at, task) {
+        return resumed(task, &a, progress);
+    }
     let relinks = specs.is_some() && effort.is_none();
     let text_only =
         effort.is_none() && specs.is_none() && progress.is_some_and(|p| p.done.is_none());
@@ -1301,6 +1197,27 @@ pub(super) fn update(
     }
     Ok(Plan {
         events,
+        ..Plan::default()
+    })
+}
+
+fn resumed(task: TaskId, a: &Assignment, progress: Option<&Progress>) -> Result<Plan, Refusal> {
+    let progress = progress.ok_or_else(|| {
+        format!(
+            "task {task} failed and is In review: resume it with `progress`, saying what you do \
+             next, or `report` it again"
+        )
+    })?;
+    let by = Actor::Agent(a.assignee);
+    let send_back = Verdict::SendBack {
+        note: "Resumed by the project lead.".into(),
+        effort: None,
+    };
+    Ok(Plan {
+        events: vec![
+            task_event(by, task, TaskEvent::Reviewed(send_back)),
+            task_event(by, task, TaskEvent::ProgressNoted(progress.clone())),
+        ],
         ..Plan::default()
     })
 }

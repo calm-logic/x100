@@ -12,7 +12,7 @@ use x100_core::run::{
     EndReason, HandoffCause, InFlight, LeaseEvent, LeaseStart, LeaseState, PlannedReason,
 };
 use x100_core::task::TaskState;
-use x100_core::tool::ToolCall;
+use x100_core::tool::{TaskOp, ToolCall};
 
 fn turns(word: &str, work: &str) -> String {
     format!(
@@ -21,7 +21,7 @@ fn turns(word: &str, work: &str) -> String {
 when = {{ input_contains = "HAND OFF" }}
 repeat = true
 steps = [
-  {{ call = {{ update_task = {{ task = "{{{{input:Task}}}}", progress = {{ note = "{word}-HANDOFF-NOTE: the work is half done; next, finish it.", done = 60 }} }} }} }},
+  {{ call = {{ task = {{ update = {{ task = "{{{{input:Task}}}}", progress = {{ note = "{word}-HANDOFF-NOTE: the work is half done; next, finish it.", done = 60 }} }} }} }} }},
 ]
 
 [[turn]]
@@ -34,7 +34,7 @@ steps = [
 [[turn]]
 when = {{ input_contains = "A task for you: SCENARIO {word}" }}
 steps = [
-  {{ call = {{ update_task = {{ task = "{{{{input:Task}}}}", progress = {{ note = "{word}-EARLY-NOTE", done = 20 }} }} }} }},
+  {{ call = {{ task = {{ update = {{ task = "{{{{input:Task}}}}", progress = {{ note = "{word}-EARLY-NOTE", done = 20 }} }} }} }} }},
 {work}
 ]
 "#,
@@ -66,7 +66,11 @@ async fn planned(
         assert_eq!(rig.state().lease(held).unwrap().state, LeaseState::Running);
     }
     rig.until("the task is reported", |p| {
-        (!matches!(p.task(task)?.state, TaskState::InProgress(_))).then_some(())
+        (!matches!(
+            p.task(task)?.state,
+            TaskState::Pending(_) | TaskState::InProgress(_)
+        ))
+        .then_some(())
     })
     .await;
 
@@ -89,7 +93,7 @@ async fn planned(
     let note = log
         .iter()
         .position(|e| matches!(&e.event, ProjectEvent::ActionProposed(a)
-            if matches!(&a.request, Request::Tool { lease, call: ToolCall::UpdateTask { progress: Some(progress), .. } }
+            if matches!(&a.request, Request::Tool { lease, call: ToolCall::Task(TaskOp::Update { progress: Some(progress), .. }) }
                 if *lease == old && progress.note.starts_with(&format!("{word}-HANDOFF-NOTE")))))
         .expect("the old connection's last turn writes the note");
     let ended = log
@@ -140,7 +144,7 @@ async fn planned(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_connection_below_its_tasks_new_effort_hands_off() {
-    let work = r#"  { call = { update_task = { task = "{{input:Task}}", progress = { note = "EFFORT-MORE: this needs more.", done = 30 }, effort = "max" } } },"#;
+    let work = r#"  { call = { task = { update = { task = "{{input:Task}}", progress = { note = "EFFORT-MORE: this needs more.", done = 30 }, effort = "max" } } } },"#;
     let (rig, task, new) = planned("EFFORT", work, PlannedReason::EffortChanged, None).await;
     let needs = rig
         .state()

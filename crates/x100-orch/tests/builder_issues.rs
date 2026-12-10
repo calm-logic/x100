@@ -34,12 +34,23 @@ steps = [
 ]
 
 [[turn]]
-when = { input_contains = "A task for you: Open issue" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "A task was raised for you to hand out: Open issue" }
 steps = [
-  { call = { start_task = { task = "{{input:Task}}" } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Mine until I hand it on." } } } }
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "neither reported nor waited on" }
+steps = [
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Mine until I hand it on." } } } }
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Open issue" }
+steps = [
   { call = { schedule = { when = { once = { at = 4102444800000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } } },
   { sleep_ms = 1500 },
-  { call = { update_task = { task = "{{input:Task}}",progress = {note = "Reading instructions."} } } },
+  { call = { task = { update = { task = "{{input:Task}}",progress = {note = "Reading instructions."} } } } },
   { call = { wait = { task = "{{input:Task}}",progress = {note = "Waiting for feedback."} } } }
 ]
 
@@ -75,8 +86,9 @@ async fn a_lead_reads_mid_turn_creations_and_delegates_only_the_unassigned_issue
             |item| matches!(project_lead.items.get(&item),Some(InboxItem::Raised{task}) if *task==id)
         ));
     }
-    w.until("project lead goes idle with unread edit notices", |s| {
-        s.agent(w.lead).unwrap().state == x100_core::agent::AgentState::Idle
+    w.until("the project lead starts the open issue and waits on it", |s| {
+        !s.agent(w.lead).unwrap().waits.is_empty()
+            && matches!(&s.task(open).unwrap().state, TaskState::InProgress(a) if a.assignee == w.lead)
     })
     .await;
     w.say(&format!(

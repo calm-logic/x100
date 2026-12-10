@@ -65,7 +65,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Cancel: " }
 steps = [
-  { call = { cancel_task = { task = "{{input:Cancel}}", reason = "No longer needed." } } },
+  { call = { task = { cancel = { task = "{{input:Cancel}}", reason = "No longer needed." } } } },
   { call = { delegate = { name = "C8", task = { new = { title = "hold-8", ask = "Hold.", attachments = [] } }, effort = "low" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "One more." } } },
 ]
@@ -101,29 +101,6 @@ steps = [
   { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { delegate = { name = "{{input:Name}}", title = "{{input:Later-delegate}}", ask = "As named.", effort = "low" } } } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Scheduled." } } },
 ]
-
-[[turn]]
-when = { start_pack_contains = "NAME: Lead\n", input_contains = "Window: " }
-steps = [
-  { call = { delegate = { name = "Spare", task = { new = { title = "queued-work", ask = "Queued.", attachments = [] } }, effort = "low" } }, save = "queued" },
-  { call = { reassign_task = { task = "{{queued.task}}", to = "{{input:Agent}}" } } },
-  { call = { review = { task = "{{input:Accept}}", verdict = "accept" } } },
-  { call = { delegate = { reuse = "{{input:Run}}", task = { new = { title = "window-reuse", ask = "As named.", attachments = [] } }, effort = "low" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Tried the window." } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "NAME: Lead\n", input_contains = "Busy: " }
-steps = [
-  { call = { delegate = { name = "Spare", task = { new = { title = "{{input:Busy}}", ask = "Hold.", attachments = [] } }, effort = "low" } }, save = "held" },
-  { call = { reassign_task = { task = "{{held.task}}", to = "{{input:Agent}}" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Kept them busy." } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "NAME: Lead\n", input_contains = "A report on window-work" }
-repeat = true
-steps = [{ text = "Holding the report." }]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Report on: " }
@@ -772,27 +749,25 @@ async fn a_scheduled_reuse_continues_the_run_when_it_fires() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_scheduled_reuse_whose_agent_is_busy_when_it_fires_is_refused_and_the_scheduler_told() {
     let w = World::new(Setup::new(SCRIPT)).await;
-    finished(&w, "Start: first\nName: Dev", "first").await;
-    let a = run_of(&w.state(), "first");
-    handled(&w, &format!("Later-reuse: later\nRun: {a}")).await;
-    assert!(!last_call(&w, w.lead, "schedule").refused);
+    handled(&w, "Start: hold-x\nName: Dev").await;
     let dev = named(&w.state(), "Dev")[0];
-    handled(&w, &format!("Busy: hold-x\nAgent: {dev}")).await;
-    assert!(!last_call(&w, w.lead, "reassign_task").refused);
     w.until("Dev holds hold-x", |s| {
         s.open_run(dev, task_titled(s, "hold-x")).is_some()
     })
     .await;
+    let a = run_of(&w.state(), "hold-x");
+    handled(&w, &format!("Later-reuse: later\nRun: {a}")).await;
+    assert!(!last_call(&w, w.lead, "schedule").refused);
     w.clock_to(START + HOUR).await;
     let notes = told(&w, w.lead).await;
     w.settle().await;
     let s = w.state();
     assert!(task_titled(&s, "later").is_none(), "nothing delegated");
-    assert_eq!(s.agents().count(), 3, "no fresh agent took it");
+    assert_eq!(s.agents().count(), 2, "no fresh agent took it");
     assert!(
         notes[0].contains("later")
             && notes[0].contains("busy: ")
-            && notes[0].contains("still has run"),
+            && notes[0].contains(&format!("still has run {a} open")),
         "{notes:?}"
     );
     w.finish().await;
@@ -843,51 +818,6 @@ async fn a_fired_delegation_past_max_open_children_is_refused_and_the_scheduler_
         notes[0].contains("later")
             && notes[0].contains("refused by `max_open_children`, which is 1"),
         "{notes:?}"
-    );
-    w.finish().await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_reuse_in_the_turn_that_accepts_its_run_is_refused_while_a_reassigned_task_waits() {
-    let w = World::new(Setup::new(SCRIPT)).await;
-    handled(&w, "Start: window-work\nName: X").await;
-    w.until("X's work waits for review", |s| {
-        task_titled(s, "window-work")
-            .and_then(|t| s.task(t))
-            .is_some_and(|t| matches!(t.state, TaskState::InReview(..)))
-    })
-    .await;
-    w.settle().await;
-    let s = w.state();
-    let (r1, t1, x) = (
-        run_of(&s, "window-work"),
-        task_titled(&s, "window-work").unwrap(),
-        named(&s, "X")[0],
-    );
-    handled(
-        &w,
-        &format!("Window: now\nRun: {r1}\nAccept: {t1}\nAgent: {x}"),
-    )
-    .await;
-    let reuse = last_call(&w, w.lead, "delegate");
-    assert!(reuse.refused, "{}", reuse.output);
-    let queued = task_titled(&w.state(), "queued-work").expect("the queued task");
-    assert!(reuse.output.starts_with("busy: "), "{}", reuse.output);
-    assert!(
-        reuse.output.contains(&queued.to_string()),
-        "the refusal names the queued task: {}",
-        reuse.output
-    );
-    w.until("X does the queued task", |s| done(s, "queued-work"))
-        .await;
-    w.settle().await;
-    let s = w.state();
-    assert!(task_titled(&s, "window-reuse").is_none());
-    let runs: Vec<_> = s.runs().filter(|r| r.run.agent == x).collect();
-    assert_eq!(
-        runs.len(),
-        2,
-        "X ran the reviewed work and the queued task, one at a time"
     );
     w.finish().await;
 }

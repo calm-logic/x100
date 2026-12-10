@@ -110,7 +110,7 @@ when = { input_contains = "big-" }
 repeat = true
 steps = [
   { context = 150000 },
-  { call = { update_task = { task = "{{input:Task}}", progress = { note = "Half of the big job is done.", done = 50 } } } },
+  { call = { task = { update = { task = "{{input:Task}}", progress = { note = "Half of the big job is done.", done = 50 } } } } },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The big job is done." } } },
 ]
 

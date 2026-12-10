@@ -33,8 +33,7 @@ steps = [
 [[turn]]
 when = { input_contains = "A message from the builder." }
 steps = [
-  { call = { raise_task = { title = "One page", ask = "One page.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
+  { call = { task = { raise = { title = "One page", ask = "One page.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { post = { to = "lead", text = "set up", attachments = [] } } },
   { call = { delegate = { name = "Tech", task = { new = { title = "Build the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "The site is with Tech.", done = 10 } } } },

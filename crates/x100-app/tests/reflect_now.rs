@@ -28,10 +28,9 @@ price = { input = 1.0, output = 5.0 }
 when = { input_contains = "\nHOLD" }
 repeat = true
 steps = [
-  { call = { raise_task = { title = "HOLD", ask = "Hold the line.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
+  { call = { task = { raise = { title = "HOLD", ask = "Hold the line.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Look again." } } } }, save = "later" },
-  { call = { update_task = { task = "{{requested.task}}", progress = { note = "Holding.", done = 10 } } }, save = "hold" },
+  { call = { task = { update = { task = "{{requested.task}}", progress = { note = "Holding.", done = 10 } } } }, save = "hold" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Holding.", done = 10 } } } },
 ]
 
@@ -158,13 +157,17 @@ fn idle(run: &Run, client: &Client, project: ProjectId, lead: AgentId) {
         .expect("the project goes quiet");
 }
 
+fn the_lead_holds(p: &ProjectState) -> bool {
+    let lead = p.project().map(|x| x.lead);
+    p.tasks().any(|t| {
+        t.task.title == "HOLD"
+            && matches!(&t.state, TaskState::Pending(a) | TaskState::InProgress(a) if Some(a.assignee) == lead)
+    })
+}
+
 #[test]
 fn reflect_now_runs_beside_the_builders_task() {
-    let held = |p: &ProjectState| {
-        p.tasks()
-            .any(|t| t.task.title == "HOLD" && matches!(t.state, TaskState::InProgress(..)))
-            && p.agents().any(|a| !a.waits.is_empty())
-    };
+    let held = |p: &ProjectState| the_lead_holds(p) && p.agents().any(|a| !a.waits.is_empty());
     let mut o = Open::start("HOLD", held);
     let part = o.reflection_part();
     let before = o.state().tasks().count();
@@ -176,8 +179,7 @@ fn reflect_now_runs_beside_the_builders_task() {
     assert_eq!(s.tasks().count(), before + 1);
     assert!(s.reflection_of(first).is_some());
     assert!(
-        s.tasks()
-            .any(|t| t.task.title == "HOLD" && matches!(t.state, TaskState::InProgress(..))),
+        the_lead_holds(&s),
         "the builder's task is still the project lead's"
     );
     o.run
@@ -185,14 +187,14 @@ fn reflect_now_runs_beside_the_builders_task() {
         .block_on(o.client.wait_for(WAIT, |st| {
             let p = st.projects.get(&o.project)?;
             p.task(first)
-                .is_some_and(|t| !matches!(t.state, TaskState::InProgress(..)))
+                .is_some_and(|t| {
+                    !matches!(t.state, TaskState::Pending(..) | TaskState::InProgress(..))
+                })
                 .then_some(())
         }))
         .expect("the reflection reports");
     assert!(
-        o.state()
-            .tasks()
-            .any(|t| t.task.title == "HOLD" && matches!(t.state, TaskState::InProgress(..))),
+        the_lead_holds(&o.state()),
         "the builder's task is still the project lead's once the reflection reported"
     );
 }

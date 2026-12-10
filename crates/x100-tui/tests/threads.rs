@@ -22,8 +22,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Try two strategies" }
 steps = [
-  { call = { raise_task = { title = "Compare A and B", ask = "Compare A and B.", attachments = [], specs = ["specs/request.md#request"] } }, save = "setup" },
-  { call = { start_task = { task = "{{setup.task}}" } } },
+  { call = { task = { raise = { title = "Compare A and B", ask = "Compare A and B.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "setup" },
   { call = { delegate = { name = "Tech", task = { new = { title = "Try two strategies", ask = "Try A and B.", attachments = [] } }, effort = "medium" } }, save = "opt" },
   { call = { wait = { task = "{{setup.task}}", progress = { note = "Tech is on it.", done = 10 } } } },
 ]
@@ -39,8 +38,7 @@ steps = [
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A is measured." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { delegate = { name = "Spare", task = { new = { title = "Strategy B", ask = "Try B.", attachments = [] } }, effort = "low" } }, save = "b" },
-  { call = { reassign_task = { task = "{{b.task}}", to = "{{input:From}}" } } },
+  { call = { delegate = { reuse = "{{a.run}}", task = { new = { title = "Strategy B", ask = "Try B.", attachments = [] } }, effort = "low" } }, save = "b" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Strategy B running.", done = 50 } } } },
 ]
 
@@ -50,13 +48,6 @@ repeat = true
 steps = [
   { text = "Noted." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "B is running.", done = 30 } } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "NAME: Spare\n" }
-repeat = true
-steps = [
-  { text = "Handed on." },
 ]
 
 [[turn]]

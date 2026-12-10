@@ -157,6 +157,7 @@ impl Actor_ {
             given: items,
             waits_before,
             last_text: None,
+            accepted: false,
         });
         self.turns = turn_num;
         self.acting = acting;

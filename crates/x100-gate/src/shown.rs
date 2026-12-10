@@ -2,7 +2,7 @@ use x100_core::action::{ActionKind, Classification, ClassifiedBy, Request, Risk}
 use x100_core::fold::{ActionRecord, ProjectState};
 use x100_core::id::{ActionId, AgentId, TaskId};
 use x100_core::job::Schedule;
-use x100_core::tool::{JobRequest, Proposal, Recipient, ToolCall};
+use x100_core::tool::{JobRequest, Proposal, Recipient, TaskOp, ToolCall};
 
 use crate::command::shorten;
 
@@ -190,12 +190,14 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
             }
         }
         T::CancelJob { .. } => "Cancel a scheduled job".to_owned(),
-        T::RaiseTask { title, .. } => format!("Raise the task \"{}\"", shorten(title, 120)),
-        T::SearchTasks { filter } => match &filter.query {
+        T::Task(TaskOp::Raise { title, .. }) => {
+            format!("Raise the task \"{}\"", shorten(title, 120))
+        }
+        T::Task(TaskOp::Search(filter)) => match &filter.query {
             Some(q) => format!("Search the tasks for \"{}\"", shorten(q, 120)),
             None => "Search the tasks".to_owned(),
         },
-        T::ReadTask { task } => format!("Read the task {}", shorten(task, 120)),
+        T::Task(TaskOp::Read { task }) => format!("Read the task {}", shorten(task, 120)),
         T::ReadMergeRequest { task, file, .. } => match file {
             Some(f) => format!(
                 "Read {} in the merge request of {}",
@@ -204,13 +206,9 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
             ),
             None => format!("Read the merge request of {}", title(state, *task)),
         },
-        T::CancelTask { task, reason } => {
+        T::Task(TaskOp::Cancel { task, reason }) => {
             format!("Cancel {}: {}", title(state, *task), shorten(reason, 120))
         }
-        T::ReassignTask { task, to } => {
-            format!("Give {} to {}", title(state, *task), agent(state, *to))
-        }
-        T::StartTask { task } => format!("Start {}", title(state, *task)),
         T::Post { to, text, .. } => {
             let on = match to {
                 x100_core::comment::PostTarget::Task(t) => title(state, *t),
@@ -219,8 +217,10 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
             };
             format!("Post on {on}: {}", shorten(text, 200))
         }
-        T::UpdateTask { task, .. } => format!("Update the progress of {}", title(state, *task)),
-        T::SetTaskSize { task, size, why } => format!(
+        T::Task(TaskOp::Update { task, .. }) => {
+            format!("Update the progress of {}", title(state, *task))
+        }
+        T::Task(TaskOp::Size { task, size, why }) => format!(
             "Set the size of {} to {}: {}",
             title(state, *task),
             size.words(),

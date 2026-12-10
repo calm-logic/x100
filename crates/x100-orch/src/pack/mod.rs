@@ -512,7 +512,7 @@ fn head_split(
     }
     let others: Vec<_> = a.open_tasks.iter().rev().skip(1).collect();
     if !others.is_empty() {
-        init.push_str("\nYOUR OTHER OPEN TASKS (`read_task` gives one in full):\n");
+        init.push_str("\nYOUR OTHER OPEN TASKS (`task` with `read` gives one in full):\n");
         for t in others.into_iter().filter_map(|t| state.task(*t)) {
             let note = t.progress.as_ref().map_or("no note".to_owned(), |p| {
                 one_line(&p.note, OTHER_NOTE_CHARS)
@@ -693,8 +693,8 @@ fn recent_tasks(state: &ProjectState, agent: AgentId) -> String {
         ) {
             let _ = writeln!(
                 out,
-                "  Recovery: call `start_task` on {} to resume it, or `report` to submit a new \
-                 report directly.",
+                "  Recovery: resume {} with `task` `update` and your progress, or `report` to \
+                 submit a new report directly.",
                 t.task.id
             );
         }

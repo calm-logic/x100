@@ -3,7 +3,7 @@ use x100_core::action::{
 };
 use x100_core::id::ActionId;
 use x100_core::task::Verdict;
-use x100_core::tool::{Delegated, Recipient, ToolCall};
+use x100_core::tool::{Delegated, Recipient, TaskOp, ToolCall};
 
 use super::{Names, quote, snippet};
 use crate::words;
@@ -47,24 +47,20 @@ fn tool(n: &Names, call: &ToolCall) -> String {
         ToolCall::Wait { .. } => "wait on its inbox".into(),
         ToolCall::Schedule { .. } => "schedule a job".into(),
         ToolCall::CancelJob { job } => format!("cancel {}", n.job(*job)),
-        ToolCall::RaiseTask { title, .. } => format!("raise the task {}", quote(title)),
-        ToolCall::SearchTasks { .. } => "search the tasks".into(),
-        ToolCall::ReadTask { task } => format!("read the task {task}"),
+        ToolCall::Task(TaskOp::Raise { title, .. }) => format!("raise the task {}", quote(title)),
+        ToolCall::Task(TaskOp::Search(_)) => "search the tasks".into(),
+        ToolCall::Task(TaskOp::Read { task }) => format!("read the task {task}"),
         ToolCall::ReadMergeRequest { task, .. } => {
             format!("read the merge request of {}", n.task(*task))
         }
-        ToolCall::CancelTask { task, .. } => format!("cancel {}", n.task(*task)),
-        ToolCall::ReassignTask { task, to } => {
-            format!("give {} to {}", n.task(*task), n.agent(*to))
-        }
-        ToolCall::StartTask { task } => format!("start {}", n.task(*task)),
+        ToolCall::Task(TaskOp::Cancel { task, .. }) => format!("cancel {}", n.task(*task)),
         ToolCall::Post { to, .. } => match to {
             x100_core::comment::PostTarget::Task(t) => format!("post on {}", n.task(*t)),
             x100_core::comment::PostTarget::File(f) => format!("post on {}", n.file(*f)),
             x100_core::comment::PostTarget::Lead => "post to the builder".into(),
         },
-        ToolCall::UpdateTask { task, .. } => format!("update {}", n.task(*task)),
-        ToolCall::SetTaskSize { task, size, .. } => {
+        ToolCall::Task(TaskOp::Update { task, .. }) => format!("update {}", n.task(*task)),
+        ToolCall::Task(TaskOp::Size { task, size, .. }) => {
             format!("set the size of {} to {}", n.task(*task), size.words())
         }
         ToolCall::ReadFile { file } => format!("read the file {}", n.file(*file)),

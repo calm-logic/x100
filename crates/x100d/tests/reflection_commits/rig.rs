@@ -26,8 +26,7 @@ price = {{ input = 1.0, output = 5.0 }}
 when = {{ input_contains = "\nBRIEF" }}
 repeat = true
 steps = [
-  {{ call = {{ raise_task = {{ title = "BRIEF", ask = "Write the greeting.", attachments = [], specs = ["specs/request.md#request"] }} }}, save = "requested" }},
-  {{ call = {{ start_task = {{ task = "{{{{requested.task}}}}" }} }} }},
+  {{ call = {{ task = {{ raise = {{ title = "BRIEF", ask = "Write the greeting.", attachments = [], specs = ["specs/request.md#request"] }} }} }}, save = "requested" }},
   {{ call = {{ delegate = {{ name = "Greetings", task = {{ new = {{ title = "Greet the builder", ask = "A greeting in greeting.txt.", attachments = [] }} }}, effort = "low" }} }}, save = "greet" }},
   {{ usage = {{ input = 100, output = 20, cost_micros = 1234 }} }},
   {{ call = {{ wait = {{ task = "{{{{requested.task}}}}", progress = {{ note = "The greeting is with Greetings.", done = 20 }} }} }} }},

@@ -313,14 +313,13 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "A message from the builder." }
 steps = [
-  { call = { raise_task = { title = "Build deep tree", ask = "Build deep tree.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { raise_task = { title = "Checkout", ask = "Top.", attachments = [], specs = ["specs/request.md#request"] } }, save = "l0" },
-  { call = { raise_task = { title = "Level 1: a long title that says a good deal about the work", ask = "Do it.", attachments = [], parent = "{{l0.task}}" } }, save = "l1" },
-  { call = { raise_task = { title = "Level 2: a long title that says a good deal about the work", ask = "Do it.", attachments = [], parent = "{{l1.task}}" } }, save = "l2" },
-  { call = { raise_task = { title = "Level 3: a long title that says a good deal about the work", ask = "Do it.", attachments = [], parent = "{{l2.task}}" } }, save = "l3" },
-  { call = { raise_task = { title = "Level 4: a long title that says a good deal about the work", ask = "Do it.", attachments = [], parent = "{{l3.task}}" } }, save = "l4" },
-  { call = { raise_task = { title = "Level 5: a long title that says a good deal about the work", ask = "Do it.", attachments = [], parent = "{{l4.task}}" } } },
+  { call = { task = { raise = { title = "Build deep tree", ask = "Build deep tree.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
+  { call = { task = { raise = { title = "Checkout", ask = "Top.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "l0" },
+  { call = { task = { raise = { title = "Level 1: a long title that says a good deal about the work", ask = "Do it.", attachments = [], parent = "{{l0.task}}" } } }, save = "l1" },
+  { call = { task = { raise = { title = "Level 2: a long title that says a good deal about the work", ask = "Do it.", attachments = [], parent = "{{l1.task}}" } } }, save = "l2" },
+  { call = { task = { raise = { title = "Level 3: a long title that says a good deal about the work", ask = "Do it.", attachments = [], parent = "{{l2.task}}" } } }, save = "l3" },
+  { call = { task = { raise = { title = "Level 4: a long title that says a good deal about the work", ask = "Do it.", attachments = [], parent = "{{l3.task}}" } } }, save = "l4" },
+  { call = { task = { raise = { title = "Level 5: a long title that says a good deal about the work", ask = "Do it.", attachments = [], parent = "{{l4.task}}" } } } },
   { call = { schedule = { when = { once = { at = 1795000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Planned.", done = 10 } } } },
 ]

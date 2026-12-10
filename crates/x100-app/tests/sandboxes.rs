@@ -28,8 +28,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { input_contains = "A message from the builder." }
 steps = [
-  { call = { raise_task = { title = "Set up", ask = "Set up.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
+  { call = { task = { raise = { title = "Set up", ask = "Set up.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Set up.", coverage = [{ requirement = "Record the request", spec = "specs/request.md#request", met = true, how = "Read the request spec." }] } } },
 ]
 

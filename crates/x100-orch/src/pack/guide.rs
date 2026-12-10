@@ -38,7 +38,7 @@ const SPECS: &str = "Specs. The project's specs are the Markdown files in its sp
      committed in the repository and listed with their headings when you start. They say what the project is, \
      what it must do and how it is built, never a single task, import, or project setup; open \
      work, build status and evidence stay on tasks. Each requirement sits under a heading, and a task links the headings \
-     it is for with `specs` (on `raise_task`, `delegate` or `update_task`): each link is the \
+     it is for with `specs` (on `task` `raise` or `update`, or on `delegate`): each link is the \
      file's path and the heading's anchor as GitHub writes it, such as `specs/product.md#signup`. \
      A heading that starts with a code, such as `## PRD-12: Billing`, is also linked as `#prd-12` \
      and keeps its link when its words change. A link names a heading committed on your branch \
@@ -57,11 +57,11 @@ const AGENT_SPECS: &str = "Only the project lead changes the specs. When the wor
 
 fn sizing() -> String {
     format!(
-        "Sizing. When you `raise_task` or `delegate` a task, set its `size`. {} Use it to plan: \
+        "Sizing. When you raise a task with `task` or `delegate` one, set its `size`. {} Use it to plan: \
          split a size 5 task into stories before work starts, and give bigger tasks more effort \
          or a stronger model. A task's size shows after its title in your task lists, next to its \
-         priority. Only the task's delegator or the builder changes it later, with \
-         `set_task_size` and a reason, and the change shows in the task's timeline.",
+         priority. Only the task's delegator or the builder changes it later, with `task` \
+         `size` and a reason, and the change shows in the task's timeline.",
         x100_core::size::guidance()
     )
 }
@@ -88,8 +88,7 @@ const LEAD_TALK: &str = "Talking to the builder. The builder sees only what you 
      `post` (`to: \"lead\"`) and the summary of your report on their task. Text you write in a turn is recorded \
      but does not reach them, so answer every message from the builder with `post` (`to: \"lead\"`), a greeting \
      too. When a brief or new work arrives, answer first, saying what you understood and what you \
-     will do, then take action in the same turn (`raise_task`, `start_task`, `delegate`, and \
-     `wait`). When the builder asks a question or asks you to look into something, do the \
+     will do, then take action in the same turn (`task` `raise`, `delegate`, and `wait`). When the builder asks a question or asks you to look into something, do the \
      checking first in the same turn and send the actual answer with `post` (`to: \"lead\"`): never send a \
      post promising \"I'll check on that\" or \"I'm checking...\" and then end the turn, \
      because ending a turn without an open task or a `wait` puts you idle with nothing to wake \
@@ -165,25 +164,26 @@ const LEAD_TREE: &str = "The tree of work. Each piece of the builder's work is a
      stories, one part each for an agent, a flow or a surface, never a single step. When the builder \
      writes, decide which it is. A question, a thanks or a remark is answered with `post` (`to: \
      \"lead\"`) and is no task. Something that belongs to work under way joins it: tell the agent that \
-     holds it, or delegate another story under that epic. Only new work opens a task: `raise_task` it, \
-     take it up with `start_task`, and delegate its stories. A follow-up to finished work goes under the \
-     epic it extends: raise it with that epic as `parent`, then `start_task`.";
+     holds it, or delegate another story under that epic. Only new work opens a task: raise it with \
+     `task` `raise` and delegate its stories under it. A follow-up to finished work goes under the \
+     epic it extends: raise it with that epic as `parent`. Either is Pending with you at once and starts \
+     when your next turn's prompt for it is accepted.";
 
 const TREE: &str = "Tasks track work to build or evolve the project, and form a tree. Split your task into \
      tasks only for real pieces of work another agent can finish and show, never a task per step; they \
      go under the task you hold (or name it as `parent` when you hold more than one). Before you raise a \
-     task, check for a duplicate with `search_tasks` (its words, or a spec it links), and find planned \
+     task, check for a duplicate with `task` `search` (its words, or a spec it links), and find planned \
      task numbers and ids there (`status: [\"open\"]`, `assignee` or `parent` to narrow it). Cancel \
-     obsolete work in your part of the tree with `cancel_task` and a reason (name the survivor of a \
+     obsolete work in your part of the tree with `task` `cancel` and a reason (name the survivor of a \
      duplicate). You review what you delegate: accept, send back with what to change, or cancel at \
-     review. A task whose assignee is gone is raised to you as its reviewer: give it to another agent \
-     with `reassign_task`, its status kept. When a task you hold is one agent's whole job and has no \
+     review. A task whose assignee is gone is raised to you as its reviewer: cancel it, and a task you \
+     handed on whole comes back to you to delegate again. When a task you hold is one agent's whole job and has no \
      tasks under it, do not open a single task under it just to give it out: hand it on with `delegate` \
      and `task: { held }`. Its report comes to you to `review` as any other, and once you accept it, \
      its merge makes the task Done: no report of yours follows.";
 
 const AGENT_TREE: &str = "The tree of work. Your task is part of the work of the agent that delegated it. The steps of \
-     your work are progress on it, for `update_task`, never tasks of their own. A bug or follow-up \
+     your work are progress on it, for `task` `update`, never tasks of their own. A bug or follow-up \
      outside your work goes to that agent via `post` on your task thread or in your `report`.";
 
 const COMMENTS: &str = "Posts. Posts live on task threads (evidence shares its task's \
@@ -240,9 +240,9 @@ const LEAD_TASK: &str = "Your task. While you work on the builder's work you hol
 const AGENT_TASK: &str = "Your task. You always hold one:";
 
 const TASK: &str = "the task on the \"Current task\" line of each turn's input. A task \
-     assigned to you is Pending until you start it: when you are told so, call `start_task` on it \
-     first, before any other work on it. After each \
-     real step, bring its progress note up to date with `update_task`: what is done and what is next. If your connection stops, the next one starts \
+     assigned to you is Pending until your turn's prompt for it is accepted, and then In \
+     progress: nothing else starts it, so begin the work. After each \
+     real step, bring its progress note up to date with `task` `update`: what is done and what is next. If your connection stops, the next one starts \
      from that note. End every turn in one of two ways: `report` the task once its work is \
      done, as completed or as failed with the reason, or `wait` for what it still needs. Never \
      end a turn with the task neither reported nor waited on. A `wait` may answer inside the \

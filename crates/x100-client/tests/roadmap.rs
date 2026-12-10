@@ -138,7 +138,7 @@ impl Log {
                 None => Opening::Raised,
             },
         });
-        if to.is_some() && delegator != Party::Builder {
+        if to.is_some() {
             self.task(id, TaskEvent::Started);
         }
     }
@@ -497,6 +497,7 @@ fn a_finished_branch_folds_once_everything_under_it_is_done_and_comes_back_with_
             parent_run: None,
         }),
     );
+    log.task(FOLLOW_UP, TaskEvent::Started);
     log.finish(FOLLOW_UP);
     assert!(!shown(&log), "the story folds with its follow-up");
     log.open(TaskId::from_u128(28), "Another change", Some(FORM), None);
@@ -583,6 +584,7 @@ fn tasks_from_a_log_before_the_tree_sit_at_the_top() {
                 parent_run: None,
             }),
         });
+        log.task(TaskId::from_u128(id), TaskEvent::Started);
     }
     log.finish(TaskId::from_u128(50));
     let map = Roadmap::read(&log.state, &Folding::default());

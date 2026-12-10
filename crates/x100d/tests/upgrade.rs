@@ -57,8 +57,7 @@ steps = [
 [[turn]]
 when = { input_contains = "\nHOLD ME" }
 steps = [
-  { call = { raise_task = { title = "HOLD: the work", ask = "HOLD: the work.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
+  { call = { task = { raise = { title = "HOLD: the work", ask = "HOLD: the work.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { post = { to = "lead", text = "Which way?", attachments = [] } }, save = "question" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Asked.", done = 10 } } } },
 ]

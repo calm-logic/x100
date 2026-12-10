@@ -133,21 +133,13 @@ impl Models {
         let Models::Fake { provider, .. } = self else {
             return;
         };
-        for (name, input) in [
-            (
-                "raise_task",
-                json!({"title":"Todo app","ask":BRIEF,"attachments":[],"specs":["specs/request.md#request"]}),
-            ),
-            ("start_task", json!({"task":"{{last:\"task\":\"}}"})),
-        ] {
-            provider.reply_for(
-                "NAME: Lead\n",
-                Reply::Tool {
-                    name: format!("mcp__x100__{name}"),
-                    input,
-                },
-            );
-        }
+        provider.reply_for(
+            "NAME: Lead\n",
+            Reply::Tool {
+                name: "mcp__x100__task".into(),
+                input: json!({"raise":{"title":"Todo app","ask":BRIEF,"attachments":[],"specs":["specs/request.md#request"]}}),
+            },
+        );
     }
 
     fn script(&self, task: TaskId) {

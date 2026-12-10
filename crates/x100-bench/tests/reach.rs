@@ -57,8 +57,7 @@ steps = [
 [[turn]]
 when = { input_contains = "A message from the builder." }
 steps = [
-  { call = { raise_task = { title = "Lend books", ask = "Lend books.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
+  { call = { task = { raise = { title = "Lend books", ask = "Lend books.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { usage = { input = 1000, output = 100, cost_micros = 100000 } },
   { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Nothing yet.", no_evidence = "Nothing to show.", coverage = [{ requirement = "Record the request", spec = "specs/request.md#request", met = true, how = "Read the request spec." }] } } },
 ]

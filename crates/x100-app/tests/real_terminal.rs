@@ -192,12 +192,7 @@ fn the_leads_view_shows_its_terminal_connections_screen_as_recorded() {
             })
             .await
             .unwrap();
-        for (name, input) in [
-            ("raise_task", json!({"title":"Todo app","ask":"Plan a todo app, then report.","attachments":[],"specs":["specs/request.md#request"]})),
-            ("start_task", json!({"task":"{{last:\"task\":\"}}"})),
-        ] {
-            provider.reply(Reply::Tool {name: format!("mcp__x100__{name}"), input});
-        }
+        provider.reply(Reply::Tool {name: "mcp__x100__task".into(), input: json!({"raise":{"title":"Todo app","ask":"Plan a todo app, then report.","attachments":[],"specs":["specs/request.md#request"]}})});
         let harness = client
             .with_state(|s| {
                 let terminal = HarnessKind::ClaudeCodeTerminal;

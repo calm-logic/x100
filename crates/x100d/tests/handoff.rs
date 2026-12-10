@@ -49,7 +49,7 @@ steps = [
   { call = { delegate = { name = "Helper", task = { new = { title = "Help", ask = "Help out.", attachments = [] } }, effort = "low" } } },
   { call = { post = { to = "lead", text = "KILL-MESSAGE", attachments = [] } } },
   { call = { schedule = { when = { once = { at = 1795000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "KILL-JOB" } } } } },
-  { call = { update_task = { task = "{{input:Task}}", progress = { note = "KILL-NOTE: wrote first.txt, delegated, told the builder, scheduled a job.", done = 50 } } } },
+  { call = { task = { update = { task = "{{input:Task}}", progress = { note = "KILL-NOTE: wrote first.txt, delegated, told the builder, scheduled a job.", done = 50 } } } } },
   { run = "sleep 600" },
 ]
 
@@ -163,7 +163,7 @@ async fn a_killed_connection_is_taken_over_by_the_other_provider_which_finishes_
         .split("DAEMON TOOL CALLS IN THIS TASK")
         .nth(1)
         .expect("the calls are listed");
-    for name in ["- delegate ", "- post ", "- schedule ", "- update_task "] {
+    for name in ["- delegate ", "- post ", "- schedule ", "- task "] {
         assert!(calls.contains(name), "{name} in\n{pack}");
     }
     assert!(pack.contains("KILL-NOTE"), "{pack}");
@@ -250,7 +250,11 @@ async fn a_daemon_call_in_flight_when_its_connection_dies_takes_effect_once() {
     let task = rig.brief("INFLIGHT").await;
     let lead = rig.lead;
     rig.until("the task is reported", |p| {
-        (!matches!(p.task(task)?.state, TaskState::InProgress(_))).then_some(())
+        (!matches!(
+            p.task(task)?.state,
+            TaskState::Pending(_) | TaskState::InProgress(_)
+        ))
+        .then_some(())
     })
     .await;
 
@@ -327,7 +331,11 @@ async fn a_call_from_a_crashed_lease_is_refused_naming_the_runs_live_generation(
 
     rig.kill(first);
     rig.until("the task is reported", |p| {
-        (!matches!(p.task(task)?.state, TaskState::InProgress(_))).then_some(())
+        (!matches!(
+            p.task(task)?.state,
+            TaskState::Pending(_) | TaskState::InProgress(_)
+        ))
+        .then_some(())
     })
     .await;
 
@@ -418,7 +426,11 @@ async fn a_stalled_connection_is_replaced_once_the_stall_timeout_passes() {
 
     rig.clock_to(START + timeout + Duration::from_secs(1)).await;
     rig.until("the task is reported", |p| {
-        (!matches!(p.task(task)?.state, TaskState::InProgress(_))).then_some(())
+        (!matches!(
+            p.task(task)?.state,
+            TaskState::Pending(_) | TaskState::InProgress(_)
+        ))
+        .then_some(())
     })
     .await;
     let leases = rig.leases_since(lead, first);

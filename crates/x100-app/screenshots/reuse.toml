@@ -16,8 +16,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { input_contains = "\nWRITE THE DOCS" }
 steps = [
-  { call = { raise_task = { title = "Fernleaf's API docs", ask = "Write the API docs and extend them.", attachments = [], specs = ["specs/brief.md#launch"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
+  { call = { task = { raise = { title = "Fernleaf's API docs", ask = "Write the API docs and extend them.", attachments = [], specs = ["specs/brief.md#launch"] } } }, save = "requested" },
   { call = { delegate = { name = "Docs", task = { new = { title = "Write the API docs", ask = "The docs.", attachments = [] } }, effort = "low" } } },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on Docs.", done = 10 } } } },
 ]

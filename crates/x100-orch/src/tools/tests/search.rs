@@ -15,14 +15,12 @@ fn number_of(s: &Scene, task: TaskId) -> String {
 }
 
 #[test]
-fn search_tasks_lists_the_matches_with_the_roadmap_numbers_and_their_total() {
+fn task_search_lists_the_matches_with_the_roadmap_numbers_and_their_total() {
     let s = scene();
-    let call = ToolCall::SearchTasks {
-        filter: TaskFilter {
-            status: vec![TaskStatus::Open],
-            ..Default::default()
-        },
-    };
+    let call = ToolCall::Task(TaskOp::Search(TaskFilter {
+        status: vec![TaskStatus::Open],
+        ..Default::default()
+    }));
     let plan = s
         .call(s.f.backend, &call)
         .expect("a worker may search the tasks");
@@ -58,16 +56,14 @@ fn search_tasks_lists_the_matches_with_the_roadmap_numbers_and_their_total() {
 }
 
 #[test]
-fn search_tasks_by_a_title_word_finds_the_task_and_an_unknown_parent_is_refused() {
+fn task_search_by_a_title_word_finds_the_task_and_an_unknown_parent_is_refused() {
     let s = scene();
     let title = s.state.task(s.f.site).unwrap().task.title.clone();
     let word = title.split_whitespace().next().unwrap().to_owned();
-    let call = ToolCall::SearchTasks {
-        filter: TaskFilter {
-            query: Some(word),
-            ..Default::default()
-        },
-    };
+    let call = ToolCall::Task(TaskOp::Search(TaskFilter {
+        query: Some(word),
+        ..Default::default()
+    }));
     let found = reply(&s.call(s.f.lead, &call).unwrap());
     let listed: Vec<&str> = found["matches"]
         .as_array()
@@ -77,12 +73,10 @@ fn search_tasks_by_a_title_word_finds_the_task_and_an_unknown_parent_is_refused(
         .collect();
     assert!(listed.contains(&s.f.site.to_string().as_str()), "{found}");
 
-    let bad = ToolCall::SearchTasks {
-        filter: TaskFilter {
-            parent: Some("T-999".into()),
-            ..Default::default()
-        },
-    };
+    let bad = ToolCall::Task(TaskOp::Search(TaskFilter {
+        parent: Some("T-999".into()),
+        ..Default::default()
+    }));
     let refused = s
         .call(s.f.lead, &bad)
         .expect_err("an unknown parent is refused");
@@ -90,23 +84,23 @@ fn search_tasks_by_a_title_word_finds_the_task_and_an_unknown_parent_is_refused(
 }
 
 #[test]
-fn read_task_gives_the_task_whole_by_its_id_and_by_its_number_alike() {
+fn task_read_gives_the_task_whole_by_its_id_and_by_its_number_alike() {
     let s = scene();
     let by_id = reply(
         &s.call(
             s.f.backend,
-            &ToolCall::ReadTask {
+            &ToolCall::Task(TaskOp::Read {
                 task: s.f.site.to_string(),
-            },
+            }),
         )
         .expect("a worker may read a task"),
     );
     let by_number = reply(
         &s.call(
             s.f.backend,
-            &ToolCall::ReadTask {
+            &ToolCall::Task(TaskOp::Read {
                 task: number_of(&s, s.f.site),
-            },
+            }),
         )
         .unwrap(),
     );
@@ -122,23 +116,23 @@ fn read_task_gives_the_task_whole_by_its_id_and_by_its_number_alike() {
 }
 
 #[test]
-fn read_task_refuses_an_unknown_task_and_a_name_that_is_neither_an_id_nor_a_number() {
+fn task_read_refuses_an_unknown_task_and_a_name_that_is_neither_an_id_nor_a_number() {
     let s = scene();
     let missing = s
         .call(
             s.f.lead,
-            &ToolCall::ReadTask {
+            &ToolCall::Task(TaskOp::Read {
                 task: "T-999".into(),
-            },
+            }),
         )
         .expect_err("no such task");
     assert!(missing.contains("T-999"), "{missing}");
     let neither = s
         .call(
             s.f.lead,
-            &ToolCall::ReadTask {
+            &ToolCall::Task(TaskOp::Read {
                 task: "the site".into(),
-            },
+            }),
         )
         .expect_err("neither form");
     assert!(neither.contains("neither"), "{neither}");
@@ -157,12 +151,10 @@ fn a_planned_task_is_found_under_new_idea_with_the_id_a_discard_needs() {
     let found = reply(
         &s.call(
             s.f.lead,
-            &ToolCall::SearchTasks {
-                filter: TaskFilter {
-                    status: vec![TaskStatus::Open],
-                    ..Default::default()
-                },
-            },
+            &ToolCall::Task(TaskOp::Search(TaskFilter {
+                status: vec![TaskStatus::Open],
+                ..Default::default()
+            })),
         )
         .unwrap(),
     );
@@ -176,7 +168,7 @@ fn a_planned_task_is_found_under_new_idea_with_the_id_a_discard_needs() {
 }
 
 #[test]
-fn search_tasks_shows_each_status_with_its_review_state() {
+fn task_search_shows_each_status_with_its_review_state() {
     let mut s = scene();
     let polish = ToolCall::Delegate {
         reuse: None,
@@ -202,12 +194,10 @@ fn search_tasks_shows_each_status_with_its_review_state() {
         .map(|t| t.task.id)
         .expect("opened");
     let search = |status| {
-        let call = ToolCall::SearchTasks {
-            filter: TaskFilter {
-                status: vec![status],
-                ..Default::default()
-            },
-        };
+        let call = ToolCall::Task(TaskOp::Search(TaskFilter {
+            status: vec![status],
+            ..Default::default()
+        }));
         reply(
             &s.call(s.f.tech, &call)
                 .expect("a lead may search the tasks"),
@@ -250,14 +240,14 @@ fn search_tasks_shows_each_status_with_its_review_state() {
 }
 
 #[test]
-fn search_tasks_takes_the_view_s_fields_and_free_text_as_the_model_writes_them() {
+fn task_search_takes_the_view_s_fields_and_free_text_as_the_model_writes_them() {
     let s = scene();
     let site = number_of(&s, s.f.site);
     let call: ToolCall = serde_json::from_value(serde_json::json!({
-        "search_tasks": { "under": site, "level": ["story", "task"], "priority": "normal" }
+        "task": { "search": { "under": site, "level": ["story", "task"], "priority": "normal" } }
     }))
     .expect("the call reads");
-    let ToolCall::SearchTasks { filter } = &call else {
+    let ToolCall::Task(TaskOp::Search(filter)) = &call else {
         panic!("a search: {call:?}")
     };
     assert_eq!(filter.priority, vec![x100_core::capacity::Priority::Normal]);
@@ -293,7 +283,7 @@ fn search_tasks_takes_the_view_s_fields_and_free_text_as_the_model_writes_them()
         .unwrap()
         .to_owned();
     let call: ToolCall = serde_json::from_value(serde_json::json!({
-        "search_tasks": { "query": word.to_uppercase(), "under": site }
+        "task": { "search": { "query": word.to_uppercase(), "under": site } }
     }))
     .unwrap();
     let found = reply(&s.call(s.f.lead, &call).unwrap());
@@ -333,9 +323,9 @@ fn with_specs_off_a_tasks_links_are_hidden_from_its_read_and_its_search_and_show
         reply(
             &s.call(
                 s.f.backend,
-                &ToolCall::ReadTask {
+                &ToolCall::Task(TaskOp::Read {
                     task: site.to_string(),
-                },
+                }),
             )
             .unwrap(),
         )["specs"]
@@ -345,12 +335,10 @@ fn with_specs_off_a_tasks_links_are_hidden_from_its_read_and_its_search_and_show
         let found = reply(
             &s.call(
                 s.f.backend,
-                &ToolCall::SearchTasks {
-                    filter: TaskFilter {
-                        query: Some("zinnia".into()),
-                        ..Default::default()
-                    },
-                },
+                &ToolCall::Task(TaskOp::Search(TaskFilter {
+                    query: Some("zinnia".into()),
+                    ..Default::default()
+                })),
             )
             .unwrap(),
         );

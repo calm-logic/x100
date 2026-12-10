@@ -20,8 +20,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "A message from the builder." }
 steps = [
-  { call = { raise_task = { title = "Make a todo page", ask = "Build the todo page.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
+  { call = { task = { raise = { title = "Make a todo page", ask = "Build the todo page.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { delegate = { name = "Tech", task = { new = { title = "The todo feature", ask = "One page to add todos.", attachments = [] } }, effort = "low" } }, save = "job" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]

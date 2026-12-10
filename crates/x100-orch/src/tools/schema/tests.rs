@@ -16,7 +16,7 @@ use x100_core::spec::SpecLink;
 use x100_core::task::{Progress, Verdict};
 use x100_core::task_search::{TaskFilter, TaskStatus};
 use x100_core::time::Timestamp;
-use x100_core::tool::{AgentOutcome, Delegated, JobRequest, Proposal, Recipient, ToolCall};
+use x100_core::tool::{AgentOutcome, Delegated, JobRequest, Proposal, Recipient, TaskOp, ToolCall};
 
 use super::schema;
 use crate::tools::Tool;
@@ -234,30 +234,92 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
         Tool::CancelJob => vec![ToolCall::CancelJob {
             job: JobId::from_u128(5),
         }],
-        Tool::SearchTasks => vec![
-            ToolCall::SearchTasks {
-                filter: TaskFilter {
-                    query: Some("roadmap".into()),
-                    status: vec![TaskStatus::Open, TaskStatus::InProgress],
-                    assignee: vec!["Tech".into(), agent(2).to_string()],
-                    parent: Some("T-001".into()),
-                    under: Some("T-002".into()),
-                    spec: Some("PRD-105".into()),
-                    priority: vec![Priority::Urgent, Priority::Normal],
-                    size: vec![x100_core::size::Size::new(2).unwrap()],
-                    level: vec![x100_core::task::Level::Story],
-                    opened_after: Some(Timestamp::from_millis(1_000)),
-                    opened_before: Some(Timestamp::from_millis(9_000)),
-                    limit: Some(5),
-                },
-            },
-            ToolCall::SearchTasks {
-                filter: TaskFilter::default(),
-            },
+        Tool::Task => vec![
+            ToolCall::Task(TaskOp::Search(TaskFilter {
+                query: Some("roadmap".into()),
+                status: vec![TaskStatus::Open, TaskStatus::InProgress],
+                assignee: vec!["Tech".into(), agent(2).to_string()],
+                parent: Some("T-001".into()),
+                under: Some("T-002".into()),
+                spec: Some("PRD-105".into()),
+                priority: vec![Priority::Urgent, Priority::Normal],
+                size: vec![x100_core::size::Size::new(2).unwrap()],
+                level: vec![x100_core::task::Level::Story],
+                opened_after: Some(Timestamp::from_millis(1_000)),
+                opened_before: Some(Timestamp::from_millis(9_000)),
+                limit: Some(5),
+            })),
+            ToolCall::Task(TaskOp::Search(TaskFilter::default())),
+            ToolCall::Task(TaskOp::Read {
+                task: "T-004".into(),
+            }),
+            ToolCall::Task(TaskOp::Size {
+                task,
+                size: x100_core::size::Size::new(5).unwrap(),
+                why: "Unknowns turned up.".into(),
+            }),
+            ToolCall::Task(TaskOp::Cancel {
+                task,
+                reason: "Superseded".into(),
+            }),
+            ToolCall::Task(TaskOp::Raise {
+                title: "Dark mode".into(),
+                ask: "Add it.".into(),
+                part: Some("Site".into()),
+                attachments: vec![],
+                parent: Some(task),
+                specs: vec![],
+                codebases: vec![],
+                size: Some(x100_core::size::Size::new(1).unwrap()),
+            }),
+            ToolCall::Task(TaskOp::Raise {
+                title: "Dark mode".into(),
+                ask: "Add it.".into(),
+                part: None,
+                attachments: vec![FileId::from_u128(3)],
+                parent: None,
+                specs: vec![
+                    link("specs/product.md#prd-2-themes"),
+                    link("docs/specs/design.md#styling"),
+                ],
+                codebases: vec![x100_core::id::CodebaseId::from_u128(12)],
+                size: None,
+            }),
+            ToolCall::Task(TaskOp::Raise {
+                title: "Dark mode".into(),
+                ask: "Add it.".into(),
+                part: None,
+                attachments: vec![],
+                parent: None,
+                specs: vec![link("specs/a.md#a")],
+                codebases: vec![],
+                size: None,
+            }),
+            ToolCall::Task(TaskOp::Update {
+                task,
+                progress: Some(progress(Some(60))),
+                effort: Some(Effort::High),
+                specs: Some(vec![link("specs/brd.md#goals")]),
+            }),
+            ToolCall::Task(TaskOp::Update {
+                task,
+                progress: None,
+                effort: None,
+                specs: Some(vec![]),
+            }),
+            ToolCall::Task(TaskOp::Update {
+                task,
+                progress: Some(progress(None)),
+                effort: None,
+                specs: None,
+            }),
+            ToolCall::Task(TaskOp::Update {
+                task,
+                progress: None,
+                effort: Some(Effort::Low),
+                specs: None,
+            }),
         ],
-        Tool::ReadTask => vec![ToolCall::ReadTask {
-            task: "T-004".into(),
-        }],
         Tool::ReadMergeRequest => vec![
             ToolCall::ReadMergeRequest {
                 task,
@@ -270,55 +332,6 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 file: Some("src/lib.rs".into()),
             },
         ],
-        Tool::SetTaskSize => vec![ToolCall::SetTaskSize {
-            task,
-            size: x100_core::size::Size::new(5).unwrap(),
-            why: "Unknowns turned up.".into(),
-        }],
-        Tool::CancelTask => vec![ToolCall::CancelTask {
-            task,
-            reason: "Superseded".into(),
-        }],
-        Tool::ReassignTask => vec![ToolCall::ReassignTask {
-            task,
-            to: x100_core::id::AgentId::from_u128(2),
-        }],
-        Tool::RaiseTask => vec![
-            ToolCall::RaiseTask {
-                title: "Dark mode".into(),
-                ask: "Add it.".into(),
-                part: Some("Site".into()),
-                attachments: vec![],
-                parent: Some(task),
-                specs: vec![],
-                codebases: vec![],
-                size: Some(x100_core::size::Size::new(1).unwrap()),
-            },
-            ToolCall::RaiseTask {
-                title: "Dark mode".into(),
-                ask: "Add it.".into(),
-                part: None,
-                attachments: vec![FileId::from_u128(3)],
-                parent: None,
-                specs: vec![
-                    link("specs/product.md#prd-2-themes"),
-                    link("docs/specs/design.md#styling"),
-                ],
-                codebases: vec![x100_core::id::CodebaseId::from_u128(12)],
-                size: None,
-            },
-            ToolCall::RaiseTask {
-                title: "Dark mode".into(),
-                ask: "Add it.".into(),
-                part: None,
-                attachments: vec![],
-                parent: None,
-                specs: vec![link("specs/a.md#a")],
-                codebases: vec![],
-                size: None,
-            },
-        ],
-        Tool::StartTask => vec![ToolCall::StartTask { task }],
         Tool::Post => vec![
             ToolCall::Post {
                 to: PostTarget::Task(task),
@@ -343,32 +356,6 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 in_reply_to: Some(ReplyId::Message(MessageId::from_u128(4))),
                 mentions: vec![],
                 question: None,
-            },
-        ],
-        Tool::UpdateTask => vec![
-            ToolCall::UpdateTask {
-                task,
-                progress: Some(progress(Some(60))),
-                effort: Some(Effort::High),
-                specs: Some(vec![link("specs/brd.md#goals")]),
-            },
-            ToolCall::UpdateTask {
-                task,
-                progress: None,
-                effort: None,
-                specs: Some(vec![]),
-            },
-            ToolCall::UpdateTask {
-                task,
-                progress: Some(progress(None)),
-                effort: None,
-                specs: None,
-            },
-            ToolCall::UpdateTask {
-                task,
-                progress: None,
-                effort: Some(Effort::Low),
-                specs: None,
             },
         ],
         Tool::ReadFile => vec![ToolCall::ReadFile {
@@ -853,12 +840,12 @@ fn a_size_outside_one_to_five_is_refused_with_the_scale_and_the_schema_gives_the
     for n in [0, 6, 300, -2] {
         let calls = [
             (
-                Tool::SetTaskSize,
-                json!({ "task": task, "size": n, "why": "Because." }),
+                Tool::Task,
+                json!({ "size": { "task": task, "size": n, "why": "Because." } }),
             ),
             (
-                Tool::RaiseTask,
-                json!({ "title": "T", "ask": "A", "attachments": [], "size": n }),
+                Tool::Task,
+                json!({ "raise": { "title": "T", "ask": "A", "attachments": [], "size": n } }),
             ),
             (
                 Tool::Delegate,
@@ -882,27 +869,31 @@ fn a_size_outside_one_to_five_is_refused_with_the_scale_and_the_schema_gives_the
             );
         }
     }
-    for tool in [Tool::SetTaskSize, Tool::RaiseTask, Tool::Delegate] {
-        let schema = schema(tool);
+    let task_ops = schema(Tool::Task);
+    let sized = [
+        ("size", task_ops["properties"]["size"]["anyOf"][0].clone()),
+        ("raise", task_ops["properties"]["raise"]["anyOf"][0].clone()),
+        ("delegate", schema(Tool::Delegate)),
+    ];
+    for (name, schema) in &sized {
         let property = &schema["properties"]["size"];
         let size = property.get("anyOf").map_or(property, |any| &any[0]);
-        assert_eq!(size["type"], "integer", "{}", tool.name());
-        assert_eq!(size["minimum"], 1, "{}", tool.name());
-        assert_eq!(size["maximum"], 5, "{}", tool.name());
+        assert_eq!(size["type"], "integer", "{name}");
+        assert_eq!(size["minimum"], 1, "{name}");
+        assert_eq!(size["maximum"], 5, "{name}");
         assert_eq!(size["description"], x100_core::size::guidance());
+    }
+    for tool in [Tool::Task, Tool::Delegate] {
         assert!(
             tool.description().ends_with(x100_core::size::guidance()),
             "{}",
             tool.name()
         );
     }
-    assert_eq!(
-        schema(Tool::SetTaskSize)["required"],
-        json!(["task", "size", "why"])
-    );
-    for tool in [Tool::RaiseTask, Tool::Delegate] {
-        let required = schema(tool)["required"].clone();
-        assert!(!required.to_string().contains("size"), "{}", tool.name());
+    assert_eq!(sized[0].1["required"], json!(["task", "size", "why"]));
+    for (name, schema) in &sized[1..] {
+        let required = schema["required"].clone();
+        assert!(!required.to_string().contains("size"), "{name}");
     }
 }
 
@@ -928,12 +919,11 @@ fn reflection_has_no_trial_variant_or_tool() {
 
 #[test]
 fn a_spec_link_names_a_markdown_file_and_a_heading_or_the_schema_and_serde_refuse_it() {
-    let raise =
-        |link: &str| json!({ "title": "T", "ask": "A", "attachments": [], "specs": [link] });
-    let check = validator(Tool::RaiseTask);
+    let raise = |link: &str| json!({ "raise": { "title": "T", "ask": "A", "attachments": [], "specs": [link] } });
+    let check = validator(Tool::Task);
     for good in ["specs/product.md#signup", "docs/specs/a.md#prd-12"] {
         assert!(check.is_valid(&raise(good)), "{good}");
-        Tool::RaiseTask.parse(raise(good)).expect(good);
+        Tool::Task.parse(raise(good)).expect(good);
     }
     for bad in [
         "specs/product.md",
@@ -944,10 +934,7 @@ fn a_spec_link_names_a_markdown_file_and_a_heading_or_the_schema_and_serde_refus
         "specs/product.md#sign up",
     ] {
         assert!(!check.is_valid(&raise(bad)), "the schema takes {bad:?}");
-        assert!(
-            Tool::RaiseTask.parse(raise(bad)).is_err(),
-            "serde takes {bad:?}"
-        );
+        assert!(Tool::Task.parse(raise(bad)).is_err(), "serde takes {bad:?}");
     }
 }
 
@@ -970,12 +957,7 @@ fn with_specs_off_no_schema_offers_a_specs_or_spec_field() {
         .into_iter()
         .filter(|t| names_a_spec(&crate::tools::offered(*t, true)))
         .collect();
-    for tool in [
-        Tool::RaiseTask,
-        Tool::UpdateTask,
-        Tool::Delegate,
-        Tool::Report,
-    ] {
+    for tool in [Tool::Task, Tool::Delegate, Tool::Report] {
         assert!(on.contains(&tool), "{} offers no spec field", tool.name());
     }
     for tool in Tool::ALL {

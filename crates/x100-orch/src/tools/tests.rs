@@ -13,7 +13,7 @@ use x100_core::spec::SpecLink;
 use x100_core::task::{Progress, TaskState, Verdict};
 use x100_core::testing::{Fernleaf, fernleaf};
 use x100_core::time::{Clock, FakeClock};
-use x100_core::tool::{AgentOutcome, Delegated, JobRequest, Recipient, ToolCall};
+use x100_core::tool::{AgentOutcome, Delegated, JobRequest, Recipient, TaskOp, ToolCall};
 
 use super::{Ctx, Plan, plan};
 
@@ -185,6 +185,16 @@ impl Scene {
             let promoted = crate::tools::promoted(&state, &self.clock);
             self.append(&mut state, &mut seq, promoted, true);
         }
+        state
+    }
+
+    fn accepted(&self, task: TaskId) -> ProjectState {
+        let mut state = self.state.clone();
+        let mut seq = state.seq().unwrap().0;
+        let event = x100_core::task::TaskEvent::Started;
+        let started = ProjectEvent::Task { task, event };
+        let batch = vec![(x100_core::party::Actor::Daemon, started)];
+        self.append(&mut state, &mut seq, batch, false);
         state
     }
 
@@ -601,7 +611,7 @@ fn a_raised_task_is_delegated_only_while_nobody_holds_it() {
 fn raised_and_started_by_the_lead(s: &mut Scene) -> TaskId {
     s.state = s.folds(
         s.f.lead,
-        &ToolCall::RaiseTask {
+        &ToolCall::Task(TaskOp::Raise {
             title: "Fourier tutor".into(),
             ask: "Teach Fourier series.".into(),
             part: None,
@@ -610,7 +620,7 @@ fn raised_and_started_by_the_lead(s: &mut Scene) -> TaskId {
             specs: vec![],
             codebases: vec![],
             size: None,
-        },
+        }),
     );
     let task = s
         .state
@@ -619,7 +629,12 @@ fn raised_and_started_by_the_lead(s: &mut Scene) -> TaskId {
         .expect("raised")
         .task
         .id;
-    s.state = s.folds(s.f.lead, &ToolCall::StartTask { task });
+    let TaskState::Pending(a) = &s.state.task(task).unwrap().state else {
+        panic!("{:?}", s.state.task(task).unwrap().state)
+    };
+    assert_eq!(a.delegator, x100_core::party::Party::Builder);
+    assert_eq!(a.assignee, s.f.lead);
+    s.state = s.accepted(task);
     assert_eq!(
         s.state.task(task).unwrap().state.worked_by(),
         Some(s.f.lead)
@@ -651,23 +666,79 @@ fn a_task_its_caller_holds_named_as_raised_is_handed_on_whole() {
 }
 
 #[test]
-fn start_by_the_holder_of_a_task_in_progress_changes_nothing_and_says_so() {
+fn the_leads_raised_top_level_task_is_pending_with_it_and_no_call_starts_it() {
     let mut s = scene();
-    let task = raised_and_started_by_the_lead(&mut s);
-    let plan = s
-        .call(s.f.lead, &ToolCall::StartTask { task })
-        .expect("allowed");
-    assert!(plan.events.is_empty(), "{:?}", plan.events);
-    let reply = plan.reply.expect("a reply");
-    assert!(
-        reply.contains("already") && reply.contains("nothing changed"),
-        "{reply}"
+    s.state = s.folds(
+        s.f.lead,
+        &ToolCall::Task(TaskOp::Raise {
+            title: "Fourier tutor".into(),
+            ask: "Teach Fourier series.".into(),
+            part: None,
+            attachments: vec![],
+            parent: None,
+            specs: vec![],
+            codebases: vec![],
+            size: None,
+        }),
     );
-    assert!(
-        s.refused(s.f.backend, &ToolCall::StartTask { task })
-            .contains("is InProgress: only a Pending task assigned to you"),
-        "another agent is still refused"
+    let task = s
+        .state
+        .tasks()
+        .find(|t| t.task.title == "Fourier tutor")
+        .expect("raised")
+        .task
+        .id;
+    let pending = |s: &Scene| match &s.state.task(task).unwrap().state {
+        TaskState::Pending(a) => {
+            a.delegator == x100_core::party::Party::Builder && a.assignee == s.f.lead
+        }
+        _ => false,
+    };
+    assert!(pending(&s), "{:?}", s.state.task(task).unwrap().state);
+    s.state = s.settles(
+        s.f.lead,
+        &ToolCall::Task(TaskOp::Update {
+            task,
+            progress: Some(progress()),
+            effort: None,
+            specs: None,
+        }),
     );
+    assert!(pending(&s), "progress does not start it");
+    s.state = s.settles(
+        s.f.lead,
+        &ToolCall::Delegate {
+            reuse: None,
+            name: Some("Series".into()),
+            task: Delegated::New {
+                title: "Series".into(),
+                ask: "The series page.".into(),
+                attachments: vec![],
+                parent: Some(task),
+                specs: vec![],
+                codebases: vec![],
+            },
+            effort: Effort::Low,
+            priority: Default::default(),
+            models: vec![],
+            size: None,
+        },
+    );
+    assert!(pending(&s), "a part delegated under it does not start it");
+    let child = s.state.task(task).unwrap().children[0];
+    assert!(matches!(
+        s.state.task(child).unwrap().state,
+        TaskState::Pending(_)
+    ));
+    let started = |state: &ProjectState| {
+        state
+            .tasks()
+            .filter(|t| t.task.id == task || t.task.id == child)
+            .filter(|t| matches!(t.state, TaskState::InProgress(_)))
+            .count()
+    };
+    assert_eq!(started(&s.state), 0);
+    assert_eq!(started(&s.accepted(task)), 1);
 }
 
 #[test]
@@ -825,12 +896,12 @@ fn only_the_assignee_reports_updates_or_waits_on_its_task() {
         after.task(s.f.api).unwrap().state,
         TaskState::InReview(..)
     ));
-    let update = ToolCall::UpdateTask {
+    let update = ToolCall::Task(TaskOp::Update {
         task: s.f.api,
         progress: Some(progress()),
         effort: None,
         specs: None,
-    };
+    });
     assert!(s.refused(s.f.tech, &update).contains("not yours"));
     let wait = ToolCall::Wait {
         deadline: None,
@@ -853,15 +924,17 @@ fn files_and_previews_follow_their_rules() {
     assert!(s.refused(s.f.research, &file).contains("file store"));
     let empty = ToolCall::SetPreview { url: " ".into() };
     assert!(s.refused(s.f.frontend, &empty).contains("address"));
-    let raise = |attachments| ToolCall::RaiseTask {
-        title: "Dark mode".into(),
-        ask: "Add it.".into(),
-        part: None,
-        attachments,
-        parent: Some(s.f.brief),
-        specs: vec![],
-        codebases: vec![],
-        size: None,
+    let raise = |attachments| {
+        ToolCall::Task(TaskOp::Raise {
+            title: "Dark mode".into(),
+            ask: "Add it.".into(),
+            part: None,
+            attachments,
+            parent: Some(s.f.brief),
+            specs: vec![],
+            codebases: vec![],
+            size: None,
+        })
     };
     s.folds(s.f.research, &raise(vec![]));
     let ghost = x100_core::id::FileId::from_u128(404);
@@ -1107,7 +1180,7 @@ fn a_completed_report_waits_for_the_work_delegated_under_it() {
     all_in_below(&mut s, epic);
     s.state = s.folds(
         lead,
-        &ToolCall::RaiseTask {
+        &ToolCall::Task(TaskOp::Raise {
             title: "Dark mode".into(),
             ask: "Add it.".into(),
             part: None,
@@ -1116,7 +1189,7 @@ fn a_completed_report_waits_for_the_work_delegated_under_it() {
             specs: vec![],
             codebases: vec![],
             size: None,
-        },
+        }),
     );
     assert!(
         s.state
@@ -1171,21 +1244,42 @@ fn lead_can_resume_or_report_a_failed_builder_task_from_in_review() {
 
     let refusal = s.refused(
         lead,
-        &ToolCall::UpdateTask {
+        &ToolCall::Task(TaskOp::Update {
             task: epic,
-            progress: Some(progress()),
-            effort: None,
+            progress: None,
+            effort: Some(Effort::High),
             specs: None,
+        }),
+    );
+    assert!(
+        refusal.contains("failed and is In review")
+            && refusal.contains("resume it with `progress`")
+            && refusal.contains("report"),
+        "{refusal}"
+    );
+    let refusal = s.refused(
+        lead,
+        &ToolCall::Wait {
+            deadline: None,
+            task: epic,
+            progress: progress(),
+            observe: None,
         },
     );
     assert!(
         refusal.contains("not in progress")
-            && refusal.contains("start_task")
+            && refusal.contains("`task` `update`")
             && refusal.contains("report"),
         "{refusal}"
     );
 
-    let resumed = s.folds(lead, &ToolCall::StartTask { task: epic });
+    let resume = ToolCall::Task(TaskOp::Update {
+        task: epic,
+        progress: Some(progress()),
+        effort: None,
+        specs: None,
+    });
+    let resumed = s.folds(lead, &resume);
     assert_eq!(resumed.task(epic).unwrap().state.worked_by(), Some(lead));
     assert!(resumed.agent(lead).unwrap().open_tasks.contains(&epic));
     let sent_back_after_resume = resumed
@@ -1239,9 +1333,27 @@ fn lead_can_resume_or_report_a_failed_builder_task_from_in_review() {
         .expect("a child task in review");
     let child_id = child_in_review.task.id;
     let child_assignee = child_in_review.state.assignment().unwrap().assignee;
+    let noted = s
+        .call(
+            lead,
+            &ToolCall::Task(TaskOp::Update {
+                task: child_id,
+                progress: Some(progress()),
+                effort: None,
+                specs: None,
+            }),
+        )
+        .expect("a note on a task the lead reviews");
     assert!(
-        s.refused(lead, &ToolCall::StartTask { task: child_id })
-            .contains("failed builder task in review")
+        noted.events.iter().all(|(_, e)| !matches!(
+            e,
+            ProjectEvent::Task {
+                event: TaskEvent::Reviewed(_),
+                ..
+            }
+        )),
+        "only the lead's own failed builder task is resumed: {:?}",
+        noted.events
     );
     assert!(
         s.refused(
@@ -1657,7 +1769,7 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
 
     s.state = s.settles(
         migrations,
-        &ToolCall::UpdateTask {
+        &ToolCall::Task(TaskOp::Update {
             task: story,
             progress: Some(Progress {
                 note: "Migrations: half done.".into(),
@@ -1665,7 +1777,7 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
             }),
             effort: None,
             specs: None,
-        },
+        }),
     );
     s.state = s.settles(tech, &wait(story, "Tech: still waiting."));
     let rec = s.state.task(story).unwrap();
@@ -1985,13 +2097,13 @@ fn post_covers_every_target_and_enforces_lead_and_question_rules() {
 }
 
 #[test]
-fn text_only_update_task_posts_without_changing_task_state() {
+fn text_only_task_update_posts_without_changing_task_state() {
     use x100_core::task::TaskEvent;
     let s = scene();
     let plan = s
         .call(
             s.f.backend,
-            &ToolCall::UpdateTask {
+            &ToolCall::Task(TaskOp::Update {
                 task: s.f.api,
                 progress: Some(Progress {
                     note: "Just checking the migration script.".into(),
@@ -1999,7 +2111,7 @@ fn text_only_update_task_posts_without_changing_task_state() {
                 }),
                 effort: None,
                 specs: None,
-            },
+            }),
         )
         .expect("text-only progress becomes a task post");
     assert!(plan.events.iter().any(|(_, e)| matches!(

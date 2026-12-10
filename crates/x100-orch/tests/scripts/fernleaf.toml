@@ -29,13 +29,14 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0, cache_read = 0.1 }
 
 # The builder asks for work. The builder's brief is the spec file `specs/brief.md`, committed before
-# the project starts; the project lead links its Launch heading and takes up the task.
+# the project starts; the project lead links its Launch heading and notes progress on the task it
+# raised, which is Pending with it until its next turn.
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nLaunch Fernleaf" }
 steps = [
   { call = { post = { to = "lead", text = "Fernleaf it is: a waitlist page for a plant shop.", attachments = [], in_reply_to = "{{input:Message}}" } } },
-  { call = { raise_task = { title = "Launch Fernleaf", ask = "Build a waitlist page for Fernleaf.", attachments = [], specs = ["specs/brief.md#launch"] } }, save = "launch" },
-  { call = { start_task = { task = "{{launch.task}}" } } },
+  { call = { task = { raise = { title = "Launch Fernleaf", ask = "Build a waitlist page for Fernleaf.", attachments = [], specs = ["specs/brief.md#launch"] } } }, save = "launch" },
+  { call = { task = { update = { task = "{{launch.task}}", progress = { note = "The brief is linked." } } } } },
   { text = "Reading the brief, then a team." },
   { call = { delegate = { name = "Tech", task = { new = { title = "Build the site", ask = "An Astro site with a waitlist.", attachments = [] } }, effort = "medium", size = 3 } }, save = "site" },
   { call = { delegate = { name = "Product", task = { new = { title = "Write the PRD", ask = "From the brief.", attachments = [] } }, effort = "low" } }, save = "prd" },
@@ -109,7 +110,7 @@ steps = [
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Landing page built." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { raise_task = { title = "Check the mobile layout", ask = "The grid breaks under 400px.", attachments = [], parent = "{{input:Current task}}", size = 1 } }, save = "idea" },
+  { call = { task = { raise = { title = "Check the mobile layout", ask = "The grid breaks under 400px.", attachments = [], parent = "{{input:Current task}}", size = 1 } } }, save = "idea" },
   { call = { delegate = { name = "Frontend", task = { raised = "{{idea.task}}" }, effort = "medium" } }, save = "mobile" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Landing page in; waiting on the API.", done = 50 } } } },
   { usage = { input = 1800, output = 400, cost_micros = 18000 } },

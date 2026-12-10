@@ -16,8 +16,7 @@ const TURNS: &str = r##"
 [[turn]]
 when = { input_contains = "\nSCENARIO ALPHA" }
 steps = [
-  { call = { raise_task = { title = "ALPHA: the work", ask = "ALPHA: the work.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
+  { call = { task = { raise = { title = "ALPHA: the work", ask = "ALPHA: the work.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { post = { to = "lead", text = "Forest greens or ocean blues?", attachments = [] } }, save = "question" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on the palette.", done = 10 } } } },
 ]
@@ -34,8 +33,7 @@ steps = [
 [[turn]]
 when = { input_contains = "\nSCENARIO BETA" }
 steps = [
-  { call = { raise_task = { title = "BETA: the work", ask = "BETA: the work.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
+  { call = { task = { raise = { title = "BETA: the work", ask = "BETA: the work.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { delegate = { name = "Tech", task = { new = { title = "Beta work", ask = "Write it.", attachments = [] } }, effort = "low" } }, save = "work" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]

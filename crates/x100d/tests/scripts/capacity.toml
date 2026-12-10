@@ -11,8 +11,7 @@ price = { input = 1.0, output = 5.0 }
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "A message from the builder." }
-steps = [{ call = { raise_task = { title = "Start: hand the work out", ask = "Start: hand the work out.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
+steps = [{ call = { task = { raise = { title = "Start: hand the work out", ask = "Start: hand the work out.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { delegate = { name = "Dev", task = { new = { title = "plan", ask = "Hand out the work.", attachments = [] } }, effort = "low" } } },
   { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Handed to Dev.", coverage = [{ requirement = "Hand the work out", spec = "specs/request.md#request", met = true, how = "Delegated the work to Dev." }] } } },
 ]
@@ -51,7 +50,7 @@ steps = [{ text = "Noted." }]
 when = { input_contains = "long-one" }
 steps = [
   { windows = [{ name = "5-hour", used = 96, resets_in_secs = 3600 }, { name = "7-day", used = 41, resets_in_secs = 360000 }] },
-  { call = { update_task = { task = "{{input:Task}}", progress = { note = "Half built.", done = 50 } } } },
+  { call = { task = { update = { task = "{{input:Task}}", progress = { note = "Half built.", done = 50 } } } } },
 ]
 
 [[turn]]

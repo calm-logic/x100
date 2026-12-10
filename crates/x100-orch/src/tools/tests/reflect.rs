@@ -203,7 +203,7 @@ fn no_work_is_delegated_under_a_reflection() {
     let refused = |s: &Scene, parent| {
         let said = s.refused(s.f.lead, &give(parent));
         assert!(said.contains("merges nothing"), "{parent:?}: {said}");
-        assert!(said.contains("`start_task`"), "{parent:?}: {said}");
+        assert!(said.contains("`task` `raise`"), "{parent:?}: {said}");
     };
     refused(&s, Some(task));
     let after = s.folds(s.f.lead, &give(None));

@@ -175,171 +175,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
         ),
         Tool::Schedule => object(&[("when", schedule()), ("does", job_request())], &[]),
         Tool::CancelJob => object(&[("job", id(JobId::PREFIX, "A job you scheduled."))], &[]),
-        Tool::SearchTasks => object(
-            &[],
-            &[
-                (
-                    "query",
-                    text(
-                        "Words that must all appear, ignoring case, in a task's number, id, \
-                         title, ask (its description) or comments.",
-                    ),
-                ),
-                (
-                    "status",
-                    array(
-                        task_status(),
-                        "Only tasks in these states. `in_progress` is a task its assignee is on \
-                         now; `assigned` is one in progress that nobody is on now. Leave it out \
-                         for every state, discarded tasks included.",
-                    ),
-                ),
-                (
-                    "assignee",
-                    array(
-                        json!({ "type": "string" }),
-                        "Only tasks assigned to one of these agents, each by its id or its name.",
-                    ),
-                ),
-                (
-                    "parent",
-                    text("Only tasks directly under this task, by its id or number (T-004)."),
-                ),
-                (
-                    "under",
-                    text("Only tasks anywhere under this task, by its id or number (T-004)."),
-                ),
-                (
-                    "spec",
-                    text(
-                        "Only tasks linking this spec heading: a link (`specs/product.md#signup`), \
-                         a spec file, or an anchor. `query` searches the links too.",
-                    ),
-                ),
-                (
-                    "priority",
-                    array(
-                        one_of_values(
-                            [Priority::Urgent, Priority::Normal, Priority::Later],
-                            "A priority.",
-                        ),
-                        "Only tasks with one of these priorities.",
-                    ),
-                ),
-                (
-                    "size",
-                    array(
-                        size(),
-                        "Only tasks of one of these sizes. A task nobody sized never matches.",
-                    ),
-                ),
-                (
-                    "level",
-                    array(
-                        one_of_values([Level::Epic, Level::Story, Level::Task], "A level."),
-                        "Only tasks at one of these levels of the tree: an epic at the top, a \
-                         story under it, a task below.",
-                    ),
-                ),
-                (
-                    "opened_after",
-                    timestamp("Only tasks opened at or after this time."),
-                ),
-                (
-                    "opened_before",
-                    timestamp("Only tasks opened before this time."),
-                ),
-                (
-                    "limit",
-                    count("How many matches, at most. Twenty if left out; at most 100."),
-                ),
-            ],
-        ),
-        Tool::ReadTask => object(
-            &[("task", text("The task's id (tsk_...) or number (T-004)."))],
-            &[],
-        ),
-        Tool::SetTaskSize => object(
-            &[
-                (
-                    "task",
-                    id(
-                        TaskId::PREFIX,
-                        "A task you delegated, or raised and have not handed out.",
-                    ),
-                ),
-                ("size", size()),
-                (
-                    "why",
-                    text("Why the size changes, for the task's timeline."),
-                ),
-            ],
-            &[],
-        ),
-        Tool::CancelTask => object(
-            &[
-                ("task", id(TaskId::PREFIX, "The task id.")),
-                (
-                    "reason",
-                    text("Why it is cancelled: declined, duplicate of T-x, superseded."),
-                ),
-            ],
-            &[],
-        ),
-        Tool::ReassignTask => object(
-            &[
-                ("task", id(TaskId::PREFIX, "The task id.")),
-                ("to", id(AgentId::PREFIX, "The agent to give it to.")),
-            ],
-            &[],
-        ),
-        Tool::RaiseTask => object(
-            &[
-                ("title", text("A short title.")),
-                ("ask", text("What the task asks for.")),
-                ("attachments", files()),
-            ],
-            &[
-                ("size", size()),
-                (
-                    "part",
-                    text("The part of the project it belongs to, if any."),
-                ),
-                (
-                    "parent",
-                    id(
-                        TaskId::PREFIX,
-                        "The task it belongs to, such as the epic or story a bug is in. Leave it \
-                         out only for the project lead's new work at the top of the tree.",
-                    ),
-                ),
-                (
-                    "specs",
-                    linked_specs(
-                        "The spec headings this task serves. The project lead's work at the top \
-                         of the tree links at least one.",
-                    ),
-                ),
-                (
-                    "codebases",
-                    array(
-                        id(CodebaseId::PREFIX, "A codebase this task touches."),
-                        "Codebases this task touches. Leave empty for the primary codebase.",
-                    ),
-                ),
-            ],
-        ),
-        Tool::StartTask => object(
-            &[(
-                "task",
-                id(
-                    TaskId::PREFIX,
-                    "A Pending task assigned to you; for the project lead, also a planned task at the \
-                     top of the tree, or one under finished work.",
-                ),
-            )],
-            &[],
-        ),
+        Tool::Task => task_ops(),
         Tool::Post => object(
             &[
                 (
@@ -402,27 +238,6 @@ pub(crate) fn schema(tool: Tool) -> Value {
                         ],
                         &[],
                     ),
-                ),
-            ],
-        ),
-        Tool::UpdateTask => object(
-            &[("task", id(TaskId::PREFIX, "A task you hold."))],
-            &[
-                ("progress", {
-                    let mut p = progress();
-                    p["description"] = json!(
-                        "Your progress note on the task. With `done` it is the task's progress; \
-                         without `done` it is a `post` on the task and changes nothing else."
-                    );
-                    p
-                }),
-                (
-                    "effort",
-                    effort("Set only if the task needs a different effort."),
-                ),
-                (
-                    "specs",
-                    linked_specs("Replaces the spec headings this task serves when provided."),
                 ),
             ],
         ),
@@ -762,6 +577,222 @@ pub(crate) fn schema(tool: Tool) -> Value {
             &[],
         ),
     }
+}
+
+fn task_ops() -> Value {
+    let mut ops = object(
+        &[],
+        &[
+            (
+                "raise",
+                described(task_raise(), "Write down a planned task."),
+            ),
+            ("read", described(task_read(), "Read one task in full.")),
+            ("search", described(task_search(), "Find tasks.")),
+            (
+                "update",
+                described(task_update(), "Update a task you hold."),
+            ),
+            (
+                "cancel",
+                described(task_cancel(), "Cancel a task before Done."),
+            ),
+            ("size", described(task_size(), "Change a task's size.")),
+        ],
+    );
+    ops["minProperties"] = json!(1);
+    ops
+}
+
+fn described(mut schema: Value, description: &str) -> Value {
+    schema["description"] = json!(description);
+    schema
+}
+
+fn task_raise() -> Value {
+    object(
+        &[
+            ("title", text("A short title.")),
+            ("ask", text("What the task asks for.")),
+            ("attachments", files()),
+        ],
+        &[
+            ("size", size()),
+            (
+                "part",
+                text("The part of the project it belongs to, if any."),
+            ),
+            (
+                "parent",
+                id(
+                    TaskId::PREFIX,
+                    "The task it belongs to, such as the epic or story a bug is in. Leave it \
+                     out only for the project lead's new work at the top of the tree.",
+                ),
+            ),
+            (
+                "specs",
+                linked_specs(
+                    "The spec headings this task serves. While the project has a spec \
+                     file, the project lead's work at the top of the tree links at least one.",
+                ),
+            ),
+            (
+                "codebases",
+                array(
+                    id(CodebaseId::PREFIX, "A codebase this task touches."),
+                    "Codebases this task touches. Leave empty for the primary codebase.",
+                ),
+            ),
+        ],
+    )
+}
+
+fn task_read() -> Value {
+    object(
+        &[("task", text("The task's id (tsk_...) or number (T-004)."))],
+        &[],
+    )
+}
+
+fn task_search() -> Value {
+    object(
+        &[],
+        &[
+            (
+                "query",
+                text(
+                    "Words that must all appear, ignoring case, in a task's number, id, \
+                     title, ask (its description) or comments.",
+                ),
+            ),
+            (
+                "status",
+                array(
+                    task_status(),
+                    "Only tasks in these states. `in_progress` is a task its assignee is on \
+                     now; `assigned` is one in progress that nobody is on now. Leave it out \
+                     for every state, discarded tasks included.",
+                ),
+            ),
+            (
+                "assignee",
+                array(
+                    json!({ "type": "string" }),
+                    "Only tasks assigned to one of these agents, each by its id or its name.",
+                ),
+            ),
+            (
+                "parent",
+                text("Only tasks directly under this task, by its id or number (T-004)."),
+            ),
+            (
+                "under",
+                text("Only tasks anywhere under this task, by its id or number (T-004)."),
+            ),
+            (
+                "spec",
+                text(
+                    "Only tasks linking this spec heading: a link (`specs/product.md#signup`), \
+                     a spec file, or an anchor. `query` searches the links too.",
+                ),
+            ),
+            (
+                "priority",
+                array(
+                    one_of_values(
+                        [Priority::Urgent, Priority::Normal, Priority::Later],
+                        "A priority.",
+                    ),
+                    "Only tasks with one of these priorities.",
+                ),
+            ),
+            (
+                "size",
+                array(
+                    size(),
+                    "Only tasks of one of these sizes. A task nobody sized never matches.",
+                ),
+            ),
+            (
+                "level",
+                array(
+                    one_of_values([Level::Epic, Level::Story, Level::Task], "A level."),
+                    "Only tasks at one of these levels of the tree: an epic at the top, a \
+                     story under it, a task below.",
+                ),
+            ),
+            (
+                "opened_after",
+                timestamp("Only tasks opened at or after this time."),
+            ),
+            (
+                "opened_before",
+                timestamp("Only tasks opened before this time."),
+            ),
+            (
+                "limit",
+                count("How many matches, at most. Twenty if left out; at most 100."),
+            ),
+        ],
+    )
+}
+
+fn task_update() -> Value {
+    object(
+        &[("task", id(TaskId::PREFIX, "A task you hold."))],
+        &[
+            ("progress", {
+                let mut p = progress();
+                p["description"] = json!(
+                    "Your progress note on the task. With `done` it is the task's progress; \
+                     without `done` it is a `post` on the task and changes nothing else."
+                );
+                p
+            }),
+            (
+                "effort",
+                effort("Set only if the task needs a different effort."),
+            ),
+            (
+                "specs",
+                linked_specs("Replaces the spec headings this task serves when provided."),
+            ),
+        ],
+    )
+}
+
+fn task_cancel() -> Value {
+    object(
+        &[
+            ("task", id(TaskId::PREFIX, "The task id.")),
+            (
+                "reason",
+                text("Why it is cancelled: declined, duplicate of T-x, superseded."),
+            ),
+        ],
+        &[],
+    )
+}
+
+fn task_size() -> Value {
+    object(
+        &[
+            (
+                "task",
+                id(
+                    TaskId::PREFIX,
+                    "A task you delegated, or raised and have not handed out.",
+                ),
+            ),
+            ("size", size()),
+            (
+                "why",
+                text("Why the size changes, for the task's timeline."),
+            ),
+        ],
+        &[],
+    )
 }
 
 fn environment_kind() -> Value {

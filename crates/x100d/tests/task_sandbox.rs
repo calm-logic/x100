@@ -19,20 +19,25 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { input_contains = "TWO FEATURES" }
 steps = [
-  { call = { raise_task = { title = "Ship A and B", ask = "Ship A and B.", attachments = [], specs = ["specs/request.md#request"] } }, save = "setup" },
-  { call = { start_task = { task = "{{setup.task}}" } } },
+  { call = { task = { raise = { title = "Ship A and B", ask = "Ship A and B.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "setup" },
   { call = { delegate = { name = "Tech", task = { new = { title = "Two features", ask = "A and B.", attachments = [] } }, effort = "low" } }, save = "both" },
   { call = { wait = { task = "{{setup.task}}", progress = { note = "With Tech.", done = 20 } } } },
 ]
 
-# Tech gives Coder, which runs one task at a time, both features, and waits for B.
+# Tech gives Coder A, then accepts A and reuses Coder's run for B, and waits for B.
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Two features" }
 steps = [
   { call = { delegate = { name = "Coder", task = { new = { title = "Feature A", ask = "Build A.", attachments = [] } }, effort = "low" } }, save = "a" },
-  { call = { delegate = { name = "Spare", task = { new = { title = "Feature B", ask = "Build B.", attachments = [] } }, effort = "low" } }, save = "b" },
-  { call = { reassign_task = { task = "{{b.task}}", to = "{{a.agent}}" } } },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder has A and B.", done = 30 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder has A.", done = 30 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Coder finished A." }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { delegate = { reuse = "{{a.run}}", task = { new = { title = "Feature B", ask = "Build B.", attachments = [] } }, effort = "low" } }, save = "b" },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder has B.", done = 35 } } } },
 ]
 
 [[turn]]
@@ -43,22 +48,18 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Spare\n" }
-repeat = true
-steps = [{ text = "Tech gave this to Coder." }]
-
-[[turn]]
 when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Feature A" }
 steps = [
   { write = "a.txt", content = "A, by Coder" },
+  { sleep_ms = 1500 },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Coder finished A." } } },
 ]
 
-# B looks beside its worktree, where A's is on the machine.
+# B looks beside its worktree, where another of Coder's is on the machine.
 [[turn]]
 when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Feature B" }
 steps = [
-  { run = "ls -a .. > peeked.txt 2>&1; cat ../*/a.txt >> peeked.txt 2>&1; true" },
+  { run = "ls -a .. > peeked.txt 2>&1; cat ../*/other.txt >> peeked.txt 2>&1; true" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Coder finished B." } } },
 ]
 
@@ -88,29 +89,32 @@ async fn a_sandbox_for_one_task_shows_nothing_of_the_workers_other_tasks_worktre
         .send_chat(project, "TWO FEATURES", vec![], None)
         .await
         .unwrap();
+    let coder: AgentId = until(&client, project, "Coder works on A", |p| {
+        p.agents().find(|x| x.name == "Coder").map(|x| x.id)
+    })
+    .await;
+    let git = x100_store::Git::new(PathBuf::from(env.project_dir("two")));
+    let other = git.task_worktree_path(coder, TaskId::from_u128(0xa));
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("other.txt"), "Coder's other task").unwrap();
     let b = until(&client, project, "Coder reports B", |p| {
         reported(p, "Feature B")
     })
     .await;
     let s = client.project(project).unwrap();
     let a = reported(&s, "Feature A").expect("Coder reported A first");
-    let coder: AgentId = s.agents().find(|x| x.name == "Coder").unwrap().id;
-    let git = x100_store::Git::new(PathBuf::from(env.project_dir("two")));
-    let (in_a, in_b) = (
-        git.task_worktree_path(coder, a),
-        git.task_worktree_path(coder, b),
-    );
+    let in_b = git.task_worktree_path(coder, b);
     assert_eq!(
-        std::fs::read_to_string(in_a.join("a.txt")).unwrap(),
-        "A, by Coder",
-        "A's worktree is there on the machine"
+        std::fs::read_to_string(other.join("other.txt")).unwrap(),
+        "Coder's other task",
+        "Coder's other worktree is there on the machine"
     );
     let peeked = std::fs::read_to_string(in_b.join("peeked.txt")).unwrap();
-    assert!(!peeked.contains("A, by Coder"), "{peeked}");
-    let a_name = in_a.file_name().unwrap().to_string_lossy().into_owned();
+    assert!(!peeked.contains("Coder's other task"), "{peeked}");
+    let other_name = other.file_name().unwrap().to_string_lossy().into_owned();
     assert!(
-        !peeked.contains(&a_name),
-        "B's sandbox lists A's worktree: {peeked}"
+        !peeked.contains(&other_name),
+        "B's sandbox lists Coder's other worktree: {peeked}"
     );
     let tasks: Vec<Option<TaskId>> = s
         .agent(coder)

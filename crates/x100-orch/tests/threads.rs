@@ -62,7 +62,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Ask for the email only" }
 steps = [
-  { call = { raise_task = { title = "Email only", ask = "Drop the name field: ask for the email only.", attachments = [], parent = "{{input:On}}" } }, save = "change" },
+  { call = { task = { raise = { title = "Email only", ask = "Drop the name field: ask for the email only.", attachments = [], parent = "{{input:On}}" } } }, save = "change" },
   { call = { post = { to = "{{input:On}}", text = "That form is finished, so this is new work: raised as {{change.task}} for the project lead.", in_reply_to = "{{input:Comment}}" } } },
 ]
 
@@ -70,7 +70,6 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "A task was raised for you to hand out: Email only" }
 steps = [
-  { call = { start_task = { task = "{{input:Task}}" } } },
   { call = { delegate = { name = "Tech", task = { new = { title = "Make the form email-only", ask = "Drop the name field.", attachments = [], parent = "{{input:Task}}" } }, effort = "low" } }, save = "fix" },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]

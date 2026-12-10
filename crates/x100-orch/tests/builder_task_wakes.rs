@@ -32,9 +32,15 @@ steps = [{ call = { post = { to = "lead", text = "Two tasks.", attachments = [] 
 [[turn]]
 when = { input_contains = "A task was raised for you to hand out: Ship the login" }
 steps = [
-  { call = { start_task = { task = "{{input:Task}}" } } },
   { call = { delegate = { name = "Worker", task = { new = { title = "Do the login", ask = "Build it.", attachments = [] } }, effort = "low" } } },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "With Worker.", done = 10 } } } },
+]
+
+[[turn]]
+when = { input_contains = "A task was raised for you to hand out: Fix the" }
+repeat = true
+steps = [
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Fixed.", no_evidence = "Nothing to show." } } },
 ]
 
 [[turn]]

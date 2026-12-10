@@ -52,6 +52,14 @@ impl Log {
     }
 
     fn open(&mut self, id: TaskId, title: &str, to: Option<AgentId>) -> &mut Self {
+        self.opened(id, title, to);
+        if to.is_some() {
+            self.task(id, TaskEvent::Started);
+        }
+        self
+    }
+
+    fn opened(&mut self, id: TaskId, title: &str, to: Option<AgentId>) -> &mut Self {
         self.push(ProjectEvent::TaskOpened {
             task: Task {
                 id,

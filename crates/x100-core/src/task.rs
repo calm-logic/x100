@@ -125,10 +125,6 @@ impl Assignment {
         self.chain().skip(1).any(|a| a.assignee == agent)
     }
 
-    pub fn starts_at_once(&self) -> bool {
-        self.delegator == Party::Builder
-    }
-
     pub fn reviewer(&self) -> Party {
         self.delegator
     }
@@ -310,7 +306,6 @@ impl TaskState {
     pub fn initial(opening: &Opening) -> TaskState {
         match opening {
             Opening::Raised => TaskState::Open,
-            Opening::Delegated(a) if a.starts_at_once() => TaskState::InProgress(a.clone()),
             Opening::Delegated(a) => TaskState::Pending(a.clone()),
         }
     }
@@ -389,9 +384,6 @@ pub enum TaskEvent {
     Delegated(Assignment),
     Started,
     Scheduled,
-    Reassigned {
-        assignee: AgentId,
-    },
     ProgressNoted(Progress),
     EffortChanged(Effort),
     PrioritySet(Priority),
@@ -423,7 +415,6 @@ impl TaskEvent {
             TaskEvent::Delegated(_) => "Delegated",
             TaskEvent::Started => "Started",
             TaskEvent::Scheduled => "Scheduled",
-            TaskEvent::Reassigned { .. } => "Reassigned",
             TaskEvent::Cancelled { .. } => "Cancelled",
             TaskEvent::ProgressNoted(_) => "ProgressNoted",
             TaskEvent::EffortChanged(_) => "EffortChanged",
@@ -457,10 +448,6 @@ pub fn next(state: &TaskState, event: &TaskEvent) -> Result<TaskState, Rejected>
         handed_from: None,
         ..a.clone()
     };
-    let to = |a: &Assignment, assignee: AgentId| Assignment {
-        assignee,
-        ..a.clone()
-    };
     let effort = |a: &Assignment, effort: Effort| Assignment {
         effort,
         ..a.clone()
@@ -476,7 +463,6 @@ pub fn next(state: &TaskState, event: &TaskEvent) -> Result<TaskState, Rejected>
         }),
         (S::PersonDone { .. } | S::Cancelled(..), E::BuilderReopened) => Some(S::Open),
         (S::Open, E::Cancelled { .. }) => Some(S::Cancelled(None, None)),
-        (S::Open, E::Delegated(a)) if a.starts_at_once() => Some(S::InProgress(fresh(a))),
         (S::Open, E::Delegated(a)) => Some(S::Pending(fresh(a))),
         (S::Open, E::PrioritySet(_) | E::SpecsSet(_) | E::SizeSet { .. }) => Some(S::Open),
         (S::Pending(a) | S::InProgress(a), E::Delegated(b))
@@ -484,27 +470,23 @@ pub fn next(state: &TaskState, event: &TaskEvent) -> Result<TaskState, Rejected>
         {
             Some(S::Pending(handed(a, b)))
         }
-        (S::Pending(a), E::Started | E::ProgressNoted(_)) => Some(S::InProgress(a.clone())),
+        (S::Pending(a), E::Started) => Some(S::InProgress(a.clone())),
+        (S::Pending(a), E::ProgressNoted(_)) => Some(S::Pending(a.clone())),
         (S::Pending(a), E::Reported(r)) => {
             Some(S::InReview(a.clone(), r.clone(), ReviewState::Requested))
         }
         (S::Pending(a), E::Scheduled) => Some(S::Pending(a.clone())),
-        (S::Pending(a), E::Reassigned { assignee }) => Some(S::Pending(to(a, *assignee))),
         (S::Pending(a), E::Cancelled { .. }) => Some(ended(a, &|a| S::Cancelled(Some(a), None))),
         (S::Pending(a), _) if unchanged => Some(S::Pending(a.clone())),
         (S::Pending(a), E::EffortChanged(e)) => Some(S::Pending(effort(a, *e))),
         (S::InProgress(a), E::ProgressNoted(_) | E::Scheduled) => Some(S::InProgress(a.clone())),
         (S::InProgress(a), _) if unchanged => Some(S::InProgress(a.clone())),
         (S::InProgress(a), E::EffortChanged(e)) => Some(S::InProgress(effort(a, *e))),
-        (S::InProgress(a), E::Reassigned { assignee }) => Some(S::InProgress(to(a, *assignee))),
         (S::InProgress(a), E::Reported(r)) => {
             Some(S::InReview(a.clone(), r.clone(), ReviewState::Requested))
         }
         (S::InProgress(a), E::Cancelled { .. }) => Some(ended(a, &|a| S::Cancelled(Some(a), None))),
         (S::InReview(a, r, rs), _) if unchanged => Some(S::InReview(a.clone(), r.clone(), *rs)),
-        (S::InReview(a, r, rs), E::Reassigned { assignee }) => {
-            Some(S::InReview(to(a, *assignee), r.clone(), *rs))
-        }
         (S::InReview(a, r, rs), E::Cancelled { .. } | E::Reviewed(Verdict::Discard { .. }))
             if *rs != ReviewState::Approved =>
         {

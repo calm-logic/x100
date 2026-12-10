@@ -48,8 +48,7 @@ pub fn set_up(word: &str) -> String {
 when = {{ input_contains = "\nSCENARIO {word}" }}
 repeat = true
 steps = [
-  {{ call = {{ raise_task = {{ title = "SCENARIO {word}", ask = "{word}: the work.", attachments = [], specs = ["specs/request.md#request"] }} }}, save = "requested" }},
-  {{ call = {{ start_task = {{ task = "{{{{requested.task}}}}" }} }} }},
+  {{ call = {{ task = {{ raise = {{ title = "SCENARIO {word}", ask = "{word}: the work.", attachments = [], specs = ["specs/request.md#request"] }} }} }}, save = "requested" }},
   {{ call = {{ post = {{ to = "lead", text = "Ready for {word}?", attachments = [] }} }} }},
   {{ call = {{ wait = {{ task = "{{{{requested.task}}}}", progress = {{ note = "Waiting for the builder to begin.", done = 0 }} }} }} }},
 ]

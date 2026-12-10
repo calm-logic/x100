@@ -74,21 +74,21 @@ steps = [
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Strategy A benchmarked" }
 steps = [
   { call = { review = { task = "{{a.task}}", verdict = { discard = { reason = "Slower than vectorized hash (42ms vs 11ms)." } } } } },
-  { call = { update_task = { task = "{{input:Current task}}", progress = { note = "Discarded Strategy A.", done = 60 } } } },
+  { call = { task = { update = { task = "{{input:Current task}}", progress = { note = "Discarded Strategy A.", done = 60 } } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Strategy C benchmarked" }
 steps = [
   { call = { review = { task = "{{c.task}}", verdict = { discard = { reason = "Slower than vectorized hash (68ms vs 11ms)." } } } } },
-  { call = { update_task = { task = "{{input:Current task}}", progress = { note = "Discarded Strategy C.", done = 75 } } } },
+  { call = { task = { update = { task = "{{input:Current task}}", progress = { note = "Discarded Strategy C.", done = 75 } } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Strategy B benchmarked" }
 steps = [
   { call = { review = { task = "{{b.task}}", verdict = "accept" } } },
-  { call = { update_task = { task = "{{input:Current task}}", progress = { note = "Accepted Strategy B.", done = 85 } } } },
+  { call = { task = { update = { task = "{{input:Current task}}", progress = { note = "Accepted Strategy B.", done = 85 } } } } },
 ]
 
 # Once Tech has reviewed all three reports (in any arrival order under concurrency), a nudge or

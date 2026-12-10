@@ -42,7 +42,6 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Feature R" }
 steps = [
-  { call = { start_task = { task = "{{input:Task}}" } } },
   { call = { delegate = { name = "Coder", task = { new = { title = "Part X", ask = "Build X.", attachments = [] } }, effort = "low" } }, save = "x" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder builds X.", done = 20 } } } },
 ]
@@ -73,7 +72,6 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Part X" }
 steps = [
-  { call = { start_task = { task = "{{input:Task}}" } } },
   { write = "x.txt", content = "X\n" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "X, first try." } } },
 ]
@@ -188,7 +186,7 @@ async fn a_task_goes_forward_from_pending_to_done_through_review_rounds_and_wake
         ]
     );
     let actor = |seq: u64| log.iter().find(|e| e.seq.0 == seq).unwrap().by;
-    assert_eq!(actor(seq_of(&x_history, "Started", 0)), Actor::Agent(coder));
+    assert_eq!(actor(seq_of(&x_history, "Started", 0)), Actor::Daemon);
     assert_eq!(actor(seq_of(&x_history, "Scheduled", 0)), Actor::Daemon);
     let r_states: Vec<String> = history(&log, r).into_iter().map(|(_, _, s)| s).collect();
     assert_eq!(
@@ -205,13 +203,15 @@ async fn a_task_goes_forward_from_pending_to_done_through_review_rounds_and_wake
         .cloned()
         .expect("x100 started Coder on X");
     let text = x100_orch::pack::describe(&state_at(&log, first), coder, &item);
-    assert!(text.contains("It is Pending: call `start_task`"), "{text}");
     let later = x100_orch::pack::describe(
         &state_at(&log, seq_of(&x_history, "Started", 0)),
         coder,
         &item,
     );
-    assert!(!later.contains("call `start_task`"), "{later}");
+    assert_eq!(
+        text, later,
+        "a Pending task reads as one to work on: its accepted prompt starts it"
+    );
 
     let sent_back = seq_of(&x_history, "Reviewed(SendBack)", 0);
     let rereport = seq_of(&x_history, "Reported", 1);
@@ -278,13 +278,17 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Two parts" }
 steps = [
-  { call = { start_task = { task = "{{input:Task}}" } } },
   { call = { delegate = { name = "Helper", task = { new = { title = "Be ready", ask = "Say when you are ready.", attachments = [] } }, effort = "low" } }, save = "h" },
   { call = { delegate = { name = "Coder", task = { new = { title = "Part P", ask = "Build P.", attachments = [] } }, effort = "low" } }, save = "p" },
   { call = { delegate = { name = "Spare", task = { new = { title = "Part Q", ask = "Build Q.", attachments = [] } }, effort = "low" } }, save = "q" },
-  { call = { reassign_task = { task = "{{q.task}}", to = "{{p.agent}}" } } },
   { call = { schedule = { when = { once = { at = 1794390000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Now act.\nP task: {{p.task}}\nQ task: {{q.task}}\nHelper: {{h.agent}}" } } } }, save = "act" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Parts out.", done = 20 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Ready." }
+steps = [
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Helper is ready.", done = 30 } } } },
 ]
 
 [[turn]]
@@ -296,19 +300,21 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Helper\n", input_contains = "A task for you: Part P" }
 steps = [
-  { call = { start_task = { task = "{{input:Task}}" } } },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Helper finished P." } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Part P" }
 steps = [
-  { call = { start_task = { task = "{{input:Task}}" } } },
   { write = "p.txt", content = "P, begun by Coder\n" },
   { run = "git add -A && git -c user.name=coder -c user.email=coder@x100 commit -qm 'P begun'" },
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "P begun.", done = 10 } } } },
 ]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Spare\n", input_contains = "A task for you: Part Q" }
+steps = [{ stall = true }]
 
 [[turn]]
 repeat = true
@@ -317,21 +323,28 @@ steps = [{ text = "Nothing for me here." }]
 
 async fn parts(then: &str) -> (World, TaskId, TaskId, u64) {
     let script = format!("{HEAD}{}", TEAM.replace("{THEN}", then));
-    let w = World::new(Setup::new(&script)).await;
+    let mut setup = Setup::new(&script);
+    setup.serial = false;
+    let w = World::new(setup).await;
     w.send("Two parts").await;
     w.until("Coder started P", |s| {
         s.tasks()
             .any(|t| t.task.title == "Part P" && matches!(t.state, TaskState::InProgress(_)))
     })
     .await;
-    w.settle().await;
+    w.until("Helper is ready and Coder and Tech wait", |s| {
+        let waiting = |name: &str| s.agents().any(|a| a.name == name && !a.waits.is_empty());
+        s.tasks()
+            .any(|t| t.task.title == "Be ready" && matches!(t.state, TaskState::InReview(..)))
+            && waiting("Coder")
+            && waiting("Tech")
+    })
+    .await;
     let s = w.state();
     let (p, q) = (titled(&s, "Part P"), titled(&s, "Part Q"));
-    assert!(matches!(s.task(q).unwrap().state, TaskState::Pending(_)));
-    assert_ne!(
-        s.task(q).unwrap().scheduled,
-        Some(agent(&s, "Coder")),
-        "Coder has no room for Q"
+    assert!(
+        matches!(&s.task(q).unwrap().state, TaskState::Pending(a) if a.assignee == agent(&s, "Spare")),
+        "Spare's prompt for Q is never accepted"
     );
     let before = w.log().last().unwrap().seq.0;
     w.clock_to(x100_core::time::Timestamp::from_millis(1_794_390_000_000))
@@ -342,8 +355,8 @@ async fn parts(then: &str) -> (World, TaskId, TaskId, u64) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_cancelled_task_wakes_its_worker_only_if_it_had_started_it() {
     let (w, p, q, before) = parts(
-        r#"{ call = { cancel_task = { task = "{{input:Q task}}", reason = "Duplicate of P." } } },
-  { call = { cancel_task = { task = "{{input:P task}}", reason = "Superseded." } } },"#,
+        r#"{ call = { task = { cancel = { task = "{{input:Q task}}", reason = "Duplicate of P." } } } },
+  { call = { task = { cancel = { task = "{{input:P task}}", reason = "Superseded." } } } },"#,
     )
     .await;
     w.until("both are cancelled", |s| {
@@ -352,9 +365,13 @@ async fn a_cancelled_task_wakes_its_worker_only_if_it_had_started_it() {
             .all(|t| matches!(s.task(*t).unwrap().state, TaskState::Cancelled(..)))
     })
     .await;
-    w.settle().await;
+    let coder = agent(&w.state(), "Coder");
+    w.until("Coder's wait ends on the cancel", |s| {
+        s.agent(coder).unwrap().waits.is_empty()
+    })
+    .await;
     let s = w.state();
-    let coder = agent(&s, "Coder");
+    let spare = agent(&s, "Spare");
     assert!(matches!(
         s.task(p).unwrap().state,
         TaskState::Cancelled(Some(_), None)
@@ -369,63 +386,13 @@ async fn a_cancelled_task_wakes_its_worker_only_if_it_had_started_it() {
         .filter(|(seq, _)| *seq > before)
         .map(|(_, i)| i)
         .collect();
-    assert_eq!(
-        woken,
-        [InboxItem::Task { task: p }],
-        "P was started, Q was Pending"
+    assert_eq!(woken, [InboxItem::Task { task: p }], "P was started");
+    assert!(
+        delivered(&log, spare).iter().all(|(seq, _)| *seq <= before),
+        "Q was Pending, so its cancel wakes nobody"
     );
     let told = x100_orch::pack::describe(&s, coder, &woken[0]);
     assert!(told.contains("It was cancelled: Superseded."), "{told}");
-    w.finish().await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_reassigned_task_keeps_its_status_and_its_branch_goes_to_the_new_assignee() {
-    let (w, p, _, _) = parts(
-        r#"{ call = { reassign_task = { task = "{{input:P task}}", to = "{{input:Helper}}" } } },"#,
-    )
-    .await;
-    let s = w.state();
-    let (coder, helper) = (agent(&s, "Coder"), agent(&s, "Helper"));
-    w.until(
-        "Helper reported P",
-        |s| matches!(&s.task(p).unwrap().state, TaskState::InReview(a, ..) if a.assignee == helper),
-    )
-    .await;
-    let s = w.state();
-    let log = w.log();
-    let p_history = history(&log, p);
-    let at = p_history
-        .iter()
-        .position(|(_, e, _)| e == "Reassigned")
-        .expect("P was reassigned");
-    assert_eq!(
-        p_history[at].2, "InProgress",
-        "the status stays: {p_history:?}"
-    );
-    assert_eq!(p_history[at + 1].1, "Scheduled", "{p_history:?}");
-    assert!(
-        delivered(&log, helper)
-            .iter()
-            .any(|(_, i)| *i == InboxItem::Task { task: p })
-    );
-    let theirs = s.task_branches(p).find(|b| b.worker == coder).unwrap();
-    let ours = s.task_branches(p).find(|b| b.worker == helper).unwrap();
-    let tip = std::process::Command::new("git")
-        .arg("-C")
-        .arg(w.project_dir())
-        .args(["rev-parse", &theirs.name])
-        .output()
-        .unwrap();
-    assert_eq!(
-        ours.base.0,
-        String::from_utf8_lossy(&tip.stdout).trim(),
-        "Helper's branch starts at the tip of Coder's"
-    );
-    assert_eq!(
-        read(&task_worktree(&w.project_dir(), helper, p).join("p.txt")).as_deref(),
-        Some("P, begun by Coder\n")
-    );
     w.finish().await;
 }
 
@@ -464,8 +431,8 @@ const OPEN: &str = r#"
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Some ideas" }
 steps = [
-  { call = { raise_task = { title = "Idea one", ask = "Maybe.", attachments = [], parent = "{{input:Current task}}" } } },
-  { call = { raise_task = { title = "Idea two", ask = "Maybe.", attachments = [], parent = "{{input:Current task}}" } } },
+  { call = { task = { raise = { title = "Idea one", ask = "Maybe.", attachments = [], parent = "{{input:Current task}}" } } } },
+  { call = { task = { raise = { title = "Idea two", ask = "Maybe.", attachments = [], parent = "{{input:Current task}}" } } } },
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Ideas raised.", done = 10 } } } },
 ]

@@ -358,7 +358,7 @@ fn the_tool_texts_carry_the_review_coverage_and_hard_input_rules() {
     ] {
         assert!(report.contains(words), "{words:?} is not in: {report}");
     }
-    for tool in [Tool::Delegate, Tool::RaiseTask] {
+    for tool in [Tool::Delegate, Tool::Task] {
         assert!(
             tool.description().contains(HARD_INPUTS),
             "{} does not name the hard inputs",

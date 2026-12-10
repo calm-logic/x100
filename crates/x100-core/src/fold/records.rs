@@ -146,8 +146,6 @@ pub struct TaskRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scheduled: Option<AgentId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reassigned_from: Option<AgentId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<Size>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sizes: Vec<SizeChange>,

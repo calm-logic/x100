@@ -6,7 +6,7 @@ use x100_core::id::ActionId;
 use x100_core::run::{Lease, RunPurpose};
 use x100_core::settings::DaemonSettings;
 use x100_core::task::TaskEvent;
-use x100_core::tool::{AgentOutcome, ToolCall};
+use x100_core::tool::{AgentOutcome, TaskOp, ToolCall};
 use x100_gate::Ruling;
 use x100_integrations::Integrations;
 use x100_vault::Requester;
@@ -154,8 +154,7 @@ pub(super) fn plan(
         ),
         _ => None,
     };
-    let at_the_top =
-        matches!(call, ToolCall::RaiseTask { parent: None, specs, .. } if specs.is_empty());
+    let at_the_top = matches!(call, ToolCall::Task(TaskOp::Raise { parent: None, specs, .. }) if specs.is_empty());
     let links = linked(call)
         .map(<[_]>::to_vec)
         .or_else(|| w.read(|s| reported(s, call)))
@@ -217,10 +216,10 @@ fn reported(
 
 fn linked(call: &ToolCall) -> Option<&[x100_core::spec::SpecLink]> {
     let links = match call {
-        ToolCall::RaiseTask { specs, .. } => specs.as_slice(),
-        ToolCall::UpdateTask {
+        ToolCall::Task(TaskOp::Raise { specs, .. }) => specs.as_slice(),
+        ToolCall::Task(TaskOp::Update {
             specs: Some(specs), ..
-        } => specs.as_slice(),
+        }) => specs.as_slice(),
         ToolCall::Delegate {
             task: x100_core::tool::Delegated::New { specs, .. },
             ..
@@ -413,7 +412,7 @@ pub(super) fn execute(
         return Ok(Done::Reply(reply));
     }
     if let Some(reply) = plan.reply {
-        reply_override = Some(match plan.read_task {
+        reply_override = Some(match plan.task_read {
             None => reply,
             Some(task_id) => {
                 let reader =
@@ -487,7 +486,7 @@ pub(super) fn execute(
         ctx.interrupt(
             agent,
             match call {
-                ToolCall::CancelTask { task, .. } => Some(*task),
+                ToolCall::Task(TaskOp::Cancel { task, .. }) => Some(*task),
                 _ => None,
             },
         );

@@ -73,7 +73,7 @@ const RAISES: &str = r##"
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Plan the signup" }
 steps = [
-  { call = { raise_task = { title = "Signup", ask = "People sign up.", attachments = [] } } },
+  { call = { task = { raise = { title = "Signup", ask = "People sign up.", attachments = [] } } } },
   { text = "Raised." },
 ]
 
@@ -86,17 +86,17 @@ const FIRST: &str = r##"
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Plan the signup" }
 steps = [
-  { call = { raise_task = { title = "Signup", ask = "People sign up.", attachments = [] } } },
+  { call = { task = { raise = { title = "Signup", ask = "People sign up.", attachments = [] } } } },
   { text = "Raised." },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Plan the billing" }
 steps = [
-  { call = { raise_task = { title = "Billing", ask = "People pay.", attachments = [], specs = ["specs/billing.md#billing"] } } },
+  { call = { task = { raise = { title = "Billing", ask = "People pay.", attachments = [], specs = ["specs/billing.md#billing"] } } } },
   { write = "specs/billing.md", content = "# Billing\n\n## Billing\nPeople pay.\n" },
   { run = "git add specs && git -c user.name=Lead -c user.email=lead@example.invalid commit -qm 'The billing spec'" },
-  { call = { raise_task = { title = "Billing", ask = "People pay.", attachments = [], specs = ["specs/billing.md#billing"] } } },
+  { call = { task = { raise = { title = "Billing", ask = "People pay.", attachments = [], specs = ["specs/billing.md#billing"] } } } },
   { text = "Raised." },
 ]
 

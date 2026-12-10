@@ -10,12 +10,11 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nPrepare the roadmap" }
 steps = [
-  { call = { raise_task = { title = "Prepare the roadmap", ask = "Prepare the roadmap.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { raise_task = { title = "Obsolete decision", ask = "Record the owner's decision.", attachments = [], parent = "{{requested.task}}" } }, save = "obsolete" },
-  { call = { raise_task = { title = "Obsolete follow-up", ask = "Confirm the wording.", attachments = [], parent = "{{obsolete.task}}" } } },
-  { call = { raise_task = { title = "Publish the plan", ask = "Write down the plan.", attachments = [], parent = "{{requested.task}}" } } },
-  { call = { search_tasks = { status = ["open"] } }, save = "before" },
+  { call = { task = { raise = { title = "Prepare the roadmap", ask = "Prepare the roadmap.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
+  { call = { task = { raise = { title = "Obsolete decision", ask = "Record the owner's decision.", attachments = [], parent = "{{requested.task}}" } } }, save = "obsolete" },
+  { call = { task = { raise = { title = "Obsolete follow-up", ask = "Confirm the wording.", attachments = [], parent = "{{obsolete.task}}" } } } },
+  { call = { task = { raise = { title = "Publish the plan", ask = "Write down the plan.", attachments = [], parent = "{{requested.task}}" } } } },
+  { call = { task = { search = { status = ["open"] } } }, save = "before" },
   { call = { post = { to = "lead", text = "May I proceed with discarding the planned tasks? {{before}}", attachments = [] } }, save = "question" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "The roadmap is ready for cleanup." } } } },
 ]
@@ -23,8 +22,8 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Discard the obsolete plan" }
 steps = [
-  { call = { cancel_task = { task = "{{input:Obsolete task}}", reason = "The owner already answered." } } },
-  { call = { search_tasks = { status = ["open"] } }, save = "after" },
+  { call = { task = { cancel = { task = "{{input:Obsolete task}}", reason = "The owner already answered." } } } },
+  { call = { task = { search = { status = ["open"] } } }, save = "after" },
   { call = { thread = { thread_kind = "task", task_state = "cancelled", query = "owner already answered" } }, save = "history" },
   { call = { post = { to = "lead", text = "After discard: {{after}}", attachments = [] } } },
   { call = { post = { to = "lead", text = "Discard history: {{history}}", attachments = [] } } },

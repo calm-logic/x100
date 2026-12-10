@@ -4,7 +4,7 @@ use x100_core::effort::Effort;
 use x100_core::fold::ProjectState;
 use x100_core::id::AgentId;
 use x100_core::job::Schedule;
-use x100_core::tool::{Proposal, ToolCall};
+use x100_core::tool::{Proposal, TaskOp, ToolCall};
 
 use crate::command::{self, Reading};
 use crate::rule::{self, Matched, Rule};
@@ -48,8 +48,8 @@ pub fn rule(
         | T::SearchLog { .. }
         | T::Thread { .. }
         | T::ListSecrets {}
-        | T::SearchTasks { .. }
-        | T::ReadTask { .. }
+        | T::Task(TaskOp::Search(_))
+        | T::Task(TaskOp::Read { .. })
         | T::ReadMergeRequest { .. }
         | T::ListCodebases {}
         | T::ListEnvironments {}
@@ -74,13 +74,11 @@ pub fn rule(
         | T::Message { .. }
         | T::Wait { .. }
         | T::CancelJob { .. }
-        | T::RaiseTask { .. }
-        | T::CancelTask { .. }
-        | T::ReassignTask { .. }
-        | T::StartTask { .. }
+        | T::Task(TaskOp::Raise { .. })
+        | T::Task(TaskOp::Cancel { .. })
         | T::Post { .. }
-        | T::UpdateTask { .. }
-        | T::SetTaskSize { .. }
+        | T::Task(TaskOp::Update { .. })
+        | T::Task(TaskOp::Size { .. })
         | T::AddFile { .. }
         | T::SetPreview { .. }
         | T::LoadSkill { .. }

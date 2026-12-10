@@ -71,8 +71,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "- Add a dark mode" }
 steps = [
-  { call = { raise_task = { title = "Dark mode", ask = "A dark theme for the page.", attachments = [], specs = ["specs/waitlist.md#dark-mode"] } }, save = "dark" },
-  { call = { start_task = { task = "{{dark.task}}" } } },
+  { call = { task = { raise = { title = "Dark mode", ask = "A dark theme for the page.", attachments = [], specs = ["specs/waitlist.md#dark-mode"] } } }, save = "dark" },
   { call = { delegate = { name = "Tech", task = { new = { title = "Theme the page", ask = "Dark colours.", attachments = [], parent = "{{dark.task}}" } }, effort = "low" } }, save = "theme" },
   { call = { wait = { task = "{{dark.task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
@@ -90,7 +89,7 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Dark mode is live.", coverage = [{ requirement = "A dark theme", spec = "specs/waitlist.md#dark-mode", met = true, how = "opened the page", ran = { command = "open index.html", result = "dark" } }] } } },
 ]
 
-# A project lead that hands new work straight to a lead, never taking it up with `start_task`, and ends
+# A project lead that hands new work straight to a lead, never opening it with `task` `raise`, and ends
 # its turn believing it did.
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Add a dark mode" }
@@ -270,9 +269,9 @@ async fn a_lead_that_ends_its_turn_without_taking_up_a_request_is_woken_and_take
         .collect();
     assert!(
         refusals.iter().any(|r| r.contains("You hold no task")
-            && r.contains("`raise_task`")
-            && r.contains("`start_task`")),
-        "the delegate was refused, pointing at raise_task and start_task: {refusals:?}"
+            && r.contains("`task` `raise`")
+            && r.contains("Pending with you at once")),
+        "the delegate was refused, pointing at `task` `raise`: {refusals:?}"
     );
     let reminders: Vec<_> = w
         .log()
@@ -306,7 +305,7 @@ async fn a_lead_that_ends_its_turn_without_taking_up_a_request_is_woken_and_take
         "The builder's message has had no answer",
         "Add a dark mode, please.",
         "`message`",
-        "`start_task`",
+        "`task` `raise`",
     ] {
         assert!(told.contains(needed), "{needed:?} is not in:\n{told}");
     }

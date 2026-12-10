@@ -49,8 +49,7 @@ steps = [
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "COMMENT TEST" }
-steps = [{ call = { raise_task = { title = "COMMENT TEST", ask = "COMMENT TEST", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
+steps = [{ call = { task = { raise = { title = "COMMENT TEST", ask = "COMMENT TEST", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { delegate = { name = "Tech", task = { new = { title = "Build feature", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "story" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]
@@ -71,8 +70,7 @@ steps = [
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "FLAKE TEST" }
-steps = [{ call = { raise_task = { title = "FLAKE TEST", ask = "FLAKE TEST", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
+steps = [{ call = { task = { raise = { title = "FLAKE TEST", ask = "FLAKE TEST", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { delegate = { name = "Tech", task = { new = { title = "Flaky task", ask = "Edit file.", attachments = [] } }, effort = "low" } }, save = "story" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]

@@ -176,8 +176,8 @@ const FOLDED: [(usize, &str, Status); 7] = [
         },
     ),
     (1, "Deploy", Status::Stopped),
-    (0, "Checkout", Status::Open),
-    (0, "Reviews", Status::Open),
+    (0, "Checkout", Status::Pending),
+    (0, "Reviews", Status::Pending),
 ];
 
 #[test]
@@ -282,8 +282,8 @@ fn the_tab_shows_work_in_progress_and_planned_and_finished_work_only_once_opened
                 ),
                 (1, "Launch copy", Status::Failed),
                 (1, "Deploy", Status::Stopped),
-                (0, "Checkout", Status::Open),
-                (0, "Reviews", Status::Open),
+                (0, "Checkout", Status::Pending),
+                (0, "Reviews", Status::Pending),
             ])
     });
     assert!(bounds(&mut o.vcx, "tasks-pill-status").is_none());
@@ -313,8 +313,8 @@ fn a_branch_collapses_with_its_roll_up_and_what_needs_the_builder_and_opens_agai
         titles(&rows(vcx, &tasks))
             == owned(&[
                 (0, "Launch the Fernleaf shop", Status::InProgress),
-                (0, "Checkout", Status::Open),
-                (0, "Reviews", Status::Open),
+                (0, "Checkout", Status::Pending),
+                (0, "Reviews", Status::Pending),
             ])
     });
     let closed = rows(&o.vcx, &tasks);
@@ -505,9 +505,8 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "A message from the builder." }
 steps = [
-  { call = { raise_task = { title = "Build large tree", ask = "Build large tree.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { raise_task = { title = "Checkout", ask = "Top.", attachments = [], specs = ["specs/request.md#request"] } } },
+  { call = { task = { raise = { title = "Build large tree", ask = "Build large tree.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
+  { call = { task = { raise = { title = "Checkout", ask = "Top.", attachments = [], specs = ["specs/request.md#request"] } } } },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Planned.", done = 10 } } } },
 ]
 

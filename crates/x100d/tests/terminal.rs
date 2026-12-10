@@ -68,7 +68,7 @@ async fn run_brief(
     assert_eq!(s.tasks().count(), 0, "a greeting opens no task");
     assert_eq!(s.project().unwrap().name(), NAME.0);
     let first_lease = *s.agent(lead).unwrap().leases.first().unwrap();
-    r.provider.reply(tool_reply(program, "raise_task", json!({"title":"Todo app","ask":"Post the brief for a todo app, then report.","attachments":[],"specs":[TODO_LINK]})));
+    r.provider.reply(tool_reply(program, "task", json!({"raise":{"title":"Todo app","ask":"Post the brief for a todo app, then report.","attachments":[],"specs":[TODO_LINK]}})));
     r.provider.reply(Reply::Text("Ready to start.".into()));
     r.say(project, "Plan the todo app.").await;
     let task = r
@@ -83,8 +83,6 @@ async fn run_brief(
         matches!(p.lease(first_lease)?.state, LeaseState::Failed(_)).then_some(())
     })
     .await;
-    r.provider
-        .reply(tool_reply(program, "start_task", json!({"task":task})));
     for reply in replies(task) {
         r.provider.reply(reply);
     }

@@ -112,6 +112,8 @@ fn create(
         .project()
         .ok_or_else(|| Refused::NotFound("no project".into()))?
         .lead;
+    let the_leads =
+        issue.assignee != Some(PersonAssignment::Builder) && s.builders_work(issue.parent);
     let wakes = issue.assignee != Some(PersonAssignment::Builder)
         && s.agent(project_lead).is_some_and(|a| {
             matches!(
@@ -131,13 +133,14 @@ fn create(
         specs: issue.specs,
         codebases: vec![],
     };
-    let mut events = vec![(
-        Actor::Builder,
-        ProjectEvent::TaskOpened {
-            task,
-            opening: Opening::Raised,
-        },
-    )];
+    let opening = match the_leads {
+        true => crate::builder::the_leads(s, project_lead),
+        false => Opening::Raised,
+    };
+    let mut events = vec![(Actor::Builder, ProjectEvent::TaskOpened { task, opening })];
+    if the_leads {
+        events.push(crate::builder::held_by_lead(id));
+    }
     if let Some(priority) = issue.priority {
         events.push((
             Actor::Builder,
@@ -165,7 +168,7 @@ fn create(
             task: id,
             request_id: Some(issue.request_id),
             fields: IssueFields {
-                assignee: issue.assignee,
+                assignee: issue.assignee.filter(|_| !the_leads),
                 milestone: issue.milestone.map(Some),
                 ..Default::default()
             },

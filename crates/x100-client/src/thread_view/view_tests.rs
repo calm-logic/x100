@@ -230,28 +230,31 @@ fn a_proposal_and_its_outcome_on_different_pages_attach_to_the_one_call_that_mat
 #[test]
 fn a_hold_and_then_its_denial_stay_outside_the_group_as_they_arrive() {
     let mut t = Thread::new();
-    t.call("a", "Bash")
-        .call("b", "mcp__x100__raise_task")
-        .action(3, "tool", "raise_task", vec![Step::Proposed]);
+    t.call("a", "Bash").call("b", "mcp__x100__task").action(
+        3,
+        "tool",
+        "task",
+        vec![Step::Proposed],
+    );
     assert_eq!(rows(&t.shown()), ["group: Ran 1 command and used 1 tool"]);
 
-    t.action(3, "tool", "raise_task", vec![Step::Held]);
+    t.action(3, "tool", "task", vec![Step::Held]);
     assert_eq!(
         rows(&t.shown()),
         [
             "group: Ran 1 command and used 1 tool",
-            "action: x100 · tool raise_task · held for you",
+            "action: x100 · tool task · held for you",
         ]
     );
 
-    t.action(3, "tool", "raise_task", vec![Step::Denied])
+    t.action(3, "tool", "task", vec![Step::Denied])
         .result("b", "denied", true)
         .call("c", "Bash");
     assert_eq!(
         rows(&t.shown()),
         [
             "group: Ran 1 command and used 1 tool \u{b7} 1 failed",
-            "action: x100 · tool raise_task · denied",
+            "action: x100 · tool task · denied",
             "group: Ran 1 command",
         ]
     );

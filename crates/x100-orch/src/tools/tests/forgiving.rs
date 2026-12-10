@@ -225,7 +225,7 @@ fn ancestors_observe_and_comment_but_only_the_direct_reviewer_reviews() {
     let named =
         |state: &ProjectState, name: &str| state.agents().find(|a| a.name == name).unwrap().id;
     let holder = named(&s.state, "Handoff");
-    s.state = s.settles(holder, &ToolCall::StartTask { task: story });
+    s.state = s.accepted(story);
     s.state = s.settles(holder, &hand_on("Platform"));
     let platform = named(&s.state, "Platform");
     s.state = s.settles(platform, &hand_on("Migrator"));
@@ -357,7 +357,7 @@ fn an_identical_report_retry_returns_what_was_recorded_and_a_different_one_says_
         .task
         .id;
     let backend = minted(&s.state, "Add rate limits");
-    s.state = s.settles(backend, &ToolCall::StartTask { task });
+    s.state = s.accepted(task);
     let draft = |summary: &str| EvidenceDraft {
         captured_on: None,
         kind: EvidenceKind::CommandLog {
@@ -446,7 +446,7 @@ fn a_late_progress_note_becomes_the_callers_comment_and_changes_no_state() {
         panic!("in review")
     };
     let worker = a.assignee;
-    let note = ToolCall::UpdateTask {
+    let note = ToolCall::Task(TaskOp::Update {
         task: landing,
         progress: Some(Progress {
             note: "Polished the footer.".into(),
@@ -454,7 +454,7 @@ fn a_late_progress_note_becomes_the_callers_comment_and_changes_no_state() {
         }),
         effort: None,
         specs: None,
-    };
+    });
     let plan = s.call(worker, &note).expect("a late note is not refused");
     let comments: Vec<_> = plan
         .events
@@ -504,7 +504,7 @@ fn stop_process_on_an_absent_process_succeeds_only_within_the_callers_own() {
 #[test]
 fn delegating_a_raised_task_at_the_size_it_has_records_no_second_size() {
     let mut s = scene();
-    let raise = ToolCall::RaiseTask {
+    let raise = ToolCall::Task(TaskOp::Raise {
         title: "Sized already".into(),
         ask: "Do it.".into(),
         part: None,
@@ -513,7 +513,7 @@ fn delegating_a_raised_task_at_the_size_it_has_records_no_second_size() {
         specs: vec![],
         codebases: vec![],
         size: Some(x100_core::size::Size::new(3).unwrap()),
-    };
+    });
     s.state = s.folds(s.f.tech, &raise);
     let raised = s
         .state
@@ -574,35 +574,28 @@ fn a_parent_is_inferred_only_when_one_candidate_remains_and_otherwise_listed() {
         size: None,
     };
     assert!(s.call(s.f.tech, &give("One candidate")).is_ok());
-    let other = ToolCall::Delegate {
-        reuse: None,
-        name: None,
-        task: under(s.f.brief, "A second story"),
-        effort: Effort::High,
-        priority: Default::default(),
-        models: vec![],
+    let other = ToolCall::Task(TaskOp::Raise {
+        title: "A second epic".into(),
+        ask: "More.".into(),
+        part: None,
+        attachments: vec![],
+        parent: None,
+        specs: vec![],
+        codebases: vec![],
         size: None,
-    };
+    });
     s.state = s.settles(s.f.lead, &other);
     let second = s
         .state
         .tasks()
-        .find(|t| t.task.title == "A second story")
+        .find(|t| t.task.title == "A second epic")
         .unwrap()
         .task
         .id;
-    s.state = s.settles(
-        s.f.lead,
-        &ToolCall::ReassignTask {
-            task: second,
-            to: s.f.tech,
-        },
-    );
-    s.state = s.settles(s.f.tech, &ToolCall::StartTask { task: second });
-    let why = s.refused(s.f.tech, &give("Two candidates"));
+    let why = s.refused(s.f.lead, &give("Two candidates"));
     assert!(why.contains("more than one task"), "{why}");
     assert!(
-        why.contains(&s.f.site.to_string()) && why.contains(&second.to_string()),
+        why.contains(&s.f.brief.to_string()) && why.contains(&second.to_string()),
         "{why}"
     );
 }
@@ -620,7 +613,7 @@ fn spec_scene() -> Scene {
 }
 
 fn raise_linking(anchor: &str, title: &str) -> ToolCall {
-    ToolCall::RaiseTask {
+    ToolCall::Task(TaskOp::Raise {
         title: title.into(),
         ask: "Do it.".into(),
         part: None,
@@ -629,7 +622,7 @@ fn raise_linking(anchor: &str, title: &str) -> ToolCall {
         specs: vec![link(&format!("{PRD}#{anchor}"))],
         codebases: vec![],
         size: None,
-    }
+    })
 }
 
 fn opened_by(plan: &crate::tools::Plan) -> x100_core::task::Task {
@@ -673,10 +666,10 @@ fn a_spec_link_is_an_anchor_or_a_code_and_a_missing_one_is_refused_with_the_near
         .unwrap()
         .task
         .id;
-    assert!(
-        s.call(s.f.lead, &ToolCall::StartTask { task: linked })
-            .is_ok()
-    );
+    assert!(matches!(
+        s.state.task(linked).unwrap().state,
+        x100_core::task::TaskState::Pending(_)
+    ));
 }
 
 #[test]

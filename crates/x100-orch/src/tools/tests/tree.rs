@@ -6,7 +6,7 @@ use x100_core::task::{Level, TaskEvent, TaskState};
 use super::*;
 
 fn raise(title: &str, parent: Option<TaskId>, specs: &[&str]) -> ToolCall {
-    ToolCall::RaiseTask {
+    ToolCall::Task(TaskOp::Raise {
         title: title.into(),
         ask: "Do it.".into(),
         part: None,
@@ -15,7 +15,7 @@ fn raise(title: &str, parent: Option<TaskId>, specs: &[&str]) -> ToolCall {
         specs: specs.iter().map(|l| link(l)).collect(),
         codebases: vec![],
         size: None,
-    }
+    })
 }
 
 fn delegate_under(title: &str, parent: Option<TaskId>) -> ToolCall {
@@ -66,7 +66,6 @@ fn a_new_projects_lead_can_delegate_its_first_task_to_a_fresh_agent() {
     s.with_spec(BRD, "# Project\n## Launch\nShip it.");
     s.state = s.folds(lead, &raise("Launch", None, &["specs/brd.md#launch"]));
     let epic = opened(&s.state, "Launch");
-    s.state = s.folds(lead, &ToolCall::StartTask { task: epic });
     s.state = s.folds(lead, &delegate_under("Build it", Some(epic)));
     let task = s.state.task(opened(&s.state, "Build it")).unwrap();
     let assignee = task.state.assignment().unwrap().assignee;
@@ -77,7 +76,7 @@ fn a_new_projects_lead_can_delegate_its_first_task_to_a_fresh_agent() {
 #[test]
 fn a_request_becomes_an_epic_tied_to_a_spec_with_stories_under_it() {
     let mut s = with_sections();
-    s.state = s.folds(
+    s.state = s.settles(
         s.f.lead,
         &raise(
             "The plant catalogue",
@@ -87,14 +86,16 @@ fn a_request_becomes_an_epic_tied_to_a_spec_with_stories_under_it() {
     );
     let epic = opened(&s.state, "The plant catalogue");
     let rec = s.state.task(epic).unwrap();
-    assert_eq!(rec.state, TaskState::Open, "planned until taken up");
+    assert!(
+        matches!(rec.state, TaskState::Pending(_)),
+        "the lead's at once"
+    );
     assert_eq!(
         rec.task.specs,
         [link("specs/brd.md#plant-catalogue")],
         "the link is stored as written"
     );
 
-    s.state = s.folds(s.f.lead, &ToolCall::StartTask { task: epic });
     let a = s
         .state
         .task(epic)
@@ -208,10 +209,10 @@ fn a_step_under_a_cancelled_task_is_refused_and_under_open_work_is_raised() {
     assert_eq!(after.task(step).unwrap().task.parent, Some(below));
     s.state = s.folds(
         s.f.tech,
-        &ToolCall::CancelTask {
+        &ToolCall::Task(TaskOp::Cancel {
             task: below,
             reason: "Not needed.".into(),
-        },
+        }),
     );
     let why = s.refused(s.f.backend, &raise("Write the limiter", Some(below), &[]));
     assert!(why.contains("is cancelled"), "{why}");
@@ -267,30 +268,74 @@ fn delegated_work_goes_under_the_delegators_own() {
 }
 
 #[test]
-fn the_lead_takes_up_work_at_the_top_or_under_finished_work_only() {
-    let mut s = with_sections();
+fn work_raised_at_the_top_or_under_finished_work_is_pending_with_the_lead_at_once() {
+    let mut s = scene();
+    let the_leads = |s: &Scene, task| match &s.state.task(task).unwrap().state {
+        TaskState::Pending(a) => (a.delegator, a.assignee) == (Party::Builder, s.f.lead),
+        _ => false,
+    };
     s.state = s.folds(s.f.lead, &raise("Gift cards", Some(s.f.brief), &[]));
     let gift = opened(&s.state, "Gift cards");
-    let why = s.refused(s.f.lead, &ToolCall::StartTask { task: gift });
-    assert!(why.contains("not finished"), "{why}");
-    let why = s.refused(s.f.tech, &ToolCall::StartTask { task: gift });
-    assert!(why.contains("only the project lead"), "{why}");
+    assert_eq!(
+        s.state.task(gift).unwrap().state,
+        TaskState::Open,
+        "under live work it is planned, for whoever holds the work above to hand out"
+    );
+    s.state = s.folds(s.f.lead, &raise("Waitlist", None, &[]));
+    let epic = opened(&s.state, "Waitlist");
+    assert!(the_leads(&s, epic), "{:?}", s.state.task(epic));
+    s.state = s.accepted(epic);
     s.state = s.folds(
         s.f.lead,
-        &raise("Waitlist", None, &["specs/brd.md#waitlist"]),
+        &ToolCall::Report {
+            task: epic,
+            outcome: AgentOutcome::Completed,
+            summary: "The waitlist is in.".into(),
+            no_evidence: Some("Nothing to show.".into()),
+            evidence: vec![],
+            coverage: vec![],
+        },
     );
-    let epic = opened(&s.state, "Waitlist");
-    let to_lead = ToolCall::Delegate {
+    assert!(s.state.task(epic).unwrap().state.is_finished());
+    s.state = s.folds(s.f.lead, &raise("Waitlist emails", Some(epic), &[]));
+    let follow_up = opened(&s.state, "Waitlist emails");
+    assert!(the_leads(&s, follow_up), "{:?}", s.state.task(follow_up));
+    let raised_by_tech = s
+        .call(s.f.tech, &raise("Waitlist export", Some(epic), &[]))
+        .unwrap()
+        .events;
+    s.state = s.folds(s.f.tech, &raise("Waitlist export", Some(epic), &[]));
+    let by_tech = opened(&s.state, "Waitlist export");
+    assert!(
+        the_leads(&s, by_tech),
+        "work under finished work is the lead's whoever raises it: {:?}",
+        s.state.task(by_tech)
+    );
+    assert!(
+        raised_by_tech.iter().any(|(_, e)| matches!(e,
+            x100_core::event::ProjectEvent::Agent { agent, event: x100_core::agent::AgentEvent::Delivered { what: InboxItem::Raised { .. }, .. } }
+                if *agent == s.f.lead)),
+        "the lead is told: {raised_by_tech:?}"
+    );
+    let to_a_fresh_agent = ToolCall::Delegate {
         reuse: None,
         name: None,
-        task: Delegated::Raised(epic),
+        task: Delegated::Raised(by_tech),
         effort: Effort::Low,
         priority: Default::default(),
         models: vec![],
         size: None,
     };
-    assert!(s.refused(s.f.lead, &to_lead).contains("`start_task`"));
-    s.folds(s.f.lead, &ToolCall::StartTask { task: epic });
+    let why = s.refused(s.f.tech, &to_a_fresh_agent);
+    assert!(
+        why.contains("is Pending: only a raised task that nobody holds"),
+        "{why}"
+    );
+    let after = s.folds(s.f.lead, &to_a_fresh_agent);
+    assert!(
+        matches!(&after.task(by_tech).unwrap().state, TaskState::Pending(a) if a.delegator == Party::Agent(s.f.lead)),
+        "the lead hands its Pending work under finished work on whole"
+    );
 }
 
 #[test]
@@ -366,7 +411,6 @@ fn tasks_at_any_level_link_to_several_spec_headings_and_can_update_links() {
         "a link to no heading is refused with the nearest ones: {why}"
     );
 
-    s.state = s.folds(s.f.lead, &ToolCall::StartTask { task: epic });
     let story_call = ToolCall::Delegate {
         reuse: None,
         name: None,
@@ -387,7 +431,7 @@ fn tasks_at_any_level_link_to_several_spec_headings_and_can_update_links() {
     let story = opened(&s.state, "Build offline cart store");
     assert_eq!(s.state.task(story).unwrap().task.specs.len(), 2);
 
-    let relink = ToolCall::UpdateTask {
+    let relink = ToolCall::Task(TaskOp::Update {
         task: story,
         progress: Some(Progress {
             note: "Now also covers checkout API".into(),
@@ -395,7 +439,7 @@ fn tasks_at_any_level_link_to_several_spec_headings_and_can_update_links() {
         }),
         effort: None,
         specs: Some(vec![link("specs/add.md#add-1"), link("specs/add.md#add-2")]),
-    };
+    });
     let builder = minted(&s.state, "Build offline cart");
     s.state = s.folds(builder, &relink);
     assert_eq!(
@@ -403,7 +447,7 @@ fn tasks_at_any_level_link_to_several_spec_headings_and_can_update_links() {
         [link("specs/add.md#add-1"), link("specs/add.md#add-2")]
     );
 
-    let clear_epic = ToolCall::UpdateTask {
+    let clear_epic = ToolCall::Task(TaskOp::Update {
         task: epic,
         progress: Some(Progress {
             note: "Trying to clear links".into(),
@@ -411,7 +455,7 @@ fn tasks_at_any_level_link_to_several_spec_headings_and_can_update_links() {
         }),
         effort: None,
         specs: Some(vec![]),
-    };
+    });
     let why = s.refused(s.f.lead, &clear_epic);
     assert!(why.contains("at least one spec heading"), "{why}");
 }
@@ -463,15 +507,15 @@ fn a_delegator_relinks_a_task_it_handed_on_whole_and_the_holder_keeps_its_progre
     };
     s.state = s.folds(
         hand,
-        &ToolCall::UpdateTask {
+        &ToolCall::Task(TaskOp::Update {
             task,
             progress: Some(note),
             effort: None,
             specs: None,
-        },
+        }),
     );
 
-    let relink = ToolCall::UpdateTask {
+    let relink = ToolCall::Task(TaskOp::Update {
         task,
         progress: Some(Progress {
             note: "Tech's note, not recorded.".into(),
@@ -479,7 +523,7 @@ fn a_delegator_relinks_a_task_it_handed_on_whole_and_the_holder_keeps_its_progre
         }),
         effort: None,
         specs: Some(vec![link("specs/arch.md#arch-8")]),
-    };
+    });
     s.state = s.folds(holder, &relink);
     let rec = s.state.task(task).unwrap();
     assert_eq!(rec.task.specs, [link("specs/arch.md#arch-8")]);
@@ -498,11 +542,13 @@ fn a_delegator_relinks_a_task_it_handed_on_whole_and_the_holder_keeps_its_progre
     );
 
     s.with_spec("specs/arch.md", "# Architecture\n## ARCH-7: Event log\n");
-    let add = |links: Vec<x100_core::spec::SpecLink>| ToolCall::UpdateTask {
-        task,
-        progress: None,
-        effort: None,
-        specs: Some(links),
+    let add = |links: Vec<x100_core::spec::SpecLink>| {
+        ToolCall::Task(TaskOp::Update {
+            task,
+            progress: None,
+            effort: None,
+            specs: Some(links),
+        })
     };
     let kept = add(vec![
         link("specs/arch.md#arch-8"),
@@ -861,9 +907,11 @@ fn discarding_planned_work_requires_the_branch() {
         &raise("Outside Tech", None, &["specs/brd.md#waitlist"]),
     );
     let outside = opened(&s.state, "Outside Tech");
-    let discard = |task, reason: &str| ToolCall::CancelTask {
-        task,
-        reason: reason.to_owned(),
+    let discard = |task, reason: &str| {
+        ToolCall::Task(TaskOp::Cancel {
+            task,
+            reason: reason.to_owned(),
+        })
     };
     for agent in [s.f.backend, s.f.tech] {
         let why = s.refused(agent, &discard(outside, "Obsolete"));
@@ -909,10 +957,10 @@ fn a_planned_parent_cancelled_takes_its_pending_children_and_wakes_nobody() {
     let plan = s
         .call(
             project_lead,
-            &ToolCall::CancelTask {
+            &ToolCall::Task(TaskOp::Cancel {
                 task: parent,
                 reason: "Superseded".into(),
-            },
+            }),
         )
         .expect("cancelled");
     let cancelled: Vec<_> = plan
@@ -976,10 +1024,10 @@ fn only_the_builder_can_cancel_or_size_a_persons_task_including_under_a_parent()
         assert!(
             s.refused(
                 project_lead,
-                &ToolCall::CancelTask {
+                &ToolCall::Task(TaskOp::Cancel {
                     task: id,
                     reason: "Closed".into()
-                }
+                })
             )
             .contains("assigned to the builder")
         );
@@ -988,11 +1036,11 @@ fn only_the_builder_can_cancel_or_size_a_persons_task_including_under_a_parent()
     assert!(
         s.refused(
             project_lead,
-            &ToolCall::SetTaskSize {
+            &ToolCall::Task(TaskOp::Size {
                 task,
                 size,
                 why: "Estimated".into()
-            }
+            })
         )
         .contains("assigned to the builder")
     );
@@ -1110,4 +1158,65 @@ fn a_scheduled_delegation_whose_scheduler_has_no_open_run_goes_under_the_project
     let lead_run = s.state.latest_run(lead).map(|r| r.run.id);
     assert!(lead_run.is_some());
     assert_eq!(run.parent, lead_run, "under the project lead's run");
+}
+
+#[test]
+fn a_top_level_raise_needs_a_spec_link_only_with_specs_on_and_a_spec_file_on_record() {
+    use x100_core::project::SettingChange;
+    let pending_with_the_lead = |s: &Scene, state: &ProjectState| {
+        matches!(&state.task(opened(state, "Dark mode")).unwrap().state,
+            TaskState::Pending(a) if a.assignee == s.f.lead)
+    };
+    let mut s = with_sections();
+    let why = s.refused(s.f.lead, &raise("Dark mode", None, &[]));
+    assert!(
+        why.starts_with("`task` `raise` refused: A task at the top of the tree links"),
+        "{why}"
+    );
+
+    let none = scene();
+    let after = none.folds(none.f.lead, &raise("Dark mode", None, &[]));
+    assert!(
+        pending_with_the_lead(&none, &after),
+        "with no spec file on record it is admitted"
+    );
+
+    let mut seq = s.state.seq().unwrap().0;
+    let mut state = s.state.clone();
+    s.append(
+        &mut state,
+        &mut seq,
+        vec![(
+            x100_core::party::Actor::Builder,
+            ProjectEvent::SettingChanged(SettingChange::Specs(false)),
+        )],
+        false,
+    );
+    s.state = state;
+    let after = s.folds(s.f.lead, &raise("Dark mode", None, &[]));
+    assert!(
+        pending_with_the_lead(&s, &after),
+        "with specs off it is admitted"
+    );
+}
+
+#[test]
+fn each_task_operation_names_itself_when_refused() {
+    let s = scene();
+    let missing = TaskId::from_u128(0xdead);
+    let why = s.refused(
+        s.f.lead,
+        &ToolCall::Task(TaskOp::Read {
+            task: missing.to_string(),
+        }),
+    );
+    assert!(why.starts_with("`task` `read` refused: "), "{why}");
+    let why = s.refused(
+        s.f.lead,
+        &ToolCall::Task(TaskOp::Cancel {
+            task: s.f.api,
+            reason: " ".into(),
+        }),
+    );
+    assert!(why.starts_with("`task` `cancel` refused: "), "{why}");
 }

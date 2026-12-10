@@ -646,6 +646,10 @@ steps = [
             },
         )
     };
+    let started = |task| {
+        let event = x100_core::task::TaskEvent::Started;
+        (Actor::Daemon, ProjectEvent::Task { task, event })
+    };
     let delivered = |item, task| {
         (
             Actor::Daemon,
@@ -663,6 +667,8 @@ steps = [
         .append_all(vec![
             opened(first, "The first"),
             opened(second, "The second"),
+            started(first),
+            started(second),
             delivered(first_item, first),
             delivered(second_item, second),
         ])

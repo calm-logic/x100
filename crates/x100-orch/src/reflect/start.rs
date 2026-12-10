@@ -137,6 +137,7 @@ fn opening(
     };
     let events = vec![
         (by, opened),
+        crate::builder::held_by_lead(task),
         (
             by,
             ProjectEvent::ReflectionStarted(Reflection { task, trigger }),

@@ -1,7 +1,7 @@
 use serde_json::json;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::TaskRecord;
-use x100_core::id::{AgentId, TaskId};
+use x100_core::id::TaskId;
 use x100_core::party::{Actor, Party};
 use x100_core::task::{TaskEvent, TaskState, task_code};
 use x100_core::task_search::{self, TaskFilter, TaskStatus};
@@ -75,7 +75,7 @@ pub(super) fn read(at: &At, reference: &str) -> Result<Plan, Refusal> {
         "thread": task.thread,
     });
     Ok(Plan {
-        read_task: Some(task.task.id),
+        task_read: Some(task.task.id),
         reply: Some(record.to_string()),
         ..Plan::default()
     })
@@ -208,53 +208,4 @@ pub(crate) fn cancel_events(
         }
     }
     Ok(events)
-}
-
-pub(super) fn reassign(at: &At, task: TaskId, to: AgentId) -> Result<Plan, Refusal> {
-    let rec = at
-        .state
-        .task(task)
-        .ok_or_else(|| format!("there is no task {task}"))?;
-    let Some(a) = rec.state.assignment().filter(|_| !rec.state.is_finished()) else {
-        return Err(format!(
-            "task {task} is {}: only an assigned task before Done is reassigned. Assign an \
-             Open one with `delegate`",
-            rec.state.name()
-        ));
-    };
-    let me = at.id();
-    if a.reviewer() != Party::Agent(me) && !at.is_lead() {
-        return Err(format!(
-            "you do not review task {task}: its reviewer, {}, or the project lead reassigns it",
-            who(at.state, a.reviewer())
-        ));
-    }
-    if a.assignee == to {
-        return Err(format!(
-            "task {task} is already {}'s",
-            who(at.state, Party::Agent(to))
-        ));
-    }
-    at.live_agent(to)?;
-    if !at.is_lead() && !at.is_my_delegate(to) {
-        return Err(format!(
-            "{} is not an agent you delegated to: give it to one of your own",
-            who(at.state, Party::Agent(to))
-        ));
-    }
-    if rec.state.approved() {
-        return Err(format!(
-            "task {task} is approved and x100 is merging it: there is no work left to give"
-        ));
-    }
-    Ok(Plan {
-        events: vec![(
-            Actor::Agent(me),
-            ProjectEvent::Task {
-                task,
-                event: TaskEvent::Reassigned { assignee: to },
-            },
-        )],
-        ..Plan::default()
-    })
 }

@@ -2,8 +2,9 @@
 # builder's first message.
 #
 # "Launch the Fernleaf shop": the project lead links the committed request spec, raises Checkout and
-# Reviews as planned epics, and hands four stories under the builder's task to four leads, one at
-# a time. Site finishes its story through a worker, and the project lead raises a follow-up under it;
+# Reviews, which wait Pending with it behind the builder's task, and hands four stories under the
+# builder's task to four leads, one at a time. Site finishes its story through a worker, and the
+# project lead raises a follow-up under it, which stays planned while the work above it is live;
 # Forms reports that it cannot do its story, which the project lead leaves in review; Copy reports the
 # same and the project lead accepts it; Ops waits on a job a day away, for the builder to stop. The project lead
 # asks the builder a question it waits on. A comment on Site's story reaches Site, which answers.
@@ -28,19 +29,17 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Launch the Fernleaf shop" }
 steps = [
-  { call = { raise_task = { title = "Launch the Fernleaf shop", ask = "Launch the Fernleaf shop: a landing page, a waitlist, checkout and reviews.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { raise_task = { title = "Checkout", ask = "Card payments for plants.", attachments = [], specs = ["specs/request.md#request"] } } },
-  { call = { raise_task = { title = "Reviews", ask = "Buyers rate the plants they bought.", attachments = [], specs = ["specs/request.md#request"] } } },
-  { call = { delegate = { name = "Site", task = { new = { title = "Landing page", ask = "The shop's front page, with the plants of the month.", attachments = [] } }, effort = "low" } }, save = "landing" },
+  { call = { task = { raise = { title = "Launch the Fernleaf shop", ask = "Launch the Fernleaf shop: a landing page, a waitlist, checkout and reviews.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
+  { call = { task = { raise = { title = "Checkout", ask = "Card payments for plants.", attachments = [], specs = ["specs/request.md#request"] } } } },
+  { call = { task = { raise = { title = "Reviews", ask = "Buyers rate the plants they bought.", attachments = [], specs = ["specs/request.md#request"] } } } },
+  { call = { delegate = { name = "Site", task = { new = { title = "Landing page", ask = "The shop's front page, with the plants of the month.", attachments = [], parent = "{{requested.task}}" } }, effort = "low" } }, save = "landing" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Landing page with Site.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Record the todo page" }
 steps = [
-  { call = { raise_task = { title = "Record the todo page", ask = "Record the todo page working.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
+  { call = { task = { raise = { title = "Record the todo page", ask = "Record the todo page working.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { delegate = { name = "Web", task = { new = { title = "The todo feature", ask = "One page to add todos.", attachments = [] } }, effort = "low" } }, save = "job" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "With Web.", done = 10 } } } },
 ]
@@ -51,8 +50,8 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "The landing page is up." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { raise_task = { title = "Add a newsletter link", ask = "Under the hero.", attachments = [], parent = "{{input:Report on}}" } } },
-  { call = { delegate = { name = "Forms", task = { new = { title = "Waitlist form", ask = "Collect emails before launch.", attachments = [] } }, effort = "low" } }, save = "form" },
+  { call = { task = { raise = { title = "Add a newsletter link", ask = "Under the hero.", attachments = [], parent = "{{input:Report on}}" } } } },
+  { call = { delegate = { name = "Forms", task = { new = { title = "Waitlist form", ask = "Collect emails before launch.", attachments = [], parent = "{{input:Current task}}" } }, effort = "low" } }, save = "form" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waitlist form with Forms.", done = 30 } } } },
 ]
 
@@ -60,7 +59,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Cannot collect emails yet." }
 steps = [
-  { call = { delegate = { name = "Copy", task = { new = { title = "Launch copy", ask = "The words on the landing page.", attachments = [] } }, effort = "low" } }, save = "copy" },
+  { call = { delegate = { name = "Copy", task = { new = { title = "Launch copy", ask = "The words on the landing page.", attachments = [], parent = "{{input:Current task}}" } }, effort = "low" } }, save = "copy" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Copy with Copy.", done = 40 } } } },
 ]
 
@@ -69,7 +68,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "No copy yet." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { delegate = { name = "Ops", task = { new = { title = "Deploy", ask = "Put the shop online.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "Ops", task = { new = { title = "Deploy", ask = "Put the shop online.", attachments = [], parent = "{{input:Current task}}" } }, effort = "low" } } },
   { call = { post = { to = "lead", text = "Forest greens or ocean blues for the shop?", attachments = [] } }, save = "question" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Deploy with Ops; waiting on the palette.", done = 50 } } } },
 ]
@@ -172,7 +171,7 @@ steps = [
   { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting on the team and the builder.", done = 50 } } } },
 ]
 
-# Anything else the project lead is told, such as a planned epic it raised, waits for a later round.
+# Anything else the project lead is told, such as an epic it raised, waits for a later round.
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n" }
 repeat = true

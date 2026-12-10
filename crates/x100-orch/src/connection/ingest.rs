@@ -151,8 +151,7 @@ impl Actor_ {
         out: ConnectionOutput,
         msgs: &mpsc::UnboundedSender<Msg>,
     ) -> Result<Option<Exit>, String> {
-        if !self.accepted
-            && self.turn.is_some()
+        if self.turn.as_ref().is_some_and(|t| !t.accepted)
             && self.handing_off.is_none()
             && out.accepts_prompt()
         {
@@ -160,7 +159,9 @@ impl Actor_ {
             blocking(move || ctx.commit(|s, _| (super::prompt_accepted(s, lease), ())))
                 .await
                 .map_err(|e| format!("the log refused a connection's events: {e}"))?;
-            self.accepted = true;
+            if let Some(turn) = self.turn.as_mut() {
+                turn.accepted = true;
+            }
         }
         let spent = out.spent();
         let out = match out.entry(self.lease.run) {

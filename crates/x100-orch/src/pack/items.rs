@@ -131,11 +131,6 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                     }
                     return text;
                 }
-                if let TaskState::Pending(_) = &t.state {
-                    text.push_str(&format!(
-                        "\nIt is Pending: call `start_task` on {task} first, then work on it."
-                    ));
-                }
                 if let Some(ReviewState::ChangesRequested(by)) = t.state.review() {
                     text.push_str(&format!(
                         "\nIt is In review, {}: your turn. Work on your branch, then `report` it \
@@ -292,10 +287,18 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                 if let Some(p) = t.task.parent {
                     text.push_str(&format!("\nUnder: {p}"));
                 }
+                let next = match &t.state {
+                    TaskState::Pending(a) if a.assignee == reader => {
+                        "It is Pending with you, and the turn that takes it up starts it: \
+                         delegate its parts under it, or hand it on whole with `delegate`."
+                    }
+                    _ => {
+                        "It is planned work under yours. Hand it out with `delegate` when its \
+                         turn comes, or leave it planned."
+                    }
+                };
                 text.push_str(&format!(
-                    "\nRaised by: {by}\n{}{}\nIt is planned work under yours. Hand it out with \
-                     `delegate` when its turn comes, or leave it planned. The project lead takes up one \
-                     under finished work with `start_task`.",
+                    "\nRaised by: {by}\n{}{}\n{next}",
                     t.task.ask,
                     attachments(state, &t.task.attachments)
                 ));
@@ -366,9 +369,9 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                 "The builder's message has had no answer: your last {turns} turn(s) ended with it \
                  neither answered nor taken up as work, and the builder is still waiting.\n{}\n\
                  Answer it now. A question or a small request is answered in a line with \
-                 `message` to the builder. New work is opened: `raise_task` at the top of the \
-                 tree, take it up with `start_task`, then delegate its parts to \
-                 your leads, and tell the builder.",
+                 `message` to the builder. New work is opened: `task` `raise` at the top of the \
+                 tree, which is Pending with you at once, then delegate its parts, and tell the \
+                 builder.",
                 said.join("\n")
             )
         }
@@ -502,7 +505,7 @@ fn stuck_text(state: &ProjectState, at: Timestamp, work: &[StuckWork]) -> String
                 format!(
                     "{} task{} waiting in the queue of {}{slots} for {waited}, in the order they \
                      start: {}. Its tasks in progress are not finishing. Wait, look at what holds \
-                     it, or give a Pending task to another agent with `reassign_task`.\nAgent: \
+                     it, or cancel a Pending task with `task` `cancel` and delegate it afresh.\nAgent: \
                      {worker}",
                     tasks.len(),
                     if tasks.len() == 1 { "" } else { "s" },
@@ -523,7 +526,7 @@ fn stuck_text(state: &ProjectState, at: Timestamp, work: &[StuckWork]) -> String
                 format!(
                     "{} task{} Open with nobody assigned, the oldest for {waited}: {}. Triage \
                      them: assign each with `delegate` when its turn comes, or cancel it with \
-                     `cancel_task` and a reason.",
+                     `task` `cancel` and a reason.",
                     tasks.len(),
                     if tasks.len() == 1 { "" } else { "s" },
                     open.join("; ")
@@ -536,7 +539,8 @@ fn stuck_text(state: &ProjectState, at: Timestamp, work: &[StuckWork]) -> String
                 ..
             } => format!(
                 "{} is {} for {waited}, and holds {}, which you review. Its status stays as it \
-                 is: give it to another agent with `reassign_task`, or cancel it.\nAgent: {agent}",
+                 is: cancel it with `task` `cancel`, and a task you handed on whole comes back to you \
+                 to delegate again.\nAgent: {agent}",
                 party(state, Party::Agent(*agent)),
                 if *retired {
                     "retired"
@@ -647,11 +651,11 @@ fn comment_text(state: &ProjectState, on: &Target, id: CommentId) -> String {
     text.push_str(
         if finished && state.comment_route(on.clone()) == project_lead {
             "\nThat work is finished. Reply in its thread with `post` and `in_reply_to` if a \
-         response is needed. If the comment asks for a change, raise it with `raise_task` under \
-         that task, take it up with `start_task` and delegate it, and say so in your reply."
+         response is needed. If the comment asks for a change, raise it with `task` `raise` under \
+         that task, which is Pending with you at once, delegate it, and say so in your reply."
         } else if finished {
             "\nThat work is finished. Reply in its thread with `post` and `in_reply_to` if a \
-         response is needed. If the comment asks for a change, raise it with `raise_task` under \
+         response is needed. If the comment asks for a change, raise it with `task` `raise` under \
          that task and say so in your reply."
         } else {
             "\nAct on it in your work, and reply in its thread with `post` and `in_reply_to` if a \

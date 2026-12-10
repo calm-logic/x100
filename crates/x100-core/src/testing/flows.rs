@@ -16,7 +16,7 @@ use crate::task::{
     Assignment, Opening as TaskOpening, Outcome, Progress, Report, Task, TaskEvent, Verdict,
 };
 use crate::testing::{LogBuilder, commit};
-use crate::tool::{Delegated, Recipient, ToolCall};
+use crate::tool::{Delegated, Recipient, TaskOp, ToolCall};
 
 impl LogBuilder {
     pub fn update(&mut self, lease: Lease, task: TaskId, note: &str, done: u8) {
@@ -25,12 +25,12 @@ impl LogBuilder {
             note: note.into(),
             done: Some(Percent::new(done).expect("a percentage")),
         };
-        let call = ToolCall::UpdateTask {
+        let call = ToolCall::Task(TaskOp::Update {
             task,
             progress: Some(progress.clone()),
             effort: None,
             specs: None,
-        };
+        });
         self.tool(lease, call, |b| {
             b.task_event(
                 Actor::Agent(agent),
@@ -235,14 +235,9 @@ impl LogBuilder {
             handed_from: None,
         });
         self.push(from.into(), ProjectEvent::TaskOpened { task, opening });
-        let pending = from != Party::Builder;
-        if pending {
-            self.task_event(Actor::Daemon, id, TaskEvent::Scheduled);
-        }
+        self.task_event(Actor::Daemon, id, TaskEvent::Scheduled);
         self.deliver(to, InboxItem::Task { task: id });
-        if pending {
-            self.task_event(Actor::Agent(to), id, TaskEvent::Started);
-        }
+        self.task_event(Actor::Daemon, id, TaskEvent::Started);
         id
     }
 

@@ -17,8 +17,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { input_contains = "\nSTART ALPHA" }
 steps = [
-  { call = { raise_task = { title = "Alpha, a plant shop", ask = "Alpha, a plant shop.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
+  { call = { task = { raise = { title = "Alpha, a plant shop", ask = "Alpha, a plant shop.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { usage = { input = 10, output = 5, cost_micros = 60000000 } },
   { call = { post = { to = "lead", text = "Forest greens or ocean blues for the shop?", attachments = [] } }, save = "question" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on the palette.", done = 10 } } } },
@@ -27,8 +26,7 @@ steps = [
 [[turn]]
 when = { input_contains = "\nSTART BETA" }
 steps = [
-  { call = { raise_task = { title = "Beta, a newsletter", ask = "Beta, a newsletter.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
+  { call = { task = { raise = { title = "Beta, a newsletter", ask = "Beta, a newsletter.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { delegate = { name = "Mail", task = { new = { title = "Send the first issue", ask = "Send it.", attachments = [] } }, effort = "low" } }, save = "issue" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on Mail.", done = 10 } } } },
 ]
@@ -49,8 +47,7 @@ steps = [
 [[turn]]
 when = { input_contains = "\nSTART GAMMA" }
 steps = [
-  { call = { raise_task = { title = "Gamma, a booking site", ask = "Gamma, a booking site.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
+  { call = { task = { raise = { title = "Gamma, a booking site", ask = "Gamma, a booking site.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { delegate = { name = "Site", task = { new = { title = "Build the booking form", ask = "The form.", attachments = [] } }, effort = "low" } }, save = "form" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on Site.", done = 10 } } } },
 ]

@@ -17,8 +17,8 @@ use x100_core::thread::ItemBody as Item;
 use x100_core::tool::ToolCall;
 use x100_proto::{LogId, LogPage, Page, PostComment, ReadLog};
 
-const OPEN_TASK: &str = r##"  { call = { raise_task = { title = "{{input:Scenario}}", ask = "{{input:Scenario}}", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },"##;
+const OPEN_TASK: &str = r##"  { call = { task = { raise = { title = "{{input:Scenario}}", ask = "{{input:Scenario}}", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
+"##;
 
 const SCRIPT: &str = r##"
 [harness]
@@ -73,7 +73,7 @@ when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you:
 steps = [
   { call = { post = { to = "{{input:Task}}", text = "READY FOR A STEER" } } },
   { sleep_ms = 3000 },
-  { call = { update_task = { task = "{{input:Task}}", progress = { note = "Working.", done = 50 } } } },
+  { call = { task = { update = { task = "{{input:Task}}", progress = { note = "Working.", done = 50 } } } } },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Steered." } } },
 ]
 
@@ -98,7 +98,7 @@ when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you:
 steps = [
   { call = { post = { to = "{{input:Task}}", text = "READY FOR A MESSAGE\nTech: {{pack:Your id}}" } } },
   { sleep_ms = 3000 },
-  { call = { update_task = { task = "{{input:Task}}", progress = { note = "Working.", done = 50 } } } },
+  { call = { task = { update = { task = "{{input:Task}}", progress = { note = "Working.", done = 50 } } } } },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Messaged." } } },
 ]
 

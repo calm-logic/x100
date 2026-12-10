@@ -11,7 +11,7 @@ use crate::party::{Actor, Party};
 use crate::project::{Identity, Settings};
 use crate::run::{Lease, LeaseEvent, LeaseStart};
 use crate::spec::SpecLink;
-use crate::task::{Assignment, Opening as TaskOpening, Task};
+use crate::task::{Assignment, Opening as TaskOpening, Task, TaskEvent};
 use crate::testing::{CLAUDE, CODEX, LogBuilder, gpt, opus, sonnet};
 use crate::tool::{JobRequest, Recipient};
 
@@ -145,6 +145,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
             }),
         },
     );
+    b.task_event(Actor::Daemon, brief, TaskEvent::Scheduled);
     b.deliver(lead, InboxItem::Task { task: brief });
     let dc = b.grant_lease(
         lead,
@@ -152,6 +153,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         Effort::High,
         LeaseStart::NewTask { task: brief },
     );
+    b.task_event(Actor::Daemon, brief, TaskEvent::Started);
     let (mut site, mut prd, mut question) = (brief, brief, brief_message);
     let (mut tech, mut product) = (lead, lead);
     b.turn(dc, 420_000, |b| {

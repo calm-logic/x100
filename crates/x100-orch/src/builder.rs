@@ -71,19 +71,24 @@ pub(crate) fn builder_task(
         specs: Vec::new(),
         codebases: Vec::new(),
     };
-    let opening = Opening::Delegated(Assignment {
-        reuse: None,
-        delegator: Party::Builder,
-        assignee: lead,
-        effort: builder_effort(state),
-        models: vec![],
-        parent_tier: None,
-        parent_run: None,
-        handed_from: None,
-    });
+    let opening = the_leads(state, lead);
     (
         id,
         (Actor::Builder, ProjectEvent::TaskOpened { task, opening }),
+    )
+}
+
+pub(crate) fn the_leads(state: &ProjectState, lead: AgentId) -> Opening {
+    Opening::Delegated(Assignment::new(Party::Builder, lead, builder_effort(state)))
+}
+
+pub(crate) fn held_by_lead(task: TaskId) -> (Actor, ProjectEvent) {
+    (
+        Actor::Daemon,
+        ProjectEvent::Task {
+            task,
+            event: x100_core::task::TaskEvent::Scheduled,
+        },
     )
 }
 
@@ -96,7 +101,7 @@ pub(crate) fn builder_effort(state: &ProjectState) -> Effort {
 
 pub(crate) fn builder_task_open(state: &ProjectState, lead: AgentId) -> Option<TaskId> {
     state.tasks().find_map(|t| match &t.state {
-        TaskState::InProgress(a)
+        TaskState::Pending(a) | TaskState::InProgress(a)
             if a.delegator == Party::Builder
                 && a.assignee == lead
                 && state.reflection_of(t.task.id).is_none() =>

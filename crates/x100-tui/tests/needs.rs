@@ -130,10 +130,15 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { input_contains = "\nKEYS" }
 steps = [
-  { call = { raise_task = { title = "KEYS", ask = "KEYS.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
+  { call = { task = { raise = { title = "KEYS", ask = "KEYS.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { post = { to = "lead", text = "Which one?", attachments = [] } }, save = "q" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Asked.", done = 10 } } } },
+]
+
+[[turn]]
+when = { input_contains = "\nCARRY ON" }
+steps = [
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Started.", done = 20 } } } },
 ]
 
 [[turn]]
@@ -153,6 +158,18 @@ fn p_pauses_and_resumes_and_s_stops_the_selected_task_and_starts_it_again() {
     run.rt.block_on(seed_request(&run.client, id));
     run.rt
         .block_on(run.client.send_chat(id, "KEYS", vec![], None))
+        .unwrap();
+    run.rt
+        .block_on(run.client.wait_for(WAIT, |s| {
+            let p = s.projects.get(&id)?;
+            let t = p.tasks().find(|t| t.task.title == "KEYS")?;
+            let lead = p.project()?.lead;
+            let held = matches!(&t.state, TaskState::Pending(a) if a.assignee == lead);
+            (held && !p.agent(lead)?.waits.is_empty()).then_some(())
+        }))
+        .expect("the raised task is Pending with the project lead until its next turn");
+    run.rt
+        .block_on(run.client.send_chat(id, "CARRY ON", vec![], None))
         .unwrap();
     let task = run
         .rt

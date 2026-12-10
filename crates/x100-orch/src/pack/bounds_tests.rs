@@ -308,8 +308,10 @@ fn other_open_tasks_are_a_line_each_with_the_note_cut() {
         None,
         &history::History::default(),
     );
-    const HEADING: &str = "\nYOUR OTHER OPEN TASKS (`read_task` gives one in full):\n";
-    let at = init.find(HEADING).expect("the section, with read_task");
+    const HEADING: &str = "\nYOUR OTHER OPEN TASKS (`task` with `read` gives one in full):\n";
+    let at = init
+        .find(HEADING)
+        .expect("the section, with the read operation");
     let line = init[at + HEADING.len()..]
         .lines()
         .find(|l| l.starts_with(&format!("- {other}:")))

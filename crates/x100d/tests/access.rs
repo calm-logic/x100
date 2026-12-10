@@ -46,8 +46,7 @@ repeat = true
 steps = [
   { run = "cat %PHOTO%; echo first-wrote >> %PHOTO%; cat %ALBUM%/inside.txt; echo project lead > %ALBUM%/from-lead.txt; echo MARK-at" },
   { call = { start_process = { name = "watch", command = "while true; do date +%s%N > %ALBUM%/alive; sleep 0.1; done" } } },
-  { call = { raise_task = { title = "Inspect the pictures", ask = "Look at them.", attachments = [], specs = ["specs/request.md#request"] } }, save = "setup" },
-  { call = { start_task = { task = "{{setup.task}}" } } },
+  { call = { task = { raise = { title = "Inspect the pictures", ask = "Look at them.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "setup" },
   { call = { delegate = { name = "Ops", task = { new = { title = "Look at them", ask = "LOOK", attachments = [] } }, effort = "low" } }, save = "look" },
   { call = { wait = { task = "{{setup.task}}", progress = { note = "Ops looks.", done = 20 } } } },
 ]
@@ -877,8 +876,7 @@ steps = [
 [[turn]]
 when = { input_contains = "\nShip it, with @" }
 steps = [
-  { call = { raise_task = { title = "One page", ask = "One page.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
+  { call = { task = { raise = { title = "One page", ask = "One page.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { post = { to = "lead", text = "set up", attachments = [] } } },
   { call = { delegate = { name = "Tech", task = { new = { title = "Build the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "With Tech.", done = 10 } } } },

@@ -33,8 +33,7 @@ when = { input_contains = ", flat for 2\u201d" }
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
   { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "The score has not risen for two rounds while Tech polished: Product finds what is missing." } } },
-  { call = { raise_task = { title = "Find what is missing", ask = "Find what the brief asks for that is missing, and build it.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
+  { call = { task = { raise = { title = "Find what is missing", ask = "Find what the brief asks for that is missing, and build it.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { delegate = { name = "Product", task = { new = { title = "Find what is missing", ask = "Find what the brief asks for that is missing, and build it.", attachments = [] } }, effort = "low" } }, save = "work" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "With Product.", done = 10 } } } },
 ]
@@ -51,7 +50,6 @@ when = { input_contains = "Improve the score." }
 repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
-  { call = { start_task = { task = "{{input:Task}}" } } },
   { call = { delegate = { name = "Tech", task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Raise the score.", attachments = [] } }, effort = "low" } }, save = "work" },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
@@ -59,8 +57,7 @@ steps = [
 [[turn]]
 when = { input_contains = "A message from the builder." }
 steps = [
-  { call = { raise_task = { title = "Shelf, a web app with an API that keeps track of the office's shared books", ask = "Shelf, a web app with an API that keeps track of the office's shared books.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
+  { call = { task = { raise = { title = "Shelf, a web app with an API that keeps track of the office's shared books", ask = "Shelf, a web app with an API that keeps track of the office's shared books.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
   { call = { delegate = { name = "Tech", task = { new = { title = "Build the books", ask = "Adding and listing books, on the page and in the API.", attachments = [] } }, effort = "low" } }, save = "work" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "With Tech.", done = 10 } } } },

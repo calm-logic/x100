@@ -8,7 +8,7 @@ use x100_core::fold::ProjectState;
 use x100_core::id::{ActionId, ProjectId};
 use x100_core::message::Route;
 use x100_core::project::SettingChange;
-use x100_core::tool::ToolCall;
+use x100_core::tool::{TaskOp, ToolCall};
 use x100_proto::ChangeProjectSetting;
 use x100_tui::app::Tab;
 use x100_tui::page::Target;
@@ -56,7 +56,7 @@ fn held() -> Held {
                     }
                 )
             })?;
-            let raise = held_call(p, |c| matches!(c, ToolCall::RaiseTask { .. }))?;
+            let raise = held_call(p, |c| matches!(c, ToolCall::Task(TaskOp::Raise { .. })))?;
             Some((post, raise))
         }))
         .expect("two calls are held");
@@ -92,7 +92,7 @@ fn holds_stay_outside_the_closed_group_through_approval_and_denial() {
             .expect("decided");
     }
     let text = h.screen.wait_for("the decisions show", |s| {
-        s.contains("◆ x100 · tool raise_task · denied")
+        s.contains("◆ x100 · tool task · denied")
             && s.contains("◆ x100 · tool post · ")
             && !s.contains("held for you")
     });

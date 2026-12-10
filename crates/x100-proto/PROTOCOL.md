@@ -2263,7 +2263,7 @@ Errors: not_found, wrong_state, rejected
 
 ### `tasks.set_size`
 
-The builder sets or changes a task's size, 1 to 5, and says why: the change is an event by the builder and shows in the task's timeline. A size outside 1 to 5 is `invalid_params`; an empty reason, or the size the task already has, is `rejected`; a task that is Done or Discarded is `wrong_state`. The agents change a size with their `set_task_size` tool, and only a task's delegator may.
+The builder sets or changes a task's size, 1 to 5, and says why: the change is an event by the builder and shows in the task's timeline. A size outside 1 to 5 is `invalid_params`; an empty reason, or the size the task already has, is `rejected`; a task that is Done or Discarded is `wrong_state`. The agents change a size with their `task` tool's `size`, and only a task's delegator may.
 
 Params type `ChangeTaskSize`, result type `Done`.
 
@@ -2308,7 +2308,7 @@ Errors: not_found, wrong_state, rejected
 
 ### `tasks.series`
 
-How many of the project's tasks stood in each status at the end of each bucket of a range back from now (`24h`, `7d`, `30d` or `all`, from the project's first event), oldest bucket first: what the Tasks view's chart draws. Worked out by replaying the log, so nothing of it is stored; a status is the one every interface shows: Open, Pending, In progress, In review, Done or Cancelled at the bucket's end. Only the tasks `filter` passes then are counted: the Tasks view's filter, as `search_tasks` reads it, so a status filter keeps the tasks in those statuses at each bucket's end. The bucket follows the range when `bucket_ms` is left out: an hour for a day, six hours for a week, a day for a month, and for all of it the smallest of a minute, five, fifteen, an hour, six hours, a day, a week or thirty days that keeps it to sixty buckets. More than 400 buckets is `rejected`.
+How many of the project's tasks stood in each status at the end of each bucket of a range back from now (`24h`, `7d`, `30d` or `all`, from the project's first event), oldest bucket first: what the Tasks view's chart draws. Worked out by replaying the log, so nothing of it is stored; a status is the one every interface shows: Open, Pending, In progress, In review, Done or Cancelled at the bucket's end. Only the tasks `filter` passes then are counted: the Tasks view's filter, as the `task` tool's `search` reads it, so a status filter keeps the tasks in those statuses at each bucket's end. The bucket follows the range when `bucket_ms` is left out: an hour for a day, six hours for a week, a day for a month, and for all of it the smallest of a minute, five, fifteen, an hour, six hours, a day, a week or thirty days that keeps it to sixty buckets. More than 400 buckets is `rejected`.
 
 Params type `ReadTaskSeries`, result type `x100_core::task_history::Series`.
 

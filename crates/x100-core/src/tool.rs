@@ -82,43 +82,7 @@ pub enum ToolCall {
     CancelJob {
         job: JobId,
     },
-    RaiseTask {
-        title: String,
-        ask: String,
-        part: Option<String>,
-        attachments: Vec<FileId>,
-        #[serde(default)]
-        parent: Option<TaskId>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        specs: Vec<SpecLink>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        codebases: Vec<CodebaseId>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        size: Option<Size>,
-    },
-    SetTaskSize {
-        task: TaskId,
-        size: Size,
-        why: String,
-    },
-    SearchTasks {
-        #[serde(flatten)]
-        filter: crate::task_search::TaskFilter,
-    },
-    ReadTask {
-        task: String,
-    },
-    CancelTask {
-        task: TaskId,
-        reason: String,
-    },
-    ReassignTask {
-        task: TaskId,
-        to: AgentId,
-    },
-    StartTask {
-        task: TaskId,
-    },
+    Task(TaskOp),
     Post {
         to: PostTarget,
         text: String,
@@ -130,15 +94,6 @@ pub enum ToolCall {
         mentions: Vec<AgentId>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         question: Option<crate::message::Question>,
-    },
-    UpdateTask {
-        task: TaskId,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        progress: Option<Progress>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        effort: Option<Effort>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        specs: Option<Vec<SpecLink>>,
     },
     ReadFile {
         file: FileId,
@@ -243,6 +198,64 @@ pub enum ToolCall {
         options: Vec<ClassifyOption>,
         items: Vec<String>,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskOp {
+    Raise {
+        title: String,
+        ask: String,
+        part: Option<String>,
+        attachments: Vec<FileId>,
+        #[serde(default)]
+        parent: Option<TaskId>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        specs: Vec<SpecLink>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        codebases: Vec<CodebaseId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        size: Option<Size>,
+    },
+    Read {
+        task: String,
+    },
+    Search(crate::task_search::TaskFilter),
+    Update {
+        task: TaskId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        progress: Option<Progress>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effort: Option<Effort>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        specs: Option<Vec<SpecLink>>,
+    },
+    Cancel {
+        task: TaskId,
+        reason: String,
+    },
+    Size {
+        task: TaskId,
+        size: Size,
+        why: String,
+    },
+}
+
+impl TaskOp {
+    pub fn name(&self) -> &'static str {
+        match self {
+            TaskOp::Raise { .. } => "raise",
+            TaskOp::Read { .. } => "read",
+            TaskOp::Search(_) => "search",
+            TaskOp::Update { .. } => "update",
+            TaskOp::Cancel { .. } => "cancel",
+            TaskOp::Size { .. } => "size",
+        }
+    }
+
+    pub fn reads_only(&self) -> bool {
+        matches!(self, TaskOp::Read { .. } | TaskOp::Search(_))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

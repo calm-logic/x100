@@ -77,7 +77,7 @@ table! {
 
     ROUTINE = row(
         "tool.routine",
-        "report, wait, update_task, raise_task, cancel_task, reassign_task, start_task, review, message, add_file, set_preview, \
+        "report, wait, task (raise, update, cancel, size), review, message, add_file, set_preview, \
          load_skill, cancel_job, stop_process, read_log, propose_change (a skill change)",
         Other,
         Low,
@@ -92,7 +92,7 @@ table! {
     );
     RECALL = row(
         "tool.recall",
-        "search_log, thread, search_tasks, read_task",
+        "search_log, thread, task (read, search)",
         Other,
         Low,
         "Reads project records or threads.",

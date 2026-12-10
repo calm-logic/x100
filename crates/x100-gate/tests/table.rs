@@ -8,7 +8,7 @@ use x100_core::job::{Interval, Schedule};
 use x100_core::process::ProcessName;
 use x100_core::task::{Progress, Verdict};
 use x100_core::time::Timestamp;
-use x100_core::tool::{AgentOutcome, Delegated, JobRequest, Proposal, Recipient, ToolCall};
+use x100_core::tool::{AgentOutcome, Delegated, JobRequest, Proposal, Recipient, TaskOp, ToolCall};
 use x100_gate::{holds, rule};
 
 fn progress() -> Progress {
@@ -96,7 +96,7 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
             "tool.routine",
         ),
         (
-            ToolCall::RaiseTask {
+            ToolCall::Task(TaskOp::Raise {
                 title: "t".into(),
                 ask: "a".into(),
                 part: None,
@@ -105,10 +105,9 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
                 specs: vec![],
                 codebases: vec![],
                 size: None,
-            },
+            }),
             "tool.routine",
         ),
-        (ToolCall::StartTask { task: t }, "tool.routine"),
         (
             ToolCall::Post {
                 to: x100_core::comment::PostTarget::Task(t),
@@ -121,20 +120,20 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
             "tool.routine",
         ),
         (
-            ToolCall::UpdateTask {
+            ToolCall::Task(TaskOp::Update {
                 task: t,
                 progress: Some(progress()),
                 effort: None,
                 specs: None,
-            },
+            }),
             "tool.routine",
         ),
         (
-            ToolCall::SetTaskSize {
+            ToolCall::Task(TaskOp::Size {
                 task: t,
                 size: x100_core::size::Size::new(3).unwrap(),
                 why: "a review round is likely".into(),
-            },
+            }),
             "tool.routine",
         ),
         (
@@ -260,15 +259,13 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
             "tool.routine",
         ),
         (
-            ToolCall::SearchTasks {
-                filter: Default::default(),
-            },
+            ToolCall::Task(TaskOp::Search(Default::default())),
             "tool.recall",
         ),
         (
-            ToolCall::ReadTask {
+            ToolCall::Task(TaskOp::Read {
                 task: "T-001".into(),
-            },
+            }),
             "tool.recall",
         ),
         (
@@ -280,17 +277,10 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
             "tool.recall",
         ),
         (
-            ToolCall::ReassignTask {
-                task: x100_core::id::TaskId::from_u128(1),
-                to: x100_core::id::AgentId::from_u128(2),
-            },
-            "tool.routine",
-        ),
-        (
-            ToolCall::CancelTask {
+            ToolCall::Task(TaskOp::Cancel {
                 task: x100_core::id::TaskId::from_u128(1),
                 reason: "Superseded".into(),
-            },
+            }),
             "tool.routine",
         ),
         (ToolCall::ListCodebases {}, "tool.recall"),
@@ -374,8 +364,8 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::Wait { .. } => 4,
         ToolCall::Schedule { .. } => 5,
         ToolCall::CancelJob { .. } => 6,
-        ToolCall::RaiseTask { .. } => 7,
-        ToolCall::UpdateTask { .. } => 8,
+        ToolCall::Task(TaskOp::Raise { .. }) => 7,
+        ToolCall::Task(TaskOp::Update { .. }) => 8,
         ToolCall::AddFile { .. } => 9,
         ToolCall::SetPreview { .. } => 10,
         ToolCall::LoadSkill { .. } => 11,
@@ -389,28 +379,26 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::Deploy { .. } => 19,
         ToolCall::SearchLog { .. } => 20,
         ToolCall::RecordEvidence { .. } => 21,
-        ToolCall::StartTask { .. } => 22,
-        ToolCall::Post { .. } => 23,
-        ToolCall::RequestAccess { .. } => 24,
-        ToolCall::ListSecrets {} => 25,
-        ToolCall::UpdateProjectSettings { .. } => 26,
-        ToolCall::ListCodebases {} => 27,
-        ToolCall::AddCodebase { .. } => 28,
-        ToolCall::ListEnvironments {} => 29,
-        ToolCall::UpsertEnvironment { .. } => 30,
-        ToolCall::AddEvidence { .. } => 31,
-        ToolCall::UpsertHomebox { .. } => 32,
-        ToolCall::ClassifyBatch { .. } => 33,
-        ToolCall::ReadFile { .. } => 34,
-        ToolCall::SearchTasks { .. } => 35,
-        ToolCall::ReadTask { .. } => 36,
-        ToolCall::CancelTask { .. } => 37,
-        ToolCall::SetTaskSize { .. } => 38,
-        ToolCall::Thread { .. } => 39,
-        ToolCall::ReassignTask { .. } => 40,
-        ToolCall::ReadMergeRequest { .. } => 41,
-        ToolCall::Environments {} => 42,
-        ToolCall::EnvHttp(_) => 43,
+        ToolCall::Post { .. } => 22,
+        ToolCall::RequestAccess { .. } => 23,
+        ToolCall::ListSecrets {} => 24,
+        ToolCall::UpdateProjectSettings { .. } => 25,
+        ToolCall::ListCodebases {} => 26,
+        ToolCall::AddCodebase { .. } => 27,
+        ToolCall::ListEnvironments {} => 28,
+        ToolCall::UpsertEnvironment { .. } => 29,
+        ToolCall::AddEvidence { .. } => 30,
+        ToolCall::UpsertHomebox { .. } => 31,
+        ToolCall::ClassifyBatch { .. } => 32,
+        ToolCall::ReadFile { .. } => 33,
+        ToolCall::Task(TaskOp::Search(_)) => 34,
+        ToolCall::Task(TaskOp::Read { .. }) => 35,
+        ToolCall::Task(TaskOp::Cancel { .. }) => 36,
+        ToolCall::Task(TaskOp::Size { .. }) => 37,
+        ToolCall::Thread { .. } => 38,
+        ToolCall::ReadMergeRequest { .. } => 39,
+        ToolCall::Environments {} => 40,
+        ToolCall::EnvHttp(_) => 41,
     }
 }
 
@@ -422,7 +410,7 @@ fn every_tool_variant_has_a_rule() {
     seen.sort_unstable();
     assert_eq!(
         seen,
-        (0..44).collect::<Vec<_>>(),
+        (0..42).collect::<Vec<_>>(),
         "a case per variant and kind of proposal"
     );
     for (call, expected) in calls {

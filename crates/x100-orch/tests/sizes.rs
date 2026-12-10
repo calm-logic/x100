@@ -29,11 +29,11 @@ steps = [
 # The lead's pack tells it to size what it raises and hands out, with the scale, and shows the size
 # of the story it holds.
 [[turn]]
-when = { start_pack_contains = "Sizing. When you `raise_task` or `delegate` a task, set its `size`.", input_contains = "A task for you: Waitlist form" }
+when = { start_pack_contains = "Sizing. When you raise a task with `task` or `delegate` one, set its `size`.", input_contains = "A task for you: Waitlist form" }
 steps = [
-  { call = { set_task_size = { task = "{{input:Task}}", size = 5, why = "It is bigger than it looks." } } },
-  { call = { raise_task = { title = "Field list", ask = "Which fields the form has.", attachments = [], parent = "{{input:Task}}", size = 5 } }, save = "fields" },
-  { call = { set_task_size = { task = "{{fields.task}}", size = 2, why = "It is a short list." } } },
+  { call = { task = { size = { task = "{{input:Task}}", size = 5, why = "It is bigger than it looks." } } } },
+  { call = { task = { raise = { title = "Field list", ask = "Which fields the form has.", attachments = [], parent = "{{input:Task}}", size = 5 } } }, save = "fields" },
+  { call = { task = { size = { task = "{{fields.task}}", size = 2, why = "It is a short list." } } } },
   { call = { delegate = { name = "UI", task = { new = { title = "Write the form", ask = "Name and email.", attachments = [] } }, effort = "low", size = 1 } }, save = "form" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With UI.", done = 10 } } } },
 ]
@@ -41,7 +41,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "Priority: normal. Size: 1 (Very simple).", input_contains = "A task for you: Write the form" }
 steps = [
-  { call = { set_task_size = { task = "{{input:Task}}", size = 4, why = "Mine to change?" } } },
+  { call = { task = { size = { task = "{{input:Task}}", size = 4, why = "Mine to change?" } } } },
   { write = "index.html", content = "<form><input name=name><input name=email></form>\n" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The form asks for a name and an email.", no_evidence = "This test has no browser." } } },
 ]
@@ -56,7 +56,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "A report on Waitlist form" }
 steps = [
-  { call = { set_task_size = { task = "{{input:Report on}}", size = 4, why = "It took two areas." } } },
+  { call = { task = { size = { task = "{{input:Report on}}", size = 4, why = "It took two areas." } } } },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The waitlist is live." } } },
 ]
@@ -177,7 +177,7 @@ async fn a_size_is_set_at_raise_and_delegate_and_changed_only_by_the_delegator_o
     assert_eq!(
         refusals(&w, tech),
         [format!(
-            "you did not delegate task {}: only its delegator or the builder changes its size. \
+            "`task` `size` refused: you did not delegate task {}: only its delegator or the builder changes its size. \
              Say in a comment on the task what you think its size should be",
             story.task.id
         )]
@@ -188,7 +188,7 @@ async fn a_size_is_set_at_raise_and_delegate_and_changed_only_by_the_delegator_o
     assert_eq!(
         worker[0],
         format!(
-            "you did not delegate task {}: only its delegator or the builder changes its size. \
+            "`task` `size` refused: you did not delegate task {}: only its delegator or the builder changes its size. \
              Say in a comment on the task what you think its size should be",
             form.task.id
         )

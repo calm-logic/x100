@@ -204,6 +204,13 @@ impl ProjectState {
         crate::run::next_lease(open.map(|r| (r.run.id, r.generations)), fresh)
     }
 
+    pub fn starts_on_accept(&self, lease: Lease) -> Option<TaskId> {
+        let d = self.leases.get(&lease)?;
+        let task = d.task.filter(|_| d.state == LeaseState::Running)?;
+        matches!(&self.tasks.get(&task)?.state, TaskState::Pending(a) if a.assignee == d.run.agent)
+            .then_some(task)
+    }
+
     pub fn lease_is_live(&self, lease: Lease) -> bool {
         self.leases.get(&lease).is_some_and(|r| r.state.is_live())
     }

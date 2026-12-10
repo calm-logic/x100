@@ -25,7 +25,7 @@ use crate::run::{
 use crate::skill::SkillName;
 use crate::task::{Opening as TaskOpening, Task};
 use crate::time::Timestamp;
-use crate::tool::ToolCall;
+use crate::tool::{TaskOp, ToolCall};
 
 pub struct Fernleaf {
     pub log: Vec<Envelope<ProjectEvent>>,
@@ -157,7 +157,7 @@ pub fn fernleaf() -> Fernleaf {
         screenshot = b.add_file(df, "hero-overlap.png", 120_004);
         bug = b.id(TaskId::new);
         let site = b.state().task(landing).and_then(|t| t.task.parent);
-        let call = ToolCall::RaiseTask {
+        let call = ToolCall::Task(TaskOp::Raise {
             title: "Hero image overlaps the nav on mobile".into(),
             ask: "Seen at 375px.".into(),
             part: Some("Website".into()),
@@ -166,7 +166,7 @@ pub fn fernleaf() -> Fernleaf {
             specs: vec![],
             codebases: vec![],
             size: None,
-        };
+        });
         let task = Task {
             id: bug,
             title: "Hero image overlaps the nav on mobile".into(),

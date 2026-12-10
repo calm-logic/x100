@@ -840,15 +840,10 @@ fn second_task_script() -> String {
     let busy = r#"[[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Site written." }
 steps = [
-  { call = { delegate = { name = "Spare", task = { new = { title = "Write the notes", ask = "Notes.", attachments = [] } }, effort = "low" } }, save = "notes" },
-  { call = { reassign_task = { task = "{{notes.task}}", to = "{{site.agent}}" } } },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { delegate = { reuse = "{{site.run}}", task = { new = { title = "Write the notes", ask = "Notes.", attachments = [] } }, effort = "low" } }, save = "notes" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Notes next.", done = 50 } } } },
 ]
-
-[[turn]]
-when = { start_pack_contains = "NAME: Spare\n" }
-steps = [{ text = "Tech gave this to Site." }]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Site\n", input_contains = "A task for you: Write the notes" }

@@ -58,7 +58,7 @@ steps = [
 when = {{ input_contains = "A task for you: full-" }}
 steps = [
   {{ context = 120000 }},
-  {{ call = {{ update_task = {{ task = "{{{{input:Task}}}}", progress = {{ note = "FULL-NOTE: half done; next, finish it.", done = 50 }} }} }} }},
+  {{ call = {{ task = {{ update = {{ task = "{{{{input:Task}}}}", progress = {{ note = "FULL-NOTE: half done; next, finish it.", done = 50 }} }} }} }} }},
 ]
 "#
     )

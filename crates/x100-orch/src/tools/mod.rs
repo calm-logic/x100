@@ -24,7 +24,7 @@ use x100_core::party::Party;
 use x100_core::settings::DaemonSettings;
 use x100_core::task::{ReviewState, TaskEvent, TaskState};
 use x100_core::time::{Clock, Timestamp};
-use x100_core::tool::ToolCall;
+use x100_core::tool::{TaskOp, ToolCall};
 
 use crate::ctx::Events;
 
@@ -67,7 +67,7 @@ pub(crate) struct Plan {
     pub process: Option<ProcessPlan>,
     pub recall: Option<RecallPlan>,
     pub thread: Option<Box<x100_core::thread_search::Query>>,
-    pub read_task: Option<TaskId>,
+    pub task_read: Option<TaskId>,
     pub reply: Option<String>,
     pub deploy: Option<DeployJob>,
     pub remote_repo: Option<RemoteRepoJob>,
@@ -166,7 +166,6 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             *size,
             models,
         ),
-        ToolCall::SetTaskSize { task, size, why } => work::set_size(&at, *task, *size, why),
         ToolCall::Review { task, verdict } => work::review(&at, *task, verdict),
         ToolCall::Report {
             task,
@@ -190,31 +189,7 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             target,
             steps,
         } => evidence::record(&at, *task, target, steps),
-        ToolCall::RaiseTask {
-            title,
-            ask,
-            part,
-            attachments,
-            parent,
-            specs,
-            codebases,
-            size,
-        } => work::raise(
-            &at,
-            title,
-            ask,
-            part,
-            attachments,
-            *parent,
-            specs,
-            codebases,
-            *size,
-        ),
-        ToolCall::SearchTasks { filter } => curate::search(&at, filter),
-        ToolCall::ReadTask { task } => curate::read(&at, task),
-        ToolCall::CancelTask { task, reason } => curate::cancel(&at, *task, reason),
-        ToolCall::ReassignTask { task, to } => curate::reassign(&at, *task, *to),
-        ToolCall::StartTask { task } => work::start(&at, *task),
+        ToolCall::Task(op) => task(&at, op),
         ToolCall::Post {
             to,
             text,
@@ -258,12 +233,6 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
                 })
             }
         },
-        ToolCall::UpdateTask {
-            task,
-            progress,
-            effort,
-            specs,
-        } => work::update(&at, *task, progress.as_ref(), *effort, specs.as_deref()),
         ToolCall::Message {
             to,
             body,
@@ -504,8 +473,8 @@ impl At<'_> {
                 "task {task} is not yours: only the agent it was delegated to can do that"
             )),
             (_, other) if work::failed_builder_task(self, task).is_some() => Err(format!(
-                "task {task} is {} (failed), not in progress: call `start_task` to resume it, or \
-                 `report` to submit a new report directly",
+                "task {task} is {} (failed), not in progress: resume it with `task` `update` and \
+                 your progress, or `report` to submit a new report directly",
                 other.name()
             )),
             (_, TaskState::InReview(_, _, ReviewState::Requested)) => Err(format!(
@@ -515,6 +484,42 @@ impl At<'_> {
             (_, other) => Err(format!("task {task} is {}, not in progress", other.name())),
         }
     }
+}
+
+fn task(at: &At, op: &TaskOp) -> Result<Plan, Refusal> {
+    match op {
+        TaskOp::Raise {
+            title,
+            ask,
+            part,
+            attachments,
+            parent,
+            specs,
+            codebases,
+            size,
+        } => work::raise(
+            at,
+            title,
+            ask,
+            part,
+            attachments,
+            *parent,
+            specs,
+            codebases,
+            *size,
+        ),
+        TaskOp::Read { task } => curate::read(at, task),
+        TaskOp::Search(filter) => curate::search(at, filter),
+        TaskOp::Update {
+            task,
+            progress,
+            effort,
+            specs,
+        } => work::update(at, *task, progress.as_ref(), *effort, specs.as_deref()),
+        TaskOp::Cancel { task, reason } => curate::cancel(at, *task, reason),
+        TaskOp::Size { task, size, why } => work::set_size(at, *task, *size, why),
+    }
+    .map_err(|why| format!("`task` `{}` refused: {why}", op.name()))
 }
 
 pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
@@ -575,8 +580,8 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
             }
             Value::Object(m)
         }
-        ToolCall::RaiseTask { .. } => json!({ "task": task() }),
-        ToolCall::CancelTask { .. } => {
+        ToolCall::Task(TaskOp::Raise { .. }) => json!({ "task": task() }),
+        ToolCall::Task(TaskOp::Cancel { .. }) => {
             let cancelled: Vec<_> = events
                 .iter()
                 .filter_map(|e| match e {
@@ -589,8 +594,6 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
                 .collect();
             json!({ "cancelled": cancelled })
         }
-        ToolCall::ReassignTask { task, to } => json!({ "task": task, "agent": to }),
-        ToolCall::StartTask { task } => json!({ "task": task }),
         ToolCall::Post { to, .. } => match to {
             x100_core::comment::PostTarget::Lead => json!({
                 "message": events.iter().find_map(|e| match e {
@@ -605,7 +608,7 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
                 })
             }),
         },
-        ToolCall::UpdateTask { task, .. } => {
+        ToolCall::Task(TaskOp::Update { task, .. }) => {
             let comment = events.iter().find_map(|e| match e {
                 ProjectEvent::Commented(c) => Some(c.id),
                 _ => None,
@@ -615,7 +618,9 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
                 None => json!({ "task": task }),
             }
         }
-        ToolCall::SetTaskSize { task, size, .. } => json!({ "task": task, "size": size.get() }),
+        ToolCall::Task(TaskOp::Size { task, size, .. }) => {
+            json!({ "task": task, "size": size.get() })
+        }
         ToolCall::Message { .. } => json!({
             "message": events.iter().find_map(|e| match e {
                 ProjectEvent::MessageSent(m) => Some(m.id),

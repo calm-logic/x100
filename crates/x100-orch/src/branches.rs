@@ -108,7 +108,6 @@ pub(crate) fn ready_task(
     agent: AgentId,
     task: TaskId,
     refresh: Option<Option<BranchId>>,
-    taken_over: Option<AgentId>,
     clock: &dyn Clock,
 ) -> Result<Ready, String> {
     let Some(git) = git else {
@@ -132,10 +131,7 @@ pub(crate) fn ready_task(
             .map_err(|e| format!("could not make the task worktree again: {e}"))?;
         tell_socket_room(&path);
     } else {
-        let base = match taken_over.map(|from| task_branch(from, task)) {
-            Some(theirs) if git.resolve(&theirs).is_ok() => theirs,
-            _ => main_branch(git)?,
-        };
+        let base = main_branch(git)?;
         ready
             .events
             .push(new_task_branch(git, agent, task, &base, clock)?);
@@ -547,7 +543,7 @@ mod tests {
         let (dir, git) = project();
         let clock = x100_core::time::FakeClock::default();
         let (a, t) = (AgentId::from_u128(1), TaskId::from_u128(2));
-        let made = ready_task(Some(&git), dir.path(), a, t, None, None, &clock).unwrap();
+        let made = ready_task(Some(&git), dir.path(), a, t, None, &clock).unwrap();
         assert!(
             matches!(made.events.as_slice(), [ProjectEvent::BranchCreated(b)] if b.base == git.resolve("main").unwrap()),
             "the branch starts from main: {:?}",
@@ -556,7 +552,7 @@ mod tests {
         let work = git.task_worktree_path(a, t);
         std::fs::write(work.join("w.txt"), "work\n").unwrap();
         sh(dir.path(), &["merge", "-q", "--no-edit", "side"]);
-        let again = ready_task(Some(&git), dir.path(), a, t, Some(None), None, &clock).unwrap();
+        let again = ready_task(Some(&git), dir.path(), a, t, Some(None), &clock).unwrap();
         assert!(again.notes.is_empty(), "{:?}", again.notes);
         assert!(
             again.events.iter().any(|e| matches!(

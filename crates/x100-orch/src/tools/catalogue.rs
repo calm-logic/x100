@@ -11,14 +11,8 @@ pub(crate) enum Tool {
     Wait,
     Schedule,
     CancelJob,
-    RaiseTask,
-    SearchTasks,
-    ReadTask,
-    CancelTask,
-    ReassignTask,
-    StartTask,
+    Task,
     Post,
-    UpdateTask,
     ReadFile,
     AddFile,
     SetPreview,
@@ -45,7 +39,6 @@ pub(crate) enum Tool {
     UpsertEnvironment,
     AddEvidence,
     ClassifyBatch,
-    SetTaskSize,
 }
 
 pub(crate) const HARD_INPUTS: &str = "Name the inputs that make the work hard, in the ask or the \
@@ -63,7 +56,7 @@ pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now.
      inbox.";
 
 impl Tool {
-    pub const ALL: [Tool; 43] = [
+    pub const ALL: [Tool; 36] = [
         Tool::Delegate,
         Tool::Review,
         Tool::ReadMergeRequest,
@@ -72,14 +65,8 @@ impl Tool {
         Tool::Wait,
         Tool::Schedule,
         Tool::CancelJob,
-        Tool::RaiseTask,
-        Tool::SearchTasks,
-        Tool::ReadTask,
-        Tool::CancelTask,
-        Tool::ReassignTask,
-        Tool::StartTask,
+        Tool::Task,
         Tool::Post,
-        Tool::UpdateTask,
         Tool::ReadFile,
         Tool::AddFile,
         Tool::SetPreview,
@@ -106,7 +93,6 @@ impl Tool {
         Tool::UpsertEnvironment,
         Tool::AddEvidence,
         Tool::ClassifyBatch,
-        Tool::SetTaskSize,
     ];
 
     pub fn of(call: &ToolCall) -> Tool {
@@ -119,14 +105,8 @@ impl Tool {
             ToolCall::Wait { .. } => Tool::Wait,
             ToolCall::Schedule { .. } => Tool::Schedule,
             ToolCall::CancelJob { .. } => Tool::CancelJob,
-            ToolCall::RaiseTask { .. } => Tool::RaiseTask,
-            ToolCall::SearchTasks { .. } => Tool::SearchTasks,
-            ToolCall::ReadTask { .. } => Tool::ReadTask,
-            ToolCall::CancelTask { .. } => Tool::CancelTask,
-            ToolCall::ReassignTask { .. } => Tool::ReassignTask,
-            ToolCall::StartTask { .. } => Tool::StartTask,
+            ToolCall::Task(_) => Tool::Task,
             ToolCall::Post { .. } => Tool::Post,
-            ToolCall::UpdateTask { .. } => Tool::UpdateTask,
             ToolCall::ReadFile { .. } => Tool::ReadFile,
             ToolCall::AddFile { .. } => Tool::AddFile,
             ToolCall::SetPreview { .. } => Tool::SetPreview,
@@ -153,7 +133,6 @@ impl Tool {
             ToolCall::UpsertEnvironment { .. } => Tool::UpsertEnvironment,
             ToolCall::AddEvidence { .. } => Tool::AddEvidence,
             ToolCall::ClassifyBatch { .. } => Tool::ClassifyBatch,
-            ToolCall::SetTaskSize { .. } => Tool::SetTaskSize,
         }
     }
 
@@ -171,15 +150,8 @@ impl Tool {
             Tool::Wait => "wait",
             Tool::Schedule => "schedule",
             Tool::CancelJob => "cancel_job",
-            Tool::RaiseTask => "raise_task",
-            Tool::SearchTasks => "search_tasks",
-            Tool::ReadTask => "read_task",
-            Tool::CancelTask => "cancel_task",
-            Tool::ReassignTask => "reassign_task",
-            Tool::StartTask => "start_task",
+            Tool::Task => "task",
             Tool::Post => "post",
-            Tool::UpdateTask => "update_task",
-            Tool::SetTaskSize => "set_task_size",
             Tool::ReadFile => "read_file",
             Tool::AddFile => "add_file",
             Tool::SetPreview => "set_preview",
@@ -230,17 +202,18 @@ impl Tool {
         )
     }
 
-    pub(crate) fn reads_only(self) -> bool {
+    pub(crate) fn reads_only(call: &ToolCall) -> bool {
+        if let ToolCall::Task(op) = call {
+            return op.reads_only();
+        }
         matches!(
-            self,
+            Tool::of(call),
             Tool::LoadSkill
                 | Tool::ReadFile
                 | Tool::SearchLog
                 | Tool::Thread
                 | Tool::ReadLog
                 | Tool::ListSecrets
-                | Tool::SearchTasks
-                | Tool::ReadTask
                 | Tool::ReadMergeRequest
                 | Tool::ClassifyBatch
                 | Tool::ListCodebases
@@ -277,10 +250,10 @@ impl Tool {
     pub fn description(self) -> std::borrow::Cow<'static, str> {
         use std::borrow::Cow;
         let mut text = Cow::Borrowed(self.base_description());
-        if matches!(self, Tool::Delegate | Tool::RaiseTask) {
+        if matches!(self, Tool::Delegate | Tool::Task) {
             text = Cow::Owned(format!("{text} {HARD_INPUTS}"));
         }
-        if matches!(self, Tool::Delegate | Tool::RaiseTask | Tool::SetTaskSize) {
+        if matches!(self, Tool::Delegate | Tool::Task) {
             text = Cow::Owned(format!("{text} {}", x100_core::size::guidance()));
         }
         text
@@ -405,86 +378,58 @@ impl Tool {
                 "Cancel a job you scheduled that has not fired for the last time. Returns the \
                  job's id."
             }
-            Tool::RaiseTask => {
-                "Write down a planned task nobody holds yet, to delegate \
-                 later: a part of the work you plan to hand out, or a follow-up under an existing \
-                 epic or story. Put it under the task it belongs to with `parent`. Only the project lead \
-                 puts work at the top of the tree, and while specs are on it links each such \
-                 task to the spec headings it serves with `specs`; subtasks may link headings \
-                 too. A link is `path#anchor`: a Markdown file in the spec folder, from the \
-                 repository's root, and GitHub's anchor of one of its headings, or the code a \
-                 heading starts with (`#prd-12` finds \"PRD-12: Signup\"). It is read on your \
-                 branch's last commit and then on main's, and refused, naming the nearest \
-                 headings, when neither has it. Give it a \
-                 `size` as you write it down. \
-                 Returns the new task's id."
-            }
-            Tool::SearchTasks => {
-                "Find tasks in any state by words in their number, id, title, ask, comments or \
-                 spec links, and by status, assignee (ids or roles), parent, any task they are \
-                 under, spec (a link, a file or an anchor), priority, size, level (epic, story, \
-                 task) or when they were opened. Every filter is optional and they combine; a \
-                 list takes any of its values. The builder's Tasks view filters the same way. \
-                 Returns the matches in opening order, each with its stable roadmap number (T-007), \
-                 id, title, status, parent and assignee, and how many matched in all. Use it to \
-                 check for a duplicate before you raise a task, and to find a planned task's \
-                 number and id before you discard it."
-            }
-            Tool::ReadTask => {
-                "Read one task by its id or number (T-007): what it asks, its status, owner and \
-                 requestor, progress, parent and subtasks, spec links, its whole thread and \
-                 reports, and its files and evidence. Use it to coordinate on a task another \
-                 agent holds."
-            }
-            Tool::CancelTask => {
-                "Cancel a task from any status before Done, with a reason: \
-                 declined, a duplicate (name the survivor: \"duplicate of T-270\"), superseded. \
-                 The Open and Pending tasks under it are cancelled with it; cancel any under it \
-                 In progress or In review first. Its assignee is told if it had started it, and \
-                 nobody if it was Pending. The project lead can cancel anywhere, the task's reviewer \
-                 (whoever assigned it) its own, and others in a branch they hold. Use \
-                 `search_tasks` for the id. The tasks keep their numbers and history."
-            }
-            Tool::ReassignTask => {
-                "Give a task to another agent: one whose run is under yours, or for the project \
-                 lead anyone. Its status stays as it is, In progress or In review included, and \
-                 the new assignee takes over its branch where the old one left it. x100 starts \
-                 the new assignee on it. Use it when its assignee is gone (stopped, held, \
-                 retired) or better placed elsewhere. The task's reviewer or the project lead only."
-            }
-            Tool::StartTask => {
-                "Start a task: Pending → In progress. A task assigned to you is Pending until you \
-                 start it; call this first when you are given one, before any other work on it. \
-                 The project lead also takes up a planned task as the builder's work with it: one at \
-                 the top of the tree that you raised, a follow-up you raised under finished \
-                 work, or a failed builder task left In review that you want to resume. You hold \
-                 it from then on, delegate its parts to fresh agents, whose work lands on main as \
-                 you accept it, and its report goes to the builder. Returns the task's id."
+            Tool::Task => {
+                "Work on the task list, one operation per call, named by its key. `raise`: write \
+                 down a planned task to delegate later, a part of the work you plan to hand out or \
+                 a follow-up, under the task it belongs to with `parent`. Only the project lead \
+                 raises work at the top of the tree. Work at the top, and a follow-up under \
+                 finished work whoever raises it, is the builder's work, Pending with the project \
+                 lead at once: it starts when the lead's next turn's prompt for it is accepted, \
+                 the lead delegates its parts under it, and its report goes to the builder. While specs are on and the project has a spec \
+                 file, a task at the top links the spec headings it serves with `specs`; subtasks \
+                 may link headings too. A link is `path#anchor`: a Markdown file in the spec \
+                 folder, from the repository's root, and GitHub's anchor of one of its headings, \
+                 or the code a heading starts with (`#prd-12` finds \"PRD-12: Signup\"). It is \
+                 read on your branch's last commit and then on main's, and refused, naming the \
+                 nearest headings, when neither has it. Give it a `size` as you write it down. \
+                 `read`: one task by its id or number (T-007): what it asks, its status, owner \
+                 and requestor, progress, parent and subtasks, spec links, its whole thread and \
+                 reports, and its files and evidence. `search`: tasks in any state by words in \
+                 their number, id, title, ask, comments or spec links, and by status, assignee \
+                 (ids or names), parent, any task they are under, spec (a link, a file or an \
+                 anchor), priority, size, level (epic, story, task) or when they were opened; \
+                 every filter is optional and they combine, a list takes any of its values, as \
+                 the builder's Tasks view filters. It returns the matches in opening order, each \
+                 with its roadmap number, id, title, status, parent and assignee, and how many \
+                 matched in all: check for a duplicate before you raise a task, and find a \
+                 planned task's id before you cancel it. `update`: structured fields of a task \
+                 you hold: `progress` (with `done` percent), `effort`, or `specs`, the task's \
+                 spec links as a whole; a text-only `progress` with no `done` or other field is \
+                 a post on the task thread and changes nothing else. The project lead resumes \
+                 its own failed builder task left In review with `update` and its progress. \
+                 `cancel`: a task from any status before Done, with a `reason`: declined, a \
+                 duplicate (name the survivor: \"duplicate of T-270\"), superseded. The Open and \
+                 Pending tasks under it are cancelled with it; cancel any under it In progress \
+                 or In review first. A task you handed on whole comes back to you, to delegate \
+                 again or do. Its assignee is told if it had started it, and nobody if it was \
+                 Pending. The project lead cancels anywhere, the task's reviewer (whoever \
+                 delegated it) its own, and others in a branch they hold. `size`: change the \
+                 size, 1 to 5, of a task you delegated, or raised and have not handed out, and \
+                 say why in `why`: the change shows in the task's timeline with your name. Only \
+                 the task's delegator and the builder may change it. A size 5 is split into \
+                 stories before work starts. `raise`, `update`, `cancel` and `size` return the \
+                 task's id."
             }
             Tool::Post => {
                 "Post text (and optional file attachments) to a task discussion (`tsk_...`, \
                  evidence files share their task's thread), a file (`fil_...`), or the project lead thread \
                  (`lead`, project lead only, with optional `question` decision cards for the \
                  builder). Carries no state change: use `report` to submit work for review, \
-                 `review` to accept or send back, and `update_task` for structured task fields. \
+                 `review` to accept or send back, and `task` with `update` for structured task fields. \
                  Reply to an earlier post or message with `in_reply_to`, and alert agents on \
                  task threads with `mentions` or `@mentions`. On `lead`, ask one decision \
                  per card (2 to 4 options, recommended first), and end non-question statements \
                  with a full stop or say \"No reply needed\". Returns the comment or message id."
-            }
-            Tool::SetTaskSize => {
-                "Change the size, 1 to 5, of a task you delegated, or of a \
-                 task you raised and have not handed out, and say why in `why`: the change shows \
-                 in the task's timeline with your name. Only the task's delegator and the builder \
-                 may change it; anyone else posts on the task. A size 5 is split into stories \
-                 before work starts. Returns the task's id."
-            }
-            Tool::UpdateTask => {
-                "Update structured fields of a task you hold: structured `progress` (with `done` \
-                 percent), `effort`, or `specs`, the task's spec links as a whole. For a text-only note on the \
-                 task, use `post` instead (a text-only `progress` with no `done` or other field \
-                 is recorded as a post on the task thread with no state change). Returns the \
-                 task's id."
             }
             Tool::ReadFile => {
                 "Read one of the project's files by its id (`fil_...`), as a message, a task or a \
@@ -707,8 +652,8 @@ mod tests {
     }
 
     #[test]
-    fn a_work_run_and_the_lead_are_listed_exactly_the_k5b1_tools() {
-        const WORK: [&str; 34] = [
+    fn a_work_run_and_the_lead_are_listed_exactly_the_k5c_tools() {
+        const WORK: [&str; 27] = [
             "delegate",
             "review",
             "read_merge_request",
@@ -717,14 +662,8 @@ mod tests {
             "wait",
             "schedule",
             "cancel_job",
-            "raise_task",
-            "search_tasks",
-            "read_task",
-            "cancel_task",
-            "reassign_task",
-            "start_task",
+            "task",
             "post",
-            "update_task",
             "read_file",
             "add_file",
             "set_preview",
@@ -742,7 +681,6 @@ mod tests {
             "env_http",
             "add_evidence",
             "classify_batch",
-            "set_task_size",
         ];
         const LEAD_ONLY: [&str; 9] = [
             "read_log",
@@ -769,6 +707,12 @@ mod tests {
         for gone in ["form_team", "create_worker", "set_effort", "set_budget"] {
             assert_eq!(Tool::named(gone), None, "`{gone}` is deleted");
         }
+        let task_tools: Vec<&str> = Tool::ALL
+            .into_iter()
+            .map(Tool::name)
+            .filter(|n| n.contains("task"))
+            .collect();
+        assert_eq!(task_tools, ["task"], "one verb works on tasks");
         let delegate = super::super::schema::schema(Tool::Delegate);
         let reuse = &delegate["properties"]["reuse"];
         assert_eq!(

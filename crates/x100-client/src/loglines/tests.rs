@@ -13,7 +13,7 @@ use x100_core::run::Lease;
 use x100_core::skill::{SkillName, SkillOrigin, SkillVersion};
 use x100_core::testing::{commit, fernleaf};
 use x100_core::time::Timestamp;
-use x100_core::tool::ToolCall;
+use x100_core::tool::{TaskOp, ToolCall};
 
 use super::*;
 
@@ -569,12 +569,10 @@ fn different_search_filters_are_distinct_but_log_pages_share_one_count() {
     for query in ["launch", "waitlist"] {
         log.low_tool(
             log.lead,
-            ToolCall::SearchTasks {
-                filter: x100_core::task_search::TaskFilter {
-                    query: Some(query.into()),
-                    ..Default::default()
-                },
-            },
+            ToolCall::Task(TaskOp::Search(x100_core::task_search::TaskFilter {
+                query: Some(query.into()),
+                ..Default::default()
+            })),
         );
     }
     for from in [1, 10] {

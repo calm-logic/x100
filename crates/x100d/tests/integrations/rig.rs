@@ -54,8 +54,7 @@ steps = [{ call = { upsert_homebox = {} } }]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "From: builder\nONLY CHANGE" }
-steps = [{ call = { raise_task = { title = "ONLY CHANGE", ask = "ONLY CHANGE", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
+steps = [{ call = { task = { raise = { title = "ONLY CHANGE", ask = "ONLY CHANGE", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { delegate = { name = "Tech", task = { new = { title = "Build synced change", ask = "A new heading.", attachments = [] } }, effort = "low" } }, save = "change" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "The change is with Tech.", done = 20 } } } },
 ]
@@ -94,8 +93,7 @@ steps = [
 # and again after it.
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "From: builder\nCHANGE AND DEPLOY" }
-steps = [{ call = { raise_task = { title = "CHANGE AND DEPLOY", ask = "CHANGE AND DEPLOY", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
+steps = [{ call = { task = { raise = { title = "CHANGE AND DEPLOY", ask = "CHANGE AND DEPLOY", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { delegate = { name = "Tech", task = { new = { title = "Build the change", ask = "A new heading.", attachments = [] } }, effort = "low" } }, save = "change" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "The change is with Tech.", done = 20 } } } },
 ]

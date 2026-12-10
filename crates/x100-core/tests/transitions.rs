@@ -336,10 +336,6 @@ fn task_transitions() {
         effort: Effort::High,
         ..a.clone()
     };
-    let other = Assignment {
-        assignee: AgentId::from_u128(2),
-        ..a.clone()
-    };
     let done = Report {
         outcome: Outcome::Completed,
         summary: "done".into(),
@@ -384,9 +380,6 @@ fn task_transitions() {
     let discard = E::Reviewed(Verdict::Discard {
         reason: "the other way was faster".into(),
     });
-    let reassigned = E::Reassigned {
-        assignee: AgentId::from_u128(2),
-    };
     let reopened = E::Reopened {
         note: "the builder's comments".into(),
     };
@@ -394,7 +387,6 @@ fn task_transitions() {
         E::Delegated(a.clone()),
         E::Started,
         E::Scheduled,
-        reassigned.clone(),
         cancelled.clone(),
         progress.clone(),
         E::EffortChanged(Effort::High),
@@ -418,7 +410,7 @@ fn task_transitions() {
         (
             S::Pending(a.clone()),
             progress.clone(),
-            S::InProgress(a.clone()),
+            S::Pending(a.clone()),
         ),
         (
             S::Pending(a.clone()),
@@ -426,11 +418,6 @@ fn task_transitions() {
             review(requested),
         ),
         (S::Pending(a.clone()), E::Scheduled, S::Pending(a.clone())),
-        (
-            S::Pending(a.clone()),
-            reassigned.clone(),
-            S::Pending(other.clone()),
-        ),
         (S::Pending(a.clone()), cancelled.clone(), gone.clone()),
         (S::Pending(a.clone()), links.clone(), S::Pending(a.clone())),
         (
@@ -460,22 +447,12 @@ fn task_transitions() {
         ),
         (
             S::InProgress(a.clone()),
-            reassigned.clone(),
-            S::InProgress(other.clone()),
-        ),
-        (
-            S::InProgress(a.clone()),
             E::Reported(done.clone()),
             review(requested),
         ),
         (S::InProgress(a.clone()), cancelled.clone(), gone.clone()),
         (review(requested), links.clone(), review(requested)),
         (review(requested), E::Scheduled, review(requested)),
-        (
-            review(requested),
-            reassigned.clone(),
-            S::InReview(other.clone(), done.clone(), requested),
-        ),
         (review(requested), cancelled.clone(), gone_at_review.clone()),
         (review(requested), discard.clone(), gone_at_review.clone()),
         (
@@ -491,11 +468,6 @@ fn task_transitions() {
         ),
         (review(changes), links.clone(), review(changes)),
         (review(changes), E::Scheduled, review(changes)),
-        (
-            review(changes),
-            reassigned.clone(),
-            S::InReview(other.clone(), done.clone(), changes),
-        ),
         (review(changes), cancelled.clone(), gone_at_review.clone()),
         (review(changes), discard, gone_at_review),
         (review(changes), progress, review(changes)),
@@ -511,11 +483,6 @@ fn task_transitions() {
         ),
         (review(approved), links, review(approved)),
         (review(approved), E::Scheduled, review(approved)),
-        (
-            review(approved),
-            reassigned,
-            S::InReview(other, done.clone(), approved),
-        ),
         (review(approved), merged, S::Done(a.clone(), done.clone())),
         (
             review(approved),
@@ -544,17 +511,21 @@ fn task_transitions() {
 }
 
 #[test]
-fn the_builders_work_starts_at_once_and_an_agents_is_pending() {
+fn every_delegation_opens_pending_the_builders_too_and_only_started_starts_it() {
     use TaskEvent as E;
     use TaskState as S;
     let lead = AgentId::from_u128(1);
     let builders = Assignment::new(Party::Builder, lead, Effort::High);
     assert_eq!(
         TaskState::initial(&x100_core::task::Opening::Delegated(builders.clone())),
-        S::InProgress(builders.clone())
+        S::Pending(builders.clone())
     );
     assert_eq!(
         task::next(&S::Open, &E::Delegated(builders.clone())),
+        Ok(S::Pending(builders.clone()))
+    );
+    assert_eq!(
+        task::next(&S::Pending(builders.clone()), &E::Started),
         Ok(S::InProgress(builders))
     );
     let to_delegator = Assignment::new(Party::Agent(lead), AgentId::from_u128(2), Effort::Low);

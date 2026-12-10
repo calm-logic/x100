@@ -50,7 +50,6 @@ pub(crate) async fn run(
         too_long: start.too_long,
         prompt: Prompt::default(),
         pending_initial: None,
-        accepted: false,
         login: None,
         acting: task,
         turns: 0,

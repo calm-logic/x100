@@ -976,8 +976,8 @@ async fn a_lead_whose_connections_fail_on_a_reflection_keeps_it_and_is_listed_fr
         .await;
     let s = w.state();
     assert!(
-        matches!(s.task(task).unwrap().state, TaskState::InProgress(_)),
-        "the reflection stays with the project lead: {:?}",
+        matches!(&s.task(task).unwrap().state, TaskState::Pending(a) if a.assignee == lead),
+        "the reflection stays Pending with the project lead, since no start took its prompt: {:?}",
         s.task(task).unwrap().state
     );
     assert_eq!(s.open_reflection().map(|r| r.reflection.task), Some(task));

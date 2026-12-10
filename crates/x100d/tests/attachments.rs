@@ -24,8 +24,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "A message from the builder." }
 steps = [
-  { call = { raise_task = { title = "SHIP", ask = "Read the plan.", attachments = ["{{input:Attached}}"], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
+  { call = { task = { raise = { title = "SHIP", ask = "Read the plan.", attachments = ["{{input:Attached}}"], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { post = { to = "lead", text = "{{input}}", attachments = [] } } },
   { call = { delegate = { name = "Tech", task = { new = { title = "Read the plan", ask = "Read the plan attached.", attachments = ["{{input:Attached}}"] } }, effort = "low" } }, save = "it" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Tech reads it.", done = 10 } } } },

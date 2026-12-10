@@ -353,8 +353,7 @@ price = {{ input = 1.0, output = 5.0 }}
 
 [[turn]]
 when = {{ start_pack_contains = "NAME: Lead\n", input_contains = "A message from the builder." }}
-steps = [{{ call = {{ raise_task = {{ title = "Start: build it all", ask = "Start: build it all.", attachments = [], specs = ["specs/request.md#request"] }} }}, save = "requested" }},
-  {{ call = {{ start_task = {{ task = "{{{{requested.task}}}}" }} }} }},
+steps = [{{ call = {{ task = {{ raise = {{ title = "Start: build it all", ask = "Start: build it all.", attachments = [], specs = ["specs/request.md#request"] }} }} }}, save = "requested" }},
   {{ call = {{ delegate = {{ name = "Dev", task = {{ new = {{ title = "plan", ask = "Hand out the work.", attachments = [] }} }}, effort = "low" }} }} }},
   {{ call = {{ report = {{ task = "{{{{requested.task}}}}", outcome = "completed", summary = "Handed to Dev.", coverage = [{{ requirement = "Hand the work out", spec = "specs/request.md#request", met = true, how = "Delegated the work to Dev." }}] }} }} }},
 ]
@@ -658,8 +657,7 @@ price = { input = 1.0, output = 5.0 }
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "A message from the builder." }
-steps = [{ call = { raise_task = { title = "Start: build it", ask = "Start: build it.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
+steps = [{ call = { task = { raise = { title = "Start: build it", ask = "Start: build it.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { delegate = { name = "Dev", task = { new = { title = "build", ask = "Build it.", attachments = [] } }, effort = "low" } } },
   { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Handed to Dev.", coverage = [{ requirement = "Hand out the work", spec = "specs/request.md#request", met = true, how = "Delegated the build to Dev." }] } } },
 ]

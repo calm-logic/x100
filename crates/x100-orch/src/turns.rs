@@ -193,10 +193,10 @@ fn unfinished(state: &ProjectState, agent: AgentId, lease: Lease, waited: bool) 
         Some(t) => a.open_tasks.contains(&t).then_some(t)?,
         None => state.current_task(agent)?.task.id,
     };
-    let to_come = a
-        .inbox
-        .waiting()
-        .any(|i| a.inbox.wakes(i) && a.items.get(&i) == Some(&InboxItem::Task { task }));
+    let to_come = a.inbox.waiting().any(|i| {
+        a.inbox.wakes(i)
+            && matches!(a.items.get(&i), Some(InboxItem::Task { task: t } | InboxItem::Raised { task: t }) if *t == task)
+    });
     let answer_to_come = waited && a.inbox.has_waking_item();
     let steered = a.inbox.unread_steers(lease).next().is_some();
     (!answer_to_come && a.waits.is_empty() && !to_come && !steered).then_some(task)

@@ -383,13 +383,8 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             };
             match opening {
                 Opening::Raised => format!("Raised the task {}{place}", quote(&task.title)),
-                Opening::Delegated(a) if a.starts_at_once() => format!(
-                    "Gave {} the task {}{place}",
-                    n.agent(a.assignee),
-                    quote(&task.title)
-                ),
                 Opening::Delegated(a) => format!(
-                    "Assigned {} the task {}{place}, Pending until it starts it",
+                    "Assigned {} the task {}{place}, Pending until its prompt is accepted",
                     n.agent(a.assignee),
                     quote(&task.title)
                 ),
@@ -988,18 +983,12 @@ fn task_event(n: &Names, task: TaskId, event: &TaskEvent) -> String {
         TaskEvent::BuilderCompleted { commit, .. } => {
             format!("Builder completed {} at {}", n.task(task), commit.0)
         }
-        TaskEvent::Delegated(a) if a.starts_at_once() => {
-            format!("Gave {title} to {}", n.agent(a.assignee))
-        }
         TaskEvent::Delegated(a) => format!(
-            "Assigned {title} to {}, Pending until it starts it",
+            "Assigned {title} to {}, Pending until its prompt is accepted",
             n.agent(a.assignee)
         ),
         TaskEvent::Started => format!("Started {title}: In progress"),
         TaskEvent::Scheduled => format!("Started its assignee on {title}: it had room"),
-        TaskEvent::Reassigned { assignee } => {
-            format!("Gave {title} to {}, its status kept", n.agent(*assignee))
-        }
         TaskEvent::ProgressNoted(p) => match p.done {
             Some(done) => format!(
                 "Progress on {title}, {}%: {}",

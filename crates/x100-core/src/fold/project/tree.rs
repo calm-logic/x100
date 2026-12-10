@@ -108,6 +108,14 @@ impl ProjectState {
             .collect()
     }
 
+    pub fn builders_work(&self, parent: Option<TaskId>) -> bool {
+        parent.is_none_or(|p| {
+            self.ancestry(p)
+                .iter()
+                .all(|t| self.tasks[t].state.is_finished())
+        })
+    }
+
     pub fn level(&self, task: TaskId) -> Option<Level> {
         self.tasks
             .contains_key(&task)

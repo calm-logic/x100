@@ -26,8 +26,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nShip the Fernleaf site" }
 steps = [
-  { call = { raise_task = { title = "Ship the Fernleaf site", ask = "Ship the Fernleaf site: one page and its styles.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
+  { call = { task = { raise = { title = "Ship the Fernleaf site", ask = "Ship the Fernleaf site: one page and its styles.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { post = { to = "lead", text = "Fernleaf is set up. Are the merge review and check settings ready? Choose them in Settings, then say Go ahead.", attachments = [] } }, save = "question" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting for go.", done = 5 } } } },
 ]

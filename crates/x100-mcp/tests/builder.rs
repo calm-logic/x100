@@ -37,9 +37,8 @@ steps = [
   { write = "specs/request.md", content = "# Request\n\n## Request\nWhat the builder asked for.\n" },
   { write = "specs/demo.md", content = "# Demo\n\n## BRD-1: The builder follows the work over MCP\n\n## BRD-4: Who approves a release\nRead the [release guide](https://example.org/guide).\n" },
   { run = "git add specs && (git diff --cached --quiet || git -c user.name=Lead -c user.email=lead@example.invalid commit -qm 'The specs')" },
-  { call = { raise_task = { title = "Build the MCP demo", ask = "Build the MCP demo.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { raise_task = { title = "Demo page", ask = "One page that says hello.", attachments = [], specs = ["specs/demo.md#brd-1"], size = 3 } }, save = "page" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
+  { call = { task = { raise = { title = "Build the MCP demo", ask = "Build the MCP demo.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
+  { call = { task = { raise = { title = "Demo page", ask = "One page that says hello.", attachments = [], specs = ["specs/demo.md#brd-1"], size = 3 } } }, save = "page" },
   { call = { post = { to = "{{page.task}}", text = "Start with the header." } } },
   { call = { post = { to = "lead", text = "Blue or green?", attachments = [] } }, save = "question" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on the colour.", done = 10 } } } },
@@ -500,7 +499,7 @@ async fn the_builder_runs_a_project_over_mcp() {
         .expect("the task is listed");
     assert!(line.contains(" · Demo page · S3"), "{line}");
     let found_line = found.lines().find(|l| l.contains("Demo page")).unwrap();
-    assert!(found_line.trim_end().ends_with("[S3]"), "{found_line}");
+    assert!(found_line.contains("Demo page  [S3]"), "{found_line}");
     let task = call(&mcp, "task", json!({ "task": page })).await;
     assert!(
         task.contains("Priority: normal · Size: 3 (Medium)\n"),
@@ -1355,8 +1354,7 @@ steps = [
   { call = { post = { to = "lead", text = "Setting it up.", attachments = [], in_reply_to = "{{input:Message}}" } } },
   { write = "specs/request.md", content = "# Request\n\n## Request\nWhat the builder asked for.\n" },
   { run = "git add specs && (git diff --cached --quiet || git -c user.name=Lead -c user.email=lead@example.invalid commit -qm 'The specs')" },
-  { call = { raise_task = { title = "Ask me three things", ask = "Ask me three things.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
+  { call = { task = { raise = { title = "Ask me three things", ask = "Ask me three things.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { post = { to = "lead", text = "Which revoke case comes first?", attachments = [] } } },
   { call = { post = { to = "lead", text = "The header is in.", attachments = [] } } },
   { call = { post = { to = "lead", text = "Is the disk alert still on?", attachments = [] } } },
@@ -1955,8 +1953,8 @@ async fn wait_until_inbox_returns_when_a_new_decision_card_arrives() {
 fn throughput_script() -> String {
     let team = "  { call = { delegate = { name = \"Tech\", ";
     assert_eq!(REVIEW.matches(team).count(), 1);
-    let spare = r#"  { call = { raise_task = { title = "Spare page", ask = "A page nobody needs.", attachments = [], parent = "{{input:Task for the builder}}" } }, save = "spare" },
-  { call = { cancel_task = { task = "{{spare.task}}", reason = "One page is enough." } } },
+    let spare = r#"  { call = { task = { raise = { title = "Spare page", ask = "A page nobody needs.", attachments = [], parent = "{{input:Task for the builder}}" } } }, save = "spare" },
+  { call = { task = { cancel = { task = "{{spare.task}}", reason = "One page is enough." } } } },
 "#;
     let script = REVIEW.replacen(team, &format!("{spare}{team}"), 1);
     let first = script.find("[[turn]]").expect("a turn");
@@ -2252,8 +2250,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nShow a thread" }
 steps = [
-  { call = { raise_task = { title = "Show a thread", ask = "Show a thread.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
+  { call = { task = { raise = { title = "Show a thread", ask = "Show a thread.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { post = { to = "lead", text = "Ready to inspect the task.", attachments = [] } } },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting for the inspection request.", done = 5 } } } },
 ]

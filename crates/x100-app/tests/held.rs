@@ -16,7 +16,7 @@ use x100_core::fold::ProjectState;
 use x100_core::id::{ActionId, ProjectId};
 use x100_core::message::Route;
 use x100_core::project::SettingChange;
-use x100_core::tool::ToolCall;
+use x100_core::tool::{TaskOp, ToolCall};
 use x100_proto::{ChangeProjectSetting, CreateProject, ErrorCode, ProjectSource, RpcError};
 
 const MANY: &str = r##"
@@ -63,7 +63,7 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Launch Fernleaf" }
 steps = [
   { call = { post = { to = "lead", text = "Fernleaf it is: a waitlist page for a plant shop.", attachments = [], in_reply_to = "{{input:Message}}" } } },
-  { call = { raise_task = { title = "Launch Fernleaf", ask = "A waitlist page.", attachments = [], specs = ["specs/request.md#request"] } } },
+  { call = { task = { raise = { title = "Launch Fernleaf", ask = "A waitlist page.", attachments = [], specs = ["specs/request.md#request"] } } } },
 ]
 
 [[turn]]
@@ -876,7 +876,7 @@ fn holds_in_the_lead_chat_stay_outside_its_work_group_through_approval_and_denia
                     }
                 )
             })?;
-            let raise = held_call(p, |c| matches!(c, ToolCall::RaiseTask { .. }))?;
+            let raise = held_call(p, |c| matches!(c, ToolCall::Task(TaskOp::Raise { .. })))?;
             Some((post, raise))
         }))
         .expect("two calls are held");
@@ -909,7 +909,7 @@ fn holds_in_the_lead_chat_stay_outside_its_work_group_through_approval_and_denia
         rows.len() == 1 && rows[0].ends_with("held for you")
     };
     shows(&mut vcx, &pane, "both holds show as their own rows", |s| {
-        held(s, "post") && held(s, "raise_task")
+        held(s, "post") && held(s, "task")
     });
     let shown = items(&vcx, &pane);
     assert!(
@@ -931,7 +931,7 @@ fn holds_in_the_lead_chat_stay_outside_its_work_group_through_approval_and_denia
         .expect("approved");
     shows(&mut vcx, &pane, "the approval shows", |s| {
         let rows = action(s, "post");
-        rows.len() == 1 && !rows[0].ends_with("held for you") && held(s, "raise_task")
+        rows.len() == 1 && !rows[0].ends_with("held for you") && held(s, "task")
     });
     run.rt
         .block_on(client.decide_action(project, raise, Decision::Denied))
@@ -941,7 +941,7 @@ fn holds_in_the_lead_chat_stay_outside_its_work_group_through_approval_and_denia
         &pane,
         "the denial shows beside the approval",
         |s| {
-            let (posts, raises) = (action(s, "post"), action(s, "raise_task"));
+            let (posts, raises) = (action(s, "post"), action(s, "task"));
             posts.len() == 1
                 && !posts[0].ends_with("held for you")
                 && raises.len() == 1

@@ -413,7 +413,7 @@ methods! {
     /// by the builder and shows in the task's timeline. A size outside 1 to 5 is
     /// `invalid_params`; an empty reason, or the size the task already has, is `rejected`; a task
     /// that is Done or Discarded is `wrong_state`. The agents change a size with their
-    /// `set_task_size` tool, and only a task's delegator may.
+    /// `task` tool's `size`, and only a task's delegator may.
     ChangeTaskSize, "tasks.set_size", ChangeTaskSize => Done, [NotFound, WrongState, Rejected];
 
     /// The builder approves or cancels a report that waits on its review: the project lead's report on
@@ -429,7 +429,7 @@ methods! {
     /// bucket first: what the Tasks view's chart draws. Worked out by replaying the log, so
     /// nothing of it is stored; a status is the one every interface shows: Open,
     /// Pending, In progress, In review, Done or Cancelled at the bucket's end. Only the tasks `filter`
-    /// passes then are counted: the Tasks view's filter, as `search_tasks` reads it, so a status
+    /// passes then are counted: the Tasks view's filter, as the `task` tool's `search` reads it, so a status
     /// filter keeps the tasks in those statuses at each bucket's end. The bucket follows
     /// the range when `bucket_ms` is left out: an hour for a day, six hours for a week, a day for
     /// a month, and for all of it the smallest of a minute, five, fifteen, an hour, six hours, a

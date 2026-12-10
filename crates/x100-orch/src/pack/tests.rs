@@ -712,7 +712,7 @@ fn lead_pack_warns_against_idle_checking_promises_and_shows_failed_epic_recovery
     );
     assert!(
         lead_init.contains(&format!(
-            "Recovery: call `start_task` on {} to resume it, or `report` to submit a new report directly.",
+            "Recovery: resume {} with `task` `update` and your progress, or `report` to submit a new report directly.",
             f.brief
         )),
         "{lead_init}"
@@ -722,12 +722,12 @@ fn lead_pack_warns_against_idle_checking_promises_and_shows_failed_epic_recovery
 fn call(n: u128, task: TaskId, note: String) -> history::Call {
     history::Call {
         action: x100_core::id::ActionId::from_u128(n),
-        call: x100_core::tool::ToolCall::UpdateTask {
+        call: x100_core::tool::ToolCall::Task(x100_core::tool::TaskOp::Update {
             task,
             progress: Some(x100_core::task::Progress { note, done: None }),
             effort: None,
             specs: None,
-        },
+        }),
         result: Some(Ok("ok".into())),
     }
 }
@@ -744,7 +744,7 @@ fn five_hundred_long_calls_keep_the_newest_and_count_the_rest() {
     assert!(!text.contains("note 0 "));
     assert!(
         text.contains(&format!(
-            "and {} earlier calls: {} update_task",
+            "and {} earlier calls: {} task",
             500 - RECENT_CALLS,
             500 - RECENT_CALLS
         )),
@@ -839,7 +839,7 @@ fn a_start_pack_shows_each_tasks_size_next_to_its_priority() {
 fn every_agent_is_told_to_size_the_tasks_it_raises_or_delegates_with_the_scale() {
     let (f, s) = scenario();
     let said = format!(
-        "Sizing. When you `raise_task` or `delegate` a task, set its `size`. {}",
+        "Sizing. When you raise a task with `task` or `delegate` one, set its `size`. {}",
         x100_core::size::guidance()
     );
     for agent in [f.lead, f.tech, f.backend] {

@@ -20,6 +20,7 @@ use x100_core::party::Actor;
 use x100_core::run::{
     Failure, Handoff, Lease, LeaseEvent, LeaseGrant, OverShare, PlannedReason, RetireReason,
 };
+use x100_core::task::TaskEvent;
 use x100_core::thread::ItemBody;
 use x100_core::time::Timestamp;
 use x100_harness::terminal::Size;
@@ -110,6 +111,7 @@ struct Turn {
     given: Vec<InboxItemId>,
     waits_before: usize,
     last_text: Option<String>,
+    accepted: bool,
 }
 
 struct Open {
@@ -154,7 +156,6 @@ struct Actor_ {
     too_long: Option<TooLong>,
     prompt: Prompt,
     pending_initial: Option<String>,
-    accepted: bool,
     login: Option<crate::sandbox::ShownLogin>,
     acting: Option<TaskId>,
     turns: u32,
@@ -206,11 +207,15 @@ impl Actor_ {
 }
 
 pub(crate) fn prompt_accepted(s: &ProjectState, lease: Lease) -> Events {
-    s.lease(lease)
+    let receipt = s
+        .lease(lease)
         .and_then(|d| x100_core::run::accepting(&d.state, d.receipts))
-        .map(|event| (Actor::Daemon, ProjectEvent::Lease { lease, event }))
-        .into_iter()
-        .collect()
+        .map(|event| (Actor::Daemon, ProjectEvent::Lease { lease, event }));
+    let started = s.starts_on_accept(lease).map(|task| {
+        let event = TaskEvent::Started;
+        (Actor::Daemon, ProjectEvent::Task { task, event })
+    });
+    receipt.into_iter().chain(started).collect()
 }
 
 pub(crate) fn ready_for(
@@ -219,12 +224,11 @@ pub(crate) fn ready_for(
     task: Option<TaskId>,
     items: &[InboxItemId],
 ) -> Result<Ready, String> {
-    let (git, hands_out, refresh, taken_over) = ctx.store.log.with_state(|s| {
+    let (git, hands_out, refresh) = ctx.store.log.with_state(|s| {
         let refresh = task
             .filter(|t| branches::delivered(s, agent, *t, items))
             .map(|t| s.task_branches(t).find(|b| b.worker == agent).map(|b| b.id));
-        let taken_over = task.and_then(|t| s.task(t)).and_then(|r| r.reassigned_from);
-        (git_of(s), s.is_lead(agent), refresh, taken_over)
+        (git_of(s), s.is_lead(agent), refresh)
     });
     if let Some(t) = task {
         return branches::ready_task(
@@ -233,7 +237,6 @@ pub(crate) fn ready_for(
             agent,
             t,
             refresh,
-            taken_over,
             &*ctx.clock,
         );
     }

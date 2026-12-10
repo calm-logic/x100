@@ -11,7 +11,7 @@ use x100_core::settings::DaemonSettings;
 use x100_core::task::Progress;
 use x100_core::testing::fernleaf;
 use x100_core::time::{Clock, FakeClock};
-use x100_core::tool::ToolCall;
+use x100_core::tool::{TaskOp, ToolCall};
 use x100_jobs::Scheduler;
 use x100_store::ProjectStore;
 use x100_vault::Redactor;
@@ -22,7 +22,9 @@ use crate::tools::Tool;
 
 fn note(call: &ToolCall) -> Option<&str> {
     match call {
-        ToolCall::UpdateTask { progress, .. } => progress.as_ref().map(|p| p.note.as_str()),
+        ToolCall::Task(TaskOp::Update { progress, .. }) => {
+            progress.as_ref().map(|p| p.note.as_str())
+        }
         _ => None,
     }
 }
@@ -50,14 +52,16 @@ async fn a_close_waits_for_a_call_admitted_before_it_which_takes_effect_once() {
     let desk = Desk::new(Arc::new(DaemonSettings::default), Redactor::for_values(&[]));
     let lease = f.backend_lease;
     let token = desk.issue(lease, Arc::clone(&ctx)).token;
-    let update = |text: &str| ToolCall::UpdateTask {
-        task: f.api,
-        progress: Some(Progress {
-            note: text.into(),
-            done: Some(Percent::new(90).unwrap()),
-        }),
-        effort: None,
-        specs: None,
+    let update = |text: &str| {
+        ToolCall::Task(TaskOp::Update {
+            task: f.api,
+            progress: Some(Progress {
+                note: text.into(),
+                done: Some(Percent::new(90).unwrap()),
+            }),
+            effort: None,
+            specs: None,
+        })
     };
 
     let (locked, is_locked) = mpsc::channel();
@@ -91,7 +95,7 @@ async fn a_close_waits_for_a_call_admitted_before_it_which_takes_effect_once() {
     reply
         .await
         .expect("the call admitted before the close is carried out");
-    assert_eq!(tool, Tool::UpdateTask);
+    assert_eq!(tool, Tool::Task);
 
     let s = ctx.store.log.state();
     let record = s.action(action).expect("the call's action");
@@ -177,14 +181,14 @@ async fn with_specs_off_no_tool_offers_a_specs_field_and_turning_them_on_offers_
     };
 
     let on = desk.listing(lease, &token).await.unwrap();
-    let update = on
+    let task = on
         .iter()
-        .find(|(tool, _)| *tool == Tool::UpdateTask)
+        .find(|(tool, _)| *tool == Tool::Task)
         .expect("the backend may update its task");
     assert!(
-        update.1["properties"]["specs"].is_object(),
+        task.1["properties"]["update"]["anyOf"][0]["properties"]["specs"].is_object(),
         "{:#}",
-        update.1
+        task.1
     );
 
     set(false);
@@ -201,12 +205,12 @@ async fn with_specs_off_no_tool_offers_a_specs_field_and_turning_them_on_offers_
         .call(
             lease,
             &token,
-            ToolCall::UpdateTask {
+            ToolCall::Task(TaskOp::Update {
                 task: f.api,
                 progress: None,
                 effort: None,
                 specs: Some(vec![]),
-            },
+            }),
         )
         .await
         .unwrap_err();

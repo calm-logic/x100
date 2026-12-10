@@ -32,17 +32,10 @@ steps = [
 
 const REVIEW: &str = r#"
 [[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "Coder finished {F}." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Coder finished B." }
 steps = [
-  { call = { review = { task = "{{{f}.task}}", verdict = "accept" } } },
-  { call = { review = { task = "{{{s}.task}}", verdict = "accept" } } },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Merged {F}, then {S}.", done = 60 } } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "Coder finished {S}." }
-steps = [
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "{S} waits for {F}.", done = 40 } } } },
+  { call = { review = { task = "{{b.task}}", verdict = "accept" } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Merged A, then B.", done = 60 } } } },
 ]
 "#;
 
@@ -51,18 +44,19 @@ const DELEGATE: &str = r#"
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Ship two features" }
 steps = [
   { call = { delegate = { name = "Coder", task = { new = { title = "Feature A", ask = "Build feature A.", attachments = [] } }, effort = "low" } }, save = "a" },
-  { call = { delegate = { name = "Spare", task = { new = { title = "Feature B", ask = "Build feature B.", attachments = [] } }, effort = "low", priority = "{B}" } }, save = "b" },
-  { call = { reassign_task = { task = "{{b.task}}", to = "{{a.agent}}" } } },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder has A and B.", done = 30 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder has A.", done = 30 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Coder finished A." }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { delegate = { reuse = "{{a.run}}", task = { new = { title = "Feature B", ask = "Build feature B.", attachments = [] } }, effort = "low" } }, save = "b" },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder has B.", done = 40 } } } },
 ]
 "#;
 
 const CODER: &str = r#"
-[[turn]]
-when = { start_pack_contains = "NAME: Spare\n" }
-repeat = true
-steps = [{ text = "Tech gave this to Coder." }]
-
 [[turn]]
 when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Feature A" }
 repeat = true
@@ -80,17 +74,8 @@ steps = [
 ]
 "#;
 
-fn script(b_priority: &str, first: &str) -> String {
-    let second = if first == "A" { "B" } else { "A" };
-    let review = REVIEW
-        .replace("{F}", first)
-        .replace("{S}", second)
-        .replace("{f}", &first.to_lowercase())
-        .replace("{s}", &second.to_lowercase());
-    format!(
-        "{HEAD}{review}{}{CODER}",
-        DELEGATE.replace("{B}", b_priority)
-    )
+fn script() -> String {
+    format!("{HEAD}{REVIEW}{DELEGATE}{CODER}")
 }
 
 fn git(dir: &Path, args: &[&str]) -> String {
@@ -227,11 +212,8 @@ fn each_merge_carries_its_own_task(w: &World, coder: AgentId, merges: &[(TaskId,
     );
 }
 
-async fn two_tasks_in_turn(
-    b_priority: &str,
-    first: &str,
-) -> (World, AgentId, Vec<(TaskId, CommitId)>) {
-    let script = script(b_priority, first);
+async fn two_tasks_in_turn() -> (World, AgentId, Vec<(TaskId, CommitId)>) {
+    let script = script();
     let w = World::new(Setup::new(&script)).await;
     w.send("Ship two features").await;
     w.until("both features have landed on main", |s| {
@@ -274,8 +256,8 @@ async fn worked_and_merged(
     assert!(leases[0].ended.is_some_and(|e| e <= leases[1].started));
     assert_eq!(
         merges.iter().map(|(t, _)| *t).collect::<Vec<_>>(),
-        [worked[1], worked[0]],
-        "the task worked second merges first"
+        [worked[0], worked[1]],
+        "each task merges once accepted, in the order worked"
     );
     let git = x100_store::Git::new(w.project_dir());
     assert!(
@@ -289,38 +271,26 @@ async fn worked_and_merged(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_one_slot_worker_does_two_tasks_in_turn_and_each_accept_merges_only_its_own() {
-    let (w, coder, merges) = two_tasks_in_turn("normal", "B").await;
+async fn a_reused_worker_does_two_tasks_in_turn_and_each_accept_merges_only_its_own() {
+    let (w, coder, merges) = two_tasks_in_turn().await;
     worked_and_merged(&w, coder, &merges, ["Feature A", "Feature B"]).await;
-    w.finish().await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn an_urgent_task_waits_for_a_busy_one_slot_worker_and_each_accept_still_merges_only_its_own()
-{
-    let (w, coder, merges) = two_tasks_in_turn("urgent", "B").await;
-    worked_and_merged(&w, coder, &merges, ["Feature A", "Feature B"]).await;
-    let b = task_titled(&w.state(), "Feature B").unwrap();
-    assert!(
-        w.log().iter().any(|e| matches!(
-            &e.event,
-            x100_core::event::ProjectEvent::TaskOpened {
-                task,
-                opening: x100_core::task::Opening::Delegated(_),
-            } if task.id == b
-        )),
-        "B was queued"
-    );
     w.finish().await;
 }
 
 const RESTART_CODER: &str = r#"
 [[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "It took a restart." }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "A is in.", done = 50 } } } },
+]
+
+[[turn]]
 when = { start_pack_contains = "You take over", input_contains = "A task for you: Feature A" }
 repeat = true
 steps = [
   { write = "a2.txt", content = "A, after the restart\n" },
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Coder finished A after the restart." } } },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Coder finished A. It took a restart." } } },
 ]
 
 [[turn]]
@@ -330,18 +300,11 @@ steps = [
   { run = "sleep 600" },
 ]
 
-[[turn]]
-when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Feature B" }
-repeat = true
-steps = [
-  { write = "b.txt", content = "B, by Coder\n" },
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Coder finished B." } } },
-]
 "#;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn after_a_restart_mid_task_a_one_slot_worker_takes_up_both_its_tasks_in_turn() {
-    let script = format!("{HEAD}{}{RESTART_CODER}", DELEGATE.replace("{B}", "normal"));
+async fn after_a_restart_mid_task_a_worker_finishes_it_on_its_branch() {
+    let script = format!("{HEAD}{RESTART_CODER}{DELEGATE}");
     let mut w = World::new(Setup::new(&script)).await;
     w.send("Ship two features").await;
     let wrote = |s: &ProjectState| {
@@ -365,20 +328,19 @@ async fn after_a_restart_mid_task_a_one_slot_worker_takes_up_both_its_tasks_in_t
     }
     let coder = w.agent("Coder");
     w.restart().await;
-    w.until("both features are reported", |s| {
-        reported(s, "Feature A") && reported(s, "Feature B")
+    w.until("Tech accepts A", |s| {
+        task_titled(s, "Feature A")
+            .and_then(|t| s.task(t))
+            .is_some_and(|t| matches!(t.state, TaskState::Done(..)))
     })
     .await;
     let s = w.state();
-    let (a, b) = (
-        task_titled(&s, "Feature A").unwrap(),
-        task_titled(&s, "Feature B").unwrap(),
-    );
+    let a = task_titled(&s, "Feature A").unwrap();
     let leases = leases_of(&s, coder);
     assert_eq!(
         leases.iter().map(|d| d.run.task).collect::<Vec<_>>(),
-        [Some(a), Some(a), Some(b)],
-        "A, A again after the restart, then B"
+        [Some(a), Some(a)],
+        "A, and A again after the restart"
     );
     assert!(matches!(
         &leases[1].grant.why,

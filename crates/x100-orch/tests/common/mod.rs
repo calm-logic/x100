@@ -554,9 +554,16 @@ impl World {
                 handed_from: None,
             }),
         };
+        let started = ProjectEvent::Task {
+            task,
+            event: x100_core::task::TaskEvent::Started,
+        };
         self.store
             .log
-            .append(Actor::Agent(self.lead), opened)
+            .append_all(vec![
+                (Actor::Agent(self.lead), opened),
+                (Actor::Daemon, started),
+            ])
             .expect("the task opens");
         self.say(body).await;
         task

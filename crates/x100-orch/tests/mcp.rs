@@ -151,8 +151,8 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
         let names = delegator.names().await;
         let update = delegator
             .call(
-                "update_task",
-                json!({ "task": tech_task, "progress": { "note": "Half built.", "done": 50 } }),
+                "task",
+                json!({ "update": { "task": tech_task, "progress": { "note": "Half built.", "done": 50 } } }),
             )
             .await;
         let form = delegator
@@ -200,7 +200,7 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
     );
     assert_eq!(
         lead_names.len(),
-        43,
+        36,
         "every tool is offered to the project lead"
     );
     for name in ["thread", "load_skill", "search_log"] {
@@ -229,12 +229,18 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
             "removed tool {removed}"
         );
     }
-    for name in ["search_tasks", "read_task", "cancel_task"] {
-        assert!(
-            lead_names.contains(&name),
-            "the project lead is offered {name}"
-        );
-    }
+    assert!(
+        lead_names.contains(&"task"),
+        "the project lead is offered task"
+    );
+    assert_eq!(
+        lead_names
+            .iter()
+            .filter(|n| n.contains("task"))
+            .collect::<Vec<_>>(),
+        [&"task"],
+        "one task tool"
+    );
 
     assert!(parsed(&note)["message"].is_string(), "{note:?}");
     assert_eq!(parsed(&update)["task"], json!(tech_task));
@@ -259,7 +265,7 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
     );
     let lead_calls = calls_by(&s, w.lead);
     assert!(lead_calls.contains(&(lead_lease, "post".into())));
-    assert!(calls_by(&s, tech).contains(&(tech_lease, "update_task".into())));
+    assert!(calls_by(&s, tech).contains(&(tech_lease, "task".into())));
 
     let seq = s.seq();
     let unknown = lead.call("launch", json!({})).await;

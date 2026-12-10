@@ -106,7 +106,7 @@ pub(crate) fn moved_on(from: Option<TaskId>, to: Option<TaskId>) -> String {
 pub(crate) fn last_turn(reason: PlannedReason, task: Option<TaskId>) -> String {
     let mut text = format!(
         "HAND OFF: this is the last turn of this connection, since {}. Another connection carries the task \
-         on from your records. Bring the task's progress note up to date with update_task: what is \
+         on from your records. Bring the task's progress note up to date with `task` `update`: what is \
          done, what is next, and what was decided. Start no \
          new work, and end the turn once the note is written.",
         planned(reason)

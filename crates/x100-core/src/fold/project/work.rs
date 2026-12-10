@@ -232,7 +232,6 @@ impl ProjectState {
                     at: s.at,
                 }),
                 scheduled: None,
-                reassigned_from: None,
                 seq: self.tasks.len(),
                 progress: None,
                 handed_notes: BTreeMap::new(),
@@ -287,10 +286,7 @@ impl ProjectState {
                     event,
                     TaskEvent::Cancelled { .. } | TaskEvent::SizeSet { .. }
                 )
-                || matches!(
-                    event,
-                    TaskEvent::Delegated(_) | TaskEvent::Reassigned { .. }
-                ))
+                || matches!(event, TaskEvent::Delegated(_)))
         {
             return Err((
                 Some(record),
@@ -330,7 +326,6 @@ impl ProjectState {
             TaskEvent::BuilderReopened => None,
             TaskEvent::Scheduled => next.assignment().map(|a| a.assignee),
             TaskEvent::Delegated(_) if matches!(next, TaskState::Pending(_)) => None,
-            TaskEvent::Reassigned { .. } => rec.state.assignment().map(|a| a.assignee),
             _ if next.assignment().map(|a| a.assignee)
                 != rec.state.assignment().map(|a| a.assignee) =>
             {
@@ -356,7 +351,11 @@ impl ProjectState {
                 ch.part(ProjectPart::Team).record(Record::Agent(was));
             }
             if let Some(now) = after {
-                self.agent_mut(now)?.open_tasks.push(id);
+                let held = &mut self.agent_mut(now)?.open_tasks;
+                match next {
+                    TaskState::Pending(_) => held.insert(0, id),
+                    _ => held.push(id),
+                }
                 ch.part(ProjectPart::Team).record(Record::Agent(now));
             }
         }
@@ -408,10 +407,6 @@ impl ProjectState {
                     });
                 }
             }
-            TaskEvent::Reassigned { .. } => {
-                rec.reassigned_from = rec.state.assignment().map(|a| a.assignee);
-            }
-
             TaskEvent::Reported(report) => {
                 rec.sent_back = None;
                 rec.conflict = None;

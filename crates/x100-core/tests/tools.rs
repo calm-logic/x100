@@ -13,7 +13,7 @@ use x100_core::skill::{SkillChange, SkillName};
 use x100_core::spec::SpecLink;
 use x100_core::task::{Progress, Verdict};
 use x100_core::time::Timestamp;
-use x100_core::tool::{AgentOutcome, Delegated, JobRequest, Proposal, Recipient, ToolCall};
+use x100_core::tool::{AgentOutcome, Delegated, JobRequest, Proposal, Recipient, TaskOp, ToolCall};
 use x100_core::wait::WaitEnd;
 
 fn agent(n: u128) -> AgentId {
@@ -94,7 +94,7 @@ fn every_tool_call_round_trips_inside_an_action() {
         ToolCall::CancelJob {
             job: JobId::from_u128(1),
         },
-        ToolCall::RaiseTask {
+        ToolCall::Task(TaskOp::Raise {
             title: "Bug".into(),
             ask: "Button overlaps.".into(),
             part: None,
@@ -106,10 +106,23 @@ fn every_tool_call_round_trips_inside_an_action() {
             ],
             codebases: vec![],
             size: None,
-        },
-        ToolCall::StartTask {
+        }),
+        ToolCall::Task(TaskOp::Read {
+            task: "T-001".into(),
+        }),
+        ToolCall::Task(TaskOp::Search(x100_core::task_search::TaskFilter {
+            query: Some("login".into()),
+            ..Default::default()
+        })),
+        ToolCall::Task(TaskOp::Cancel {
             task: TaskId::from_u128(1),
-        },
+            reason: "Duplicate of T-002.".into(),
+        }),
+        ToolCall::Task(TaskOp::Size {
+            task: TaskId::from_u128(1),
+            size: x100_core::size::Size::new(3).unwrap(),
+            why: "Smaller than it looked.".into(),
+        }),
         ToolCall::Post {
             to: x100_core::comment::PostTarget::File(FileId::from_u128(2)),
             text: "Replaced the screenshot.".into(),
@@ -120,12 +133,12 @@ fn every_tool_call_round_trips_inside_an_action() {
             mentions: vec![],
             question: None,
         },
-        ToolCall::UpdateTask {
+        ToolCall::Task(TaskOp::Update {
             task: TaskId::from_u128(1),
             progress: Some(progress),
             effort: Some(Effort::Max),
             specs: Some(vec![SpecLink::parse("specs/brief.md#goals").unwrap()]),
-        },
+        }),
         ToolCall::AddFile {
             name: "shot.png".into(),
             media_type: "image/png".into(),

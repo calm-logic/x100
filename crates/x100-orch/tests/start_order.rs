@@ -63,7 +63,7 @@ steps = [{ text = "Noted." }]
 when = { input_contains = "long-one" }
 steps = [
   { windows = [{ name = "5-hour", used = 96, resets_in_secs = 3600 }, { name = "7-day", used = 41, resets_in_secs = 360000 }] },
-  { call = { update_task = { task = "{{input:Task}}", progress = { note = "Half built.", done = 50 } } } },
+  { call = { task = { update = { task = "{{input:Task}}", progress = { note = "Half built.", done = 50 } } } } },
 ]
 
 [[turn]]

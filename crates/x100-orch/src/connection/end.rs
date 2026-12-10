@@ -181,6 +181,7 @@ impl Actor_ {
             given: Vec::new(),
             waits_before: 0,
             last_text: None,
+            accepted: false,
         });
         self.turns += 1;
         self.thread_item(ItemBody::TurnStarted).await;

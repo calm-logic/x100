@@ -93,7 +93,7 @@ impl Log {
         let serves = parent
             .is_none()
             .then(|| SpecLink::parse("specs/brief.md#waitlist").unwrap());
-        let started = matches!(&opening, Opening::Delegated(a) if !a.starts_at_once());
+        let started = matches!(&opening, Opening::Delegated(_));
         self.push(ProjectEvent::TaskOpened {
             task: task(id, parent, serves),
             opening,
@@ -260,6 +260,7 @@ fn status_rolls_up_from_the_most_live_task_in_a_branch() {
     assert_eq!(log.phase(EPIC), Phase::Planned, "all of it is planned");
 
     log.task(EPIC, TaskEvent::Delegated(assignment(Party::Builder, LEAD)));
+    log.task(EPIC, TaskEvent::Started);
     log.task(
         STORY,
         TaskEvent::Delegated(assignment(Party::Agent(LEAD), TECH)),
@@ -289,6 +290,7 @@ fn status_rolls_up_from_the_most_live_task_in_a_branch() {
         "a planned idea under finished work keeps its branch out of done"
     );
     log.task(IDEA, TaskEvent::Delegated(assignment(Party::Builder, LEAD)));
+    log.task(IDEA, TaskEvent::Started);
     assert_eq!(
         log.phase(EPIC),
         Phase::Active,

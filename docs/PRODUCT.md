@@ -105,12 +105,14 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    2026-12-01:** scheduling is x100's job, not the delegators'. Every task delegated is Pending, with nothing
    delivered and no branch made, and the delegator is told it starts when there is room (a fresh agent has no queue to give it a place in). x100 starts each agent on its Pending work
    as it has room, one task at a time (the rule was 1 In progress and 3 In review; one task at a time by the
-   owner's plan of record, 2026-12-05, sections 15 and 15.1): urgent first, then normal, then later, and the one assigned first within each. The agent calls
-   `start_task`, which makes it In progress; `start_task` on a task already In progress and its own changes
-   nothing and says so. A `report` on a task already Done says it is done and merged, and that `post` tells the
-   builder. Changes requested always go to their assignee.
-   A task can be cancelled with `cancel_task` from any status, and given to another agent with `reassign_task`,
-   its status kept. Workers are told to report a task failed only for a real blocker, never to put work off.
+   owner's plan of record, 2026-12-05, sections 15 and 15.1): urgent first, then normal, then later, and the one assigned first within each. No
+   tool starts a task: it goes In progress in the same commit as the acceptance of the prompt of the agent's run
+   that acts for it, and a run that dies before its prompt is accepted leaves the task Pending, with no failure
+   counted (the owner's plan of record, 2026-12-08, K5 item 14). A task the project lead raises at the top of the
+   tree or under finished work, and a task the builder creates, is Pending with the project lead at once and
+   starts on its next accepted prompt that acts for it. A `report` on a task already Done says it is done and
+   merged, and that `post` tells the builder. Changes requested always go to their assignee.
+   A task can be cancelled with `task { cancel }` from any status; no tool hands a task to another agent. Workers are told to report a task failed only for a real blocker, never to put work off.
    A reuse is refused as busy while the agent has any run open or any task open or waiting for it, and nothing is
    queued: the refusal says a fresh delegation works (plan of record, 2026-12-05, section 15.1 point 2; one assignment at a time, the Sonnet
    check's change 7 adopted by the owner, 2026-12-08). A scheduled `delegate { reuse }` is held to the same rule
@@ -346,7 +348,7 @@ Each item is tagged:
   agent's supervisor or the builder reaches it on its next tool result while it works, as a steer. A stop ends
   the running turn. **proposed** A wait that has heard nothing for four minutes says so and is called again;
   after half an hour of nothing the turn ends and the next item starts a new one as before. Stopping a running
-  turn is owned by the builder's Stop turn (`agents.interrupt_turn`) or task cancellation (`cancel_task`), never by
+  turn is owned by the builder's Stop turn (`agents.interrupt_turn`) or task cancellation (`task { cancel }`), never by
   `post`. An agent that handed its task on can wait in it for the report.
 - **v1** **decided (owner, 2026-11-28; reworded with the inbox wait, 2026-12-01)** A `wait` while something
   already waits in the inbox is over at once: there is nothing to wait for, and what is there comes to the agent
@@ -467,18 +469,18 @@ Each item is tagged:
   per worker that folds, its tasks grouped under the tasks they are under, each a bar from when its work started to
   when it finished, and the work not started after now in the order it will run, urgent first; it scrolls sideways.
   The chart stacks the tasks the filter passes by the status each had at the end of each bar, over 24 hours, 7 days,
-  30 days or the project's whole life, the bar's length following the range. The agents' `search_tasks` and the
+  30 days or the project's whole life, the bar's length following the range. The agents' `task { search }` and the
   builder's MCP `tasks` take the same filter (owner: "give task filter and free-form search functionality to agents
   in both MCPs"), and MCP `tasks_over_time` reads the chart's numbers.
-- **v1** Every agent raises tasks with `raise_task`. The builder can also create tasks directly over MCP or ask the
-  project lead through project chat. An agent's own structured progress goes to `update_task` (text-only progress
+- **v1** Every agent raises tasks with `task { raise }`. The builder can also create tasks directly over MCP or ask the
+  project lead through project chat. An agent's own structured progress goes to `task { update }` (text-only progress
   notes become a task `post`), and a bug or follow-up it finds goes into a task it raises or to its delegator via
   `message`, `post` or its `report`.
-- **v1** Use `search_tasks` with `status: ["open"]` to find a planned task's roadmap number and id, and
-  `search_tasks` again to check for a duplicate before raising one: it filters by words (in the title,
+- **v1** Use `task { search }` with `status: ["open"]` to find a planned task's roadmap number and id, and
+  `task { search }` again to check for a duplicate before raising one: it filters by words (in the title,
   description and comments), status, assignees, parent, any task above, spec, priorities, sizes, levels and when a
-  task was opened, across every state, as the Tasks tab does. `read_task` reads one task in full by id or number. The project lead can
-  call `cancel_task` anywhere, a task's reviewer on its own tasks, and other agents in a branch they hold or
+  task was opened, across every state, as the Tasks tab does. `task { read }` reads one task in full by id or number. The project lead can
+  call `task { cancel }` anywhere, a task's reviewer on its own tasks, and other agents in a branch they hold or
   where they hand out the task. A cancel takes the Open and Pending tasks under it, with a reason that stays in
   the Log and task details; a duplicate names its survivor ("duplicate of T-270"). Numbers keep their original
   opening order, including cancelled tasks. A cancelled task stays in the roadmap as Cancelled, with any
@@ -487,12 +489,12 @@ Each item is tagged:
   uncertain it is, the back-and-forth it will need and what it depends on. 1 is very simple (a contained change
   with one obvious way to do it), 2 simple, 3 medium, 4 complex and 5 very complex, which is split into stories
   before work starts; the five lines are written once, in `x100_core::size`, and the tool descriptions and the
-  project lead's and leads' instructions quote them. Whoever raises or delegates a task sets its size (`raise_task` and
+  project lead's and leads' instructions quote them. Whoever raises or delegates a task sets its size (`task { raise }` and
   `delegate` take an optional `size`), and only its delegator, or the builder, changes it later: an agent with
-  `set_task_size`, the builder with the `tasks.set_size` call or MCP's `set_task_size`, each with a reason. A
+  `task { size }`, the builder with the `tasks.set_size` call or MCP's `set_task_size`, each with a reason. A
   change by anyone else is refused, and so is a number outside 1 to 5. Each set and change is an entry in the
   task's timeline with who made it and why. The size shows next to the priority in the task lists of agents' start
-  packs, in MCP `tasks` and `task`, and in `read_task` and `search_tasks`; the desktop and terminal badge ("S3") is
+  packs, in MCP `tasks` and `task`, and in `task { read }` and `task { search }`; the desktop and terminal badge ("S3") is
   built on the same record. Size is stored with what happened to the task (turns, send-backs, time to Done) so
   routing and staffing can learn from it later; nothing reads it to decide anything yet.
 - **v1** The builder sees the project's **tasks over time** (PRD-119, owner request, 2026-12-01): for each day or
