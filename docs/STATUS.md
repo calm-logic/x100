@@ -60,6 +60,14 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     fail on ebaebfc4, each for a behaviour reason (a resumable gone session, an admitted reuse twice, no reason in
     the pack, the reuse on the cheaper model, an admitted schedule, an error for the non-owner, no note to the
     scheduler twice), and the new client and x100d tests fail on the old sort and the old default.
+  - The orchestrator's run of 8064e02f. `cargo build --workspace` passes. The full nextest run passed 1,913 of
+    1,930 with 40 skipped and 17 failed, while other work held the load average between 55 and 100. A previous
+    attempt at the same commit was stopped after it drove the load average to about 740. Each failure, apart
+    from the objective test, ran alone three times on a quiet machine (load average about 1) and passed 3 of 3:
+    daemon_socket, fernleaf `runs_list`, gate, handoff, handoff_restart, four integrations, two process, two
+    terminal and triage tests. The objective test was not rerun because the owner is removing the feature.
+    `cargo test --workspace --doc`, clippy at eight jobs and `cargo fmt --check` pass. So the 16 are failures
+    under load, not shown to be caused by this change.
   - Checked on Linux under WSL2, not verified on macOS.
 
 - **K5b2, reuse of a finished child run, child-run discovery and the delegation bounds (2026-12-09).** Built on
