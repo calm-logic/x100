@@ -5,6 +5,41 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The objective removed (owner, 2026-12-09).** On `t3/c2975b97` after a727a922. The owner's decision, "remove the
+  test and the 'objective' feature", overrides the decided paragraphs of 2026-11-17 that described it.
+  - Gone: `x100-core::objective` (the setting, `Direction`, `EvalOutcome`, the round machine and its states), the
+    events `ObjectiveSet`, `ObjectiveCleared`, `RoundOpened` and `Round`, the rounds fold, `Project.objective`,
+    the score signals (`ScoreRose`, `ScoreFell`, `ScoreStalled`, `Stall`), the triggers `RoundEnd` and `Stalled`
+    with their settings `at_round_end` and `when_stalled`, `InboxItem::Scored`, `ProjectRoutine::RoundTime`,
+    `Incompatible::RoundOver`, `RoomWait::RoundEnd` and `MachineKind::Round`. In the daemon: the round loop and
+    the scorer (`x100-orch::rounds`, most of `eval.rs`), the hidden directory and the store's scrubbing of the
+    hidden command, the router's round budget, the start pack's OBJECTIVE section and `projects.set_objective`.
+    In the clients: Settings' objective part and the Budget tab's rounds, curve and table in the app and the
+    terminal interface, `x100-client::objective`, the wording of the removed events, triggers and items. About
+    8,300 lines of code and tests.
+  - Reflection now starts by itself only after the builder's task is accepted and on the schedule, with Reflect
+    now as before. A new project has the first on and no schedule.
+  - The benchmark keeps its climb without the daemon: the runner copies the suite into the run's own `hidden`
+    directory, scores main each time the team comes to rest (quiet 3 s on the fake harness, 30 minutes on a real
+    one) in a bubblewrap sandbox of its own, and sends the project lead the score as the builder's message, the
+    text solo gets as input. No round budget is left anywhere; the pilot's warning about rounds ended by their
+    budget went with it. On the fake harness the evolving arm differs from the fixed one only by its reflections'
+    cost, five rounds of sixty cents against six of fifty, since a reflection cannot change scripted work. The
+    product build's fake runs gave fixed 34.0 (45.3%) and evolving 31.8 (42.4%), both ending at 15 of 25.
+  - Tests: 63 test functions deleted with the feature, two of them kept in a shorter form under new names
+    (`a_reflection_held_alone_queues_as_the_leads_work`, `the_plan_says_where_the_suite_belongs_first`), and the
+    summary parser's test moved to `x100-bench`. The bench tests were rewritten for the runner's rounds.
+  - Checks. `cargo build --workspace`, `cargo clippy --workspace --all-targets -- -D warnings` and
+    `cargo fmt --check` pass. Nextest, one crate at a time: x100-core 279, x100-router 41, x100-store 94 (with the
+    new fixtures), x100-orch 446, x100-client 112, x100-mcp 32, x100d 179, x100-tui 87, x100-app 149,
+    x100-proto 25, x100-bench 23 in the default profile and 15 in the bench profile (climb, endings, reach, fair,
+    suite). None skipped through `X100_SKIP`; `#[ignore]` tests were not run, except `print_reference`, whose
+    output PROTOCOL.md holds. The stored-log fixtures were written again as `5d64710d` (11e0b113 deleted) and the
+    round trip passes. `scripts/test.sh` as a whole was not run. Not verified on macOS.
+  - Screenshots: the `climb-*` screenshots, `capture-climb.sh` and `climb.toml` are deleted. `reflection.toml`
+    and `capture-reflection.sh` now play a builder's task that is accepted and reflected on, and the five
+    `reflection-*` shots were retaken and looked at. The terminal interface's `settings.txt` and
+    `settings-bounds.txt` were written again by its tests with `X100_SCREENS`.
 - **K5b2 repair batch (2026-12-09).** On `t3/8b9570fa` after ebaebfc4, from the independent review's "accept after
   fixes" and the orchestrator's full run (1917 of 1918), with two owner decisions of 2026-12-09.
   - Scheduled delegations. `ProjectState::over_bounds` is the one check of `max_delegation_depth` and
@@ -4766,7 +4801,7 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   (but the $1 lead minimum, below), reshaping under pause or stop, R8's pause, stop and needs-you choices, R2's
   reflection defaults and R6b's roadmap stand as built. The project lead's rating rates each new task of the builder's,
   not only the first message, and only while the chat picker is on Automatic (built). The pilot spends $150 with
-  no decision model, and a round's reporting turn may finish past its budget, counted in the score (not built
+  no decision model (not built
   yet: see `docs/BENCHMARK.md`, "The pilot, prepared and not run"). The Preview tab on Linux stays a link unless
   the builder installs `libwebkit2gtk-4.1-dev`. Unanswered messages keep the reminders and the notice; a message
   that asks nothing ("No reply needed") never counts as unanswered; at the limit the builder is only told (built).
@@ -4805,13 +4840,14 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   - Solo runs outside x100, as one harness on x100's driver, sandbox, vault, proxy and gate rules, rather than as a
     project lead told to form no team, which nothing would enforce: the project lead always works through a lead.
   - The suite has 25 scenarios, not about 60, each checked by hand against a reference solution.
-  - The setup pause: once the project lead has set the project up the runner pauses it, sets the objective, puts the suite
-    in place and resumes, so every arm's round 1 starts the same way.
+  - Rounds without an objective (the objective removed by the owner, 2026-12-09): the runner scores main each
+    time the team comes to rest and sends the project lead the score as the builder's message, the text solo is
+    given as its next turn's input.
   - The operator script's answers: "High risk only"; one fixed sentence for a question; held actions denied
     (for solo, its requests out that would be held); held merges approved; a fixed nudge for a task given up or a
     message left unanswered; lead and lab budgets left to the project lead.
   - A run killed part way starts again from nothing rather than resuming.
-  - A round still open at the end is not scored.
+  - At the budget the runner scores once more if anything was spent since the last score.
   - Rounds scored past the budget are kept in the record and left out of every number.
   - The suite's waiting (rewritten in round 2): the scorer waits on the page's own work, not a fixed patience. A
     step that acts waits until the page has nothing in flight and has not changed for a tenth of a second; a
@@ -4829,15 +4865,12 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   - New in round 2: a score above the suite's size or below nothing is refused as a broken eval's, not clamped.
   - New in round 2: the brief now says the heading is an `h1`, ids count from 1, the author may be left out,
     `#books` and `#on-loan` hold only their items, and no button is ever disabled.
-  - New in round 2: the pilot's plan warns when any round ended by its budget or the median round spent four
-    fifths of its round's budget or more. A solo round counts as ended by its budget only when its own round's
-    budget stopped it.
   - New in round 2: the check's test runs on a small task of its own, the product build with one scenario per
     part of the reference solution and the team script's score thresholds rewritten to match, its four runs at
     once; the product build's suite is proved apart, part by part.
   - New in round 3, with R7 on main: both x100 arms set which merges wait to none, stated rather than left to
     follow "High risk only" (which gives the same), so a later build's reading of an unset rule cannot change a
-    run; and no check command, so the score is the objective's eval alone. Held merges would be approved unread,
+    run; and no check command, so the score is the runner's eval alone. Held merges would be approved unread,
     so holding them would only add acts and waiting to the x100 arms. A check that could not run, which cannot
     arise without a check command, has no rule in the product build's script and would end a run blocked.
 - **Pending, the owner's: the helper's memory.** Spike S2's subagent measured about 260 MiB PSS (160 MiB
@@ -4909,11 +4942,6 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   from one and the time from the other. A project lead with no task that hits a limit has no test of its own. The
   test that restarts the daemon on the real clock takes about a minute and allows 20 s for the queue to form.
   The Budget tab's bars for memory and disk show no mark at the floor.
-- **Objective (R1):** with `run_without_sandbox` on, the eval runs uncontained and nothing is hidden from
-  drivers. An eval given the network under bubblewrap has the host's own, loopback included. A round that ends
-  by its budget or time is scored on main as the project lead last reported it.
-  The round machine is checked by an exhaustive table of its states and events, not by a Stateright model. The
-  daemon's message when it reaps a killed daemon's eval calls it a driver.
 - **Task tree (R6a):** a builder's message the project lead leaves unanswered is handled by the coordinator's
   rule, which the owner kept on 2026-11-28. A project lead that keeps ignoring one gets as many reminders as a
   stalled task gets nudges, and then the builder is told in the chat; the request itself is still not opened as
@@ -4940,9 +4968,9 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   thanks after a report reads as a correction. A steering comment is read the same way: by where the builder
   wrote, and an answer in a thread is no signal whatever it says. x100 records no kind of task; position and
   effort stand in for one when cost is weighed. A turn's cost goes to the task its agent held as current when
-  the turn began, so a reflection handled in the same turn as a round's task is charged to that task. Nothing
-  but the project's and the round's budgets bounds what reflection spends: one runs at a time, none starts
-  without a new signal, and a flat score alone is new every second round. Old projects have every trigger off,
+  the turn began, so a reflection handled in the same turn as another task is charged to that task. Nothing
+  but the project's budget bounds what reflection spends: one runs at a time and none starts without a new
+  signal. Old projects have every trigger off,
   as their logs meant. The open choices are under [Open questions](#open-questions).
 - **The project lead's rating (R5) and the project lead reshaping the team (R3):** both are gone since K5b1
   (the rating by the owner's answer Q8, 2026-12-08; the team by the owner's plan of record, 2026-12-05, section 15),
@@ -4974,18 +5002,15 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   happen (a job cancelled) is refused, as become impossible, and a turn whose only wait was so refused still
   counts as one without progress. The item that the wait is over says only that it is, not what came of it: the
   wait's answer says that.
-- **The benchmark's runner (R4):** a round's budget is R1's, and a round that spends it ends before the project lead
-  reports, so its work is not on main when it is scored. The first builder and the first verifier each saw it on
-  the fake harness: with a round budget of $0.50 every round ended by its budget and the scores lagged a round (0,
-  8, 8, 15, 15, 15). The runner records how each round ended, the report counts those ended by their budget, and
-  the pilot's plan warns; whether R1's rule should let a round's reporting turn finish is the owner's to decide.
-  Hosted CI: `.github/workflows/ci.yml` sets `X100_REQUIRE_SANDBOX` and `X100_REQUIRE_SESSION_BUS` on Linux but not
+- **The benchmark's runner (R4):** with the objective removed (owner, 2026-12-09), a round of an x100 arm ends
+  when its team comes to rest and the runner has waited its quiet time (3 s on the fake harness, 30 minutes on a
+  real one), so a real run waits that long before each score. Hosted CI: `.github/workflows/ci.yml` sets `X100_REQUIRE_SANDBOX` and `X100_REQUIRE_SESSION_BUS` on Linux but not
   `X100_REQUIRE_BROWSER`, so as it stands R4's browser tests run on the hosted Linux runner if a browser is found
   there (GitHub's Ubuntu image carries Google Chrome at `/opt/google/chrome/chrome`) and fail if it does not start
   inside bubblewrap, and skip with a note if none is found; on macOS they skip, since there is no bubblewrap. The
   tests that need neither (the report's numbers, the brief against the suite, the pilot's refusal, the unit tests)
   run on both. Nobody has run the workflow on R4's branch. The solo agent's commands are not put to the gate, a
-  request out is judged with no decision model, and the round's budget interrupts its one turn: the full list is in
+  request out is judged with no decision model, and the run's budget interrupts its turn: the full list is in
   `docs/BENCHMARK.md`, "The arms". `x100-bench`'s `team.rs`, `score.rs` and `report.rs` are over 600 lines.
 - **x100 builds x100 (R12):** what the first part left, each with what is recommended.
   - A reflection's driver failures fail the builder's task. A reflection is the project lead's current task only while it

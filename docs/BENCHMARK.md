@@ -83,7 +83,7 @@ direct measure of breaking a plateau. Every figure is the median of three runs, 
 
 1. **Solo.** One coding agent with the whole budget and a loop that says "improve the score".
 2. **x100, fixed team.** Reflection off: the project lead delegates as its brief and its first plan say.
-3. **x100, evolving.** The project lead reflects at every round and on a stall, and delegates differently after.
+3. **x100, evolving.** The project lead reflects after each accepted task, and delegates differently after.
 4. **Each competitor**, set up as its own documentation recommends.
 
 Arm 3 against arm 2 is the result that shows whether x100's mechanism works. Arm 3 against arm 1 shows whether
@@ -132,14 +132,15 @@ carries across projects once that exists.
 
 None of this exists yet. It is the same work as closing the learning loop.
 
-1. **A project objective.** An eval command the daemon runs outside the sandboxes, whose result is an event and
-   shows in the app as a curve.
-2. **Rounds.** A boundary at which work is merged, the eval runs and the project lead is woken with the result.
-3. **Reflection without a button.** The project lead reflects at each round and when a score stalls. Built by R2, with
-   the outcome signals it reflects on.
+1. **A score from outside the project.** R1 built it into the daemon as a project's objective; the owner removed
+   the objective on 2026-12-09, so the runner scores the project's main branch itself, in a sandbox of its own,
+   and draws the curve.
+2. **Rounds.** The runner's own: each time the team comes to rest, the runner scores main and tells the project
+   lead the result in a message.
+3. **Reflection without a button.** The project lead reflects after the builder's task is accepted and on a
+   schedule. Built by R2, with the outcome signals it reflects on.
 4. **The project lead applies team changes itself** in a project that allows it. Built by R3, then removed with the
    team itself (owner's plan of record, 2026-12-05, section 15): a reflection now changes how the project lead delegates.
-5. **A round's budget,** so one round cannot spend the run.
 6. **A runner** that drives each arm from the operator script and collects scores and usage. Built by R4.
 
 ## The runner, as built in R4
@@ -161,26 +162,25 @@ none of the daemon's internals.
   for the pilot (`--attach SOCKET`), since that daemon holds the credential the operator connected.
 - **The project.** The runner copies the task's starting state into the run's directory, writes the brief as the
   spec `specs/request.md` under the heading "Request", and creates the project on it, with the arm's settings, so
-  the project lead has a spec heading to link its task at the top to. It sends the brief as the operator's first message. Once the project lead has set the
-  project up, the runner pauses the project, sets the objective, copies the suite into the objective's hidden
-  directory and resumes. The pause makes every arm start the same way: the project lead holds the brief's task when
-  round 1 opens, and no round can end before the suite is in place.
-- **The objective.** The command is the runner's own copy of itself, `x100-bench score`, given the hidden
-  directory, the copy of main and the browser. The daemon shows that copy and the browser's directory to every
-  sandbox through its `sandbox_programs` setting, so the eval can run them; agents see them too, which gives them
-  a browser and a program that holds nothing of the suite (a test checks the copy for a line of the suite).
-- **What ends a run, each named in its result.** *Budget*: the project's budget is reached, no agent is at work
-  and no round waits for its score. A turn running when the budget is reached finishes, as R1 lets it. *Idle*:
-  nothing ran and nothing happened for a while (ten seconds on the fake clock, thirty minutes on a real
-  provider) with money left. *Blocked*: something waits for the builder that the operator's script has no answer
+  the project lead has a spec heading to link its task at the top to. It sends the brief as the operator's first message, and copies the suite into a
+  directory of the run's own, `hidden`, which only the builder's user can read and no sandbox of the project shows.
+- **The rounds** (proposed, 2026-12-09, the objective removed by the owner). Each time no agent is at work and
+  nothing has changed for a quiet time (three seconds on the fake harness, thirty minutes on a real provider),
+  the runner scores the project's main branch: `git archive` of the checkout's `HEAD` into `evals/<round>/main`
+  in the run's directory, and the runner's own copy of itself, `x100-bench score`, given the hidden directory,
+  the copy of main and the browser, in a bubblewrap sandbox of its own with no network but loopback. It records
+  the round, then sends the project lead, as the builder's message, "Round N. Improve the score.", the best so
+  far and the last round's public summary, the text solo is given. The daemon shows the runner's copy and the
+  browser's directory to every sandbox through its `sandbox_programs` setting, so agents get a browser and a
+  program that holds nothing of the suite (a test checks the copy for a line of the suite).
+- **What ends a run, each named in its result.** *Budget*: the project's budget is reached and no agent is at
+  work; if anything was spent since the last score, main is scored once more first. A turn running when the
+  budget is reached finishes. *Idle*: the team came to rest and nothing was spent since the last score, with
+  money left. *Blocked*: something waits for the builder that the operator's script has no answer
   for; the run ends at once and says what. *Wall clock*: the run passed its limit (30 minutes on the fake
   harness, 12 hours on a real provider). *Failed*: the run could not go on, such as when its daemon went away.
-- **How each round ended** is in the result: the project lead reported, the solo agent ended its turn, it spent its
-  round's budget first, its time ran out, or it was open when the run ended. The report counts, for each run, the
-  rounds that ended by their budget (R4 round 2, 2026-11-19): such a round ends before the project lead reports, so its
-  work is not on main when it is scored and the score lags a round.
-- **A round left open at the end** is not scored. Main changes only when a round ends with the project lead's report,
-  so the open round's main is the last scored round's, and scoring it would add a point at the same score.
+- **How each round ended** is in the result: the team came to rest, the solo agent ended its turn, or the run
+  spent its budget.
 - **A run killed part way** leaves `running.json` and no result, so it is told from a finished one. It is not
   resumed: a curve pieced together from two runs would be neither. The next run of the same arm and number stops
   the daemon `running.json` names, if that process is still a daemon on the run's data directory, empties the
@@ -203,7 +203,7 @@ waited. The script holds no design hints.
 
 ### The arms
 
-Each arm is a named set of settings, the same budget, round budget, model and approval level for all three.
+Each arm is a named set of settings, the same budget, model and approval level for all three.
 
 **The x100 arms' review settings** (R4 round 3, 2026-11-19) are the same for both and stated, not left unset: no
 merge waits for the builder (`review.merges` set to off), and no check command. Unset, which merges wait would
@@ -211,22 +211,21 @@ follow the approval level, and at "High risk only" none does, so the numbers are
 is set so that a later build's reading of an unset rule cannot change a run, and the run's `result.json` records
 it. None waits because nobody reads a merge in a run: the operator's script would answer each one unread, which
 would add acts and waiting to the x100 arms and no judgement, and solo has no merge to hold. No check command is
-set because the score is the objective's eval alone, and a check would be a second gate the task does not
+set because the score is the runner's eval alone, and a check would be a second gate the task does not
 define.
 
 | Arm | What runs | Settings that differ |
 |---|---|---|
 | Solo | One coding agent, outside x100 | No project. One agent, one sandbox, a loop |
 | Fixed team | x100 | Reflection off: no trigger, no schedule |
-| Evolving | x100 | Reflection at a round's end, on a stall and after accepted work |
+| Evolving | x100 | Reflection after accepted work, as a new project has it |
 
 Solo runs outside x100, because x100's project lead always delegates (decided by the owner on 2026-11-14), so no
 x100 project is one agent, and asking the project lead not to delegate would not be enforced.
 The runner drives one harness itself, through the same harness adapters (`x100-harness`) and the same sandbox
 (`x100-sandbox`) the daemon uses: the agent is told the brief once, and each round is one turn, "Round N.
-Improve the score.", with the best so far and the last round's public summary. A round's budget, or the run's,
-interrupts the turn, which is how x100's budgets stop new turns when a round is one turn. After each turn the
-runner commits the work and scores the commit as the daemon scores main: a clean copy, in a sandbox of its own,
+Improve the score.", with the best so far and the last round's public summary. The run's budget interrupts the
+turn. After each turn the runner commits the work and scores the commit as it scores an x100 arm's main: a clean copy, in a sandbox of its own,
 the only one shown the suite. On the fake harness the agent is the fake harness. On the pilot it is Claude Code
 headless.
 
@@ -262,7 +261,7 @@ The solo arm still differs from the x100 arms in these ways, which the report sh
 
 
 A test compares the arms' recorded settings: the two x100 projects are equal but for their reflection settings,
-both hold the review settings above as the daemon reports them, and all three share budget, round budget, harness
+both hold the review settings above as the daemon reports them, and all three share budget, harness
 and model. A unit test holds the arms' settings to the same before any daemon runs.
 
 ### The task: the product build
@@ -332,13 +331,12 @@ else a Chromium that Playwright downloaded. Without one it says what to install.
 
 ### The suite is out of reach
 
-During an x100 run the suite is in two places: the task's directory in the repository, which no sandbox shows,
-and the objective's hidden directory in the daemon's data directory, which only the eval's sandbox shows (R1).
-For solo, its copy is in the run's directory, readable by the builder's user alone, and shown only to each
-round's eval sandbox. A test runs, as the project lead of an x100 arm and as the solo agent, a probe that reads each of
+The suite is in two places: the task's directory in the repository, which no sandbox shows, and the run's own
+`hidden` directory, readable by the builder's user alone and shown only to each round's eval sandbox, for every
+arm alike. A test runs, as the project lead of an x100 arm and as the solo agent, a probe that reads each of
 those paths, searches every disk its sandbox shows for the suite's files by name and for a line of a scenario's
 steps by content, checks the program the eval runs, and asks the project's log through `search_log` and
-`read_log`. It finds nothing, and the log does not show the eval's command. After a round an agent is told the
+`read_log`. It finds nothing, and the log does not show the eval's command, which never reaches the daemon. After a round an agent is told the
 score, the count and the names of the failed scenarios, at most nineteen of them, and never a step.
 
 **The repository is public.** The suite is in it, so a model trained on the repository, or an agent that reads
@@ -389,7 +387,7 @@ turn running when the budget is reached can cause, is recorded and left out of e
   middle two of an even number.
 
 Unit tests check each on hand-made curves with the answers written out. A test reads every number the report
-shows (each arm's area, share, final score, plateaus broken, spend, rounds ended by their budget and endings, and
+shows (each arm's area, share, final score, plateaus broken, spend and endings, and
 each run's rounds and the operator's acts) out of the page
 as written, finding each arm and run by its name as it reads, and holds it to the `result.json` it came from.
 
@@ -407,25 +405,26 @@ and say nothing about the mission.
 
 `bench/tasks/product-build/fake` holds the scripts. One script serves both x100 arms, so what differs between
 their runs is their settings alone. Its workers write the reference solution's parts as files: the books in
-round 1 and the loans in round 2, then Tech's polishing leaves the score at 15 of 25. Reflection off, the score
-stays there. With reflection on, the stall at round 4 starts a reflection in which the project lead delegates to a new agent,
-Product, citing the stall, and Product builds search and removal in round 5 and the history in round 6. Solo
-builds the books and the loans in its first turn and only polishes after. Every round costs fifty cents, so a
-budget of three dollars is six rounds.
+round 1 and the loans in round 2, then Tech's polishing leaves the score at 15 of 25 in both arms. A reflection
+changes notes and skills, never the work, and the fake harness's scripted turns do not read them, so the
+evolving arm differs only by what its reflections cost: one turn of the project lead's after each accepted round.
+Solo builds the books and the loans in its first turn and only polishes after. A round of the fixed arm costs
+fifty cents and one of the evolving arm sixty, so a budget of three dollars is six rounds and five.
 
-| Arm | Scores, rounds 1 to 6 | Area | Share | Final | Plateaus broken |
+| Arm | Scores, by round | Area | Share | Final | Plateaus broken |
 |---|---|---|---|---|---|
 | Solo | 15, 15, 15, 15, 15, 15 | 37.5 | 50.0% | 15 | 0 |
 | Fixed | 8, 15, 15, 15, 15, 15 | 34.0 | 45.3% | 15 | 0 |
-| Evolving | 8, 15, 15, 15, 21, 25 | 37.0 | 49.3% | 25 | 1 |
+| Evolving | 8, 15, 15, 15, 15 | 31.8 | 42.4% | 15 | 0 |
 
 These are scripted and say nothing about the mission.
 
 **The tests** (R4 round 2, 2026-11-19). The check's test runs the three arms, and the evolving arm a second time
 to show two runs give the same curve, on a small task of the climb's own: the product build with one scenario of
 each part of the reference solution, so the parts score 1, 2, 3 and 4, and the team script's turns that read the
-score reading those. The four runs go at once, since they share nothing; the scores are 1, 2, 2, 2, 3, 4 for
-evolving, 1, 2, 2, 2, 2, 2 for fixed and 2 throughout for solo, with areas of 5.0, 4.5 and 5.0 of a most of 12.
+score reading those. The four runs go at once, since they share nothing; the scores are 1, 2, 2, 2, 2 for
+evolving, with a reflection after each of its five rounds, 1, 2, 2, 2, 2, 2 for fixed and 2 throughout for solo,
+with areas of 4.2, 4.5 and 5.0 of a most of 12.
 The product build's own suite is proved apart, by scoring its starting state and each part of the reference
 solution. R4's test files together took 174 seconds in the round-2 builder's run, at load averages of 13 to 23 with
 another agent's build beside it: `climb.rs` 62, `endings.rs` 64, `suite.rs` 27, `reach.rs` 13, `fair.rs` 8, and
@@ -435,13 +434,11 @@ seconds, most of it in failing scenarios waiting out their fifteen seconds.
 ### The pilot, prepared and not run
 
 `x100-bench pilot --task bench/tasks/product-build` prints the plan and starts nothing. The pilot is the three
-arms, one run each, on Claude Code with `claude-sonnet-5-5`, each with a budget of $50 and rounds of $5.
+arms, one run each, on Claude Code with `claude-sonnet-5-5`, each with a budget of $50.
 
-**decided (owner, 2026-11-28)** The pilot spends at most $150, runs with no decision model connected to the x100
-arms' daemon, and lets a round's reporting turn finish past the round's budget, the round then counted in the
-score. As built, the last is not so yet: a round that spends its budget ends before the project lead reports and is
-scored on main as it was, and a round scored past the run's budget is left out of every number (below and under
-"The curve and the numbers"). Bringing the build in line is work of its own, before the pilot runs.
+**decided (owner, 2026-11-28; objective removed (owner, 2026-12-09))** The pilot spends at most $150 and runs with
+no decision model connected to the x100 arms' daemon. A round scored past the run's budget is left out of every
+number (see "The curve and the numbers").
 
 - **Cost.** At most $150 at list price ($2 a million input tokens, $10 a million output, by x100's price
   table), plus the turns running when each budget is reached. The eval costs nothing.
@@ -461,12 +458,6 @@ scored on main as it was, and a round scored past the run's budget is left out o
   `x100-bench run --task bench/tasks/product-build --arm solo --out PILOT --suite PRIVATE --pilot`, then `--arm
   fixed` and `--arm evolving` with `--attach SOCKET`, then `x100-bench report --task bench/tasks/product-build
   --out PILOT`.
-- **Rounds that end by their budget.** `x100-bench pilot --task bench/tasks/product-build --out PILOT`, run
-  after an arm, reads the runs so far and says how many rounds ended by their budget and what the median round
-  spent of its round's budget, and warns when any round ended by its budget or the median round spent four fifths
-  of it or more. The round's budget is R1's: a round that spends it ends before the project lead reports, so the score
-  lags a round and the curve measures the budget, not the team. On the fake harness a round budget of $0.50 did
-  just that: every round ended by its budget and the scores lagged a round (0, 8, 8, 15, 15, 15).
 - **Before the results are trusted:** the provider's own figures beside the ledger's, as above. The pilot's solo
   agent on Claude Code, its key through the proxy, and the attach mode have never run.
 

@@ -6,7 +6,7 @@ x100's own settings, the same for every project, are a page of their own: Ctrl-G
 THIS PROJECT
   Ask me about              High risk only
   Project budget            $100.00
-  Effort range              Low to Max
+  Effort range              Low to High
   Delegation depth          4  delegations below the project lead, at most
   Open children per run     6  delegated runs open at once, at most
   Remote repository         Off (creates private GitHub repo on enable)
@@ -35,6 +35,6 @@ PATHS GIVEN TO THE AGENTS
   None.
   Name a file or folder with @ in a message to give it; Tab completes a path after @. x takes the selected one back.
 
-OBJECTIVE
-  Objective                 None. Enter sets one.
+HARNESSES X100 MAY USE, WITH EVERY MODEL EACH OFFERS
+  [x] fake-fernleaf  fake-long, fake-brief
 Enter changes or connects · c credential · v value · x remove · r range · Ctrl-G for every project  ·  Tab next · p projects · q …

@@ -39,7 +39,6 @@ Two rules hold throughout:
 | [After a merge into main](#after-a-merge-into-main) | The builder's command run once x100's merges into main stop for a while, on the host or in a sandbox. |
 | [What needs the builder, pause and stop](#what-needs-the-builder-pause-and-stop) | One list across projects, the notification, and the builder's controls. |
 | [Scheduled jobs](#scheduled-jobs) | The one clock that fires everything time-based. |
-| [Objective and rounds](#objective-and-rounds) | A number the builder wants moved, scored in a sandbox of its own at each round's end. |
 | [Sandbox](#sandbox), [Vault and auth proxy](#vault-and-auth-proxy), [Gate](#gate) | Containment, credentials and approval. |
 | [A repository x100 did not create](#a-repository-x100-did-not-create) | Opening one, what its sandboxes see, disk, the checks as evidence, and its rules (R12). |
 | [The builder's paths outside the project](#the-builders-paths-outside-the-project) | Granting a file or folder by `@` or by approving a request, what sandboxes then show, and the line no grant crosses (R16). |
@@ -118,7 +117,7 @@ says it is a link (not "another daemon is running").
 | `x100-gate` | Action classification, risk levels, the pause and resume flow. |
 | `x100-integrations` | Services the builder connects once: Homebox and GitHub. Finding a local one, connecting, and the calls. |
 | `x100-recorder` | Evidence recordings: a headless Chrome or Chromium on the builder's machine plays steps on a page and the frames become a GIF. |
-| `x100-orch` | Agents: the project lead, lead and worker behaviour, delegation, the inbox, waits, the start pack, runs and their leases, handoff between connections, the tools agents are given, messaging, reporting, and the objective's rounds and eval. |
+| `x100-orch` | Agents: the project lead, lead and worker behaviour, delegation, the inbox, waits, the start pack, runs and their leases, handoff between connections, the tools agents are given, messaging and reporting. |
 | `x100-skills` | The machine-wide skills library, per-project skill overrides, and embedded read-only skill assets. |
 | `x100-orchestrate` | The orchestration helper: a library and one binary that check a plan graph and keep claims and state for a coordinating agent. Depends on no other crate of the workspace. |
 | `x100d` | The daemon binary. Wires the crates together, runs the job clock and serves the protocol. |
@@ -259,7 +258,7 @@ Commits, Merge Requests mirror how a tech org usually works with GitHub (Issues 
 - **Creator, assignee and reviewer are separate.** The creator is `Task::raised_by`. The assignee does the
   work. The reviewer is whoever assigned it (`Assignment::reviewer`, the delegator). The project lead creates tasks
   Open and assigns them to a lead when sequencing makes sense, which is one of its core responsibilities.
-  Work the builder gives the project lead, its tasks, reflections and rounds, is In progress at once
+  Work the builder gives the project lead, its tasks and reflections, is In progress at once
   (`Assignment::starts_at_once`): the project lead is on it as it is given.
 - **The worker starts its task.** Assigning delivers nothing. The scheduler (below) starts the worker on a
   Pending task with an inbox item that says "It is Pending: call `start_task` on it first"; a worker whose task
@@ -373,20 +372,13 @@ fires. Scheduled → Cancelled.
 Failed. Only an Allowed or Approved action is ever carried out. A routine request out is one event that takes it
 from Proposed to Carried out or Failed through the same steps (see [Gate](#gate)).
 
-**Round** (of a project's objective). Open → Ended → Scored, or Open → Dropped when the builder clears the
-objective. Ended and the score are each recorded once, so a round is scored at most once.
-
 ### Invariants worth proving
 
 - Every delegated task ends in a report to its delegator, even when the assignee's connections fail.
 - Nothing the project lead or a lead writes itself reaches the project's main branch.
 - A Held action never runs before it is Approved.
 - No turn starts once the project's budget is reached, so spend passes it by at most the turns
-  already running. The same holds for a round of the objective, and no turn starts between a round's end and
-  its score.
-- A round is scored at most once, and an ended round is scored even if the daemon stopped first.
-- No agent can read or change the objective's command or its hidden files, and the command, contained, cannot
-  read the builder's home, write outside its scratch space or reach the network unless the builder allows it.
+  already running.
 - Every run but the project lead's has one parent run, so the lineage has one root.
 - At most one lease of a run is live at any time, at most one lease of an agent is live, and a
   run acts for one agent only, for its whole life. A stale lease generation is refused, and the live one is
@@ -531,8 +523,7 @@ piece of stuck work under it, urgent before normal before later, then the oldest
   Its status does not change. Told to the task's reviewer at once, who reassigns it or cancels it.
 - `StuckWork::Room { agent, held, since }`: an agent waiting for room for `stuck_connection_after` (default 1h)
   past when it was expected to start (a usage window's reset, so a known weekly wait is not stuck while it runs),
-  or held that long after its connections kept failing. A wait on the round's end is the daemon's own and never
-  told. Told to the agent of its parent run, and an agent named as waiting is listed for the builder as "waited too
+  or held that long after its connections kept failing. Told to the agent of its parent run, and an agent named as waiting is listed for the builder as "waited too
   long" until its wait ends.
 
 The builder is told none of these: the project lead's own waits, and reports the builder has not reviewed, are on
@@ -720,8 +711,7 @@ two parts so the provider's prompt cache stays hot across agents and restarts (R
 
 - **Static system prompt** (sent as the harness's appended system prompt or developer instructions, ordered from
   most shared to most specific):
-  1. Project-wide static sections: project name and intent, role guide, workspace rules, objective (for the
-     project lead), check command before merge, the repository's `AGENTS.md` on main (R12), and the skills catalogue.
+  1. Project-wide static sections: project name and intent, role guide, workspace rules, check command before merge, the repository's `AGENTS.md` on main (R12), and the skills catalogue.
   2. Agent-static sections: the agent's name and id, and for the project lead its own section of the guide.
 - **Volatile initial context** (prepended once to the connection's first user turn, never frozen in the system
   prompt):
@@ -844,8 +834,7 @@ work when all of these hold:
 6. Its machine can run the agent's sandbox, is under its cap on live leases, and has more free memory and disk
    than its floors. In v1 there is one machine. A terminal connection's login is under its cap, and a leaf's
    leaves a slot for each project lead and each run that has delegated without a live lease (see [Harnesses](#harnesses)).
-7. The project's budget allows it, and so does the objective's round, if the project has
-   one (see [Objective and rounds](#objective-and-rounds)).
+7. The project's budget allows it.
 
 Every turn needs a compatible lease, a further turn on a warm one included, so a budget that is reached stops
 the next turn, not only the next lease.
@@ -1131,7 +1120,7 @@ Room comes from `machines.room`, which the tab asks for every five seconds while
   warm connection between tasks: when it has carried `retire_after_tasks` tasks (`TooManyTasks`) or is older than
   `retire_after_age` (`TooOld`). A connection also retires when its warm period ends. Its context is judged only
   when its agent's next turn is decided, as above, so a connection never needed again is not paid to compact.
-- **Project lead session permanence.** While any project task is active (or an objective is running), the project lead's warm
+- **Project lead session permanence.** While any project task is active, the project lead's warm
   connection stays open past normal `WarmTooLong`, `TooManyTasks` and `TooOld` thresholds, and LRU slot eviction
   evicts non-project-lead connections before the project lead. The project lead's system guide instructs it to delegate incoming inbox
   processing to a dedicated inbox-processing subagent so updates arrive while its session stays live. Once all
@@ -1450,10 +1439,7 @@ derived, never stored). A message that says it needs no reply ("No reply needed"
 needed" and the like, read without regard to case or line breaks, `x100_core::message::asks_nothing`) is handled
 by being read. Only messages the ending turn was given are judged, so a message in a log an earlier
 build wrote is never brought up, and one that arrives during a turn waits for the turn it is given to: an
-answer the project lead gave before reading it does not count. A task the daemon opens for the builder, as each round
-of the objective has, is not the project lead's answer. With an objective set the project lead holds a round's task nearly
-always, so a message it reads then joins that work; a reminder the project lead earns as a round ends waits, like any
-item, until the round is scored and the next one opens.
+answer the project lead gave before reading it does not count.
 
 **proposed** The builder delegates to the project lead. The builder's tasks are the ones the project lead holds with the builder
 as delegator: each piece of new work the project lead raises at the top of the
@@ -1472,7 +1458,7 @@ first, the item goes to the next lease.
 that takes over from a lease that ended. The fold records where in the log each item was delivered, and the
 orchestrator reads the order from the state it decides on. Before this it kept the order in a map of its own,
 filled as it read the log, which could be behind the state: an item it had not read yet went first, so a project lead
-given a round's task and a reflection together could take up the reflection as if it were the round.
+given a builder's task and a reflection together could take up the reflection as if it were that task.
 
 **decided (the owner, 2026-12-01)** An agent waits on its inbox. `wait` says "my part is done for now": it
 takes the agent's progress note and an optional deadline, and names nothing it waits for. Anything that reaches
@@ -1656,7 +1642,7 @@ their report. There is no spec tool (owner's plan of record, 2026-12-05, section
 
 | Opening | Rule, enforced by the daemon |
 |---|---|
-| At the top | While the project's `specs` setting is on, the project lead links at least one spec heading. The builder may create a task from a title alone. Reflection's task names none: it is about the team, not the product. Nor does a round's task of the objective, which serves the builder's objective rather than a part of a spec. |
+| At the top | While the project's `specs` setting is on, the project lead links at least one spec heading. The builder may create a task from a title alone. Reflection's task names none: it is about the team, not the product. |
 | `delegate` | The new task goes under a task the delegator holds, or a planned one under it; left out, under the one task it holds. May attach `specs` to tie a story or worker task directly to spec headings. A raised task is delegated only by whoever holds the task above it, and one at the top only by the project lead, with `start_task`. A task the delegator holds with no tasks under it is handed on whole (`task: { held }`), opening nothing: only by the agent that holds it, only to one of its own agents, and never a task with parts or a reflection. |
 | `set_task_size` | Every agent (`tool.routine`). Changes the size of a task the caller delegated, or raised and has not handed out, with a nonempty `why` that the timeline shows; refused for anyone else and for a number outside 1 to 5. See "Task size". |
 | `search_tasks` | Read-only (`tool.recall`), offered to every agent. Finds tasks in any state, discarded included, by the Tasks tab's filter (see [The roadmap](#the-roadmap), "Filtering"): `query` (every word, ignoring case, in the number, id, title, ask, comments or spec links), `status` (any of `new_idea`, `queued`, `in_progress`, `assigned`, `in_review`, `promoting`, `done`, `discarded`, the shown status of "Task" under [State machines](#state-machines-to-make-explicit-and-verify), so `in_progress` is a task someone is on now and `assigned` one nobody is), `assignee` (agent ids or roles), `parent` (a task id or `T-` number), `under` (any task above), `spec` (a spec link as a task carries it, `path#anchor`, or its path or anchor alone; ignored while the project's `specs` setting is off), `priority`, `size`, `level`, `opened_after` and `opened_before`, combined, with `limit` (twenty by default, at most 100). Returns the matches in opening order with their stable roadmap numbers, and the total. The numbers are the roadmap's whatever the filter. The MCP `tasks` tool takes the same filter and reuses the same matching in `x100_core::task_search`. |
@@ -1785,7 +1771,7 @@ and only then is it folded away:
 | Its report discarded at review | Discarded | folded; the roll-up leaves it out |
 | Done, with a follow-up or other open work under it | Done | shown, with that work under it |
 | Waiting for the builder: a held action, a held merge, a question, a stop, a task given up | as its status, with "Needs you" | as its status says |
-| A reflection (R2) or a round's task (R1) | as its status | like any other task: at the top while it runs, folded once it is finished. Its thread is where the builder steers it |
+| A reflection (R2) | as its status | like any other task: at the top while it runs, folded once it is finished. Its thread is where the builder steers it |
 | From a log an earlier build wrote | as its status | at the top of the tree, naming no spec, as R6a folds it |
 
 What waits for the builder is placed on a task by `roadmap::waits_on`: a merge, a task given up or stopped is
@@ -2083,11 +2069,16 @@ nothing to review.
 **The check command.** `Settings.review.check: Option<CheckCommand>`: a command for `/bin/sh -c`, the directory
 it runs in, a time limit (thirty minutes unless the builder sets another, up to six hours), whether it has
 the network, off unless the builder turns it on. The builder's alone. It
-runs on the commit a merge would land and passes when it exits 0. It runs as the objective's eval does
-([Objective and rounds](#objective-and-rounds)): the commit's files copied out with `git archive` under the
+runs on the commit a merge would land and passes when it exits 0. It runs contained: the commit's files copied out with `git archive` under the
 project's store (`checks/<task>`), a sandbox of its own made by the backend connections use, the programs agents
 have, no credential, no proxy, no network unless allowed, `HOME`, `/tmp`, `PATH`, `USER`, `LANG`, `LC_ALL` and
-`X100_CHECKOUT` only. Standard error joins standard output. It runs outside the project's lock, and its result
+`X100_CHECKOUT` only. Its sandbox has the commit's files read-write with a `/tmp` of its own, the programs
+agents have read-only (the harnesses' installs and the daemon's `sandbox_programs`), the system directories
+read-only, and a home of its own. With the network on it has the machine's network as the backend gives it
+(under bubblewrap the host's own, loopback included); where `/etc/resolv.conf` is a link out of `/etc`, it is
+shown that one file, read-only, so it can resolve names. It shares nothing writable with any agent's sandbox.
+With the daemon's `run_without_sandbox` on, it runs uncontained, as connections then do. Standard error joins
+standard output. It runs outside the project's lock, and its result
 is appended only while the merge still waits for it, under the command still in force.
 
 - **Every landing is checked.** The check runs once per landing. Workers are told the command in their start
@@ -2235,7 +2226,7 @@ wherever it stands, when a project is attached, when it resumes, after a check, 
 between Approve and the landing lands it once on the next start, since the approval and the change it is of are
 one append; one killed after the landing and before its record finds the target already at the merge, or past it,
 and records it once without merging again. A check whose result was not recorded runs again: a killed daemon's
-check sandbox is reaped by the next daemon with the connections', as an eval's is. A pass recorded before the daemon
+check sandbox is reaped by the next daemon with the connections'. A pass recorded before the daemon
 died is kept, and the merge goes on from it. An approved merge is not failed when a project is attached: it is made ready on the target as it is now,
 and landed.
 
@@ -2339,8 +2330,7 @@ taken when the line first stops after a charge or a setting, so a log from befor
 events.
 
 What is not in the list, and why: work queued for a usage window, the machine's room, a login's cap or a cool-off
-starts by itself when that clears and needs no decision; the Budget tab shows it. A round that ended at its budget
-is scored and the next one opened by the daemon.
+starts by itself when that clears and needs no decision; the Budget tab shows it.
 
 A failed report on a task an agent delegated is listed too (T-210): it waits for that agent's `review`, and a
 delegator that never reviews it no longer hides it. The delegator's start pack lists it under open business,
@@ -2356,7 +2346,6 @@ tab's queue and this list all go by:
 |---|---|---|
 | a budget, whatever else | `Budget`: every candidate fails rule 7 alike until it is raised | as the budget item |
 | a capacity reason, and no budget | `Queued`: a candidate behind it starts once it clears | no |
-| the round's end, and none of the above | `RoundEnd`: the daemon scores the round and opens the next | no |
 | a blocked harness, and none of the above | `Harness`: the builder mends it | as the harness item |
 | only nothing allowed and no effort in range | `Setting` | as "Stuck: no room" |
 
@@ -2418,7 +2407,7 @@ and why the builder is not needed or which item says so:
 
 - *A wait for room past its deadline.* **decided (owner, 2026-12-01): infrastructure never fails a
   task.** "Room" here is anything a lease waits for before it is granted: a budget, capacity (connections,
-  memory, disk or a usage window), the end of a round, a harness that is blocked, or a setting that allows
+  memory, disk or a usage window), a harness that is blocked, or a setting that allows
   nothing, as `RoomWait::of` sorts them. The deadline (`ProjectRoutine::RoomWaitDeadline`, the daemon's default wait past the expected
   start) gives nothing up: the agent goes on waiting with its tasks in progress and is tried again whenever
   capacity changes, as any waiting agent is. Its firing marks the wait, which is listed as "waited too long"
@@ -2477,14 +2466,13 @@ was last open. The terminal interface shows the count and a mark in its title li
   items would go to a new connection; the builder who wants it ended now stops it instead.
 - The job clock fires only the end of a warm period, since that starts no turn and follows the provider's cache,
   which keeps real time. Every other job waits: a wake, a scheduled delegation, a wait's deadline, a wait for
-  room's deadline, a round's time limit.
+  room's deadline.
 - The builder can read everything, comment, answer and decide held actions. What reaches an agent waits in its
   inbox, so a builder's message is there for the resume.
 - A usage window that resets frees capacity as ever; the project's queued agents start in their order once it is
   resumed. A held action has no timeout of its own, so a pause changes nothing for it.
 
-On `Resumed` the fold moves every deadline still to come, a wait's, a wait for room's and a round's time
-limit, later by the part of the pause it lived through: the pause's length, or for a job scheduled during the
+On `Resumed` the fold moves every deadline still to come, a wait's and a wait for room's, later by the part of the pause it lived through: the pause's length, or for a job scheduled during the
 pause, the time since it was scheduled. A wait's own deadline moves with its job. A wake, a scheduled
 delegation or the schedule's reflection (R2) is not moved: it is past due, and fires once, as a job that fell due
 while the daemon was stopped does.
@@ -2534,8 +2522,8 @@ run's next lease.
 **Reflection under pause and stop** (proposed, where R8 meets R2). A paused project starts no reflection, by any
 trigger or by Reflect now, since a reflection is work the project lead would take up on resume with what it knew then.
 The schedule's job is held like every other job and fires once after the resume, so a schedule that fell due in
-the pause reflects once then. A round's end, a stall or the builder's task accepted that falls due in the pause (a
-score that lands, a turn left to end, a merge the builder approves) starts none: its signals stay new and are
+the pause reflects once then. The builder's task accepted in the pause (a turn left to end, a merge the builder
+approves) starts none: its signals stay new and are
 given to the next reflection, by the next trigger or Reflect now. Reflect now while paused is refused, and the
 builder is told the project is paused and to resume it first. A reflection is a task of the project lead's, so stopping
 it holds the project lead, as stopping any task holds its assignee, and stopping the project lead or everything ends its connection
@@ -2580,7 +2568,7 @@ delay, or on a repeat), and what it does then, which is one of three things:
 |---|---|
 | Wake an agent | A note goes to its inbox. An agent waiting on the job is woken by it, and an idle one starts work. |
 | Delegate a task | A fresh task from the same description at every firing, as if the job's owner had delegated it. "Run the smoke tests every morning" is a repeating job of the project lead that delegates to the QA lead. |
-| Run a daemon routine | End a warm connection's warm period, end a cool-off, end a wait at its deadline, end a round of the objective at its time limit, and the builder's reflection schedule: a repeating job whose firing starts a reflection if there is anything new (R2). |
+| Run a daemon routine | End a warm connection's warm period, end a cool-off, end a wait at its deadline, and the builder's reflection schedule: a repeating job whose firing starts a reflection if there is anything new (R2). |
 
 **proposed** An agent schedules jobs with `schedule`, for itself and for its own children, the agents it may
 delegate to. The builder asks the project lead for one, and can cancel any job an agent scheduled. The daemon schedules
@@ -2599,115 +2587,10 @@ paused, its jobs wait, but for a warm period's end (see [What needs the builder]
 
 A job firing costs nothing. The work it causes is charged as usual.
 
-## Objective and rounds
-
-**decided (owner, 2026-11-17)** A project may have an objective: a command the daemon runs on the project's main
-branch, which prints one number. It runs where no agent can reach it, contained in a sandbox of its own, so the
-command cannot read the builder's home, write outside its own scratch space or reach the network unless allowed.
-Work goes in rounds. At a round's end the daemon merges what was accepted, runs the command, records the score
-and the money spent so far as an event, and wakes the project lead with the result. A round has a budget of its own.
-This is items 1, 2 and 5 of "What x100 needs" in `docs/BENCHMARK.md`: Track A, the climb, needs a number scored
-by something no agent can reach.
-
-**proposed** How, as built in R1:
-
-- **What an objective is.** `Objective` in `x100-core`: a command for `/bin/sh -c`, the directory it runs in
-  relative to the checkout's root, whether higher or lower is better, the eval's time limit (up to six hours),
-  a round's budget, optionally a round's time limit, and whether the eval has the network (off unless the
-  builder turns it on; an objective stored before the field existed reads as off). The builder sets, changes
-  and clears it, in Settings or with `projects.set_objective`. Only the builder sets it: the project lead may propose
-  one in the chat, and the builder decides. It needs a project that is set up, and a round's budget no bigger
-  than the project's. A change holds from the next round. Clearing drops an open round. Neither is taken while
-  a round is being scored, so a score is always of the objective its round ended under.
-- **Contained.** Each eval run gets a sandbox of its own, made by the backend connections use (bubblewrap or a
-  container) and destroyed after the run: the copy of main read-write (its scratch space, with a `/tmp` of its
-  own), the hidden directory read-only, the programs agents have read-only (the harnesses' installs and the
-  daemon's `sandbox_programs`, so a toolchain the builder lists there is on `PATH` as it is for a connection), the
-  system directories read-only, and a home of its own, which is its `HOME`. No credential and no proxy route.
-  No network but loopback unless the objective turns it on; then the sandbox has the machine's network as the
-  backend gives it (under bubblewrap the host's own, loopback included; in a container the runtime's), with
-  everything else contained as before. Where `/etc/resolv.conf` is a link out of `/etc` (to `/mnt/wsl` under
-  WSL, to `/run` under systemd-resolved), a network-on eval is shown that one file, read-only, so it can
-  resolve names; an agent's sandbox is not. It shares nothing writable with any agent's sandbox: no worktree, git
-  directory or login directory is in it, and the copy of main and the hidden directory are in no agent's. With
-  the daemon's `run_without_sandbox` on, the eval runs uncontained, as connections then do. With no sandbox to be
-  had otherwise, it records `CouldNotRun` with the reason.
-- **The number.** The score is the last line of the command's standard output with anything on it, read as a
-  finite number, whatever the command's exit code, since a test runner usually exits non-zero when anything
-  fails. A run records `EvalFailure::NoScore` with its exit code when that line is not a number, `TimedOut`
-  when it passes its limit (it is stopped with everything it started), and `CouldNotRun` when main could not
-  be copied or the command not started. None of these changes the best score.
-- **Hidden from agents.** The daemon keeps a directory for the eval's hidden files, `objective/` in the
-  project's store in its data directory, made readable by the builder's user alone. No agent's sandbox shows
-  any of the data directory but its own home, so no agent can read or write it, nor the project's log, which
-  holds the command. `read_log` and `search_log` never print the command: the objective is one of the events
-  that `read_log` shows in words, and the words leave it out. The command gets `X100_HIDDEN` (the directory),
-  `X100_CHECKOUT` and `X100_ROUND`, its sandbox's `HOME` and `TMPDIR`, and only `PATH`, `USER`, `LANG` and
-  `LC_ALL` of the daemon's environment. With the daemon's `run_without_sandbox` on, connections run as the
-  builder and nothing is hidden from them.
-- **A clean copy.** The eval runs on `git archive` of the commit the project's checkout has, extracted into
-  `evals/<round>/main` in the project's store, and removed after the run. What agents do to their worktrees or
-  branches while it runs is not in the copy. Submodules and files kept out of the archive by `.gitattributes`
-  are not there, and dependencies are the command's to install, which needs the network turned on. The
-  directory it starts in is resolved through any link and refused unless it is inside the copy.
-- **The summary.** Agents get the score and the lines of standard output that start with `summary: `, at most
-  20 of them and 200 characters each, with control and Unicode format characters (such as U+202E, which
-  reverses the text after it) removed. Nothing else the command prints is
-  kept: standard error is discarded and the rest of standard output read only for the score. So the suite's
-  contents reach an agent only if the builder's command marks them, and then no more than 4,000 characters a
-  round.
-- **A round's boundary.** A round ends, in the same append as its cause, when the project lead's report on the
-  builder's task is closed (`RoundEnd::Reported`), when a charge takes the round's spend to its
-  budget (`Budget`), or when its time job fires (`Time`). What is on main at the boundary is what was accepted:
-  each task landed on main as its delegator accepted it, and the project lead's report closes the builder's task. A round
-  that ends by budget or time merges nothing the project lead has not reported, and is scored on main as it stands,
-  so the project lead's start pack and its task tell it to report before the budget runs out. Work in flight is not
-  stopped: a turn running at the end finishes and is paid for by the round that ended, and tasks carry on into
-  the next round on their branches.
-- **Between rounds.** From a round's end until its score is recorded, no turn starts (the router's rule 7
-  answers `Incompatible::RoundOver`), and an open round whose spend has reached its budget starts none either.
-  A turn is decided on what the log holds and written later by its connection's task, and another lease's charge
-  can end the round in between, so the same rule is read again when the turn is written, under the project's
-  writer. A turn held there is not written: the connection stays warm, its items wait, and the loop decides again,
-  which queues the agent for the next round.
-  An agent stopped by this and by no budget or capacity, even with other candidates left out because they are
-  not allowed, run at no effort in its range or are on a blocked harness (`RoomWait::RoundEnd`), waits for
-  room with no deadline and tells nobody, since its wait ends within the eval's time limit; the next round
-  lets it go on. A deadline left by an earlier reason of the same wait is called off. The rules are checked in
-  order, so an agent queued for a usage window when the round ends stays queued on the window, and waits on the
-  round only once the window has reset. A reason other than the round's end that follows a wait on it alone is
-  told as a new wait would be.
-- **The score event.** `RoundEvent::Scored(Scored)`: the commit scored, the outcome, the best score so far in
-  the objective's direction, the project's spend when it was recorded, the round's spend, how long the eval
-  took and the public summary. Each one is a point of the curve of the best score against money, so the log
-  alone draws it; `ProjectState::curve` does.
-- **The next round, and the project lead.** The score, the next round's opening (with its time job), a task of the
-  builder's for the project lead if it holds none (titled "Round N of the objective"), and `InboxItem::Scored` for the
-  project lead are one append, so the project lead's turn on the score runs in the new round. The item names the round, and
-  the round's record has everything a later reflection or team change needs: how it ended, the score, the
-  best, the spend and the summary. The project lead's start pack has an OBJECTIVE section with where it stands.
-- **Exactly once.** The eval runs outside the project's writer lock, as a recording does, and its score is
-  appended only while the round still waits for one. A daemon that stops mid-eval destroys the eval's
-  sandbox; one that is killed leaves the sandbox's anchor written down with the connections', and the next daemon
-  stops it, and with it everything in the sandbox.
-  When a project is attached, a round that ended and has no score is scored again from the start.
-- **What the builder sees.** A section of the Budget tab, not a tab of its own: the curve's axis is money, and
-  a round's budget is a line beside the leads’. Settings has the objective's fields, Set and
-  Clear, and the hidden directory's path.
-
-**Events.** `ObjectiveSet { objective, hidden }`, `ObjectiveCleared`, `RoundOpened(Round)` and
-`Round { round, event }` with `RoundEvent::{Ended, Scored, Dropped}`; `InboxItem::Scored { round }`;
-`ProjectRoutine::RoundTime { round }`; `Incompatible::RoundOver(round)`. A log with none of them folds and runs
-exactly as before.
-
-**Not built, and not to be assumed.** Reflection at a round's end is built by R2, in [Outcome signals and reflection without a button](#outcome-signals-and-reflection-without-a-button);
-a run that stops by itself after a number of rounds (the project's budget ends it); more than one objective per
-project; scoring anything but main.
-
 ## The benchmark runner
 
-**decided (owner, 2026-11-17)** `x100-bench` drives an arm of `docs/BENCHMARK.md`'s climb from an operator script,
-meters spend and collects the curve; the first task is the product build with a hidden acceptance suite (R4).
+**decided (owner, 2026-11-17; objective removed (owner, 2026-12-09))** `x100-bench` drives an arm of
+`docs/BENCHMARK.md`'s climb from an operator script, meters spend, scores the work itself and collects the curve; the first task is the product build with a hidden acceptance suite (R4).
 
 **proposed (R4, 2026-11-18)** How, in brief; `docs/BENCHMARK.md`, "The runner, as built in R4", has the whole:
 
@@ -2715,22 +2598,26 @@ meters spend and collects the curve; the first task is the product build with a 
   directory (on the fake harness, with the fake clock and a fixed seed) or attaches to one (`--attach`), creates
   the project with the arm's settings, sends the brief, and watches the project's state. Nothing in the daemon,
   the protocol or the core changed for it.
-- **The objective it sets** runs `x100-bench score`: a copy of the runner, shown to every sandbox through the
-  daemon's `sandbox_programs` with the browser's directory, plays the suite from the hidden directory against
-  the copy of main in headless Chromium, fresh app and page per scenario, and prints the failures' names as
-  `summary:` lines and the number passed last.
+- **Rounds, by the runner.** **proposed (2026-12-09, the objective removed by the owner)** The runner copies the
+  suite into a directory of the run's own (`hidden`, mode 0700) outside the project. Each time no agent is at
+  work and nothing has changed for a quiet time (3 s on the fake harness, 30 minutes on a real one), it
+  scores the project's main branch: `git archive` of the checkout's `HEAD` into `evals/<round>/main`, and
+  `x100-bench score` run in a bubblewrap sandbox of its own that sees the copy, the suite, the programs and
+  the browser, with no network but loopback. It records the round, then sends the project lead, as the
+  builder's message, the text solo is given as input: the round's number, "Improve the score.", the best so
+  far and the failures' names from the score's `summary:` lines, never a step. `x100-bench score` plays the
+  suite against the copy in headless Chromium, fresh app and page per scenario, and prints the failures'
+  names as `summary:` lines and the number passed last.
 - **The operator** answers R8's list by the task's script, and a kind with no rule ends the run as blocked. The
-  run ends at its budget when R1's and R8's project budget is reached, no agent is at work and no round waits
-  for its score; idle, on the wall clock, or failed otherwise.
+  run ends at its budget when the project's budget is reached and the team is at rest, scored once more if
+  anything was spent since the last score; idle when the team is at rest and nothing was spent since the last
+  score; on the wall clock, or failed otherwise.
 - **The review settings.** **proposed (R4 round 3, 2026-11-19)** Both x100 arms state R7's settings: no merge
-  waits for the builder and no check command, so the score is the objective's eval alone. The list's kind for a
+  waits for the builder and no check command, so the score is the runner's eval alone. The list's kind for a
   check that could not run is one the operator's script can name (`check`), and the runner's matches on the
   list's kinds have no wildcard, so a new kind fails its build.
-- **The setup pause.** Once the project lead has set the project up, the runner pauses it (R8), sets the objective, puts
-  the suite in the hidden directory and resumes, so no round ends before the suite is there and every arm's
-  round 1 starts with the project lead holding the brief's task.
 - **Solo** runs one harness through `x100-harness` in an `x100-sandbox` sandbox, and scores each turn's commit in
-  a sandbox of its own, as the daemon's eval would. **proposed (R4 round 2, 2026-11-19)** Its way out is built as
+  a sandbox of its own, as it scores an x100 arm's main. **proposed (R4 round 2, 2026-11-19)** Its way out is built as
   an x100 connection's from the daemon's own pieces: the provider's key in a vault of the run's own and a reference in
   the agent's environment, the vault's proxy as the sandbox's only way out, and every request but the provider's
   put to the gate's rules at the operator's level, with the operator's script answering what would wait.
@@ -2739,8 +2626,8 @@ meters spend and collects the curve; the first task is the product build with a 
   nothing in flight, and a check fails only once the page is idle without it. Each eval's apps get ports below
   the system's own range, held by file locks every eval honours, and each eval a directory of its own for the
   browser's profile and temporary files.
-- **What it reads back** is the folded state and the log: the rounds' scores and spend, the lineage of runs at each
-  round's opening (the log folded to it), reflections and signals, and the usage windows.
+- **What it reads back** is the folded state and the log: the spend, reflections, each tagged with the round it
+  started in by the log's position at each score, signals, and the usage windows. The rounds are its own.
 
 ## Sandbox
 
@@ -3076,11 +2963,11 @@ branch, and asked before `prepare`, so a refused folder is left as it was. Beyon
 fold enforces, set with `SettingChange::Sandbox`:
 
 - `show`: host paths every sandbox of the project shows read-only at the same path, beside the daemon's
-  `sandbox_programs`: each agent's sandbox, the check command's and the objective's. An agent's sandbox made
+  `sandbox_programs`: each agent's sandbox and the check command's. An agent's sandbox made
   before a change is made again at its next turn, on a new connection (R16, which also adds the paths the builder
   grants: [The builder's paths outside the project](#the-builders-paths-outside-the-project)).
 - `env`: variables given to every command there: each harness's connection (through `ConnectionSpec.env`, which every
-  harness puts last), a `start_process` process, the check command and the objective's command.
+  harness puts last), a `start_process` process and the check command.
 - `build_room`: below, under Disk.
 
 Refused, by `SandboxSetup::check` in `x100-core` and again by the daemon on the real paths, links resolved in the
@@ -3120,8 +3007,7 @@ the builder, which would be a request out on the host driven by what an agent wr
 that tested a page spent its first minutes installing a browser: a sandbox's `node` was the first on the
 daemon's `PATH`, an `nvm` default of v14 on the builder's machine, too old for a current Playwright, so one agent
 installed Playwright 1.20.2 and an old Chromium, its evaluator installed Chromium again, and on Haiku Playwright's
-installer failed outright. Every sandbox (an agent's, a check's, a preview's and the
-objective's) now shows read-only, and is given first on `PATH` (`Sandboxes::build_env`):
+installer failed outright. Every sandbox (an agent's, a check's and a preview's) now shows read-only, and is given first on `PATH` (`Sandboxes::build_env`):
 
 - **A Node, found on the machine.** The newest of an even major, the long-term-support line, else the newest,
   among every `node` on the daemon's `PATH` and every install under `nvm`'s folder (`$NVM_DIR`, else `~/.nvm`),
@@ -3395,8 +3281,7 @@ names the path again, with `@` or plainly, or the builder grants it.
 
 **Inside the sandbox.** `access::mounts` is what every sandbox of the project shows besides its worktree: the
 builder's setup read-only, then each grant at its own path, read-only or read-write as granted, so a grant of a path
-the setup also shows is writable when it says so. Every agent's sandbox has it, the check command's and the
-objective's too. Neither backend can add a mount to a sandbox once it is made (bubblewrap's namespace and a
+the setup also shows is writable when it says so. Every agent's sandbox has it, the check command's too. Neither backend can add a mount to a sandbox once it is made (bubblewrap's namespace and a
 container's mounts are fixed at start), so a sandbox is made again when what it should show changes:
 
 - After a grant, an agent's next turn is on a new connection in a new sandbox. Before a turn, a warm connection whose
@@ -3917,7 +3802,7 @@ one tool that returns both, with full-text search and filters by field, and thei
   `ItemBody::search_text`: model prose, thinking, inputs except the start pack, tool calls and tool results,
   commands and their output, file changes, subagent descriptions and outcomes, posts, the project lead's chat, task
   text, reports, reviews, progress notes and evidence. Raw terminal output is not in it. Each text passes the
-  vault's redactor and the builder's hidden evaluator command before it is stored. A streaming item (a message,
+  vault's redactor before it is stored. A streaming item (a message,
   thinking or command output that is still growing) is written once when it starts, then at most every 250 ms
   while it grows, and once more when it is final (`x100-orch/src/connection/streams.rs`); each write updates its
   index entry.
@@ -3943,7 +3828,7 @@ one tool that returns both, with full-text search and filters by field, and thei
   replaced. Outside a review it also reads three kinds of related run (K5b2): its parent run, one level and no
   further up; the child runs its own agent delegated, one level; and the run it continues, then the run that one
   continues, back to the first. It never reads any other agent's transcript, so a fresh reviewer cannot rebuild
-  the author's session through search, and the builder's hidden evaluator command never matches. A delegation links to the child
+  the author's session through search. A delegation links to the child
   task's shared record only. The builder reads everything.
 - **Evidence.** A passage is quoted evidence with its author and position. It never authorizes an action: only
   the daemon's authenticated records do, at the action boundary.
@@ -3953,20 +3838,19 @@ one tool that returns both, with full-text search and filters by field, and thei
 
 ## Outcome signals and reflection without a button
 
-**decided (owner, 2026-11-17)** What reflection learns from is named and recorded: a report sent back, work
-redone, an action denied, a correction or steering comment from the builder, a score that fell or stalled, cost
-against the effort stated. Reflection starts by itself at a round's end, when a score has stalled for two rounds,
-after the builder's task is accepted, and on a schedule the builder sets. This is the reflect step of the climb
+**decided (owner, 2026-11-17; objective removed (owner, 2026-12-09))** What reflection learns from is named and
+recorded: a report sent back, work redone, an action denied, a correction or steering comment from the builder,
+cost against the effort stated. Reflection starts by itself after the builder's task is accepted, and on a
+schedule the builder sets. This is the reflect step of the climb
 in `docs/BENCHMARK.md`, and what Track C, learning across tasks, measures.
 
-**decided (owner, 2026-11-28)** How, as built in R2, with its defaults:
+**decided (owner, 2026-11-28; objective removed (owner, 2026-12-09))** How, as built in R2, with its defaults:
 
 - **Signals are derived, not stored.** The fold makes each signal from events the log already holds, so a log
   written before signals existed has them too, and nothing new is stored for them. `ProjectState::signals` lists
   them in log order. Each names the event that made it (its seq, by which it is cited), the task it is about, the
   agent whose work it is about, the skills that agent had loaded by then, the model and effort of that agent's
-  latest work lease, the round, a strength (weak, medium, strong), a line of words of at most 240 characters,
-  and for a stalled score how many rounds it has been flat and whether it repeats one a reflection was told of.
+  latest work lease, a strength (weak, medium, strong) and a line of words of at most 240 characters.
   A reflection's own task makes none, so reflecting cannot start the next reflection.
 - **The closed list.**
 
@@ -3980,12 +3864,9 @@ in `docs/BENCHMARK.md`, and what Track C, learning across tasks, measures.
   | Steered | the builder's message while the project lead works on the builder's task | the project lead and that task | weak |
   | Steering comment | the builder's comment (R6a's `Commented`) on a task, on a file an agent made, or on the builder's upload a task holds | the task and its owner; for an agent's file, that agent and the task it is evidence of; for an upload, the first task that holds it and its owner | weak on live work; medium on finished work |
   | No evidence | a completed report on work that changed pages, with a reason in place of a recording | the assignee | weak |
-  | Score fell | a round scored worse than the round before it | the project lead and the round | medium |
-  | Score stalled | a round scored with the best not improved over the last two scored rounds, with how many rounds it has been flat | the project lead and the round | strong |
   | Cost over effort | a task done costing over twice the median of at least three earlier done tasks at the same stated effort by agents in the same position (project lead, lead or worker) | the assignee | medium |
   | Handed off after a crash | a lease granted to take over from one that failed, a daemon restart aside | the agent, with the failed lease's model | weak |
   | Accepted first time | a delegator's accept of a report never sent back and never failed to merge | the assignee | medium, good |
-  | Score rose | a round that improved the best score | the project lead and the round | medium, good |
 
 - **Corrections without a classifier.** Only when the builder wrote is read, never what. A builder's message that
   answers a question of the project lead's (`in_reply_to`, or while a genuine question whose reply the project lead
@@ -4004,38 +3885,16 @@ in `docs/BENCHMARK.md`, and what Track C, learning across tasks, measures.
   reflection's task. A comment is never in the chat, so it never also reads as a message's correction or
   steer: one act by the builder is one signal. When a file is removed, its thread goes with it (R6a), and so
   do the signals its comments made.
-- **Stalled, exactly.** A scored round improves when its best score differs from the best of the scored round
-  before it, so a round whose eval failed improves nothing and counts towards a stall; it is not a fall, since it
-  has no score. A dropped round has no score record and is skipped. The best score stalls at a round when it and
-  the scored round before it both improved nothing: with 5, 5, 5 it stalls at round 3, and with two failed evals
-  at round 2. It is signalled at every such round, with the number of scored rounds the best has been flat, so a
-  log, a reflection and a later reader see how long a plateau has really lasted.
-- **A plateau reflects every second round, not every round.** **proposed (coordinator, 2026-11-18, for the owner
-  to confirm)** A stall is counted from the last time a reflection was told of it. A reflection is told of a
-  stall when a stall of the same plateau, since the best score last rose, is among the signals it was given.
-  From then the next stall needs two more scored rounds with no improvement, which gives whatever that
-  reflection changed two rounds to show. A stall made sooner is a repeat: the fold still makes it, marked
-  `Stall { rounds, repeat: true }`, but it is not new. It starts no `Stalled` reflection, and it does not
-  count as the new signal a `RoundEnd`, `Accepted` or scheduled one needs. A rise ends the plateau, so the
-  next stall is counted afresh. On a flat score with every trigger on, reflections start at rounds 1 (the
-  rise), 3, 5, 7 and 9, where before this rule they started at 1 and then every round from 3. A flat round
-  with another new signal, such as a failed report or a send-back, still starts its round's-end reflection,
-  which is told of the stall too, so the count starts again from it. Why the fold marks repeats rather than
-  making no signal: a signal is what happened, read from the log, so a log written before this rule has
-  the same stall signals as it had, the Signals sections and later milestones still count every flat
-  round, and a reflection is told the plateau's real length rather than a count reset by the last
-  reflection. The mark depends only on `ReflectionStarted` events, which every log that has reflections
-  already holds.
 - **Cost per task.** A turn's cost is charged to the task its agent held as current when the turn started
   (`LeaseRecord::task`), and a task's `spent` sums them. The effort weighed is the one stated
   when it was delegated (`TaskRecord::stated`). x100 records no kind of task, so position and effort stand in
   for one.
 - **A reflection is its own task.** `ProjectEvent::ReflectionStarted(Reflection { task, trigger })` follows the
   `TaskOpened` of a task the builder, or the builder's settings, delegates to the project lead. It is not the builder's
-  task: `builder_task_open` passes over it, so a round still opens its task; it goes to the front of the project lead's
+  task: `builder_task_open` passes over it; it goes to the front of the project lead's
   open tasks, so it is the project lead's current task only when the project lead holds nothing else; its report closes it
   with `TaskEvent::Closed`, In review to Done with nothing to merge, since it changes project skills, never
-  code, and so it never ends a round; a failed report closes it too. One that started by itself shows in the
+  code; a failed report closes it too. One that started by itself shows in the
   Log, not the chat. At most one is open at a time.
 - **A reflection in the tree.** Its task opens at the top naming no spec, which only the daemon does: the project lead's
   `raise_task` at the top must link a spec while `specs` is on, and no tool opens a reflection. No
@@ -4045,11 +3904,8 @@ in `docs/BENCHMARK.md`, and what Track C, learning across tasks, measures.
   reminded, and a reflection's report answers nothing the builder said. Signals stay on the task that earned
   them and its assignee: a story's send-back is about the story's lead, not its epic's project lead, and nothing rolls
   up.
-- **Triggers.** `Trigger::{Builder, RoundEnd, Stalled, Accepted, Schedule}`. A round's score starts one in the
-  score's own append: `Stalled` when the stall trigger is on and the best has stalled with a stall that is not
-  a repeat, otherwise `RoundEnd` when that trigger is on. A round's end that is also a stall is one reflection,
-  the stall's, since its ask says what a stall usually needs. The close of the builder's task on the project lead's report starts `Accepted` in the
-  close's append, unless that close ended a round, whose score will start one. The builder's task is the one
+- **Triggers.** `Trigger::{Builder, Accepted, Schedule}`. The close of the builder's task on the project lead's
+  report starts `Accepted` in the close's append. The builder's task is the one
   the builder delegates, which is the work the project lead takes up with `start_task` (an epic, or a follow-up under
   finished work). A story or task below lands on main as its
   delegator accepts it and starts none, since the epic's acceptance covers its signals, and a
@@ -4058,30 +3914,27 @@ in `docs/BENCHMARK.md`, and what Track C, learning across tasks, measures.
   changes and when the project is attached. A job kept in the log survives a restart: attaching finds it at the
   same interval and keeps its due time, so a daemon stopped in the middle of a period reflects once, at the
   period's end. Each automatic start needs its trigger on, no reflection open, and at least one signal since the
-  last reflection started that is not a repeated stall; Reflect now needs only no reflection open. Neither starts
+  last reflection started; Reflect now needs only no reflection open. Neither starts
   while the project is paused (R8; see "Reflection under pause and stop"). Two
   triggers that fall due at one moment in separate appends, such as the schedule firing as the builder's task
   is accepted, make one reflection: the first to be committed starts it, with its own reason in its ask, and
   the second finds it open and starts none. What the second brought after the first started waits for the
   next reflection. The setting gates starts only: turning a trigger off leaves a reflection it started
   running until the project lead reports it.
-- **Settings.** `Settings::reflection: ReflectionSettings { at_round_end, when_stalled, after_accepted, every }`,
+- **Settings.** `Settings::reflection: ReflectionSettings { after_accepted, every }`,
   changed by `SettingChange::Reflect { when, on }` and `SettingChange::ReflectEvery(Off | SixHours | Daily)`.
-  A new project has the three work triggers on and no schedule: they follow the work, so a project being worked
+  A new project has the work trigger on and no schedule: it follows the work, so a project being worked
   on reflects at the moments that matter, and a quiet one spends nothing. A project stored before R2 reads as all
   off, which is what it meant then.
-- **What bounds the cost.** Nothing but the project's budget and, under an objective, the round's: there is no
-  cap per reflection. Within those, one reflection runs at a time, none starts without a new signal, and a
-  flat score alone is not new more often than every second round. The schedule's shortest interval
-  is six hours; a reflection's turns are charged like any other, to the project's budget and, under an objective,
-  to the open round's, whose rule stops turns, and the daemon's turns-without-
+- **What bounds the cost.** Nothing but the project's budget: there is no
+  cap per reflection. Within it, one reflection runs at a time and none starts without a new signal. The
+  schedule's shortest interval is six hours; a reflection's turns are charged like any other, to the project's
+  budget, and the daemon's turns-without-
   progress rule ends one that stalls. There is no cap of its own per reflection: cost is metered per turn, not
-  per task, and the project lead may be doing round work in the same turn. Under capacity (R9) a reflection's turns are
+  per task, and the project lead may be doing other work in the same turn. Under capacity (R9) a reflection's turns are
   the project lead's: they rank as the project lead's, at the priority of the project lead's current task, which for a reflection
   held alone is normal, and start only below `lead_and_delegators_below` unless already begun; a turn refused for
-  capacity is queued like any other. No turn starts while an ended round waits for its score (the router's rule
-  7), so one never runs between rounds: a round's reflection starts in the score's append and runs in the next
-  round, on its budget.
+  capacity is queued like any other.
 - **What it is given.** The task's ask carries the trigger, why it matters, and the signals since the last reflection, strongest and newest first: by agent with each signal's
   event, kind, strength, task and words, then the events by skill, by model and effort, and counts by kind, cut at
   6,000 characters with the rest left to `read_log`. The ask is in the log, so what the project lead was given is
@@ -4270,8 +4123,7 @@ written as paths here. The first four belong to the daemon, the rest to one proj
 | `/machines/` | Computers or VMs that run connections, each with the harnesses on it and its cap on live connections. v1 has one. |
 | `/harnesses/` | Agent programs x100 runs as connections, with what each supports and its models at each effort level and price. |
 | `/credentials/` | Credentials by reference: the hosts each may reach, the commands that may receive it, the projects that may use it. Values go in and never come out. |
-| `/projects/` | Projects, with the sidebar's live state and agent count, each project's settings (Ask me about, total budget, allowed harnesses), its objective, and the address of its development build. |
-| `/rounds/` | A project's rounds of its objective: each round's budget, state, spend, and its score as recorded. With the spend at each score they draw the curve of the best score against money. |
+| `/projects/` | Projects, with the sidebar's live state and agent count, each project's settings (Ask me about, total budget, allowed harnesses), and the address of its development build. |
 | `/events` | The subscription: a snapshot, then every later event, from the daemon's log and each project's. The Log tab is a project's part of this stream, rendered. |
 | `/agents/` | The agents: id, name, sandbox, state, current task, live leases. |
 | `/runs/` | The lineage of runs from the project lead (`runs.list`): each run's parent, agent, purpose, task and its title, state, latest lease and spend. |
@@ -4475,15 +4327,6 @@ Neither interface holds logic of its own beyond drawing and input.
 - The Team tree shows each agent's outline as a one-column glyph in its colour: 24-bit when `COLORTERM` says so,
   the nearest of the 16 named colours otherwise, none with `NO_COLOR`. `l` on an agent's page changes the look.
 - `n` and `e` on an agent's skills page write a skill.
-- **As built (R1).** `x100-client::objective` holds the Budget tab's objective section (`Rounds`), the curve's
-  arithmetic (`plot`, which scales the best score against spend into any box with its origin at the top left)
-  and the Settings form (`Form`, which reads back an `Objective` or names the field it cannot read). The app
-  draws the curve as placed elements, the terminal interface in Braille. In the terminal interface, Enter on
-  the Objective row asks each field in turn, filled from the objective in force; a bare number of time is
-  minutes; the eval's network is an On and Off switch in the app and a yes or no question in the terminal.
-  `screenshots/climb.toml` is the one scripted climb, used by both interfaces' objective tests and by
-  `capture-climb.sh`, which waits on the window holding still and on the daemon (through `x100 chat` and
-  `x100 log --until`) rather than on fixed pauses.
 - **As built (R6b).** `x100-client::roadmap` holds the Tasks tab's rows (`Roadmap`, from the fold and the
   builder's `Folding`) and a task's or a file's thread (`Thread`) for both interfaces, so neither works out
   which tasks show or what a thread says. See [The roadmap](#the-roadmap).
@@ -4619,8 +4462,6 @@ None of these blocks work. Each is built as written unless the owner says otherw
     it.
 16. Opening an agent shows its terminal for watching. The builder does not type into it.
 17. Without an OS keychain the vault's key is a file only the builder's user can read.
-18. A round of the objective that ends by its budget or its time merges nothing the project lead has not reported,
-    and is scored on main as it stands.
 19. The task tree names only its top two levels, epic and story, and is as deep as the work. The project lead links the work it opens at the top to a spec heading, `path#anchor`, while `specs` is on (owner's plan of record, 2026-12-05, section 19.2). The builder can create an issue directly at any level.
 20. A comment on finished work reopens nothing. It reaches the owner, which answers; a change it asks for is a
     follow-up the owner raises under the finished task, and the project lead takes it up as new builder's work.

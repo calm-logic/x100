@@ -16,8 +16,7 @@ x100.dev. Changed with the owner's decisions since.
   - The window and its tabs: [The app window](#the-app-window), [Chat](#chat), [Team](#team),
     [Waiting and scheduled jobs](#waiting-and-scheduled-jobs), [Specs](#specs), [Tasks](#tasks),
     [Files](#files), [Budget](#budget), [Log](#log), [Preview](#preview), [Infra](#infra),
-    [Settings](#settings-per-project), [Settings for every project](#settings-for-every-project),
-    [Objective and rounds](#objective-and-rounds)
+    [Settings](#settings-per-project), [Settings for every project](#settings-for-every-project)
   - What x100 does underneath: [Bring your own](#bring-your-own-tools-agents-stack-os),
     [Runs and handoff](#runs-and-handoff), [Anywhere](#control-everything-from-anywhere),
     [In the loop](#stay-in-the-loop-or-out-of-it), [Security](#strict-security),
@@ -68,8 +67,6 @@ Every client is a view onto the same daemon, so each shows the same projects, ch
 | Delegate | Give a task to a fresh agent, named by you, or with `reuse` to one of your finished children, whose new run continues its earlier one; either way the run's parent is yours. It reports back to you. A task you hold with nothing under it can be handed on whole, with no new task opened: once you accept the work, the task is back with you to report. Handing it on, even further down, takes nobody's wait away: each delegator above is woken by the report that comes to it, and keeps its own progress note on the task. |
 | Job | Something x100 does at a set time or on a repeat: wake a worker, or delegate a task to it. |
 | Skill | A reusable, versioned instruction set a worker can load, stored in the machine-wide library or overridden per project, with optional read-only assets. |
-| Objective | A number the builder wants raised or lowered: a command x100 runs on the project's main branch, in a sandbox of its own, which prints a score. |
-| Round | A stretch of work under an objective, with a budget of its own, that ends in a score. |
 
 Agents are "it", never "he" or "she", in the product, the documents and the website.
 
@@ -597,12 +594,6 @@ Each item is tagged:
   then the rest, urgent before normal before later as the delegator marked them. The thresholds are settings.
   "Runs that have delegated" replaced the leads by the owner's plan of record (2026-12-05) and the Sonnet check's
   change 11, adopted by the owner on 2026-12-08.
-- **v1 (owner, 2026-11-17)** A project with an objective shows it here: which way is better, the current
-  round's spend against the round's budget, the curve of the best score so far against money spent, and a
-  table of rounds, newest first, with how each ended, its score or why it has none, the best so far, what it
-  spent, what the project had spent at its score, how long the eval took and what the eval printed for agents.
-  The round's meter says when it is stopped at its budget or until its score is in. A project with no
-  objective shows the tab as before.
 - **later** An estimate of what per-task model choice saved against running everything at maximum effort. The
   website's figure for this is invented.
 
@@ -727,16 +718,6 @@ unknown outcome and the builder checks what happened upstream before another wri
   connected.
   - The rating of the builder's requests, and its decided paragraph (owner, 2026-11-28; R5), are dropped (owner's
     answer Q8, 2026-12-08).
-- **v1 (owner, 2026-11-17)** Objective: a command, the directory it runs in, whether higher or lower is
-  better, the eval's time limit, a round's budget, optionally a round's time limit, and whether the eval may
-  use the network (off by default). The builder sets, changes and clears it; only the builder does, and the
-  project lead may propose one in the chat. Neither a change nor clearing is taken while a round is being scored.
-  The network is an On and Off switch in the app and a yes or no question in the terminal, and the objective's
-  line in Settings says whether the eval has it. Turned on, the eval shares this machine's network: it can
-  reach the internet, which it needs to install dependencies, and anything listening on this machine, such as
-  other servers the builder runs. Settings says so beside the switch. Settings shows the folder for the eval's
-  hidden files, which no agent can see, and what the command can rely on: `X100_HIDDEN`, `X100_CHECKOUT` and
-  `X100_ROUND`. A refusal from x100 shows beside Set.
 - **v1 (owner, 2026-11-17)** Review before merge: whether merges wait for the builder (off, or on, which holds
   every landing on main, and since 2026-12-01 every task's landing is on main), and a check command that must pass before a merge, with its directory, its time
   limit and whether it has the network. Only the builder sets either.
@@ -773,7 +754,7 @@ unknown outcome and the builder checks what happened upstream before another wri
   - **proposed (R12)** A path that is, holds or sits inside a place credentials are kept (`~/.cargo` whole, for
     cargo's registry token, `~/.git-credentials`, `~/.ssh`, `~/.config/gh`, a harness's login, x100's own data),
     or the project's own folder, is refused; so is a variable x100 sets itself or one whose name says it holds
-    a secret. The paths and variables reach every agent's sandbox, the check command's and the objective's, and
+    a secret. The paths and variables reach every agent's sandbox and the check command's, and
     take effect at an agent's next turn. With a build room set, a connection of the project starts only while the
     disk has the daemon's floor free and the build room again for it and for each of the project's live connections;
     a check waits for the floor and one build room. Settings has a part of its own for these in the app and
@@ -794,11 +775,11 @@ unknown outcome and the builder checks what happened upstream before another wri
   message, or asked for by an agent and approved), whether it is read-only, and when, and Take back. Taken back, it
   is gone from every sandbox of the project at once: a turn under way ends and the agent goes on without it. A
   grant and a revoke are each in the Log.
-- **v1 (owner, 2026-11-17)** When the project lead reflects by itself: at the end of each round, when the score
-  stalls, after the builder's task is accepted, and on a schedule the builder sets. Each is on or off.
-  - **decided (owner, 2026-11-28; R2)** A new project has the first three on and no schedule. The
-    schedule is every 6 hours, daily, or off, the choices this document listed before R2. A project stored
-    before R2 has all four off, which is what it meant then.
+- **v1 (owner, 2026-11-17; objective removed (owner, 2026-12-09))** When the project lead reflects by itself:
+  after the builder's task is accepted, and on a schedule the builder sets. Each is on or off.
+  - **decided (owner, 2026-11-28; R2; objective removed (owner, 2026-12-09))** A new project has reflection after
+    an accepted task on and no schedule. The schedule is every 6 hours, daily, or off, the choices this document
+    listed before R2. A project stored before R2 has both off, which is what it meant then.
 
 ### Settings for every project
 
@@ -841,43 +822,22 @@ unknown outcome and the builder checks what happened upstream before another wri
     code, and only a later call that gives the code back turns it on. Connecting or removing a decision model
     takes its key and stays in the app. No agent tool reads or changes any of them.
 
-### Objective and rounds
-
-**v1 (owner, 2026-11-17)** A project may have an objective, so that x100 can hill-climb on a number: the score
-of a hidden acceptance suite, a speed-up, an accuracy on held-out data. `docs/BENCHMARK.md` says why.
-
-- Work goes in rounds. A round ends when the project lead reports the builder's task (and its work is merged into the
-  project's main branch), when the round has spent its budget, or when its time runs out.
-- At a round's end x100 runs the objective's command on a copy of main, in a sandbox of its own that no agent
-  can reach, and records the score with the money spent so far. Then the next round opens, and the project lead is
-  told the score, the best so far and what the eval printed for agents.
-- The command is contained like an agent: it cannot read the builder's home, write outside its own copy of
-  main, or reach the network unless the builder turns the network on for the objective.
-- No new turn starts between a round's end and its score, and none once a round has spent its budget. Turns
-  already running finish and are paid for by that round.
-- Agents never see the command or the eval's hidden files. They get the score and the lines the command marks
-  for them.
-- A failed, slow or silent eval records why and does not change the best score.
-- A project with no objective works exactly as one did before objectives existed.
-
 ### The benchmark
 
 **v1 (owner, 2026-11-17)** x100 ships with the runner of its own benchmark, so anyone can repeat the numbers that
 say whether its teams climb better than a lone agent or a team that never changes (`docs/BENCHMARK.md`).
 
 - `x100-bench run` runs one arm of a task to its budget: solo (one agent outside x100), a fixed team, or an
-  evolving one. `x100-bench report` writes one HTML page with every arm's curve of best score against dollars,
+  evolving one. The runner, not x100, scores the project's main branch each time the team comes to rest and
+  tells the project lead the score in a message. `x100-bench report` writes one HTML page with every arm's curve of best score against dollars,
   its area, final score and plateaus broken, the team at each round, and everything the operator did.
 - **proposed (R4, 2026-11-18)** The first task is the product build: Shelf, a book-lending app scored by 25
   user flows played in a browser. Runs on the fake harness cost nothing and check the runner; runs on a real
-  provider are the pilot, which waits for the owner. **decided (owner, 2026-11-28)** The pilot spends at most $150,
-  runs with no decision model connected, and lets a round's reporting turn finish past the round's budget, its cost
-  counted in the score.
+  provider are the pilot, which waits for the owner. **decided (owner, 2026-11-28; objective removed (owner,
+  2026-12-09))** The pilot spends at most $150 and runs with no decision model connected.
 - **proposed (R4 round 2, 2026-11-19)** A pilot plays a suite the owner holds outside every git checkout:
   `--pilot` refuses the public one. The solo agent never holds the provider's key and reaches only what an x100
   agent may, and the report lists every way it still differs from the x100 arms.
-- **v1 (owner, 2026-11-17)** Reflection at each round's end, and when the score has not improved for two rounds,
-  by the project lead itself (see [Automatic reflection](#automatic-reflection-and-evolution)).
 - **v1 (owner, 2026-11-17)** Team changes between rounds by the project lead itself, where the builder allows it (see
   [Automatic reflection](#automatic-reflection-and-evolution)).
 
@@ -1012,8 +972,8 @@ say whether its teams climb better than a lone agent or a team that never change
   Answer, Raise the budget, Look at the agent, Start again, Resume. A harness item has nothing to press: the
   daemon tries a blocked harness again by itself, and the first try that works clears it, so signing in again
   is all the builder does (the owner's decision of 2026-12-02). An item leaves the list when it is handled. Work that clears by itself is not in it, though a harness
-  the builder turned off is among its reasons: work queued for a usage window, the machine's room or a cool-off,
-  or held by the objective's round; the Budget tab shows it.
+  the builder turned off is among its reasons: work queued for a usage window, the machine's room or a cool-off;
+  the Budget tab shows it.
 - **v1** In the desktop app the list is the sidebar's first row, "Needs you", with how many items wait and how
   many came since the list was last open. The desktop shows a notification for each item added while the app is
   open, except for the project the builder is looking at; a switch at the top of the list turns notifications
@@ -1080,32 +1040,24 @@ say whether its teams climb better than a lone agent or a team that never change
   across all leads and workers, then improves project skills, writes new project skills, and proposes changes to the
   team. **decided (owner, 2026-11-28; R2)** It runs beside the project lead's other work and is refused only while
   another reflection is open. Before R2 it waited until the project lead had finished the builder's task.
-- **v1 (owner, 2026-11-17)** Outcome signals. x100 names what reflection learns from: a report sent back, work
-  redone, an action the builder denied, a correction or steering comment from the builder, a score that fell or
-  stalled, and cost against the effort stated.
-  - **decided (owner, 2026-11-28; R2)** How each is read, from what already happened: work sent back, redone after
+- **v1 (owner, 2026-11-17; objective removed (owner, 2026-12-09))** Outcome signals. x100 names what reflection
+  learns from: a report sent back, work redone, an action the builder denied, a correction or steering comment
+  from the builder, and cost against the effort stated.
+  - **decided (owner, 2026-11-28; R2; objective removed (owner, 2026-12-09))** How each is read, from what already happened: work sent back, redone after
     a failed merge; the builder's message after the project lead's report as a correction, and one while the project lead works
     as a steer; a comment from the builder on a task or a file; a task that cost over twice what is usual at its
-    effort. And five more beside the owner's list: work that failed, a report with no evidence, a score that rose,
-    a connection taken over after a crash, and work accepted first time. An agent's page and a task's row show them.
-- **v1 (owner, 2026-11-17)** Reflection without a button. The project lead reflects by itself at each round's end, when
-  the score has not improved for two rounds, after the builder's task is accepted, and on the builder's schedule,
-  each a setting the builder can turn off.
-- **decided (owner, 2026-11-28; R2)** How it reflects by itself: only when something was signalled since it last
+    effort. And four more beside the owner's list: work that failed, a report with no evidence, a connection
+    taken over after a crash, and work accepted first time. An agent's page and a task's row show them.
+- **v1 (owner, 2026-11-17; objective removed (owner, 2026-12-09))** Reflection without a button. The project lead
+  reflects by itself after the builder's task is accepted and on the builder's schedule, each a setting the
+  builder can turn off.
+- **decided (owner, 2026-11-28; R2; objective removed (owner, 2026-12-09))** How it reflects by itself: only when something was signalled since it last
   reflected. A reflection never comes before the builder: a message from the builder is answered, or taken up as
   work, while the project lead reflects, and a project lead that leaves it unanswered is reminded even while it reflects. "The
   builder's task" is the work the project lead takes up for the builder, not each story under it, so a question answered
   in a line starts no reflection. Each change it makes says which signals prompted it, and the Log shows why each
   reflection started and what it changed.
   Turning a trigger off stops it starting reflections; one it already started runs until the project lead reports it.
-  A round's end that is also a stall starts one reflection, about the stall.
-- **v1 decided (owner, 2026-11-28; the coordinator's default of 2026-11-18)** A flat score is reflected on every
-  second round, not every round. Once the project lead has reflected on a stalled score, the next stall reflection waits
-  for two more rounds with no improvement, so whatever the reflection changed has two rounds to show; a rise starts
-  the count again. A flat round with something else new, such as failed work, still starts a reflection at the
-  round's end. The stall is still shown every flat round, with how many rounds the score has been flat. What
-  bounds reflection's spend is then the project's budget and the round's, with one reflection at a time and
-  none without something new: there is no cap per reflection.
 - **v1** Reflection commits project skill changes directly. The builder can inspect and revert each commit, or promote
   a project skill into the machine-wide library.
 - **v1 (owner, 2026-11-17)** The project lead applied team changes itself where a project setting allowed it, and

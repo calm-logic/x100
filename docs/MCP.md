@@ -121,7 +121,7 @@ as the builder's, as one from the app is: the two cannot be told apart there.
 
 - Credentials, harness sign-in and API keys, integrations, and connecting or removing a decision model, which
   takes its key. No builder MCP tool takes or shows a credential value.
-- Methods the daemon has that no tool wraps yet: renaming and archiving a project, the objective, a lead's
+- Methods the daemon has that no tool wraps yet: renaming and archiving a project, a lead's
   budget, an agent's effort range and looks, reverting a team change, reflecting
   now, previews and deploys, taking back a path, and cancelling a job.
 
