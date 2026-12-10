@@ -162,7 +162,7 @@ fn at_rest(p: &ProjectState) -> bool {
     let waking = p
         .agents()
         .any(|a| a.state != x100_core::agent::AgentState::Retired && a.inbox.has_waking_item());
-    let merging = p.tasks().any(|t| p.merge_of(t.task.id).is_some());
+    let merging = !p.promoting().is_empty();
     all_spent || !(waking || merging)
 }
 

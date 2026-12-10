@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use x100_core::git::CommitId;
-use x100_core::id::{AgentId, TaskId};
+use x100_core::id::{AgentId, RunId};
 use x100_core::project::{Added, Opened};
 
 use crate::error::{Error, Result, io};
@@ -69,9 +69,9 @@ impl Git {
         self.worktrees_dir().join(short_id(agent))
     }
 
-    pub fn task_worktree_path(&self, agent: AgentId, task: TaskId) -> PathBuf {
+    pub fn run_worktree_path(&self, agent: AgentId, run: RunId) -> PathBuf {
         self.worktrees_dir()
-            .join(format!("{}-{}", short_id(agent), short_id(task)))
+            .join(format!("{}-{}", short_id(agent), short_id(run)))
     }
 
     pub fn worktrees_of(&self, agent: AgentId) -> Vec<PathBuf> {

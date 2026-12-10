@@ -178,10 +178,11 @@ impl Actor_ {
             Ok(r) => r,
             Err(detail) => return self.fail(error(detail)).await,
         };
-        let task = self.task;
+        let (task, run) = (self.task, self.lease.run);
         let (dir, hands_out) = self
             .read(move |s| {
-                let dir = git_of(s).map(|g| branches::worktree_dir(&g, agent, task));
+                let branched = s.branch_run(run, task);
+                let dir = git_of(s).map(|g| branches::worktree_dir(&g, agent, branched));
                 (dir, s.is_lead(agent))
             })
             .await;

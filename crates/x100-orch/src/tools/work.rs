@@ -313,12 +313,10 @@ pub(super) fn review(at: &At, task: TaskId, verdict: &Verdict) -> Result<Plan, R
         Verdict::Accept => Ok(Plan {
             commit: Vec::new(),
             events,
-            merge: Some(MergePlan {
-                task,
-                by: delegator,
-                from: assignment.assignee,
-                builders: false,
-            }),
+            merge: at
+                .state
+                .merge_key(task)
+                .and_then(|k| MergePlan::of(at.state, k)),
             ..Plan::default()
         }),
         Verdict::SendBack { effort, .. } => {
@@ -731,12 +729,10 @@ fn report_with_prefix(
                 task,
                 TaskEvent::Reviewed(Verdict::Accept),
             ));
-            merge = Some(MergePlan {
-                task,
-                by: me,
-                from: me,
-                builders: true,
-            });
+            merge = at
+                .state
+                .merge_key(task)
+                .and_then(|k| MergePlan::of(at.state, k));
         }
         Party::Builder => {}
     }
@@ -752,7 +748,7 @@ fn merging_words(state: &ProjectState, t: TaskId) -> String {
     let title = state
         .task(t)
         .map_or(String::new(), |r| r.task.title.clone());
-    let stage = state.merge_of(t).map(|v| v.stage());
+    let stage = state.task_merge(t).map(|v| v.stage());
     let why = match stage {
         Some(MergeStage::Held) => "its landing waits for the builder's review",
         Some(MergeStage::Checking) => "the project's check command runs on its landing first",
@@ -1245,12 +1241,15 @@ pub(crate) fn merged(
     merge: ActionId,
     outcome: Result<x100_core::git::CommitId, (ChangesBy, String)>,
 ) -> Events {
+    let Some(task) = plan.task else {
+        return Vec::new();
+    };
     let (by, conflict) = match outcome {
         Ok(commit) => {
             let mut events = vec![
                 task_event(
                     Actor::Daemon,
-                    plan.task,
+                    task,
                     TaskEvent::Merged {
                         commit: commit.clone(),
                     },
@@ -1258,7 +1257,7 @@ pub(crate) fn merged(
                 gate::finished(merge, None),
             ];
             for b in state
-                .task_branches(plan.task)
+                .task_branches(task)
                 .filter(|b| b.status == x100_core::codebase::BranchStatus::Active)
             {
                 events.push((
@@ -1274,24 +1273,23 @@ pub(crate) fn merged(
                     },
                 ));
             }
-            if let Some((parent, holder)) = last_child_in(state, plan.task)
+            if let Some((parent, holder)) = last_child_in(state, task)
                 && holder != plan.by
             {
                 events.push(deliver(clock, holder, InboxItem::Task { task: parent }));
             }
-            if let Some(run) = state.review_run_on(plan.task).filter(|_| !plan.builders) {
+            if let Some(run) = state.review_run_on(task).filter(|_| !plan.builders) {
                 events.push(deliver(
                     clock,
                     plan.by,
                     InboxItem::Reviewed {
-                        task: plan.task,
+                        task,
                         run: run.run.id,
                         verdict: Verdict::Accept,
                     },
                 ));
             }
             if plan.builders {
-                let task = plan.task;
                 let reflection = crate::reflect::started(state, clock, &events, |_| {
                     Some(x100_core::signal::Trigger::Accepted { task })
                 });
@@ -1302,20 +1300,20 @@ pub(crate) fn merged(
         Err(error) => error,
     };
     let assignee = state
-        .task(plan.task)
+        .task(task)
         .and_then(|t| t.state.assignment())
         .map_or(plan.from, |a| a.assignee);
     vec![
         task_event(
             Actor::Daemon,
-            plan.task,
+            task,
             TaskEvent::MergeFailed {
                 conflict: conflict.clone(),
                 by,
             },
         ),
         gate::finished(merge, Some(conflict)),
-        deliver(clock, assignee, InboxItem::Task { task: plan.task }),
+        deliver(clock, assignee, InboxItem::Task { task }),
     ]
 }
 

@@ -208,11 +208,11 @@ impl Scene {
                 ruled(x100_core::action::ActionEvent::Allowed),
             ),
         ];
-        let landed = plan.merge.map(|m| {
+        let landed = plan.merge.and_then(|m| m.task).map(|task| {
             (
                 x100_core::party::Actor::Daemon,
                 x100_core::event::ProjectEvent::Task {
-                    task: m.task,
+                    task,
                     event: x100_core::task::TaskEvent::Merged {
                         commit: x100_core::git::CommitId("0".repeat(40)),
                     },

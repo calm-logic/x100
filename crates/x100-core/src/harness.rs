@@ -278,11 +278,23 @@ pub struct CoolOff {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OneOffPurpose {
-    Classify { action: ActionId },
-    RouteTurn { agent: AgentId },
-    TriageComment { agent: AgentId },
-    TriageFailure { task: TaskId },
-    ClassifyBatch { agent: AgentId },
+    Classify {
+        action: ActionId,
+    },
+    RouteTurn {
+        agent: AgentId,
+    },
+    TriageComment {
+        agent: AgentId,
+    },
+    TriageFailure {
+        run: crate::id::RunId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        task: Option<TaskId>,
+    },
+    ClassifyBatch {
+        agent: AgentId,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

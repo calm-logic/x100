@@ -267,7 +267,7 @@ pub(crate) fn anchor(
     at: &LineRef,
 ) -> Result<Line, String> {
     let view = state
-        .merge_of(task)
+        .task_merge(task)
         .ok_or_else(|| format!("task {task} is not waiting to be merged"))?;
     if view.candidate != Some(&at.commit) {
         return Err(format!(

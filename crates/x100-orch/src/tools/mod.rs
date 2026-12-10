@@ -19,8 +19,9 @@ use serde_json::{Value, json};
 use x100_core::agent::{AgentEvent, AgentState};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{AgentRecord, DaemonState, Project, ProjectState};
-use x100_core::id::{ActionId, AgentId, FileId, TaskId};
+use x100_core::id::{ActionId, AgentId, FileId, RunId, TaskId};
 use x100_core::party::Party;
+use x100_core::review::MergeKey;
 use x100_core::settings::DaemonSettings;
 use x100_core::task::{ReviewState, TaskEvent, TaskState};
 use x100_core::time::{Clock, Timestamp};
@@ -101,29 +102,42 @@ pub(crate) struct UpsertHomeboxJob {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct MergePlan {
-    pub task: TaskId,
+    pub run: RunId,
+    pub task: Option<TaskId>,
     pub by: AgentId,
     pub from: AgentId,
     pub builders: bool,
 }
 
 impl MergePlan {
-    pub(crate) fn of(state: &ProjectState, task: TaskId) -> Option<MergePlan> {
+    pub(crate) fn of(state: &ProjectState, key: MergeKey) -> Option<MergePlan> {
+        let task = key.task?;
         let a = state.task(task)?.state.assignment()?;
-        Some(match a.delegator {
-            Party::Agent(delegator) => MergePlan {
-                task,
-                by: delegator,
-                from: a.assignee,
-                builders: false,
-            },
-            Party::Builder => MergePlan {
-                task,
-                by: a.assignee,
-                from: a.assignee,
-                builders: true,
-            },
+        let (by, builders) = match a.delegator {
+            Party::Agent(delegator) => (delegator, false),
+            Party::Builder => (a.assignee, true),
+        };
+        Some(MergePlan {
+            run: key.run,
+            task: key.task,
+            by,
+            from: a.assignee,
+            builders,
         })
+    }
+
+    pub(crate) fn key(&self) -> MergeKey {
+        MergeKey {
+            run: self.run,
+            task: self.task,
+        }
+    }
+
+    pub(crate) fn request(&self) -> x100_core::action::Request {
+        x100_core::action::Request::Merge {
+            run: self.run,
+            task: self.task,
+        }
     }
 }
 
@@ -453,6 +467,10 @@ impl At<'_> {
         (d.run.purpose == x100_core::run::RunPurpose::Review)
             .then_some(d.run.task)
             .flatten()
+    }
+
+    pub(crate) fn lease_branch(&self) -> Option<x100_core::id::RunId> {
+        self.state.lease(self.ctx.lease?)?.run.branched()
     }
 
     pub(crate) fn lease_task(&self) -> Option<TaskId> {

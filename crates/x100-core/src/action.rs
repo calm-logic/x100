@@ -35,7 +35,9 @@ pub enum Request {
     },
     EnvironmentHttp(Box<crate::environment::http::HttpOperation>),
     Merge {
-        task: TaskId,
+        run: crate::id::RunId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        task: Option<TaskId>,
     },
 }
 

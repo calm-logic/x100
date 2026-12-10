@@ -222,7 +222,9 @@ impl ProjectState {
     fn held(&self, out: &mut Vec<Waiting>) {
         for a in self.held_actions() {
             let kind = match a.action.request {
-                Request::Merge { task } => WaitingKind::Merge {
+                Request::Merge {
+                    task: Some(task), ..
+                } => WaitingKind::Merge {
                     action: a.action.id,
                     task,
                     agent: a.action.agent,
@@ -241,8 +243,9 @@ impl ProjectState {
     }
 
     fn checks_stuck(&self, out: &mut Vec<Waiting>) {
-        for task in self.promoting() {
-            let (Some(view), Some(rec)) = (self.merge_of(task), self.tasks.get(&task)) else {
+        for key in self.promoting() {
+            let Some(task) = key.task else { continue };
+            let (Some(view), Some(rec)) = (self.merge_of(key), self.tasks.get(&task)) else {
                 continue;
             };
             let (super::MergeStage::CheckStuck, Some(run), Some(a)) =

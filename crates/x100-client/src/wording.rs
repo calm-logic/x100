@@ -65,6 +65,13 @@ impl Names<'_> {
         )
     }
 
+    pub(crate) fn work(&self, run: RunId, task: Option<TaskId>) -> String {
+        match task {
+            Some(t) => self.task(t),
+            None => format!("{}'s run", self.run_agent(run)),
+        }
+    }
+
     fn file(&self, id: FileId) -> String {
         self.project
             .file(id)
@@ -391,14 +398,14 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             }
         }
         P::Commented(c) => comment_text(c, n, None),
-        P::MergePrepared { task, commit } => format!(
+        P::MergePrepared { run, task, commit } => format!(
             "Made the merge of {} ready, as {}",
-            n.task(*task),
+            n.work(*run, *task),
             &commit.0[..commit.0.len().min(10)]
         ),
         P::Checked(run) => format!(
             "Ran the check on the merge of {}: {}",
-            n.task(run.task),
+            n.work(run.run, run.task),
             crate::review::check_words(run)
         ),
         P::AfterMergeStarted(start) => format!(
@@ -423,15 +430,19 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             &commit.0[..commit.0.len().min(10)],
             words::after_merge_outcome(outcome)
         ),
-        P::MergeApproved { task, approval } => format!(
+        P::MergeApproved {
+            run,
+            task,
+            approval,
+        } => format!(
             "The approval of the merge of {} is of its change as made ready, {}",
-            n.task(*task),
+            n.work(*run, *task),
             &approval.commit.0[..approval.commit.0.len().min(10)]
         ),
         P::MergeRemade(r) => format!(
             "The approved merge of {} was {}",
-            n.task(r.task),
-            r.words(&crate::review::target(n.project, r.task))
+            n.work(r.run, r.task),
+            r.words(crate::review::TARGET)
         ),
         P::Task { task, event } => task_event(n, *task, event),
         P::MessageSent(m) => match m.route {
@@ -535,7 +546,7 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             format!("Added codebase {} at {}", quote(&c.name), c.path.display())
         }
         P::CodebaseRemoved { codebase } => format!("Removed codebase {}", n.codebase(*codebase)),
-        P::BranchCreated(b) => format!("Created branch {} for {}", b.name, n.task(b.task)),
+        P::BranchCreated(b) => format!("Created branch {} for {}", b.name, n.work(b.run, b.task)),
         P::BranchUpdated { branch, status, .. } => match status {
             Some(x100_core::codebase::BranchStatus::Merged) => {
                 format!("Merged branch {}", n.branch(*branch))

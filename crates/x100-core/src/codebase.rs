@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::git::CommitId;
-use crate::id::{AgentId, BranchId, CodebaseId, TaskId};
+use crate::id::{AgentId, BranchId, CodebaseId, RunId, TaskId};
 use crate::time::Timestamp;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -33,7 +33,9 @@ pub enum BranchStatus {
 pub struct Branch {
     pub id: BranchId,
     pub codebase: CodebaseId,
-    pub task: TaskId,
+    pub run: RunId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<TaskId>,
     pub worker: AgentId,
     pub name: String,
     pub base: CommitId,

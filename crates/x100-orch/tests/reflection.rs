@@ -685,7 +685,7 @@ steps = [{ text = "Noted." }]
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_paused_project_starts_no_reflection_and_its_schedule_reflects_once_after_the_resume() {
-    use x100_core::action::{AskMeAbout, Decision, Request};
+    use x100_core::action::{AskMeAbout, Decision};
     let work = WORK.replace(
         r#"  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Built." } } },"#,
         r#"  { write = "shop.txt", content = "the shop" },
@@ -724,7 +724,7 @@ steps = [
         s.tasks().any(|t| {
             t.task.title == "Build the shop"
                 && s.held_actions()
-                    .any(|a| a.action.request == Request::Merge { task: t.task.id })
+                    .any(|a| matches!(a.action.request, x100_core::action::Request::Merge { task: m, .. } if m == Some(t.task.id)))
         }) && quiet(s)
     })
     .await;
@@ -747,7 +747,7 @@ steps = [
     let merge = w
         .state()
         .held_actions()
-        .find(|a| a.action.request == Request::Merge { task: built })
+        .find(|a| matches!(a.action.request, x100_core::action::Request::Merge { task: t, .. } if t == Some(built)))
         .unwrap()
         .action
         .id;

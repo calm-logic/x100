@@ -15,7 +15,7 @@ pub fn request(n: &Names, r: &Request) -> String {
         Request::Egress {
             host, method, path, ..
         } => format!("send {}", egress_phrase(method, host, path)),
-        Request::Merge { task } => format!("merge the work on {}", n.task(*task)),
+        Request::Merge { run, task } => format!("merge the work on {}", n.work(*run, *task)),
         Request::EnvironmentHttp(op) => format!(
             "make an HTTP request on {} ({:?})",
             op.environment, op.purpose

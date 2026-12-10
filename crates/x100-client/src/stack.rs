@@ -145,7 +145,7 @@ fn approval(
 
 fn task_of(p: &ProjectState, request: &Request) -> Option<TaskId> {
     match request {
-        Request::Merge { task } => Some(*task),
+        Request::Merge { task, .. } => *task,
         Request::Tool { lease, .. }
         | Request::Command { lease, .. }
         | Request::Egress { lease, .. } => p.run(p.lease(*lease)?.run.id)?.run.task,

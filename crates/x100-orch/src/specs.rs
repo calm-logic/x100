@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use x100_core::id::{AgentId, TaskId};
+use x100_core::id::{AgentId, RunId};
 use x100_core::project::Settings;
 use x100_core::spec::{self, SpecLink, SpecList, SpecText};
 use x100_core::task::TaskState;
@@ -34,8 +34,8 @@ impl SpecFile {
     }
 }
 
-pub(crate) fn caller_branch(git: &Git, agent: AgentId, task: Option<TaskId>) -> String {
-    task.map(|task| crate::branches::task_branch(agent, task))
+pub(crate) fn caller_branch(git: &Git, agent: AgentId, run: Option<RunId>) -> String {
+    run.map(|run| crate::branches::run_branch(agent, run))
         .filter(|branch| git.resolve(branch).is_ok())
         .unwrap_or_else(|| crate::branches::branch(agent))
 }

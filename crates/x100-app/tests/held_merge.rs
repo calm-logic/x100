@@ -7,7 +7,7 @@ use gpui::{Entity, VisualTestContext, WindowHandle};
 use x100_app::shell::Shell;
 use x100_app::tabs::{MainPanel, Tab};
 use x100_app::tasks::TasksView;
-use x100_core::action::{ActionState, Request};
+use x100_core::action::ActionState;
 use x100_core::id::{ActionId, ProjectId};
 
 const SECOND: Duration = Duration::from_secs(1);
@@ -27,7 +27,7 @@ fn open_merge() -> Merge {
         .project(project)
         .unwrap()
         .held_actions()
-        .find(|a| a.action.request == Request::Merge { task })
+        .find(|a| matches!(a.action.request, x100_core::action::Request::Merge { task: t, .. } if t == Some(task)))
         .map(|a| a.action.id)
         .expect("the merge is held");
     let (window, mut vcx) = run.open(client.clone());

@@ -193,9 +193,12 @@ async fn a_link_to_a_heading_committed_only_on_the_callers_branch_is_stored_as_w
     let site = titled(&s, "Build the signup")[0].task.id;
     let tech = w.agent("Tech");
     assert!(
-        git.committed_text(&format!("x100/{tech}-{site}"), "specs/product.md")
-            .unwrap()
-            .is_some_and(|t| t.contains("## Signup")),
+        git.committed_text(
+            &format!("x100/{tech}-{}", s.task_run(tech, site).unwrap().run.id),
+            "specs/product.md"
+        )
+        .unwrap()
+        .is_some_and(|t| t.contains("## Signup")),
         "Tech's branch has it"
     );
 

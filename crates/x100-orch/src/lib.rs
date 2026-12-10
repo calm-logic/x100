@@ -453,8 +453,8 @@ impl Orchestrator {
         let ctx = self.ctx(project)?;
         let c = Arc::clone(&ctx);
         let lands = blocking(move || builder::review(&c, task, verdict)).await?;
-        if lands {
-            check::drive(Arc::clone(&self.shared), ctx, task).await;
+        if let Some(key) = lands {
+            check::drive(Arc::clone(&self.shared), ctx, key).await;
         }
         Ok(())
     }
@@ -462,8 +462,8 @@ impl Orchestrator {
     pub async fn check_again(&self, project: ProjectId, task: TaskId) -> Result<(), Refused> {
         let ctx = self.ctx(project)?;
         let c = Arc::clone(&ctx);
-        blocking(move || builder::check_again(&c, task)).await?;
-        check::drive(Arc::clone(&self.shared), ctx, task).await;
+        let key = blocking(move || builder::check_again(&c, task)).await?;
+        check::drive(Arc::clone(&self.shared), ctx, key).await;
         Ok(())
     }
 

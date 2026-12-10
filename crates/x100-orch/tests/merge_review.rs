@@ -4,7 +4,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use common::*;
-use x100_core::action::{ActionEvent, ActionState, Decision, Request};
+use x100_core::action::{ActionEvent, ActionState, Decision};
 use x100_core::agent::AgentEvent;
 use x100_core::capacity::{ByteCount, Room};
 use x100_core::comment::{LineRef, Said, Target};
@@ -203,17 +203,17 @@ fn head(w: &World) -> String {
 }
 
 fn stage(s: &ProjectState, task: TaskId) -> Option<MergeStage> {
-    s.merge_of(task).map(|v| v.stage())
+    s.task_merge(task).map(|v| v.stage())
 }
 
 fn held_action(s: &ProjectState, task: TaskId) -> Option<ActionId> {
     s.held_actions()
-        .find(|a| a.action.request == Request::Merge { task })
+        .find(|a| matches!(a.action.request, x100_core::action::Request::Merge { task: t, .. } if t == Some(task)))
         .map(|a| a.action.id)
 }
 
 fn candidate(s: &ProjectState, task: TaskId) -> String {
-    s.merge_of(task)
+    s.task_merge(task)
         .and_then(|v| v.candidate.cloned())
         .expect("a merge made ready")
         .0
@@ -259,7 +259,8 @@ fn approval_events(w: &World, task: TaskId, action: ActionId) -> Vec<(Actor, Pro
         (
             Actor::Builder,
             ProjectEvent::MergeApproved {
-                task,
+                run: w.state().merge_key(task).unwrap().run,
+                task: Some(task),
                 approval: Approval {
                     commit,
                     onto,
@@ -396,7 +397,7 @@ async fn a_merge_the_gate_has_not_ruled_on_never_reads_as_landing_event_by_event
     let mut ruling = 0;
     for envelope in w.log() {
         folded.apply(&envelope).expect("the log folds");
-        let Some(view) = folded.merge_of(task) else {
+        let Some(view) = folded.task_merge(task) else {
             continue;
         };
         let action = view.action.map(|a| a.state);
@@ -724,7 +725,7 @@ async fn a_check_that_times_out_or_cannot_start_is_the_builders_and_runs_again_o
     })
     .await;
     let s = w.state();
-    let run = s.merge_of(task).and_then(|v| v.checked).unwrap();
+    let run = s.task_merge(task).and_then(|v| v.checked).unwrap();
     assert_eq!(run.outcome, CheckOutcome::TimedOut);
     assert_eq!(
         run.output, "compiling 3 crates\nrunning the slow suite",
@@ -768,7 +769,7 @@ async fn a_check_that_times_out_or_cannot_start_is_the_builders_and_runs_again_o
         check("no-such-program-x100 --all", Duration::from_secs(60)),
     );
     w.until("the new command could not start", |s| {
-        s.merge_of(task)
+        s.task_merge(task)
             .and_then(|v| v.checked)
             .is_some_and(|r| matches!(&r.outcome, CheckOutcome::CouldNotRun { .. }))
     })
@@ -776,7 +777,7 @@ async fn a_check_that_times_out_or_cannot_start_is_the_builders_and_runs_again_o
     let s = w.state();
     assert_eq!(stage(&s, task), Some(MergeStage::CheckStuck));
     let outcome = s
-        .merge_of(task)
+        .task_merge(task)
         .and_then(|v| v.checked)
         .unwrap()
         .outcome
@@ -828,7 +829,7 @@ async fn an_idle_workers_build_output_goes_once_its_work_merges() {
     let s = w.state();
     let worker = w.agent("Site");
     let written = self::task(&s, "Write the site");
-    let worktree = task_worktree(&w.project_dir(), worker, written);
+    let worktree = task_worktree(&w.project_dir(), &s, worker, written);
     assert!(
         !worktree.join("target").exists(),
         "the build output is gone"
@@ -874,7 +875,8 @@ async fn a_workers_merged_task_frees_its_build_output_while_it_holds_another_tas
     w.until("the worker's branch for its second task is made", |s| {
         s.branches().any(|b| {
             b.worker == worker
-                && s.task(b.task)
+                && b.task
+                    .and_then(|t| s.task(t))
                     .is_some_and(|t| t.task.title == "Write the notes")
         })
     })
@@ -883,13 +885,13 @@ async fn a_workers_merged_task_frees_its_build_output_while_it_holds_another_tas
     let (written, notes) = (task(&s, "Write the site"), task(&s, "Write the notes"));
     assert_eq!(s.agent(worker).unwrap().open_tasks, vec![notes]);
     assert!(
-        !task_worktree(&w.project_dir(), worker, written)
+        !task_worktree(&w.project_dir(), &s, worker, written)
             .join("target/site.o")
             .exists(),
         "the merged task's build output is gone"
     );
     assert!(
-        task_worktree(&w.project_dir(), worker, notes).exists(),
+        task_worktree(&w.project_dir(), &s, worker, notes).exists(),
         "the open task's worktree stays"
     );
     w.finish().await;
@@ -937,7 +939,7 @@ async fn a_workers_build_output_stays_while_it_runs_a_process() {
         w.state().task(written).unwrap().state,
         TaskState::Done(..)
     ));
-    let worktree = task_worktree(&w.project_dir(), worker, written);
+    let worktree = task_worktree(&w.project_dir(), &s, worker, written);
     assert!(worktree.join("site.html").exists());
     assert!(
         worktree.join("target/site.o").exists(),
@@ -1040,7 +1042,7 @@ async fn the_check_runs_on_the_tree_the_merge_would_make() {
     set(&w, check(command, Duration::from_secs(60)));
     let task = held(&w).await;
     w.until("the check passed on the merge with main as it was", |s| {
-        s.merge_of(task)
+        s.task_merge(task)
             .and_then(|v| v.checked)
             .is_some_and(|r| r.outcome.passed())
     })
@@ -1131,7 +1133,7 @@ async fn runs_when_the_check_changed_under_review(before: CheckAs, after: CheckA
     set(&w, counting(before));
     let task = held(&w).await;
     w.until("the check passed before the review", |s| {
-        s.merge_of(task)
+        s.task_merge(task)
             .and_then(|v| v.checked)
             .is_some_and(|r| r.outcome.passed())
     })
@@ -1209,7 +1211,7 @@ async fn a_merge_is_not_started_in_a_pause_and_a_running_check_is_let_end() {
     .await;
     w.orch.pause(w.project).await.unwrap();
     w.until("the check ends in the pause and its result is kept", |s| {
-        s.merge_of(task)
+        s.task_merge(task)
             .and_then(|v| v.checked)
             .is_some_and(|r| r.outcome.passed())
     })
@@ -1808,7 +1810,7 @@ async fn held_with_readme() -> (World, TaskId) {
 
 fn merge_actions(s: &ProjectState, task: TaskId) -> Vec<ActionId> {
     s.actions()
-        .filter(|a| a.action.request == Request::Merge { task })
+        .filter(|a| matches!(a.action.request, x100_core::action::Request::Merge { task: t, .. } if t == Some(task)))
         .map(|a| a.action.id)
         .collect()
 }
@@ -2040,7 +2042,8 @@ async fn a_daemon_stopped_between_the_merge_made_again_and_its_new_hold_holds_it
         .append(
             Actor::Daemon,
             ProjectEvent::MergePrepared {
-                task,
+                run: w.state().merge_key(task).unwrap().run,
+                task: Some(task),
                 commit: CommitId(again.clone()),
             },
         )

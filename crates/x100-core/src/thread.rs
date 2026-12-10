@@ -195,7 +195,10 @@ impl ActionBrief {
             Request::Egress {
                 host, method, path, ..
             } => ("egress", format!("{method} {host}{path}")),
-            Request::Merge { task } => ("merge", format!("merge {task}")),
+            Request::Merge {
+                task: Some(task), ..
+            } => ("merge", format!("merge {task}")),
+            Request::Merge { run, task: None } => ("merge", format!("merge {run}")),
             Request::EnvironmentHttp(op) => ("tool", format!("env_http {}", op.environment)),
         };
         Self {

@@ -21,7 +21,7 @@ pub(crate) struct ProjectCtx {
     pub clock: Arc<dyn Clock>,
     pub settings: crate::Settings,
     jobs: Scheduler<ProjectState>,
-    pub checking: Mutex<std::collections::HashSet<x100_core::id::TaskId>>,
+    pub checking: Mutex<std::collections::HashSet<x100_core::review::MergeKey>>,
     pub check_lane: tokio::sync::Mutex<()>,
     pub ctl: std::sync::OnceLock<tokio::sync::mpsc::WeakUnboundedSender<crate::project::Ctl>>,
 }

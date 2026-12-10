@@ -836,8 +836,15 @@ pub fn branch_of(state: &ProjectState, agent: AgentId) -> String {
     }
 }
 
-pub fn task_worktree(project: &Path, agent: AgentId, task: TaskId) -> PathBuf {
-    x100_store::Git::new(project.to_path_buf()).task_worktree_path(agent, task)
+pub fn task_worktree(project: &Path, s: &ProjectState, agent: AgentId, task: TaskId) -> PathBuf {
+    let run = s
+        .runs()
+        .filter(|r| r.run.agent == agent && r.run.task == Some(task))
+        .max_by_key(|r| r.opened_at)
+        .expect("the agent has a run on the task")
+        .run
+        .id;
+    x100_store::Git::new(project.to_path_buf()).run_worktree_path(agent, run)
 }
 
 pub fn agent(state: &ProjectState, name: &str) -> AgentId {
@@ -935,7 +942,7 @@ pub fn written_by_itself(project: &Path, s: &ProjectState, agent: AgentId) -> Ve
         let mut out: Vec<(String, PathBuf)> = s
             .branches()
             .filter(|b| b.worker == a)
-            .map(|b| (b.name.clone(), git.task_worktree_path(a, b.task)))
+            .map(|b| (b.name.clone(), git.run_worktree_path(a, b.run)))
             .collect();
         let own = format!("x100/{a}");
         if exists(&own) {

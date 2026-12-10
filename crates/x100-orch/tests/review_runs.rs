@@ -368,11 +368,11 @@ async fn a_review_run_reads_only_what_its_task_shows(brief: &str, reused: bool) 
 
     let project = w.project_dir();
     assert!(
-        read(&task_worktree(&project, author, feature).join("scratch.txt"))
+        read(&task_worktree(&project, &s, author, feature).join("scratch.txt"))
             .is_some_and(|t| t.contains(NEEDLE)),
         "the author left the needle uncommitted"
     );
-    let checkout = task_worktree(&project, reviewer, feature);
+    let checkout = task_worktree(&project, &s, reviewer, feature);
     assert_eq!(
         read(&checkout.join("feature.txt")).as_deref(),
         Some("The feature.\n"),

@@ -46,7 +46,7 @@ steps = [
 when = { start_pack_contains = "NAME: Ops\n", input_contains = "A task for you: no-start" }
 steps = [
   { call = { delegate = { name = "Worker", task = { new = { title = "no-start", ask = "As the brief says.", attachments = [] } }, effort = "low" } }, save = "job" },
-  { run = "touch ../$(printf %s {{job.agent}} | tail -c 10 | tr A-Z a-z)-$(printf %s {{job.task}} | tail -c 10 | tr A-Z a-z)" },
+  { run = "touch ../$(printf %s {{job.agent}} | tail -c 10 | tr A-Z a-z)-$(printf %s {{job.run}} | tail -c 10 | tr A-Z a-z)" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Delegated; waiting on the worker.", done = 10 } } } },
 ]
 
@@ -420,7 +420,7 @@ async fn a_worker_that_cannot_start_is_held_its_delegator_told_and_it_starts_onc
     assert_eq!(settled_running(&w, 2).await, Some(2));
     let s = w.state();
     let (worker, task) = worker_task(&s);
-    let planted = task_worktree(&w.project_dir(), worker, task);
+    let planted = task_worktree(&w.project_dir(), &s, worker, task);
     assert!(
         planted.is_file(),
         "the fault is in place: {}",

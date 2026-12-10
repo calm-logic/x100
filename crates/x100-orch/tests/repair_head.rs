@@ -43,9 +43,10 @@ async fn cold_connection_receives_the_unresolved_head_note_and_keeps_its_work() 
     .await;
     let s = w.state();
     let task = s.tasks().find(|t| t.task.title == "Check").unwrap().task.id;
-    let branch = format!("x100/{agent}-{task}");
+    let run = s.task_run(agent, task).unwrap().run.id;
+    let branch = format!("x100/{agent}-{run}");
     let git = x100_store::Git::new(w.project_dir());
-    let work = git.task_worktree_path(agent, task);
+    let work = git.run_worktree_path(agent, run);
     let head = git.resolve(&branch).unwrap();
     let topic = "refs/heads/saved-topic";
     assert!(

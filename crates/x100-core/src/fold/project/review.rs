@@ -1,16 +1,16 @@
 use super::{Ch, ProjectPart, ProjectState, Stamp};
 use crate::action::ActionState;
 use crate::comment::{Said, ThreadEntry};
-use crate::fold::records::{ActionRecord, Approved, Candidate};
+use crate::fold::records::{ActionRecord, Approved, Candidate, RunRecord, TaskRecord};
 use crate::fold::{Corrupt, Fail, Record, unknown};
 use crate::git::CommitId;
-use crate::id::TaskId;
-use crate::review::{Approval, Carries, CheckCommand, CheckRun, Remade};
+use crate::id::{AgentId, TaskId};
+use crate::review::{Approval, Carries, CheckCommand, CheckRun, MergeKey, Remade};
 use crate::time::Timestamp;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MergeView<'a> {
-    pub task: TaskId,
+    pub key: MergeKey,
     pub candidate: Option<&'a CommitId>,
     pub since: Option<Timestamp>,
     pub action: Option<&'a ActionRecord>,
@@ -62,18 +62,26 @@ impl MergeView<'_> {
 }
 
 impl ProjectState {
-    pub(super) fn merge_prepared(
-        &mut self,
-        s: Stamp,
-        task: TaskId,
-        commit: &CommitId,
-        ch: &mut Ch,
-    ) -> Result<(), Fail> {
-        let record = Record::Task(task);
-        let rec = self.tasks.get_mut(&task).ok_or(unknown(record))?;
+    fn accepted_task(&mut self, key: MergeKey) -> Result<(Record, &mut TaskRecord), Fail> {
+        let record = key.task.map_or(Record::Run(key.run), Record::Task);
+        let rec = key
+            .task
+            .and_then(|t| self.tasks.get_mut(&t))
+            .ok_or(unknown(record))?;
         if !rec.state.approved() {
             return Err((Some(record), Corrupt::Unknown));
         }
+        Ok((record, rec))
+    }
+
+    pub(super) fn merge_prepared(
+        &mut self,
+        s: Stamp,
+        key: MergeKey,
+        commit: &CommitId,
+        ch: &mut Ch,
+    ) -> Result<(), Fail> {
+        let (record, rec) = self.accepted_task(key)?;
         rec.candidate = Some(Candidate {
             commit: commit.clone(),
             at: s.seq,
@@ -85,15 +93,11 @@ impl ProjectState {
 
     pub(super) fn merge_approved(
         &mut self,
-        task: TaskId,
+        key: MergeKey,
         approval: &Approval,
         ch: &mut Ch,
     ) -> Result<(), Fail> {
-        let record = Record::Task(task);
-        let rec = self.tasks.get_mut(&task).ok_or(unknown(record))?;
-        if !rec.state.approved() {
-            return Err((Some(record), Corrupt::Unknown));
-        }
+        let (record, rec) = self.accepted_task(key)?;
         rec.approved = Some(Approved {
             approval: approval.clone(),
             speaks_for: approval.commit.clone(),
@@ -103,11 +107,7 @@ impl ProjectState {
     }
 
     pub(super) fn merge_remade(&mut self, s: Stamp, r: &Remade, ch: &mut Ch) -> Result<(), Fail> {
-        let record = Record::Task(r.task);
-        let rec = self.tasks.get_mut(&r.task).ok_or(unknown(record))?;
-        if !rec.state.approved() {
-            return Err((Some(record), Corrupt::Unknown));
-        }
+        let (record, rec) = self.accepted_task(r.key())?;
         match r.carries {
             Carries::Same => {
                 if let Some(a) = &mut rec.approved {
@@ -128,8 +128,11 @@ impl ProjectState {
     }
 
     pub(super) fn checked(&mut self, s: Stamp, run: &CheckRun, ch: &mut Ch) -> Result<(), Fail> {
-        let record = Record::Task(run.task);
-        let rec = self.tasks.get_mut(&run.task).ok_or(unknown(record))?;
+        let record = run.task.map_or(Record::Run(run.run), Record::Task);
+        let rec = run
+            .task
+            .and_then(|t| self.tasks.get_mut(&t))
+            .ok_or(unknown(record))?;
         rec.thread.push(ThreadEntry {
             seq: s.seq,
             at: s.at,
@@ -141,8 +144,8 @@ impl ProjectState {
         Ok(())
     }
 
-    pub fn merge_of(&self, task: TaskId) -> Option<MergeView<'_>> {
-        let rec = self.tasks.get(&task)?;
+    pub fn merge_of(&self, key: MergeKey) -> Option<MergeView<'_>> {
+        let rec = self.tasks.get(&key.task?)?;
         if !rec.state.approved() {
             return None;
         }
@@ -172,7 +175,7 @@ impl ProjectState {
             })
         });
         Some(MergeView {
-            task,
+            key,
             candidate,
             since: rec.candidate.as_ref().map(|c| c.made),
             action,
@@ -197,10 +200,32 @@ impl ProjectState {
             })
     }
 
-    pub fn promoting(&self) -> Vec<TaskId> {
+    pub fn promoting(&self) -> Vec<MergeKey> {
         let mut out: Vec<_> = self.tasks.values().filter(|t| t.state.approved()).collect();
         out.sort_by_key(|t| t.seq);
-        out.into_iter().map(|t| t.task.id).collect()
+        out.into_iter()
+            .filter_map(|t| self.merge_key(t.task.id))
+            .collect()
+    }
+
+    pub fn task_merge(&self, task: TaskId) -> Option<MergeView<'_>> {
+        self.merge_of(self.merge_key(task)?)
+    }
+
+    pub fn merge_key(&self, task: TaskId) -> Option<MergeKey> {
+        let from = self.tasks.get(&task)?.state.assignment()?.assignee;
+        let run = self.task_run(from, task)?.run.id;
+        Some(MergeKey {
+            run,
+            task: Some(task),
+        })
+    }
+
+    pub fn task_run(&self, agent: AgentId, task: TaskId) -> Option<&RunRecord> {
+        let bound = self.run_task(agent, Some(task));
+        self.newest_run(agent, |r| {
+            r.run.task == bound && r.run.purpose != crate::run::RunPurpose::Review
+        })
     }
 }
 

@@ -71,23 +71,27 @@ pub(crate) fn decide(
         Effect::AllowEgressOnce => vec![decided, tell(Some(EGRESS_ONCE))],
         Effect::Drop => vec![decided, tell(None)],
         Effect::MergeBranch => {
-            let Request::Merge { task } = action.request else {
+            let Request::Merge { run, task } = action.request else {
                 unreachable!("only a merge is merged")
             };
+            let key = x100_core::review::MergeKey { run, task };
             let approval = w
-                .read(|s| crate::merging::approval(s, task))
+                .read(|s| crate::merging::approval(s, key))
                 .map_err(Refused::Rejected)?;
             let mut events = vec![decided];
             events.extend(approval.map(|approval| {
                 (
                     Actor::Builder,
-                    ProjectEvent::MergeApproved { task, approval },
+                    ProjectEvent::MergeApproved {
+                        run,
+                        task,
+                        approval,
+                    },
                 )
             }));
             w.append(events)?;
-            let into_main = w.read(|s| crate::tools::MergePlan::of(s, task).is_some());
-            let (merged, next) =
-                crate::merging::advance(ctx, &w, task, crate::merging::Tell::Inbox);
+            let into_main = w.read(|s| crate::tools::MergePlan::of(s, key).is_some());
+            let (merged, next) = crate::merging::advance(ctx, &w, key, crate::merging::Tell::Inbox);
             if into_main
                 && merged.iter().any(|(_, e)| {
                     matches!(
@@ -116,7 +120,10 @@ pub(crate) fn decide(
             return Ok(());
         }
         Effect::SendTaskBack => {
-            let Request::Merge { task } = action.request else {
+            let Request::Merge {
+                task: Some(task), ..
+            } = action.request
+            else {
                 unreachable!("only a merge sends a task back")
             };
             let events = w

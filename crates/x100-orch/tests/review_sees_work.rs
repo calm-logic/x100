@@ -128,7 +128,8 @@ async fn the_review_run_of_a_workers_report_sees_the_merge_request_and_reads_it(
         .report()
         .and_then(|r| r.change.clone())
         .expect("the report carries its merge request");
-    let branch = format!("x100/{worker}-{}", task.task.id);
+    let run = state.task_run(worker, task_id).unwrap().run.id;
+    let branch = format!("x100/{worker}-{run}");
     assert_eq!(change.branch, branch);
     let git = x100_store::Git::new(w.project_dir());
     assert_eq!(

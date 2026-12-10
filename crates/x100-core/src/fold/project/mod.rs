@@ -42,6 +42,7 @@ use crate::job::ProjectJob;
 use crate::money::{Money, Usage};
 use crate::party::Actor;
 use crate::project::{Identity, SettingChange, Settings};
+use crate::review::MergeKey;
 use crate::run::{Lease, RunEvent};
 use crate::time::Timestamp;
 
@@ -496,9 +497,28 @@ impl ProjectState {
                 Ok(())
             }
             P::Commented(c) => self.commented(s, c, ch),
-            P::MergePrepared { task, commit } => self.merge_prepared(s, *task, commit, ch),
+            P::MergePrepared { run, task, commit } => self.merge_prepared(
+                s,
+                MergeKey {
+                    run: *run,
+                    task: *task,
+                },
+                commit,
+                ch,
+            ),
             P::Checked(run) => self.checked(s, run, ch),
-            P::MergeApproved { task, approval } => self.merge_approved(*task, approval, ch),
+            P::MergeApproved {
+                run,
+                task,
+                approval,
+            } => self.merge_approved(
+                MergeKey {
+                    run: *run,
+                    task: *task,
+                },
+                approval,
+                ch,
+            ),
             P::MergeRemade(r) => self.merge_remade(s, r, ch),
             P::MessageSent(m) => self.message_sent(s, m, ch),
             P::ChatPickSet(_) if s.by != Actor::Builder => Err((None, Corrupt::BuildersOnly)),

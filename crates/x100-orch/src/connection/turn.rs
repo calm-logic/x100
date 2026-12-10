@@ -293,7 +293,7 @@ impl Actor_ {
                     .filter(|i| !unread.contains(i))
                     .collect()
             });
-            close.checkpoint = end::checkpoint(&ctx, agent, task);
+            close.checkpoint = end::checkpoint(&ctx, agent, (lease.run, task));
             ctx.commit_with_items(|s, clock| {
                 let (told, notes) = turns::steers_unread(s, clock, lease);
                 let (mut events, after) = turns::close(&shared, s, clock, close);

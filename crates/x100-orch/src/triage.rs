@@ -141,7 +141,7 @@ pub(crate) async fn should_suppress_comment_wake(
 pub(crate) async fn should_retry_check_failure(
     shared: &Arc<Shared>,
     ctx: &Arc<ProjectCtx>,
-    task: TaskId,
+    key: x100_core::review::MergeKey,
     command: &str,
     exit: Option<i32>,
     output: &str,
@@ -152,9 +152,10 @@ pub(crate) async fn should_retry_check_failure(
     let read_ctx = Arc::clone(ctx);
     let payer_agent = blocking(move || {
         read_ctx.store.log.with_state(|s| {
-            s.task(task)
-                .and_then(|t| t.state.assignment())
+            key.task
+                .and_then(|t| s.task(t)?.state.assignment())
                 .map(|a| a.assignee)
+                .or_else(|| s.run(key.run).map(|r| r.run.agent))
                 .or_else(|| s.project().map(|p| p.lead))
         })
     })
@@ -165,7 +166,10 @@ pub(crate) async fn should_retry_check_failure(
     let one = OneOff {
         agent,
         lease: None,
-        purpose: OneOffPurpose::TriageFailure { task },
+        purpose: OneOffPurpose::TriageFailure {
+            run: key.run,
+            task: key.task,
+        },
         asking: triage::failure_asking(command, exit, output),
         within: TRIAGE_WITHIN,
         again_after: &[],

@@ -2,7 +2,6 @@ mod common;
 
 use common::*;
 use ratatui::crossterm::event::KeyCode;
-use x100_core::action::Request;
 use x100_core::comment::Target as On;
 use x100_core::fold::ProjectState;
 use x100_core::id::{ProjectId, TaskId};
@@ -23,7 +22,7 @@ fn workers_task(p: &ProjectState) -> Option<TaskId> {
 
 fn held(p: &ProjectState, task: TaskId) -> bool {
     p.held_actions()
-        .any(|a| a.action.request == Request::Merge { task })
+        .any(|a| matches!(a.action.request, x100_core::action::Request::Merge { task: t, .. } if t == Some(task)))
 }
 
 #[test]
@@ -250,7 +249,7 @@ fn a_merge_is_reviewed_commented_on_sent_back_and_approved_in_the_terminal() {
     run.rt
         .block_on(client.wait_for(WAIT * 2, |s| {
             let p = s.projects.get(&project)?;
-            let v = p.merge_of(task)?;
+            let v = p.task_merge(task)?;
             (v.candidate != Some(&first) && held(p, task)).then_some(())
         }))
         .expect("a new merge waits for review");
@@ -260,7 +259,7 @@ fn a_merge_is_reviewed_commented_on_sent_back_and_approved_in_the_terminal() {
     let (dir, reviewed) = {
         let p = run.client.project(project).unwrap();
         let dir = p.project().unwrap().code_dir.clone().unwrap();
-        (dir, p.merge_of(task).unwrap().candidate.cloned().unwrap())
+        (dir, p.task_merge(task).unwrap().candidate.cloned().unwrap())
     };
     let git = |args: &[&str]| {
         let o = std::process::Command::new("git")
@@ -282,7 +281,7 @@ fn a_merge_is_reviewed_commented_on_sent_back_and_approved_in_the_terminal() {
     run.rt
         .block_on(client.wait_for(WAIT * 2, |s| {
             let p = s.projects.get(&project)?;
-            let v = p.merge_of(task)?;
+            let v = p.task_merge(task)?;
             (v.candidate != Some(&reviewed) && held(p, task)).then_some(())
         }))
         .expect("the merge made again waits for review again");

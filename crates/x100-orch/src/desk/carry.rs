@@ -109,7 +109,14 @@ pub(super) fn plan(
             outcome: AgentOutcome::Completed,
             ..
         } => match w.read(git_of) {
-            Some(git) => branches::pages(&git, action.agent, Some(*task))?,
+            Some(git) => {
+                let run = w.read(|s| {
+                    s.lease(*lease)
+                        .and_then(|d| d.run.branched())
+                        .or_else(|| s.task_run(action.agent, *task)?.run.branched())
+                });
+                branches::pages(&git, action.agent, run)?
+            }
             None => Vec::new(),
         },
         _ => Vec::new(),
@@ -166,10 +173,10 @@ pub(super) fn plan(
                 .project()
                 .filter(|p| p.settings.specs)
                 .map(|p| p.settings.spec_dir.clone());
-            Ok::<_, String>((git, s.lease(*lease).and_then(|l| l.run.task), dir))
+            Ok::<_, String>((git, s.lease(*lease).and_then(|l| l.run.branched()), dir))
         })
-        .and_then(|(git, task, dir)| {
-            let branch = crate::specs::caller_branch(&git, action.agent, task);
+        .and_then(|(git, run, dir)| {
+            let branch = crate::specs::caller_branch(&git, action.agent, run);
             let mut texts = crate::specs::fetch(&git, Some(branch.clone()), &links)?;
             if let Some(dir) = dir.filter(|_| at_the_top) {
                 texts.on_record = crate::specs::on_record(&git, &branch, &dir)?;
@@ -312,17 +319,28 @@ pub(super) fn execute(
         )));
     }
     let lease_task = w.read(|s| s.lease(lease).and_then(|d| d.run.task));
+    let lease_work = w.read(|s| {
+        s.lease(lease).and_then(|d| {
+            Some(branches::Work {
+                run: d.run.branched()?,
+                task: d.run.task,
+            })
+        })
+    });
     let git = w.read(git_of);
     let mut commit_events: Events = Vec::new();
     for commit_agent in &plan.commit {
         if let Some(g) = git.as_ref() {
             if *commit_agent == agent
-                && let Some(t) = lease_task
-                && g.task_worktree_path(agent, t).exists()
+                && let Some(work) = lease_work
+                && g.run_worktree_path(agent, work.run).exists()
             {
-                let branch_id =
-                    w.read(|s| s.task_branches(t).find(|b| b.worker == agent).map(|b| b.id));
-                match branches::commit_task(g, *commit_agent, t, branch_id, clock) {
+                let branch_id = w.read(|s| {
+                    s.runs_branches(work.run)
+                        .find(|b| b.worker == agent)
+                        .map(|b| b.id)
+                });
+                match branches::commit_run(g, *commit_agent, work, branch_id, clock) {
                     Ok(Some(rec)) => {
                         if let Some(bid) = branch_id {
                             commit_events.push((
@@ -350,7 +368,7 @@ pub(super) fn execute(
         }
     }
     if let Some(g) = git.as_ref() {
-        summarize_reports(g, agent, &mut plan.events);
+        summarize_reports(g, agent, lease_work.map(|w| w.run), &mut plan.events);
     }
     let mut reply_override = None;
     let mut carried_events = Vec::new();
@@ -444,7 +462,7 @@ pub(super) fn execute(
         Some(merge) => {
             append(w, head)?;
             let (merged, next) =
-                crate::merging::advance(ctx, w, merge.task, crate::merging::Tell::InReply);
+                crate::merging::advance(ctx, w, merge.key(), crate::merging::Tell::InReply);
             let landed_main = merged.iter().any(|(_, e)| {
                 matches!(
                     e,
@@ -466,7 +484,7 @@ pub(super) fn execute(
                 crate::merging::Next::Check(job) => {
                     match using.shared.clone() {
                         Some(shared) => crate::check::spawn(shared, Arc::clone(ctx), job),
-                        None => eprintln!("x100: task {}'s check cannot run here", merge.task),
+                        None => eprintln!("x100: the check of {} cannot run here", merge.key()),
                     }
                     true
                 }
@@ -564,7 +582,12 @@ fn append(w: &Writer, events: Events) -> Result<(), Outcome> {
         .map_err(|e| Outcome::Refused(format!("the log refused this call: {e}")))
 }
 
-fn summarize_reports(git: &x100_store::Git, agent: x100_core::id::AgentId, events: &mut Events) {
+fn summarize_reports(
+    git: &x100_store::Git,
+    agent: x100_core::id::AgentId,
+    run: Option<x100_core::id::RunId>,
+    events: &mut Events,
+) {
     for (by, event) in events.iter_mut() {
         let ProjectEvent::Task {
             task,
@@ -578,7 +601,8 @@ fn summarize_reports(git: &x100_store::Git, agent: x100_core::id::AgentId, event
         {
             continue;
         }
-        match branches::change_of(git, agent, *task) {
+        let Some(run) = run else { continue };
+        match branches::change_of(git, agent, run) {
             Ok(change) => report.change = change.map(Box::new),
             Err(e) => eprintln!("x100: the merge request of {task} was not summarized: {e}"),
         }

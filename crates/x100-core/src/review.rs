@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::action::AskMeAbout;
 use crate::git::CommitId;
-use crate::id::{FileId, TaskId};
+use crate::id::{FileId, RunId, TaskId};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub struct Review {
@@ -98,9 +98,27 @@ pub struct Approval {
     pub change: ChangeId,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct MergeKey {
+    pub run: RunId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<TaskId>,
+}
+
+impl std::fmt::Display for MergeKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.task {
+            Some(task) => write!(f, "{task}"),
+            None => write!(f, "{}", self.run),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Remade {
-    pub task: TaskId,
+    pub run: RunId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<TaskId>,
     pub commit: CommitId,
     #[serde(default)]
     pub moved: Option<u32>,
@@ -108,6 +126,13 @@ pub struct Remade {
 }
 
 impl Remade {
+    pub fn key(&self) -> MergeKey {
+        MergeKey {
+            run: self.run,
+            task: self.task,
+        }
+    }
+
     pub fn words(&self, target: &str) -> String {
         let moved = match self.moved {
             Some(1) => " 1 commit".to_owned(),
@@ -134,7 +159,9 @@ pub enum Carries {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct CheckRun {
-    pub task: TaskId,
+    pub run: RunId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<TaskId>,
     pub commit: CommitId,
     pub tree: String,
     #[serde(flatten)]
@@ -145,6 +172,15 @@ pub struct CheckRun {
     pub reused: Option<CommitId>,
     #[serde(default)]
     pub log: Option<FileId>,
+}
+
+impl CheckRun {
+    pub fn key(&self) -> MergeKey {
+        MergeKey {
+            run: self.run,
+            task: self.task,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -531,6 +567,7 @@ mod tests {
             network: false,
         };
         let run: CheckRun = serde_json::from_value(serde_json::json!({
+            "run": "run_01M7S1XYM6VCEMPC5H82JY52SF",
             "task": "tsk_01M7S1XYM6VCEMPC5H82JY52SF",
             "commit": "aca70d34e109464feb6b10445ff623ad0423679f",
             "tree": "987bd01c88a3ebce97f764df785bb1f79d9cbe59",

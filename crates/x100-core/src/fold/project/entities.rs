@@ -9,7 +9,7 @@ use crate::file::FileRef;
 use crate::fold::records::EvidenceEntry;
 use crate::fold::{Corrupt, Fail, Record, unknown};
 use crate::git::CommitId;
-use crate::id::{BranchId, CodebaseId, EnvironmentId, EvidenceId, TaskId};
+use crate::id::{BranchId, CodebaseId, EnvironmentId, EvidenceId, RunId, TaskId};
 use crate::integration::HomeboxLink;
 
 impl ProjectState {
@@ -424,8 +424,12 @@ impl ProjectState {
         self.branches.get(&id)
     }
 
+    pub fn runs_branches(&self, run: RunId) -> impl Iterator<Item = &Branch> {
+        self.branches.values().filter(move |b| b.run == run)
+    }
+
     pub fn task_branches(&self, task: TaskId) -> impl Iterator<Item = &Branch> {
-        self.branches.values().filter(move |b| b.task == task)
+        self.branches.values().filter(move |b| b.task == Some(task))
     }
 
     pub fn commits(&self) -> &[CommitRecord] {

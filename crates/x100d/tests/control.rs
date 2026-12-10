@@ -138,8 +138,8 @@ fn head(rig: &Rig, agent: AgentId) -> String {
 }
 
 fn checkpointed(rig: &Rig, agent: AgentId, file: &str) -> String {
-    let name = match rig.leases_of(agent).last().and_then(|d| d.run.task) {
-        Some(t) => format!("{agent}-{t}"),
+    let name = match rig.leases_of(agent).last().and_then(|d| d.run.branched()) {
+        Some(r) => format!("{agent}-{r}"),
         None => agent.to_string(),
     };
     let out = Command::new("git")

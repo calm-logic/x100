@@ -78,7 +78,9 @@ impl ProjectState {
         {
             open.proposals.push(a.id);
         }
-        if let action::Request::Merge { task } = &a.request
+        if let action::Request::Merge {
+            task: Some(task), ..
+        } = &a.request
             && let Some(rec) = self.tasks.get_mut(task)
         {
             rec.merge = Some(a.id);
@@ -295,7 +297,7 @@ impl ProjectState {
             && let TaskEvent::Delegated(a) = event
         {
             for branch in self.branches.values_mut().filter(|b| {
-                b.task == id
+                b.task == Some(id)
                     && b.worker == a.assignee
                     && b.status == crate::codebase::BranchStatus::Discarded
             }) {

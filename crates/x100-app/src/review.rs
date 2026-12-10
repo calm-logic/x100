@@ -143,7 +143,7 @@ impl ReviewView {
         self.session
             .read(cx)
             .project(self.project, |p, _| {
-                p.merge_of(task)
+                p.task_merge(task)
                     .and_then(|v| v.candidate.map(|c| c.0.clone()))
             })
             .flatten()

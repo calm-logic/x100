@@ -515,7 +515,7 @@ async fn builds_itself(
         .branches()
         .find(|b| b.worker == worker.id)
         .expect("the worker's branch for its task");
-    let worktree = x100_store::Git::new(&run.repo).task_worktree_path(worker.id, branch.task);
+    let worktree = x100_store::Git::new(&run.repo).run_worktree_path(worker.id, branch.run);
     assert!(
         !worktree.join("target").exists(),
         "the worker's build is gone"

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use x100_core::event::ProjectEvent;
-use x100_core::review::{CheckOutcome, CheckRun, OUTPUT_BYTES, OUTPUT_LINES, tail};
+use x100_core::review::{CheckOutcome, CheckRun, MergeKey, OUTPUT_BYTES, OUTPUT_LINES, tail};
 
 use crate::Shared;
 use crate::command_sandbox::{Contained, Ran, export, in_sandbox, inside, short};
@@ -17,11 +17,11 @@ const LOG: &str = "output.log";
 pub(crate) const AT_ONCE: usize = 2;
 
 pub(crate) fn spawn(shared: Arc<Shared>, ctx: Arc<ProjectCtx>, job: CheckJob) {
-    if !ctx.checking.lock().expect("checks lock").insert(job.task) {
+    if !ctx.checking.lock().expect("checks lock").insert(job.key) {
         return;
     }
     tokio::spawn(async move {
-        let task = job.task;
+        let key = job.key;
         let in_lane = ctx.check_lane.lock().await;
         let slot = shared.checks.acquire().await.expect("never closed");
         let mut next = Next::Check(job);
@@ -35,11 +35,11 @@ pub(crate) fn spawn(shared: Arc<Shared>, ctx: Arc<ProjectCtx>, job: CheckJob) {
             if current {
                 run_and_record(&shared, &ctx, job).await;
             }
-            next = advance(&shared, &ctx, task).await;
+            next = advance(&shared, &ctx, key).await;
         }
         drop(slot);
         drop(in_lane);
-        ctx.checking.lock().expect("checks lock").remove(&task);
+        ctx.checking.lock().expect("checks lock").remove(&key);
     });
 }
 
@@ -56,12 +56,12 @@ async fn room(shared: &Shared, build_room: Option<x100_core::capacity::ByteCount
     }
 }
 
-async fn advance(shared: &Shared, ctx: &Arc<ProjectCtx>, task: x100_core::id::TaskId) -> Next {
+async fn advance(shared: &Shared, ctx: &Arc<ProjectCtx>, key: MergeKey) -> Next {
     let c = Arc::clone(ctx);
     let into_main = blocking(move || {
         c.store
             .log
-            .with_state(|s| crate::tools::MergePlan::of(s, task).is_some())
+            .with_state(|s| crate::tools::MergePlan::of(s, key).is_some())
     })
     .await;
     if into_main {
@@ -72,7 +72,7 @@ async fn advance(shared: &Shared, ctx: &Arc<ProjectCtx>, task: x100_core::id::Ta
     let c = Arc::clone(ctx);
     let (merged, next) = blocking(move || {
         let w = c.writer();
-        merging::advance(&c, &w, task, Tell::Inbox)
+        merging::advance(&c, &w, key, Tell::Inbox)
     })
     .await;
     if into_main
@@ -95,19 +95,19 @@ async fn advance(shared: &Shared, ctx: &Arc<ProjectCtx>, task: x100_core::id::Ta
     next
 }
 
-pub(crate) async fn drive(shared: Arc<Shared>, ctx: Arc<ProjectCtx>, task: x100_core::id::TaskId) {
-    if let Next::Check(job) = advance(&shared, &ctx, task).await {
+pub(crate) async fn drive(shared: Arc<Shared>, ctx: Arc<ProjectCtx>, key: MergeKey) {
+    if let Next::Check(job) = advance(&shared, &ctx, key).await {
         spawn(shared, ctx, job);
     }
 }
 
 async fn run_and_record(shared: &Arc<Shared>, ctx: &Arc<ProjectCtx>, job: CheckJob) {
     let c = Arc::clone(ctx);
-    let (task, commit) = (job.task, job.commit.clone());
+    let (key, commit) = (job.key, job.commit.clone());
     let wanted = blocking(move || {
         c.store.log.with_state(|s| {
             let still = s
-                .merge_of(task)
+                .merge_of(key)
                 .is_some_and(|v| v.candidate == Some(&commit));
             still.then(|| s.project().and_then(|p| p.code_dir.clone()))
         })
@@ -128,7 +128,7 @@ async fn run_and_record(shared: &Arc<Shared>, ctx: &Arc<ProjectCtx>, job: CheckJ
         && crate::triage::should_retry_check_failure(
             shared,
             ctx,
-            job.task,
+            job.key,
             &job.command.command,
             exit,
             &run_result.output,
@@ -150,7 +150,7 @@ async fn run_and_record(shared: &Arc<Shared>, ctx: &Arc<ProjectCtx>, job: CheckJ
                 size: bytes.len() as u64,
             }),
             Err(e) => {
-                eprintln!("x100: task {task}'s check output is not kept whole: {e}");
+                eprintln!("x100: the check output of {key} is not kept whole: {e}");
                 None
             }
         });
@@ -175,7 +175,7 @@ async fn run_and_record(shared: &Arc<Shared>, ctx: &Arc<ProjectCtx>, job: CheckJ
     })
     .await;
     if let Err(e) = recorded {
-        eprintln!("x100: task {task}'s check is not in the log: {e}");
+        eprintln!("x100: the check of {key} is not in the log: {e}");
     }
 }
 
@@ -186,7 +186,7 @@ async fn run(
     job: &CheckJob,
 ) -> Option<(CheckRun, Option<Vec<u8>>)> {
     let started = ctx.clock.now();
-    let work = ctx.store.dir.join(WORK).join(short(job.task));
+    let work = ctx.store.dir.join(WORK).join(short(job.key.run));
     let files = work.join("files");
     let exported = {
         let (dir, out, work) = (project_dir.to_owned(), files.clone(), work.clone());
@@ -209,7 +209,8 @@ async fn run(
         .as_millis()
         .saturating_sub(started.as_millis());
     let run = CheckRun {
-        task: job.task,
+        run: job.key.run,
+        task: job.key.task,
         commit: job.commit.clone(),
         tree: job.tree.clone(),
         of: job.command.runs(),
@@ -227,15 +228,15 @@ const STILL_WANTED_EVERY: Duration = Duration::from_millis(500);
 async fn superseded(ctx: &Arc<ProjectCtx>, job: &CheckJob) {
     loop {
         tokio::time::sleep(STILL_WANTED_EVERY).await;
-        let (c, task, commit, runs) = (
+        let (c, key, commit, runs) = (
             Arc::clone(ctx),
-            job.task,
+            job.key,
             job.commit.clone(),
             job.command.runs(),
         );
         let wanted = blocking(move || {
             c.store.log.with_state(|s| {
-                s.merge_of(task).is_some_and(|v| {
+                s.merge_of(key).is_some_and(|v| {
                     v.candidate == Some(&commit) && v.check.is_some_and(|c| c.runs() == runs)
                 })
             })
@@ -269,7 +270,7 @@ async fn contained(
         .sandboxes
         .command_box(
             &(shared.settings)(),
-            &format!("c{}", short(job.task)),
+            &format!("c{}", short(job.key.run)),
             files,
             &dir,
             job.command.network,
@@ -281,7 +282,7 @@ async fn contained(
         Err(why) => return could_not(why),
     };
     let command = format!("exec 2>&1\n{}", job.command.command);
-    let owner = format!("check {} task {}", ctx.id, job.task);
+    let owner = format!("check {} of {}", ctx.id, job.key);
     let vars: Vec<(String, std::ffi::OsString)> = setup
         .vars()
         .map(|(k, v)| (k, v.into()))

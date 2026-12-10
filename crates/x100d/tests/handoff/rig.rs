@@ -309,8 +309,8 @@ impl Rig {
 
     pub fn worktree(&self, agent: AgentId) -> PathBuf {
         let git = x100_store::Git::new(&self.dir);
-        match self.leases_of(agent).last().and_then(|d| d.run.task) {
-            Some(t) => git.task_worktree_path(agent, t),
+        match self.leases_of(agent).last().and_then(|d| d.run.branched()) {
+            Some(r) => git.run_worktree_path(agent, r),
             None => git.worktree_path(agent),
         }
     }

@@ -233,6 +233,11 @@ impl ProjectState {
         }
     }
 
+    pub fn branch_run(&self, run: RunId, task: Option<TaskId>) -> Option<RunId> {
+        task.map(|_| run)
+            .or_else(|| self.runs.get(&run)?.run.branched())
+    }
+
     pub fn run_task(&self, agent: AgentId, task: Option<TaskId>) -> Option<TaskId> {
         task.filter(|_| !self.is_lead(agent))
     }
@@ -494,7 +499,11 @@ impl ProjectState {
         self.newest_run(agent, |_| true)
     }
 
-    fn newest_run(&self, agent: AgentId, keep: impl Fn(&RunRecord) -> bool) -> Option<&RunRecord> {
+    pub(crate) fn newest_run(
+        &self,
+        agent: AgentId,
+        keep: impl Fn(&RunRecord) -> bool,
+    ) -> Option<&RunRecord> {
         self.lineage
             .runs_of(agent)
             .iter()

@@ -42,7 +42,10 @@ pub fn merge(agent: AgentId, task: TaskId, id: ActionId) -> Events {
     held(
         agent,
         id,
-        Request::Merge { task },
+        Request::Merge {
+            run: x100_core::id::RunId::from_u128(0x6d),
+            task: Some(task),
+        },
         Classification {
             kind: ActionKind::Merge,
             risk: Risk::Medium,

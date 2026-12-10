@@ -550,7 +550,7 @@ async fn a_landing_that_conflicts_with_main_goes_back_to_its_assignee() {
     );
     assert!(
         second.merge.is_none()
-            || s.merge_of(second.task.id).map(|v| v.stage()) != Some(MergeStage::Landing)
+            || s.task_merge(second.task.id).map(|v| v.stage()) != Some(MergeStage::Landing)
     );
     w.finish().await;
 }

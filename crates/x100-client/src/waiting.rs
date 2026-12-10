@@ -121,7 +121,7 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
         WaitingKind::Merge { task, .. } => {
             let into = into(project, &n, *task);
             let checked = project
-                .merge_of(*task)
+                .task_merge(*task)
                 .and_then(|v| v.checked)
                 .filter(|r| r.outcome.passed())
                 .map_or("", |_| ", and its check passed");
@@ -319,7 +319,8 @@ pub fn detail(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting)
             (!lines.is_empty()).then(|| lines.join("\n"))
         }
         WaitingKind::Check { task, .. } => {
-            let run = project?.merge_of(*task)?.checked?;
+            let project = project?;
+            let run = project.task_merge(*task)?.checked?;
             let lines: Vec<&str> = run.output.lines().collect();
             let end = lines[lines.len().saturating_sub(DETAIL_LINES)..].join("\n");
             (!end.trim().is_empty()).then_some(end)

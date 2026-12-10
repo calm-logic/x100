@@ -191,7 +191,10 @@ fn a_held_action_and_a_held_merge_wait_until_decided() {
     );
     let merge = b.held(
         f.tech,
-        Request::Merge { task: f.api },
+        Request::Merge {
+            run: x100_core::id::RunId::from_u128(0x6d),
+            task: Some(f.api),
+        },
         ActionKind::Merge,
         ClassifiedBy::Rules,
         "puts work into main",

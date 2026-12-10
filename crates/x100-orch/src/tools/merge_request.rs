@@ -54,7 +54,11 @@ pub(crate) fn target(
         .state
         .assignment()
         .ok_or_else(|| format!("task {task} has no assignee, so it has no branch"))?;
-    Ok((crate::branches::task_branch(a.assignee, task), None))
+    let run = state
+        .task_run(a.assignee, task)
+        .and_then(|r| r.run.branched())
+        .ok_or_else(|| format!("task {task} has no run of its own, so it has no branch"))?;
+    Ok((crate::branches::run_branch(a.assignee, run), None))
 }
 
 pub(crate) fn fetch(

@@ -93,7 +93,7 @@ async fn a_sandbox_for_one_task_shows_nothing_of_the_workers_other_tasks_worktre
     })
     .await;
     let git = x100_store::Git::new(PathBuf::from(env.project_dir("two")));
-    let other = git.task_worktree_path(coder, TaskId::from_u128(0xa));
+    let other = git.run_worktree_path(coder, x100_core::id::RunId::from_u128(0xa));
     std::fs::create_dir_all(&other).unwrap();
     std::fs::write(other.join("other.txt"), "Coder's other task").unwrap();
     let b = until(&client, project, "Coder reports B", |p| {
@@ -102,7 +102,7 @@ async fn a_sandbox_for_one_task_shows_nothing_of_the_workers_other_tasks_worktre
     .await;
     let s = client.project(project).unwrap();
     let a = reported(&s, "Feature A").expect("Coder reported A first");
-    let in_b = git.task_worktree_path(coder, b);
+    let in_b = git.run_worktree_path(coder, s.task_run(coder, b).unwrap().run.id);
     assert_eq!(
         std::fs::read_to_string(other.join("other.txt")).unwrap(),
         "Coder's other task",

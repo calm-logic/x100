@@ -162,9 +162,10 @@ pub(crate) async fn place(
     let settings = (shared.settings)();
     let git = match ctx.git() {
         Some(git) if dir.join(".git").is_file() => {
-            let branch = task.map_or_else(
+            let run = ctx.store.log.with_state(|s| s.branch_run(lease.run, task));
+            let branch = run.map_or_else(
                 || crate::branches::branch(agent),
-                |t| crate::branches::task_branch(agent, t),
+                |r| crate::branches::run_branch(agent, r),
             );
             let worktree = dir.to_path_buf();
             let uncontained = settings.run_without_sandbox;

@@ -10,7 +10,6 @@ use x100_core::evidence::{Shown, Step};
 use x100_core::task::TaskState;
 use x100_core::tool::ToolCall;
 use x100_recorder::{Record, Recording, Start};
-use x100_store::Git;
 
 const GIF: &[u8] = b"GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\xff\xff\x00\x00\x00!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;";
 
@@ -121,7 +120,7 @@ async fn a_page_is_reported_only_with_its_recording_which_is_a_file_of_its_task(
         asked,
         vec![(
             Start::Page {
-                root: Git::new(dir).task_worktree_path(frontend, page_task),
+                root: task_worktree(&dir, &s, frontend, page_task),
                 page: "index.html".into(),
             },
             vec![

@@ -15,7 +15,7 @@ use tokio::sync::oneshot;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::harness::{Blocked, ModelOffer};
-use x100_core::id::{AgentId, InboxItemId, TaskId};
+use x100_core::id::{AgentId, InboxItemId, RunId, TaskId};
 use x100_core::party::Actor;
 use x100_core::run::{
     Failure, Handoff, Lease, LeaseEvent, LeaseGrant, OverShare, PlannedReason, RetireReason,
@@ -188,9 +188,14 @@ impl Actor_ {
     }
 
     async fn ready(&self, items: &[InboxItemId]) -> Result<Ready, String> {
-        let (ctx, agent, task, items) =
-            (Arc::clone(&self.ctx), self.agent, self.task, items.to_vec());
-        blocking(move || ready_for(&ctx, agent, task, &items)).await
+        let (ctx, agent, run, task, items) = (
+            Arc::clone(&self.ctx),
+            self.agent,
+            self.lease.run,
+            self.task,
+            items.to_vec(),
+        );
+        blocking(move || ready_for(&ctx, agent, run, task, &items)).await
     }
 
     fn window(&self) -> u64 {
@@ -221,33 +226,39 @@ pub(crate) fn prompt_accepted(s: &ProjectState, lease: Lease) -> Events {
 pub(crate) fn ready_for(
     ctx: &ProjectCtx,
     agent: AgentId,
+    run: RunId,
     task: Option<TaskId>,
     items: &[InboxItemId],
 ) -> Result<Ready, String> {
-    let (git, hands_out, refresh, review) = ctx.store.log.with_state(|s| {
+    let (git, hands_out, refresh, review, branched) = ctx.store.log.with_state(|s| {
+        let branched = s.branch_run(run, task);
         let refresh = task
             .filter(|t| branches::delivered(s, agent, *t, items))
-            .map(|t| s.task_branches(t).find(|b| b.worker == agent).map(|b| b.id));
-        let review = s.review_run_of(agent).and_then(|r| r.run.task).map(|t| {
-            let reported = s.task(t).and_then(|r| r.state.report());
-            (
-                t,
+            .map(|_| {
+                s.runs_branches(run)
+                    .find(|b| b.worker == agent)
+                    .map(|b| b.id)
+            });
+        let review = s.review_run_of(agent).and_then(|r| {
+            let reported = s.task(r.run.task?).and_then(|t| t.state.report());
+            Some((
+                r.run.id,
                 reported
                     .and_then(|r| r.change.as_ref())
                     .map(|c| c.commit.clone()),
-            )
+            ))
         });
-        (git_of(s), s.is_lead(agent), refresh, review)
+        (git_of(s), s.is_lead(agent), refresh, review, branched)
     });
-    if let Some((t, commit)) = review {
-        return branches::ready_review(git.as_ref(), &ctx.store.scratch(), agent, t, commit);
+    if let Some((r, commit)) = review {
+        return branches::ready_review(git.as_ref(), &ctx.store.scratch(), agent, r, commit);
     }
-    if let Some(t) = task {
-        return branches::ready_task(
+    if let Some(run) = branched {
+        return branches::ready_run(
             git.as_ref(),
             &ctx.store.scratch(),
             agent,
-            t,
+            branches::Work { run, task },
             refresh,
             &*ctx.clock,
         );

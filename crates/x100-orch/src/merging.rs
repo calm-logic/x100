@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use x100_core::action::{Action, ActionEvent, ActionState, Decision, Request};
+use x100_core::action::{Action, ActionEvent, ActionState, Decision};
 use x100_core::event::ProjectEvent;
 use x100_core::file::{ContentHash, FileRef};
 use x100_core::fold::{MergeStage, ProjectState};
@@ -8,6 +8,7 @@ use x100_core::git::CommitId;
 use x100_core::id::{ActionId, FileId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::party::{Actor, Party};
+use x100_core::review::MergeKey;
 use x100_core::review::{
     Approval, Carries, CheckCommand, CheckOutcome, CheckRun, Remade, TOLD_LINES, tail,
 };
@@ -25,7 +26,7 @@ use crate::tools::{self, MergePlan};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CheckJob {
-    pub task: TaskId,
+    pub key: MergeKey,
     pub commit: CommitId,
     pub tree: String,
     pub command: CheckCommand,
@@ -43,19 +44,19 @@ pub(crate) enum Tell {
     Inbox,
 }
 
-pub(crate) fn scratch(ctx: &ProjectCtx, task: TaskId) -> PathBuf {
+pub(crate) fn scratch(ctx: &ProjectCtx, key: MergeKey) -> PathBuf {
     ctx.store
         .dir
         .join(SCRATCH)
-        .join(crate::command_sandbox::short(task))
+        .join(crate::command_sandbox::short(key.run))
 }
 
 pub(crate) const SCRATCH: &str = "merges";
 
-pub(crate) fn advance(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> (Events, Next) {
+pub(crate) fn advance(ctx: &ProjectCtx, w: &Writer, key: MergeKey, tell: Tell) -> (Events, Next) {
     let mut appended = Events::new();
     for _ in 0..6 {
-        let step = step(ctx, w, task, tell);
+        let step = step(ctx, w, key, tell);
         let (events, next) = match step {
             Step::Rest => return (appended, Next::Rest),
             Step::Check(job) => return (appended, Next::Check(job)),
@@ -63,7 +64,7 @@ pub(crate) fn advance(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) ->
             Step::Last(events) => (events, Some(Next::Rest)),
         };
         if let Err(e) = w.append(events.clone()) {
-            eprintln!("x100: task {task}'s merge could not be recorded: {e}");
+            eprintln!("x100: the merge of {key} could not be recorded: {e}");
             return (appended, Next::Rest);
         }
         appended.extend(events);
@@ -81,16 +82,16 @@ enum Step {
     Last(Events),
 }
 
-fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
+fn step(ctx: &ProjectCtx, w: &Writer, key: MergeKey, tell: Tell) -> Step {
     let clock = w.clock();
     let found = w.read(|s| {
-        let view = s.merge_of(task)?;
+        let view = s.merge_of(key)?;
         Some((
             view.stage(),
             view.candidate.cloned(),
             view.check.cloned(),
             view.action.map(|a| a.action.clone()),
-            MergePlan::of(s, task)?,
+            MergePlan::of(s, key)?,
             s.is_paused(),
             view.approved.map(|a| a.approval.clone()),
         ))
@@ -127,7 +128,7 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
             let (Some(commit), Some(action)) = (candidate, action) else {
                 return Step::Rest;
             };
-            match remade(&git, task, commit, approved.as_ref()) {
+            match remade(&git, key, commit, approved.as_ref()) {
                 Ok(r) if r.carries == Carries::Same => {
                     Step::Append(vec![(Actor::Daemon, ProjectEvent::MergeRemade(r))])
                 }
@@ -193,7 +194,8 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
             let earlier = w.read(|s| s.check_passed(&command, &tree).cloned());
             if let Some(earlier) = earlier {
                 let run = CheckRun {
-                    task,
+                    run: key.run,
+                    task: key.task,
                     commit: commit.clone(),
                     reused: Some(earlier.commit.clone()),
                     took: std::time::Duration::ZERO,
@@ -202,7 +204,7 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
                 return Step::Append(vec![(Actor::Daemon, ProjectEvent::Checked(Box::new(run)))]);
             }
             Step::Check(CheckJob {
-                task,
+                key,
                 commit,
                 tree,
                 command,
@@ -224,7 +226,7 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
             let merge = Action {
                 id: new_id(clock, ActionId::new),
                 agent: plan.by,
-                request: Request::Merge { task },
+                request: plan.request(),
             };
             let ruling = w.read(|s| gate::rule(s, &merge));
             Step::Append(gate::proposed(&merge, &ruling))
@@ -242,15 +244,15 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
             match branches::land(&git, &commit, &base) {
                 Ok(Landed::Landed | Landed::Already) => {
                     let (idle, own) = w.read(|s| {
-                        let own = !git.task_worktree_path(plan.from, plan.task).exists();
+                        let own = !git.run_worktree_path(plan.from, plan.run).exists();
                         let idle = s.agent(plan.from).is_some_and(|a| {
                             a.processes.is_empty()
-                                && (!own || a.open_tasks.iter().all(|t| *t == plan.task))
+                                && (!own || a.open_tasks.iter().all(|t| Some(*t) == plan.task))
                         });
                         (idle, own)
                     });
-                    let task = (!own).then_some(plan.task);
-                    if idle && let Err(e) = branches::drop_build_output(&git, plan.from, task) {
+                    let run = (!own).then_some(plan.run);
+                    if idle && let Err(e) = branches::drop_build_output(&git, plan.from, run) {
                         eprintln!("x100: {e}");
                     }
                     let mut events =
@@ -277,7 +279,7 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
 
 fn remade(
     git: &Git,
-    task: TaskId,
+    key: MergeKey,
     commit: CommitId,
     approved: Option<&Approval>,
 ) -> Result<Remade, String> {
@@ -289,7 +291,8 @@ fn remade(
     let approved = approved.ok_or("the approval records no change it is of")?;
     let change = git.change_id(&base, &commit).map_err(unread)?;
     Ok(Remade {
-        task,
+        run: key.run,
+        task: key.task,
         moved: git.moved(&approved.onto, &base).ok(),
         carries: if change == approved.change {
             Carries::Same
@@ -300,8 +303,8 @@ fn remade(
     })
 }
 
-pub(crate) fn approval(state: &ProjectState, task: TaskId) -> Result<Option<Approval>, String> {
-    let Some(commit) = state.merge_of(task).and_then(|v| v.candidate.cloned()) else {
+pub(crate) fn approval(state: &ProjectState, key: MergeKey) -> Result<Option<Approval>, String> {
+    let Some(commit) = state.merge_of(key).and_then(|v| v.candidate.cloned()) else {
         return Ok(None);
     };
     let git = git_of(state).ok_or("the project has no code directory")?;
@@ -322,7 +325,7 @@ pub(crate) fn current(ctx: &ProjectCtx, job: &CheckJob) -> bool {
     let w = ctx.writer();
     let Some((true, Some(git))) = w.read(|s| {
         let still = s
-            .merge_of(job.task)
+            .merge_of(job.key)
             .is_some_and(|v| v.candidate == Some(&job.commit));
         Some((still, git_of(s)))
     }) else {
@@ -345,14 +348,15 @@ fn prepare(
     let made = branches::prepare(
         git,
         plan.from,
-        plan.task,
+        plan.run,
         &message,
-        &scratch(ctx, plan.task),
+        &scratch(ctx, plan.key()),
     );
     match made {
         Ok(Prepared::Ready { commit, .. }) => Step::Append(vec![(
             Actor::Daemon,
             ProjectEvent::MergePrepared {
+                run: plan.run,
                 task: plan.task,
                 commit,
             },
@@ -364,7 +368,7 @@ fn prepare(
                     let merge = Action {
                         id: new_id(clock, ActionId::new),
                         agent: plan.by,
-                        request: Request::Merge { task: plan.task },
+                        request: plan.request(),
                     };
                     let ruling = match w.read(|s| gate::rule(s, &merge)) {
                         x100_gate::Ruling::Hold(mut rated) => {
@@ -377,8 +381,8 @@ fn prepare(
                     let held = ruling.is_held();
                     if let Err(e) = w.append(gate::proposed(&merge, &ruling)) {
                         eprintln!(
-                            "x100: task {}'s merge could not be recorded: {e}",
-                            plan.task
+                            "x100: the merge of {} could not be recorded: {e}",
+                            plan.key()
                         );
                         return Step::Rest;
                     }
@@ -400,7 +404,9 @@ fn prepare(
             Step::Last(events)
         }
         Ok(Prepared::Conflict { detail, .. }) => Step::Last(w.read(|s| {
-            let ready_before = s.task(plan.task).is_some_and(|t| t.candidate.is_some());
+            let ready_before = s
+                .merge_of(plan.key())
+                .is_some_and(|v| v.candidate.is_some());
             let by = if ready_before {
                 ChangesBy::Rebase
             } else {
@@ -424,32 +430,28 @@ fn back(
     by: ChangesBy,
 ) -> Events {
     let Some(action) = action else {
+        let Some(task) = plan.task else {
+            return Vec::new();
+        };
         let assignee = state
-            .task(plan.task)
+            .task(task)
             .and_then(|t| t.state.assignment())
             .map_or(plan.from, |a| a.assignee);
         let mut events = vec![
             (
                 Actor::Daemon,
                 ProjectEvent::Task {
-                    task: plan.task,
+                    task,
                     event: TaskEvent::MergeFailed {
                         conflict: why.clone(),
                         by,
                     },
                 },
             ),
-            deliver(clock, assignee, InboxItem::Task { task: plan.task }),
+            deliver(clock, assignee, InboxItem::Task { task }),
         ];
         if tell == Tell::Inbox && plan.by != assignee {
-            events.push(deliver(
-                clock,
-                plan.by,
-                InboxItem::NotMerged {
-                    task: plan.task,
-                    why,
-                },
-            ));
+            events.push(deliver(clock, plan.by, InboxItem::NotMerged { task, why }));
         }
         return events;
     };
@@ -502,23 +504,23 @@ pub(crate) fn checked(
     mut run: CheckRun,
     whole: Option<WholeOutput>,
 ) -> Option<Events> {
-    let view = state.merge_of(run.task)?;
+    let view = state.merge_of(run.key())?;
     if view.candidate != Some(&run.commit) || !view.check.is_some_and(|c| c.ran(&run)) {
         return None;
     }
-    let plan = MergePlan::of(state, run.task)?;
+    let plan = MergePlan::of(state, run.key())?;
     let fails = run.outcome.fails_the_work();
     let why = fails.then(|| failed_words(&run));
     let action = view.action.map(|a| a.action.clone());
     let mut events = Vec::new();
     if let Some(whole) = whole
-        && let Some(owner) = state.task_owner(run.task)
+        && let Some(owner) = run.task.and_then(|t| state.task_owner(t))
     {
         let file = FileRef {
             id: new_id(clock, FileId::new),
             name: format!(
                 "check-{}-{}.log",
-                crate::command_sandbox::short(run.task),
+                crate::command_sandbox::short(run.run),
                 run.commit.0.get(..10).unwrap_or(&run.commit.0)
             ),
             media_type: "text/plain".into(),
@@ -561,11 +563,11 @@ fn failed_words(run: &CheckRun) -> String {
 }
 
 pub(crate) fn landing_message(state: &ProjectState, plan: &MergePlan) -> String {
-    let Some(rec) = state.task(plan.task) else {
-        return format!("x100: land {}", plan.task);
+    let Some((task, rec)) = plan.task.and_then(|t| Some((t, state.task(t)?))) else {
+        return format!("x100: land {}", plan.key());
     };
-    let code = x100_core::task_search::number_of(state, plan.task)
-        .map_or_else(|| plan.task.to_string(), x100_core::task::task_code);
+    let code = x100_core::task_search::number_of(state, task)
+        .map_or_else(|| task.to_string(), x100_core::task::task_code);
     let summary = match &rec.state {
         x100_core::task::TaskState::InReview(_, r, _) | x100_core::task::TaskState::Done(_, r) => {
             r.summary.trim()
@@ -592,7 +594,7 @@ pub(crate) fn send_back(
     note: &str,
 ) -> Result<Events, String> {
     let view = state
-        .merge_of(task)
+        .task_merge(task)
         .ok_or_else(|| format!("task {task} is not waiting to be merged"))?;
     let (action, approved) = match view.stage() {
         MergeStage::Held => (view.action.map(|a| a.action.clone()), None),
@@ -776,7 +778,7 @@ pub(crate) fn send_back(
     ));
     events.push(deliver(clock, assignee, InboxItem::Task { task }));
     if action.is_none()
-        && let Some(plan) = MergePlan::of(state, task)
+        && let Some(plan) = MergePlan::of(state, view.key)
         && plan.by != assignee
     {
         events.push(deliver(clock, plan.by, InboxItem::NotMerged { task, why }));
@@ -799,15 +801,15 @@ pub(crate) fn send_back(
     Ok(events)
 }
 
-pub(crate) fn again(ctx: &ProjectCtx, w: &Writer, task: TaskId) -> Result<(), String> {
+pub(crate) fn again(ctx: &ProjectCtx, w: &Writer, key: MergeKey) -> Result<(), String> {
     let found = w.read(|s| {
-        let view = s.merge_of(task)?;
+        let view = s.merge_of(key)?;
         Some((
             view.action.map(|a| a.action.clone()),
-            MergePlan::of(s, task)?,
+            MergePlan::of(s, key)?,
         ))
     });
-    let (action, plan) = found.ok_or_else(|| format!("task {task} is not waiting to be merged"))?;
+    let (action, plan) = found.ok_or_else(|| format!("{key} is not waiting to be merged"))?;
     let git = w.read(git_of).ok_or("the project has no code directory")?;
     if let Step::Append(events) | Step::Last(events) =
         prepare(ctx, w, &git, &plan, action.as_ref(), Tell::Inbox)
@@ -817,10 +819,10 @@ pub(crate) fn again(ctx: &ProjectCtx, w: &Writer, task: TaskId) -> Result<(), St
     Ok(())
 }
 
-pub(crate) fn underway(state: &ProjectState) -> Vec<TaskId> {
+pub(crate) fn underway(state: &ProjectState) -> Vec<MergeKey> {
     state
         .promoting()
         .into_iter()
-        .filter(|t| state.reflection_of(*t).is_none())
+        .filter(|k| k.task.is_none_or(|t| state.reflection_of(t).is_none()))
         .collect()
 }

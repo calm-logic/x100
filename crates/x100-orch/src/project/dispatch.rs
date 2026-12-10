@@ -73,8 +73,9 @@ fn by_task(
         };
         let handed = s
             .branches()
-            .filter(|b| b.worker == a.id && b.status == BranchStatus::Active && held(&b.task))
-            .filter_map(|b| Some((s.task(b.task)?.seq, b.task)))
+            .filter(|b| b.worker == a.id && b.status == BranchStatus::Active)
+            .filter_map(|b| b.task.filter(held))
+            .filter_map(|t| Some((s.task(t)?.seq, t)))
             .max()
             .map(|(_, t)| Some(t));
         let home = live
@@ -440,7 +441,8 @@ mod tests {
                 ProjectEvent::BranchCreated(Branch {
                     id: BranchId::from_u128(0xb0 + n as u128),
                     codebase: CodebaseId::primary(),
-                    task,
+                    run: x100_core::id::RunId::from_u128(0xc0 + n as u128),
+                    task: Some(task),
                     worker,
                     name: format!("x100/{worker}-{task}"),
                     base: CommitId("0".repeat(40)),

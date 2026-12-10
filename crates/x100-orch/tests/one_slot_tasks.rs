@@ -171,7 +171,7 @@ fn each_merge_carries_its_own_task(w: &World, coder: AgentId, merges: &[(TaskId,
             .and_then(|id| s.branch(id))
             .unwrap_or_else(|| panic!("commit {} is on no recorded branch", c.hash.0));
         assert_eq!(
-            (on.worker, Some(on.task)),
+            (on.worker, on.task),
             (c.worker, c.task),
             "commit {} for {:?} is on {}",
             c.hash.0,
@@ -257,13 +257,14 @@ async fn worked_and_merged(
         [worked[0], worked[1]],
         "each task merges once accepted, in the order worked"
     );
-    let git = x100_store::Git::new(w.project_dir());
     assert!(
-        removed(&git.task_worktree_path(coder, worked[0])).await,
+        removed(&task_worktree(&w.project_dir(), &s, coder, worked[0])).await,
         "the first task's worktree is removed"
     );
+    let first = s.task_run(coder, worked[0]).unwrap().run.id;
+    let git = x100_store::Git::new(w.project_dir());
     assert!(
-        git.resolve(&format!("x100/{coder}-{}", worked[0])).is_ok(),
+        git.resolve(&format!("x100/{coder}-{first}")).is_ok(),
         "the first task's branch stays"
     );
 }
@@ -311,8 +312,8 @@ async fn after_a_restart_mid_task_a_worker_finishes_it_on_its_branch() {
         ) else {
             return false;
         };
-        let git = x100_store::Git::new(s.project().unwrap().code_dir.clone().unwrap());
-        git.task_worktree_path(coder, a).join("a.txt").exists()
+        let dir = s.project().unwrap().code_dir.clone().unwrap();
+        task_worktree(&dir, s, coder, a).join("a.txt").exists()
     };
     let since = std::time::Instant::now();
     while !wrote(&w.state()) {
@@ -343,7 +344,8 @@ async fn after_a_restart_mid_task_a_worker_finishes_it_on_its_branch() {
         &leases[1].grant.why,
         x100_core::run::LeaseStart::Handoff(h) if h.replaces == leases[0].lease
     ));
-    let a_head = format!("x100/{coder}-{a}");
+    let a_run = s.task_run(coder, a).unwrap().run.id;
+    let a_head = format!("x100/{coder}-{a_run}");
     let dir = w.project_dir();
     let listed = git(&dir, &["ls-tree", "--name-only", &a_head]);
     assert!(listed.lines().any(|f| f == "a.txt"), "{listed}");
@@ -390,7 +392,7 @@ async fn a_first_start_on_one_branch_per_agent_carries_its_uncommitted_work_into
     let dir = w.project_dir();
     let store = x100_store::Git::new(dir.clone());
     assert!(
-        !store.task_worktree_path(coder, a).exists(),
+        !task_worktree(&dir, &s, coder, a).exists(),
         "Coder has not started on A"
     );
     let own = store.worktree_path(coder);
@@ -426,7 +428,8 @@ async fn a_first_start_on_one_branch_per_agent_carries_its_uncommitted_work_into
     w.restart().await;
     w.until("A is reported", |s| reported(s, "Feature A")).await;
     let s = w.state();
-    let branch = format!("x100/{coder}-{a}");
+    let run = s.task_run(coder, a).unwrap().run.id;
+    let branch = format!("x100/{coder}-{run}");
     assert!(
         s.task_branches(a)
             .any(|b| b.worker == coder && b.name == branch),

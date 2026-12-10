@@ -221,8 +221,10 @@ impl Desk {
         }
         let ready_ctx = Arc::clone(ctx);
         let wanted = items.clone();
-        let ready =
-            blocking(move || crate::connection::ready_for(&ready_ctx, agent, task, &wanted)).await;
+        let ready = blocking(move || {
+            crate::connection::ready_for(&ready_ctx, agent, lease.run, task, &wanted)
+        })
+        .await;
         let Ok(ready) = ready else {
             return Some(Err(()));
         };

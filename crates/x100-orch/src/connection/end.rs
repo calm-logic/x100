@@ -209,7 +209,7 @@ impl Actor_ {
         self.shared.desk.close(self.lease).await;
         let (ctx, agent, lease, task) = (Arc::clone(&self.ctx), self.agent, self.lease, self.task);
         blocking(move || {
-            let commit = checkpoint(&ctx, agent, task);
+            let commit = checkpoint(&ctx, agent, (lease.run, task));
             ctx.commit_with_items(|s, _| {
                 (
                     turns::last_turn_ended(s, lease, commit),
@@ -281,7 +281,7 @@ impl Actor_ {
         let (ctx, agent, task, run) =
             (Arc::clone(&self.ctx), self.agent, self.task, self.lease.run);
         let done = blocking(move || {
-            let Some(commit) = checkpoint(&ctx, agent, task) else {
+            let Some(commit) = checkpoint(&ctx, agent, (run, task)) else {
                 return Ok(());
             };
             ctx.commit(|_, _| (vec![checkpointed(run, commit)], ()))
@@ -325,14 +325,15 @@ pub(crate) fn checkpointed(run: RunId, commit: CommitId) -> (Actor, ProjectEvent
 pub(crate) fn checkpoint_since(
     ctx: &ProjectCtx,
     agent: AgentId,
-    task: Option<TaskId>,
+    work: (RunId, Option<TaskId>),
     since: Option<&CommitId>,
 ) -> Option<CommitId> {
     let unchanged = since.is_some_and(|since| {
         let git = ctx.git();
+        let branched = branched(ctx, work);
         let dir = git
             .as_ref()
-            .map(|g| crate::branches::worktree_dir(g, agent, task));
+            .map(|g| crate::branches::worktree_dir(g, agent, branched));
         git.zip(dir)
             .and_then(|(git, dir)| git.diff_since(&dir, since).ok())
             .is_some_and(|d| d.files.is_empty())
@@ -340,20 +341,25 @@ pub(crate) fn checkpoint_since(
     if unchanged {
         return None;
     }
-    checkpoint(ctx, agent, task)
+    checkpoint(ctx, agent, work)
+}
+
+fn branched(ctx: &ProjectCtx, (run, task): (RunId, Option<TaskId>)) -> Option<RunId> {
+    ctx.store.log.with_state(|s| s.branch_run(run, task))
 }
 
 pub(crate) fn checkpoint(
     ctx: &ProjectCtx,
     agent: AgentId,
-    task: Option<TaskId>,
+    work: (RunId, Option<TaskId>),
 ) -> Option<CommitId> {
     let git = ctx.git()?;
-    let dir = crate::branches::worktree_dir(&git, agent, task);
+    let branched = branched(ctx, work);
+    let dir = crate::branches::worktree_dir(&git, agent, branched);
     if !dir.exists() {
         return None;
     }
-    let name = task.map_or_else(|| agent.to_string(), |t| format!("{agent}-{t}"));
+    let name = branched.map_or_else(|| agent.to_string(), |r| format!("{agent}-{r}"));
     git.checkpoint(&dir, &name)
         .inspect_err(|e| eprintln!("x100: could not checkpoint {agent}: {e}"))
         .ok()

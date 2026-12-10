@@ -120,7 +120,9 @@ pub enum ProjectEvent {
     },
     Commented(Comment),
     MergePrepared {
-        task: TaskId,
+        run: RunId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        task: Option<TaskId>,
         commit: CommitId,
     },
     Checked(Box<CheckRun>),
@@ -131,7 +133,9 @@ pub enum ProjectEvent {
         output: String,
     },
     MergeApproved {
-        task: TaskId,
+        run: RunId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        task: Option<TaskId>,
         approval: Approval,
     },
     MergeRemade(Remade),

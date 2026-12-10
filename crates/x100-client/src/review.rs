@@ -7,7 +7,7 @@ use x100_core::task::TaskState;
 use crate::words;
 
 pub fn waits(p: &ProjectState, task: TaskId) -> Option<String> {
-    let view = p.merge_of(task)?;
+    let view = p.task_merge(task)?;
     let into = INTO.to_owned();
     match view.stage() {
         MergeStage::Held => Some(match again(p, task) {
@@ -23,12 +23,12 @@ pub fn waits(p: &ProjectState, task: TaskId) -> Option<String> {
 }
 
 pub fn again(p: &ProjectState, task: TaskId) -> Option<String> {
-    let view = p.merge_of(task)?;
+    let view = p.task_merge(task)?;
     if view.stage() != MergeStage::Held {
         return None;
     }
     let r = view.remade?;
-    let target = target(p, task);
+    let target = TARGET;
     let moved = match r.moved {
         Some(1) => " 1 commit".to_owned(),
         Some(n) => format!(" {n} commits"),
@@ -43,9 +43,7 @@ pub fn again(p: &ProjectState, task: TaskId) -> Option<String> {
     }
 }
 
-pub fn target(_p: &ProjectState, _task: TaskId) -> String {
-    "main".to_owned()
-}
+pub const TARGET: &str = "main";
 
 fn checking(since: Option<x100_core::time::Timestamp>, into: &str) -> String {
     match since {
@@ -123,8 +121,8 @@ pub fn card(p: &ProjectState, task: TaskId, seq: x100_core::event::Seq, failed: 
     match &rec.state {
         TaskState::PersonDone { .. } | TaskState::Done(..) => Card::Done,
         TaskState::Cancelled(..) => Card::Discarded,
-        s if s.approved() => match p.merge_of(task).map(|v| v.stage()) {
-            Some(MergeStage::Held) => match p.merge_of(task).and_then(|v| v.remade) {
+        s if s.approved() => match p.task_merge(task).map(|v| v.stage()) {
+            Some(MergeStage::Held) => match p.task_merge(task).and_then(|v| v.remade) {
                 Some(r) if r.carries == Carries::Different => Card::ReviewAgain,
                 _ => Card::Review,
             },
@@ -177,7 +175,7 @@ pub struct Review {
 
 impl Review {
     pub fn read(p: &ProjectState, task: TaskId) -> Option<Review> {
-        let view = p.merge_of(task)?;
+        let view = p.task_merge(task)?;
         let rec = p.task(task)?;
         let stage = view.stage();
         let into = INTO.to_owned();

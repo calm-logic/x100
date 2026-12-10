@@ -170,8 +170,8 @@ async fn a_task_handed_on_whole_keeps_each_agents_work_on_its_own_branch() {
             .unwrap_or_else(|| panic!("commit {} is on no recorded branch", c.hash.0));
         assert_eq!(
             (on.worker, on.task),
-            (c.worker, c.task.unwrap()),
-            "{}'s commit {} on {:?} is on {}, a branch of {} for {}",
+            (c.worker, c.task),
+            "{}'s commit {} on {:?} is on {}, a branch of {} for {:?}",
             c.worker,
             c.hash.0,
             c.task,

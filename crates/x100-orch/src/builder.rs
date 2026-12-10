@@ -353,12 +353,15 @@ pub(crate) fn set_task_size(
     })?
 }
 
-pub(crate) fn check_again(ctx: &ProjectCtx, task: TaskId) -> Result<(), Refused> {
+pub(crate) fn check_again(
+    ctx: &ProjectCtx,
+    task: TaskId,
+) -> Result<x100_core::review::MergeKey, Refused> {
     let w = ctx.writer();
     let stage = w.read(|s| match s.task(task) {
         None => Err(Refused::NotFound(format!("no task {task}"))),
         Some(_) => s
-            .merge_of(task)
+            .task_merge(task)
             .map(|v| v.stage())
             .ok_or_else(|| Refused::WrongState(format!("task {task} is not waiting to be merged"))),
     })?;
@@ -367,7 +370,11 @@ pub(crate) fn check_again(ctx: &ProjectCtx, task: TaskId) -> Result<(), Refused>
             "task {task}'s check is not waiting for you: only one that could not run is run again"
         )));
     }
-    crate::merging::again(ctx, &w, task).map_err(Refused::Rejected)
+    let key = w
+        .read(|s| s.merge_key(task))
+        .ok_or_else(|| Refused::WrongState(format!("task {task} is not waiting to be merged")))?;
+    crate::merging::again(ctx, &w, key).map_err(Refused::Rejected)?;
+    Ok(key)
 }
 
 pub(crate) fn merge_diff(
@@ -377,7 +384,7 @@ pub(crate) fn merge_diff(
 ) -> Result<x100_core::review::MergeDiff, Refused> {
     let (commit, git) = ctx.store.log.with_state(|s| {
         let view = s
-            .merge_of(task)
+            .task_merge(task)
             .ok_or_else(|| Refused::NotFound(format!("task {task} is not waiting to be merged")))?;
         let commit = view.candidate.cloned().ok_or_else(|| {
             Refused::WrongState(format!("task {task}'s merge is not made ready yet"))
@@ -440,53 +447,55 @@ pub(crate) fn review(
     ctx: &ProjectCtx,
     task: TaskId,
     verdict: BuilderVerdict,
-) -> Result<bool, Refused> {
+) -> Result<Option<x100_core::review::MergeKey>, Refused> {
     use x100_core::task::{ReviewState, TaskEvent, Verdict};
-    ctx.commit(|s, _clock| -> Decided<bool> {
-        let Some(rec) = s.task(task) else {
-            return refused(Refused::NotFound(format!("no task {task}")));
-        };
-        match &rec.state {
-            TaskState::InReview(a, _, ReviewState::Requested) if a.reviewer() == Party::Builder => {
-            }
-            TaskState::InReview(a, ..) if a.reviewer() != Party::Builder => {
-                return refused(Refused::WrongState(format!(
-                    "task {task} is reviewed by {}, not by you",
-                    crate::tools::reviewer(s, task).unwrap_or_default()
-                )));
-            }
-            other => {
-                return refused(Refused::WrongState(format!(
-                    "task {task} is {}{}: only a report waiting on your review is approved or \
-                     cancelled",
-                    other.name(),
-                    other
-                        .review()
-                        .map_or(String::new(), |r| format!(", {}", r.words()))
-                )));
-            }
-        }
-        let (verdict, lands) = match verdict {
-            BuilderVerdict::Approve => (Verdict::Accept, true),
-            BuilderVerdict::Cancel { reason } => {
-                let reason = reason.trim().to_owned();
-                if reason.is_empty() {
-                    return refused(Refused::Rejected(
-                        "say why it is cancelled: the log keeps the reason".into(),
-                    ));
+    ctx.commit(
+        |s, _clock| -> Decided<Option<x100_core::review::MergeKey>> {
+            let Some(rec) = s.task(task) else {
+                return refused(Refused::NotFound(format!("no task {task}")));
+            };
+            match &rec.state {
+                TaskState::InReview(a, _, ReviewState::Requested)
+                    if a.reviewer() == Party::Builder => {}
+                TaskState::InReview(a, ..) if a.reviewer() != Party::Builder => {
+                    return refused(Refused::WrongState(format!(
+                        "task {task} is reviewed by {}, not by you",
+                        crate::tools::reviewer(s, task).unwrap_or_default()
+                    )));
                 }
-                (Verdict::Discard { reason }, false)
+                other => {
+                    return refused(Refused::WrongState(format!(
+                        "task {task} is {}{}: only a report waiting on your review is approved or \
+                     cancelled",
+                        other.name(),
+                        other
+                            .review()
+                            .map_or(String::new(), |r| format!(", {}", r.words()))
+                    )));
+                }
             }
-        };
-        (
-            vec![(
-                Actor::Builder,
-                ProjectEvent::Task {
-                    task,
-                    event: TaskEvent::Reviewed(verdict),
-                },
-            )],
-            Ok(lands),
-        )
-    })?
+            let (verdict, lands) = match verdict {
+                BuilderVerdict::Approve => (Verdict::Accept, true),
+                BuilderVerdict::Cancel { reason } => {
+                    let reason = reason.trim().to_owned();
+                    if reason.is_empty() {
+                        return refused(Refused::Rejected(
+                            "say why it is cancelled: the log keeps the reason".into(),
+                        ));
+                    }
+                    (Verdict::Discard { reason }, false)
+                }
+            };
+            (
+                vec![(
+                    Actor::Builder,
+                    ProjectEvent::Task {
+                        task,
+                        event: TaskEvent::Reviewed(verdict),
+                    },
+                )],
+                Ok(s.merge_key(task).filter(|_| lands)),
+            )
+        },
+    )?
 }

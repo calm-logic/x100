@@ -100,7 +100,7 @@ pub fn assess(state: &ProjectState, action: &Action, workspace: Option<&str>) ->
                 Verdict::Ruled(Ruling::new(level, classification))
             }
         }
-        Request::Merge { task } => {
+        Request::Merge { task, .. } => {
             let m = merge_rule(state, *task);
             Verdict::Ruled(merge_ruling(state, from_rule(&m)))
         }
@@ -154,7 +154,10 @@ pub(crate) fn from_rule(m: &Matched) -> Classification {
     }
 }
 
-fn merge_rule(state: &ProjectState, task: TaskId) -> Matched {
+fn merge_rule(state: &ProjectState, task: Option<TaskId>) -> Matched {
+    let Some(task) = task else {
+        return Matched::of(&rule::MERGE_BRANCH);
+    };
     let delegator = state
         .task(task)
         .and_then(|t| t.state.assignment().map(|a| a.delegator));

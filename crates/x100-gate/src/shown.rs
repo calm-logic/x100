@@ -41,7 +41,7 @@ impl Shown {
         } = record.classification.clone()?;
         let action = &record.action;
         let task = match &action.request {
-            Request::Merge { task } => state.task(*task),
+            Request::Merge { task, .. } => task.and_then(|t| state.task(t)),
             Request::EnvironmentHttp(op) => state.task(op.task),
             _ => state.current_task(action.agent),
         };
@@ -111,7 +111,10 @@ fn what(state: &ProjectState, request: &Request) -> String {
             "Send {}",
             x100_core::action::egress_phrase(method, &shorten(host, 200), &shorten(path, 200))
         ),
-        Request::Merge { task } => {
+        Request::Merge { run, task: None } => format!("Merge the work of run {run} into main"),
+        Request::Merge {
+            task: Some(task), ..
+        } => {
             let t = title(state, *task);
             match state.task(*task).and_then(|t| t.state.assignment()) {
                 Some(a) => match a.delegator {

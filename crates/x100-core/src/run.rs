@@ -29,6 +29,12 @@ pub struct Run {
     pub continues: Option<RunId>,
 }
 
+impl Run {
+    pub fn branched(&self) -> Option<RunId> {
+        self.task.map(|_| self.id)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct LeaseGrant {
     pub harness: HarnessId,

@@ -288,7 +288,10 @@ fn specs_section(
              linked as `path#anchor`; read a file in your working directory):\n{overview}"
         ));
     }
-    let branch = crate::specs::caller_branch(git, agent, task);
+    let run = task
+        .and_then(|t| state.task_run(agent, t))
+        .and_then(|r| r.run.branched());
+    let branch = crate::specs::caller_branch(git, agent, run);
     let on_branch =
         crate::specs::on_record(git, &branch, &project.settings.spec_dir).unwrap_or_default();
     if !on_branch.is_empty() {

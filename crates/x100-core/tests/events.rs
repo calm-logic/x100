@@ -310,7 +310,8 @@ fn project_events() -> Vec<ProjectEvent> {
         P::OneOffCalled(OneOffCall {
             id: OneOffCallId::from_u128(5),
             purpose: OneOffPurpose::TriageFailure {
-                task: TaskId::from_u128(1),
+                run: x100_core::id::RunId::from_u128(2),
+                task: Some(TaskId::from_u128(1)),
             },
             provider: DecisionProvider::Jev,
             model: ModelName("jev-1.14.0".into()),
@@ -633,11 +634,13 @@ fn project_events() -> Vec<ProjectEvent> {
         ))),
         P::SettingChanged(SettingChange::AfterMerge(None)),
         P::MergePrepared {
-            task: TaskId::from_u128(1),
+            run: x100_core::id::RunId::from_u128(2),
+            task: Some(TaskId::from_u128(1)),
             commit: commit(),
         },
         P::MergeApproved {
-            task: TaskId::from_u128(1),
+            run: x100_core::id::RunId::from_u128(2),
+            task: Some(TaskId::from_u128(1)),
             approval: x100_core::review::Approval {
                 commit: commit(),
                 onto: commit(),
@@ -647,13 +650,15 @@ fn project_events() -> Vec<ProjectEvent> {
             },
         },
         P::MergeRemade(x100_core::review::Remade {
-            task: TaskId::from_u128(1),
+            run: x100_core::id::RunId::from_u128(2),
+            task: Some(TaskId::from_u128(1)),
             commit: commit(),
             moved: Some(2),
             carries: x100_core::review::Carries::Different,
         }),
         P::Checked(Box::new(x100_core::review::CheckRun {
-            task: TaskId::from_u128(1),
+            run: x100_core::id::RunId::from_u128(2),
+            task: Some(TaskId::from_u128(1)),
             commit: commit(),
             tree: "4b825dc642cb6eb9a060e54bf8d69288fbee4904".into(),
             of: x100_core::review::CheckSpec {
@@ -668,7 +673,8 @@ fn project_events() -> Vec<ProjectEvent> {
             log: Some(x100_core::id::FileId::from_u128(9)),
         })),
         P::Checked(Box::new(x100_core::review::CheckRun {
-            task: TaskId::from_u128(1),
+            run: x100_core::id::RunId::from_u128(2),
+            task: Some(TaskId::from_u128(1)),
             commit: commit(),
             tree: "4b825dc642cb6eb9a060e54bf8d69288fbee4904".into(),
             of: x100_core::review::CheckSpec {
@@ -757,7 +763,8 @@ fn project_events() -> Vec<ProjectEvent> {
         P::BranchCreated(x100_core::codebase::Branch {
             id: x100_core::id::BranchId::from_u128(1),
             codebase: x100_core::id::CodebaseId::from_u128(1),
-            task: TaskId::from_u128(1),
+            run: x100_core::id::RunId::from_u128(2),
+            task: Some(TaskId::from_u128(1)),
             worker: agent(1),
             name: "x100/tsk_1".into(),
             base: commit(),

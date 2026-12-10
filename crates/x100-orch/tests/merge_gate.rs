@@ -83,7 +83,7 @@ async fn held_merge(w: &World) -> (x100_core::id::ActionId, x100_core::id::TaskI
         .id;
     let merge = s
         .held_actions()
-        .find(|a| a.action.request == Request::Merge { task })
+        .find(|a| matches!(a.action.request, Request::Merge { task: t, .. } if t == Some(task)))
         .expect("the task's merge")
         .action
         .id;

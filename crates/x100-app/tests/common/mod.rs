@@ -543,7 +543,7 @@ pub fn held_merge() -> (Run, Client, ProjectId, x100_core::id::TaskId) {
                     .task
                     .id;
                 p.held_actions()
-                    .any(|a| a.action.request == x100_core::action::Request::Merge { task })
+                    .any(|a| matches!(a.action.request, x100_core::action::Request::Merge { task: t, .. } if t == Some(task)))
                     .then_some(task)
             })
             .await

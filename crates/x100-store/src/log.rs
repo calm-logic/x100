@@ -58,20 +58,16 @@ fn action_thread_target(
         | Request::Command { lease, .. }
         | Request::Egress { lease, .. } => *lease,
         Request::EnvironmentHttp(op) => op.lease,
-        Request::Merge { task } => {
+        Request::Merge { run, task } => {
+            let on = |d: &&x100_core::fold::LeaseRecord| match task {
+                Some(t) => d.task == Some(*t) || d.run.task == Some(*t),
+                None => d.run.id == *run,
+            };
             state
                 .leases()
-                .filter(|d| {
-                    d.run.agent == action.agent
-                        && (d.task == Some(*task) || d.run.task == Some(*task))
-                })
+                .filter(|d| d.run.agent == action.agent && (task.is_none() || on(d)))
                 .max_by_key(|d| d.started)
-                .or_else(|| {
-                    state
-                        .leases()
-                        .filter(|d| d.task == Some(*task) || d.run.task == Some(*task))
-                        .max_by_key(|d| d.started)
-                })?
+                .or_else(|| state.leases().filter(on).max_by_key(|d| d.started))?
                 .lease
         }
     };
@@ -80,7 +76,7 @@ fn action_thread_target(
     let task = rec
         .and_then(|r| r.task.or(r.run.task))
         .or(match &action.request {
-            Request::Merge { task } => Some(*task),
+            Request::Merge { task, .. } => *task,
             _ => None,
         });
     Some((ThreadKey::run(agent, lease.run), lease, task))

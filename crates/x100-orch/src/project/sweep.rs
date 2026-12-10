@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use x100_core::codebase::BranchStatus;
-use x100_core::id::{AgentId, TaskId};
+use x100_core::id::{AgentId, RunId, TaskId};
 use x100_core::party::Actor;
 use x100_core::task::TaskState;
 
@@ -29,37 +29,39 @@ impl Loop {
         self.tidy = true;
         let ctx = Arc::clone(&self.ctx);
         let project_dir = x100_store::project_dir(&self.shared.data_dir, self.ctx.id);
-        let done: Vec<(AgentId, TaskId)> = blocking(move || {
+        let done: Vec<(AgentId, Option<TaskId>, Option<RunId>)> = blocking(move || {
             let git = ctx.git();
-            let has_orch = |a, t| {
-                x100_sandbox::orchestration_dir(&project_dir, &slot_suffix(a, Some(t))).exists()
-            };
-            let has_worktree = |a, t| {
-                git.as_ref()
-                    .is_some_and(|g| g.task_worktree_path(a, t).exists())
+            let has_orch =
+                |a, t| x100_sandbox::orchestration_dir(&project_dir, &slot_suffix(a, t)).exists();
+            let has_worktree = |a, r: Option<RunId>| {
+                r.zip(git.as_ref())
+                    .is_some_and(|(r, g)| g.run_worktree_path(a, r).exists())
             };
             ctx.store.log.with_state(|s| {
                 let running = |a| s.agent(a).is_some_and(|r| !r.processes.is_empty());
-                let holds = |a, t| s.agent(a).is_some_and(|r| r.open_tasks.contains(&t));
-                let mut pairs: BTreeSet<(AgentId, TaskId)> = s
+                let holds = |a, t: Option<TaskId>| {
+                    s.agent(a)
+                        .is_some_and(|r| t.is_some_and(|t| r.open_tasks.contains(&t)))
+                };
+                let open = |r: RunId| s.run(r).is_some_and(|r| r.is_open());
+                let mut found: BTreeSet<(AgentId, Option<TaskId>, Option<RunId>)> = s
                     .branches()
                     .filter(|b| {
                         b.status != BranchStatus::Active
                             && !running(b.worker)
                             && !holds(b.worker, b.task)
+                            && (b.task.is_some() || !open(b.run))
                     })
-                    .map(|b| (b.worker, b.task))
-                    .filter(|&(a, t)| has_worktree(a, t) || has_orch(a, t))
+                    .map(|b| (b.worker, b.task, Some(b.run)))
+                    .filter(|&(a, t, r)| has_worktree(a, r) || has_orch(a, t))
                     .collect();
                 for r in s
                     .runs()
                     .filter(|r| r.run.purpose == x100_core::run::RunPurpose::Review && !r.is_open())
                 {
-                    if let Some(t) = r.run.task
-                        && !running(r.run.agent)
-                        && (has_worktree(r.run.agent, t) || has_orch(r.run.agent, t))
-                    {
-                        pairs.insert((r.run.agent, t));
+                    let (a, t, run) = (r.run.agent, r.run.task, Some(r.run.id));
+                    if t.is_some() && !running(a) && (has_worktree(a, run) || has_orch(a, t)) {
+                        found.insert((a, t, run));
                     }
                 }
                 for record in s.tasks() {
@@ -68,22 +70,24 @@ impl Loop {
                         TaskState::Cancelled(Some(a), _) => Some(a.assignee),
                         _ => None,
                     };
+                    let t = Some(record.task.id);
                     if let Some(a) = assignee
                         && !running(a)
-                        && !holds(a, record.task.id)
-                        && has_orch(a, record.task.id)
+                        && !holds(a, t)
+                        && has_orch(a, t)
                     {
-                        pairs.insert((a, record.task.id));
+                        let run = s.task_run(a, record.task.id).map(|r| r.run.id);
+                        found.insert((a, t, run));
                     }
                 }
-                pairs.into_iter().collect()
+                found.into_iter().collect()
             })
         })
         .await;
         let now = self.ctx.clock.now();
         self.pool.resumable.retain(|_, kept| !kept.expired(now));
-        for (agent, task) in done {
-            let slot: Slot = (agent, Some(task));
+        for (agent, task, run) in done {
+            let slot: Slot = (agent, task);
             if self.pool.live.contains_key(&slot) || self.pool.running.values().any(|s| *s == slot)
             {
                 continue;
@@ -95,16 +99,14 @@ impl Loop {
                 .and_then(|r| r.files_on_disk());
             self.shared
                 .sandboxes
-                .destroy_slot(self.ctx.id, agent, Some(task))
+                .destroy_slot(self.ctx.id, agent, task)
                 .await;
             if files.is_some_and(|dir| !dir.exists()) {
                 self.pool.resumable.remove(&slot);
             }
             let ctx = Arc::clone(&self.ctx);
-            let removed = blocking(move || match ctx.git() {
-                Some(git) if git.task_worktree_path(agent, task).exists() => {
-                    branches::remove_task_worktree(&git, agent, task)
-                }
+            let removed = blocking(move || match (ctx.git(), run) {
+                (Some(git), Some(run)) => branches::remove_run_worktree(&git, agent, run),
                 _ => Ok(()),
             })
             .await;

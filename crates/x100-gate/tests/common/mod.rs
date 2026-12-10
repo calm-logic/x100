@@ -153,7 +153,13 @@ pub fn egress(agent: AgentId, host: &str, method: &str) -> Action {
 }
 
 pub fn merge(agent: AgentId, task: TaskId) -> Action {
-    action(agent, Request::Merge { task })
+    action(
+        agent,
+        Request::Merge {
+            run: lease().run,
+            task: Some(task),
+        },
+    )
 }
 
 pub fn decide(state: &mut ProjectState, action: &Action, decision: Decision) {

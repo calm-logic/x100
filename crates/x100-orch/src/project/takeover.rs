@@ -233,7 +233,7 @@ impl Loop {
             let taken_over = matches!(handoff.cause, HandoffCause::Takeover(_));
             let checkpointed = blocking(move || {
                 let changed = taken_over
-                    .then(|| connection::checkpoint_since(&ctx, agent, task, since.as_ref()))
+                    .then(|| connection::checkpoint_since(&ctx, agent, (run, task), since.as_ref()))
                     .flatten();
                 let Some(commit) = changed else {
                     return Ok(());

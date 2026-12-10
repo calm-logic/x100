@@ -623,7 +623,7 @@ impl Thread {
                 Said::Remade(r) => (
                     Who::Daemon,
                     What::Remade {
-                        words: r.words(&crate::review::target(p, r.task)),
+                        words: r.words(crate::review::TARGET),
                     },
                 ),
                 Said::Size(change) => (

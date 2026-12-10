@@ -65,7 +65,7 @@ impl App {
         let now = self
             .client
             .project(ui.id)
-            .and_then(|p| p.merge_of(r.task).and_then(|v| v.candidate.cloned()));
+            .and_then(|p| p.task_merge(r.task).and_then(|v| v.candidate.cloned()));
         if now.is_some() && now != shown && r.diff.is_some() {
             let (project, task, page) = (ui.id, r.task, r.page);
             if let Some(r) = self.project_ui_mut().and_then(|u| u.review.as_mut()) {

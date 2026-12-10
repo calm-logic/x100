@@ -344,7 +344,18 @@ impl LogBuilder {
         let Party::Agent(delegator) = self.delegator(task) else {
             panic!("a Review run reviews a task an agent delegated");
         };
-        let merge = self.propose(delegator, Request::Merge { task });
+        let run = self
+            .state
+            .merge_key(task)
+            .expect("the author has a run")
+            .run;
+        let merge = self.propose(
+            delegator,
+            Request::Merge {
+                run,
+                task: Some(task),
+            },
+        );
         self.classify(
             merge,
             ActionKind::Merge,

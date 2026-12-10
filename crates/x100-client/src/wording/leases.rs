@@ -288,10 +288,10 @@ pub(super) fn one_off(n: &Names, c: &OneOffCall) -> String {
                 n.agent(agent)
             )
         }
-        OneOffPurpose::TriageFailure { task } => {
+        OneOffPurpose::TriageFailure { run, task } => {
             format!(
                 "Asked {by} whether {}'s check failure was a transient flake",
-                n.task(task)
+                n.work(run, task)
             )
         }
         OneOffPurpose::ClassifyBatch { agent } => {

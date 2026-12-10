@@ -84,7 +84,10 @@ fn stack_of_three() -> Stack {
     let lead = b.state().project().unwrap().lead;
     let merge = b.held(
         lead,
-        Request::Merge { task: f.site },
+        Request::Merge {
+            run: x100_core::id::RunId::from_u128(0x6d),
+            task: Some(f.site),
+        },
         ActionKind::Merge,
         ClassifiedBy::Rules,
         "A merge waits for you.",

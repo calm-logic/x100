@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 use x100_core::git::CommitId;
-use x100_core::id::{AgentId, TaskId};
+use x100_core::id::{AgentId, RunId};
 
 use super::{Git, name_ok, out, run, run_raw};
 use crate::error::{Error, Result, io};
@@ -65,16 +65,16 @@ impl Git {
         run(&self.project, ["worktree", "remove", "--force", &p], &[]).map(drop)
     }
 
-    pub fn create_task_worktree(
+    pub fn create_run_worktree(
         &self,
         agent: AgentId,
-        task: TaskId,
+        of: RunId,
         branch: &str,
         from: &str,
     ) -> Result<PathBuf> {
         name_ok(branch)?;
         name_ok(from)?;
-        let path = self.task_worktree_path(agent, task);
+        let path = self.run_worktree_path(agent, of);
         if path.exists() {
             return Err(Error::WorktreeExists(path));
         }
@@ -84,13 +84,13 @@ impl Git {
         Ok(path)
     }
 
-    pub fn remove_task_worktree(&self, agent: AgentId, task: TaskId) -> Result<()> {
-        self.forget_private(&self.task_worktree_path(agent, task));
-        self.remove_task_worktree_now(agent, task)
+    pub fn remove_run_worktree(&self, agent: AgentId, of: RunId) -> Result<()> {
+        self.forget_private(&self.run_worktree_path(agent, of));
+        self.remove_run_worktree_now(agent, of)
     }
 
-    fn remove_task_worktree_now(&self, agent: AgentId, task: TaskId) -> Result<()> {
-        let path = self.task_worktree_path(agent, task);
+    fn remove_run_worktree_now(&self, agent: AgentId, of: RunId) -> Result<()> {
+        let path = self.run_worktree_path(agent, of);
         let p = path.to_string_lossy();
         run(&self.project, ["worktree", "remove", "--force", &p], &[]).map(drop)
     }

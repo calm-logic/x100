@@ -89,7 +89,11 @@ fn a_pack_carries_no_diff_of_a_merged_change_and_names_main_where_its_work_lands
     let g = Git::new(project);
     git(project, &["init", "-q", "-b", "main"]);
     commit_file(project, "README.md", "fernleaf\n");
-    let worktree = g.task_worktree_path(f.backend, f.api);
+    let run = store
+        .log
+        .with_state(|s| s.task_run(f.backend, f.api).map(|r| r.run.id))
+        .expect("the backend's run on the api");
+    let worktree = g.run_worktree_path(f.backend, run);
     git(
         project,
         &[
@@ -97,7 +101,7 @@ fn a_pack_carries_no_diff_of_a_merged_change_and_names_main_where_its_work_lands
             "add",
             "-q",
             "-b",
-            &branches::task_branch(f.backend, f.api),
+            &branches::run_branch(f.backend, run),
             worktree.to_str().unwrap(),
         ],
     );

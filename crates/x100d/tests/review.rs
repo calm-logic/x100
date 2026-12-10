@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use common::{Env, WAIT, create_project};
 use x100_client::Client;
-use x100_core::action::{Decision, Request};
+use x100_core::action::Decision;
 use x100_core::agent::AgentEvent;
 use x100_core::comment::{LineRef, Said, Target};
 use x100_core::event::ProjectEvent;
@@ -164,7 +164,7 @@ fn workers_task(p: &ProjectState) -> Option<TaskId> {
 
 fn held(p: &ProjectState, task: TaskId) -> Option<x100_core::id::ActionId> {
     p.held_actions()
-        .find(|a| a.action.request == Request::Merge { task })
+        .find(|a| matches!(a.action.request, x100_core::action::Request::Merge { task: t, .. } if t == Some(task)))
         .map(|a| a.action.id)
 }
 
@@ -272,7 +272,7 @@ async fn a_held_merge_shows_its_diff_and_a_line_comment_comes_back_up_the_tree()
     let action = client
         .wait_for(WAIT * 4, |s| {
             let p = s.projects.get(&project)?;
-            let v = p.merge_of(task)?;
+            let v = p.task_merge(task)?;
             (v.candidate != Some(&diff.commit)).then_some(())?;
             held(p, task)
         })

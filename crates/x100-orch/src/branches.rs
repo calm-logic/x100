@@ -4,7 +4,7 @@ use x100_core::codebase::{Branch, BranchStatus, CommitRecord};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::git::CommitId;
-use x100_core::id::{AgentId, BranchId, CodebaseId, InboxItemId, TaskId};
+use x100_core::id::{AgentId, BranchId, CodebaseId, InboxItemId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::party::Party;
 use x100_core::task::TaskState;
@@ -18,14 +18,27 @@ pub(crate) fn branch(agent: AgentId) -> String {
     format!("x100/{agent}")
 }
 
-pub(crate) fn task_branch(agent: AgentId, task: TaskId) -> String {
-    format!("x100/{agent}-{task}")
+pub(crate) fn run_branch(agent: AgentId, run: RunId) -> String {
+    format!("x100/{agent}-{run}")
 }
 
-pub(crate) fn worktree_dir(git: &Git, agent: AgentId, task: Option<TaskId>) -> PathBuf {
-    match task {
-        Some(t) => git.task_worktree_path(agent, t),
+pub(crate) fn worktree_dir(git: &Git, agent: AgentId, run: Option<RunId>) -> PathBuf {
+    match run {
+        Some(r) => git.run_worktree_path(agent, r),
         None => git.worktree_path(agent),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Work {
+    pub run: RunId,
+    pub task: Option<TaskId>,
+}
+
+impl Work {
+    fn named(self) -> String {
+        self.task
+            .map_or_else(|| self.run.to_string(), |t| t.to_string())
     }
 }
 
@@ -75,38 +88,39 @@ fn undoing(git: &Git, dir: &Path) -> Result<Vec<x100_store::git::Undone>, String
         .map_err(|e| format!("could not check the commit: {e}"))
 }
 
-pub(crate) fn commit_task(
+pub(crate) fn commit_run(
     git: &Git,
     agent: AgentId,
-    task: TaskId,
+    work: Work,
     branch_id: Option<BranchId>,
     clock: &dyn Clock,
 ) -> Result<Option<CommitRecord>, String> {
-    let dir = git.task_worktree_path(agent, task);
+    let dir = git.run_worktree_path(agent, work.run);
     if !dir.exists() {
         return Ok(None);
     }
     refuse_undoing(git, &dir)?;
-    let message = format!("x100: work of {agent} on {task}");
+    let on = work.named();
+    let message = format!("x100: work of {agent} on {on}");
     let hash = git
         .commit(&dir, &message)
-        .map_err(|e| format!("could not commit {agent}'s work on {task}: {e}"))?;
+        .map_err(|e| format!("could not commit {agent}'s work on {on}: {e}"))?;
     Ok(hash.map(|hash| CommitRecord {
         hash,
         codebase: CodebaseId::primary(),
         branch: branch_id,
-        task: Some(task),
+        task: work.task,
         worker: agent,
         message,
         at: clock.now(),
     }))
 }
 
-pub(crate) fn ready_task(
+pub(crate) fn ready_run(
     git: Option<&Git>,
     scratch: &Path,
     agent: AgentId,
-    task: TaskId,
+    work: Work,
     refresh: Option<Option<BranchId>>,
     clock: &dyn Clock,
 ) -> Result<Ready, String> {
@@ -115,9 +129,9 @@ pub(crate) fn ready_task(
             .map(|()| Ready::default())
             .map_err(|e| format!("could not make the scratch directory: {e}"));
     };
-    let path = git.task_worktree_path(agent, task);
+    let path = git.run_worktree_path(agent, work.run);
     let mut ready = Ready::default();
-    let name = task_branch(agent, task);
+    let name = run_branch(agent, work.run);
     if path.exists() {
         if let Some(note) = git
             .unresolved_head(&path, &name)
@@ -127,19 +141,19 @@ pub(crate) fn ready_task(
             return Ok(ready);
         }
     } else if git.resolve(&name).is_ok() {
-        git.create_task_worktree(agent, task, &name, &name)
-            .map_err(|e| format!("could not make the task worktree again: {e}"))?;
+        git.create_run_worktree(agent, work.run, &name, &name)
+            .map_err(|e| format!("could not make the run's worktree again: {e}"))?;
         tell_socket_room(&path);
     } else {
         let base = main_branch(git)?;
         ready
             .events
-            .push(new_task_branch(git, agent, task, &base, clock)?);
+            .push(new_run_branch(git, agent, work, &base, clock)?);
         tell_socket_room(&path);
         return Ok(ready);
     }
     if let Some(branch_id) = refresh {
-        match commit_task(git, agent, task, branch_id, clock) {
+        match commit_run(git, agent, work, branch_id, clock) {
             Ok(Some(rec)) => {
                 if let Some(b) = branch_id {
                     ready.events.push(ProjectEvent::BranchUpdated {
@@ -168,7 +182,7 @@ pub(crate) fn ready_review(
     git: Option<&Git>,
     scratch: &Path,
     agent: AgentId,
-    task: TaskId,
+    run: RunId,
     commit: Option<CommitId>,
 ) -> Result<Ready, String> {
     let Some(git) = git else {
@@ -176,7 +190,7 @@ pub(crate) fn ready_review(
             .map(|()| Ready::default())
             .map_err(|e| format!("could not make the scratch directory: {e}"));
     };
-    let path = git.task_worktree_path(agent, task);
+    let path = git.run_worktree_path(agent, run);
     if path.exists() {
         return Ok(Ready::default());
     }
@@ -184,7 +198,7 @@ pub(crate) fn ready_review(
         Some(c) => c.0,
         None => main_branch(git)?,
     };
-    git.create_task_worktree(agent, task, &task_branch(agent, task), &at)
+    git.create_run_worktree(agent, run, &run_branch(agent, run), &at)
         .map_err(|e| format!("could not check out the reported commit: {e}"))?;
     tell_socket_room(&path);
     Ok(Ready::default())
@@ -224,28 +238,29 @@ fn tell_socket_room(worktree: &Path) {
     }
 }
 
-fn new_task_branch(
+fn new_run_branch(
     git: &Git,
     agent: AgentId,
-    task: TaskId,
+    work: Work,
     base: &str,
     clock: &dyn Clock,
 ) -> Result<ProjectEvent, String> {
-    let name = task_branch(agent, task);
+    let name = run_branch(agent, work.run);
     let base_commit = head_of(git, base)?;
-    git.create_task_worktree(agent, task, &name, base)
-        .map_err(|e| format!("could not create the task worktree: {e}"))?;
-    Ok(branch_created(agent, task, base_commit, clock))
+    git.create_run_worktree(agent, work.run, &name, base)
+        .map_err(|e| format!("could not create the run's worktree: {e}"))?;
+    Ok(branch_created(agent, work, base_commit, clock))
 }
 
-fn branch_created(agent: AgentId, task: TaskId, base: CommitId, clock: &dyn Clock) -> ProjectEvent {
+fn branch_created(agent: AgentId, work: Work, base: CommitId, clock: &dyn Clock) -> ProjectEvent {
     ProjectEvent::BranchCreated(Branch {
         id: new_id(clock, BranchId::new),
         codebase: CodebaseId::primary(),
-        task,
+        run: work.run,
+        task: work.task,
         worker: agent,
         head: base.clone(),
-        name: task_branch(agent, task),
+        name: run_branch(agent, work.run),
         base,
         status: BranchStatus::Active,
     })
@@ -272,11 +287,11 @@ pub(crate) fn merge_target(
 pub(crate) fn prepare(
     git: &Git,
     from: AgentId,
-    task: TaskId,
+    run: RunId,
     message: &str,
     scratch: &Path,
 ) -> Result<Prepared, String> {
-    let from_rev = task_branch(from, task);
+    let from_rev = run_branch(from, run);
     if git.resolve(&from_rev).is_err() {
         return main_head(git).map(|head| Prepared::UpToDate { head });
     }
@@ -302,9 +317,9 @@ pub(crate) fn land(git: &Git, merge: &CommitId, base: &CommitId) -> Result<Lande
 pub(crate) fn drop_build_output(
     git: &Git,
     agent: AgentId,
-    task: Option<TaskId>,
+    run: Option<RunId>,
 ) -> Result<Vec<String>, String> {
-    let worktree = match task.map(|t| git.task_worktree_path(agent, t)) {
+    let worktree = match run.map(|r| git.run_worktree_path(agent, r)) {
         Some(dir) if dir.exists() => dir,
         _ => git.worktree_path(agent),
     };
@@ -336,7 +351,7 @@ pub(crate) fn adopt(git: &Git, state: &ProjectState, clock: &dyn Clock) -> Vec<P
         if state.is_lead(a.id) || !git.worktree_path(a.id).exists() {
             continue;
         }
-        let held: Vec<TaskId> = state
+        let held: Vec<Work> = state
             .tasks()
             .filter(|t| {
                 matches!(
@@ -347,10 +362,16 @@ pub(crate) fn adopt(git: &Git, state: &ProjectState, clock: &dyn Clock) -> Vec<P
                     .assignment()
                     .is_some_and(|x| x.chain().any(|h| h.assignee == a.id))
             })
-            .map(|t| t.task.id)
-            .filter(|t| {
-                !state.task_branches(*t).any(|b| b.worker == a.id)
-                    && git.resolve(&task_branch(a.id, *t)).is_err()
+            .filter_map(|t| {
+                let run = state.task_run(a.id, t.task.id)?.run.id;
+                Some(Work {
+                    run,
+                    task: Some(t.task.id),
+                })
+            })
+            .filter(|w| {
+                !state.runs_branches(w.run).any(|b| b.worker == a.id)
+                    && git.resolve(&run_branch(a.id, w.run)).is_err()
             })
             .collect();
         if held.is_empty() {
@@ -364,12 +385,16 @@ pub(crate) fn adopt(git: &Git, state: &ProjectState, clock: &dyn Clock) -> Vec<P
             );
         }
         let mut all = true;
-        for t in held {
-            match new_task_branch(git, a.id, t, &branch(a.id), clock) {
+        for w in held {
+            match new_run_branch(git, a.id, w, &branch(a.id), clock) {
                 Ok(e) => events.push(e),
                 Err(e) => {
                     all = false;
-                    eprintln!("x100: {}'s work on {t} has no branch of its own: {e}", a.id);
+                    eprintln!(
+                        "x100: {}'s work on {} has no branch of its own: {e}",
+                        a.id,
+                        w.named()
+                    );
                 }
             }
         }
@@ -383,12 +408,12 @@ pub(crate) fn adopt(git: &Git, state: &ProjectState, clock: &dyn Clock) -> Vec<P
     events
 }
 
-pub(crate) fn remove_task_worktree(git: &Git, agent: AgentId, task: TaskId) -> Result<(), String> {
-    if !git.task_worktree_path(agent, task).exists() {
+pub(crate) fn remove_run_worktree(git: &Git, agent: AgentId, run: RunId) -> Result<(), String> {
+    if !git.run_worktree_path(agent, run).exists() {
         return Ok(());
     }
-    git.remove_task_worktree(agent, task)
-        .map_err(|e| format!("could not remove {agent}'s worktree for {task}: {e}"))
+    git.remove_run_worktree(agent, run)
+        .map_err(|e| format!("could not remove {agent}'s worktree for {run}: {e}"))
 }
 
 pub(crate) fn main_head(git: &Git) -> Result<CommitId, String> {
@@ -440,9 +465,9 @@ pub(crate) fn ready(
 pub(crate) fn change_of(
     git: &Git,
     agent: AgentId,
-    task: TaskId,
+    run: RunId,
 ) -> Result<Option<x100_core::review::ChangeSummary>, String> {
-    let branch = task_branch(agent, task);
+    let branch = run_branch(agent, run);
     let Ok(commit) = git.resolve(&branch) else {
         return Ok(None);
     };
@@ -481,14 +506,10 @@ pub(crate) fn unmerged(git: &Git, agent: AgentId) -> Result<bool, String> {
         .map_err(|e| format!("could not read {agent}'s worktree: {e}"))
 }
 
-pub(crate) fn pages(
-    git: &Git,
-    agent: AgentId,
-    task: Option<TaskId>,
-) -> Result<Vec<String>, String> {
-    let (dir, rev) = match task {
-        Some(t) if git.task_worktree_path(agent, t).exists() => {
-            (git.task_worktree_path(agent, t), task_branch(agent, t))
+pub(crate) fn pages(git: &Git, agent: AgentId, run: Option<RunId>) -> Result<Vec<String>, String> {
+    let (dir, rev) = match run {
+        Some(r) if git.run_worktree_path(agent, r).exists() => {
+            (git.run_worktree_path(agent, r), run_branch(agent, r))
         }
         _ => (git.worktree_path(agent), branch(agent)),
     };
@@ -568,17 +589,21 @@ mod tests {
     fn a_task_branch_starts_from_main_takes_main_in_when_delivered_and_lands_as_one_commit() {
         let (dir, git) = project();
         let clock = x100_core::time::FakeClock::default();
-        let (a, t) = (AgentId::from_u128(1), TaskId::from_u128(2));
-        let made = ready_task(Some(&git), dir.path(), a, t, None, &clock).unwrap();
+        let (a, r) = (AgentId::from_u128(1), RunId::from_u128(2));
+        let t = Work {
+            run: r,
+            task: Some(TaskId::from_u128(2)),
+        };
+        let made = ready_run(Some(&git), dir.path(), a, t, None, &clock).unwrap();
         assert!(
             matches!(made.events.as_slice(), [ProjectEvent::BranchCreated(b)] if b.base == git.resolve("main").unwrap()),
             "the branch starts from main: {:?}",
             made.events
         );
-        let work = git.task_worktree_path(a, t);
+        let work = git.run_worktree_path(a, r);
         std::fs::write(work.join("w.txt"), "work\n").unwrap();
         sh(dir.path(), &["merge", "-q", "--no-edit", "side"]);
-        let again = ready_task(Some(&git), dir.path(), a, t, Some(None), &clock).unwrap();
+        let again = ready_run(Some(&git), dir.path(), a, t, Some(None), &clock).unwrap();
         assert!(again.notes.is_empty(), "{:?}", again.notes);
         assert!(
             again.events.iter().any(|e| matches!(
@@ -596,7 +621,7 @@ mod tests {
 
         let scratch = dir.path().join("scratch");
         let message = "T-002: the work\n\nCloses T-002";
-        let Prepared::Ready { commit, base } = prepare(&git, a, t, message, &scratch).unwrap()
+        let Prepared::Ready { commit, base } = prepare(&git, a, r, message, &scratch).unwrap()
         else {
             panic!("the landing is made ready")
         };
@@ -621,7 +646,7 @@ mod tests {
             .unwrap();
         assert_eq!(String::from_utf8_lossy(&log.stdout).trim(), message);
         assert!(matches!(
-            prepare(&git, a, t, message, &scratch),
+            prepare(&git, a, r, message, &scratch),
             Ok(Prepared::UpToDate { .. })
         ));
     }
@@ -629,8 +654,8 @@ mod tests {
     #[test]
     fn a_task_with_no_branch_has_nothing_to_land() {
         let (dir, git) = project();
-        let (a, t) = (AgentId::from_u128(1), TaskId::from_u128(2));
-        let made = prepare(&git, a, t, "T-002: x", &dir.path().join("scratch")).unwrap();
+        let (a, r) = (AgentId::from_u128(1), RunId::from_u128(2));
+        let made = prepare(&git, a, r, "T-002: x", &dir.path().join("scratch")).unwrap();
         assert_eq!(
             made,
             Prepared::UpToDate {
