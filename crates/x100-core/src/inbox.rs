@@ -30,6 +30,7 @@ pub enum InboxItem {
         task: TaskId,
         run: RunId,
         verdict: Verdict,
+        by: crate::party::Party,
     },
     Raised {
         task: TaskId,

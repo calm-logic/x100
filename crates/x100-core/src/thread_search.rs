@@ -154,6 +154,7 @@ impl SessionState {
             lease.state,
             LeaseState::Ended(EndReason::Retired(
                 RetireReason::AssignmentEnded
+                    | RetireReason::WaitsOnTheBuilder
                     | RetireReason::SlotNeeded
                     | RetireReason::SandboxChanged
                     | RetireReason::NextTask(NextTask::Kept)

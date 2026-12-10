@@ -312,9 +312,20 @@ impl LogBuilder {
     }
 
     fn reviewed(&mut self, task: TaskId, verdict: Verdict) {
-        let run = self.state.review_run_on(task).map(|r| r.run.id);
-        if let (Party::Agent(d), Some(run)) = (self.delegator(task), run) {
-            self.deliver(d, InboxItem::Reviewed { task, run, verdict });
+        let run = self
+            .state
+            .review_run_on(task)
+            .map(|r| (r.run.id, Party::Agent(r.run.agent)));
+        if let (Party::Agent(d), Some((run, by))) = (self.delegator(task), run) {
+            self.deliver(
+                d,
+                InboxItem::Reviewed {
+                    task,
+                    run,
+                    verdict,
+                    by,
+                },
+            );
         }
     }
 

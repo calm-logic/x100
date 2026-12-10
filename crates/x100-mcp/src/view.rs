@@ -7,7 +7,7 @@ use x100_client::wording::Names;
 use x100_client::{daemon_settings, output_log, review, words};
 use x100_core::comment::Target;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
-use x100_core::fold::{ChatItem, DaemonState, ProjectState, WaitingKind};
+use x100_core::fold::{ChatItem, DaemonState, ProjectState, Stuck, WaitingKind};
 use x100_core::id::{FileId, ProjectId, TaskId};
 use x100_core::message::Route;
 use x100_core::party::Party;
@@ -688,6 +688,13 @@ fn settle(w: &WaitingKind, project: Option<ProjectId>) -> String {
         }
         WaitingKind::Question { message } => format!("`send`{p} in_reply_to={message}"),
         WaitingKind::Budget { .. } => format!("`change_setting`{p} change={{\"budget\": ...}}"),
+        WaitingKind::Stuck {
+            why: Stuck::CannotSee { task, .. },
+            ..
+        } => format!(
+            "`look_again`{p} task={task} once it can see the work, or `review_report`{p} \
+             task={task} verdict=approve|cancel to review it yourself"
+        ),
         WaitingKind::Stuck { agent, .. } => {
             format!("see `team`{p} and `settings`; or `stop` target={agent}")
         }
@@ -1232,5 +1239,36 @@ mod lead_tests {
         let text = team(b.state(), &d);
         assert!(!text.contains(&gone.to_string()), "{text}");
         assert!(text.contains(&f.tech.to_string()), "{text}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use x100_core::fold::{Stuck, WaitingKind};
+    use x100_core::id::{AgentId, ProjectId, RunId, TaskId};
+
+    #[test]
+    fn a_review_run_that_cannot_see_the_work_is_settled_by_looking_again_or_reviewing_it() {
+        let (project, task) = (ProjectId::from_u128(1), TaskId::from_u128(2));
+        let kind = WaitingKind::Stuck {
+            agent: AgentId::from_u128(3),
+            why: Stuck::CannotSee {
+                task,
+                run: RunId::from_u128(4),
+                what: "The page answers 502.".into(),
+            },
+        };
+        let line = super::settle(&kind, Some(project));
+        assert_eq!(
+            line,
+            format!(
+                "`look_again` project={project} task={task} once it can see the work, or \
+                 `review_report` project={project} task={task} verdict=approve|cancel to review \
+                 it yourself"
+            )
+        );
+        for other in ["`team`", "`settings`", "`stop`"] {
+            assert!(!line.contains(other), "{line}");
+        }
     }
 }

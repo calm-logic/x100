@@ -187,25 +187,36 @@ pub(crate) fn cancel_events(
                 x100_core::inbox::InboxItem::Task { task: t },
             ));
         }
-        if let Some(from) = a.handed_from.as_deref() {
-            events.push(crate::settle::deliver(
-                clock,
-                from.assignee,
-                x100_core::inbox::InboxItem::Task { task: t },
-            ));
-        }
-        for b in state.task_branches(t).filter(|b| {
-            b.worker == a.assignee && b.status == x100_core::codebase::BranchStatus::Active
-        }) {
-            events.push((
+        events.extend(nothing_lands(state, clock, t, a));
+    }
+    Ok(events)
+}
+
+pub(crate) fn nothing_lands(
+    state: &x100_core::fold::ProjectState,
+    clock: &dyn x100_core::time::Clock,
+    task: TaskId,
+    a: &x100_core::task::Assignment,
+) -> crate::ctx::Events {
+    let handed = a.handed_from.as_deref().map(|from| {
+        crate::settle::deliver(
+            clock,
+            from.assignee,
+            x100_core::inbox::InboxItem::Task { task },
+        )
+    });
+    let discarded = state
+        .task_branches(task)
+        .filter(|b| b.worker == a.assignee && b.status == x100_core::codebase::BranchStatus::Active)
+        .map(|b| {
+            (
                 Actor::Daemon,
                 ProjectEvent::BranchUpdated {
                     branch: b.id,
                     head: b.head.clone(),
                     status: Some(x100_core::codebase::BranchStatus::Discarded),
                 },
-            ));
-        }
-    }
-    Ok(events)
+            )
+        });
+    handed.into_iter().chain(discarded).collect()
 }

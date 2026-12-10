@@ -168,6 +168,8 @@ pub enum Corrupt {
     NotAReviewer(RunId),
     #[error("{0} has no open Review run that waits on the builder")]
     NotWaitingOnTheBuilder(AgentId),
+    #[error("run {0} already waits on the builder for the work it cannot see")]
+    AlreadyWaitingOnTheBuilder(RunId),
     #[error(transparent)]
     Fenced(#[from] crate::run::Fenced),
     #[error("a connection at {effort:?} is outside the project's effort range {range:?}")]

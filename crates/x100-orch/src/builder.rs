@@ -443,6 +443,22 @@ pub enum BuilderVerdict {
     Cancel { reason: String },
 }
 
+fn reviewer_retired(s: &ProjectState, agent: AgentId) -> Option<(Actor, ProjectEvent)> {
+    let idle = s.agent(agent).is_some_and(|a| {
+        matches!(
+            a.state,
+            x100_core::agent::AgentState::Idle | x100_core::agent::AgentState::Planned
+        )
+    });
+    idle.then_some((
+        Actor::Daemon,
+        ProjectEvent::Agent {
+            agent,
+            event: x100_core::agent::AgentEvent::Retired,
+        },
+    ))
+}
+
 pub(crate) fn look_again(ctx: &ProjectCtx, task: TaskId, note: String) -> Result<(), Refused> {
     ctx.commit(|s, clock| -> Decided<()> {
         if s.task(task).is_none() {
@@ -473,7 +489,7 @@ pub(crate) fn review(
         let Some(rec) = s.task(task) else {
             return refused(Refused::NotFound(format!("no task {task}")));
         };
-        let unseen = s.cannot_see_on(task).map(|(r, _)| r.run.id);
+        let unseen = s.cannot_see_on(task).map(|(r, _)| r.run.clone());
         match &rec.state {
             TaskState::InReview(a, _, ReviewState::Requested)
                 if a.reviewer() == Party::Builder || unseen.is_some() => {}
@@ -506,31 +522,27 @@ pub(crate) fn review(
                 (Verdict::Discard { reason }, false)
             }
         };
-        let delegator = rec.state.assignment().and_then(|a| match a.delegator {
-            Party::Agent(d) => Some(d),
-            Party::Builder => None,
-        });
-        let told = match (unseen, delegator, &verdict) {
-            (Some(run), Some(d), Verdict::Discard { .. }) => {
-                let what = InboxItem::Reviewed {
-                    task,
-                    run,
-                    verdict: verdict.clone(),
-                };
-                Some(deliver(clock, d, what))
-            }
-            _ => None,
-        };
         let reviewed = (
             Actor::Builder,
             ProjectEvent::Task {
                 task,
-                event: TaskEvent::Reviewed(verdict),
+                event: TaskEvent::Reviewed(verdict.clone()),
             },
         );
-        (
-            std::iter::once(reviewed).chain(told).collect(),
-            Ok(s.merge_key(task).filter(|_| lands)),
-        )
+        let mut events = vec![reviewed];
+        if let (Verdict::Discard { .. }, Some(a)) = (&verdict, rec.state.assignment()) {
+            events.extend(crate::tools::curate::nothing_lands(s, clock, task, a));
+            if let (Some(run), Party::Agent(d)) = (&unseen, a.delegator) {
+                let what = InboxItem::Reviewed {
+                    task,
+                    run: run.id,
+                    verdict: verdict.clone(),
+                    by: Party::Builder,
+                };
+                events.push(deliver(clock, d, what));
+            }
+        }
+        events.extend(unseen.and_then(|run| reviewer_retired(s, run.agent)));
+        (events, Ok(s.merge_key(task).filter(|_| lands)))
     })?
 }

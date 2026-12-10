@@ -1319,6 +1319,7 @@ fn a_reviewed_item_keeps_its_verdict_and_reviewer_when_the_author_reports_again(
         task: f.api,
         run: first_run,
         verdict: sent_back,
+        by: x100_core::party::Party::Agent(first),
     };
     let before = describe(&s, f.tech, &item);
     reported(&mut s, "The API, second try.");

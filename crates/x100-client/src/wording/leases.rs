@@ -145,6 +145,9 @@ pub(crate) fn retired(r: RetireReason) -> &'static str {
         RetireReason::SlotNeeded => "another agent needed its connection slot while it sat warm",
         RetireReason::NextTask(next) => next_task(next),
         RetireReason::AssignmentEnded => "the work it was given ended",
+        RetireReason::WaitsOnTheBuilder => {
+            "its Review run cannot see the work and waits for the builder to have it look again"
+        }
     }
 }
 

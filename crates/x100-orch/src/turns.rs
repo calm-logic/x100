@@ -106,6 +106,7 @@ pub(crate) fn close(
         .flatten();
     let end: Option<RetireReason> = match route::upkeep_in(shared, state, &warm, clock.now()) {
         _ if replaced.is_some() => Some(RetireReason::AssignmentEnded),
+        _ if waits_on_the_builder(state, c.lease) => Some(RetireReason::WaitsOnTheBuilder),
         _ if hand_off.is_some() => None,
         Upkeep::End(why) => Some(why),
         Upkeep::Keep => None,
@@ -204,7 +205,9 @@ fn reviewing(state: &ProjectState, lease: Lease) -> Option<TaskId> {
 }
 
 fn waits_on_the_builder(state: &ProjectState, lease: Lease) -> bool {
-    state.run(lease.run).is_some_and(|r| r.cannot_see.is_some())
+    state
+        .run(lease.run)
+        .is_some_and(|r| r.is_open() && r.cannot_see.is_some())
 }
 
 fn reviewed(state: &ProjectState, agent: AgentId) -> bool {

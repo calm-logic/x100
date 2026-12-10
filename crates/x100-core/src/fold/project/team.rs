@@ -2,7 +2,7 @@ use super::{Ch, ProjectPart, ProjectState, Stamp};
 use crate::agent::{self, Agent, AgentEvent, AgentState};
 use crate::fold::records::{AgentRecord, CannotSee, LeaseRecord, RunRecord, RunningProcess, Spent};
 use crate::fold::{Corrupt, Fail, Record, on, unknown};
-use crate::id::{AgentId, MessageId, RunId};
+use crate::id::{AgentId, MessageId, RunId, TaskId};
 use crate::inbox::InboxItem;
 use crate::ledger::{Charge, ChargeSource};
 use crate::machine::{MachineKind, Rejected};
@@ -107,6 +107,9 @@ impl ProjectState {
         if !reviewing {
             return Err((Some(record), Corrupt::NotAReviewer(id)));
         }
+        if run.cannot_see.is_some() {
+            return Err((Some(record), Corrupt::AlreadyWaitingOnTheBuilder(id)));
+        }
         let run = self.runs.get_mut(&id).ok_or(unknown(record))?;
         run.cannot_see = Some(CannotSee {
             what: what.to_owned(),
@@ -116,23 +119,18 @@ impl ProjectState {
         Ok(())
     }
 
-    fn looked_again(&mut self, s: Stamp, agent: AgentId) -> Result<(), Fail> {
+    fn blocked_run(&self, s: Stamp, agent: AgentId, task: TaskId) -> Result<RunId, Fail> {
         let record = Record::Agent(agent);
         if s.by != crate::party::Actor::Builder {
             return Err((Some(record), Corrupt::BuildersOnly));
         }
-        let run = self
-            .lineage
+        self.lineage
             .runs_of(agent)
             .iter()
             .filter_map(|r| self.runs.get(r))
-            .find(|r| r.is_open() && r.cannot_see.is_some())
+            .find(|r| r.is_open() && r.cannot_see.is_some() && r.run.task == Some(task))
             .map(|r| r.run.id)
-            .ok_or((Some(record), Corrupt::NotWaitingOnTheBuilder(agent)))?;
-        if let Some(r) = self.runs.get_mut(&run) {
-            r.cannot_see = None;
-        }
-        Ok(())
+            .ok_or((Some(record), Corrupt::NotWaitingOnTheBuilder(agent)))
     }
 
     fn lease_granted(
@@ -311,13 +309,13 @@ impl ProjectState {
         ch: &mut Ch,
     ) -> Result<(), Fail> {
         let record = Record::Agent(id);
-        if let AgentEvent::Delivered {
-            what: InboxItem::LookAgain { .. },
-            ..
-        } = event
-        {
-            self.looked_again(s, id)?;
-        }
+        let unblocked = match event {
+            AgentEvent::Delivered {
+                what: InboxItem::LookAgain { task, .. },
+                ..
+            } => Some(self.blocked_run(s, id, *task)?),
+            _ => None,
+        };
         let seq = s.seq;
         let rec = self.agents.get(&id).ok_or(unknown(record))?;
         let next = agent::next(&rec.state, event).map_err(on(record))?;
@@ -353,6 +351,10 @@ impl ProjectState {
             ch.part(ProjectPart::Sidebar);
         }
         rec.state = next;
+        if let Some(run) = unblocked.and_then(|r| self.runs.get_mut(&r)) {
+            run.cannot_see = None;
+            ch.record(Record::Run(run.run.id));
+        }
         ch.part(ProjectPart::Team).record(record);
         Ok(())
     }

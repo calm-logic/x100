@@ -9,7 +9,7 @@ use x100_core::fold::{Key, Stuck, WaitingKind};
 use x100_core::fold::{ProjectState, RunRecord};
 use x100_core::id::{AgentId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
-use x100_core::party::Actor;
+use x100_core::party::{Actor, Party};
 use x100_core::run::RunEvent;
 use x100_core::run::RunPurpose;
 use x100_core::stuck::StuckWork;
@@ -41,6 +41,10 @@ when = { start_pack_contains = "PURPOSE: review\n", input_contains = "Part K is 
 steps = [{ call = { cannot_see = { task = "{{input:Report on}}", what = "The recording of the form is empty." } } }]
 
 [[turn]]
+when = { start_pack_contains = "PURPOSE: review\n", input_contains = "Part D is in." }
+steps = [{ call = { cannot_see = { task = "{{input:Report on}}", what = "The build needs a key my sandbox lacks." } } }]
+
+[[turn]]
 when = { start_pack_contains = "PURPOSE: review\n", input_contains = "asks you to look again" }
 steps = [{ call = { review = { task = "{{input:Task}}", verdict = "accept" } } }]
 
@@ -56,6 +60,27 @@ when = { start_pack_contains = "NAME: Lead\n", input_contains = "Mine it" }
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "Hold the parts", ask = "Mine.", attachments = [] } }, effort = "low" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Drop it" }
+steps = [
+  { call = { delegate = { name = "Tech", task = { new = { title = "Hold the parts", ask = "Drop.", attachments = [] } }, effort = "low" } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Drop." }
+steps = [
+  { call = { delegate = { name = "Coder", task = { new = { title = "Dropped part", ask = "Build D.", attachments = [] } }, effort = "low" } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Delegated.", done = 20 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Dropped part" }
+steps = [
+  { write = "d.txt", content = "D\n" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Part D is in." } } },
 ]
 
 [[turn]]
@@ -668,6 +693,7 @@ fn verdicts_to(w: &World, agent: AgentId, task: TaskId) -> Vec<(RunId, Verdict)>
                 task: t,
                 run,
                 verdict,
+                ..
             } if t == task => Some((run, verdict)),
             _ => None,
         })
@@ -786,6 +812,49 @@ fn stuck_reviews_told(w: &World, to: AgentId, task: TaskId) -> usize {
         .count()
 }
 
+fn lease_endings(s: &ProjectState, run: RunId) -> Vec<x100_core::run::LeaseState> {
+    s.leases_of_run(run).map(|l| l.state.clone()).collect()
+}
+
+fn waits_on_the_builder_ended() -> x100_core::run::LeaseState {
+    x100_core::run::LeaseState::Ended(x100_core::run::EndReason::Retired(
+        x100_core::run::RetireReason::WaitsOnTheBuilder,
+    ))
+}
+
+fn retired_in_the_builders_decision(w: &World, task: TaskId, reviewer: AgentId) -> bool {
+    let log = w.log();
+    let Some(decided) = log.iter().position(|e| {
+        e.by == Actor::Builder
+            && matches!(&e.event, ProjectEvent::Task { task: t, event: TaskEvent::Reviewed(_) } if *t == task)
+    }) else {
+        return false;
+    };
+    log[decided + 1..]
+        .iter()
+        .take_while(|e| {
+            matches!(
+                &e.event,
+                ProjectEvent::BranchUpdated { .. }
+                    | ProjectEvent::Agent {
+                        event: AgentEvent::Delivered { .. } | AgentEvent::Retired,
+                        ..
+                    }
+            )
+        })
+        .any(|e| {
+            matches!(&e.event, ProjectEvent::Agent { agent, event: AgentEvent::Retired } if *agent == reviewer)
+        })
+}
+
+fn reviewed_items(w: &World, agent: AgentId, task: TaskId) -> Vec<InboxItem> {
+    delivered(w, agent)
+        .into_iter()
+        .map(|(_, i)| i)
+        .filter(|i| matches!(i, InboxItem::Reviewed { task: t, .. } if *t == task))
+        .collect()
+}
+
 async fn waiting_on_the_builder(brief: &str, title: &str) -> (World, TaskId) {
     let mut setup = Setup::new(SCRIPT);
     setup.serve = true;
@@ -863,6 +932,12 @@ async fn a_review_run_that_cannot_see_the_work_waits_on_the_builder_and_looks_ag
     );
     assert!(verdicts_to(&w, tech, part).is_empty(), "no Reviewed");
     assert!(reviews[0].is_open(), "the Review run stays open");
+    assert_eq!(
+        lease_endings(&s, run),
+        [waits_on_the_builder_ended()],
+        "its lease ends with the turn that told the builder"
+    );
+    assert!(!retired(&s, reviewer), "its agent waits for the builder");
 
     let since = s.run(run).unwrap().cannot_see.as_ref().unwrap().at;
     w.clock_to(since + std::time::Duration::from_secs(3 * 3600))
@@ -902,6 +977,14 @@ async fn a_review_run_that_cannot_see_the_work_waits_on_the_builder_and_looks_ag
         "the same Review run got the builder's answer"
     );
     assert_eq!(reviews_of(&s, part).len(), 1, "the same Review run went on");
+    let endings = lease_endings(&s, run);
+    assert_eq!(
+        endings.len(),
+        2,
+        "a look again opens a new lease on the same run: {endings:?}"
+    );
+    assert_eq!(endings[0], waits_on_the_builder_ended());
+    assert!(retired(&s, reviewer), "it retired with its verdict");
     assert_eq!(
         verdicts_to(&w, tech, part),
         [(run, Verdict::Accept)],
@@ -914,7 +997,12 @@ async fn a_review_run_that_cannot_see_the_work_waits_on_the_builder_and_looks_ag
 async fn the_builder_reviews_a_task_whose_review_run_cannot_see_the_work_itself() {
     let (w, part) = waiting_on_the_builder("Mine it", "Kept part").await;
     let s = w.state();
-    let run = reviews_of(&s, part)[0].run.id;
+    let (run, reviewer) = (
+        reviews_of(&s, part)[0].run.id,
+        reviews_of(&s, part)[0].run.agent,
+    );
+    assert_eq!(lease_endings(&s, run), [waits_on_the_builder_ended()]);
+    assert!(!retired(&s, reviewer));
     let tech = w.agent("Tech");
     w.orch
         .review(w.project, part, x100_orch::BuilderVerdict::Approve)
@@ -946,10 +1034,107 @@ async fn the_builder_reviews_a_task_whose_review_run_cannot_see_the_work_itself(
         !reviews[0].is_open(),
         "the Review run closed with the verdict"
     );
+    assert!(
+        retired_in_the_builders_decision(&w, part, reviewer),
+        "the reviewer retires in the builder's decision commit"
+    );
+    let heard = reviewed_items(&w, tech, part);
     assert_eq!(
-        verdicts_to(&w, tech, part),
-        [(run, Verdict::Accept)],
-        "the delegator hears the accept after the merge"
+        heard,
+        [InboxItem::Reviewed {
+            task: part,
+            run,
+            verdict: Verdict::Accept,
+            by: Party::Builder,
+        }],
+        "the delegator hears the accept after the merge, from the builder"
+    );
+    let told = x100_orch::pack::describe(&s, tech, &heard[0]);
+    assert!(
+        told.contains(
+            "By: the builder, which decided it because its Review run could not see the work"
+        ),
+        "{told}"
+    );
+    assert!(!told.contains(&format!("By: {reviewer}")), "{told}");
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_builder_cancels_a_task_whose_review_run_cannot_see_the_work() {
+    let (w, part) = waiting_on_the_builder("Drop it", "Dropped part").await;
+    let s = w.state();
+    let (run, reviewer) = (
+        reviews_of(&s, part)[0].run.id,
+        reviews_of(&s, part)[0].run.agent,
+    );
+    let coder = w.agent("Coder");
+    let tech = w.agent("Tech");
+    let active: Vec<_> = s
+        .task_branches(part)
+        .filter(|b| b.worker == coder && b.status == x100_core::codebase::BranchStatus::Active)
+        .map(|b| b.id)
+        .collect();
+    assert_eq!(
+        active.len(),
+        1,
+        "the coder's branch is active while it waits"
+    );
+    w.orch
+        .review(
+            w.project,
+            part,
+            x100_orch::BuilderVerdict::Cancel {
+                reason: "Not needed now.".into(),
+            },
+        )
+        .await
+        .expect("the builder cancels through tasks.review");
+    let s = w.state();
+    let discard = Verdict::Discard {
+        reason: "Not needed now.".into(),
+    };
+    assert_eq!(
+        reviewed_items(&w, tech, part),
+        [InboxItem::Reviewed {
+            task: part,
+            run,
+            verdict: discard.clone(),
+            by: Party::Builder,
+        }],
+        "the delegator hears the discard once, at once"
+    );
+    assert!(matches!(
+        s.task(part).unwrap().state,
+        TaskState::Cancelled(..)
+    ));
+    assert_eq!(
+        s.task_branches(part)
+            .filter(|b| active.contains(&b.id))
+            .map(|b| b.status)
+            .collect::<Vec<_>>(),
+        [x100_core::codebase::BranchStatus::Discarded],
+        "the coder's branch is discarded"
+    );
+    assert!(!waits_on_the_builder(&s), "the builder's item is gone");
+    assert!(
+        !reviews_of(&s, part)[0].is_open(),
+        "the Review run closed with the verdict"
+    );
+    assert!(
+        retired_in_the_builders_decision(&w, part, reviewer),
+        "the reviewer retires in the builder's decision commit"
+    );
+    let told = x100_orch::pack::describe(&s, tech, &reviewed_items(&w, tech, part)[0]);
+    assert!(
+        told.contains(": discarded.") && told.contains("By: the builder"),
+        "{told}"
+    );
+    w.settle().await;
+    assert_eq!(
+        reviewed_items(&w, tech, part).len(),
+        1,
+        "and hears it only once"
     );
     w.finish().await;
 }

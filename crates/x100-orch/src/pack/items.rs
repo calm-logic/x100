@@ -91,6 +91,7 @@ fn reviewed(
     t: &x100_core::fold::TaskRecord,
     run: RunId,
     verdict: &Verdict,
+    by: Party,
 ) -> String {
     let task = t.task.id;
     let assignee = t
@@ -113,12 +114,13 @@ fn reviewed(
     if let Some(from) = assignee {
         text.push_str(&format!("\nFrom: {from}"));
     }
-    if let Some(r) = review {
-        text.push_str(&format!(
-            "\nBy: {}",
-            party(state, Party::Agent(r.run.agent))
-        ));
-    }
+    text.push_str(&match by {
+        Party::Builder => {
+            "\nBy: the builder, which decided it because its Review run could not see the work"
+                .to_owned()
+        }
+        Party::Agent(_) => format!("\nBy: {}", party(state, by)),
+    });
     let report = review.and_then(|r| {
         t.thread.iter().rev().find_map(|e| match &e.said {
             Said::Report { report, .. } if e.seq < r.opened_at => Some(report),
@@ -315,8 +317,13 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
             }
             None => format!("A report on a task that is not in the log.\nReport on: {task}"),
         },
-        InboxItem::Reviewed { task, run, verdict } => match state.task(*task) {
-            Some(t) => reviewed(state, t, *run, verdict),
+        InboxItem::Reviewed {
+            task,
+            run,
+            verdict,
+            by,
+        } => match state.task(*task) {
+            Some(t) => reviewed(state, t, *run, verdict, *by),
             None => format!("A review of a task that is not in the log.\nReviewed: {task}"),
         },
         InboxItem::Raised { task } => match state.task(*task) {

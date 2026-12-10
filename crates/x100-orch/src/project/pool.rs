@@ -163,7 +163,8 @@ impl Loop {
             && match why {
                 RetireReason::SlotNeeded
                 | RetireReason::SandboxChanged
-                | RetireReason::AssignmentEnded => true,
+                | RetireReason::AssignmentEnded
+                | RetireReason::WaitsOnTheBuilder => true,
                 RetireReason::NextTask(next) => next != NextTask::Carried,
                 _ => false,
             };

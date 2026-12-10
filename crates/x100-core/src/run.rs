@@ -334,6 +334,7 @@ pub enum RetireReason {
     SandboxChanged,
     SlotNeeded,
     AssignmentEnded,
+    WaitsOnTheBuilder,
     NextTask(NextTask),
 }
 

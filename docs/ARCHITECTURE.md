@@ -1441,7 +1441,9 @@ and delivers the `Report` item to that agent (`x100-orch` `tools/work.rs` `revie
 Review run, and only for its own task (`tools/catalogue.rs` `Tool::listed`, `tools/mod.rs` `reviews_only`).
 
 - **When the delegator hears it.** **decided (the Sonnet check's change 12, adopted by the owner, 2026-12-08)** The
-  delegator gets `InboxItem::Reviewed { task, run, verdict }`, which names the Review run that gave the verdict. On
+  delegator gets `InboxItem::Reviewed { task, run, verdict, by }`, which names the Review run and who gave the
+  verdict (**proposed** `by`: the Review run's agent, or the builder when it decided a task whose Review run could
+  not see the work). On
   `accept` it comes after the merge, in the commit that records `Merged` (`tools::merged`). On `send_back` or
   `discard` it comes at once, in the verdict's own commit. Its text is read from the item, so a later report on the
   task does not change what it says. **proposed (K5d)** A merge that fails sends the task back to its author with no
@@ -1468,23 +1470,29 @@ Review run, and only for its own task (`tools/catalogue.rs` `Tool::listed`, `too
   with no verdict. This happens once per report: a second silent run stays open, and after `stuck_review_after`
   the watchdog tells the delegator, which can cancel the task and cannot review it.
 - **Work it cannot see.** **decided (owner, 2026-12-10: "Reviewer raises it to you")** A Review run that cannot see
-  the work tells the builder directly, without a verdict, shown as a card in the lead thread; the task stays In
-  review and waits for the builder. The Review run says it with `cannot_see { task, what }`, offered only to Review
-  runs and only for its own task. It writes one event, `RunEvent::CannotSee { what }` on the Review run
-  (`RunRecord::cannot_see`), and the tool ends the turn. The builder gets one item, `Stuck::CannotSee { task, run,
-  what }` under the reviewer's agent, and the lead thread one card, `ItemBody::CannotSee { task, run, what }`, which
-  the task thread also holds. While the run holds it, `turns::unfinished` returns nothing for the run, so it is not
-  nudged or replaced, and the watchdog leaves its task out of `StuckWork::Review`. The builder answers with one
-  call. `tasks.look_again { task, note }` (MCP `look_again`) delivers `InboxItem::LookAgain { task, note }` to the
-  same Review run, whose next turn goes on to its verdict. `tasks.review` (MCP `review_report`) has the builder
-  decide the task, as for its own tasks.
-  **proposed** A separate tool rather than a form of `review`, so that `review` is a verdict every time, final and
-  with a required `verdict`, and the catalogue offers and describes the blocker on its own. The look-again
-  delivery, by the builder, clears the run's `cannot_see` in the fold, so the item leaves by a fact of the log and
-  no second event is needed. On the builder's accept the delegator hears `Reviewed` after the merge and on its
-  cancel at once, as from a Review run, naming the Review run that raised it. The answered Review run's agent
-  retires as a closed run's agent does, by the watchdog once its lease ends, since its turn ended before the
-  builder decided.
+  the work tells the builder directly, as a card in the lead thread, without a verdict; the builder has it look
+  again or reviews the task itself.
+  **proposed** for all that follows. The Review run says it with `cannot_see { task, what }`, offered only to
+  Review runs and only for its own task, rather than with a form of `review`, so that `review` is a verdict every
+  time, final and with a required `verdict`, and the catalogue offers and describes the blocker on its own. It
+  writes one event, `RunEvent::CannotSee { what }` on the Review run (`RunRecord::cannot_see`), and the tool ends
+  the turn; the fold refuses a second one while the first waits, and the tool answers it with `raised: false`.
+  The task stays In review. The builder gets one item, `Stuck::CannotSee { task, run, what }` under the reviewer's
+  agent, and the lead thread one card, `ItemBody::CannotSee { task, run, what }`, which the task thread also holds.
+  While the run holds it, `turns::unfinished` returns nothing for the run, so it is not nudged or replaced, the
+  watchdog leaves its task out of `StuckWork::Review`, and `review` from the run is refused. `turns::close` ends
+  the turn's lease with `RetireReason::WaitsOnTheBuilder`, which keeps the session for the next lease, and the
+  agent stays, since its run is open. The builder answers with one call. `tasks.look_again { task, note }` (MCP
+  `look_again`) delivers `InboxItem::LookAgain { task, note }` to the same Review run; the delivery, by the
+  builder and naming the run's own task, clears the run's `cannot_see` in the fold, so the item leaves by a fact
+  of the log, and a new lease opens on the same run, whose next turn goes on to its verdict. `tasks.review` (MCP
+  `review_report`) has the builder decide the task, as for its own tasks, which closes the run. In that commit
+  the Review run's agent retires, as K5d has a reviewer retire with the commit that ends its run, never later
+  through a watchdog wake; if its turn is still running, `turns::close` retires it when the turn ends. On the
+  builder's accept the delegator hears `Reviewed` after the merge, and on its cancel at once, with the same
+  consequences as any discard (`tools::curate::nothing_lands`: the task goes back to the agent it was handed from,
+  and the assignee's active branches are discarded). `InboxItem::Reviewed` carries `by`, so the delegator reads
+  that the builder decided it, not the Review run.
 - **What it sees.** The Review run's checkout is a worktree on a branch of its own at the reported commit, or main
   when the report records none (`branches::ready_review`), so a sandbox sets up its git as for a task's worktree;
   nothing it writes is merged, and the sweep removes the worktree once the run closes. Its tools are `review`, `cannot_see`, `thread`, `task`, `read_merge_request`, `read_file`, `post`, `load_skill`,

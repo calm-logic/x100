@@ -5,6 +5,28 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The builder's answer to a Review run that cannot see the work, repaired after review (2026-12-10).** On
+  `t3/e7057827` after 61ea1ad0, by the five fixes an independent review of 61ea1ad0 required.
+  - The builder's cancel has the consequences of any discard: one function, `tools::curate::nothing_lands`, now
+    serves a task cancel, a Review run's discard and the builder's cancel (the task goes back to the agent it was
+    handed from, and the assignee's active branches are discarded).
+  - `InboxItem::Reviewed` carries `by`, so a delegator reads that the builder decided a task whose Review run could
+    not see the work, not the Review agent's name (**proposed**). `review` from a run that waits on the builder is
+    refused, so who decided is known from the run.
+  - MCP `inbox` settles such an item with `look_again` or `review_report`.
+  - K5d's retirement holds without exception: `turns::close` ends the waiting run's lease with
+    `RetireReason::WaitsOnTheBuilder` (**proposed**), a look again opens a new lease on the same run, and the
+    builder's accept or cancel retires the Review agent in its own commit.
+  - PRODUCT and ARCHITECTURE mark as decided only what the owner said; the tool, method, event, fold names and the
+    no-nudge and no-stuck-notice rules are **proposed**. The fold now refuses a second `CannotSee` while one waits,
+    and a look again that names another task.
+  - Tests: `review_runs.rs` gains a builder cancel test and checks the reviewer retires in the builder's decision
+    commit, the lease ends with the turn, and the delegator's text; `x100-mcp` `view.rs` checks the settle line;
+    `x100-core/tests/waiting.rs` checks the two new fold refusals. Undoing each fix fails its test. Fixtures written
+    again by `scripts/save-stored-log.sh`, since `Reviewed` changed shape.
+  - Checked on Linux under WSL2, not verified on macOS: the build, clippy, fmt, and each changed or reading crate's
+    tests one at a time. The full `scripts/test.sh` is the orchestrator's.
+
 - **A Review run raises work it cannot see to the builder (2026-12-10).** On `t3/e7057827` after a63fa1f9, by the
   owner's decision of 2026-12-10, "Reviewer raises it to you", which settles the gap K5d left open.
   - A Review run says it cannot see the work with `cannot_see { task, what }`, a tool offered only to Review runs

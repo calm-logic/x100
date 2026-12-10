@@ -1240,7 +1240,11 @@ fn a_review_run_that_cannot_see_the_work_waits_on_the_builder_until_it_looks_aga
     ] {
         assert!(refused(&b, by, raise.clone()), "{by:?} raises nothing");
     }
-    b.push(Actor::Agent(run.agent), raise);
+    b.push(Actor::Agent(run.agent), raise.clone());
+    assert!(
+        refused(&b, Actor::Agent(run.agent), raise),
+        "a run that waits on the builder raises nothing more"
+    );
 
     let item = b
         .state()
@@ -1269,7 +1273,7 @@ fn a_review_run_that_cannot_see_the_work_waits_on_the_builder_until_it_looks_aga
         TaskState::InReview(_, _, ReviewState::Requested)
     ));
 
-    let look_again = |n: u128, note: &str| ProjectEvent::Agent {
+    let look_again_on = |task: x100_core::id::TaskId, n: u128, note: &str| ProjectEvent::Agent {
         agent: run.agent,
         event: AgentEvent::Delivered {
             item: x100_core::id::InboxItemId::from_u128(0x1000 + n),
@@ -1279,9 +1283,18 @@ fn a_review_run_that_cannot_see_the_work_waits_on_the_builder_until_it_looks_aga
             },
         },
     };
+    let look_again = |n: u128, note: &str| look_again_on(task, n, note);
     assert!(
         refused(&b, Actor::Daemon, look_again(1, "Up.")),
         "only the builder answers it"
+    );
+    assert!(
+        refused(
+            &b,
+            Actor::Builder,
+            look_again_on(x100_core::id::TaskId::from_u128(0xdead), 4, "Up.")
+        ),
+        "an answer names the blocked run's own task"
     );
     b.push(Actor::Builder, look_again(2, "Up again."));
     assert!(!has(b.state(), Key::CannotSee(run.id)));
