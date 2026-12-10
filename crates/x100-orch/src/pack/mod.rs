@@ -396,16 +396,25 @@ fn head_split(
          list. Pass the instruction down to each agent you delegate to. Include compatible \
          entries on other allowed harnesses so the task can fail over.",
     );
-    let overview = state
-        .project()
-        .zip(git)
-        .and_then(|(p, git)| crate::specs::summary(git, &p.settings, SPECS_CHARS));
-    if let Some(overview) = overview {
-        let _ = write!(
-            init,
-            "\nPROJECT SPECS (the Markdown files under the spec folder on main, each heading \
-             linked as `path#anchor`; read a file in your working directory):\n{overview}"
-        );
+    let overview = state.project().zip(git).and_then(|(p, git)| {
+        crate::specs::summary(git, &p.settings, SPECS_CHARS).map(|o| (o, &p.settings.spec_dir))
+    });
+    match overview {
+        Some((overview, dir)) if overview.is_empty() => {
+            let _ = writeln!(
+                init,
+                "\nPROJECT SPECS: none yet. The spec folder `{dir}/` on main holds no spec file, \
+                 so the first task at the top of the tree needs no spec link."
+            );
+        }
+        Some((overview, _)) => {
+            let _ = write!(
+                init,
+                "\nPROJECT SPECS (the Markdown files under the spec folder on main, each heading \
+                 linked as `path#anchor`; read a file in your working directory):\n{overview}"
+            );
+        }
+        None => {}
     }
     if !for_.allowed_models.trim().is_empty() {
         let _ = write!(

@@ -495,6 +495,39 @@ fn specs_summary_lives_in_volatile_init_and_place_flags_dropped_headings() {
 }
 
 #[test]
+fn with_no_spec_file_the_pack_says_so_and_that_the_first_top_level_task_needs_no_link() {
+    let (f, s) = scenario();
+    let repo = repo("Notes with no heading.\n");
+    let for_ = Pack {
+        why: LeaseStart::Wake,
+        workspace: "Your working directory is a worktree.".into(),
+        window_tokens: 200_000,
+        share_percent: 50,
+        connection_model: None,
+        allowed_models: String::new(),
+        cap: None,
+        task: None,
+    };
+    let (_, init) = head_split(
+        &s,
+        f.lead,
+        &for_,
+        None,
+        None,
+        Some(&repo.git),
+        &history::History::default(),
+    );
+    assert!(
+        init.contains(
+            "PROJECT SPECS: none yet. The spec folder `specs/` on main holds no spec file, so the \
+             first task at the top of the tree needs no spec link."
+        ),
+        "{init}"
+    );
+    assert!(!init.contains("PROJECT SPECS ("), "{init}");
+}
+
+#[test]
 fn with_specs_off_the_pack_names_no_specs_and_turned_on_names_them_again() {
     let (f, mut s) = scenario();
     let repo = repo("# BRD\n## Waitlist\n");

@@ -5,14 +5,15 @@ pub(crate) fn raised(
     state: &ProjectState,
     by: AgentId,
     parent: Option<TaskId>,
-    specs_on: bool,
-    linked: bool,
+    unlinked_specs: &[String],
 ) -> Result<Option<TaskId>, String> {
     let Some(parent) = parent else {
-        return match (state.is_lead(by), specs_on && !linked) {
-            (false, _) => Err(not_at_the_top(state, by)),
-            (true, true) => Err(TOP_NEEDS_A_SPEC.into()),
-            (true, false) => Ok(None),
+        if !state.is_lead(by) {
+            return Err(not_at_the_top(state, by));
+        }
+        return match unlinked_specs {
+            [] => Ok(None),
+            files => Err(top_needs_a_spec(files)),
         };
     };
     parent_task(state, parent)?;
@@ -34,10 +35,19 @@ pub(crate) fn parent_task(
     Ok(task)
 }
 
-const TOP_NEEDS_A_SPEC: &str = "A task at the top of the tree links the heading(s) of the \
-     project's spec files it is for, so nothing in the list is detached from what the project is \
-     for. Give `specs`: each a `path#anchor` link such as `specs/product.md#signup`. Work that is \
-     part of another task goes under that task with `parent` instead.";
+fn top_needs_a_spec(files: &[String]) -> String {
+    let named: Vec<String> = files.iter().map(|f| format!("`{f}`")).collect();
+    format!(
+        "A task at the top of the tree links the heading(s) of the project's spec files it is \
+         for, so nothing in the list is detached from what the project is for. The spec files \
+         are {}. Give `specs`: each a `path#anchor` link such as `{}#signup`. To link a heading \
+         that is not written yet, write it in your checkout, commit it on your branch and raise \
+         the task again; the spec lands on main with the task's merge. Work that is part of \
+         another task goes under that task with `parent` instead.",
+        named.join(", "),
+        files[0]
+    )
+}
 
 fn not_at_the_top(state: &ProjectState, agent: x100_core::id::AgentId) -> String {
     let head = "Only the project lead opens work at the top of the tree. Raise it under the task it \

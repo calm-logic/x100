@@ -365,7 +365,12 @@ Each item is tagged:
   19.2; folder setting, owner, 2026-12-08, Q4.)**
 - **v1** Agents edit spec files like any file in their checkout, and the edits land through the ordinary review
   and merge. The guide says the specs are the project lead's to change; other agents propose a change in their
-  report. There is no spec tool.
+  report. The project lead may write or change a spec file in its own checkout and commit it on its branch before
+  it raises the task that links it; the spec lands on main with that task's merge. There is no spec tool.
+- **v1** A project with no spec file yet needs none to start: while the spec folder on main and on the project
+  lead's committed branch holds no Markdown file with a heading, a top-level task needs no link, and the start pack
+  says so in one line instead of listing the specs. Once a spec file exists, every top-level task links a heading.
+  **(Owner, 2026-12-09.)**
 - **v1** Specs say what the project is and must do: its business goals, product capabilities and architecture,
   never a single task or the act of importing or setting up the project. Tasks carry open work, build status and
   verification notes. After opening an existing folder, the builder may ask the project lead to inspect the
@@ -382,20 +387,25 @@ Each item is tagged:
   while they are hidden. Turning it on again shows them as before. A change reaches each agent's tools at its next
   lease, and both clients' settings say so.
 - **later** The builder edits a spec directly in the app.
+- **later** The builder turns tasks on and off per project, as specs are (owner, 2026-12-09).
 
 ### Tasks
 
 - **v1** Tasks form a tree tied to the specs. **Decided (owner, 2026-11-14 and 2026-11-17; the links are
-  `path#anchor` headings of spec files under the owner's plan of record, 2026-12-05, section 19.2).** In the owner's
+  `path#anchor` headings of spec files under the owner's plan of record, 2026-12-05, section 19.2; no link needed
+  while the project has no spec file (owner, 2026-12-09)).** In the owner's
   words: "high-level epic size task like new product surfaces consisting of multiple story/flow size tasks",
   and "I want tasks to represent meaningful work that is either directly related to a spec or is a subtask or
   descendant of a task that is related to specs". Tasks track work, and any task at any level (epic, story or
   subtask) can link one or more spec headings as `path#anchor`. A task at the top of the tree is an epic and must
-  link at least one spec heading while specs are on. Under an epic are stories, a flow or a surface each, and under
+  link at least one spec heading while specs are on and the project has a spec file. While the spec folder on main
+  and on the project lead's committed branch holds no spec file (a Markdown file with a heading), a top-level task
+  needs no link, so a new project's first task is never blocked. Under an epic are stories, a flow or a surface each, and under
   a story the tasks its lead gives workers. Only the top two levels have names; the tree is as deep as the work. A
-  task that names no spec and has no parent is refused, with words that say what to do. A link is checked when it
+  task that names no spec and has no parent is refused, naming the spec files there are. A link is checked when it
   is written, against the caller's committed branch and then main, and refused with the nearest headings when
-  neither has it. A link whose heading later goes is shown as missing and is never refused afterwards.
+  neither has it, saying to write the heading in that file in the caller's checkout, commit it on its branch and
+  raise the task again; the spec lands on main with the task's merge. A link whose heading later goes is shown as missing and is never refused afterwards.
 - **v1** Small steps of an agent's own work are progress on its task, not tasks. A short answer to the builder
   opens no task: the project lead decides, for each message, whether it is answered in the chat, joins work under
   way, or opens new work, and only new work makes a task (the owner: "it shouldnt be one task per user

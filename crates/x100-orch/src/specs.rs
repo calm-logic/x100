@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use x100_core::id::{AgentId, TaskId};
 use x100_core::project::Settings;
@@ -15,6 +15,7 @@ pub(crate) const OFF: &str = "specs are off in this project: leave out `specs`";
 pub(crate) struct Texts {
     pub branch: Option<String>,
     pub files: BTreeMap<String, [Option<String>; 2]>,
+    pub on_record: Vec<String>,
 }
 
 pub(crate) fn caller_branch(git: &Git, agent: AgentId, task: Option<TaskId>) -> String {
@@ -43,7 +44,37 @@ pub(crate) fn fetch(
             .map_err(|e| format!("could not read {path} on {main}: {e}"))?;
         files.insert(path.to_owned(), [on_branch, on_main]);
     }
-    Ok(Texts { branch, files })
+    Ok(Texts {
+        branch,
+        files,
+        on_record: Vec::new(),
+    })
+}
+
+fn spec_files(git: &Git, rev: &str, dir: &str) -> Result<Vec<(String, String)>, String> {
+    let paths = git
+        .files_under(rev, dir)
+        .map_err(|e| format!("could not list {dir} on {rev}: {e}"))?;
+    Ok(paths
+        .into_iter()
+        .filter(|p| spec::under(dir, p))
+        .filter_map(|p| {
+            let text = git.committed_text(rev, &p).ok().flatten()?;
+            (!spec::headings(&text).is_empty()).then_some((p, text))
+        })
+        .collect())
+}
+
+pub(crate) fn on_record(git: &Git, branch: &str, dir: &str) -> Result<Vec<String>, String> {
+    let main = crate::branches::main_branch(git)?;
+    let mut paths: BTreeSet<String> = spec_files(git, &main, dir)?
+        .into_iter()
+        .map(|(p, _)| p)
+        .collect();
+    if git.resolve(branch).is_ok() {
+        paths.extend(spec_files(git, branch, dir)?.into_iter().map(|(p, _)| p));
+    }
+    Ok(paths.into_iter().collect())
 }
 
 pub(crate) fn check(
@@ -86,9 +117,10 @@ fn found(settings: &Settings, texts: &Texts, link: &SpecLink) -> Result<(), Stri
         Some(branch) => format!("your branch {branch} or main"),
         None => "main".into(),
     };
+    let add = adding(texts, link);
     let Some(first) = read.first() else {
         return Err(format!(
-            "`{link}`: there is no `{}` on {on}. Commit the file first, or link one that is there",
+            "`{link}`: there is no `{}` on {on}. {add}",
             link.path()
         ));
     };
@@ -99,11 +131,23 @@ fn found(settings: &Settings, texts: &Texts, link: &SpecLink) -> Result<(), Stri
         return Ok(());
     }
     Err(format!(
-        "`{link}`: `{}` has no heading `#{}` on {on}. {}",
+        "`{link}`: `{}` has no heading `#{}` on {on}. {} {add}",
         link.path(),
         link.anchor(),
         spec::offered(&spec::headings(first), link.anchor())
     ))
+}
+
+fn adding(texts: &Texts, link: &SpecLink) -> String {
+    match texts.branch {
+        Some(_) => format!(
+            "To add it, write the heading in `{}` in your checkout, commit it on your branch, \
+             and raise the task again; the spec lands on main with the task's merge. Or link \
+             a heading that is there.",
+            link.path()
+        ),
+        None => "Commit it on main first, or link a heading that is there.".into(),
+    }
 }
 
 pub(crate) fn list(ctx: &ProjectCtx) -> Result<SpecList, Refused> {
@@ -191,13 +235,9 @@ pub(crate) fn summary(git: &Git, settings: &Settings, budget: usize) -> Option<S
         return None;
     }
     let head = crate::branches::main_head(git).ok()?;
-    let dir = &settings.spec_dir;
-    let paths = git.files_under(&head.0, dir).ok()?;
+    let files = spec_files(git, &head.0, &settings.spec_dir).ok()?;
     let mut out = String::new();
-    for path in paths.into_iter().filter(|p| spec::under(dir, p)) {
-        let Some(text) = git.committed_text(&head.0, &path).ok().flatten() else {
-            continue;
-        };
+    for (path, text) in files {
         let top: Vec<String> = spec::headings(&text)
             .into_iter()
             .filter(|h| h.level <= 2)
@@ -210,5 +250,5 @@ pub(crate) fn summary(git: &Git, settings: &Settings, budget: usize) -> Option<S
         }
         out.push_str(&entry);
     }
-    (!out.is_empty()).then_some(out)
+    Some(out)
 }

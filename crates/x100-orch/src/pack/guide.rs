@@ -45,9 +45,11 @@ const SPECS: &str = "Specs. The project's specs are the Markdown files in its sp
      or on main when you give it. A report gives every linked heading its own `coverage` entry, \
      with `spec` naming the link.";
 
-const LEAD_SPECS: &str = "The specs are yours to change, so the roadmap stays coherent: a change \
-     to a spec file is work like any other, done in a task and landed through its review and \
-     merge. Every task at the top of the tree links at least one heading.";
+const LEAD_SPECS: &str = "The specs are yours to change, so the roadmap stays coherent. You may \
+     write or change a spec file in your own checkout and commit it on your branch before you \
+     raise the task that links it; the spec lands on main with that task's merge. Once the \
+     project has a spec file, every task at the top of the tree links at least one heading. \
+     While it has none, a task at the top of the tree needs no link.";
 
 const AGENT_SPECS: &str = "Only the project lead changes the specs. When the work shows that a \
      spec should change, propose the change in your `report` and let it reach the project lead; \

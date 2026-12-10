@@ -381,6 +381,20 @@ impl At<'_> {
         crate::specs::check(&self.project.settings, self.ctx.spec_texts, links)
     }
 
+    pub(crate) fn unlinked_specs(
+        &self,
+        links: &[x100_core::spec::SpecLink],
+    ) -> Result<Vec<String>, String> {
+        if !self.project.settings.specs || !links.is_empty() {
+            return Ok(Vec::new());
+        }
+        match self.ctx.spec_texts {
+            Some(Ok(texts)) => Ok(texts.on_record.clone()),
+            Some(Err(why)) => Err(why.clone()),
+            None => Ok(Vec::new()),
+        }
+    }
+
     pub(crate) fn lease_tier(&self) -> Option<x100_core::harness::Tier> {
         let grant = &self.state.lease(self.ctx.lease?)?.grant;
         self.ctx.daemon?.model_tier(grant.harness, &grant.model)

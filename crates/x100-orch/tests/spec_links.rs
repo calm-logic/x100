@@ -82,6 +82,58 @@ repeat = true
 steps = [{ text = "noted" }]
 "##;
 
+const FIRST: &str = r##"
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Plan the signup" }
+steps = [
+  { call = { raise_task = { title = "Signup", ask = "People sign up.", attachments = [] } } },
+  { text = "Raised." },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Plan the billing" }
+steps = [
+  { call = { raise_task = { title = "Billing", ask = "People pay.", attachments = [], specs = ["specs/billing.md#billing"] } } },
+  { write = "specs/billing.md", content = "# Billing\n\n## Billing\nPeople pay.\n" },
+  { run = "git add specs && git -c user.name=Lead -c user.email=lead@example.invalid commit -qm 'The billing spec'" },
+  { call = { raise_task = { title = "Billing", ask = "People pay.", attachments = [], specs = ["specs/billing.md#billing"] } } },
+  { text = "Raised." },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "noted" }]
+"##;
+
+fn commit_on_main(w: &World, path: &str, text: &str) {
+    let dir = w.project_dir();
+    let file = dir.join(path);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, text).unwrap();
+    for args in [vec!["add", "-A"], vec!["commit", "-qm", "A spec on main"]] {
+        let out = std::process::Command::new("git")
+            .current_dir(&dir)
+            .args([
+                "-c",
+                "user.name=Builder",
+                "-c",
+                "user.email=b@example.invalid",
+            ])
+            .args(&args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+    }
+}
+
+async fn answered(w: &World, body: &str) {
+    w.say(body).await;
+    w.until("the lead has answered", |s| {
+        s.agent(w.lead).is_some_and(|a| !a.leases.is_empty()) && quiet(s)
+    })
+    .await;
+}
+
 async fn world(turns: &str, before: impl FnOnce(&World)) -> World {
     let script = format!("{HEAD}{turns}");
     let w = World::new(Setup::new(&script)).await;
@@ -191,22 +243,24 @@ async fn the_spec_folder_is_a_setting_and_a_markdown_file_outside_it_is_no_spec(
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_top_level_raise_needs_a_spec_link_only_while_specs_are_on() {
+async fn a_top_level_raise_needs_a_spec_link_only_while_specs_are_on_and_a_spec_file_exists() {
     for on in [true, false] {
-        let w = world(RAISES, |w| set(w, SettingChange::Specs(on))).await;
-        w.say("Plan the signup").await;
-        w.until("the lead has answered", |s| {
-            s.agent(w.lead).is_some_and(|a| !a.leases.is_empty()) && quiet(s)
+        let w = world(RAISES, |w| {
+            set(w, SettingChange::Specs(on));
+            commit_on_main(w, "specs/plan.md", "# Plan\n\n## Signup\nA form.\n");
         })
         .await;
+        answered(&w, "Plan the signup").await;
         let s = w.state();
         let raised = titled(&s, "Signup");
         let failed = failures(&w);
         if on {
             assert!(raised.is_empty(), "with specs on the raise is refused");
             assert!(
-                failed.iter().any(|f| f.contains("`specs`")),
-                "the refusal names the field: {failed:#?}"
+                failed
+                    .iter()
+                    .any(|f| f.contains("`specs`") && f.contains("`specs/plan.md`")),
+                "the refusal names the field and the spec file: {failed:#?}"
             );
         } else {
             assert_eq!(
@@ -218,4 +272,54 @@ async fn a_top_level_raise_needs_a_spec_link_only_while_specs_are_on() {
         }
         w.finish().await;
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_projects_first_top_level_task_needs_no_spec_link() {
+    let w = world(FIRST, |_| {}).await;
+    answered(&w, "Plan the signup").await;
+    let s = w.state();
+    let signup = titled(&s, "Signup");
+    assert_eq!(
+        signup.len(),
+        1,
+        "with no spec file a top-level task needs no link: {:#?}",
+        failures(&w)
+    );
+    assert!(signup[0].task.specs.is_empty());
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_to_a_missing_spec_says_how_to_add_it_and_once_the_lead_commits_it_links() {
+    let w = world(FIRST, |_| {}).await;
+    w.say("Plan the billing").await;
+    w.until("the billing task is raised", |s| {
+        !titled(s, "Billing").is_empty()
+    })
+    .await;
+    let s = w.state();
+    let failed = failures(&w);
+    let missing = failed
+        .iter()
+        .find(|f| f.contains("specs/billing.md#billing"))
+        .unwrap_or_else(|| panic!("the link to a missing file is refused: {failed:#?}"));
+    assert!(
+        missing.contains("in your checkout")
+            && missing.contains("commit it on your branch")
+            && missing.contains("raise the task again")
+            && missing.contains("lands on main with the task's merge"),
+        "the refusal says how to add it: {missing}"
+    );
+    let billing = titled(&s, "Billing");
+    assert_eq!(
+        billing.len(),
+        1,
+        "the spec on the lead's branch links: {failed:#?}"
+    );
+    assert_eq!(
+        billing[0].task.specs,
+        vec![link("specs/billing.md#billing")]
+    );
+    w.finish().await;
 }

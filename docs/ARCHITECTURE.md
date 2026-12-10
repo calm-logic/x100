@@ -1495,7 +1495,7 @@ follow, each with its limit:
   path. State changes still follow the state machine.
 - Inputs are normalized and ambiguity is explicit. A spec link names one heading of one file; one the caller's
   branch and main both lack is refused with the file's nearest headings. A task at the top of the tree still needs its link before the project lead takes
-  it up, unless the builder raised it. `delegate` infers its `parent` only when the caller holds exactly one task,
+  it up, unless the builder raised it or the project has no spec file yet. `delegate` infers its `parent` only when the caller holds exactly one task,
   and otherwise lists them.
 - A delegator has authority over its own subtree to watch and to talk, not to decide. Any ancestor of a task in the
   tree may `wait` on it with `observe`, read it and `post` on it; a task in a sibling branch is refused. Review
@@ -1642,7 +1642,7 @@ their report. There is no spec tool (owner's plan of record, 2026-12-05, section
 
 | Opening | Rule, enforced by the daemon |
 |---|---|
-| At the top | While the project's `specs` setting is on, the project lead links at least one spec heading. The builder may create a task from a title alone. Reflection's task names none: it is about the team, not the product. |
+| At the top | While the project's `specs` setting is on and the spec folder on main or on the project lead's committed branch holds a spec file (a Markdown file with a heading), the project lead links at least one spec heading, and a raise without one is refused naming those files. While it holds none, a top-level task needs no link (owner, 2026-12-09). The builder may create a task from a title alone. Reflection's task names none: it is about the team, not the product. |
 | `delegate` | The new task goes under a task the delegator holds, or a planned one under it; left out, under the one task it holds. May attach `specs` to tie a story or worker task directly to spec headings. A raised task is delegated only by whoever holds the task above it, and one at the top only by the project lead, with `start_task`. A task the delegator holds with no tasks under it is handed on whole (`task: { held }`), opening nothing: only by the agent that holds it, only to one of its own agents, and never a task with parts or a reflection. |
 | `set_task_size` | Every agent (`tool.routine`). Changes the size of a task the caller delegated, or raised and has not handed out, with a nonempty `why` that the timeline shows; refused for anyone else and for a number outside 1 to 5. See "Task size". |
 | `search_tasks` | Read-only (`tool.recall`), offered to every agent. Finds tasks in any state, discarded included, by the Tasks tab's filter (see [The roadmap](#the-roadmap), "Filtering"): `query` (every word, ignoring case, in the number, id, title, ask, comments or spec links), `status` (any of `new_idea`, `queued`, `in_progress`, `assigned`, `in_review`, `promoting`, `done`, `discarded`, the shown status of "Task" under [State machines](#state-machines-to-make-explicit-and-verify), so `in_progress` is a task someone is on now and `assigned` one nobody is), `assignee` (agent ids or roles), `parent` (a task id or `T-` number), `under` (any task above), `spec` (a spec link as a task carries it, `path#anchor`, or its path or anchor alone; ignored while the project's `specs` setting is off), `priority`, `size`, `level`, `opened_after` and `opened_before`, combined, with `limit` (twenty by default, at most 100). Returns the matches in opening order with their stable roadmap numbers, and the total. The numbers are the roadmap's whatever the filter. The MCP `tasks` tool takes the same filter and reuses the same matching in `x100_core::task_search`. |
@@ -1684,7 +1684,9 @@ anchor also finds the first heading whose text starts with it as a code, a word 
 by `-`, `:`, a space or the end: `#prd-12` finds "PRD-12: Signup" after it is reworded, and never "PRD-120"
 (`spec::find`). A link is resolved when it is written, against the caller's committed branch (its task branch
 `x100/<agent>-<task>` when one exists, otherwise `x100/<agent>`) and then main's head, both read through git
-(`x100-orch/src/specs.rs`), and refused with the five nearest headings when neither has it (`spec::offered`). The
+(`x100-orch/src/specs.rs`), and refused with the five nearest headings when neither has it (`spec::offered`). For an agent the refusal says
+to write the heading in that file in its checkout, commit it on its branch and raise the task again; the spec lands
+on main with the task's merge. The
 task stores it as written. A link whose heading later goes is listed as missing and is never refused afterwards.
 While `specs` is off every call that carries links is refused, saying to leave them out, and a top-level task
 needs none. Turning `specs` off or on changes no file.
@@ -4464,7 +4466,7 @@ None of these blocks work. Each is built as written unless the owner says otherw
     it.
 13. Opening an agent shows its terminal for watching. The builder does not type into it.
 14. Without an OS keychain the vault's key is a file only the builder's user can read.
-15. The task tree names only its top two levels, epic and story, and is as deep as the work. The project lead links the work it opens at the top to a spec heading, `path#anchor`, while `specs` is on (owner's plan of record, 2026-12-05, section 19.2). The builder can create an issue directly at any level.
+15. The task tree names only its top two levels, epic and story, and is as deep as the work. The project lead links the work it opens at the top to a spec heading, `path#anchor`, while `specs` is on (owner's plan of record, 2026-12-05, section 19.2) and the project has a spec file; before its first spec file, a top-level task needs no link (owner, 2026-12-09). The builder can create an issue directly at any level.
 16. A comment on finished work reopens nothing. It reaches the owner, which answers; a change it asks for is a
     follow-up the owner raises under the finished task, and the project lead takes it up as new builder's work.
 17. Evidence lives in its own task's thread; an epic counts the recordings under it rather than listing them.

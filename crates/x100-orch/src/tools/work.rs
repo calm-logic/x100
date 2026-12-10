@@ -953,13 +953,7 @@ pub(super) fn raise(
             return Err(format!("there is no codebase {cid}"));
         }
     }
-    let parent = crate::tree::raised(
-        at.state,
-        at.id(),
-        parent,
-        at.project.settings.specs,
-        !specs.is_empty(),
-    )?;
+    let parent = crate::tree::raised(at.state, at.id(), parent, &at.unlinked_specs(specs)?)?;
     if !specs.is_empty() {
         at.specs(specs)?;
     }

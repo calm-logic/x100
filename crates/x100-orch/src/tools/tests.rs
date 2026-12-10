@@ -106,11 +106,12 @@ impl Scene {
         let texts = self
             .texts
             .get_or_insert_with(|| Ok(crate::specs::Texts::default()));
-        texts
-            .as_mut()
-            .expect("the scene reads its specs")
-            .files
-            .insert(path.into(), [None, Some(text.into())]);
+        let texts = texts.as_mut().expect("the scene reads its specs");
+        texts.files.insert(path.into(), [None, Some(text.into())]);
+        if !x100_core::spec::headings(text).is_empty() && !texts.on_record.iter().any(|p| p == path)
+        {
+            texts.on_record.push(path.into());
+        }
     }
 
     fn refused(&self, agent: AgentId, call: &ToolCall) -> String {

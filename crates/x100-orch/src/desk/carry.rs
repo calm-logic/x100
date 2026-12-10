@@ -154,17 +154,27 @@ pub(super) fn plan(
         ),
         _ => None,
     };
+    let at_the_top = matches!(call, ToolCall::RaiseTask { parent: None, .. });
     let links = linked(call)
         .map(<[_]>::to_vec)
-        .or_else(|| w.read(|s| reported(s, call)));
+        .or_else(|| w.read(|s| reported(s, call)))
+        .or_else(|| at_the_top.then(Vec::new));
     let spec_texts = links.map(|links| {
         w.read(|s| {
             let git = git_of(s).ok_or("the project has no code directory yet")?;
-            Ok::<_, String>((git, s.lease(*lease).and_then(|l| l.run.task)))
+            let dir = s
+                .project()
+                .filter(|p| p.settings.specs)
+                .map(|p| p.settings.spec_dir.clone());
+            Ok::<_, String>((git, s.lease(*lease).and_then(|l| l.run.task), dir))
         })
-        .and_then(|(git, task)| {
+        .and_then(|(git, task, dir)| {
             let branch = crate::specs::caller_branch(&git, action.agent, task);
-            crate::specs::fetch(&git, Some(branch), &links)
+            let mut texts = crate::specs::fetch(&git, Some(branch.clone()), &links)?;
+            if let Some(dir) = dir.filter(|_| at_the_top) {
+                texts.on_record = crate::specs::on_record(&git, &branch, &dir)?;
+            }
+            Ok(texts)
         })
     });
     let daemon = using.shared.as_ref().map(|s| s.daemon.state());
