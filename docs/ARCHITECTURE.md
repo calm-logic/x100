@@ -193,7 +193,7 @@ Core entities (aligned with the 20-entity organisation model; the wire names are
 | `Task` | Work item with parent in task tree, linked `specs` (`Vec<SpecLink>`), touched `codebases`, delegator, assignee, effort, status (`NewIdea`, `Queued`, `InProgress`, `InReview`, `Promoting`, `Done`, `Discarded`), progress note, report, and thread. Supports `Verdict::Discard` for closing losing swarm tasks without merging: the task ends `Discarded`, keeping its assignment and report. |
 | `Comment` | Note on a `Task` (`Target::Task`; standalone `Target::File` comments are refused for new writes while kept foldable for stored logs), with optional `in_reply_to` and explicit `mentions` / `@agt_...` parsing. Alerts the assignee, the delegator on an assignee's comment, and the agents mentioned by id. |
 | `EvidenceItem` | First-class verification evidence (`BrowserRecording`, `Screenshot`, `CommandLog`, `Metric`, `Artifact`) linked to a `Task` and the `Environment` it was captured on (`captured_on`). |
-| `Codebase`, `Branch`, `CommitRecord` | First-class git repositories (`0..*` per project), per-`(Task, Codebase)` branches (one per agent that works on the task, `x100/<agent>-<task>`, with status `Active`/`Merged`/`Discarded`), and commit records linked to `(Codebase, Branch, Task, Worker)`. |
+| `Codebase`, `Branch`, `CommitRecord` | First-class git repositories (`0..*` per project), per-run branches (one per agent run that holds a task, `x100/<agent>-<run>`, carrying the run and the task, with status `Active`/`Merged`/`Discarded`), and commit records linked to `(Codebase, Branch, Task, Worker)`. |
 | `Vault` & `Secret` (`Credential`) | Explicit `VaultScope::Global` and `VaultScope::Project(ProjectId)` vaults; workers see placeholder refs and scope via `list_secrets` and never raw secret values. |
 | `Action`, `Project`, `Harness`, `Machine`, `Message`, `Inbox`, `Job`, `Wait`, `FileRef`, `Ledger`, `Skill` | Described in the sections below. |
 
@@ -479,7 +479,7 @@ lease per agent and the warm carry's end by the owner's plan of record, 2026-12-
 run and its connections work for one agent for their whole life and are never moved to another, since their
 context is that agent's. An agent's run is also opened for one task, and works for it alone: every
 task it holds has its own `Slot = (AgentId, Some(TaskId))`, its own run (`Run.task = Some(task)`), its own
-`(Agent, Task)` sandbox over its own worktree, and its own git branch (`x100/<agent>-<task>`, as below), while
+`(Agent, Task)` sandbox over its own worktree, and its own git branch (`x100/<agent>-<run>`, as below), while
 the agent's inbox and waits are shared and serialized. An agent runs one connection at a time. A connection's
 lease ends when its run's assignment ends (`RetireReason::AssignmentEnded`): nothing is carried warm to the next
 task, which starts clean on a lease of its own run. Before 2026-12-08 an idle connection could carry the agent's
@@ -569,8 +569,9 @@ of those tasks may still carry the other tasks' work that was already on the sha
 
 **decided (owner, 2026-11-28, PRD-89; where work lands decided by the owner, 2026-12-01)** A task handed on
 whole between two agents that each run several tasks at once has a branch for each of them: an agent's branch
-for a task is `x100/<agent>-<task>` (the name the owner agreed to on 2026-11-28), in
-`.x100/worktrees/<a>-<t>` (the last ten characters of each id, see "Worktree names" below), so neither works on the other's checkout and each landing carries only its
+for a task is `x100/<agent>-<run>`, named by the run that holds the task (the owner approved the rename from
+`x100/<agent>-<task>` on 2026-12-10), in
+`.x100/worktrees/<a>-<r>` (the last ten characters of each id, see "Worktree names" below), so neither works on the other's checkout and each landing carries only its
 own task's work. (`x100/<task>/<agent>` would clash with the `x100/<task>` refs in existing repositories, and
 `x100/<agent>/<task>` with the agent branch `x100/<agent>`.) Every task's branch starts from main, whoever
 delegated it, and its accept lands it on main ([Landing on main](#landing-on-main)). The worker's accepted
@@ -578,7 +579,15 @@ work lands when the hander accepts it, and that merge makes the task Done (the o
 under the task's states above), so no report of the hander's follows. A send-back leaves the worker on its branch, which
 takes main in, and its next report lands from there.
 
-**decided (owner, 2026-11-28)** The same holds for every task of every agent. The working directory, the checkpoint (`refs/x100/checkpoints/<agent>-<task>`), the start
+**decided (owner, 2026-12-10; plan of record, 2026-12-05, K5 item 31)** Branches, worktrees, checkpoints and
+merges are named and keyed by run, not by task: the owner named the branch `x100/<agent>-<task>` on 2026-11-28,
+and the owner approved the rename to `x100/<agent>-<run>` on 2026-12-10. A task's run is the one run that holds it,
+so each task still has one branch per agent that works on it. `Branch`, `MergePlan`, `MergePrepared`,
+`MergeApproved`, `Request::Merge`, `Remade`, `CheckRun` and `TriageFailure` carry the run and the task
+(`x100_core::review::MergeKey { run, task }`), the merge's scratch directory and its check log are named by the run,
+and the builder's `merges.*` methods still name a merge by its task, which x100 resolves to the run that holds it.
+
+**decided (owner, 2026-11-28)** The same holds for every task of every agent. The working directory, the checkpoint (`refs/x100/checkpoints/<agent>-<run>`), the start
 pack's current task and diff, the sandbox's mounts and the landing all follow the task the run was opened
 for, so a sandbox never shows another task's worktree. A worktree removed while its branch stays is made again
 on that branch by the connection that starts for the task.
@@ -1752,7 +1761,7 @@ lower case with spaces as `-` and punctuation dropped, `-1`, `-2` after a repeat
 anchor also finds the first heading whose text starts with it as a code, a word of letters, `-` and digits followed
 by `-`, `:`, a space or the end: `#prd-12` finds "PRD-12: Signup" after it is reworded, and never "PRD-120"
 (`spec::find`). A link is resolved when it is written, against the caller's committed branch (its task branch
-`x100/<agent>-<task>` when one exists, otherwise `x100/<agent>`) and then main's head, both read through git
+`x100/<agent>-<run>` when its run holds a task, otherwise `x100/<agent>`) and then main's head, both read through git
 (`x100-orch/src/specs.rs`), and refused with the five nearest headings when neither has it (`spec::offered`). For an agent the refusal says
 to write the heading in that file in its checkout, commit it on its branch and raise the task again; the spec lands
 on main with the task's merge. The
@@ -1966,7 +1975,7 @@ keeps unfinished UI behind a setting); there is no lead-level integration step b
 on main sooner, gated by the check; and there are more landings (after-merge already waits for main to be quiet).
 
 **A task is an issue, its branch the feature branch, its report a merge request.** A task's children are its
-sub-issues. Every task a lead or a worker holds has a branch, `x100/<agent>-<task>`, cut from main when its
+sub-issues. Every task a lead or a worker holds has a branch, `x100/<agent>-<run>`, cut from main when its
 run's first lease starts. The branch takes main in with an ordinary merge whenever the task reaches its agent again
 (a send-back, a landing that failed, the builder's reopening; `BranchRefreshed` with `from` the builder, which
 is main), and a conflict there is told to the agent, who brings main in itself. The worker's completed report
@@ -3047,7 +3056,7 @@ if there is none, a first commit if it has none, and the line `.x100/` in `.git/
 says it in words. A folder with no branch checked out is refused, since the builder's tasks merge into that
 branch, and asked before `prepare`, so a refused folder is left as it was. Beyond that:
 
-- Agents' branches are `x100/<agent>-<task>` and their worktrees `.x100/worktrees/<a>-<t>`, the project lead's
+- Agents' branches are `x100/<agent>-<run>` and their worktrees `.x100/worktrees/<a>-<r>`, the project lead's
   `x100/<agent>` in `.x100/worktrees/<a>`, as for any project. Main is
   whatever branch the folder has checked out, whatever it is called (`branches::branch_of`, unchanged).
 - A merge into main lands by a fast-forward of the builder's checkout (R7). Uncommitted work it does not touch
@@ -3318,7 +3327,7 @@ The whole of what the check printed is kept too (2026-11-19, **proposed**), sinc
 name in the R12 run whose command printed a line per test binary. The check's reader writes it to a file in the
 check's work directory, outside its sandbox, up to `LOG_BYTES` (64 MiB) from the start with a closing line when it
 stops there, while the end is kept as before. When the run is recorded, the bytes go into the project's file store
-and the same append adds `FileAdded` with a `text/plain` file `check-<task>-<commit>.log` before `Checked`, whose
+and the same append adds `FileAdded` with a `text/plain` file `check-<run>-<commit>.log` before `Checked`, whose
 `CheckRun.log: Option<FileId>` names it (`#[serde(default)]`: a run stored before R12 has none). The file is
 credited to the agent whose work was checked (`Party::Agent`), so the builder's comment on a line of it reaches
 that agent as a comment on its recording does: `Party` has no daemon, and widening it would let a daemon be a
@@ -3757,7 +3766,7 @@ memory compaction are removed (clean slate).
     <name>/SKILL.md
 
 <code dir>/                           the project's git repository
-  .x100/worktrees/<a>-<t>/            a lead's or a worker's worktree for one task
+  .x100/worktrees/<a>-<r>/            a lead's or a worker's worktree for the run that holds one task
   .x100/worktrees/<a>/                the project lead's worktree, and an agent's own for work on no task
   .x100/team.toml                     the team, written from the event log for people to read
 ```
@@ -3767,7 +3776,7 @@ prepares a unique folder under the projects root for a new or cloned repository.
 excluded from the project's own repository.
 
 **Worktree names.** A worktree is named by the last ten characters of its ids, lowercase (`<a>` for the
-agent, `<t>` for the task, `x100_store::short_id`), as sandboxes are. Agents' tests bind Unix sockets under
+agent, `<r>` for the run, `x100_store::short_id`), as sandboxes are. Agents' tests bind Unix sockets under
 their worktrees, and a socket's path has at most 107 bytes on Linux and 103 on macOS: whole ids made a task
 worktree 61 characters long, and x100's own daemon tests failed in a worktree of a project at
 `/home/ant/code/x100`. A worker's worktree is now 38 characters deeper than the project, so a socket at

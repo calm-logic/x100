@@ -18,8 +18,8 @@ The owner's goal, 2026-11-17: "to transition into x100 itself for work instead o
    ```
 
    Keep its path at 31 characters or fewer. A worker's worktree for a task is at
-   `<repository>/.x100/worktrees/<a>-<t>/`, where `<a>` and `<t>` are the last ten characters of the agent's and
-   the task's ids: 38 characters deeper than the repository (an agent's own worktree, `<a>`, is 27). The daemon
+   `<repository>/.x100/worktrees/<a>-<r>/`, where `<a>` and `<r>` are the last ten characters of the agent's and
+   the run's ids: 38 characters deeper than the repository (an agent's own worktree, `<a>`, is 27). The daemon
    tests put a Unix socket under `target/tmp/.tmpXXXXXX/data/x100d.sock`, whose path has at most 107 bytes. At
    `/home/ant/x100-in` it is 93; at a path of 32 characters it is 108, and those tests fail with "path must be
    shorter than SUN_LEN" (seen in R12 on a clone at a longer path, when worktrees were named by whole ids). x100

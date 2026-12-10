@@ -5,6 +5,22 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **K5e part 1: run-keying (2026-12-10).** On `t3/68d0240d-keying` after 844a8d0c, by the owner's plan of record
+  (K5 item 31) and the owner's approval of the rename to `x100/<agent>-<run>` on 2026-12-10.
+  - Branches are `x100/<agent>-<run>`, worktrees `.x100/worktrees/<a>-<r>` and checkpoints
+    `refs/x100/checkpoints/<agent>-<run>`, named by the run that holds the task (5a9519b4). `Branch`, `MergePlan`,
+    `MergePrepared`, `MergeApproved`, `Request::Merge`, `Remade`, `CheckRun` and `TriageFailure` carry the run and
+    the task (`MergeKey { run, task }`), and a merge's scratch directory and check log are named by the run. The
+    builder's `merges.*` methods still take a task. Behaviour is otherwise unchanged.
+  - The merge tests were edited mechanically in 5a9519b4, not run unchanged: `matches!` patterns on the merge events
+    gained the run, `merge_of` was renamed `task_merge`, and branch and worktree names are looked up by run.
+  - Stored shapes changed with no migration, and the fixtures were written again (4e73b427).
+  - The documents changed in a commit of their own after 4e73b427: ARCHITECTURE and DOGFOOD.
+  - Tasks on and off per project is built on `t3/68d0240d` (bf87440c, 9456f3fe) and held there, unmerged, by the
+    owner's decision of 2026-12-09 that it is later.
+  - Checked: the PROTOCOL.md test and `cargo fmt --check`; the orchestrator runs the full suite. Checked on Linux
+    under WSL2, not verified on macOS.
+
 - **K5d repair, after review (2026-12-10).** On `t3/12578093` after 33e1fe4c, the eight fixes an independent review
   of K5d asked for.
   - A Review run whose turn ends with no verdict is nudged in a review's own words, and after
