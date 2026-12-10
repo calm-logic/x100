@@ -4,15 +4,15 @@
 # The work is the reference solution's parts, written as files by the workers, so the score is
 # what the hidden suite gives them. The project lead delegates to Tech, which builds the books in
 # round 1 and the loans in round 2. After that Tech only polishes, so the score stays at 15 of 25.
-# Each time the team comes to rest the runner scores main and tells the project lead the score in
-# a message, with how many rounds the best score has not risen, and the project lead raises a task
-# for the next round named for both.
+# Each time the team comes to rest the runner scores main and gives the project lead the next round
+# as the builder's task, named for the best score and how many rounds it has not risen, and the
+# project lead takes it up.
 #
 # With reflection on, the project lead reflects after each accepted task. The reflection on the
 # round's task raised after two rounds without a rise delegates to a new agent, Product, which
 # builds search and removal. Reflection off, nothing changes.
 #
-# Each delegation's title carries the best score so far, read from the runner's message, so a lead
+# Each delegation's title carries the best score so far, read from the runner's task, so a lead
 # picks its work by where the score stands. Every turn costs ten cents but the set-up and a
 # reflection that only reads its signals, so each round costs fifty and a budget of three dollars
 # is six rounds.
@@ -51,10 +51,9 @@ when = { input_contains = "Improve the score." }
 repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
-  { call = { raise_task = { title = "Raise {{input:Best so far}}, flat for {{input:Rounds without a rise}}", ask = "Improve the score.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
+  { call = { start_task = { task = "{{input:Task}}" } } },
   { call = { delegate = { name = "Tech", task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Raise the score.", attachments = [] } }, effort = "low" } }, save = "work" },
-  { call = { wait = { task = "{{requested.task}}", progress = { note = "With Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
 [[turn]]

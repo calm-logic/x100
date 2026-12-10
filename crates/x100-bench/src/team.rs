@@ -9,7 +9,7 @@ use x100_core::fold::{Key, ProjectState, Stuck, Waiting, WaitingKind};
 use x100_core::id::ProjectId;
 use x100_core::money::Money;
 use x100_core::signal::Trigger;
-use x100_proto::{CreateProject, SetDaemonSetting};
+use x100_proto::{CreateProject, CreateTasks, SetDaemonSetting, TaskEditResult};
 
 use crate::arm::Given;
 use crate::record::{
@@ -146,6 +146,10 @@ impl Climb {
     fn told(&self) -> String {
         crate::eval::told(self.rounds.len() as u32 + 1, self.best, &self.rounds)
     }
+
+    fn title(&self) -> String {
+        crate::eval::round_title(self.rounds.len() as u32 + 1, self.best, &self.rounds)
+    }
 }
 
 fn at_rest(p: &ProjectState) -> bool {
@@ -236,11 +240,22 @@ async fn rested(
         return Ok(Some(Ending::Idle));
     }
     climb.score(ctx, p, RoundEnding::Rested).await?;
-    client
-        .send_chat(project, climb.told(), vec![], None)
+    let round = climb.rounds.len() + 1;
+    let created = client
+        .request(CreateTasks {
+            project,
+            items: vec![serde_json::json!({
+                "request_id": format!("round-{round}"),
+                "title": climb.title(),
+                "ask": climb.told(),
+            })],
+        })
         .await
-        .map_err(|e| format!("the score could not be told: {e}"))?;
-    Ok(None)
+        .map_err(|e| format!("the round could not be given: {e}"))?;
+    match &created[..] {
+        [TaskEditResult::Applied(_)] => Ok(None),
+        other => Err(format!("the round could not be given: {other:?}")),
+    }
 }
 
 struct Operator<'a> {

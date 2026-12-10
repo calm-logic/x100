@@ -1,4 +1,5 @@
-use x100_core::builder_edit::{EditedTask, IssueFields, NewIssue};
+use x100_core::agent::AgentState;
+use x100_core::builder_edit::{EditedTask, IssueFields, NewIssue, PersonAssignment};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::id::{ProjectId, TaskId};
@@ -111,6 +112,9 @@ fn create(
         .project()
         .ok_or_else(|| Refused::NotFound("no project".into()))?
         .lead;
+    let wakes = issue.assignee != Some(PersonAssignment::Builder)
+        && s.agent(project_lead)
+            .is_some_and(|a| matches!(a.state, AgentState::Planned | AgentState::Idle));
     let id = new_id(clock, TaskId::new);
     let task = Task {
         id,
@@ -163,7 +167,11 @@ fn create(
             },
         },
     ));
-    events.push(deliver(clock, project_lead, InboxItem::Raised { task: id }));
+    let raised = InboxItem::Raised { task: id };
+    events.push(match wakes {
+        true => crate::settle::deliver(clock, project_lead, raised),
+        false => deliver(clock, project_lead, raised),
+    });
     Ok((events, id))
 }
 

@@ -9004,6 +9004,7 @@ dependencies = [
  "x100-harness",
  "x100-proto",
  "x100-sandbox",
+ "x100-store",
  "x100-vault",
 ]
 

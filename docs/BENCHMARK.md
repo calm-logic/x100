@@ -135,8 +135,8 @@ None of this exists yet. It is the same work as closing the learning loop.
 1. **A score from outside the project.** R1 built it into the daemon as a project's objective; the owner removed
    the objective on 2026-12-09, so the runner scores the project's main branch itself, in a sandbox of its own,
    and draws the curve.
-2. **Rounds.** The runner's own: each time the team comes to rest, the runner scores main and tells the project
-   lead the result in a message.
+2. **Rounds.** The runner's own: each time the team comes to rest, the runner scores main and gives the project
+   lead the next round as the builder's task, with the result in its ask.
 3. **Reflection without a button.** The project lead reflects after the builder's task is accepted and on a
    schedule. Built by R2, with the outcome signals it reflects on.
 4. **The project lead applies team changes itself** in a project that allows it. Built by R3, then removed with the
@@ -171,9 +171,12 @@ none of the daemon's internals.
   to rest the runner scores the project's main branch: `git archive` of the checkout's `HEAD` into `evals/<round>/main`
   in the run's directory, and the runner's own copy of itself, `x100-bench score`, given the hidden directory,
   the copy of main and the browser, in a bubblewrap sandbox of its own with no network but loopback. It records
-  the round, then sends the project lead, as the builder's message, "Round N. Improve the score.", the best so
-  far, how many rounds in a row it has not risen and the last round's public summary, the text solo is given.
-  x100 counts that message as the builder correcting the project lead's last report (see "Risks"). The daemon
+  the round, then gives the project lead the next round as the builder's task (`tasks.create`), titled "Round N:
+  raise B, flat for F" with the best so far and how many rounds in a row it has not risen, and asking "Round N.
+  Improve the score.", the best so far, that count and the last round's public summary, the text solo is given.
+  A builder's new task wakes an idle project lead (owner, 2026-12-09) and records no signal, so a round is not
+  read as the builder correcting the project lead's last report; the climb test checks that a team run records
+  no correction. The daemon
   shows the runner's copy and the browser's directory to every sandbox through its `sandbox_programs` setting,
   so agents get a browser and a program that holds nothing of the suite (a test checks the copy for a line of
   the suite).
@@ -261,7 +264,7 @@ The solo arm still differs from the x100 arms in these ways, which the report sh
 | A host no rule names is judged with no decision model connected. | Fair, since the pilot's daemon has none connected either (the owner's decision of 2026-11-28): a read goes and a write is denied. A daemon with a decision model would have it judge such requests for the x100 arms. |
 | A round is one turn, and the run's budget interrupts that turn. | Costs: in x100 a turn running when the budget is reached finishes, so an x100 arm can go over by the turns then running, and solo cannot. An x100 arm's round lasts until its team comes to rest, however many turns that takes. |
 | Its spend is the sum of the harness's own reports of usage, priced by x100's table. | Fair: the x100 arms' ledger charges the same reports at the same prices. Whether Claude Code reports usage during a turn, which the budget's interrupt needs, has not been run; the provider's own figures are the check on both. |
-| It is told the score and the failures' names after each round as its next turn's input. | Fair: the runner sends the x100 project lead the same text as a message from the builder, the count and at most nineteen names, never a step. |
+| It is told the score and the failures' names after each round as its next turn's input. | Fair: the runner gives the x100 project lead the same text as the ask of the builder's task for the round, the count and at most nineteen names, never a step. |
 
 
 A test compares the arms' recorded settings: the two x100 projects are equal but for their reflection settings,
@@ -499,11 +502,6 @@ owner's say-so first.
 - **Three runs are few.** Results between runs vary. Report the range, and say plainly when arms overlap.
 - **The operator is a variable.** A person who knows one tool better will use it better. The script limits this
   and does not remove it.
-- **Each round reads as a correction.** The runner starts a round with a builder's message, and x100 records a
-  builder's message after the project lead's report as a correction of that report, so every round adds one to
-  the signals the evolving arm reflects on. A builder's task (`tasks.create`) records nothing, but its notice
-  starts no turn (**decided (owner, 2026-12-03)**), so the project lead would never take it up; changing either
-  rule waits for the owner.
 
 ## Automated benchmark tests
 

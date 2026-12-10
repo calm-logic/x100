@@ -49,12 +49,21 @@ pub(crate) async fn round(
     })
 }
 
+fn standing(best: Option<f64>, rounds: &[RoundRow]) -> (String, u32) {
+    let flat = crate::curve::rounds_without_a_rise(rounds.iter().map(|r| r.best));
+    (best.map_or("none".to_owned(), |b| b.to_string()), flat)
+}
+
+pub(crate) fn round_title(round: u32, best: Option<f64>, rounds: &[RoundRow]) -> String {
+    let (best, flat) = standing(best, rounds);
+    format!("Round {round}: raise {best}, flat for {flat}")
+}
+
 pub(crate) fn told(round: u32, best: Option<f64>, rounds: &[RoundRow]) -> String {
     let summary = rounds.last().map_or(&[][..], |r| &r.summary[..]);
-    let flat = crate::curve::rounds_without_a_rise(rounds.iter().map(|r| r.best));
+    let (best, flat) = standing(best, rounds);
     let mut text = format!(
-        "Round {round}. Improve the score.\nBest so far: {}\nRounds without a rise: {flat}\n",
-        best.map_or("none".to_owned(), |b| b.to_string())
+        "Round {round}. Improve the score.\nBest so far: {best}\nRounds without a rise: {flat}\n"
     );
     if !summary.is_empty() {
         text.push_str("The last round's public summary:\n");

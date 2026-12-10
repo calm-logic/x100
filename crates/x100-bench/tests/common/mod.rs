@@ -127,3 +127,22 @@ pub fn find(dir: &Path, name: &str) -> Vec<PathBuf> {
     }
     out
 }
+
+pub fn corrections(run_dir: &Path) -> usize {
+    let projects: Vec<PathBuf> = std::fs::read_dir(run_dir.join("data/projects"))
+        .expect("the run kept its daemon's projects")
+        .map(|e| e.expect("a project entry").path())
+        .filter(|p| p.join(x100_store::DATABASE).exists())
+        .collect();
+    assert_eq!(projects.len(), 1, "one project in {}", run_dir.display());
+    let clock = std::sync::Arc::new(x100_core::time::FakeClock::new(
+        x100_core::time::Timestamp::EPOCH,
+    ));
+    let store = x100_store::ProjectStore::open(&projects[0], clock).expect("the project opens");
+    store.log.with_state(|s| {
+        s.signals()
+            .iter()
+            .filter(|g| g.kind == x100_core::signal::SignalKind::Corrected)
+            .count()
+    })
+}

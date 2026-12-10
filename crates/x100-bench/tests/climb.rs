@@ -58,6 +58,13 @@ async fn the_three_arms_run_to_their_budget_and_the_report_draws_each_curve() {
         } else {
             RoundEnding::Rested
         };
+        if arm != Arm::Solo {
+            assert_eq!(
+                common::corrections(&dir),
+                0,
+                "{arm} run {run}: a round given as the builder's task is no correction"
+            );
+        }
         let (last, before) = r.rounds.split_last().expect("a round");
         assert!(
             before.iter().all(|x| x.ended == done) && last.ended == RoundEnding::Budget,
