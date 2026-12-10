@@ -26,6 +26,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     again by `scripts/save-stored-log.sh`, since `Reviewed` changed shape.
   - Checked on Linux under WSL2, not verified on macOS: the build, clippy, fmt, and each changed or reading crate's
     tests one at a time. The full `scripts/test.sh` is the orchestrator's.
+  - The orchestrator's run, 2026-12-10. On 61ea1ad0 before the repair: `scripts/test.sh` 1,898 of 1,898, doc tests,
+    clippy and fmt pass. On 40ce88b1 after it: `scripts/test.sh` 1,900 of 1,900 (40 skipped, none for a missing
+    prerequisite), doc tests, clippy and fmt pass, under the load guard, which never paused.
 
 - **A Review run raises work it cannot see to the builder (2026-12-10).** On `t3/e7057827` after a63fa1f9, by the
   owner's decision of 2026-12-10, "Reviewer raises it to you", which settles the gap K5d left open.
