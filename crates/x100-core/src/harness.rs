@@ -229,6 +229,7 @@ pub enum ProviderFailure {
         retry_after: Option<Duration>,
     },
     KeyRefused,
+    PaymentRefused,
     UsageLimit {
         said: String,
         resets_at: Option<Timestamp>,
@@ -239,12 +240,25 @@ pub enum ProviderFailure {
 
 pub const KEY_REFUSED_LIMIT: Duration = Duration::from_secs(15 * 60);
 
+pub const PAYMENT_REFUSED_WAIT: Duration = Duration::from_secs(60 * 60);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Blocked {
     KeyRefused,
+    PaymentRefused,
     LoginNeeded,
     ProgramMissing,
+}
+
+impl Blocked {
+    pub fn holds_the_login(self) -> bool {
+        !matches!(self, Blocked::ProgramMissing)
+    }
+
+    pub fn mended_by_a_key(self) -> bool {
+        matches!(self, Blocked::KeyRefused | Blocked::PaymentRefused)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

@@ -277,6 +277,10 @@ impl Failure {
                 provider: Some(ProviderFailure::KeyRefused),
                 ..
             } => Some(Blocked::KeyRefused),
+            Failure::Error {
+                provider: Some(ProviderFailure::PaymentRefused),
+                ..
+            } => Some(Blocked::PaymentRefused),
             Failure::Unusable { why, .. } => Some(*why),
             _ => None,
         }

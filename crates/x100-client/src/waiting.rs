@@ -239,14 +239,31 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
                 (Blocked::KeyRefused, true) => format!(
                     "the provider still refuses its login after the daemon's tries: {sign_in}"
                 ),
+                (Blocked::PaymentRefused, _) => {
+                    let login = h
+                        .and_then(|h| h.login.as_ref())
+                        .map_or_else(String::new, |l| format!(" at {}", l.0));
+                    format!(
+                        "its login{login} was refused for payment (402 Payment Required, or out \
+                         of credit), so every agent passes it over: add credit to the account, \
+                         or {sign_in} on an account that has credit"
+                    )
+                }
                 (Blocked::LoginNeeded, _) => format!("it has no login to run on: {sign_in}"),
                 (Blocked::ProgramMissing, _) => {
                     "its program could not be started: put it back where it was found".to_owned()
                 }
             };
+            let tries = match why {
+                Blocked::PaymentRefused => format!(
+                    "tries it again every {}",
+                    words::duration(x100_core::harness::PAYMENT_REFUSED_WAIT)
+                ),
+                _ => "keeps trying it".to_owned(),
+            };
             format!(
-                "{name} cannot be used: {what}. The daemon keeps trying it and clears this once \
-                 a try works, or stop allowing it in the projects that do"
+                "{name} cannot be used: {what}. The daemon {tries} and clears this once a try \
+                 works, or stop allowing it in the projects that do"
             )
         }
         WaitingKind::AfterMerge { commit, outcome } => format!(

@@ -5,6 +5,50 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Fixes from the Fourier end-to-end run (2026-12-10).** On `t3/fec31d36` after b147bca5. The run took a project
+  from an empty folder to merged on main in about 7.5 minutes and showed five problems; each is fixed with a test
+  that failed before the change.
+  - A login refused for payment is remembered. Codex's 402 ("unexpected status 402 Payment Required") and Claude
+    Code's `billing_error` are `ProviderFailure::PaymentRefused` (`x100-harness::failure`; Codex gives the 402 no
+    error code, so the status is read from the message), which blocks the harness as `Blocked::PaymentRefused`
+    through the existing harness block. A block that belongs to a login (a refused key or payment, no login) now
+    holds every harness on that login (`route::block`, `Account::of`), the builder's list shows one item per login
+    at once, naming the harness and the login's directory, and its tries wait `PAYMENT_REFUSED_WAIT`, an hour,
+    each time (`retry::Block::floor`). It clears when a turn completes on the login, which the hourly try or a
+    sign-in (the login files change) brings about, when a credential is added or replaced, when the harness is
+    edited, or on a rescan that changed what it found. `x100d` `needs_leases`:
+    `a_login_refused_for_payment_is_passed_over_by_the_next_agent_and_told_to_the_builder_once` (the second
+    agent, another project's lead, has no refused launch; one item, notified at once) failed with the 402
+    unclassified as on main (no item was ever listed) and passes 5 of 5;
+    `a_stalled_connection_fails_over_for_its_agent_only_and_the_next_agent_tries_it` holds today's per-connection
+    failover for a failure that may not repeat (it passes before and after). `x100-harness`
+    `a_refusal_for_payment_is_told_apart_from_a_refused_key_in_each_harnesss_words` failed on main's classifier;
+    `x100-orch` `retry::tests::a_block_with_a_floor_is_tried_no_sooner_than_it_each_time` is new.
+  - `delegate` of a task the caller holds, named as `raised`, hands it on whole as `task: { held }` does, with the
+    same refusals (a task with parts is not handed on). Nothing in the documents forbids it: `raised` names no one
+    else's work. `x100-orch` `a_task_its_caller_holds_named_as_raised_is_handed_on_whole` replays the run (raise,
+    `start_task`, `delegate` as `raised`) and failed on main with "only a raised task that nobody holds".
+  - `start_task` by the holder of a task In progress records nothing and says "already ... and yours: nothing
+    changed"; any other agent is still refused. `start_by_the_holder_of_a_task_in_progress_changes_nothing_and_says_so`
+    failed on main.
+  - `report` on a Done task says it is done and merged on main at its commit, that no report follows a merge, and
+    that `post` with `to: "lead"` tells the builder (an agent is told to `post` on the thread). The guide and the
+    `delegate` tool no longer say a handed-on task comes back to be reported after its accept (the owner's
+    decision of 2026-12-02 made its merge Done, and the code did so); the project lead's guide says no report
+    follows a merge. ARCHITECTURE's sentence of 2026-12-01 saying the same was brought in line with 2026-12-02.
+    `a_report_on_a_merged_task_says_it_is_done_and_how_to_tell_the_builder` and the pack test
+    `a_task_handed_on_whole_is_done_at_its_merge_and_the_lead_tells_the_builder_with_a_post` failed on main.
+  - The guide's review section tells a reviewer to open what the work produced before accepting: for a page or
+    an app, its recorded evidence and the page served from the scratch checkout, used as a person would; for code,
+    the diff and its tests run. `every_agent_reads_the_work_it_reviews_and_names_the_hard_inputs` failed on main's
+    guide.
+  - Checks. `cargo build --workspace`, `cargo clippy --workspace --all-targets -- -D warnings` and
+    `cargo fmt --check` pass. Nextest one crate at a time with the profile `scripts/test.sh` uses: x100-core 279,
+    x100-harness 148, x100-client 112, x100-orch 457, x100-router 41, x100d 183, and x100-store's `stored_logs`.
+    The nextest skips are `#[ignore]` tests; none skipped through `X100_SKIP`. No stored shape changed (two new
+    enum variants), so no fixture was regenerated. Not run: `scripts/test.sh` as a whole and the doc tests (the
+    orchestrator runs them). Not verified on macOS.
+
 - **Follow-ups after the objective removal (2026-12-09).** On `t3/491d1727` after 2191add3, four parts with the
   owner's decisions of 2026-12-09.
   - A new project's first task is never blocked by specs. While specs are on and neither main nor the caller's

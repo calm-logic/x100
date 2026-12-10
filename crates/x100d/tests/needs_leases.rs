@@ -355,6 +355,151 @@ async fn a_refusal_that_persists_reaches_the_builder_after_the_limit_and_clears_
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_login_refused_for_payment_is_passed_over_by_the_next_agent_and_told_to_the_builder_once()
+{
+    let rig = Rig::start_on("unpaid", &fail("payment_refused"), ANSWER, args).await;
+    let (cheap, dear) = (harness_of(&rig, CHEAP), harness_of(&rig, DEAR));
+    let mut watch = Watch::default();
+    watch.added(&rig.client.with_state(list));
+    rig.client
+        .send_chat(rig.project, "Hello.", vec![], None)
+        .await
+        .unwrap();
+    rig.until("the project lead answers on the other harness", |p| {
+        chat_says_any(p, "Heard.").then_some(())
+    })
+    .await;
+    let on = |leases: Vec<x100_core::fold::LeaseRecord>| -> Vec<HarnessId> {
+        leases.iter().map(|l| l.grant.harness).collect()
+    };
+    assert_eq!(
+        on(rig.leases_of(rig.lead)),
+        [cheap, dear],
+        "one refused launch"
+    );
+    let items = until_listed(&rig, "the refused login is listed", |items| {
+        (!items.is_empty()).then(|| items.to_vec())
+    })
+    .await;
+    assert_eq!(items.len(), 1, "{items:#?}");
+    assert_eq!(
+        items[0].waiting.kind,
+        WaitingKind::Harness {
+            harness: cheap,
+            why: Blocked::PaymentRefused
+        }
+    );
+    assert_eq!(watch.added(&items).len(), 1, "notified at once");
+    let said = rig
+        .client
+        .with_state(|s| x100_client::waiting::notification(None, &s.daemon, &items[0]));
+    assert!(said.1.contains("was refused for payment"), "{said:?}");
+    assert!(said.1.contains("tries it again every 1h"), "{said:?}");
+
+    let (second, lead) = second_lead(&rig, "unpaid-too").await;
+    let leases = rig
+        .client
+        .wait_for(WAIT, |s| {
+            let p = s.projects.get(&second)?;
+            p.messages()
+                .any(|m| m.message.body.contains("Heard."))
+                .then_some(())?;
+            Some(
+                p.agent(lead)?
+                    .leases
+                    .iter()
+                    .filter_map(|l| p.lease(*l).cloned())
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .await
+        .expect("the second project's lead answers");
+    assert_eq!(on(leases), [dear], "no second refused launch");
+    assert_eq!(told(&rig, cheap).await, (1, 0, vec![]));
+    assert_eq!(rig.client.with_state(list).len(), 1, "still one item");
+    rig.finish().await;
+}
+
+async fn second_lead(rig: &Rig, name: &str) -> (x100_core::id::ProjectId, x100_core::id::AgentId) {
+    let dir = rig.env.project_dir(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = rig
+        .client
+        .request(x100_proto::CreateProject {
+            source: x100_proto::ProjectSource::Local { path: dir },
+            settings: None,
+        })
+        .await
+        .unwrap()
+        .project;
+    let lead = rig
+        .client
+        .wait_for(WAIT, |s| Some(s.projects.get(&project)?.project()?.lead))
+        .await
+        .unwrap();
+    rig.client
+        .send_chat(project, "Hello.", vec![], None)
+        .await
+        .unwrap();
+    (project, lead)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stalled_connection_fails_over_for_its_agent_only_and_the_next_agent_tries_it() {
+    let stall = r#"
+[[turn]]
+when = { input_contains = "A message from the builder." }
+repeat = true
+steps = [{ text = "going quiet" }, { stall = true }]
+"#;
+    let rig = Rig::start_on("stalled", stall, ANSWER, args).await;
+    let (cheap, dear) = (harness_of(&rig, CHEAP), harness_of(&rig, DEAR));
+    rig.client
+        .send_chat(rig.project, "Hello.", vec![], None)
+        .await
+        .unwrap();
+    let quiet = x100_core::thread::ItemBody::Text {
+        text: "going quiet".into(),
+    };
+    let first = rig.wrote(rig.lead, &quiet).await;
+    let timeout = rig.client.with_state(|s| s.daemon.settings().stall_timeout);
+    rig.clock_to(START + timeout + Duration::from_secs(1)).await;
+    rig.until("the project lead answers on the other harness", |p| {
+        chat_says_any(p, "Heard.").then_some(())
+    })
+    .await;
+    let leases = rig.leases_since(rig.lead, first);
+    assert!(
+        matches!(
+            leases[0].state,
+            x100_core::run::LeaseState::Failed(Failure::Stalled { .. })
+        ),
+        "{:?}",
+        leases[0].state
+    );
+    let on: Vec<HarnessId> = leases.iter().map(|l| l.grant.harness).collect();
+    assert_eq!(on, [cheap, dear]);
+    assert_eq!(told(&rig, cheap).await, (0, 0, vec![]), "nothing blocked");
+    assert!(
+        rig.client.with_state(list).is_empty(),
+        "nothing for the builder"
+    );
+
+    let (second, lead) = second_lead(&rig, "stalled-too").await;
+    let harness = rig
+        .client
+        .wait_for(WAIT, |s| {
+            let p = s.projects.get(&second)?;
+            let first = p.agent(lead)?.leases.first()?;
+            Some(p.lease(*first)?.grant.harness)
+        })
+        .await
+        .expect("the second project's lead has a connection");
+    assert_eq!(harness, cheap, "the next agent tries it");
+    rig.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_lead_whose_connections_failed_three_times_is_listed_until_a_turn_of_its_ends() {
     let crash = r#"
 [[turn]]

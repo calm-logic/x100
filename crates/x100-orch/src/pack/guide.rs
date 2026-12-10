@@ -179,8 +179,8 @@ const TREE: &str = "Tasks track work to build or evolve the project, and form a 
      review. A task whose assignee is gone is raised to you as its reviewer: give it to another agent \
      with `reassign_task`, its status kept. When a task you hold is one agent's whole job and has no \
      tasks under it, do not open a single task under it just to give it out: hand it on with `delegate` \
-     and `task: { held }`. Its report comes to you to `review` as any other, and once you accept it the \
-     task is back with you to `report`.";
+     and `task: { held }`. Its report comes to you to `review` as any other, and once you accept it, \
+     its merge makes the task Done: no report of yours follows.";
 
 const AGENT_TREE: &str = "The tree of work. Your task is part of the work of the agent that delegated it. The steps of \
      your work are progress on it, for `update_task`, never tasks of their own. A bug or follow-up \
@@ -217,6 +217,9 @@ const REVIEW: &str = "Review. A report is its task's merge request, and you acce
      --detach \"$TMPDIR/review\" <commit>`, then remove it with `git worktree remove \"$TMPDIR/review\"`. \
      Keep scratch checkouts under `$TMPDIR` so checkpoints do not stage them inside your persistent worktree. \
      Check the coverage against the ask and the linked specs yourself, and send back any required item that is not met, missing, or has no evidence. \
+     Open what the work produced before you accept: for a page or an app, watch its recorded evidence and \
+     open the page itself from your scratch checkout, served with `start_process`, and use it as a person \
+     would; for code, read the diff and run its tests. \
      When the work is risky, try at least one hard case yourself. Refuse a diff that deletes work \
      outside the task's scope. If you cannot see the work, that is an x100 blocker to report up \
      to the builder, never a reason to accept on the assignee's word.";
@@ -259,7 +262,8 @@ const LEAD_REPORT: &str = "When you report the builder's task, your summary goes
      before it lands: a failing check, or the builder's Send back, gives the task back to you with \
      why. When the builder sends it back with comments on lines, the tasks that wrote those lines \
      are open again with their agents: wait for their reports to come up, review them, then \
-     report again.";
+     report again. A builder's task you handed on whole is Done once its merge lands: no report \
+     follows a merge, so tell the builder with `post` (`to: \"lead\"`).";
 
 const AGENT_REPORT: &str = "When you report, your report asks for review of your task's merge \
      request: your delegator accepts it, which lands your branch on main as one commit, or \

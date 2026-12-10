@@ -299,6 +299,7 @@ impl Protocol for FakeProtocol {
                         Some(ProviderFailure::RateLimited { retry_after: None })
                     }
                     FailKind::KeyRefused => Some(ProviderFailure::KeyRefused),
+                    FailKind::PaymentRefused => Some(ProviderFailure::PaymentRefused),
                     FailKind::UsageLimit => Some(ProviderFailure::UsageLimit {
                         said: detail.clone(),
                         resets_at: None,

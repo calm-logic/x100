@@ -281,15 +281,15 @@ impl DaemonState {
                 };
                 insert_new(&mut self.credentials, c.reference, new, record)?;
                 ch.part(DaemonPart::Credentials).record(record);
-                self.unblock(|_, why| why == Blocked::KeyRefused, ch);
+                self.unblock(|_, why| why.mended_by_a_key(), ch);
             }
             D::CredentialReplaced { credential } => {
                 self.credential(*credential, ch)?.replaced = Some(at);
-                self.unblock(|_, why| why == Blocked::KeyRefused, ch);
+                self.unblock(|_, why| why.mended_by_a_key(), ch);
             }
             D::CredentialScopeSet { credential, scope } => {
                 self.credential(*credential, ch)?.credential.scope = scope.clone();
-                self.unblock(|_, why| why == Blocked::KeyRefused, ch);
+                self.unblock(|_, why| why.mended_by_a_key(), ch);
             }
             D::CredentialRemoved { credential } => {
                 let record = Record::Credential(*credential);

@@ -588,8 +588,107 @@ fn a_raised_task_is_delegated_only_while_nobody_holds_it() {
         TaskState::Pending(_)
     ));
     assert!(
-        s.refused(s.f.tech, &raised(s.f.site))
+        s.refused(s.f.tech, &raised(s.f.api))
             .contains("only a raised task")
+    );
+    assert!(
+        s.refused(s.f.tech, &raised(s.f.site))
+            .contains("so it is not handed on whole"),
+        "a task it holds is handed on, and one with parts is not"
+    );
+}
+
+fn raised_and_started_by_the_lead(s: &mut Scene) -> TaskId {
+    s.state = s.folds(
+        s.f.lead,
+        &ToolCall::RaiseTask {
+            title: "Fourier tutor".into(),
+            ask: "Teach Fourier series.".into(),
+            part: None,
+            attachments: vec![],
+            parent: None,
+            specs: vec![],
+            codebases: vec![],
+            size: None,
+        },
+    );
+    let task = s
+        .state
+        .tasks()
+        .find(|t| t.task.title == "Fourier tutor")
+        .expect("raised")
+        .task
+        .id;
+    s.state = s.folds(s.f.lead, &ToolCall::StartTask { task });
+    assert_eq!(
+        s.state.task(task).unwrap().state.worked_by(),
+        Some(s.f.lead)
+    );
+    task
+}
+
+#[test]
+fn a_task_its_caller_holds_named_as_raised_is_handed_on_whole() {
+    let mut s = scene();
+    let task = raised_and_started_by_the_lead(&mut s);
+    let delegate = ToolCall::Delegate {
+        reuse: None,
+        name: Some("Fourier tutor build".into()),
+        task: Delegated::Raised(task),
+        effort: Effort::Low,
+        priority: Default::default(),
+        models: vec![],
+        size: None,
+    };
+    let after = s.folds(s.f.lead, &delegate);
+    let TaskState::Pending(a) = &after.task(task).unwrap().state else {
+        panic!("{:?}", after.task(task).unwrap().state)
+    };
+    assert_eq!(a.delegator, x100_core::party::Party::Agent(s.f.lead));
+    assert_eq!(a.assignee, minted(&after, "Fourier tutor build"));
+    assert_eq!(a.handed_from.as_ref().map(|h| h.assignee), Some(s.f.lead));
+    assert_eq!(after.task(task).unwrap().children, vec![], "no task opened");
+}
+
+#[test]
+fn start_by_the_holder_of_a_task_in_progress_changes_nothing_and_says_so() {
+    let mut s = scene();
+    let task = raised_and_started_by_the_lead(&mut s);
+    let plan = s
+        .call(s.f.lead, &ToolCall::StartTask { task })
+        .expect("allowed");
+    assert!(plan.events.is_empty(), "{:?}", plan.events);
+    let reply = plan.reply.expect("a reply");
+    assert!(
+        reply.contains("already") && reply.contains("nothing changed"),
+        "{reply}"
+    );
+    assert!(
+        s.refused(s.f.backend, &ToolCall::StartTask { task })
+            .contains("is InProgress: only a Pending task assigned to you"),
+        "another agent is still refused"
+    );
+}
+
+#[test]
+fn a_report_on_a_merged_task_says_it_is_done_and_how_to_tell_the_builder() {
+    let s = scene();
+    let refused = s.refused(
+        s.f.lead,
+        &ToolCall::Report {
+            task: s.f.smoke,
+            outcome: AgentOutcome::Completed,
+            summary: "Smoke tests pass.".into(),
+            no_evidence: None,
+            evidence: vec![],
+            coverage: Vec::new(),
+        },
+    );
+    assert!(
+        refused.contains("is done and merged on main at")
+            && refused.contains("no report follows a merge")
+            && refused.contains("To tell the builder, `post` with `to: \"lead\"`"),
+        "{refused}"
     );
 }
 
@@ -716,9 +815,10 @@ fn only_the_assignee_reports_updates_or_waits_on_its_task() {
         s.refused(s.f.product, &report(s.f.api))
             .contains("not yours")
     );
+    let done = s.refused(s.f.backend, &report(s.f.smoke));
     assert!(
-        s.refused(s.f.backend, &report(s.f.smoke))
-            .contains("not in progress")
+        done.contains("is done and merged on main at") && done.contains("`post` on its thread"),
+        "{done}"
     );
     let after = s.folds(s.f.backend, &report(s.f.api));
     assert!(matches!(

@@ -64,7 +64,7 @@ Every client is a view onto the same daemon, so each shows the same projects, ch
 | Lease | One start of a run, numbered by generation (`run_<ulid>/N`). A takeover, a handoff, a wake or a restart starts the run's next generation, and a call from an older one is refused. |
 | Connection | The swappable harness and model runtime behind a lease, on a local or remote environment: the harness process and its provider conversation. Not pinned 1:1 to a worker: when a connection fails or hands off, the run's next lease takes over on another. |
 | Handoff | A worker's work moving from one connection to another, under the run's next lease, mid-task included. The worker and its work carry on. |
-| Delegate | Give a task to a fresh agent, named by you, or with `reuse` to one of your finished children, whose new run continues its earlier one; either way the run's parent is yours. It reports back to you. A task you hold with nothing under it can be handed on whole, with no new task opened: once you accept the work, the task is back with you to report. Handing it on, even further down, takes nobody's wait away: each delegator above is woken by the report that comes to it, and keeps its own progress note on the task. |
+| Delegate | Give a task to a fresh agent, named by you, or with `reuse` to one of your finished children, whose new run continues its earlier one; either way the run's parent is yours. It reports back to you. A task you hold with nothing under it can be handed on whole, with no new task opened: once you accept the work, its merge makes the task Done, and no report of yours follows (if you discard it, it is back with you to do). Naming a task you hold as `raised` hands it on the same way. Handing it on, even further down, takes nobody's wait away: each delegator above is woken by the report that comes to it, and keeps its own progress note on the task. |
 | Job | Something x100 does at a set time or on a repeat: wake a worker, or delegate a task to it. |
 | Skill | A reusable, versioned instruction set a worker can load, stored in the machine-wide library or overridden per project, with optional read-only assets. |
 
@@ -106,7 +106,9 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    delivered and no branch made, and the delegator is told it starts when there is room (a fresh agent has no queue to give it a place in). x100 starts each agent on its Pending work
    as it has room, one task at a time (the rule was 1 In progress and 3 In review; one task at a time by the
    owner's plan of record, 2026-12-05, sections 15 and 15.1): urgent first, then normal, then later, and the one assigned first within each. The agent calls
-   `start_task`, which makes it In progress. Changes requested always go to their assignee.
+   `start_task`, which makes it In progress; `start_task` on a task already In progress and its own changes
+   nothing and says so. A `report` on a task already Done says it is done and merged, and that `post` tells the
+   builder. Changes requested always go to their assignee.
    A task can be cancelled with `cancel_task` from any status, and given to another agent with `reassign_task`,
    its status kept. Workers are told to report a task failed only for a real blocker, never to put work off.
    A reuse is refused as busy while the agent has any run open or any task open or waiting for it, and nothing is
@@ -535,7 +537,11 @@ Each item is tagged:
     of the request are covered."
   - Reviewers are told to read the merge request before they accept, check the coverage against the ask and the
     spec themselves, send back any required item not met, missing or without evidence, try a hard case
-    themselves when the work is risky, and refuse a diff that deletes work outside the task's scope. Work a
+    themselves when the work is risky, and refuse a diff that deletes work outside the task's scope. Before
+    they accept they open what the work produced: for a page or an app, its recorded evidence and the page itself,
+    served from their scratch checkout and used as a person would; for code, the diff and its tests run
+    (2026-12-10: in the Fourier end-to-end run the lead accepted a quiz 48 seconds after its report, and every
+    question listed its right answer first, which one look would have shown). Work a
     reviewer cannot see is an x100 blocker for the builder, never a reason to accept. Nothing refuses an accept
     made without a read: the owner said not to overanchor on it.
   - Leads are told to keep the builder's wait short (2026-12-03, the efficiency loop, agreed with a second model
@@ -976,13 +982,18 @@ say whether its teams climb better than a lone agent or a team that never change
   whose connections kept failing, named with the
   last error and when it is tried again, a project lead that
   stopped without answering), a harness that needs the
-  builder (no login, its program gone, or a key or login still refused after a quarter of an hour of the
-  daemon's tries, which says to sign in again, as `/login` in Claude Code), work the builder stopped, paused
+  builder (no login, its program gone, a key or login still refused after a quarter of an hour of the
+  daemon's tries, which says to sign in again, as `/login` in Claude Code, or a login refused for payment, listed
+  at once and named, as "its login at ~/.codex was refused for payment (402 Payment Required, or out of credit)"),
+  work the builder stopped, paused
   projects, and a merge whose check could not run. Each says its project, what it
   concerns and since when, and carries what the builder can do: Approve or Deny, Review, Send back, Check again,
   Answer, Raise the budget, Look at the agent, Start again, Resume. A harness item has nothing to press: the
   daemon tries a blocked harness again by itself, and the first try that works clears it, so signing in again
-  is all the builder does (the owner's decision of 2026-12-02). An item leaves the list when it is handled. Work that clears by itself is not in it, though a harness
+  is all the builder does (the owner's decision of 2026-12-02). A block that belongs to a login (a refused key or
+  payment, or no login) holds every harness on that login, so every agent passes it over at once and the list
+  shows one item for it; a login refused for payment is tried again each hour, or at once when its login files
+  change. An item leaves the list when it is handled. Work that clears by itself is not in it, though a harness
   the builder turned off is among its reasons: work queued for a usage window, the machine's room or a cool-off;
   the Budget tab shows it.
 - **v1** In the desktop app the list is the sidebar's first row, "Needs you", with how many items wait and how

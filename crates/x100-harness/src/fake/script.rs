@@ -175,6 +175,7 @@ pub enum FailKind {
     Outage,
     RateLimited,
     KeyRefused,
+    PaymentRefused,
     UsageLimit,
     Run,
     PromptTooLong,

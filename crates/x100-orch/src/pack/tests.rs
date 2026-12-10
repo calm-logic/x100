@@ -1004,6 +1004,9 @@ fn every_agent_reads_the_work_it_reviews_and_names_the_hard_inputs() {
         "`read_merge_request` the diff and any file at that commit",
         "send back any required item that is not met, missing, or has no evidence",
         "When the work is risky, try at least one hard case yourself.",
+        "Open what the work produced before you accept: for a page or an app, watch its recorded \
+         evidence and open the page itself from your scratch checkout, served with \
+         `start_process`, and use it as a person would; for code, read the diff and run its tests.",
         "Refuse a diff that deletes work outside the task's scope.",
         "If you cannot see the work, that is an x100 blocker to report up to the builder, never a \
          reason to accept on the assignee's word.",
@@ -1015,6 +1018,23 @@ fn every_agent_reads_the_work_it_reviews_and_names_the_hard_inputs() {
         for what in coverage.iter().chain(&review) {
             assert!(text.contains(what), "{agent} is not told {what:?}");
         }
+    }
+}
+
+#[test]
+fn a_task_handed_on_whole_is_done_at_its_merge_and_the_lead_tells_the_builder_with_a_post() {
+    let (f, s) = scenario();
+    let done = "once you accept it, its merge makes the task Done: no report of yours follows.";
+    let lead = "A builder's task you handed on whole is Done once its merge lands: no report \
+                follows a merge, so tell the builder with `post` (`to: \"lead\"`).";
+    for agent in [f.lead, f.tech, f.backend] {
+        let pack = pack_of(&s, agent);
+        assert!(pack.contains(done), "{agent}: {pack}");
+        assert!(
+            !pack.contains("the task is back with you to `report`"),
+            "{pack}"
+        );
+        assert_eq!(pack.contains(lead), agent == f.lead, "{agent}");
     }
 }
 

@@ -1129,7 +1129,11 @@ fn delegated() -> Value {
             ),
             variant(
                 "raised",
-                id(TaskId::PREFIX, "A task raised earlier that nobody holds."),
+                id(
+                    TaskId::PREFIX,
+                    "A task raised earlier that nobody holds. One you hold is handed on whole, \
+                     as with `held`.",
+                ),
             ),
             variant(
                 "held",

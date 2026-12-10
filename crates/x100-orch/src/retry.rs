@@ -25,6 +25,7 @@ struct Retry {
     trying: Option<Lease>,
     woken: bool,
     login: Option<LoginFiles>,
+    floor: Duration,
 }
 
 #[derive(Debug, Default)]
@@ -36,6 +37,7 @@ pub(crate) struct Block {
     pub harness: HarnessId,
     pub since: Timestamp,
     pub login: Option<LoginFiles>,
+    pub floor: Duration,
 }
 
 impl Schedule {
@@ -52,15 +54,17 @@ impl Schedule {
                         r.woken = false;
                     }
                     r.login = b.login;
+                    r.floor = b.floor;
                     r
                 }
                 _ => Retry {
                     since: b.since,
                     failed: 0,
-                    due: b.since + FIRST,
+                    due: b.since + FIRST.max(b.floor),
                     trying: None,
                     woken: false,
                     login: b.login,
+                    floor: b.floor,
                 },
             };
             kept.insert(b.harness, retry);
@@ -97,7 +101,7 @@ impl Schedule {
             if r.trying == Some(lease) {
                 r.trying = None;
                 r.failed = r.failed.saturating_add(1);
-                r.due = now + backoff(r.failed);
+                r.due = now + backoff(r.failed).max(r.floor);
                 r.woken = false;
             }
         }
@@ -118,6 +122,7 @@ mod tests {
             harness,
             since,
             login: None,
+            floor: Duration::ZERO,
         }
     }
 
@@ -156,6 +161,29 @@ mod tests {
     }
 
     #[test]
+    fn a_block_with_a_floor_is_tried_no_sooner_than_it_each_time() {
+        let h = HarnessId::from_u128(1);
+        let hour = Duration::from_secs(3600);
+        let paid = Block {
+            floor: hour,
+            ..block(h, at(0))
+        };
+        let mut s = Schedule::default();
+        s.tick(vec![paid], at(10));
+        assert_eq!(s.due(at(3599)).count(), 0, "not within the hour");
+        assert_eq!(s.due(at(3600)).collect::<Vec<_>>(), [h]);
+        let first = Lease::first(RunId::from_u128(1));
+        s.started(h, first, at(3600));
+        s.ended(first, at(3601));
+        assert_eq!(
+            s.due(at(7200)).count(),
+            0,
+            "a failed try waits the hour again"
+        );
+        assert_eq!(s.due(at(7201)).collect::<Vec<_>>(), [h]);
+    }
+
+    #[test]
     fn a_new_block_is_tried_afresh_and_an_ended_one_is_forgotten() {
         let h = HarnessId::from_u128(1);
         let mut s = Schedule::default();
@@ -189,6 +217,7 @@ mod tests {
                     harness: h,
                     since: at(0),
                     login: Some(files(dir.path())),
+                    floor: Duration::ZERO,
                 }],
                 now,
             )

@@ -569,8 +569,8 @@ for a task is `x100/<agent>-<task>` (the name the owner agreed to on 2026-11-28)
 own task's work. (`x100/<task>/<agent>` would clash with the `x100/<task>` refs in existing repositories, and
 `x100/<agent>/<task>` with the agent branch `x100/<agent>`.) Every task's branch starts from main, whoever
 delegated it, and its accept lands it on main ([Landing on main](#landing-on-main)). The worker's accepted
-work lands when the hander accepts it; the task comes back to the hander, whose report lands what its own
-branch for the task holds beyond that, usually nothing. A send-back leaves the worker on its branch, which
+work lands when the hander accepts it, and that merge makes the task Done (the owner's decision of 2026-12-02,
+under the task's states above), so no report of the hander's follows. A send-back leaves the worker on its branch, which
 takes main in, and its next report lands from there.
 
 **decided (owner, 2026-11-28)** The same holds for every task of every agent. The working directory, the checkpoint (`refs/x100/checkpoints/<agent>-<task>`), the start
@@ -1653,13 +1653,13 @@ their report. There is no spec tool (owner's plan of record, 2026-12-05, section
 | Opening | Rule, enforced by the daemon |
 |---|---|
 | At the top | While the project's `specs` setting is on and the spec folder on main or on the project lead's committed branch holds a spec file (a Markdown file with a heading), the project lead links at least one spec heading, and a raise without one is refused naming those files. While it holds none, a top-level task needs no link (owner, 2026-12-09). The builder may create a task from a title alone. Reflection's task names none: it is about the team, not the product. |
-| `delegate` | The new task goes under a task the delegator holds, or a planned one under it; left out, under the one task it holds. May attach `specs` to tie a story or worker task directly to spec headings. A raised task is delegated only by whoever holds the task above it, and one at the top only by the project lead, with `start_task`. A task the delegator holds with no tasks under it is handed on whole (`task: { held }`), opening nothing: only by the agent that holds it, only to one of its own agents, and never a task with parts or a reflection. |
+| `delegate` | The new task goes under a task the delegator holds, or a planned one under it; left out, under the one task it holds. May attach `specs` to tie a story or worker task directly to spec headings. A raised task is delegated only by whoever holds the task above it, and one at the top only by the project lead, with `start_task`. A task the delegator holds with no tasks under it is handed on whole (`task: { held }`), opening nothing: only by the agent that holds it, only to one of its own agents, and never a task with parts or a reflection. A task the caller holds named as `raised` is handed on whole the same way (2026-12-10: the Fourier end-to-end run's lead raised a task, started it, then delegated it as `raised` and was refused; the `raised` form names no one else's work, so nothing is lost by reading it as a hand-on). |
 | `set_task_size` | Every agent (`tool.routine`). Changes the size of a task the caller delegated, or raised and has not handed out, with a nonempty `why` that the timeline shows; refused for anyone else and for a number outside 1 to 5. See "Task size". |
 | `search_tasks` | Read-only (`tool.recall`), offered to every agent. Finds tasks in any state, discarded included, by the Tasks tab's filter (see [The roadmap](#the-roadmap), "Filtering"): `query` (every word, ignoring case, in the number, id, title, ask, comments or spec links), `status` (any of `new_idea`, `queued`, `in_progress`, `assigned`, `in_review`, `promoting`, `done`, `discarded`, the shown status of "Task" under [State machines](#state-machines-to-make-explicit-and-verify), so `in_progress` is a task someone is on now and `assigned` one nobody is), `assignee` (agent ids or roles), `parent` (a task id or `T-` number), `under` (any task above), `spec` (a spec link as a task carries it, `path#anchor`, or its path or anchor alone; ignored while the project's `specs` setting is off), `priority`, `size`, `level`, `opened_after` and `opened_before`, combined, with `limit` (twenty by default, at most 100). Returns the matches in opening order with their stable roadmap numbers, and the total. The numbers are the roadmap's whatever the filter. The MCP `tasks` tool takes the same filter and reuses the same matching in `x100_core::task_search`. |
 | `read_task` | Read-only (`tool.recall`), offered to every agent. Reads one task by id or `T-` number: its ask, status, requestor and owner, progress, parent and subtasks, linked specs, attachments, merge and whole thread, as the fold holds them. The MCP `task` tool reads the same record. |
 | `discard_task` | A manager closes a planned task with a nonempty reason. The project lead can discard anywhere. Other managers can discard in a branch they hold or where they hand out the task. Planned descendants are discarded in the same append. A descendant that was taken up prevents discard. Each task retains its record, comments and reason. |
 | `raise_task` | Every agent. Under any existing task, or at the top for the project lead with spec links. May attach `specs` at any level. Whoever holds the task above it, or the project lead, gets `Raised` in its inbox. |
-| `start_task` | The project lead takes up a planned task at the top, a follow-up under finished work, or a failed builder task left in `InReview`, as the builder's. Under live work the holder delegates it instead. A failed builder task in `InReview` can also be reported directly with `report`, which resumes it into `InProgress` before submitting the new report. |
+| `start_task` | The project lead takes up a planned task at the top, a follow-up under finished work, or a failed builder task left in `InReview`, as the builder's. Under live work the holder delegates it instead. A failed builder task in `InReview` can also be reported directly with `report`, which resumes it into `InProgress` before submitting the new report. On a task already In progress, or In review with changes requested, and held by the caller, it records nothing and says the task is already started and its own; any other agent is still refused. A `report` on a Done task is refused with words that say it is done (and merged, with the commit), that no report follows a merge, and that `post` tells the builder (for the project lead) or the delegator. |
 | A scheduled delegation | Under the task the scheduler held when it scheduled the job. |
 
 **Task size (PRD-115).** A task has an optional `size`, a `Size` from 1 to 5 (`x100_core::size`), which cannot
@@ -2364,17 +2364,37 @@ tab's queue and this list all go by:
 **Blocked harnesses.** **proposed** (R8, round 2; auto-retry decided by the owner, 2026-12-02: "This should auto-resolve inside of
 x100 - remove the 'Try again' button.") A connection that fails in a way every connection of its harness would blocks the
 harness for every project at once, instead of cooling it off: a refused key (the provider's 401 or 403, or a
-login it refuses), no login to run on, or the program gone from where the daemon found it, which a connection tells
-apart even when the sandbox wraps its command line. Such a failure is `Failure::Unusable` for a start, or the
-provider's `KeyRefused`; `Failure::blocks` says which, and neither counts toward the three failures that hold an
-agent, since nothing about the work failed.
+login it refuses), a refusal for payment (the provider's 402, or Claude Code's `billing_error`), no login to run
+on, or the program gone from where the daemon found it, which a connection tells apart even when the sandbox wraps
+its command line. Such a failure is `Failure::Unusable` for a start, or the provider's `KeyRefused` or
+`PaymentRefused`; `Failure::blocks` says which, and none counts toward the three failures that hold an agent,
+since nothing about the work failed. Codex's app server gives a 402 no error code of its own ("unexpected status
+402 Payment Required: ..."), so its classifier reads the status from the message.
 
 *The log.* One line per change of state, none per try. `DaemonEvent::HarnessBlocked { harness, why }` when the
 harness becomes blocked or its reason changes; a try that fails the same way records nothing.
 `HarnessStillBlocked { harness }` when a refused key has lasted `KEY_REFUSED_LIMIT`, which tells the builder.
 `HarnessUnblocked { harness }` by the daemon when a turn on the harness completes. A credential added, replaced or
-given a new scope unblocks a refused key too, since the log cannot say which credential is which harness's, and a
-rescan that changed what it found unblocks everything.
+given a new scope unblocks a refused key or payment too, since the log cannot say which credential is which
+harness's, and a rescan that changed what it found unblocks everything.
+
+*The login.* **proposed** (2026-12-10, from the Fourier end-to-end run, where the machine's Codex login was out of
+credit and every new agent paid two failed Codex launches, one per model, before it reached Claude Code.) A block
+whose reason belongs to the login (`Blocked::holds_the_login`: a refused key, a refused payment, no login) is
+recorded for every harness whose account (`Account::of`) is that login, so the router passes the login over for
+every agent at once, and a turn that completes on any of them clears them all. A missing program blocks only its
+own harness. The builder's list shows one item per login, naming the harness and the login's directory.
+
+*A refused payment.* Credit does not come back by itself within seconds, so a payment refusal is listed for the
+builder at once ("Codex, terminal cannot be used: its login at ~/.codex was refused for payment (402 Payment
+Required, or out of credit), so every agent passes it over: add credit to the account, or sign in again ...
+The daemon tries it again every 1h"), and its tries wait `PAYMENT_REFUSED_WAIT`, an hour, every time, where a
+refused key waits 10 seconds doubling to 5 minutes (`retry::Block::floor`). The mark is cleared by a turn that
+completes on the login (the hourly try, or the next one after the builder signs in again, since a change to the
+login files brings the try forward to now), by a credential added or replaced, by an edit to the harness, or by a
+rescan that changed what it found. A failure that may not repeat (a crash, a stall, a 5xx, a rate limit) is no
+block: its agent fails over to its next connection as before, cooling off the model where the provider said so,
+and the next agent may try the same harness.
 
 *The tries* (`x100-orch`'s `retry`). The router's rule 3 skips a blocked harness, with the reason
 `HarnessBlocked`, except for one connection at a time the daemon lets start on it when its try is due
@@ -2561,7 +2581,8 @@ are new variants, which no earlier log holds. Round 2 adds `DaemonEvent::Harness
 cooled a refused key off and tried it again, so whether it was mended since cannot be read from it, and its
 harnesses are not blocked. `DaemonEvent::HarnessStillBlocked` (2026-12-02) is a new variant: a log from before
 it reads as before, and a key it holds refused is not listed until it has lasted the limit with this build, or
-is cleared by its first try that works. The builder's `HarnessUnblocked` lines in an earlier log read as they
+is cleared by its first try that works. `ProviderFailure::PaymentRefused` and `Blocked::PaymentRefused`
+(2026-12-10) are new variants, which no earlier log holds. The builder's `HarnessUnblocked` lines in an earlier log read as they
 did. "Waited too long" and "connections failed" are derived from events every build wrote (a
 deadline job's firing, the failures), so an earlier log shows them too. `Project.paused` in the folded state defaults to not paused, and
 `DaemonSettings.desktop_notifications` to on. The fold's two maps keyed by an enum are written as lists of pairs

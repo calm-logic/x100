@@ -589,8 +589,13 @@ impl DaemonState {
             .filter_map(|p| p.project.as_ref())
             .flat_map(|p| p.settings.allowed.iter().copied())
             .collect();
+        let mut listed = std::collections::BTreeSet::new();
         self.blocked()
             .filter(|(h, b)| allowed.contains(h) && (b.why != Blocked::KeyRefused || b.told))
+            .filter(|(h, b)| {
+                let account = self.harness(*h).map(crate::capacity::Account::of);
+                !b.why.holds_the_login() || account.is_none_or(|a| listed.insert(a))
+            })
             .map(|(harness, b)| Waiting {
                 kind: WaitingKind::Harness {
                     harness,

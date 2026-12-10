@@ -6,6 +6,7 @@ use crate::limits::looks_like_usage_limit;
 fn by_status(status: u16, detail: &str) -> Option<ProviderFailure> {
     match status {
         401 | 403 => Some(ProviderFailure::KeyRefused),
+        402 => Some(ProviderFailure::PaymentRefused),
         429 => Some(ProviderFailure::RateLimited { retry_after: None }),
         500..=599 => Some(ProviderFailure::Outage {
             detail: detail.to_owned(),
@@ -27,9 +28,9 @@ pub fn classify_claude(
         });
     }
     let by_category = match category {
+        Some("billing_error") => Some(ProviderFailure::PaymentRefused),
         Some(
             "authentication_failed"
-            | "billing_error"
             | "account_on_hold"
             | "oauth_org_not_allowed"
             | "verification_required"
@@ -46,6 +47,9 @@ pub fn classify_claude(
 }
 
 pub fn classify_codex(info: &Value, detail: &str) -> Option<ProviderFailure> {
+    if status_from_detail(detail) == Some(402) {
+        return Some(ProviderFailure::PaymentRefused);
+    }
     match info {
         Value::String(name) => match name.as_str() {
             "unauthorized" => Some(ProviderFailure::KeyRefused),
@@ -242,6 +246,32 @@ mod tests {
                 "d"
             ),
             outage("d")
+        );
+    }
+
+    #[test]
+    fn a_refusal_for_payment_is_told_apart_from_a_refused_key_in_each_harnesss_words() {
+        let paid = Some(ProviderFailure::PaymentRefused);
+        let codex = "unexpected status 402 Payment Required: Payment Required, url: \
+                     https://chatgpt.com/backend-api/codex/responses";
+        assert_eq!(classify_codex(&Value::Null, codex), paid);
+        assert_eq!(classify_codex(&json!("other"), codex), paid);
+        assert_eq!(
+            classify_codex(
+                &json!({"responseStreamConnectionFailed": {"httpStatusCode": 402}}),
+                "d"
+            ),
+            paid
+        );
+        assert_eq!(classify_claude(Some("billing_error"), Some(400), "d"), paid);
+        assert_eq!(classify_claude(None, Some(402), "d"), paid);
+        assert_eq!(
+            classify_antigravity(None, "Error 402, Message: payment required"),
+            paid
+        );
+        assert_eq!(
+            classify_codex(&Value::Null, "unexpected status 503 Service Unavailable"),
+            None
         );
     }
 

@@ -41,6 +41,8 @@ pub(super) fn delegate(
     models: &[ModelChoice],
 ) -> Result<Plan, Refusal> {
     let me = at.id();
+    let held = held_instead(at, task);
+    let task = held.as_ref().unwrap_or(task);
     let mut events = Vec::new();
     if name.is_some_and(x100_core::agent::takes_leads_name) {
         return Err(format!(
@@ -209,6 +211,13 @@ pub(super) fn delegate(
         reply: Some(pending_reply(id, assignee, run, reuse, priority)),
         ..Plan::default()
     })
+}
+
+fn held_instead(at: &At, task: &Delegated) -> Option<Delegated> {
+    match task {
+        Delegated::Raised(id) if at.held_task(*id).is_ok() => Some(Delegated::Held(*id)),
+        _ => None,
+    }
 }
 
 pub(super) fn admitted(at: &At) -> Result<(), Refusal> {
@@ -574,6 +583,26 @@ pub(super) fn failed_builder_task(at: &At, task: TaskId) -> Option<Assignment> {
     }
 }
 
+fn done_refusal(at: &At, task: TaskId) -> Option<Refusal> {
+    let rec = at.state.task(task)?;
+    let TaskState::Done(..) = rec.state else {
+        return None;
+    };
+    let done = match &rec.merged {
+        Some(c) => format!(
+            "done and merged on main at {}: no report follows a merge, so there is nothing to \
+             report",
+            &c.0[..c.0.len().min(10)]
+        ),
+        None => "done: there is nothing to report".to_owned(),
+    };
+    let tell = match at.is_lead() {
+        true => "To tell the builder, `post` with `to: \"lead\"`",
+        false => "To tell your delegator anything more, `post` on its thread",
+    };
+    Some(format!("task {task} is {done}. {tell}."))
+}
+
 pub(super) fn report(
     at: &At,
     task: TaskId,
@@ -586,6 +615,9 @@ pub(super) fn report(
     let said = Said::new(outcome, summary, coverage, no_evidence, evidence);
     if let Some(done) = already_reported(at, task, said) {
         return done;
+    }
+    if let Some(done) = done_refusal(at, task) {
+        return Err(done);
     }
     let mut pre_events = Vec::new();
     let extra_files = recording_files(evidence);
@@ -1064,6 +1096,24 @@ pub(super) fn start(at: &At, task: TaskId) -> Result<Plan, Refusal> {
                 "task {task} is Open: nobody is assigned, and only the project lead takes up the \
                  builder's work. Whoever holds the task above it hands it out with `delegate`"
             ));
+        }
+        other if other.worked_by() == Some(at.id()) => {
+            return Ok(Plan {
+                reply: Some(
+                    serde_json::json!({
+                        "task": task,
+                        "state": other.name(),
+                        "already": "started",
+                        "note": format!(
+                            "Task {task} is already {} and yours: nothing changed. Carry on \
+                             with its work.",
+                            other.name()
+                        ),
+                    })
+                    .to_string(),
+                ),
+                ..Plan::default()
+            });
         }
         other => {
             return Err(format!(

@@ -308,8 +308,9 @@ impl Tool {
                  none is guessed). When the whole of a task you hold is one agent's job and you have put no tasks \
                  under it, hand that task on instead with `task: { held }` rather than opening a single task under \
                  it. The report comes to your inbox; `wait` for it when you have nothing else to do. Once you \
-                 accept a held task's report (or discard it), the task is back with you to `report` to whoever \
-                 gave it to you."
+                 accept a held task's report, its merge makes the task Done and no report of yours follows; \
+                 if you discard it, the task is back with you to do and `report` to whoever gave it to you. \
+                 Naming as `raised` a task you hold hands it on the same way."
             }
             Tool::Review => {
                 "Accept the report on a task you delegated, or send the task back with a note \
