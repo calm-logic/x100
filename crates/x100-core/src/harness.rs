@@ -259,6 +259,13 @@ impl Blocked {
     pub fn mended_by_a_key(self) -> bool {
         matches!(self, Blocked::KeyRefused | Blocked::PaymentRefused)
     }
+
+    pub fn retry_floor(self) -> Duration {
+        match self {
+            Blocked::PaymentRefused => PAYMENT_REFUSED_WAIT,
+            _ => Duration::ZERO,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

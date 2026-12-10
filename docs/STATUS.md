@@ -14,9 +14,12 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     through the existing harness block. A block that belongs to a login (a refused key or payment, no login) now
     holds every harness on that login (`route::block`, `Account::of`), the builder's list shows one item per login
     at once, naming the harness and the login's directory, and its tries wait `PAYMENT_REFUSED_WAIT`, an hour,
-    each time (`retry::Block::floor`). It clears when a turn completes on the login, which the hourly try or a
-    sign-in (the login files change) brings about, when a credential is added or replaced, when the harness is
-    edited, or on a rescan that changed what it found. `x100d` `needs_leases`:
+    each time (`Blocked::retry_floor`). What clears it: a turn that completes on any harness of the login clears
+    that harness's block and every login-wide block on the login, even when its own harness was not blocked
+    (`x100_router::unblock`); the hourly try or a sign-in (the login files change, which brings the try forward)
+    brings that turn about. A credential added, replaced or rescoped clears every refused key or payment. An edit
+    to a harness clears that harness's block alone, since the edit may move it to another login. A rescan that
+    changed what it found clears every block. `x100d` `needs_leases`:
     `a_login_refused_for_payment_is_passed_over_by_the_next_agent_and_told_to_the_builder_once` (the second
     agent, another project's lead, has no refused launch; one item, notified at once) failed with the 402
     unclassified as on main (no item was ever listed) and passes 5 of 5;
@@ -24,6 +27,16 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     failover for a failure that may not repeat (it passes before and after). `x100-harness`
     `a_refusal_for_payment_is_told_apart_from_a_refused_key_in_each_harnesss_words` failed on main's classifier;
     `x100-orch` `retry::tests::a_block_with_a_floor_is_tried_no_sooner_than_it_each_time` is new.
+  - Repairs after review (2026-12-10). Codex's 402 is read from the message only when `codexErrorInfo` says
+    nothing, so a structured 429 whose text mentions 402 stays `RateLimited` (the classifier test's new case
+    failed on ff4a045c). A refused payment from a connection whose login file was replaced since it started
+    blocks nothing, as for a refused key (`x100-orch` `connection::end::tests::
+    a_refusal_for_a_key_or_payment_on_a_login_replaced_since_does_not_block` failed with the `KeyRefused`-only
+    check). The block and its clearing are `x100_router::block` and `unblock`; `x100-router` `tests/block.rs`
+    puts two harnesses on one login: a payment refusal on one blocks both with one builder item, a completed
+    turn on either clears both, a turn on the harness that was not blocked clears its login's block, and a
+    missing program neither spreads nor is overwritten nor cleared by the login's turn. Both tests failed with the
+    spread reverted and pass with it.
   - `delegate` of a task the caller holds, named as `raised`, hands it on whole as `task: { held }` does, with the
     same refusals (a task with parts is not handed on). Nothing in the documents forbids it: `raised` names no one
     else's work. `x100-orch` `a_task_its_caller_holds_named_as_raised_is_handed_on_whole` replays the run (raise,
@@ -43,8 +56,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     the diff and its tests run. `every_agent_reads_the_work_it_reviews_and_names_the_hard_inputs` failed on main's
     guide.
   - Checks. `cargo build --workspace`, `cargo clippy --workspace --all-targets -- -D warnings` and
-    `cargo fmt --check` pass. Nextest one crate at a time with the profile `scripts/test.sh` uses: x100-core 279,
-    x100-harness 148, x100-client 112, x100-orch 457, x100-router 41, x100d 183, and x100-store's `stored_logs`.
+    `cargo fmt --check` pass. Nextest one crate at a time with the profile `scripts/test.sh` uses, after the
+    repairs: x100-core 279, x100-harness 148, x100-client 112, x100-orch 458, x100-router 43, x100d 183; before
+    them also x100-store's `stored_logs`.
     The nextest skips are `#[ignore]` tests; none skipped through `X100_SKIP`. No stored shape changed (two new
     enum variants), so no fixture was regenerated. Not run: `scripts/test.sh` as a whole and the doc tests (the
     orchestrator runs them). Not verified on macOS.

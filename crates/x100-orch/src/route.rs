@@ -4,9 +4,7 @@ use x100_core::agent::{AgentEvent, AgentState, Waiting};
 use x100_core::capacity::{Account, UsageWindow};
 use x100_core::event::{DaemonEvent, ProjectEvent};
 use x100_core::fold::{BlockedRecord, DaemonState, ProjectState};
-use x100_core::harness::{
-    Blocked, HarnessModel, KEY_REFUSED_LIMIT, PAYMENT_REFUSED_WAIT, ProviderFailure,
-};
+use x100_core::harness::{Blocked, HarnessModel, KEY_REFUSED_LIMIT, ProviderFailure};
 use x100_core::id::{AgentId, HarnessId, JobId, MessageId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, JobEvent, JobState, ProjectJob, ProjectRoutine, Schedule};
@@ -440,38 +438,21 @@ pub(crate) fn turn_completed(shared: &Shared, harness: HarnessId) {
 
 fn unblock(shared: &Shared, harness: HarnessId) {
     let _held = shared.blocks.lock().expect("blocks lock");
-    let Some(why) = shared
+    let events = shared
         .daemon
-        .with_state(|d| d.is_blocked(harness).map(|b| b.why))
-    else {
+        .with_state(|d| x100_router::unblock(d, harness));
+    if events.is_empty() {
         return;
-    };
-    let events = shared.daemon.with_state(|d| {
-        on_the_login(d, harness, why)
-            .into_iter()
-            .filter(|h| *h == harness || d.is_blocked(*h).is_some_and(|b| b.why.holds_the_login()))
-            .map(|harness| (Actor::Daemon, DaemonEvent::HarnessUnblocked { harness }))
-            .collect()
-    });
+    }
     match shared.daemon.append_all(events) {
-        Ok(_) => {
+        Ok(cleared) => {
             eprintln!(
-                "x100: harness {harness}, blocked as {why:?}, works again: a turn on it completed"
+                "x100: a turn on harness {harness} completed: {} blocks on its login are cleared",
+                cleared.len()
             );
             shared.fleet.changed();
         }
         Err(e) => eprintln!("x100: the end of a harness's block could not be recorded: {e}"),
-    }
-}
-
-fn on_the_login(d: &DaemonState, harness: HarnessId, why: Blocked) -> Vec<HarnessId> {
-    match d.harness(harness).map(Account::of) {
-        Some(account) if why.holds_the_login() => d
-            .harnesses()
-            .filter(|h| Account::of(h) == account)
-            .map(|h| h.id)
-            .collect(),
-        _ => vec![harness],
     }
 }
 
@@ -496,10 +477,7 @@ pub(crate) fn retry_blocked(shared: &Shared) {
                 harness,
                 since: b.since,
                 login,
-                floor: match b.why {
-                    Blocked::PaymentRefused => PAYMENT_REFUSED_WAIT,
-                    _ => std::time::Duration::ZERO,
-                },
+                floor: b.why.retry_floor(),
             }
         })
         .collect();
@@ -541,24 +519,16 @@ pub(crate) fn cool_off(shared: &Shared, of: HarnessModel, why: ProviderFailure) 
 pub(crate) fn block(shared: &Shared, harness: HarnessId, why: Blocked, lease: Lease) {
     shared.fleet.try_ended(lease);
     let _held = shared.blocks.lock().expect("blocks lock");
-    let events: Vec<_> = shared.daemon.with_state(|d| {
-        on_the_login(d, harness, why)
-            .into_iter()
-            .filter(|h| match d.is_blocked(*h) {
-                Some(b) if b.why == why => false,
-                Some(b) => *h == harness || b.why.holds_the_login(),
-                None => true,
-            })
-            .map(|harness| (Actor::Daemon, DaemonEvent::HarnessBlocked { harness, why }))
-            .collect()
-    });
+    let events = shared
+        .daemon
+        .with_state(|d| x100_router::block(d, harness, why));
     if events.is_empty() {
         return;
     }
     match shared.daemon.append_all(events) {
         Ok(_) => eprintln!(
-            "x100: harness {harness} is blocked as {why:?}, with every harness on its login: the \
-             daemon tries it again by itself"
+            "x100: harness {harness} is blocked as {why:?}, with every harness on its login when \
+             the reason is the login's: the daemon tries it again by itself"
         ),
         Err(e) => eprintln!("x100: a blocked harness could not be recorded: {e}"),
     }

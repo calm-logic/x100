@@ -2374,25 +2374,38 @@ since nothing about the work failed. Codex's app server gives a 402 no error cod
 *The log.* One line per change of state, none per try. `DaemonEvent::HarnessBlocked { harness, why }` when the
 harness becomes blocked or its reason changes; a try that fails the same way records nothing.
 `HarnessStillBlocked { harness }` when a refused key has lasted `KEY_REFUSED_LIMIT`, which tells the builder.
-`HarnessUnblocked { harness }` by the daemon when a turn on the harness completes. A credential added, replaced or
-given a new scope unblocks a refused key or payment too, since the log cannot say which credential is which
-harness's, and a rescan that changed what it found unblocks everything.
+`HarnessUnblocked { harness }` by the daemon, one line per harness it clears. What each path clears:
+
+- A turn that completes on a harness (`x100_router::unblock`): that harness's own block, whatever its reason, and
+  every block on its login whose reason belongs to the login (a refused key or payment, no login), even when its
+  own harness was not blocked. A missing program on another harness of the login stays.
+- A credential added, replaced or given a new scope: every refused key or payment on every harness
+  (`Blocked::mended_by_a_key`), since the log cannot say which credential is which harness's.
+- An edit to a harness (`HarnessUpdated`): that harness's block alone, whatever its reason. An edit may point the
+  harness at another login, so it proves nothing about the others on the old one; when the harness is still on
+  the same login, its next try that completes clears them.
+- A rescan that changed what it found (`MachineHarnessesSet`): every block.
+- A change to the login files clears nothing by itself: it brings the next try forward to now.
 
 *The login.* **proposed** (2026-12-10, from the Fourier end-to-end run, where the machine's Codex login was out of
 credit and every new agent paid two failed Codex launches, one per model, before it reached Claude Code.) A block
 whose reason belongs to the login (`Blocked::holds_the_login`: a refused key, a refused payment, no login) is
 recorded for every harness whose account (`Account::of`) is that login, so the router passes the login over for
-every agent at once, and a turn that completes on any of them clears them all. A missing program blocks only its
-own harness. The builder's list shows one item per login, naming the harness and the login's directory.
+every agent at once, and a turn that completes on any of them clears them all (`x100_router::block` and
+`unblock`). A block already there for a missing program is left as it is. A missing program blocks only its own
+harness. The builder's list shows one item per login, naming the harness and the login's directory.
 
 *A refused payment.* Credit does not come back by itself within seconds, so a payment refusal is listed for the
 builder at once ("Codex, terminal cannot be used: its login at ~/.codex was refused for payment (402 Payment
 Required, or out of credit), so every agent passes it over: add credit to the account, or sign in again ...
 The daemon tries it again every 1h"), and its tries wait `PAYMENT_REFUSED_WAIT`, an hour, every time, where a
-refused key waits 10 seconds doubling to 5 minutes (`retry::Block::floor`). The mark is cleared by a turn that
-completes on the login (the hourly try, or the next one after the builder signs in again, since a change to the
-login files brings the try forward to now), by a credential added or replaced, by an edit to the harness, or by a
-rescan that changed what it found. A failure that may not repeat (a crash, a stall, a 5xx, a rate limit) is no
+refused key waits 10 seconds doubling to 5 minutes (`Blocked::retry_floor`). It is cleared by the paths under
+*The log*: in practice by the hourly try, or the next try after the builder signs in again, since a change to the
+login files brings the try forward to now, or by a credential added or replaced. A refusal from a connection whose
+login file was replaced since it started, which read the login before the builder signed in again, blocks
+nothing, for a refused payment as for a refused key (`end::refused_on_a_replaced_login`). Codex's 402 is read
+from its message only when its error code says nothing, so a structured 429 whose text mentions 402 stays a rate
+limit. A failure that may not repeat (a crash, a stall, a 5xx, a rate limit) is no
 block: its agent fails over to its next connection as before, cooling off the model where the provider said so,
 and the next agent may try the same harness.
 

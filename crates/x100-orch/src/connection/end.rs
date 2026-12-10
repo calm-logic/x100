@@ -54,7 +54,7 @@ impl Actor_ {
                 provider: None,
             });
         if let (Some(why), Some(r)) = (failure.blocks(), &self.grant) {
-            if why == Blocked::KeyRefused && self.login.as_ref().is_some_and(|l| l.replaced()) {
+            if refused_on_a_replaced_login(why, self.login.as_ref()) {
                 eprintln!(
                     "x100: connection {} was refused on a login file replaced since it started; the \
                      harness is not blocked, and its agent's next connection reads the current file",
@@ -393,10 +393,43 @@ fn without_screen(failure: &Failure) -> Failure {
     }
 }
 
+fn refused_on_a_replaced_login(why: Blocked, login: Option<&crate::sandbox::ShownLogin>) -> bool {
+    why.mended_by_a_key() && login.is_some_and(|l| l.replaced())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_refusal_for_a_key_or_payment_on_a_login_replaced_since_does_not_block() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(".credentials.json");
+        std::fs::write(&file, "old").unwrap();
+        let shown = crate::sandbox::ShownLogin::now(crate::sandbox::Login {
+            harness: x100_core::id::HarnessId::from_u128(1),
+            dir: dir.path().to_path_buf(),
+            files: &[".credentials.json"],
+        });
+        let every = [
+            Blocked::KeyRefused,
+            Blocked::PaymentRefused,
+            Blocked::LoginNeeded,
+            Blocked::ProgramMissing,
+        ];
+        for why in every {
+            assert!(!refused_on_a_replaced_login(why, Some(&shown)), "{why:?}");
+            assert!(!refused_on_a_replaced_login(why, None), "{why:?}");
+        }
+        std::fs::write(dir.path().join("new"), "signed in again").unwrap();
+        std::fs::rename(dir.path().join("new"), &file).unwrap();
+        let stale: Vec<Blocked> = every
+            .into_iter()
+            .filter(|why| refused_on_a_replaced_login(*why, Some(&shown)))
+            .collect();
+        assert_eq!(stale, [Blocked::KeyRefused, Blocked::PaymentRefused]);
+    }
     use x100_core::{id::ActionId, thread::ItemBody};
 
     #[test]

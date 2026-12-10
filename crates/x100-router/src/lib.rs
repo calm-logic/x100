@@ -1,3 +1,4 @@
+mod block;
 mod choose;
 mod cool;
 mod ledger;
@@ -8,6 +9,7 @@ mod upkeep;
 mod usage;
 mod world;
 
+pub use block::{block, unblock};
 pub use choose::{Choice, Compact, Decision, Ending, Need, Resumes, Warm, choose};
 pub use cool::{cool_off, cool_off_over};
 pub use ledger::{Billed, bill};

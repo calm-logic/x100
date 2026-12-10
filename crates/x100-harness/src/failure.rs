@@ -47,9 +47,12 @@ pub fn classify_claude(
 }
 
 pub fn classify_codex(info: &Value, detail: &str) -> Option<ProviderFailure> {
-    if status_from_detail(detail) == Some(402) {
-        return Some(ProviderFailure::PaymentRefused);
-    }
+    codex_error_info(info, detail).or_else(|| {
+        (status_from_detail(detail) == Some(402)).then_some(ProviderFailure::PaymentRefused)
+    })
+}
+
+fn codex_error_info(info: &Value, detail: &str) -> Option<ProviderFailure> {
     match info {
         Value::String(name) => match name.as_str() {
             "unauthorized" => Some(ProviderFailure::KeyRefused),
@@ -272,6 +275,14 @@ mod tests {
         assert_eq!(
             classify_codex(&Value::Null, "unexpected status 503 Service Unavailable"),
             None
+        );
+        assert_eq!(
+            classify_codex(
+                &json!({"responseTooManyFailedAttempts": {"httpStatusCode": 429}}),
+                "status 402 seen earlier; now too many requests"
+            ),
+            Some(ProviderFailure::RateLimited { retry_after: None }),
+            "the structured code decides first"
         );
     }
 
