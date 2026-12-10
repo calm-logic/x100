@@ -48,7 +48,6 @@ steps = [
 [[turn]]
 when = { input_contains = "Beta is built." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Beta lands.", done = 80 } } } },
 ]
 

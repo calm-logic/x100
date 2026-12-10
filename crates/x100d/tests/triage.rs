@@ -92,7 +92,6 @@ steps = [
 [[turn]]
 when = { input_contains = "Done flaky work." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech's work lands.", done = 80 } } } },
 ]
 

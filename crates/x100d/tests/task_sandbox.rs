@@ -35,7 +35,6 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Coder finished A." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { delegate = { reuse = "{{a.run}}", task = { new = { title = "Feature B", ask = "Build B.", attachments = [] } }, effort = "low" } }, save = "b" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder has B.", done = 35 } } } },
 ]

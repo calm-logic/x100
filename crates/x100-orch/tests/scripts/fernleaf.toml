@@ -6,7 +6,7 @@
 # Every agent plays this one script; a turn is picked by the role in its start pack and by what its
 # input says. Ids come from labelled lines, as a model would read them: `{{pack:Your id}}` and
 # `{{pack:Team lead Tech}}` from the start pack, `{{input:Current task}}`, `{{input:Task}}`,
-# `{{input:Report on}}` and `{{input:Message}}` from the turn's input. A value saved from a call
+# `{{input:Reviewed}}` and `{{input:Message}}` from the turn's input. A value saved from a call
 # lasts only as long as the connection that made it, so a turn after the clock moves uses lookups.
 # Times are on a fake clock that starts at 1794387600000. The orchestrator's test runs this script
 # in its own process; the daemon's test runs it through the daemon.
@@ -109,7 +109,6 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Landing page built." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { task = { raise = { title = "Check the mobile layout", ask = "The grid breaks under 400px.", attachments = [], parent = "{{input:Current task}}", size = 1 } } }, save = "idea" },
   { call = { delegate = { name = "Frontend", task = { raised = "{{idea.task}}" }, effort = "medium" } }, save = "mobile" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Landing page in; waiting on the API.", done = 50 } } } },
@@ -143,7 +142,6 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Backend\n", input_contains = "One table, one key." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The API is built." } } },
   { usage = { input = 900, output = 200, cost_micros = 7000 } },
 ]
@@ -152,8 +150,6 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "The API is built." }
 steps = [
-  { call = { review = { task = "{{mobile.task}}", verdict = "accept" } } },
-  { call = { review = { task = "{{api.task}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The site is built." } } },
   { usage = { input = 1600, output = 300, cost_micros = 16000 } },
 ]
@@ -162,7 +158,6 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "The site is built." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The site is in; the PRD is next.", done = 35 } } } },
   { usage = { input = 1000, output = 100, cost_micros = 10000 } },
 ]
@@ -197,7 +192,6 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Marketing\n", input_contains = "Two lines drafted." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Launch copy written." } } },
   { usage = { input = 400, output = 100, cost_micros = 1000 } },
 ]
@@ -205,7 +199,6 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Launch copy written." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Copy in; waiting on the PRD.", done = 60 } } } },
   { usage = { input = 900, output = 150, cost_micros = 9000 } },
 ]
@@ -222,7 +215,6 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Product\n", input_contains = "Two of three price per seat." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "PRD proposed for approval: waitlist and plant grid." } } },
   { usage = { input = 1000, output = 250, cost_micros = 8000 } },
 ]
@@ -232,7 +224,6 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "PRD proposed for approval" }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Fernleaf is ready: the site, the copy and the PRD are in.", coverage = [{ requirement = "Launch Fernleaf", spec = "specs/brief.md#launch", met = true, how = "Reviewed the site, launch copy and proposed PRD." }] } } },
   { usage = { input = 1200, output = 200, cost_micros = 12000 } },
 ]
@@ -250,7 +241,6 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Smoke tests pass." }
 repeat = true
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { usage = { input = 500, output = 50, cost_micros = 1000 } },
 ]
 

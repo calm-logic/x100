@@ -30,9 +30,9 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Lead\n", input_contains = "Report on: " }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Reviewed: " }
 repeat = true
-steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]
+steps = [{ text = "noted" }]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n" }
@@ -50,9 +50,9 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Dev\n", input_contains = "Report on: " }
+when = { start_pack_contains = "NAME: Dev\n", input_contains = "Reviewed: " }
 repeat = true
-steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]
+steps = [{ text = "noted" }]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Dev\n" }

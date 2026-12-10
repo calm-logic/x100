@@ -126,7 +126,7 @@ steps = [
 when = {{ start_pack_contains = "NAME: Tech\n", input_contains = "Site re" }}
 repeat = true
 steps = [
-  {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
+  {{ call = {{ review = {{ task = "{{{{input:Reviewed}}}}", verdict = "accept" }} }} }},
   # Landed in the accept, the work is on main and the report goes up; still checked, the report
   # is refused and the wait lasts until the landing's word comes.
   {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "The site is built." }} }} }},
@@ -137,7 +137,7 @@ steps = [
 when = {{ start_pack_contains = "NAME: Tech\n", input_contains = "Site written." }}
 repeat = true
 steps = [
-  {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
+  {{ call = {{ review = {{ task = "{{{{input:Reviewed}}}}", verdict = "accept" }} }} }},
   # Landed in the accept, the work is on main and the report goes up; still checked, the report
   # is refused and the wait lasts until the landing's word comes.
   {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "The site is built." }} }} }},
@@ -149,7 +149,7 @@ steps = [
 when = {{ start_pack_contains = "NAME: Lead\n", input_contains = "The site is built." }}
 repeat = true
 steps = [
-  {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
+  {{ call = {{ review = {{ task = "{{{{input:Reviewed}}}}", verdict = "accept" }} }} }},
   {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Shipped." }} }} }},
 ]
 
@@ -840,7 +840,6 @@ fn second_task_script() -> String {
     let busy = r#"[[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Site written." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { delegate = { reuse = "{{site.run}}", task = { new = { title = "Write the notes", ask = "Notes.", attachments = [] } }, effort = "low" } }, save = "notes" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Notes next.", done = 50 } } } },
 ]
@@ -1359,10 +1358,10 @@ steps = [
 
 # The lead accepts a report and waits for its merge before it reports its own task.
 [[turn]]
-when = {{ start_pack_contains = "NAME: Tech\n", input_contains = "Report on: " }}
+when = {{ start_pack_contains = "NAME: Tech\n", input_contains = "Reviewed: " }}
 repeat = true
 steps = [
-  {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
+  {{ call = {{ review = {{ task = "{{{{input:Reviewed}}}}", verdict = "accept" }} }} }},
   # Landed in the accept, the work is on main and the report goes up; still checked, the report
   # is refused and the wait lasts until the landing's word comes.
   {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "The site is built." }} }} }},
@@ -1401,7 +1400,7 @@ steps = [
 when = {{ start_pack_contains = "NAME: Lead\n", input_contains = "The site is built." }}
 repeat = true
 steps = [
-  {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
+  {{ call = {{ review = {{ task = "{{{{input:Reviewed}}}}", verdict = "accept" }} }} }},
   {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Shipped." }} }} }},
 ]
 

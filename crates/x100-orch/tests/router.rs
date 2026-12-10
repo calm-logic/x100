@@ -87,9 +87,9 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Lead\n", input_contains = "Report on: " }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Reviewed: " }
 repeat = true
-steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]
+steps = [{ text = "noted" }]
 
 # Anything else the project lead is told, such as an agent waiting for a connection, it notes.
 [[turn]]

@@ -111,10 +111,9 @@ repeat = true
 steps = [{ text = "Noted." }]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "A report on" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A review of" }
 repeat = true
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The site lands.", done = 80 } } } },
 ]
 
@@ -122,7 +121,6 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "The site is built." }
 repeat = true
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped.", coverage = [{ spec = "specs/request.md#request", requirement = "Ship the page", met = true, how = "Accepted the worker change after it landed." }] } } },
 ]
 
@@ -483,10 +481,9 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "Report on: " }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Reviewed: " }
 repeat = true
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The site's merge is checked.", done = 80 } } } },
 ]
 
@@ -524,7 +521,6 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "The site is built." }
 repeat = true
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped.", coverage = [{ spec = "specs/request.md#request", requirement = "Ship the page", met = true, how = "Accepted the worker change after it landed." }] } } },
 ]
 

@@ -51,7 +51,6 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Written." }
 repeat = true
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done.", no_evidence = "This test has no browser." } } },
 ]
 
@@ -85,7 +84,6 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Site written." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { text = "Holding it here." },
 ]
 

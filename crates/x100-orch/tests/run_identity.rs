@@ -58,7 +58,6 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Fixed D1-D4." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { message = { to = { agent = "{{input:From}}" }, body = "Start D5 with the parser.", attachments = [] } } },
   { call = { delegate = { reuse = "{{d1.run}}", task = { new = { title = "Fix D5-D9", ask = "Fix defects D5 to D9.", attachments = [] } }, effort = "low" } }, save = "b" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Implementer has D5-D9.", done = 60 } } } },
@@ -67,7 +66,6 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Fixed D5-D9." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Both are in.", done = 90 } } } },
 ]
 "#;

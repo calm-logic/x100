@@ -30,14 +30,14 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Feature R is done." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = { send_back = { note = "X needs a follow-up part." } } } } },
+  { call = { review = { task = "{{input:Reviewed}}", verdict = { send_back = { note = "X needs a follow-up part." } } } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "R is back with Tech.", done = 50 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Feature R is done." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { text = "noted" },
 ]
 
 # R is back with Tech: it raises X' under R.
@@ -61,7 +61,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Part Z, first try." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = { send_back = { note = "Z needs polish." } } } } },
+  { call = { review = { task = "{{input:Reviewed}}", verdict = { send_back = { note = "Z needs polish." } } } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder polishes Z.", done = 60 } } } },
 ]
 
@@ -71,7 +71,6 @@ steps = [
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Coder: done." }
 repeat = true
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Feature R is done." } } },
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The parts land.", done = 70 } } } },
@@ -324,7 +323,6 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "The list is added." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { delegate = { name = "Coder", task = { new = { title = "Change the list", ask = "@ASK@", attachments = [] } }, effort = "low" } }, save = "b" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder changes the list.", done = 40 } } } },
 ]
@@ -332,7 +330,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "The list is changed." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { text = "noted" },
 ]
 
 [[turn]]
@@ -464,7 +462,7 @@ steps = [
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Colour picked." }
 repeat = true
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { text = "noted" },
 ]
 
 [[turn]]

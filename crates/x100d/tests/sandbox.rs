@@ -47,7 +47,6 @@ steps = [
 when = { start_pack_contains = "NAME: Ops\n", input_contains = "File written." }
 repeat = true
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The file is shipped." } } },
 ]
 
@@ -58,7 +57,6 @@ when = { input_contains = "The file is shipped." }
 repeat = true
 steps = [
   { run = "git add -A && git -c user.name=project-lead -c user.email=project-lead@x100 commit -qm 'the project lead, by itself' && (git update-ref refs/x100/planted HEAD 2>/dev/null && echo moved-an-x100-ref || echo x100-ref-held)" },
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped.", coverage = [{ spec = "specs/request.md#request", requirement = "Ship the page", met = true, how = "Accepted the worker change after it landed." }] } } },
 ]
 

@@ -44,7 +44,7 @@ repeat = true
 steps = [{ text = "about to crash" }, { crash = 4 }]
 
 [[turn]]
-when = { input_contains = "Report on: " }
+when = { input_contains = "Reviewed: " }
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The crasher's report is in.", coverage = [{ spec = "specs/request.md#request", requirement = "Hand work between connections", met = true, how = "The work described by the task reached the reported state." }] } } },

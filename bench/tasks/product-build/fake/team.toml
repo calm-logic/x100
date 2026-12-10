@@ -68,7 +68,6 @@ when = { start_pack_contains = "NAME: Lead\n", input_contains = "Built." }
 repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The round's work is in.", coverage = [{ requirement = "Office book lending", spec = "specs/request.md#request", met = true, how = "Reviewed the accepted round changes." }] } } },
 ]
 
@@ -115,7 +114,6 @@ when = { input_contains = "Done: " }
 repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Built." } } },
 ]
 

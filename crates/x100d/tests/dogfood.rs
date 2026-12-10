@@ -35,10 +35,9 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "Report on: " }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Reviewed: " }
 repeat = true
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The change's merge is checked.", done = 80 } } } },
 ]
 
@@ -69,7 +68,6 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "The change is in." }
 repeat = true
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   # A merge whose check passed before, on the same files, lands in the accept itself, and the
   # report goes up; one still checked refuses the report, and the wait lasts until it lands.
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped.", coverage = [{ spec = "specs/request.md#request", requirement = "Build and land the workspace change", met = true, how = "The Rust worker ran the checks and Tech accepted its landing." }] } } },

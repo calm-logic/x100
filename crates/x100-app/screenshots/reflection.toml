@@ -52,7 +52,6 @@ when = { start_pack_contains = "NAME: Tech\n", input_contains = "Wrote books.txt
 repeat = true
 steps = [
   { usage = { input = 100000, output = 10000 } },
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The books are in." } } },
 ]
 
@@ -61,7 +60,6 @@ when = { start_pack_contains = "NAME: Lead\n", input_contains = "The books are i
 repeat = true
 steps = [
   { usage = { input = 100000, output = 10000 } },
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The books are in.", coverage = [{ requirement = "Record the request", spec = "specs/request.md#request", met = true, how = "Read the request spec." }] } } },
 ]
 

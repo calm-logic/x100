@@ -37,7 +37,7 @@ repeat = true
 steps = [{ text = "sending" }, { crash = 4 }]
 
 [[turn]]
-when = { input_contains = "Report on: " }
+when = { input_contains = "Reviewed: " }
 repeat = true
 steps = [
   { call = { schedule = { when = { once = { at = 1795000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Look again." } } } }, save = "later" },

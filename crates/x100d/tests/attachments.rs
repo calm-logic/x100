@@ -31,9 +31,8 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Lead\n", input_contains = "A report on Read the plan" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "A review of Read the plan" }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   # The merge lands in the accept, so the report goes up in the same turn.
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Read.", coverage = [{ spec = "specs/request.md#request", requirement = "Read the plan", met = true, how = "Tech reported the attached plan as evidence." }] } } },
 ]

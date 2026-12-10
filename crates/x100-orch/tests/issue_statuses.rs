@@ -33,7 +33,6 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Feature R is done." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "R is in.", done = 90 } } } },
 ]
@@ -49,14 +48,13 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "X, first try." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = { send_back = { note = "Polish X." } } } } },
+  { call = { review = { task = "{{input:Reviewed}}", verdict = { send_back = { note = "Polish X." } } } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder polishes X.", done = 40 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "X, second try." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   # Landed in the accept, X was R's last open work: Tech reports R.
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Feature R is done." } } },
 ]

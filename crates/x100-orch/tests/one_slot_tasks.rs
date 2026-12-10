@@ -34,7 +34,6 @@ const REVIEW: &str = r#"
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Coder finished B." }
 steps = [
-  { call = { review = { task = "{{b.task}}", verdict = "accept" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Merged A, then B.", done = 60 } } } },
 ]
 "#;
@@ -50,7 +49,6 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Coder finished A." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { delegate = { reuse = "{{a.run}}", task = { new = { title = "Feature B", ask = "Build feature B.", attachments = [] } }, effort = "low" } }, save = "b" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder has B.", done = 40 } } } },
 ]
@@ -281,7 +279,6 @@ const RESTART_CODER: &str = r#"
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "It took a restart." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "A is in.", done = 50 } } } },
 ]
 

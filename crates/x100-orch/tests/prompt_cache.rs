@@ -54,20 +54,20 @@ steps = [
 ]
 
 [[turn]]
-when = {{ system_pack_contains = "NAME: Lead\n", input_contains = "Report on: ", resumed = true }}
+when = {{ system_pack_contains = "NAME: Lead\n", input_contains = "Reviewed: ", resumed = true }}
 repeat = true
 steps = [
   {{ usage = {{ input = 100, output = 50, cache_read = 1400 }} }},
-  {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
+  {{ call = {{ review = {{ task = "{{{{input:Reviewed}}}}", verdict = "accept" }} }} }},
   {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Built." }} }} }},
 ]
 
 [[turn]]
-when = {{ system_pack_contains = "NAME: Lead\n", input_contains = "Report on: ", resumed = false }}
+when = {{ system_pack_contains = "NAME: Lead\n", input_contains = "Reviewed: ", resumed = false }}
 repeat = true
 steps = [
   {{ usage = {{ input = 1200, output = 50, cache_read = 0 }} }},
-  {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
+  {{ call = {{ review = {{ task = "{{{{input:Reviewed}}}}", verdict = "accept" }} }} }},
   {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Built." }} }} }},
 ]
 
@@ -226,10 +226,9 @@ steps = [
 ]
 
 [[turn]]
-when = { system_pack_contains = "NAME: Lead\n", input_contains = "Report on: " }
+when = { system_pack_contains = "NAME: Lead\n", input_contains = "Reviewed: " }
 repeat = true
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Built." } } },
 ]
 "#;
@@ -344,10 +343,9 @@ steps = [
 ]
 
 [[turn]]
-when = { system_pack_contains = "NAME: Lead\n", input_contains = "Report on: " }
+when = { system_pack_contains = "NAME: Lead\n", input_contains = "Reviewed: " }
 repeat = true
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Built." } } },
 ]
 
@@ -550,10 +548,10 @@ steps = [
 ]
 
 [[turn]]
-when = {{ system_pack_contains = "NAME: Lead\n", input_contains = "Report on: " }}
+when = {{ system_pack_contains = "NAME: Lead\n", input_contains = "Reviewed: " }}
 repeat = true
 steps = [
-  {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
+  {{ call = {{ review = {{ task = "{{{{input:Reviewed}}}}", verdict = "accept" }} }} }},
   {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Built." }} }} }},
 ]
 "#

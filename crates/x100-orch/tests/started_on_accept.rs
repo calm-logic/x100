@@ -363,7 +363,6 @@ steps = [
   { call = { task = { raise = { title = "Shop", ask = "Ship the shop.", attachments = [] } } }, save = "shop" },
   { call = { delegate = { name = "Coder", task = { new = { title = "Part X", ask = "Build X.", attachments = [], parent = "{{shop.task}}" } }, effort = "low" } }, save = "x" },
   { call = { wait = { task = "{{shop.task}}", progress = { note = "Coder has X." } } } },
-  { call = { review = { task = "{{x.task}}", verdict = "accept" } } },
   { call = { report = { task = "{{shop.task}}", outcome = "completed", summary = "The shop is in.", no_evidence = "Nothing to show." } } },
 ]
 

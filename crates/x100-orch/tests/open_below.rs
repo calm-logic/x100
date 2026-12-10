@@ -37,7 +37,6 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "The page is built." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The page is made." } } },
 ]
 
@@ -58,7 +57,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "No list." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = { discard = { reason = "The builder's task was given up." } } } } },
+  { call = { review = { task = "{{input:Reviewed}}", verdict = { discard = { reason = "The builder's task was given up." } } } } },
 ]
 "#;
 

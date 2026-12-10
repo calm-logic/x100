@@ -68,14 +68,12 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Evidence: todo-page.gif" }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The todo feature is built." } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Evidence: todo-page.gif" }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The todo page is built." } } },
 ]
 
@@ -234,14 +232,12 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "No evidence" }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done, unrecorded." } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Done, unrecorded." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done, unrecorded." } } },
 ]
 
@@ -345,14 +341,12 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Verified unit tests pass." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Atomic feature verified." } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Atomic feature verified." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done." } } },
 ]
 

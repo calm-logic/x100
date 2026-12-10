@@ -77,14 +77,12 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "The synced page is changed." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The synced change is built." } } },
 ]
 
 [[turn]]
 when = { input_contains = "The synced change is built." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Synced.", coverage = [{ spec = "specs/request.md#request", requirement = "Change the page", met = true, how = "Accepted the page worker’s change to index.html." }] } } },
 ]
 
@@ -115,7 +113,6 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "The page is changed." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The change is built." } } },
 ]
 
@@ -123,7 +120,6 @@ steps = [
 [[turn]]
 when = { input_contains = "The change is built." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { deploy = {} } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Changed.", coverage = [{ spec = "specs/request.md#request", requirement = "Change the page", met = true, how = "Accepted the page worker’s change to index.html." }] } } },
   { call = { deploy = {} } },

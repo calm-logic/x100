@@ -66,9 +66,9 @@ repeat = true
 steps = [{ run = "ls %ALBUM% 2>&1; cat %PHOTO% 2>&1; echo MARK-lead-again" }]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Lead\n", input_contains = "Report on: " }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Reviewed: " }
 repeat = true
-steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]
+steps = [{ text = "noted" }]
 
 [[turn]]
 when = { input_contains = "OTHER-TEST" }
@@ -859,10 +859,9 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "Report on: " }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Reviewed: " }
 repeat = true
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Checked.", done = 80 } } } },
 ]
 

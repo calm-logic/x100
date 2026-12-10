@@ -47,14 +47,12 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Page written." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The page is built." } } },
 ]
 
 [[turn]]
 when = { input_contains = "The page is built." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The page is made." } } },
 ]
 
@@ -84,14 +82,12 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: List\n", input_contains = "Helper wrote the list." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The list is written." } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "The list is written." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The list is in." } } },
 ]
 
@@ -123,14 +119,12 @@ steps = [
 [[turn]]
 when = { input_contains = "Routes written." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The API is built." } } },
 ]
 
 [[turn]]
 when = { input_contains = "The API is built." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The API is in." } } },
 ]
 "#;

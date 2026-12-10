@@ -111,7 +111,6 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "The form asks for an email." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The waitlist form is in." } } },
 ]
 
@@ -122,7 +121,6 @@ steps = [{ text = "Noted." }]
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "The waitlist form is in." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The waitlist is live." } } },
 ]
 "##;

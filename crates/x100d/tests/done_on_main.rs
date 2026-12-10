@@ -24,9 +24,8 @@ steps = [{ call = { task = { raise = { title = "SHIP", ask = "{{input}}", attach
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Lead\n", input_contains = "A report on Ship the page" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "A review of Ship the page" }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "shipped.txt is in.", coverage = [{ spec = "specs/request.md#request", requirement = "Ship a page", met = true, how = "The page worker wrote shipped.txt and the change landed on main." }] } } },
 ]
 
@@ -39,14 +38,13 @@ steps = [
 
 # Tech reads the report that answered its wait and ends its turn there.
 [[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "A report on Write the page" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A review of Write the page" }
 steps = [{ text = "Waiting on the page." }]
 
 # The nudge: Tech accepts the report it read, whose merge lands in the accept, and reports.
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "neither reported nor waited on" }
 steps = [
-  { call = { review = { task = "{{page.task}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The page is in." } } },
 ]
 

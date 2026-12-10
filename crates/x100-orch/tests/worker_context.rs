@@ -41,14 +41,12 @@ steps = [
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Fixed D1-D4." }
 steps = [
   { call = { delegate = { name = "Implementer", task = { new = { title = "Fix D5-D9", ask = "Fix defects D5 to D9.", attachments = [] } }, effort = "low" } } },
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Implementer has D5-D9.", done = 60 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "A report on Fix D5-D9" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A review of Fix D5-D9" }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Both rounds are in.", done = 90 } } } },
 ]
 

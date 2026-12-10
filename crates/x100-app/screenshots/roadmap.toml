@@ -49,8 +49,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "The landing page is up." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { task = { raise = { title = "Add a newsletter link", ask = "Under the hero.", attachments = [], parent = "{{input:Report on}}" } } } },
+  { call = { task = { raise = { title = "Add a newsletter link", ask = "Under the hero.", attachments = [], parent = "{{input:Reviewed}}" } } } },
   { call = { delegate = { name = "Forms", task = { new = { title = "Waitlist form", ask = "Collect emails before launch.", attachments = [], parent = "{{input:Current task}}" } }, effort = "low" } }, save = "form" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waitlist form with Forms.", done = 30 } } } },
 ]
@@ -67,7 +66,6 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "No copy yet." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { delegate = { name = "Ops", task = { new = { title = "Deploy", ask = "Put the shop online.", attachments = [], parent = "{{input:Current task}}" } }, effort = "low" } } },
   { call = { post = { to = "lead", text = "Forest greens or ocean blues for the shop?", attachments = [] } }, save = "question" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Deploy with Ops; waiting on the palette.", done = 50 } } } },
@@ -90,7 +88,6 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Site\n", input_contains = "The landing page is built." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The landing page is up.", no_evidence = "This scenario records nothing." } } },
 ]
 
@@ -139,14 +136,12 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Web\n", input_contains = "The todo page is built and recorded." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The todo feature is built." } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "The todo feature is built." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { post = { to = "lead", text = "The todo page is built and recorded. Anything to change?", attachments = [] } }, save = "question" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on the builder.", done = 90 } } } },
 ]

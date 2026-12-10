@@ -91,7 +91,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "Report on: " }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Reviewed: " }
 repeat = true
 steps = [
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
@@ -110,27 +110,24 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "A report on Feature A" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A review of Feature A" }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { delegate = { name = "Coder", task = { new = { title = "Feature B", ask = "Build it.", attachments = [] } }, effort = "low" } } },
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder has B.", done = 50 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "A report on Feature B" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A review of Feature B" }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { delegate = { name = "Coder", task = { new = { title = "Feature C", ask = "Build it.", attachments = [] } }, effort = "low" } } },
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder has C.", done = 50 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "A report on Feature C" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A review of Feature C" }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "A, B and C are in.", done = 50 } } } },
 ]
@@ -144,18 +141,16 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "A report on Feature D" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A review of Feature D" }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { delegate = { name = "Tester", task = { new = { title = "Feature E", ask = "Build it.", attachments = [] } }, effort = "low" } } },
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tester has E.", done = 50 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "A report on Feature E" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A review of Feature E" }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "D and E are in.", done = 50 } } } },
 ]

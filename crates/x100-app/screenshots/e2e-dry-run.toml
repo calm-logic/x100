@@ -96,7 +96,6 @@ http.createServer((req, res) => {
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "The API is written" }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { delegate = { name = "UI", task = { new = { title = "Write the UI", ask = "index.html, inline CSS and JavaScript, keeping the todos through /api/todos as server.js serves it.", attachments = [] } }, effort = "low" } }, save = "ui" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The API is in; the UI is with its worker.", done = 50 } } } },
   { usage = { input = 2000, output = 400, cost_micros = 4000 } },
@@ -157,7 +156,6 @@ draw();
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "The UI is written" }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The todo app is built: server.js keeps the todos and serves index.html, which uses it." } } },
   { usage = { input = 2000, output = 250, cost_micros = 3500 } },
 ]
@@ -165,7 +163,6 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "The todo app is built" }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { task = { update = { task = "{{input:Current task}}", progress = { note = "The API and the UI are in.", done = 95 } } } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The todo app is built: server.js keeps the todos and serves index.html, which uses it. Run node server.js.", coverage = [{ requirement = "Todo list with a small API", spec = "specs/request.md#request", met = true, how = "Reviewed the UI and API changes together." }] } } },
   { usage = { input = 2200, output = 300, cost_micros = 4000 } },
@@ -253,7 +250,6 @@ draw();
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Clear completed is in" }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The Clear completed button is in." } } },
   { usage = { input = 1800, output = 200, cost_micros = 3000 } },
 ]
@@ -261,7 +257,6 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "The Clear completed button is in" }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { task = { update = { task = "{{input:Current task}}", progress = { note = "Clear completed accepted.", done = 90 } } } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Added a Clear completed button. Deploying it now." } } },
   { call = { deploy = {} } },

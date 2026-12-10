@@ -297,13 +297,12 @@ steps = [
 ]
 
 [[turn]]
-when = { system_pack_contains = "NAME: Lead\n", input_contains = "Report on: ", resumed = true }
+when = { system_pack_contains = "NAME: Lead\n", input_contains = "Reviewed: ", resumed = true }
 repeat = true
 steps = [
   { text = "FIRST-LEASE-ANSWER", source = "claude:s:text:u-1" },
   { usage = { input = 1000, output = 100 }, source = "claude:s:usage:msg_1" },
   { usage = { input = 100, output = 50 }, source = "claude:s:usage:msg_2" },
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Built." } } },
 ]
 

@@ -48,8 +48,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Coder's first try." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { wait = { task = "{{input:Report on}}", progress = { note = "Merging Coder's work.", done = 40 } } } },
+  { call = { wait = { task = "{{input:Reviewed}}", progress = { note = "Merging Coder's work.", done = 40 } } } },
 ]
 
 [[turn]]
@@ -61,8 +60,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Coder fixed it." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { wait = { task = "{{input:Report on}}", progress = { note = "Merging Coder's fix.", done = 70 } } } },
+  { call = { wait = { task = "{{input:Reviewed}}", progress = { note = "Merging Coder's fix.", done = 70 } } } },
 ]
 
 [[turn]]

@@ -47,10 +47,9 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "A report on" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A review of" }
 repeat = true
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting for the check.", done = 80 } } } },
 ]
 

@@ -92,15 +92,13 @@ steps = [
 when = { start_pack_contains = "NAME: Platform\n", input_contains = "Coder finished" }
 repeat = true
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { wait = { task = "{{input:Report on}}", progress = { note = "Merging Coder's work.", done = 60 } } } },
+  { call = { wait = { task = "{{input:Reviewed}}", progress = { note = "Merging Coder's work.", done = 60 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Platform ships it." }
 repeat = true
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Merging Platform's work.", done = 70 } } } },
 ]
 

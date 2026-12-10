@@ -40,7 +40,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Lead\n", input_contains = "Report on: " }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Reviewed: " }
 repeat = true
 steps = [
   { call = { post = { to = "lead", text = "HANDLED IN THE SAME TURN", attachments = [] } } },

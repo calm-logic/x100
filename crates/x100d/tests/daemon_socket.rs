@@ -281,10 +281,10 @@ steps = [
 ]
 
 [[turn]]
-when = {{ start_pack_contains = "NAME: Tech\n", input_contains = "A report on" }}
+when = {{ start_pack_contains = "NAME: Tech\n", input_contains = "A review of" }}
 repeat = true
 steps = [
-  {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
+  {{ call = {{ review = {{ task = "{{{{input:Reviewed}}}}", verdict = "accept" }} }} }},
   {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "Waiting for the check.", done = 80 }} }} }} }},
 ]
 
@@ -299,7 +299,7 @@ steps = [
 when = {{ start_pack_contains = "NAME: Lead\n", input_contains = "The site is built." }}
 repeat = true
 steps = [
-  {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
+  {{ call = {{ review = {{ task = "{{{{input:Reviewed}}}}", verdict = "accept" }} }} }},
   {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Shipped." }} }} }},
 ]
 

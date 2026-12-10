@@ -442,10 +442,10 @@ steps = [
 ]
 
 [[turn]]
-when = { input_contains = "Report on: " }
+when = { input_contains = "Reviewed: " }
 repeat = true
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { text = "noted" },
 ]
 "#;
 

@@ -43,8 +43,8 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Converter written." }
 steps = [
-  { call = { read_merge_request = { task = "{{input:Report on}}" } } },
-  { call = { read_merge_request = { task = "{{input:Report on}}", file = "convert.py" } } },
+  { call = { read_merge_request = { task = "{{input:Reviewed}}" } } },
+  { call = { read_merge_request = { task = "{{input:Reviewed}}", file = "convert.py" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Reading the work.", done = 50 } } } },
 ]
 
