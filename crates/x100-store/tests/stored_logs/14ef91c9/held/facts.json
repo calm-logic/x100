@@ -4,7 +4,7 @@
     "credentials": {},
     "events": 8,
     "harnesses": {
-      "hns_01M6SBQ500SFXB9KX9TK2WMZK0": {
+      "hns_01M6SBQ500TYVEZN5GRPY0ZXPP": {
         "kind": {
           "custom": {
             "name": "fake-anthropic"
@@ -20,14 +20,14 @@
     },
     "jobs": {},
     "machines": {
-      "mch_01M6SBQ500A8J9X19F650WY5S3": {
+      "mch_01M6SBQ500GKDPWS3BCBE2355X": {
         "cap": 16,
         "harnesses": 1,
         "name": "local"
       }
     },
     "projects": [
-      "prj_01M6SBQ50061EJ5GCFTG7H4MNZ"
+      "prj_01M6SBQ500N7A6VEYD5YMEDSZ5"
     ],
     "settings": {
       "accounts": [],
@@ -101,23 +101,23 @@
     }
   },
   "projects": {
-    "prj_01M6SBQ50061EJ5GCFTG7H4MNZ": {
+    "prj_01M6SBQ500N7A6VEYD5YMEDSZ5": {
       "actions": {
-        "act_01M6SBQ500RQQZKV79KFTRC2GW": {
-          "agent": "agt_01M6SBQ500WQ8J9AYA3GTYR7KQ",
+        "act_01M6SBQ500PAF2ZMTZQ194PJWY": {
+          "agent": "agt_01M6SBQ500RR7YB1ZPFGEW40DW",
           "error": null,
           "request": "egress",
           "state": "Held"
         },
-        "act_01M6SBQ500ZY04NHB5KX3GMH1E": {
-          "agent": "agt_01M6SBQ500WQ8J9AYA3GTYR7KQ",
+        "act_01M6SBQ500VBG4KE51G8D4QD5Q": {
+          "agent": "agt_01M6SBQ500RR7YB1ZPFGEW40DW",
           "error": null,
           "request": "egress",
           "state": "CarriedOut"
         }
       },
       "agents": {
-        "agt_01M6SBQ500WQ8J9AYA3GTYR7KQ": {
+        "agt_01M6SBQ500RR7YB1ZPFGEW40DW": {
           "connections": 2,
           "cost": 0,
           "name": "Lead",
@@ -135,12 +135,12 @@
       ],
       "code_dir": "/work/test/restarted",
       "connections": {
-        "run_01M6SBQ500YMZCG9NB8DT3SPTP/1": {
+        "run_01M6SBQ500QNWFT45QCXN9JZG1/1": {
           "accepted": true,
-          "agent": "agt_01M6SBQ500WQ8J9AYA3GTYR7KQ",
+          "agent": "agt_01M6SBQ500RR7YB1ZPFGEW40DW",
           "cost": 0,
           "ended": true,
-          "harness": "hns_01M6SBQ500SFXB9KX9TK2WMZK0",
+          "harness": "hns_01M6SBQ500TYVEZN5GRPY0ZXPP",
           "launched": true,
           "model": "fake-small",
           "purpose": "lead",
@@ -149,12 +149,12 @@
           "turns": 1,
           "why": "wake"
         },
-        "run_01M6SBQ500YMZCG9NB8DT3SPTP/2": {
+        "run_01M6SBQ500QNWFT45QCXN9JZG1/2": {
           "accepted": true,
-          "agent": "agt_01M6SBQ500WQ8J9AYA3GTYR7KQ",
+          "agent": "agt_01M6SBQ500RR7YB1ZPFGEW40DW",
           "cost": 0,
           "ended": true,
-          "harness": "hns_01M6SBQ500SFXB9KX9TK2WMZK0",
+          "harness": "hns_01M6SBQ500TYVEZN5GRPY0ZXPP",
           "launched": true,
           "model": "fake-small",
           "purpose": "lead",
@@ -170,32 +170,32 @@
       "homebox": false,
       "intent": "",
       "jobs": {
-        "job_01M6SBQ500TFKTY99KHJ1X48K0": {
+        "job_01M6SBQ500CK9YVEFR4R5S1CEV": {
           "does": "routine",
           "fired": 0,
           "state": "Cancelled"
         },
-        "job_01M6SBQ500ZMTFYS4NFEK3CVP4": {
+        "job_01M6SBQ500YGRVPKFZC649F3V9": {
           "does": "routine",
           "fired": 0,
           "state": "Cancelled"
         }
       },
-      "lead": "agt_01M6SBQ500WQ8J9AYA3GTYR7KQ",
+      "lead": "agt_01M6SBQ500RR7YB1ZPFGEW40DW",
       "messages": {
-        "msg_01M6SBQ500M378H4BWGQFP3K3F": {
-          "attachments": 0,
-          "body": "DEPLOY\nPort: 46428",
-          "in_reply_to": null,
-          "reply": null,
-          "route": "builder_to_lead"
-        },
-        "msg_01M6SBQ500YR5B64VF80FWPG0N": {
+        "msg_01M6SBQ500QBV1ZQQXFDX07WPX": {
           "attachments": 0,
           "body": "The project lead ended its turns without answering \"DEPLOY\". Ask again, or see the Log for what it did.",
           "in_reply_to": null,
           "reply": null,
           "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ500Z8Z3J6B5BAE8QPBV": {
+          "attachments": 0,
+          "body": "DEPLOY\nPort: 45860",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_lead"
         }
       },
       "name": "restarted",
@@ -204,7 +204,7 @@
       "repository": null,
       "settings": {
         "allowed": [
-          "hns_01M6SBQ500SFXB9KX9TK2WMZK0"
+          "hns_01M6SBQ500TYVEZN5GRPY0ZXPP"
         ],
         "ask_me_about": "high_risk_only",
         "budget": 100000000,
@@ -236,7 +236,7 @@
       "tasks": {},
       "terminals": {},
       "thread_items": {
-        "agt_01M6SBQ500WQ8J9AYA3GTYR7KQ": {
+        "agt_01M6SBQ500RR7YB1ZPFGEW40DW": {
           "action": 8,
           "connection_started": 2,
           "input": 6,
