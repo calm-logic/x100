@@ -373,10 +373,6 @@ pub fn fernleaf() -> Fernleaf {
         b.report(dm, copy, "Launch copy written; no email was sent.")
     });
     b.went_idle(marketing);
-    let reading = b.review_lease(copy, sonnet(), Effort::Low);
-    b.turn(reading, 10_000, |_| {});
-    let reader = b.agent_of(reading);
-    b.went_idle(reader);
 
     let mut budget_question = question;
     let merge = b.review_turn(smoke, sonnet(), Effort::Low, 20_000, |b, rv| {

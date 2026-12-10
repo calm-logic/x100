@@ -1504,27 +1504,51 @@ mod tests {
                 )),
             },
         );
-        let reviewer = match p
-            .task(f.copy)
-            .unwrap()
-            .state
-            .assignment()
-            .unwrap()
-            .delegator
-        {
-            Party::Agent(a) => Actor::Agent(a),
-            Party::Builder => Actor::Builder,
-        };
-        apply(
-            &mut p,
-            reviewer,
+        let review = p.review_run_on(f.copy).unwrap().run.clone();
+        let lease = x100_core::run::Lease::first(review.id);
+        let reviewing = x100_core::run::LeaseStart::NewTask { task: f.copy };
+        let grant = x100_core::testing::grant(x100_core::testing::sonnet(), Effort::Low, reviewing);
+        let given = p.agent(review.agent).unwrap().inbox.waiting().collect();
+        let turn = [
+            ProjectEvent::Run {
+                run: review.id,
+                event: x100_core::run::RunEvent::LeaseGranted {
+                    generation: lease.generation,
+                    grant,
+                },
+            },
+            ProjectEvent::Lease {
+                lease,
+                event: x100_core::run::LeaseEvent::TurnStarted { given },
+            },
             ProjectEvent::Task {
                 task: f.copy,
                 event: TaskEvent::Reviewed(Verdict::Discard {
                     reason: "Too long.".into(),
                 }),
             },
-        );
+            ProjectEvent::Lease {
+                lease,
+                event: x100_core::run::LeaseEvent::TurnEnded,
+            },
+            ProjectEvent::Agent {
+                agent: review.agent,
+                event: x100_core::agent::AgentEvent::WentIdle,
+            },
+            ProjectEvent::Lease {
+                lease,
+                event: x100_core::run::LeaseEvent::Retired(
+                    x100_core::run::RetireReason::AssignmentEnded,
+                ),
+            },
+            ProjectEvent::Agent {
+                agent: review.agent,
+                event: x100_core::agent::AgentEvent::Retired,
+            },
+        ];
+        for event in turn {
+            apply(&mut p, Actor::Agent(review.agent), event);
+        }
         (f, p, idle)
     }
 

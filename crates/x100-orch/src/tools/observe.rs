@@ -7,7 +7,7 @@ use x100_core::task::{ReviewState, TaskState};
 use x100_core::task_search;
 use x100_core::tool::Subject;
 
-use super::{At, Refusal, who};
+use super::{At, Refusal, reviewer, who};
 
 pub(super) struct Observed {
     pub finished: bool,
@@ -80,12 +80,12 @@ fn task_state(at: &At, task: TaskId) -> Result<Observed, Refusal> {
                 who(at.state, Party::Agent(a.assignee))
             ),
         ),
-        TaskState::InReview(a, _, ReviewState::Requested) => (
+        TaskState::InReview(_, _, ReviewState::Requested) => (
             false,
             format!(
                 "it is reported and {} reviews it: it ends when that review accepts it and it \
                  lands on main",
-                who(at.state, a.reviewer())
+                reviewer(at.state, task).unwrap_or_default()
             ),
         ),
         TaskState::InReview(a, _, ReviewState::ChangesRequested(_)) => (

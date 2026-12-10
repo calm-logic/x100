@@ -729,7 +729,11 @@ fn review_discard_closes_task_without_merge_and_update_project_settings_is_tier1
             .unwrap()
             .items
             .values()
-            .any(|i| *i == x100_core::inbox::InboxItem::Reviewed { task: s.f.api }),
+            .any(|i| matches!(
+                i,
+                x100_core::inbox::InboxItem::Reviewed { task, verdict: Verdict::Discard { .. }, .. }
+                    if *task == s.f.api
+            )),
         "the delegator hears the discard at once"
     );
     let rec = after.task(s.f.api).unwrap();
@@ -893,10 +897,13 @@ fn a_delegator_hands_a_task_it_holds_with_nothing_under_it_to_a_fresh_agent() {
             _ => None,
         })
         .collect();
-    assert_eq!(
-        delivered,
-        vec![(polisher, InboxItem::Reviewed { task: footer })],
-        "only the delegator hears, and only the verdict after the merge"
+    assert!(
+        matches!(
+            &delivered[..],
+            [(to, InboxItem::Reviewed { task, verdict: Verdict::Accept, .. })]
+                if *to == polisher && *task == footer
+        ),
+        "only the delegator hears, and only the verdict after the merge: {delivered:?}"
     );
     s.state = r.folds(reviewer, &accept);
     let done = s.state.task(footer).unwrap();

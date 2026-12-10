@@ -5,6 +5,34 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **K5d repair, after review (2026-12-10).** On `t3/12578093` after 33e1fe4c, the eight fixes an independent review
+  of K5d asked for.
+  - A Review run whose turn ends with no verdict is nudged in a review's own words, and after
+    `turns_without_progress` such turns its run, lease and agent end and a fresh Review run gets the report in the
+    same commit, once per report (`turns::review_replaced`). The fresh run's start pack says a run before it closed
+    with no verdict. A second silent run stays, and the watchdog's text to the delegator now names only what it can
+    do: cancel the task, or carry on. Tests: `review_runs.rs` (nudged then a verdict; silent, then a fresh run gives
+    the one verdict the delegator hears) and `watchdog.rs`, which now asserts the replacement before the delegator is
+    told. The Fernleaf fixture's launch copy Review run is opened and not yet started again, with no turn.
+  - A Review agent retires in the commit that ends its turn, with its lease, and the watchdog's immediate rule for
+    review-only agents is gone. `fernleaf` `the_run_is_the_same_every_time` passed 20 of 20 in repeated runs at a
+    load near 2. It was not run on e2948af3 for comparison, and no stress loop was run.
+  - `Reviewed` carries the Review run and the verdict, and its text reads them from the item, so a later report does
+    not change it (`pack/items.rs` `reviewed`; test in `pack/tests.rs`). Stored shapes changed with no migration, and
+    the fixtures were written again.
+  - A Review run ranks as in flight, so an allowance window holding new work never holds it (`x100-router`
+    `rank.rs`; test in `x100-router/tests/capacity.rs`; x100d's `capacity` test now has the review run at once and
+    queues Dev's turn to hear the verdict).
+  - The fake harness adds its shared accepting review turn only to a script with no review turn of its own, so an
+    explicit review turn that fails to match fails its test. Six orchestrator scripts and the roadmap screenshot
+    script got an accept turn of their own, and `evidence.rs` again checks that each Review run saw the recording,
+    by a post each makes.
+  - Texts: accepted work lands on main, and the Review run, not the delegator, reviews (tool descriptions, guide,
+    `observe`, `curate`, `builder`, ARCHITECTURE, PRODUCT). A Review run's refusals for other tasks name what it
+    tried, and a test covers every refused tool. Work a reviewer cannot see is an x100 blocker for the builder again,
+    as the owner decided. The owner's Q3 answer is cited where decided paragraphs changed.
+  - Checked on Linux under WSL2, not verified on macOS.
+
 - **K5d: Review runs (2026-12-10).** On `t3/12578093` after e2948af3, by the owner's plan of record (K5 items 25 and
   28 and the K5d brief).
   - A report no longer goes to the delegator. In the commit where a task enters In review from a report on a task an

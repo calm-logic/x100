@@ -35,7 +35,7 @@ pub(crate) use reflect::READ_LOG_MAX;
 pub(crate) use schema::offered;
 pub(crate) use skills::{QUERY_WORDS, RecallPlan};
 pub(crate) use team::{read_as_image, unreadable};
-pub(crate) use work::{merged, report_failed, reuse_refusal};
+pub(crate) use work::{merged, report_failed, reuse_refusal, review_opened};
 
 pub(crate) struct Ctx<'a> {
     pub project_id: Option<x100_core::id::ProjectId>,
@@ -383,10 +383,16 @@ fn reviews_only(state: &ProjectState, call: &ToolCall, bound: TaskId) -> Result<
         },
         _ => None,
     };
+    let doing = match call {
+        ToolCall::Review { .. } => "review",
+        ToolCall::ReadMergeRequest { .. } => "read the merge request of",
+        ToolCall::RecordEvidence { .. } => "record evidence on",
+        ToolCall::Post { .. } => "post on",
+        _ => "read",
+    };
     match named {
         Some(task) if task != bound => Err(format!(
-            "you review task {bound} and work on no other: task {task} is not yours to {}",
-            Tool::of(call).name().replace('_', " ")
+            "you review task {bound} and work on no other, so you cannot {doing} task {task}"
         )),
         _ => Ok(()),
     }
@@ -797,6 +803,17 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
         m.extend(e);
     }
     out.to_string()
+}
+
+pub(crate) fn reviewer(state: &ProjectState, task: TaskId) -> Option<String> {
+    let a = state.task(task)?.state.assignment()?;
+    if a.delegator == Party::Builder {
+        return Some(who(state, Party::Builder));
+    }
+    Some(state.review_run_on(task).map_or_else(
+        || "its Review run".to_owned(),
+        |r| format!("its Review run, {}", who(state, Party::Agent(r.run.agent))),
+    ))
 }
 
 pub(crate) fn who(state: &ProjectState, party: Party) -> String {

@@ -94,7 +94,7 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    **Decided by the owner, 2026-12-01:** every accepted task lands on main. A task is an issue and its children
    sub-issues; its branch is the feature branch, cut from main; its completed report opens its merge request (the
    branch's diff against main, the check, the review thread); its Review run's accept, send back and discard are
-   approve, request changes and close. Accepting squashes the branch onto main as one commit, "T-<n>: <title>",
+   approve, request changes and close (the verdict is final, the owner's Q3 answer, 2026-12-08). Accepting squashes the branch onto main as one commit, "T-<n>: <title>",
    the report's summary and "Closes T-<n>". There is no lead branch in between, and a task is Done exactly when
    its work is on main. A parent (an epic or a story) is reported once its children are Done or Cancelled; its
    review is a real review of what they landed, and a send-back returns it to its assignee, who raises follow-up
@@ -136,8 +136,9 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    at the delegator's model tier, sees the task, its report, its merge request and a checkout of the reported commit,
    and not the author's or the delegator's own threads. Its verdict is final. The delegator hears it as "Reviewed":
    after the merge when it accepts, at once when it sends the task back or discards it. A send back returns the task
-   to its author's same run, and the next report gets a new reviewer. The builder still reviews the tasks the
-   builder delegated.
+   to its author's same run, and the next report gets a new reviewer. A Review run whose turns end with no verdict
+   is nudged, and then its report goes to a fresh Review run once (**proposed (K5d)**). The builder still reviews
+   the tasks the builder delegated.
 9. An agent may message the agent of its parent run, or any agent whose run is under its own in the run lineage, for direct run-to-run steering and questions (`message { to: agent }`, delivered as an input item in the recipient's run thread). The project lead talks to the builder in the lead thread with `post { to: "lead" }` (including question cards). Task discussions stay on their threads via `post`, which carries zero state changes. The owner decided this on 2026-12-03 and updated it with K3b on 2026-12-07; spec discussions were dropped on 2026-12-08 (owner, Q7).
 10. No agent is tied to a connection or a provider. A task runs within the project's effort range, Low to High by
     default (owner, 2026-12-09), which the builder sets in Settings (owner's plan of record, 2026-12-05, section 18.1 point 1). The router can choose a different harness for each task and switch providers after a failure.
@@ -148,7 +149,7 @@ These are the product's behaviour, not suggestions. Other documents cite them by
 13. x100's own bookkeeping stays out of an agent's way (owner, 2026-12-03): gating and sandboxing are for outside
     effects, and inside x100's records a repeated call succeeds, a call in the wrong state explains what happens
     next, inputs are normalized, and a delegator's ancestors watch and comment on the tasks below them. They do not
-    review them: that stays with the Review run of each report. See `ARCHITECTURE.md`, "Delegation, the inbox
+    review them: that stays with the Review run of each report (the owner's Q3 answer, 2026-12-08). See `ARCHITECTURE.md`, "Delegation, the inbox
     and waiting".
 
 ## Features
@@ -552,8 +553,7 @@ Each item is tagged:
     served from their checkout of the reported commit and used as a person would; for code, the diff and its tests run
     (2026-12-10: in the Fourier end-to-end run the lead accepted a quiz 48 seconds after its report, and every
     question listed its right answer first, which one look would have shown). Work a
-    reviewer cannot see is sent back with what it could not see, never accepted on the assignee's word
-    (**proposed (K5d)**). Nothing refuses an accept
+    reviewer cannot see is an x100 blocker for the builder, never a reason to accept. Nothing refuses an accept
     made without a read: the owner said not to overanchor on it.
   - Leads are told to keep the builder's wait short (2026-12-03, the efficiency loop, agreed with a second model
     family): start an independent evaluator at the same time as the build, preparing its own inputs and checks
@@ -580,7 +580,8 @@ Each item is tagged:
   - **decided (owner, 2026-11-28; R7 round 2)** The chat's card for the project lead's report says where its work
     stands: reported and waiting for the builder's review, waiting for its check, its check could not run,
     landing, sent back, and Done only once its work is on main. **Decided by the owner, 2026-12-01:** every
-    task's work lands on main as its delegator accepts it, so a merge to review is one task's landing.
+    task's work lands on main as the review of its report accepts it (its Review run's since the owner's Q3
+    answer, 2026-12-08), so a merge to review is one task's landing.
   - **decided (owner, 2026-11-28; R7 round 3)** An approval is of the change the builder read. If main
     moves while a merge waits, by a hand commit or another merge landing first, the approved merge is made again
     on it: when it carries the same change, the lines it brings and the three around each unchanged wherever they

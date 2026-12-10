@@ -316,7 +316,7 @@ async fn fernleaf_runs_as_an_organisation() {
     let woken = woken_by(
         &log,
         tech,
-        |i| matches!(i, InboxItem::Reviewed { task } if *task == landing),
+        |i| matches!(i, InboxItem::Reviewed { task, .. } if *task == landing),
     );
     assert_eq!(woken, Some(WaitEnd::Arrived));
     let report_item = log
@@ -327,7 +327,7 @@ async fn fernleaf_runs_as_an_organisation() {
                 event:
                     AgentEvent::Delivered {
                         item,
-                        what: InboxItem::Reviewed { task },
+                        what: InboxItem::Reviewed { task, .. },
                     },
             } if *agent == tech && *task == landing => Some(*item),
             _ => None,
@@ -465,7 +465,7 @@ fn assert_invariants(s: &ProjectState, log: &[Envelope<ProjectEvent>]) {
         );
         if let Party::Agent(d) = asg.delegator {
             let reached = log.iter().any(|e| matches!(&e.event,
-                ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what: InboxItem::Reviewed { task }, .. } }
+                ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what: InboxItem::Reviewed { task, .. }, .. } }
                     if *agent == d && *task == t.task.id));
             assert!(
                 reached,

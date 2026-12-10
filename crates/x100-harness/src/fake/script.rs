@@ -468,12 +468,9 @@ impl Script {
     pub fn parse(text: &str) -> Result<Self, ScriptError> {
         let mut script: Script = toml::from_str(text)?;
         script.validate()?;
-        let at = script
-            .turns
-            .iter()
-            .rposition(|t| t.when.reviews())
-            .map_or(0, |last| last + 1);
-        script.turns.insert(at, review_turn());
+        if !script.turns.iter().any(|t| t.when.reviews()) {
+            script.turns.insert(0, review_turn());
+        }
         Ok(script)
     }
 
@@ -684,7 +681,7 @@ mod tests {
     }
 
     #[test]
-    fn the_shared_review_turn_comes_after_a_scripts_own_review_turns_and_before_the_rest() {
+    fn only_a_script_with_no_review_turn_of_its_own_gets_the_shared_one_first() {
         let rest = "[[turn]]\nwhen = { input_contains = \"a\" }\nsteps = [{ text = \"a\" }]\n\
                     [[turn]]\nrepeat = true\nsteps = [{ text = \"rest\" }]\n";
         let shared = |script: &Script| -> Vec<usize> {
@@ -702,7 +699,10 @@ mod tests {
         let own = "[[turn]]\nwhen = { start_pack_contains = \"PURPOSE: review\\n\", input_contains = \"Report on: X\" }\n\
                    steps = [{ text = \"send it back\" }]\n";
         let explicit = Script::parse(&format!("{MINIMAL}\n{rest}{own}")).unwrap();
-        assert_eq!(shared(&explicit), [3], "after the script's own review turn");
+        assert!(
+            shared(&explicit).is_empty() && explicit.turns.len() == 3,
+            "a script with a review turn of its own gets none, so one that fails to match fails"
+        );
         let bare = Script::parse(MINIMAL).unwrap();
         assert_eq!(
             bare.turns.len(),

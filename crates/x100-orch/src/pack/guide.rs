@@ -52,9 +52,8 @@ const REVIEWER: &str = "You review one report on this project in x100, a program
      what you found. The x100 tools are the ones named mcp__x100__ followed by the tool's name.";
 
 const VERDICT: &str = "The verdict. Call `review` once, on your task, and your verdict is final: \
-     x100 applies it to the task and tells the delegator. `accept` lands the work on the \
-     delegator's branch as one commit, through the project's check (for the project lead's tasks, \
-     on main). `send_back` with a `note` saying exactly what is missing or wrong, and a higher \
+     x100 applies it to the task and tells the delegator. `accept` lands the work on \
+     main as one commit, through the project's check. `send_back` with a `note` saying exactly what is missing or wrong, and a higher \
      `effort` if the work needs it, returns the task to its author, and its next report gets a \
      fresh review. `discard` with a `reason` drops work that should not land; a task handed on \
      whole goes back to the agent that handed it on. Send back a failed report unless the task \
@@ -251,8 +250,8 @@ const REVIEW: &str = "Review. A report is its task's merge request, and you acce
      open the page itself from your working directory, served with `start_process`, and use it as a person \
      would; for code, read the diff and run its tests. \
      When the work is risky, try at least one hard case yourself. Refuse a diff that deletes work \
-     outside the task's scope. If you cannot see the work, say so with `post` on the task and send \
-     it back, never accept on the assignee's word.";
+     outside the task's scope. If you cannot see the work, that is an x100 blocker for the builder, \
+     never a reason to accept: say with `post` on the task what you cannot see.";
 
 const COVERAGE: &str = "Before you report work completed, check it yourself against each \
      requirement of the ask and each hard input it names, with inputs of your own and not only \
@@ -296,7 +295,7 @@ const LEAD_REPORT: &str = "When you report the builder's task, your summary goes
 
 const AGENT_REPORT: &str = "When you report, your report asks for review of your task's merge \
      request: a Review run, a fresh agent x100 starts for it, accepts it, which lands your branch \
-     on your delegator's as one commit, or requests changes. The task stays In review through \
+     on main as one commit, or requests changes. The task stays In review through \
      every round. When changes are requested, \
      by your reviewer or by x100 (the check failed, a conflict, main moved), you are told what is \
      new; work on your branch, commit at each stopping point, then `report` again to ask for \

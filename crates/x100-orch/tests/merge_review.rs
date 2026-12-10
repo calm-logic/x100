@@ -47,6 +47,11 @@ when = {{ start_pack_contains = "PURPOSE: review\n", input_contains = "A report 
 repeat = true
 steps = [{{ text = "Holding the failed report." }}]
 
+[[turn]]
+when = {{ start_pack_contains = "PURPOSE: review\n", input_contains = "Report on: " }}
+repeat = true
+steps = [{{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }}]
+
 # The worker answers a comment on a line it wrote.
 [[turn]]
 when = {{ input_contains = "A comment from the builder on line" }}

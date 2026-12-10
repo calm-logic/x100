@@ -54,7 +54,7 @@ fn by_task(
                 ..
             }
             | InboxItem::Report { task }
-            | InboxItem::Reviewed { task }
+            | InboxItem::Reviewed { task, .. }
             | InboxItem::Stopped { task }
             | InboxItem::NotMerged { task, .. }
             | InboxItem::CouldNotStart { task, .. }

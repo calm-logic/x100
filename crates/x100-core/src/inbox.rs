@@ -5,9 +5,12 @@ use serde::{Deserialize, Serialize};
 use crate::action::Decision;
 use crate::comment::Target;
 use crate::event::Seq;
-use crate::id::{ActionId, AgentId, CommentId, InboxItemId, JobId, MessageId, TaskId, WaitId};
+use crate::id::{
+    ActionId, AgentId, CommentId, InboxItemId, JobId, MessageId, RunId, TaskId, WaitId,
+};
 use crate::run::{Failure, Incompatible, Lease, LeaseEvent, Via};
 use crate::stuck::StuckWork;
+use crate::task::Verdict;
 use crate::time::Timestamp;
 use crate::wait::WaitEnd;
 
@@ -25,6 +28,8 @@ pub enum InboxItem {
     },
     Reviewed {
         task: TaskId,
+        run: RunId,
+        verdict: Verdict,
     },
     Raised {
         task: TaskId,

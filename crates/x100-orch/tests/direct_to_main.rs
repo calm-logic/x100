@@ -33,6 +33,11 @@ when = { start_pack_contains = "PURPOSE: review\n", input_contains = "Part Z, fi
 steps = [{ call = { review = { task = "{{input:Report on}}", verdict = { send_back = { note = "Z needs polish." } } } } }]
 
 [[turn]]
+when = { start_pack_contains = "PURPOSE: review\n", input_contains = "Report on: " }
+repeat = true
+steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]
+
+[[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Build feature R" }
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "Feature R", ask = "Build R in three parts.", attachments = [] } }, effort = "medium" } }, save = "r" },

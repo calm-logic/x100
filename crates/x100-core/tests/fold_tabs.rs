@@ -4,6 +4,7 @@ use x100_core::effort::Effort;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{ChatItem, ProjectPart, ProjectState, Record, RunPhase};
 use x100_core::id::AgentId;
+use x100_core::inbox::InboxItem;
 use x100_core::job::JobState;
 use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
@@ -156,7 +157,22 @@ fn an_agents_view_shows_its_wait_its_inbox_jobs_and_processes() {
     let (f, s) = scenario();
     let lead = s.agent(f.lead).unwrap();
     assert_eq!(lead.waits.len(), 1, "{:?}", lead.waits);
-    assert!(s.agents().all(|a| a.inbox.is_empty() && a.items.is_empty()));
+    let unread: Vec<_> = s
+        .agents()
+        .filter(|a| !a.inbox.is_empty())
+        .map(|a| {
+            (
+                a.name.as_str(),
+                a.items.values().cloned().collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    let copy_report = InboxItem::Report { task: f.copy };
+    assert_eq!(
+        unread,
+        vec![("Review of T-007", vec![copy_report])],
+        "only the launch copy's review run, opened in the last commit and not yet started, holds its report"
+    );
 
     let recheck = s.job(f.recheck_job).unwrap();
     assert_eq!((recheck.state, recheck.fired), (JobState::Done, 1));
@@ -189,12 +205,6 @@ fn an_agents_view_shows_its_skills_and_the_trials_about_them() {
 fn the_connections_list_shows_every_live_connection() {
     let (f, s) = scenario();
     let live: Vec<_> = s.live_leases().map(|d| d.run.agent).collect();
-    let copy_reviewer = s
-        .runs()
-        .find(|r| r.run.purpose == RunPurpose::Review && r.run.task == Some(f.copy))
-        .expect("the launch copy's review run")
-        .run
-        .agent;
     let mut expected = vec![
         f.lead,
         f.tech,
@@ -202,7 +212,6 @@ fn the_connections_list_shows_every_live_connection() {
         f.frontend,
         f.backend,
         f.marketing,
-        copy_reviewer,
     ];
     let mut got = live.clone();
     got.sort();
@@ -297,7 +306,7 @@ fn the_budget_tab_shows_spend_against_the_project_budget() {
     let (f, s) = scenario();
     let b = s.budget().unwrap();
     assert_eq!(b.project.budget, Money::from_dollars(60));
-    assert_eq!(b.project.spent, dollars(7_465_090));
+    assert_eq!(b.project.spent, dollars(7_455_090));
     assert!(!b.project.stopped);
 
     assert_eq!(b.agents[&f.lead].cost, dollars(710_000));

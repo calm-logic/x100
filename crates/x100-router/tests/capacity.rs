@@ -303,6 +303,29 @@ fn a_project_with_a_build_room_keeps_that_much_disk_for_each_live_connection_and
 }
 
 #[test]
+fn a_review_run_ranks_in_flight_so_a_window_holding_new_work_never_holds_it() {
+    let t = team(false);
+    let review = Need {
+        purpose: RunPurpose::Review,
+        ..need(WORKER)
+    };
+    let ranked = rank(t.p.state(), &review);
+    assert!(ranked.in_flight, "{ranked:?}");
+    assert!(
+        ranked > rank(t.p.state(), &need(t.p.lead)),
+        "it goes before new work of any place"
+    );
+    assert_eq!(
+        ranked.stops_at(&x100_core::settings::DaemonSettings::default()),
+        Percent::ALL
+    );
+    assert!(
+        !rank(t.p.state(), &need(WORKER)).in_flight,
+        "the same agent's new Work is held"
+    );
+}
+
+#[test]
 fn the_queue_goes_in_flight_first_then_by_place_then_by_mark() {
     let mut t = team(false);
     let worker = |t: &Team| rank(t.p.state(), &need(WORKER));

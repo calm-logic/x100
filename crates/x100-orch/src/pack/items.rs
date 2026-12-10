@@ -1,12 +1,12 @@
 use x100_core::comment::{Said, Target, ThreadEntry};
 use x100_core::evidence::{Shown, Step};
 use x100_core::fold::ProjectState;
-use x100_core::id::{AgentId, CommentId, FileId, InboxItemId, TaskId};
+use x100_core::id::{AgentId, CommentId, FileId, InboxItemId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::message::Route;
 use x100_core::party::Party;
 use x100_core::stuck::StuckWork;
-use x100_core::task::{Outcome, ReviewState, TaskFailure, TaskState};
+use x100_core::task::{Outcome, ReviewState, TaskFailure, TaskState, Verdict};
 use x100_core::time::Timestamp;
 use x100_core::wait::WaitEnd;
 
@@ -86,49 +86,46 @@ pub fn turn_input_within(
     (parts.join("\n\n---\n\n"), given)
 }
 
-fn reviewed(state: &ProjectState, t: &x100_core::fold::TaskRecord) -> String {
+fn reviewed(
+    state: &ProjectState,
+    t: &x100_core::fold::TaskRecord,
+    run: RunId,
+    verdict: &Verdict,
+) -> String {
     let task = t.task.id;
-    let (verdict, then) = match &t.state {
-        TaskState::Done(..) => ("accepted", "Its work is merged.".to_owned()),
-        TaskState::InReview(_, _, ReviewState::Approved) => {
-            ("accepted", "x100 is merging its work.".to_owned())
-        }
-        TaskState::InReview(a, _, ReviewState::ChangesRequested(_)) => (
+    let assignee = t
+        .state
+        .assignment()
+        .map(|a| party(state, Party::Agent(a.assignee)));
+    let (word, then) = match verdict {
+        Verdict::Accept => ("accepted", "Its work is merged.".to_owned()),
+        Verdict::SendBack { note, .. } => (
             "sent back",
             format!(
-                "It is back with {}, and its next report gets a fresh review.{}",
-                party(state, Party::Agent(a.assignee)),
-                t.sent_back
-                    .as_deref()
-                    .map(|n| format!("\nThe reviewer asked: {n}"))
-                    .unwrap_or_default()
+                "It is back with {}, and its next report gets a fresh review.\nThe reviewer asked: {note}",
+                assignee.clone().unwrap_or_default()
             ),
         ),
-        TaskState::Cancelled(..) => (
-            "discarded",
-            format!(
-                "Nothing of it lands: {}.",
-                t.discarded.as_deref().unwrap_or("no reason given")
-            ),
-        ),
-        other => (other.name(), String::new()),
+        Verdict::Discard { reason } => ("discarded", format!("Nothing of it lands: {reason}.")),
     };
-    let by = state
-        .runs()
-        .filter(|r| r.run.purpose == x100_core::run::RunPurpose::Review && r.run.task == Some(task))
-        .max_by_key(|r| r.opened_at)
-        .map(|r| party(state, Party::Agent(r.run.agent)));
-    let mut text = format!("A review of {}: {verdict}.\nReviewed: {task}", t.task.title);
-    if let Some(a) = t.state.assignment() {
+    let review = state.run(run);
+    let mut text = format!("A review of {}: {word}.\nReviewed: {task}", t.task.title);
+    if let Some(from) = assignee {
+        text.push_str(&format!("\nFrom: {from}"));
+    }
+    if let Some(r) = review {
         text.push_str(&format!(
-            "\nFrom: {}",
-            party(state, Party::Agent(a.assignee))
+            "\nBy: {}",
+            party(state, Party::Agent(r.run.agent))
         ));
     }
-    if let Some(by) = by {
-        text.push_str(&format!("\nBy: {by}"));
-    }
-    if let Some(r) = t.state.report() {
+    let report = review.and_then(|r| {
+        t.thread.iter().rev().find_map(|e| match &e.said {
+            Said::Report { report, .. } if e.seq < r.opened_at => Some(report),
+            _ => None,
+        })
+    });
+    if let Some(r) = report {
         text.push_str(&format!("\nThe report it reviewed: {}", r.summary));
     }
     text.push_str(&format!(
@@ -318,8 +315,8 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
             }
             None => format!("A report on a task that is not in the log.\nReport on: {task}"),
         },
-        InboxItem::Reviewed { task } => match state.task(*task) {
-            Some(t) => reviewed(state, t),
+        InboxItem::Reviewed { task, run, verdict } => match state.task(*task) {
+            Some(t) => reviewed(state, t, *run, verdict),
             None => format!("A review of a task that is not in the log.\nReviewed: {task}"),
         },
         InboxItem::Raised { task } => match state.task(*task) {
@@ -450,6 +447,12 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                  project lead, the builder."
             )
         }
+        InboxItem::Nudge { task, turns } if state.review_run_of(reader).is_some() => format!(
+            "Your last {turns} turn(s) ended with no verdict on the report you review. Read what \
+             you need, then `review` it: accept it, send it back with a note, or discard it with \
+             a reason. If your turns keep ending without one, x100 closes this review and gives \
+             the report to a fresh Review run.\nTask: {task}"
+        ),
         InboxItem::Nudge { task, turns } => format!(
             "Your last {turns} turn(s) ended with your task neither reported nor waited on. If \
              its work is done, `report` it now. If it needs something first, `wait` until it reaches your inbox. \
@@ -540,16 +543,13 @@ fn stuck_text(state: &ProjectState, at: Timestamp, work: &[StuckWork]) -> String
     for w in work {
         let waited = span(at.since(w.since()));
         let line = match w {
-            StuckWork::Review {
-                task, failed: true, ..
-            } => format!(
-                "A report you have not reviewed for {waited}, reported failed: {}. Read it, then \
-                 `review` it: send it back with what would unblock it, or discard it.",
-                task_line(*task)
-            ),
-            StuckWork::Review { task, .. } => format!(
-                "A report you have not reviewed for {waited}, with nothing under it still going: \
-                 {}. `review` it: accept it, send it back or discard it.",
+            StuckWork::Review { task, failed, .. } => format!(
+                "A report{} that has had no verdict for {waited}: {}. Its Review run has it, and \
+                 you cannot review it: x100 nudges a Review run whose turn ends with no verdict and \
+                 gives the report to a fresh one once. If the work is no longer wanted, cancel the \
+                 task with `task` `cancel` and a reason. Otherwise carry on with your other work; \
+                 the verdict comes to you when it is given.",
+                if *failed { " reported failed" } else { "" },
                 task_line(*task)
             ),
             StuckWork::Room {

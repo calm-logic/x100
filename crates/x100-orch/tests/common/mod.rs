@@ -848,6 +848,30 @@ pub fn agent(state: &ProjectState, name: &str) -> AgentId {
         .unwrap_or_else(|| panic!("no agent {name}"))
 }
 
+pub fn quiet_but_reviewing(s: &ProjectState) -> bool {
+    let reviewing = |agent: AgentId| {
+        s.latest_run(agent)
+            .is_some_and(|r| r.run.purpose == x100_core::run::RunPurpose::Review)
+    };
+    let busy: Vec<_> = s
+        .leases()
+        .filter(|d| {
+            matches!(
+                d.state,
+                LeaseState::Starting | LeaseState::Running | LeaseState::Compacting
+            )
+        })
+        .collect();
+    busy.iter()
+        .any(|d| d.state == LeaseState::Running && reviewing(d.run.agent))
+        && busy
+            .iter()
+            .all(|d| d.state == LeaseState::Running && reviewing(d.run.agent))
+        && s.agents()
+            .filter(|a| !reviewing(a.id))
+            .all(|a| a.inbox.waiting().next().is_none())
+}
+
 pub fn quiet(s: &ProjectState) -> bool {
     let waits_for_room = |a: &x100_core::fold::AgentRecord| {
         matches!(

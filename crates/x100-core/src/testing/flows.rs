@@ -311,9 +311,10 @@ impl LogBuilder {
         out.expect("the verdict ran")
     }
 
-    fn reviewed(&mut self, task: TaskId) {
-        if let Party::Agent(d) = self.delegator(task) {
-            self.deliver(d, InboxItem::Reviewed { task });
+    fn reviewed(&mut self, task: TaskId, verdict: Verdict) {
+        let run = self.state.review_run_on(task).map(|r| r.run.id);
+        if let (Party::Agent(d), Some(run)) = (self.delegator(task), run) {
+            self.deliver(d, InboxItem::Reviewed { task, run, verdict });
         }
     }
 
@@ -361,7 +362,7 @@ impl LogBuilder {
                 let commit = commit("merge");
                 self.task_event(Actor::Daemon, task, TaskEvent::Merged { commit });
                 self.action_event(Actor::Daemon, merge, ActionEvent::CarriedOut);
-                self.reviewed(task);
+                self.reviewed(task, Verdict::Accept);
             }
             Some(conflict) => {
                 let failed = TaskEvent::MergeFailed {
@@ -389,6 +390,7 @@ impl LogBuilder {
             task,
             verdict: verdict.clone(),
         };
+        let verdict_given = verdict.clone();
         self.tool(lease, call, |b| {
             b.task_event(Actor::Agent(agent), task, TaskEvent::Reviewed(verdict));
             if let Some(effort) = effort {
@@ -397,7 +399,7 @@ impl LogBuilder {
         });
         let assignee = self.assignee(task);
         self.deliver(assignee, InboxItem::Task { task });
-        self.reviewed(task);
+        self.reviewed(task, verdict_given);
     }
 
     pub fn fire(&mut self, job: JobId) -> Option<TaskId> {

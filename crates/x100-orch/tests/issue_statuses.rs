@@ -28,6 +28,11 @@ when = { start_pack_contains = "PURPOSE: review\n", input_contains = "X, first t
 steps = [{ call = { review = { task = "{{input:Report on}}", verdict = { send_back = { note = "Polish X." } } } } }]
 
 [[turn]]
+when = { start_pack_contains = "PURPOSE: review\n", input_contains = "Report on: " }
+repeat = true
+steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]
+
+[[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Build feature R" }
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "Feature R", ask = "Build R.", attachments = [] } }, effort = "medium" } }, save = "r" },
@@ -262,10 +267,9 @@ async fn a_task_goes_forward_from_pending_to_done_through_review_rounds_and_wake
         .filter(|(seq, _)| *seq >= merged && *seq < seq_of(&history(&log, r), "Reported", 0))
         .map(|(_, i)| i)
         .collect();
-    assert_eq!(
-        after,
-        vec![&InboxItem::Reviewed { task: x }],
-        "after the merge Tech hears only the verdict"
+    assert!(
+        matches!(&after[..], [InboxItem::Reviewed { task, .. }] if *task == x),
+        "after the merge Tech hears only the verdict: {after:?}"
     );
     w.finish().await;
 }

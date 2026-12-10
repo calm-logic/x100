@@ -127,11 +127,6 @@ impl Scene {
             .expect("x100 opened a Review run for the task's report")
             .run
             .clone();
-        if let Some(live) = self.state.live_leases().find(|d| d.lease.run == run.id) {
-            let mut scene = self.on(self.state.clone());
-            scene.lease = Some(live.lease);
-            return (scene, run.agent);
-        }
         let lease = x100_core::run::Lease::first(run.id);
         let why = x100_core::run::LeaseStart::NewTask { task };
         let grant = x100_core::testing::grant(x100_core::testing::opus(), Effort::High, why);
@@ -896,7 +891,10 @@ fn only_the_tasks_review_run_reviews_it_and_its_verdict_is_final() {
     let (r, reviewer) = s.as_reviewer(task);
     assert!(![delegator, assignment.assignee].contains(&reviewer));
     let other = r.refused(reviewer, &review(s.f.api));
-    assert!(other.contains("is not yours to review"), "{other}");
+    assert!(
+        other.contains(&format!("so you cannot review task {}", s.f.api)),
+        "{other}"
+    );
     let send_back = ToolCall::Review {
         task,
         verdict: Verdict::SendBack {
@@ -921,7 +919,10 @@ fn only_the_tasks_review_run_reviews_it_and_its_verdict_is_final() {
             .cloned()
             .collect::<Vec<_>>()
     };
-    assert!(heard(delegator).contains(&x100_core::inbox::InboxItem::Reviewed { task }));
+    assert!(heard(delegator).iter().any(|i| matches!(
+        i,
+        x100_core::inbox::InboxItem::Reviewed { task: t, verdict: Verdict::SendBack { .. }, .. } if *t == task
+    )));
     assert!(heard(assignment.assignee).contains(&x100_core::inbox::InboxItem::Task { task }));
     assert!(
         after
@@ -934,6 +935,141 @@ fn only_the_tasks_review_run_reviews_it_and_its_verdict_is_final() {
         accept
             .merge
             .is_some_and(|m| m.by == delegator && m.from == assignment.assignee)
+    );
+}
+
+#[test]
+fn a_review_run_changes_no_task_and_works_on_no_task_but_its_own() {
+    let s = scene();
+    let task = s
+        .state
+        .tasks()
+        .find(|t| t.state.review() == Some(x100_core::task::ReviewState::Requested))
+        .expect("a task in review")
+        .task
+        .id;
+    let other = s.f.api;
+    assert_ne!(task, other);
+    let (r, reviewer) = s.as_reviewer(task);
+    let progress = Progress {
+        note: "Halfway.".into(),
+        done: Some(Percent::new(50).unwrap()),
+    };
+    let post = |to| ToolCall::Post {
+        to,
+        text: "A note.".into(),
+        attachments: vec![],
+        in_reply_to: None,
+        mentions: vec![],
+        question: None,
+    };
+    let changes = [
+        ToolCall::Task(TaskOp::Update {
+            task,
+            progress: Some(progress.clone()),
+            effort: None,
+            specs: None,
+        }),
+        ToolCall::Task(TaskOp::Raise {
+            title: "A follow-up".into(),
+            ask: "More.".into(),
+            part: None,
+            attachments: vec![],
+            parent: None,
+            specs: vec![],
+            codebases: vec![],
+            size: None,
+        }),
+        ToolCall::Task(TaskOp::Cancel {
+            task,
+            reason: "Not wanted.".into(),
+        }),
+    ];
+    for call in &changes {
+        let why = r.refused(reviewer, call);
+        assert!(
+            why.contains(
+                "a Review run reads tasks and searches them with `task`, and changes none"
+            ),
+            "{call:?}: {why}"
+        );
+    }
+    let lead = r.refused(reviewer, &post(x100_core::comment::PostTarget::Lead));
+    assert!(
+        lead.contains(&format!(
+            "a Review run posts only on the task it reviews, {task}"
+        )),
+        "{lead}"
+    );
+    let elsewhere = [
+        (post(x100_core::comment::PostTarget::Task(other)), "post on"),
+        (
+            ToolCall::ReadMergeRequest {
+                task: other,
+                page: None,
+                file: None,
+            },
+            "read the merge request of",
+        ),
+        (
+            ToolCall::RecordEvidence {
+                task: other,
+                target: x100_core::evidence::Target::Page("index.html".into()),
+                steps: vec![],
+            },
+            "record evidence on",
+        ),
+    ];
+    for (call, doing) in &elsewhere {
+        let why = r.refused(reviewer, call);
+        assert!(
+            why.contains(&format!("so you cannot {doing} task {other}")),
+            "{call:?}: {why}"
+        );
+    }
+    let not_offered = [
+        ToolCall::Delegate {
+            name: Some("Helper".into()),
+            reuse: None,
+            task: Delegated::New {
+                title: "Help".into(),
+                ask: "Help.".into(),
+                attachments: vec![],
+                parent: None,
+                specs: vec![],
+                codebases: vec![],
+            },
+            effort: Effort::Low,
+            priority: Default::default(),
+            size: None,
+            models: vec![],
+        },
+        ToolCall::Report {
+            task,
+            outcome: AgentOutcome::Completed,
+            summary: "Reviewed.".into(),
+            no_evidence: None,
+            evidence: vec![],
+            coverage: vec![],
+        },
+        ToolCall::Wait {
+            deadline: None,
+            task,
+            progress,
+            observe: None,
+        },
+    ];
+    for call in &not_offered {
+        let why = r.refused(reviewer, call);
+        assert!(
+            why.contains("is not offered to a Review run"),
+            "{call:?}: {why}"
+        );
+    }
+    let on_its_task = post(x100_core::comment::PostTarget::Task(task));
+    assert!(
+        r.call(reviewer, &on_its_task).is_ok(),
+        "it posts on the task it reviews"
     );
 }
 
@@ -1806,15 +1942,19 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
             .count()
     };
     let told = |state: &ProjectState, agent| {
-        holds(
-            state,
-            agent,
-            x100_core::inbox::InboxItem::Report { task: story },
-        ) + holds(
-            state,
-            agent,
-            x100_core::inbox::InboxItem::Reviewed { task: story },
-        )
+        state
+            .agent(agent)
+            .unwrap()
+            .items
+            .values()
+            .filter(|i| {
+                matches!(
+                    i,
+                    x100_core::inbox::InboxItem::Report { task }
+                        | x100_core::inbox::InboxItem::Reviewed { task, .. } if *task == story
+                )
+            })
+            .count()
     };
     let reviewed = |s: &Scene, verdict| {
         let (r, reviewer) = s.as_reviewer(story);

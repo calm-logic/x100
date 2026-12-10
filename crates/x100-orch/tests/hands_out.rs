@@ -2,6 +2,7 @@ mod common;
 
 use common::*;
 use x100_core::action::Request;
+use x100_core::agent::AgentState;
 use x100_core::event::ProjectEvent;
 use x100_core::id::AgentId;
 use x100_core::task::TaskState;
@@ -262,20 +263,25 @@ async fn the_lead_and_the_agent_it_starts_both_delegate_to_fresh_agents() {
     assert_eq!(s.parent_of(helper), Some(list));
     let split = |of| -> (Vec<AgentId>, usize) {
         let (reviewers, workers): (Vec<AgentId>, Vec<AgentId>) = s
-            .children(of)
-            .into_iter()
+            .agents()
+            .map(|a| a.id)
+            .filter(|a| *a != of && s.parent_of(*a) == Some(of))
             .partition(|a| s.agent(*a).unwrap().name.starts_with("Review of "));
-        (workers, reviewers.len())
+        let retired = reviewers
+            .iter()
+            .filter(|a| s.agent(**a).unwrap().state == AgentState::Retired)
+            .count();
+        (workers, retired)
     };
     assert_eq!(
         split(project_lead),
         (vec![list], 1),
-        "List, and its report's reviewer"
+        "List, and its report's reviewer, retired in the turn that gave its verdict"
     );
     assert_eq!(
         split(list),
         (vec![helper], 1),
-        "Helper, and its report's reviewer"
+        "Helper, and its report's reviewer, retired in the turn that gave its verdict"
     );
     assert!(matches!(s.task(task).unwrap().state, TaskState::Done(..)));
     assert_eq!(

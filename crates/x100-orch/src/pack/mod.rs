@@ -618,9 +618,15 @@ fn reviews(state: &ProjectState, agent: AgentId) -> String {
         |a| who(state, Party::Agent(a.assignee)),
     );
     let delegator = a.map_or_else(|| "its delegator".to_owned(), |a| who(state, a.delegator));
+    let after = if state.reviews_of_latest_report(t.task.id) > 1 {
+        " A Review run before you ended its turns on this report with no verdict, and x100 closed \
+         it: end your turns with a verdict."
+    } else {
+        ""
+    };
     format!(
         "x100 started you to review task {} ({}), which {delegator} delegated to {author}. You are \
-         neither, and your verdict is final.",
+         neither, and your verdict is final.{after}",
         t.task.id, t.task.title
     )
 }

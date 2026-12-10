@@ -6,7 +6,7 @@ use x100_core::party::{Actor, Party};
 use x100_core::task::{TaskEvent, TaskState, task_code};
 use x100_core::task_search::{self, TaskFilter, TaskStatus};
 
-use super::{At, Plan, Refusal, who};
+use super::{At, Plan, Refusal, reviewer, who};
 
 pub(super) fn search(at: &At, filter: &TaskFilter) -> Result<Plan, Refusal> {
     let found = task_search::search(at.state, filter)?;
@@ -64,7 +64,7 @@ pub(super) fn read(at: &At, reference: &str) -> Result<Plan, Refusal> {
         "size": task.size,
         "requestor": who(at.state, task.task.raised_by),
         "assignee": assignee(at, task),
-        "reviewer": task.state.assignment().map(|a| who(at.state, a.reviewer())),
+        "reviewer": reviewer(at.state, task.task.id),
         "progress": task.progress,
         "parent": parent.map(|(n, p)| json!({ "number": task_code(n), "task": p.task.id })),
         "subtasks": subtasks,

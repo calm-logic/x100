@@ -11,7 +11,7 @@ use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, JobEvent, JobState, ProjectJob, ProjectRoutine, Schedule};
 use x100_core::message::Route;
 use x100_core::party::{Actor, Party};
-use x100_core::run::{Lease, LeaseEvent, LeaseGrant, PlannedReason};
+use x100_core::run::{Lease, LeaseEvent, LeaseGrant, PlannedReason, RunPurpose};
 use x100_core::task::TaskFailure;
 use x100_core::thread::{ItemBody, NewThreadItem};
 use x100_core::time::{Clock, Timestamp};
@@ -99,11 +99,13 @@ pub(crate) fn close(
         compacted: false,
     };
     let waited = waits_opened(state, c.lease) > c.waits_before;
+    let replaced = review_replaced(state, c.agent, c.lease, &c.given, c.limit);
     let carries_on = carries_on(state, c.agent, c.lease, &c.given, waited, c.limit);
     let hand_off = carries_on
         .then(|| route::hand_off_in(shared, state, c.lease, clock.now()))
         .flatten();
     let end: Option<RetireReason> = match route::upkeep_in(shared, state, &warm, clock.now()) {
+        _ if replaced.is_some() => Some(RetireReason::AssignmentEnded),
         _ if hand_off.is_some() => None,
         Upkeep::End(why) => Some(why),
         Upkeep::Keep => None,
@@ -137,6 +139,14 @@ pub(crate) fn close(
         (Some(why), _) => {
             let event = LeaseEvent::Retired(why);
             events.push((Actor::Daemon, ProjectEvent::Lease { lease, event }));
+            if replaced.is_some() || reviewed(state, c.agent) {
+                let event = AgentEvent::Retired;
+                let agent = c.agent;
+                events.push((Actor::Daemon, ProjectEvent::Agent { agent, event }));
+            }
+            if let Some(task) = replaced {
+                events.extend(crate::tools::review_opened(state, clock, task));
+            }
             After::Retired
         }
         (None, Some(reason)) => {
@@ -186,8 +196,40 @@ fn carries_on(
         .is_some_and(|task| nudged(state, agent, given, task) + 1 < limit)
 }
 
+fn reviewing(state: &ProjectState, lease: Lease) -> Option<TaskId> {
+    let run = state.run(lease.run)?;
+    (run.run.purpose == RunPurpose::Review && run.is_open())
+        .then_some(run.run.task)
+        .flatten()
+}
+
+fn reviewed(state: &ProjectState, agent: AgentId) -> bool {
+    state.review_run_of(agent).is_some_and(|r| !r.is_open())
+}
+
+fn review_replaced(
+    state: &ProjectState,
+    agent: AgentId,
+    lease: Lease,
+    given: &[InboxItemId],
+    limit: u32,
+) -> Option<TaskId> {
+    let task = reviewing(state, lease)?;
+    let stalled = unfinished(state, agent, lease, false).is_some()
+        && nudged(state, agent, given, task) + 1 >= limit;
+    (stalled && state.reviews_of_latest_report(task) < 2).then_some(task)
+}
+
 fn unfinished(state: &ProjectState, agent: AgentId, lease: Lease, waited: bool) -> Option<TaskId> {
     let a = state.agent(agent)?;
+    if let Some(task) = reviewing(state, lease) {
+        return a
+            .inbox
+            .unread_steers(lease)
+            .next()
+            .is_none()
+            .then_some(task);
+    }
     let pinned = state.lease(lease).and_then(|d| d.run.task);
     let task = match pinned {
         Some(t) => a.open_tasks.contains(&t).then_some(t)?,
@@ -238,9 +280,14 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
     ));
     if let Some(a) = state.agent(e.agent) {
         let mut closed: Option<TaskId> = None;
-        if let Some(task) = unfinished(state, e.agent, e.lease, e.waited) {
-            let turns = nudged(state, e.agent, &e.given, task) + 1;
-            if turns >= e.limit {
+        let stalled = unfinished(state, e.agent, e.lease, e.waited)
+            .map(|task| (task, nudged(state, e.agent, &e.given, task) + 1));
+        match stalled {
+            Some((task, turns)) if turns < e.limit => {
+                out.push(deliver(clock, e.agent, InboxItem::Nudge { task, turns }));
+            }
+            Some(_) if reviewing(state, e.lease).is_some() => {}
+            Some((task, turns)) => {
                 let mut summary = format!(
                     "{turns} turns in a row ended with the task neither reported nor waited on."
                 );
@@ -253,9 +300,8 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
                 let failure = TaskFailure::NoProgress { turns };
                 out.extend(report_failed(state, clock, task, failure, summary));
                 closed = Some(task);
-            } else {
-                out.push(deliver(clock, e.agent, InboxItem::Nudge { task, turns }));
             }
+            None => {}
         }
         let open = a.open_tasks.iter().any(|t| Some(*t) != closed);
         let woken = match unanswered(state, e.agent, &e.given) {

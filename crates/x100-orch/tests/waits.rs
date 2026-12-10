@@ -163,7 +163,7 @@ steps = [
         .iter()
         .position(|e| {
             matches!(&e.event, ProjectEvent::Agent { agent, event: AgentEvent::Delivered {
-                what: InboxItem::Reviewed { task }, .. } } if *agent == tech && *task == first)
+                what: InboxItem::Reviewed { task, .. }, .. } } if *agent == tech && *task == first)
         })
         .expect("the verdict on the first part reached Tech");
     let ended = log[delivered + 1..].iter().find_map(|e| match &e.event {

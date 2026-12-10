@@ -193,7 +193,7 @@ fn reached_delegator(w: &World, task: TaskId) -> bool {
         return false;
     };
     w.log().iter().any(|e| matches!(&e.event,
-        ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what: InboxItem::Reviewed { task: t }, .. } }
+        ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what: InboxItem::Reviewed { task: t, .. }, .. } }
             if *agent == delegator && *t == task))
 }
 

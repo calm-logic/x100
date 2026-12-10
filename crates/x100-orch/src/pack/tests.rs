@@ -1015,8 +1015,8 @@ fn a_review_run_reads_the_work_it_reviews_and_every_agent_names_the_hard_inputs(
          evidence and open the page itself from your working directory, served with \
          `start_process`, and use it as a person would; for code, read the diff and run its tests.",
         "Refuse a diff that deletes work outside the task's scope.",
-        "If you cannot see the work, say so with `post` on the task and send it back, never \
-         accept on the assignee's word.",
+        "If you cannot see the work, that is an x100 blocker for the builder, never a reason to \
+         accept: say with `post` on the task what you cannot see.",
         "for text, non-Latin scripts, emoji and right-to-left; for documents, embedded images, \
          tables, links and nested structure; empty, very large and corrupt inputs",
         "Call `review` once, on your task, and your verdict is final",
@@ -1262,4 +1262,74 @@ fn a_takeover_pack_shows_the_latest_text_progress_post_not_the_older_note() {
         "{pack}"
     );
     assert!(!pack.contains("Progress note (40% done): OLDER-STRUCTURED-NOTE"));
+}
+
+#[test]
+fn a_reviewed_item_keeps_its_verdict_and_reviewer_when_the_author_reports_again() {
+    let (f, mut s) = scenario();
+    let reported = |s: &mut ProjectState, summary: &str| {
+        let report = Report {
+            outcome: Outcome::Completed,
+            summary: summary.into(),
+            shown: Shown::Nothing,
+            change: None,
+            coverage: Vec::new(),
+        };
+        push(
+            s,
+            &f,
+            Actor::Agent(f.backend),
+            ProjectEvent::Task {
+                task: f.api,
+                event: TaskEvent::Reported(report),
+            },
+        );
+    };
+    let opened = |s: &mut ProjectState, n: u128| {
+        let (agent, run) = s
+            .review_opening(
+                f.api,
+                AgentId::from_u128(0x4e00 + n),
+                x100_core::id::RunId::from_u128(0x4f00 + n),
+            )
+            .expect("Tech delegated the API");
+        let ids = (agent.id, run.id);
+        push(s, &f, Actor::Daemon, ProjectEvent::AgentAdded(agent));
+        push(s, &f, Actor::Daemon, ProjectEvent::RunOpened(run));
+        ids
+    };
+    reported(&mut s, "The API, first try.");
+    let (first, first_run) = opened(&mut s, 1);
+    let sent_back = x100_core::task::Verdict::SendBack {
+        note: "Add the tests.".into(),
+        effort: None,
+    };
+    push(
+        &mut s,
+        &f,
+        Actor::Agent(first),
+        ProjectEvent::Task {
+            task: f.api,
+            event: TaskEvent::Reviewed(sent_back.clone()),
+        },
+    );
+    let item = InboxItem::Reviewed {
+        task: f.api,
+        run: first_run,
+        verdict: sent_back,
+    };
+    let before = describe(&s, f.tech, &item);
+    reported(&mut s, "The API, second try.");
+    let (second, _) = opened(&mut s, 2);
+    let told = describe(&s, f.tech, &item);
+    assert_eq!(told, before, "the item reads the same after the new report");
+    assert!(
+        told.contains(": sent back.")
+            && told.contains("The reviewer asked: Add the tests.")
+            && told.contains(&format!("By: {first} (Review of T-"))
+            && !told.contains(&second.to_string())
+            && told.contains("The report it reviewed: The API, first try.")
+            && !told.contains("second try"),
+        "{told}"
+    );
 }

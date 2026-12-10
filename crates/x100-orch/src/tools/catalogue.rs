@@ -314,9 +314,9 @@ impl Tool {
             }
             Tool::Review => {
                 "Give your verdict on the one task this Review run reviews; it is final. `accept` \
-                 approves its merge request and lands the assignee's branch on the delegator's as \
-                 one commit, through the project's check (on main for the project lead's tasks; a \
-                 task with tasks under it has nothing more to land). `send_back` with a `note` \
+                 approves its merge request and lands the assignee's branch on main as one \
+                 commit, through the project's check (a task with tasks under it has nothing more \
+                 to land). `send_back` with a `note` \
                  saying what is missing or wrong, and optionally a higher `effort`, returns it to \
                  its assignee, whose next report gets a fresh review. `discard` with a `reason` \
                  drops it. Read the merge request before you accept: the report gives its commit, \
@@ -324,8 +324,9 @@ impl Tool {
                  any file at that commit, which is also your working directory. Check the coverage \
                  against the ask and the spec yourself, and send back any required item not met, \
                  missing, or with no evidence. Do not accept incomplete or failing work. Refuse a \
-                 diff that deletes work outside the task's scope. If you cannot see the work, say so \
-                 on the task and send it back, never accept on the assignee's word. The delegator \
+                 diff that deletes work outside the task's scope. If you cannot see the work, that is \
+                 an x100 blocker for the builder, never a reason to accept: say on the task what \
+                 you cannot see. The delegator \
                  hears the verdict: after the merge on accept, at once otherwise. Returns the task's \
                  id, and the landing commit or the conflict that stopped it, in which case the task \
                  goes back to the assignee. Called after the task left review, it says where it \
@@ -350,8 +351,8 @@ impl Tool {
                  builder's task, the summary goes to the builder; if a top-level builder task \
                  failed into `InReview`, the project lead can also call `report` on it directly once the \
                  work is ready. A completed report opens the task's merge request: its branch's \
-                 diff against main, for a Review run x100 starts to accept (land on the delegator's \
-                 branch as one commit) or send back. Completed work gives `coverage`: each requirement of the ask, and while specs \
+                 diff against main, for a Review run x100 starts to accept (land on main as one \
+                 commit) or send back. Completed work gives `coverage`: each requirement of the ask, and while specs \
                  are on every spec heading the task links, by its `path#anchor` in `spec` (a report \
                  that leaves one out is refused), met \
                  or not, how you checked it with inputs of your own and not only the happy path, \

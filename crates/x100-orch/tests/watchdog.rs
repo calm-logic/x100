@@ -11,6 +11,7 @@ use x100_core::id::{AgentId, JobId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, JobState, ProjectJob, ProjectRoutine, Schedule};
 use x100_core::party::Actor;
+use x100_core::run::RunPurpose;
 use x100_core::stuck::StuckWork;
 use x100_core::task::TaskState;
 use x100_core::time::Timestamp;
@@ -73,7 +74,7 @@ const REPORTS: &str = r#"
 [[turn]]
 when = { start_pack_contains = "PURPOSE: review\n" }
 repeat = true
-steps = [{ text = "Holding the review open." }]
+steps = [{ text = "No verdict yet." }]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Feature C" }
@@ -266,7 +267,30 @@ async fn reported(priorities: [&str; 3]) -> (World, AgentId, [TaskId; 3]) {
     w.settle().await;
     let s = w.state();
     let abc = ["Feature A", "Feature B", "Feature C"].map(|t| task_titled(&s, t));
+    for task in abc {
+        assert_eq!(
+            review_runs(&s, task),
+            [(false, true), (true, false)],
+            "{task}: the silent Review run was nudged, closed and retired, and a fresh one has the report"
+        );
+    }
     (w, agent(&s, "Tech"), abc)
+}
+
+fn review_runs(s: &ProjectState, task: TaskId) -> Vec<(bool, bool)> {
+    let mut runs: Vec<_> = s
+        .runs()
+        .filter(|r| r.run.purpose == RunPurpose::Review && r.run.task == Some(task))
+        .collect();
+    runs.sort_by_key(|r| r.opened_at);
+    runs.iter()
+        .map(|r| {
+            let retired = s
+                .agent(r.run.agent)
+                .is_some_and(|a| a.state == x100_core::agent::AgentState::Retired);
+            (r.is_open(), retired)
+        })
+        .collect()
 }
 
 fn review(task: TaskId, failed: bool, since: Timestamp) -> StuckWork {

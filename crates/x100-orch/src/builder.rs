@@ -452,7 +452,7 @@ pub(crate) fn review(
             TaskState::InReview(a, ..) if a.reviewer() != Party::Builder => {
                 return refused(Refused::WrongState(format!(
                     "task {task} is reviewed by {}, not by you",
-                    crate::tools::who(s, a.reviewer())
+                    crate::tools::reviewer(s, task).unwrap_or_default()
                 )));
             }
             other => {

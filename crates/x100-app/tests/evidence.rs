@@ -53,6 +53,20 @@ steps = [
 ]
 
 [[turn]]
+when = { start_pack_contains = "PURPOSE: review\n", system_pack_contains = "(Build the todo page), which", input_contains = "Evidence: build-the-todo-page.gif" }
+steps = [
+  { call = { post = { to = "{{input:Report on}}", text = "Reviewed with the page's recording." } } },
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "PURPOSE: review\n", system_pack_contains = "(The todo feature), which", input_contains = "Evidence: build-the-todo-page.gif" }
+steps = [
+  { call = { post = { to = "{{input:Report on}}", text = "Reviewed with the feature's recording." } } },
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+]
+
+[[turn]]
 repeat = true
 steps = [{ text = "noted" }]
 "##;
@@ -122,6 +136,22 @@ fn a_recorded_page_shows_in_files_as_evidence_of_its_task() {
         .expect("Tech's task")
         .task
         .id;
+    for (reviewed, marker) in [
+        (task, "Reviewed with the page's recording."),
+        (feature, "Reviewed with the feature's recording."),
+    ] {
+        let posted = state
+            .task(reviewed)
+            .unwrap()
+            .thread
+            .iter()
+            .filter_map(|e| e.comment())
+            .any(|c| c.body == marker);
+        assert!(
+            posted,
+            "the Review run that saw the evidence line posted {marker:?}"
+        );
+    }
     for reported in [task, feature, brief] {
         match &state.task(reported).unwrap().state {
             TaskState::Done(_, r) => assert_eq!(r.shown, Shown::Recorded(vec![file.file.id])),

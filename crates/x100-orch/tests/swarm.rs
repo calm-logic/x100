@@ -79,6 +79,11 @@ when = { start_pack_contains = "PURPOSE: review\n", input_contains = "Strategy C
 steps = [{ call = { review = { task = "{{input:Report on}}", verdict = { discard = { reason = "Slower than vectorized hash (68ms vs 11ms)." } } } } }]
 
 [[turn]]
+when = { start_pack_contains = "PURPOSE: review\n", input_contains = "Report on: " }
+repeat = true
+steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]
+
+[[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A review of Strategy" }
 repeat = true
 steps = [

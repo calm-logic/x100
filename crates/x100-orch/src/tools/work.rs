@@ -280,10 +280,11 @@ fn pending_reply(
 
 pub(super) fn review(at: &At, task: TaskId, verdict: &Verdict) -> Result<Plan, Refusal> {
     let me = at.id();
-    let rec = at
-        .state
-        .task(task)
+    let (rec, run) = at
+        .ctx
+        .lease
         .filter(|_| at.review_task() == Some(task))
+        .and_then(|l| Some((at.state.task(task)?, l.run)))
         .ok_or_else(|| {
             format!("you review task {task} only from the Review run x100 opened for it")
         })?;
@@ -299,7 +300,15 @@ pub(super) fn review(at: &At, task: TaskId, verdict: &Verdict) -> Result<Plan, R
         task,
         TaskEvent::Reviewed(verdict.clone()),
     )];
-    let reviewed = deliver(at.ctx.clock, delegator, InboxItem::Reviewed { task });
+    let reviewed = deliver(
+        at.ctx.clock,
+        delegator,
+        InboxItem::Reviewed {
+            task,
+            run,
+            verdict: verdict.clone(),
+        },
+    );
     match verdict {
         Verdict::Accept => Ok(Plan {
             commit: Vec::new(),
@@ -1270,11 +1279,15 @@ pub(crate) fn merged(
             {
                 events.push(deliver(clock, holder, InboxItem::Task { task: parent }));
             }
-            if !plan.builders {
+            if let Some(run) = state.review_run_on(plan.task).filter(|_| !plan.builders) {
                 events.push(deliver(
                     clock,
                     plan.by,
-                    InboxItem::Reviewed { task: plan.task },
+                    InboxItem::Reviewed {
+                        task: plan.task,
+                        run: run.run.id,
+                        verdict: Verdict::Accept,
+                    },
                 ));
             }
             if plan.builders {

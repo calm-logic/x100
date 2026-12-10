@@ -504,7 +504,7 @@ Each turn's input names the task its run was opened for on its "Current task" li
 keeps one slot, `(AgentId, None)`, and its own worktree, which nothing lands from (see [Landing on
 main](#landing-on-main)). Competing or parallel tasks go to fresh agents, one per task, each in its slot.
 When competing strategies report back, each report's Review run accepts the winner (`Verdict::Accept`, landing its
-branch on the delegator's) and discards losing strategies (`Verdict::Discard { reason }`, closing them without merging
+branch on main) and discards losing strategies (`Verdict::Discard { reason }`, closing them without merging
 and marking their branches `BranchStatus::Discarded`); see [Review runs](#review-runs).
 
 **Agent concurrency and the scheduler. Decided by the owner, 2026-12-01** (replacing the queue of
@@ -956,7 +956,7 @@ shared by every project on it, so a per-project threshold would let one project 
 |---|---|---|
 | `new_work_below` | 90% | New work of a run that has not delegated starts only while every window of its login is below this. |
 | `lead_and_delegators_below` | 97% | The project lead's turns, and those of runs that have delegated, start only below this. |
-| (work in flight) | 100% | A task already begun (a turn of it ran, a progress note was written, or its connection ended mid-task) goes on until the window is spent. |
+| (work in flight) | 100% | A task already begun (a turn of it ran, a progress note was written, or its connection ended mid-task) goes on until the window is spent, and so does a Review run, whose verdict its delegator waits on (**proposed (K5d)**). |
 
 The 90 matches where the harnesses used to warn. Of the last tenth, seven points are for work already in flight
 to finish, and three for the project lead and the leads to review it and tell the builder. These are guesses until a
@@ -1122,7 +1122,7 @@ Room comes from `machines.room`, which the tab asks for every five seconds while
   and Codex at its model's default `model_auto_compact_token_limit`, so one turn that reads a long build's
   output compacts instead of failing on "Prompt is too long". Seen 2026-12-01: three connections on 200k-token
   models failed that way in one hour while auto-compaction was off.
-- **Context-gated post-task compaction.** After a task's delegator accepts and merges it, the connection is compacted
+- **Context-gated post-task compaction.** After a task's Review run accepts it and x100 merges it, the connection is compacted
   before its next turn when its reported context fill is at or above the daemon setting `compact_at_context`
   (default 40%; setting 0 compacts after every accepted task). It is below `retire_at_context` so a warm connection
   compacts where a task ends, before it would be forced to at a turn boundary mid-task. Below that threshold the
@@ -1431,23 +1431,33 @@ and delivers the `Report` item to that agent (`x100-orch` `tools/work.rs` `revie
 (`accept`, `send_back` or `discard`) is final, and the delegator can no longer review: `review` is offered only to a
 Review run, and only for its own task (`tools/catalogue.rs` `Tool::listed`, `tools/mod.rs` `reviews_only`).
 
-- **When the delegator hears it.** The delegator gets `InboxItem::Reviewed { task }`. On `accept` it comes after the
-  merge, in the commit that records `Merged` (`tools::merged`). On `send_back` or `discard` it comes at once, in the
-  verdict's own commit. A merge that fails sends the task back to its author with no `Reviewed`, and the next report
-  opens a new Review run. **proposed (K5d)**
+- **When the delegator hears it.** **decided (the Sonnet check's change 12, adopted by the owner, 2026-12-08)** The
+  delegator gets `InboxItem::Reviewed { task, run, verdict }`, which names the Review run that gave the verdict. On
+  `accept` it comes after the merge, in the commit that records `Merged` (`tools::merged`). On `send_back` or
+  `discard` it comes at once, in the verdict's own commit. Its text is read from the item, so a later report on the
+  task does not change what it says. **proposed (K5d)** A merge that fails sends the task back to its author with no
+  `Reviewed`, and the next report opens a new Review run.
 - **Who reviews.** The fold refuses a Review run whose agent is the task's assignee or delegator at any step of its
   chain, or whose task is not waiting for review (`Corrupt::NotAReviewer`, `run::may_review`). The model in
   `x100-core/src/verify/takeover.rs` checks "a task is reviewed only by a Review run whose agent is not its author's",
   "a send back continues the author's same run", "a Review run closes with its verdict" and "at most one open Work run
   per task".
 - **Model tier.** The Review run takes the delegator's model tier (`x100-router` `choose.rs`, the parent tier rather
-  than the child tier), and its effort is the task's assignment effort. A Review run is a new agent, so an allowance
-  window that holds new agents back queues it with the rest, and its task waits in review until the window resets.
-  **proposed (K5d)** for the effort and the queue.
+  than the child tier), and its effort is the task's assignment effort. **proposed (K5d)** for the effort. A Review
+  run ranks as in flight (`x100-router` `rank.rs`): an allowance window that holds new work back never holds it,
+  since its verdict is what unblocks its delegator, so it starts up to the window's end as a begun task does.
 - **Rounds.** A send back continues the author's same Work run. Each report opens its own Review run with a new agent,
   so a second report gets a second, independent reviewer. The Review run closes as soon as its task leaves
-  `InReview(Requested)` (`run::run_over`), and its agent, whose runs are all reviews, retires at once when its lease
-  ends. **proposed (K5d)** for the retirement.
+  `InReview(Requested)` (`run::run_over`). Its agent, whose runs are all reviews, retires in the commit that ends
+  its turn, with its lease (`turns::close`), never later through a watchdog wake, so the delegator's next turn
+  does not race the reviewer's retirement. **proposed (K5d)** for the retirement.
+- **A turn with no verdict.** **proposed (K5d)** A Review run's turn that ends with its report still in review is a
+  turn without progress (`turns::unfinished` returns the bound task): it is nudged with a review's own words, which
+  ask for a verdict and say what happens next. When `turns_without_progress` turns in a row end that way, its run
+  and lease close, its agent retires, and a fresh Review run with a new agent gets the same report in the same
+  commit (`turns::review_replaced`, `tools::review_opened`); the new one's start pack says a run before it closed
+  with no verdict. This happens once per report: a second silent run stays open, and after `stuck_review_after`
+  the watchdog tells the delegator, which can cancel the task and cannot review it.
 - **What it sees.** The Review run's checkout is a worktree on a branch of its own at the reported commit, or main
   when the report records none (`branches::ready_review`), so a sandbox sets up its git as for a task's worktree;
   nothing it writes is merged, and the sweep removes the worktree once the run closes. Its tools are `review`, `thread`, `task`, `read_merge_request`, `read_file`, `post`, `load_skill`,
@@ -1673,7 +1683,7 @@ The fake harness and Antigravity's ACP get the text alone. The builder or the pr
 tool, `task`, whose input names one operation: `raise`, `read`, `search`, `update`, `cancel` or `size`
 (`ToolCall::Task(TaskOp)`). Each keeps the authority the tool it replaced had, the gate rules `read` and `search`
 `tool.recall` and the rest `tool.routine`, and a refusal names the operation ("`task` `raise` refused: ...").
-No tool starts or reassigns a task. `task` `update` carries the progress note with the share of the task that is done; a note without that share is a `post` on the task. An agent may `message` the agent of its parent run, or any agent whose run is under its own in the run lineage, for steering and questions. The project lead talks to the builder with `post { to: lead }`. Task work stays on its thread. The owner decided this on 2026-12-03; spec threads were dropped on 2026-12-08 (owner, Q7). Every agent in a Work or Lead run may `delegate`, `task` `raise` and `schedule(Delegate)`, and only a Review run may `review`; only the project lead has `update_project_settings`, `add_codebase`, `upsert_environment`, `read_log`, `propose_change`, `list_integrations`, `link_project`, `upsert_homebox` and `deploy`. A driving coding agent may still use internal subagents inside its sandbox. Every tool call is an event and an `Action`, an entry in `/actions/`, which is where the gate sits.
+No tool starts or reassigns a task. `task` `update` carries the progress note with the share of the task that is done; a note without that share is a `post` on the task. An agent may `message` the agent of its parent run, or any agent whose run is under its own in the run lineage, for steering and questions. The project lead talks to the builder with `post { to: lead }`. Task work stays on its thread. The owner decided this on 2026-12-03; spec threads were dropped on 2026-12-08 (owner, Q7). Every agent in a Work or Lead run may `delegate`, `task` `raise` and `schedule(Delegate)`, and only a Review run may `review`, and its verdict is final (the owner's Q3 answer, 2026-12-08); only the project lead has `update_project_settings`, `add_codebase`, `upsert_environment`, `read_log`, `propose_change`, `list_integrations`, `link_project`, `upsert_homebox` and `deploy`. A driving coding agent may still use internal subagents inside its sandbox. Every tool call is an event and an `Action`, an entry in `/actions/`, which is where the gate sits.
 
 ## The task tree and threads
 
@@ -1962,11 +1972,11 @@ run's first lease starts. The branch takes main in with an ordinary merge whenev
 is main), and a conflict there is told to the agent, who brings main in itself. The worker's completed report
 opens the task's merge request: the branch's diff against main, the check (CI), and the review thread. It is
 not a new record: `MergeView` and the task's report, review, check runs, landing and branch are it, so a later
-GitHub or GitLab sync (T-194 to T-198) maps one to one. The delegator's accept, send back and discard are
-approve, request changes and close. Done is closed as completed (landed); Discarded is closed as not planned,
+GitHub or GitLab sync (T-194 to T-198) maps one to one. The review's accept, send back and discard (its Review run's, or the builder's
+for the project lead's tasks) are approve, request changes and close. Done is closed as completed (landed); Discarded is closed as not planned,
 with a reason that names any duplicate's survivor.
 
-**Landing is a squash merge.** The delegator's accept squashes the task's branch onto main as one commit,
+**Landing is a squash merge.** The review's accept squashes the task's branch onto main as one commit,
 written by x100: "T-<n>: <title>", then the report's summary, then "Closes T-<n>", with the assignee as
 co-author (`merging::landing_message`). No checkpoint or WIP commit reaches main (PRD-73); the branch keeps
 its own history. Landings are one at a time per project: made ready on main as it is, checked in the project's
@@ -1976,7 +1986,7 @@ whose branch main already has, is Done with main as it is.
 
 **A parent's review stays a real review.** A parent (an epic or a story) is reported by its assignee once its
 children are Done or Discarded (a completed report is refused while one is open, or still landing); its
-report summarises what landed, and its delegator reviews what is on main for it. Accepting it closes it as
+report summarises what landed, and its Review run reviews what is on main for it. Accepting it closes it as
 Done and lands nothing more: its children landed as they were accepted, and its own branch, a working copy of
 main for its holder, holds nothing unless the holder changed something itself. Sending it back returns it to
 its assignee in progress with the note; the assignee raises follow-up children under it, which land as they
@@ -3963,7 +3973,7 @@ in `docs/BENCHMARK.md`, and what Track C, learning across tasks, measures.
   | No evidence | a completed report on work that changed pages, with a reason in place of a recording | the assignee | weak |
   | Cost over effort | a task done costing over twice the median of at least three earlier done tasks at the same stated effort by agents in the same position (project lead, lead or worker) | the assignee | medium |
   | Handed off after a crash | a lease granted to take over from one that failed, a daemon restart aside | the agent, with the failed lease's model | weak |
-  | Accepted first time | a delegator's accept of a report never sent back and never failed to merge | the assignee | medium, good |
+  | Accepted first time | a Review run's accept of a report never sent back and never failed to merge | the assignee | medium, good |
 
 - **Corrections without a classifier.** Only when the builder wrote is read, never what. A builder's message that
   answers a question of the project lead's (`in_reply_to`, or while a genuine question whose reply the project lead
@@ -4006,7 +4016,7 @@ in `docs/BENCHMARK.md`, and what Track C, learning across tasks, measures.
   report starts `Accepted` in the close's append. The builder's task is the one
   the builder delegates, which is the work Pending with the project lead from its raise (an epic, or a follow-up
   under finished work). A story or task below lands on main as its
-  delegator accepts it and starts none, since the epic's acceptance covers its signals, and a
+  Review run accepts it and starts none, since the epic's acceptance covers its signals, and a
   question answered in a line opens no task and so starts none. The schedule is a repeating
   daemon routine, `ProjectRoutine::Reflect`, which the project's loop brings in line with the setting when it
   changes and when the project is attached. A job kept in the log survives a restart: attaching finds it at the

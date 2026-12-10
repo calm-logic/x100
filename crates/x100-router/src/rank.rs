@@ -2,6 +2,7 @@ use x100_core::capacity::Priority;
 use x100_core::fold::ProjectState;
 use x100_core::id::AgentId;
 use x100_core::money::Percent;
+use x100_core::run::RunPurpose;
 use x100_core::settings::DaemonSettings;
 
 use crate::choose::Need;
@@ -48,7 +49,7 @@ pub fn rank(project: &ProjectState, need: &Need) -> Rank {
                 .is_some_and(|w| w.carried.contains(&t.task.id))
     });
     Rank {
-        in_flight: need.in_flight || begun,
+        in_flight: need.in_flight || begun || need.purpose == RunPurpose::Review,
         role: role(project, need.agent),
         priority: task.map_or(Priority::Normal, |t| t.priority),
     }

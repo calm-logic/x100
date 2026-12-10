@@ -11,7 +11,7 @@ use x100_core::inbox::InboxItem;
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
 use x100_core::review::CheckCommand;
-use x100_core::task::{ChangesBy, ReviewState, TaskEvent, TaskState};
+use x100_core::task::{ChangesBy, ReviewState, TaskEvent, TaskState, Verdict};
 
 const SCRIPT: &str = r#"
 [harness]
@@ -201,13 +201,15 @@ async fn a_handed_on_task_is_reviewed_once_by_whoever_handed_it_on_and_lands_onc
         "{woken:?}"
     );
     assert!(
-        woken.contains(&(tech, InboxItem::Reviewed { task: marker })),
+        woken.iter().any(
+            |(a, i)| *a == tech && matches!(i, InboxItem::Reviewed { task, verdict: Verdict::Accept, .. } if *task == marker)
+        ),
         "the agent that handed it on hears the verdict after the merge: {woken:?}"
     );
     assert!(
         woken.iter().all(|(a, i)| *a == lead
             || matches!(i, InboxItem::WaitEnded { .. } | InboxItem::Finished { .. })
-            || (*a == tech && *i == InboxItem::Reviewed { task: marker })),
+            || (*a == tech && matches!(i, InboxItem::Reviewed { task, .. } if *task == marker))),
         "nobody else is woken but by its own wait, its merge or its verdict: {woken:?}"
     );
     assert!(

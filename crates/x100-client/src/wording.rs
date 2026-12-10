@@ -925,7 +925,7 @@ pub fn inbox(n: &Names, item: &InboxItem) -> String {
         InboxItem::Task { task } => format!("the task {}", n.task(*task)),
         InboxItem::Message { .. } => "a message".into(),
         InboxItem::Report { task } => format!("the report on {}", n.task(*task)),
-        InboxItem::Reviewed { task } => format!("the verdict on {}", n.task(*task)),
+        InboxItem::Reviewed { task, .. } => format!("the verdict on {}", n.task(*task)),
         InboxItem::Decision {
             action, decision, ..
         } => format!(

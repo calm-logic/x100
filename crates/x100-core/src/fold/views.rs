@@ -197,6 +197,29 @@ impl ProjectState {
         Some((reviewer, run))
     }
 
+    pub fn review_run_on(&self, task: TaskId) -> Option<&RunRecord> {
+        self.review_runs_on(task).max_by_key(|r| r.opened_at)
+    }
+
+    pub fn reviews_of_latest_report(&self, task: TaskId) -> usize {
+        let reported = self.tasks.get(&task).and_then(|t| {
+            t.thread
+                .iter()
+                .rev()
+                .find(|e| matches!(e.said, crate::comment::Said::Report { .. }))
+                .map(|e| e.seq)
+        });
+        self.review_runs_on(task)
+            .filter(|r| Some(r.opened_at) > reported)
+            .count()
+    }
+
+    fn review_runs_on(&self, task: TaskId) -> impl Iterator<Item = &RunRecord> {
+        self.runs
+            .values()
+            .filter(move |r| r.run.purpose == RunPurpose::Review && r.run.task == Some(task))
+    }
+
     pub fn review_run_of(&self, agent: AgentId) -> Option<&RunRecord> {
         self.latest_run(agent)
             .filter(|r| r.run.purpose == RunPurpose::Review)
@@ -564,9 +587,7 @@ impl ProjectState {
             .filter_map(|r| r.closed)
             .chain(a.leases.iter().filter_map(|l| self.leases.get(l)?.ended))
             .fold(a.joined, std::cmp::Ord::max);
-        let reviewed_only =
-            !mine.is_empty() && mine.iter().all(|r| r.run.purpose == RunPurpose::Review);
-        match reviewed_only || mine.len() as u64 >= u64::from(runs) {
+        match mine.len() as u64 >= u64::from(runs) {
             true => Some(quiet),
             false => Some(quiet + after),
         }

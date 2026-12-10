@@ -50,6 +50,11 @@ when = { start_pack_contains = "PURPOSE: review\n", input_contains = "Cannot col
 repeat = true
 steps = [{ text = "Leaving it in review." }]
 
+[[turn]]
+when = { start_pack_contains = "PURPOSE: review\n", input_contains = "Report on: " }
+repeat = true
+steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]
+
 # Forms' failure stays in review, so the project lead hands out the copy with the form.
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "The landing page is up." }

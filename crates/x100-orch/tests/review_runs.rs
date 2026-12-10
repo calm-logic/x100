@@ -9,7 +9,7 @@ use x100_core::fold::{ProjectState, RunRecord};
 use x100_core::id::{AgentId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::run::RunPurpose;
-use x100_core::task::{TaskEvent, TaskState};
+use x100_core::task::{TaskEvent, TaskState, Verdict};
 use x100_core::thread::ThreadKey;
 use x100_core::thread_search::Query;
 use x100_store::thread_search::Reader;
@@ -29,12 +29,79 @@ price = { input = 1.0, output = 5.0 }
 
 [[turn]]
 when = { start_pack_contains = "PURPOSE: review\n", input_contains = "Feature written." }
-repeat = true
-steps = [{ text = "Holding the verdict." }]
+steps = [{ text = "Reading the feature." }, { stall = true }]
 
 [[turn]]
 when = { start_pack_contains = "PURPOSE: review\n", input_contains = "Part V, first try." }
 steps = [{ call = { review = { task = "{{input:Report on}}", verdict = { send_back = { note = "Add the tests." } } } } }]
+
+[[turn]]
+when = { start_pack_contains = "PURPOSE: review\n", system_pack_contains = "(Nudged part), which", input_contains = "Part N is in." }
+steps = [{ text = "Reading N." }]
+
+[[turn]]
+when = { start_pack_contains = "PURPOSE: review\n", system_pack_contains = "(Nudged part), which", input_contains = "ended with no verdict" }
+steps = [{ call = { review = { task = "{{input:Task}}", verdict = "accept" } } }]
+
+[[turn]]
+when = { start_pack_contains = "PURPOSE: review\n", system_pack_contains = "x100 closed it: end your turns with a verdict.", input_contains = "Report on: " }
+steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]
+
+[[turn]]
+when = { start_pack_contains = "PURPOSE: review\n", system_pack_contains = "(Replaced part), which", input_contains = "Part R is in." }
+steps = [{ text = "Reading R." }]
+
+[[turn]]
+when = { start_pack_contains = "PURPOSE: review\n", system_pack_contains = "(Replaced part), which", input_contains = "ended with no verdict" }
+repeat = true
+steps = [{ text = "Still reading R." }]
+
+[[turn]]
+when = { start_pack_contains = "PURPOSE: review\n", input_contains = "Report on: " }
+repeat = true
+steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Nudge it" }
+steps = [
+  { call = { delegate = { name = "Tech", task = { new = { title = "Hold the parts", ask = "Nudge.", attachments = [] } }, effort = "low" } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Replace it" }
+steps = [
+  { call = { delegate = { name = "Tech", task = { new = { title = "Hold the parts", ask = "Replace.", attachments = [] } }, effort = "low" } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Nudge." }
+steps = [
+  { call = { delegate = { name = "Coder", task = { new = { title = "Nudged part", ask = "Build N.", attachments = [] } }, effort = "low" } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Delegated.", done = 20 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Replace." }
+steps = [
+  { call = { delegate = { name = "Coder", task = { new = { title = "Replaced part", ask = "Build R.", attachments = [] } }, effort = "low" } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Delegated.", done = 20 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Nudged part" }
+steps = [
+  { write = "n.txt", content = "N\n" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Part N is in." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Replaced part" }
+steps = [
+  { write = "r.txt", content = "R\n" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Part R is in." } } },
+]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Isolate fresh" }
@@ -244,19 +311,19 @@ fn task_events(w: &World, task: TaskId) -> Vec<(u64, TaskEvent)> {
         .collect()
 }
 
+fn only_the_review_runs(s: &ProjectState) -> bool {
+    s.tasks()
+        .any(|t| t.task.title == "Write the feature" && matches!(t.state, TaskState::InReview(..)))
+        && quiet_but_reviewing(s)
+}
+
 async fn a_review_run_reads_only_what_its_task_shows(brief: &str, reused: bool) {
     let w = world(brief).await;
-    w.until("the feature's Review run is holding its verdict", |s| {
-        s.tasks().any(|t| {
-            t.task.title == "Write the feature"
-                && matches!(t.state, TaskState::InReview(..))
-                && reviews_of(s, t.task.id)
-                    .iter()
-                    .any(|r| s.acting_lease(r.run.agent).is_some())
-        })
-    })
+    w.until(
+        "the feature's Review run reads while all else is quiet",
+        only_the_review_runs,
+    )
     .await;
-    w.settle().await;
     let s = w.state();
     let (feature, sibling) = (
         titled(&s, "Write the feature"),
@@ -407,16 +474,27 @@ async fn the_delegator_hears_each_verdict_never_the_report_and_cannot_review() {
     let heard: Vec<(u64, InboxItem)> = delivered(&w, tech)
         .into_iter()
         .filter(|(_, i)| {
-            matches!(i, InboxItem::Report { task } | InboxItem::Reviewed { task } if *task == part)
+            matches!(i, InboxItem::Report { task } | InboxItem::Reviewed { task, .. } if *task == part)
         })
         .collect();
-    assert_eq!(
-        heard.iter().map(|(_, i)| i.clone()).collect::<Vec<_>>(),
-        vec![
-            InboxItem::Reviewed { task: part },
-            InboxItem::Reviewed { task: part }
-        ],
-        "the delegator hears each verdict and never the report"
+    let verdicts: Vec<Option<(RunId, Verdict)>> = heard
+        .iter()
+        .map(|(_, i)| match i {
+            InboxItem::Reviewed { run, verdict, .. } => Some((*run, verdict.clone())),
+            _ => None,
+        })
+        .collect();
+    let sent_back = Verdict::SendBack {
+        note: "Add the tests.".into(),
+        effort: None,
+    };
+    assert!(
+        matches!(
+            &verdicts[..],
+            [Some((first, back)), Some((second, Verdict::Accept))]
+                if *back == sent_back && first != second
+        ),
+        "the delegator hears each verdict, from its own Review run, and never the report: {verdicts:?}"
     );
 
     let events = task_events(&w, part);
@@ -496,5 +574,104 @@ async fn the_delegator_hears_each_verdict_never_the_report_and_cannot_review() {
         "{}",
         own.text
     );
+    w.finish().await;
+}
+
+fn nudges_to(w: &World, agent: AgentId) -> Vec<u32> {
+    delivered(w, agent)
+        .into_iter()
+        .filter_map(|(_, i)| match i {
+            InboxItem::Nudge { turns, .. } => Some(turns),
+            _ => None,
+        })
+        .collect()
+}
+
+fn verdicts_to(w: &World, agent: AgentId, task: TaskId) -> Vec<(RunId, Verdict)> {
+    delivered(w, agent)
+        .into_iter()
+        .filter_map(|(_, i)| match i {
+            InboxItem::Reviewed {
+                task: t,
+                run,
+                verdict,
+            } if t == task => Some((run, verdict)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn retired(s: &ProjectState, agent: AgentId) -> bool {
+    s.agent(agent)
+        .is_some_and(|a| a.state == x100_core::agent::AgentState::Retired)
+}
+
+async fn merged(brief: &str, title: &str) -> (World, TaskId) {
+    let w = world(brief).await;
+    w.until("the part is merged", |s| {
+        s.tasks()
+            .any(|t| t.task.title == title && t.merged.is_some())
+    })
+    .await;
+    w.settle().await;
+    let task = titled(&w.state(), title);
+    (w, task)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_review_run_whose_turn_ends_with_no_verdict_is_nudged_and_then_gives_one() {
+    let (w, part) = merged("Nudge it", "Nudged part").await;
+    let s = w.state();
+    let reviews = reviews_of(&s, part);
+    assert_eq!(reviews.len(), 1, "the nudged Review run kept the report");
+    let (run, reviewer) = (reviews[0].run.id, reviews[0].run.agent);
+    assert_eq!(
+        nudges_to(&w, reviewer),
+        [1],
+        "one nudge, after its first turn"
+    );
+    assert_eq!(
+        verdicts_to(&w, w.agent("Tech"), part),
+        [(run, Verdict::Accept)],
+        "the delegator hears the nudged run's verdict"
+    );
+    assert!(!reviews[0].is_open());
+    assert!(
+        retired(&s, reviewer),
+        "the reviewer retired with its verdict"
+    );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_review_run_that_never_gives_a_verdict_hands_the_report_to_a_fresh_one() {
+    let (w, part) = merged("Replace it", "Replaced part").await;
+    let s = w.state();
+    let mut reviews = reviews_of(&s, part);
+    reviews.sort_by_key(|r| r.opened_at);
+    assert_eq!(reviews.len(), 2, "the silent run, then a fresh one");
+    let (silent, fresh) = (reviews[0], reviews[1]);
+    assert_ne!(silent.run.agent, fresh.run.agent, "a new agent");
+    assert_eq!(
+        nudges_to(&w, silent.run.agent),
+        [1, 2],
+        "nudged after each of its first two turns, then closed after the third"
+    );
+    assert!(!silent.is_open() && retired(&s, silent.run.agent));
+    assert!(
+        verdicts_to(&w, silent.run.agent, part).is_empty()
+            && nudges_to(&w, fresh.run.agent).is_empty()
+    );
+    assert_eq!(
+        verdicts_to(&w, w.agent("Tech"), part),
+        [(fresh.run.id, Verdict::Accept)],
+        "one verdict reaches the delegator, from the fresh run"
+    );
+    let reviewed: Vec<_> = task_events(&w, part)
+        .into_iter()
+        .filter(|(_, e)| matches!(e, TaskEvent::Reviewed(_)))
+        .collect();
+    assert_eq!(reviewed.len(), 1, "{reviewed:?}");
+    assert!(!fresh.is_open() && retired(&s, fresh.run.agent));
     w.finish().await;
 }

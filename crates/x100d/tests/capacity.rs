@@ -212,12 +212,8 @@ async fn a_nearly_spent_window_queues_new_agents_until_its_reset_then_starts_the
         .await
         .unwrap();
     run.until(
-        "the worker in flight is done and the plan's report waits for its Review run",
-        |s| {
-            done(s, "long-one")
-                && s.tasks()
-                    .any(|t| t.task.title == "plan" && matches!(t.state, TaskState::InReview(..)))
-        },
+        "the worker in flight is done and the plan's Review run, in flight too, accepted it",
+        |s| done(s, "long-one") && done(s, "plan"),
     )
     .await;
     run.settle().await;
@@ -283,7 +279,11 @@ async fn a_nearly_spent_window_queues_new_agents_until_its_reset_then_starts_the
     assert_eq!(windows[0].summary(), "96% used, resets 11 Nov 10:00:00");
     assert!(windows[0].holding && !windows[1].holding);
     let order: Vec<_> = view.queue.iter().map(|q| q.agent.as_str()).collect();
-    assert_eq!(order, ["Urgent", "Normal", "Review of T-002", "Later"]);
+    assert_eq!(
+        order,
+        ["Urgent", "Normal", "Dev", "Later"],
+        "the plan's Review run ran in flight; Dev's turn to hear the verdict on its work is new work"
+    );
     assert_eq!(view.queue[0].expected(), "expected 11 Nov 10:00:00");
 
     run.client.request(SetClock { at: resets }).await.unwrap();
