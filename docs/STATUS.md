@@ -20,6 +20,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     owner's decision of 2026-12-09 that it is later.
   - Checked: the PROTOCOL.md test and `cargo fmt --check`; the orchestrator runs the full suite. Checked on Linux
     under WSL2, not verified on macOS.
+  - The orchestrator's run, 2026-12-10, on cbe059e7: `scripts/test.sh` 1,894 of 1,894 (40 skipped, none for a
+    missing prerequisite), doc tests, clippy and fmt pass, under the load guard, which never paused. An independent
+    review of the whole of K5e found the run-keying commit mechanical, with no assertion removed or weakened.
 
 - **K5d repair, after review (2026-12-10).** On `t3/12578093` after 33e1fe4c, the eight fixes an independent review
   of K5d asked for.
