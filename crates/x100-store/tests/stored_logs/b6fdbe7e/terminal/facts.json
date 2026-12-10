@@ -4,7 +4,7 @@
     "credentials": {},
     "events": 4,
     "harnesses": {
-      "hns_01M74XBRM05R5KGSKVBQ33P0M4": {
+      "hns_01M74XBRM0JZ4AJTMN4V10J400": {
         "kind": {
           "custom": {
             "name": "fake-anthropic"
@@ -20,14 +20,14 @@
     },
     "jobs": {},
     "machines": {
-      "mch_01M74XBRM07BHAYSDS4H5BKWQA": {
+      "mch_01M74XBRM05HJWYTYJ2Y5P77RM": {
         "cap": 16,
         "harnesses": 1,
         "name": "local"
       }
     },
     "projects": [
-      "prj_01M74XBRM0E1X6BRJ5WAZEAMS9"
+      "prj_01M74XBRM02D468JGZSCQWBGMA"
     ],
     "settings": {
       "accounts": [],
@@ -101,10 +101,10 @@
     }
   },
   "projects": {
-    "prj_01M74XBRM0E1X6BRJ5WAZEAMS9": {
+    "prj_01M74XBRM02D468JGZSCQWBGMA": {
       "actions": {},
       "agents": {
-        "agt_01M74XBRM0D1VG8EREWQXB1DDJ": {
+        "agt_01M74XBRM0570RB96AEN1DQG75": {
           "connections": 1,
           "cost": 0,
           "name": "Lead",
@@ -121,7 +121,7 @@
       "connections": {
         "run_0000000000000000000000000B/1": {
           "accepted": false,
-          "agent": "agt_01M74XBRM0D1VG8EREWQXB1DDJ",
+          "agent": "agt_01M74XBRM0570RB96AEN1DQG75",
           "cost": 0,
           "ended": false,
           "harness": "hns_00000000000000000000000009",
@@ -140,7 +140,7 @@
       "homebox": false,
       "intent": "",
       "jobs": {},
-      "lead": "agt_01M74XBRM0D1VG8EREWQXB1DDJ",
+      "lead": "agt_01M74XBRM0570RB96AEN1DQG75",
       "messages": {},
       "name": "threads",
       "preview": null,
@@ -148,7 +148,7 @@
       "repository": null,
       "settings": {
         "allowed": [
-          "hns_01M74XBRM05R5KGSKVBQ33P0M4"
+          "hns_01M74XBRM0JZ4AJTMN4V10J400"
         ],
         "ask_me_about": "high_risk_only",
         "budget": 100000000,
@@ -182,7 +182,7 @@
         "run_0000000000000000000000000B/1": 1
       },
       "thread_items": {
-        "agt_01M74XBRM0D1VG8EREWQXB1DDJ": {
+        "agt_01M74XBRM0570RB96AEN1DQG75": {
           "text": 1
         }
       }
