@@ -12,7 +12,9 @@ use crate::id::{AgentId, InboxItemId, RunId, TaskId};
 use crate::inbox::{Inbox, InboxError, InboxItem};
 use crate::job::{self, JobEvent, JobState, Schedule};
 use crate::party::{Actor, Party};
-use crate::run::{self, Fenced, Holding, Lease, LeaseEvent, LeaseState, Ungranted};
+use crate::run::{
+    self, Fenced, Holding, Lease, LeaseEvent, LeaseState, Run, RunPurpose, Ungranted,
+};
 use crate::run::{Failure, Incompatible, NextTask, PlannedReason, RetireReason, StopReason};
 use crate::task::{self, Assignment, Outcome, Report, TaskEvent, TaskFailure, TaskState, Verdict};
 use crate::time::Timestamp;
@@ -21,7 +23,8 @@ type LeaseNext = fn(&LeaseState, &LeaseEvent) -> Result<LeaseState, Rejected>;
 type Admit = fn(Option<Lease>, Lease) -> Result<(), Fenced>;
 type TaskNext = fn(&TaskState, &TaskEvent) -> Result<TaskState, Rejected>;
 type Give = fn(&mut Inbox, &[InboxItemId], Lease) -> Result<(), InboxError>;
-type Over = fn(AgentId, Option<&TaskState>) -> bool;
+type Over = fn(&Run, Option<&TaskState>) -> bool;
+type MayReview = fn(AgentId, Option<&TaskState>) -> bool;
 type NextLease = fn(Option<(RunId, u32)>, RunId) -> Lease;
 type Grant = fn(&Holding<'_>, u32) -> Result<(), Ungranted>;
 type Busy = fn(Option<RunId>, Option<TaskId>, bool) -> Option<NotReusable>;
@@ -36,6 +39,7 @@ struct Machines {
     next_lease: NextLease,
     grant: Grant,
     busy: Busy,
+    may_review: MayReview,
 }
 
 const REAL: Machines = Machines {
@@ -43,10 +47,11 @@ const REAL: Machines = Machines {
     admit: run::admit,
     task: task::next,
     give: Inbox::give,
-    over: run::assignment_over,
+    over: run::run_over,
     next_lease: run::next_lease,
     grant: run::grantable,
     busy: NotReusable::agent_busy,
+    may_review: run::may_review,
 };
 
 const MAX_FAILURES: u8 = 3;
@@ -55,6 +60,7 @@ const TASK: TaskId = TaskId::from_u128(1);
 const REUSED: TaskId = TaskId::from_u128(2);
 const AGENT: AgentId = AgentId::from_u128(1);
 const DELEGATOR: AgentId = AgentId::from_u128(99);
+const REVIEWER: AgentId = AgentId::from_u128(50);
 
 struct Takeover {
     m: Machines,
@@ -62,9 +68,34 @@ struct Takeover {
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 struct RunModel {
+    agent: AgentId,
+    purpose: RunPurpose,
     task: Option<TaskId>,
     leases: Vec<LeaseState>,
     open: bool,
+}
+
+impl RunModel {
+    fn work(task: Option<TaskId>) -> Self {
+        RunModel {
+            agent: AGENT,
+            purpose: RunPurpose::Work,
+            task,
+            leases: Vec::new(),
+            open: true,
+        }
+    }
+
+    fn run(&self, index: usize) -> Run {
+        Run {
+            id: run_id(index),
+            agent: self.agent,
+            purpose: self.purpose,
+            task: self.task,
+            parent: None,
+            continues: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
@@ -95,6 +126,7 @@ struct State {
     reused: Option<usize>,
     kept: bool,
     resumed: bool,
+    reviewers: Vec<AgentId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -119,6 +151,8 @@ enum Step {
     Restart,
     StaleCall,
     PlanHandoff,
+    OpenReview(AgentId),
+    StartReview,
     Accept,
     SendBack,
     Discard,
@@ -170,12 +204,26 @@ impl State {
 
     fn acting(&self) -> Vec<Lease> {
         (0..self.runs.len())
+            .filter(|i| self.runs[*i].agent == AGENT)
             .filter_map(|i| self.live_of(i))
             .collect()
     }
 
     fn task_runs(&self) -> impl Iterator<Item = &RunModel> {
-        self.runs.iter().filter(|r| r.task == Some(TASK))
+        self.runs
+            .iter()
+            .filter(|r| r.task == Some(TASK) && r.purpose == RunPurpose::Work)
+    }
+
+    fn review_run(&self) -> Option<usize> {
+        self.runs
+            .iter()
+            .position(|r| r.open && r.purpose == RunPurpose::Review)
+    }
+
+    fn reviewing(&self) -> Option<usize> {
+        self.review_run()
+            .filter(|i| self.runs[*i].leases.last() == Some(&LeaseState::Running))
     }
 
     fn reused_open(&self) -> Option<usize> {
@@ -183,7 +231,9 @@ impl State {
     }
 
     fn open_run(&self, task: Option<TaskId>) -> Option<usize> {
-        self.runs.iter().position(|r| r.open && r.task == task)
+        self.runs
+            .iter()
+            .position(|r| r.open && r.task == task && r.agent == AGENT)
     }
 
     fn generations(&self, index: usize) -> Option<(RunId, u32)> {
@@ -247,16 +297,34 @@ impl State {
 
 impl Takeover {
     fn run_task(&self, s: &State) -> Option<TaskId> {
-        (!(self.m.over)(AGENT, Some(&s.task))).then_some(TASK)
+        let work = RunModel::work(Some(TASK)).run(s.runs.len());
+        (!(self.m.over)(&work, Some(&s.task))).then_some(TASK)
     }
 
     fn task_event(&self, s: &mut State, event: &TaskEvent) -> Option<()> {
         s.task = (self.m.task)(&s.task, event).ok()?;
-        let over = (self.m.over)(AGENT, Some(&s.task));
-        for run in s.runs.iter_mut().filter(|r| r.task.is_some()) {
-            run.open &= !over;
+        for i in 0..s.runs.len() {
+            let r = &s.runs[i];
+            let over = r.task == Some(TASK) && (self.m.over)(&r.run(i), Some(&s.task));
+            s.runs[i].open &= !over;
         }
         Some(())
+    }
+
+    fn verdict(&self, s: &mut State, verdict: Verdict) -> Option<()> {
+        let i = s.reviewing()?;
+        s.reviewers.push(s.runs[i].agent);
+        self.task_event(s, &TaskEvent::Reviewed(verdict))?;
+        let lease = Lease {
+            run: run_id(i),
+            generation: s.runs[i].leases.len() as u32,
+        };
+        self.apply(s, lease, &LeaseEvent::TurnEnded)?;
+        self.apply(
+            s,
+            lease,
+            &LeaseEvent::Retired(RetireReason::AssignmentEnded),
+        )
     }
 
     fn allocate(&self, s: &mut State) -> Option<()> {
@@ -278,11 +346,7 @@ impl Takeover {
         let lease = (self.m.next_lease)(open.and_then(|i| s.generations(i)), fresh);
         let index = State::run_index(lease);
         if index == s.runs.len() {
-            s.runs.push(RunModel {
-                task,
-                leases: Vec::new(),
-                open: true,
-            });
+            s.runs.push(RunModel::work(task));
         }
         let acting = s.acting();
         let on_task = acting.iter().copied().find(|l| {
@@ -381,6 +445,7 @@ impl Model for Takeover {
             reused: None,
             kept: false,
             resumed: false,
+            reviewers: Vec::new(),
         };
         s.deliver(InboxItem::Task { task: TASK })
             .expect("a planned agent accepts its first task");
@@ -404,6 +469,10 @@ impl Model for Takeover {
             Step::Restart,
             Step::StaleCall,
             Step::PlanHandoff,
+            Step::OpenReview(AGENT),
+            Step::OpenReview(DELEGATOR),
+            Step::OpenReview(REVIEWER),
+            Step::StartReview,
             Step::Accept,
             Step::SendBack,
             Step::Discard,
@@ -573,8 +642,36 @@ impl Model for Takeover {
                     &LeaseEvent::HandoffStarted(PlannedReason::ContextFull),
                 )?;
             }
+            Step::OpenReview(who) if s.review_run().is_none() => {
+                if !(self.m.may_review)(who, Some(&s.task)) {
+                    return None;
+                }
+                let index = s.runs.len();
+                s.runs.push(RunModel {
+                    agent: who,
+                    purpose: RunPurpose::Review,
+                    ..RunModel::work(Some(TASK))
+                });
+                if (self.m.over)(&s.runs[index].run(index), Some(&s.task)) {
+                    return None;
+                }
+            }
+            Step::StartReview => {
+                let i = s.review_run()?;
+                if !s.runs[i].leases.is_empty() {
+                    return None;
+                }
+                let lease = Lease::first(run_id(i));
+                s.runs[i].leases.push(LeaseState::INITIAL);
+                self.apply(&mut s, lease, &LeaseEvent::Launched { session: None })?;
+                self.apply(
+                    &mut s,
+                    lease,
+                    &LeaseEvent::TurnStarted { given: Vec::new() },
+                )?;
+            }
             Step::Accept if s.reported => {
-                self.task_event(&mut s, &TaskEvent::Reviewed(Verdict::Accept))?;
+                self.verdict(&mut s, Verdict::Accept)?;
                 self.task_event(
                     &mut s,
                     &TaskEvent::Merged {
@@ -583,12 +680,12 @@ impl Model for Takeover {
                 )?;
             }
             Step::SendBack if s.reported && !s.sent_back => {
-                self.task_event(
+                self.verdict(
                     &mut s,
-                    &TaskEvent::Reviewed(Verdict::SendBack {
+                    Verdict::SendBack {
                         note: String::new(),
                         effort: None,
-                    }),
+                    },
                 )?;
                 s.sent_back = true;
                 s.reported = false;
@@ -598,16 +695,20 @@ impl Model for Takeover {
                 s.deliver(InboxItem::Task { task: TASK })?;
             }
             Step::Discard if s.reported && !s.discarded => {
-                self.task_event(
+                self.verdict(
                     &mut s,
-                    &TaskEvent::Reviewed(Verdict::Discard {
+                    Verdict::Discard {
                         reason: String::new(),
-                    }),
+                    },
                 )?;
                 s.discarded = true;
             }
             Step::Reuse if s.reused.is_none() && s.reported => {
-                let open = s.runs.iter().position(|r| r.open).map(run_id);
+                let open = s
+                    .runs
+                    .iter()
+                    .position(|r| r.open && r.agent == AGENT)
+                    .map(run_id);
                 let working = s
                     .live_current()
                     .is_some_and(|l| *s.lease_state(l) != LeaseState::Warm);
@@ -623,11 +724,7 @@ impl Model for Takeover {
                     s.current = None;
                     s.kept = true;
                 }
-                s.runs.push(RunModel {
-                    task: Some(REUSED),
-                    leases: Vec::new(),
-                    open: true,
-                });
+                s.runs.push(RunModel::work(Some(REUSED)));
                 s.reused = Some(s.runs.len() - 1);
                 s.deliver(InboxItem::Task { task: REUSED })?;
             }
@@ -665,14 +762,36 @@ impl Model for Takeover {
                 s.stale()
                     .all(|(i, stale)| (m.m.admit)(s.live_of(i), stale).is_err())
             }),
-            Property::always("a task has at most one run", |_, s: &State| {
-                s.task_runs().count() <= 1
+            Property::always("at most one open Work run per task", |_, s: &State| {
+                s.task_runs().filter(|r| r.open).count() <= 1
+            }),
+            Property::always(
+                "a send back continues the author's same run",
+                |_, s: &State| !s.sent_back || s.task_runs().count() <= 1,
+            ),
+            Property::always(
+                "a task is reviewed only by a Review run whose agent is not its author's",
+                |_, s: &State| s.reviewers.iter().all(|a| *a != AGENT && *a != DELEGATOR),
+            ),
+            Property::always("a Review run closes with its verdict", |_, s: &State| {
+                s.runs.iter().all(|r| {
+                    r.purpose != RunPurpose::Review
+                        || !r.open
+                        || matches!(
+                            s.task,
+                            TaskState::InReview(_, _, task::ReviewState::Requested)
+                        )
+                })
             }),
             Property::always(
                 "while a reused run is open its agent holds no other open run",
                 |_, s: &State| {
-                    s.reused_open()
-                        .is_none_or(|i| s.runs.iter().enumerate().all(|(j, r)| j == i || !r.open))
+                    s.reused_open().is_none_or(|i| {
+                        s.runs
+                            .iter()
+                            .enumerate()
+                            .all(|(j, r)| j == i || !r.open || r.agent != AGENT)
+                    })
                 },
             ),
             Property::sometimes(
@@ -820,9 +939,13 @@ fn always_a_new_run(_: Option<(RunId, u32)>, fresh: RunId) -> Lease {
     Lease::first(fresh)
 }
 
-fn over_in_review(agent: AgentId, task: Option<&TaskState>) -> bool {
-    matches!(task, Some(TaskState::InReview(_, _, r)) if !r.workers_turn())
-        || run::assignment_over(agent, task)
+fn over_in_review(run: &Run, task: Option<&TaskState>) -> bool {
+    let in_review = matches!(task, Some(TaskState::InReview(_, _, r)) if !r.workers_turn());
+    (run.purpose == RunPurpose::Work && in_review) || run::run_over(run, task)
+}
+
+fn anyone_reviews(_: AgentId, task: Option<&TaskState>) -> bool {
+    matches!(task, Some(TaskState::InReview(..)))
 }
 
 fn busy_ignoring_open_runs(
@@ -946,7 +1069,7 @@ fn a_takeover_that_opens_a_new_run_is_caught() {
             next_lease: always_a_new_run,
             ..REAL
         },
-        "a task has at most one run",
+        "at most one open Work run per task",
     );
 }
 
@@ -958,7 +1081,19 @@ fn a_run_that_closes_in_review_is_caught() {
             over: over_in_review,
             ..REAL
         },
-        "a task has at most one run",
+        "a send back continues the author's same run",
+    );
+}
+
+#[test]
+fn a_review_by_its_author_or_delegator_is_caught() {
+    seeded(
+        "anyone_reviews",
+        Machines {
+            may_review: anyone_reviews,
+            ..REAL
+        },
+        "a task is reviewed only by a Review run whose agent is not its author's",
     );
 }
 

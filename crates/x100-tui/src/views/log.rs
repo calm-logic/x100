@@ -26,11 +26,12 @@ pub fn page(feed: &LogFeed, width: usize) -> Page {
         View::Compact
     });
     for r in rows {
-        let used = 17 + 16;
+        let used = 17 + 17;
         page.line(spans(vec![
             span(cell(&r.at, 16), DIM),
             span(" ", Default::default()),
-            span(cell(&r.who, 14), BOLD),
+            span(cell(&r.who, 16), BOLD),
+            span(" ", Default::default()),
             span(
                 clip(&r.text, width.saturating_sub(used + 1)),
                 Default::default(),

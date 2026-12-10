@@ -2,6 +2,7 @@ mod common;
 
 use common::*;
 use x100_core::inbox::InboxItem;
+use x100_core::run::RunPurpose;
 use x100_core::task::TaskState;
 
 const SCRIPT: &str = r#"
@@ -41,11 +42,11 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "Converter written." }
+when = { start_pack_contains = "PURPOSE: review", input_contains = "Converter written." }
 steps = [
-  { call = { read_merge_request = { task = "{{input:Reviewed}}" } } },
-  { call = { read_merge_request = { task = "{{input:Reviewed}}", file = "convert.py" } } },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Reading the work.", done = 50 } } } },
+  { call = { read_merge_request = { task = "{{input:Report on}}" } } },
+  { call = { read_merge_request = { task = "{{input:Report on}}", file = "convert.py" } } },
+  { text = "Reading the work." },
 ]
 
 [[turn]]
@@ -53,11 +54,11 @@ repeat = true
 steps = [{ text = "noted: {{input}}" }]
 "#;
 
-fn reads(w: &World, delegator: x100_core::id::AgentId) -> Vec<String> {
+fn reads(w: &World, reviewer: x100_core::id::AgentId) -> Vec<String> {
     let items: Vec<_> = w
         .store
         .threads
-        .read_agent(delegator, None, 1_000)
+        .read_agent(reviewer, None, 1_000)
         .unwrap()
         .into_iter()
         .map(|(_, e)| e.body)
@@ -92,7 +93,7 @@ fn reads(w: &World, delegator: x100_core::id::AgentId) -> Vec<String> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_delegator_reviewing_its_workers_report_sees_the_merge_request_and_reads_it() {
+async fn the_review_run_of_a_workers_report_sees_the_merge_request_and_reads_it() {
     let w = World::new(Setup::new(SCRIPT)).await;
     w.send("Convert files").await;
     w.until("the converter is reported", |s| {
@@ -101,17 +102,27 @@ async fn a_delegator_reviewing_its_workers_report_sees_the_merge_request_and_rea
         })
     })
     .await;
-    let delegator = w.agent("Tech");
     let worker = w.agent("Converter");
-    w.until("the lead's two reads are answered", |_| {
-        reads(&w, delegator).len() == 2
+    let task_id = w
+        .state()
+        .tasks()
+        .find(|t| t.task.title == "Write the converter")
+        .unwrap()
+        .task
+        .id;
+    let reviewer = w
+        .state()
+        .runs()
+        .find(|r| r.run.purpose == RunPurpose::Review && r.run.task == Some(task_id))
+        .expect("the report opened a Review run")
+        .run
+        .agent;
+    w.until("the Review run's two reads are answered", |_| {
+        reads(&w, reviewer).len() == 2
     })
     .await;
     let state = w.state();
-    let task = state
-        .tasks()
-        .find(|t| t.task.title == "Write the converter")
-        .unwrap();
+    let task = state.task(task_id).unwrap();
     let change = task
         .state
         .report()
@@ -127,7 +138,7 @@ async fn a_delegator_reviewing_its_workers_report_sees_the_merge_request_and_rea
     );
 
     let item =
-        x100_orch::pack::describe(&state, delegator, &InboxItem::Report { task: task.task.id });
+        x100_orch::pack::describe(&state, reviewer, &InboxItem::Report { task: task.task.id });
     let short = &change.commit.0[..12];
     for words in [
         format!("Merge request: {branch} at {short}"),
@@ -146,7 +157,7 @@ async fn a_delegator_reviewing_its_workers_report_sees_the_merge_request_and_rea
         "{item}"
     );
 
-    let read = reads(&w, delegator);
+    let read = reads(&w, reviewer);
     let (diff, file) = (&read[0], &read[1]);
     assert!(
         diff.contains(&format!(

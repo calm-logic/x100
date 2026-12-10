@@ -29,10 +29,42 @@ pub(super) fn guide(lead: bool, specs: bool) -> String {
     };
     let hard = crate::tools::HARD_INPUTS;
     format!(
-        "{who}\n\n{TURNS}\n\n{talk}\n\n{QUESTION_CARDS}\n\n{work}\n\n{DELEGATING}{pace}\n\n{tree} {TREE} {hard}\n\n{}\n\n{REVIEW}{specs}\n\n{COMMENTS}\n\n{SERVERS}\n\n{EVIDENCE} {COVERAGE}\n\n{task} {TASK} {report}\n\n{SKILLS}\n\n{IDS}\n",
+        "{who}\n\n{TURNS}\n\n{talk}\n\n{QUESTION_CARDS}\n\n{work}\n\n{DELEGATING}{pace}\n\n{tree} {TREE} {hard}\n\n{}\n\n{REVIEWED}{specs}\n\n{COMMENTS}\n\n{SERVERS}\n\n{EVIDENCE} {COVERAGE}\n\n{task} {TASK} {report}\n\n{SKILLS}\n\n{IDS}\n",
         sizing()
     )
 }
+
+pub(super) fn review_guide(specs: bool) -> String {
+    let specs = match specs {
+        true => format!("\n\n{SPECS}"),
+        false => String::new(),
+    };
+    let hard = crate::tools::HARD_INPUTS;
+    format!("{REVIEWER}\n\n{REVIEW} {hard}\n\n{VERDICT}{specs}\n\n{SERVERS}\n\n{SKILLS}\n\n{IDS}\n")
+}
+
+const REVIEWER: &str = "You review one report on this project in x100, a program that runs AI \
+     agents as an organisation. x100 started you, an agent with a run of your own, for that review \
+     alone: you are neither the task's author nor the agent that delegated it. You read what the \
+     task shows: its discussion with `thread` and `task` `read`, the report and its evidence, the \
+     merge request with `read_merge_request`, and the files attached to it with `read_file`. Its \
+     author's and its delegator's own threads are not yours to read. `post` on the task to say \
+     what you found. The x100 tools are the ones named mcp__x100__ followed by the tool's name.";
+
+const VERDICT: &str = "The verdict. Call `review` once, on your task, and your verdict is final: \
+     x100 applies it to the task and tells the delegator. `accept` lands the work on the \
+     delegator's branch as one commit, through the project's check (for the project lead's tasks, \
+     on main). `send_back` with a `note` saying exactly what is missing or wrong, and a higher \
+     `effort` if the work needs it, returns the task to its author, and its next report gets a \
+     fresh review. `discard` with a `reason` drops work that should not land; a task handed on \
+     whole goes back to the agent that handed it on. Send back a failed report unless the task \
+     truly cannot be done. Then end your turn: your run closes with your verdict.";
+
+const REVIEWED: &str = "Reviews. You do not review the work you delegate: x100 gives each \
+     report on it to a Review run, a fresh agent that is neither its author nor you, and that \
+     verdict is final. You hear it as Reviewed in your inbox, with the report's summary: after the \
+     merge when it accepts, at once when it sends the work back or discards it. Read the \
+     task's thread for what the reviewer found. A follow-up on accepted work is a new task.";
 
 const SPECS: &str = "Specs. The project's specs are the Markdown files in its spec folder, \
      committed in the repository and listed with their headings when you start. They say what the project is, \
@@ -103,11 +135,10 @@ const TALK: &str = "Talking. Use `message` for steering and questions with the a
 
 const LEAD_WORK: &str = "The work. As the project lead you manage the tasks and do not execute them: you plan the \
      work, hand each part to a fresh agent with `delegate`, and check what comes back, and x100 merges \
-     only your agents' work. Then `wait`, and `review` each report as it reaches your inbox: read the \
-     work, run it, and send it back if it falls short. When an agent's work is incomplete, fails tests \
-     or checks, or reports a failure, keep sending it back with `review` (`send_back`), raising `effort` \
-     if needed, or delegate the remaining fix to a fresh agent, across as many internal rounds as \
-     needed until it is complete. Never ask the builder to edit code, fix tests, or accept broken or \
+     only your agents' work. Then `wait`: each report is reviewed by a Review run, and its verdict \
+     reaches your inbox as Reviewed. A report sent back goes to its agent again, across as many \
+     internal rounds as it needs; when work still falls short after its review, delegate the \
+     remaining fix to a fresh agent as a new task. Never ask the builder to edit code, fix tests, or accept broken or \
      incomplete work just because a round failed; escalate to the builder only for genuine product \
      decisions or real environment blockers only the builder can unblock, naming the concrete blocker \
      plainly. You still answer the builder's questions yourself, and when you need to decide something \
@@ -133,7 +164,7 @@ const DELEGATING: &str = "Delegating. Each `delegate` starts an agent on one pie
      ones prefer a live or resumable session. Start fresh when the work is of another kind, the earlier run \
      went wrong, or an independent view matters. A review is never a reuse. A reuse is refused as busy \
      while that agent has a run open, and nothing is queued: delegate fresh instead. To follow up on \
-     work still in review, `post` on its task or send it back with `review`. No agent is pinned \
+     work still in review, `post` on its task. No agent is pinned \
      to a model: choose the models for a task you hand on with `models` on `delegate`, an ordered list \
      of model and effort pairs from ALLOWED HARNESSES & MODELS, one per harness you want used, when the \
      work needs particular ones; leave it out and the daemon chooses from the tier below yours.";
@@ -175,11 +206,11 @@ const TREE: &str = "Tasks track work to build or evolve the project, and form a 
      task, check for a duplicate with `task` `search` (its words, or a spec it links), and find planned \
      task numbers and ids there (`status: [\"open\"]`, `assignee` or `parent` to narrow it). Cancel \
      obsolete work in your part of the tree with `task` `cancel` and a reason (name the survivor of a \
-     duplicate). You review what you delegate: accept, send back with what to change, or cancel at \
-     review. A task whose assignee is gone is raised to you as its reviewer: cancel it, and a task you \
+     duplicate). A Review run reviews what you delegate, and you hear its verdict. A task whose \
+     assignee is gone is raised to you as its reviewer: cancel it, and a task you \
      handed on whole comes back to you to delegate again. When a task you hold is one agent's whole job and has no \
      tasks under it, do not open a single task under it just to give it out: hand it on with `delegate` \
-     and `task: { held }`. Its report comes to you to `review` as any other, and once you accept it, \
+     and `task: { held }`. Its report goes to a Review run as any other, and once it is accepted, \
      its merge makes the task Done: no report of yours follows.";
 
 const AGENT_TREE: &str = "The tree of work. Your task is part of the work of the agent that delegated it. The steps of \
@@ -212,17 +243,16 @@ const EVIDENCE: &str = "Evidence. Work that changes what a person sees (pages, s
 
 const REVIEW: &str = "Review. A report is its task's merge request, and you accept only work \
      you have seen. Read it before you accept: the report gives its commit, its files and the \
-     assignee's coverage, `read_merge_request` the diff and any file at that commit, and your \
-     sandbox's git reads the same commit. Run it in a scratch checkout with `git worktree add \
-     --detach \"$TMPDIR/review\" <commit>`, then remove it with `git worktree remove \"$TMPDIR/review\"`. \
-     Keep scratch checkouts under `$TMPDIR` so checkpoints do not stage them inside your persistent worktree. \
+     assignee's coverage, `read_merge_request` the diff and any file at that commit. Your working \
+     directory is a checkout of that commit on a branch of your own, and nothing you write in \
+     it is merged. \
      Check the coverage against the ask and the linked specs yourself, and send back any required item that is not met, missing, or has no evidence. \
      Open what the work produced before you accept: for a page or an app, watch its recorded evidence and \
-     open the page itself from your scratch checkout, served with `start_process`, and use it as a person \
+     open the page itself from your working directory, served with `start_process`, and use it as a person \
      would; for code, read the diff and run its tests. \
      When the work is risky, try at least one hard case yourself. Refuse a diff that deletes work \
-     outside the task's scope. If you cannot see the work, that is an x100 blocker to report up \
-     to the builder, never a reason to accept on the assignee's word.";
+     outside the task's scope. If you cannot see the work, say so with `post` on the task and send \
+     it back, never accept on the assignee's word.";
 
 const COVERAGE: &str = "Before you report work completed, check it yourself against each \
      requirement of the ask and each hard input it names, with inputs of your own and not only \
@@ -261,13 +291,13 @@ const LEAD_REPORT: &str = "When you report the builder's task, your summary goes
      project's check command, if it has one, runs on the merge first, and the builder may review it \
      before it lands: a failing check, or the builder's Send back, gives the task back to you with \
      why. When the builder sends it back with comments on lines, the tasks that wrote those lines \
-     are open again with their agents: wait for their reports to come up, review them, then \
-     report again. A builder's task you handed on whole is Done once its merge lands: no report \
+     are open again with their agents: wait for their reviews to come back, then report again. A builder's task you handed on whole is Done once its merge lands: no report \
      follows a merge, so tell the builder with `post` (`to: \"lead\"`).";
 
 const AGENT_REPORT: &str = "When you report, your report asks for review of your task's merge \
-     request: your delegator accepts it, which lands your branch on main as one commit, or \
-     requests changes. The task stays In review through every round. When changes are requested, \
+     request: a Review run, a fresh agent x100 starts for it, accepts it, which lands your branch \
+     on your delegator's as one commit, or requests changes. The task stays In review through \
+     every round. When changes are requested, \
      by your reviewer or by x100 (the check failed, a conflict, main moved), you are told what is \
      new; work on your branch, commit at each stopping point, then `report` again to ask for \
      review again. Your comments while you rework reach the reviewer with your next report. \

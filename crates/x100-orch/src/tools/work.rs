@@ -19,7 +19,7 @@ use x100_core::task::{
 use x100_core::time::Clock;
 use x100_core::tool::{AgentOutcome, Delegated, ToolCall};
 
-use super::{At, MergePlan, Plan, Refusal, who};
+use super::{At, MergePlan, Plan, Refusal};
 use crate::ctx::Events;
 use crate::gate;
 use crate::ids::new_id;
@@ -283,31 +283,30 @@ pub(super) fn review(at: &At, task: TaskId, verdict: &Verdict) -> Result<Plan, R
     let rec = at
         .state
         .task(task)
-        .filter(|_| at.observes_task(task))
-        .ok_or_else(|| unseen_task(task))?;
-    let assignment = match &rec.state {
-        TaskState::InReview(a, _, ReviewState::Requested) => a.clone(),
-        other => return early_review(at, task, other),
+        .filter(|_| at.review_task() == Some(task))
+        .ok_or_else(|| {
+            format!("you review task {task} only from the Review run x100 opened for it")
+        })?;
+    let (assignment, delegator) = match &rec.state {
+        TaskState::InReview(a, _, ReviewState::Requested) => match a.delegator {
+            Party::Agent(d) => (a.clone(), d),
+            Party::Builder => return Err(format!("task {task} is the builder's to review")),
+        },
+        other => return Ok(settled(task, other)),
     };
-    if assignment.delegator != Party::Agent(me) {
-        return Err(format!(
-            "you did not delegate task {task}: only its delegator reviews it ({}). Anyone above \
-             it in the tree can `wait` on it, read it and `post` on it",
-            who(at.state, assignment.reviewer())
-        ));
-    }
     let mut events = vec![task_event(
         Actor::Agent(me),
         task,
         TaskEvent::Reviewed(verdict.clone()),
     )];
+    let reviewed = deliver(at.ctx.clock, delegator, InboxItem::Reviewed { task });
     match verdict {
         Verdict::Accept => Ok(Plan {
             commit: Vec::new(),
             events,
             merge: Some(MergePlan {
                 task,
-                by: me,
+                by: delegator,
                 from: assignment.assignee,
                 builders: false,
             }),
@@ -329,6 +328,7 @@ pub(super) fn review(at: &At, task: TaskId, verdict: &Verdict) -> Result<Plan, R
                 assignment.assignee,
                 InboxItem::Task { task },
             ));
+            events.push(reviewed);
             Ok(Plan {
                 commit: Vec::new(),
                 events,
@@ -357,6 +357,7 @@ pub(super) fn review(at: &At, task: TaskId, verdict: &Verdict) -> Result<Plan, R
                     },
                 ));
             }
+            events.push(reviewed);
             Ok(Plan {
                 commit: Vec::new(),
                 events,
@@ -366,67 +367,40 @@ pub(super) fn review(at: &At, task: TaskId, verdict: &Verdict) -> Result<Plan, R
     }
 }
 
-fn unseen_task(task: TaskId) -> Refusal {
-    format!(
-        "there is no task {task} that you may see: you review tasks you delegated, and watch \
-         the tasks you hold or that are below them"
-    )
-}
-
-fn early_review(at: &At, task: TaskId, state: &TaskState) -> Result<Plan, Refusal> {
-    let me = at.id();
-    let assignment = state.assignment();
-    let reviewer = assignment.map(|a| a.delegator);
-    let is_reviewer = reviewer == Some(Party::Agent(me));
-    if !at.observes_task(task) {
-        return Err(unseen_task(task));
-    }
-    let by = |a: &Assignment| who(at.state, Party::Agent(a.assignee));
-    let next = match state {
-        TaskState::InReview(a, _, ReviewState::ChangesRequested(_)) => format!(
-            "It is In review with changes requested: it is {}'s turn, and its next report goes to {}.",
-            by(a),
-            who(at.state, a.reviewer())
-        ),
-        TaskState::InReview(_, _, ReviewState::Approved) => {
-            "It is approved and x100 is merging it: there is nothing left to review.".into()
+fn settled(task: TaskId, state: &TaskState) -> Plan {
+    let now = match state {
+        TaskState::InReview(_, _, ReviewState::Approved) => "it is approved and x100 is merging it",
+        TaskState::InReview(_, _, ReviewState::ChangesRequested(_)) => {
+            "it is back with its assignee"
         }
-        TaskState::Done(..) => "It is Done: its report was accepted and its work landed.".into(),
-        TaskState::PersonDone { .. } => {
-            "It is Done: a person closed it, so there is no report to review.".into()
-        }
-        TaskState::Cancelled(..) => "It was cancelled: there is nothing to review.".into(),
-        TaskState::Open => "Nobody holds it yet, so there is no report.".into(),
-        TaskState::Pending(a) | TaskState::InProgress(a) => format!(
-            "It is {} with {}: there is no report yet, and its report goes to {}.",
-            state.name(),
-            by(a),
-            who(at.state, a.reviewer())
-        ),
-        TaskState::InReview(..) => String::new(),
+        TaskState::Done(..) | TaskState::PersonDone { .. } => "it is done",
+        TaskState::Cancelled(..) => "it was cancelled",
+        _ => "it is not waiting for a review",
     };
-    let promise = match (is_reviewer, state) {
-        (true, TaskState::Pending(_) | TaskState::InProgress(_)) => {
-            " It will reach your inbox when it comes: `wait` for it, then `review`."
-        }
-        (true, TaskState::InReview(_, _, ReviewState::ChangesRequested(_))) => {
-            " The next report will reach your inbox when it comes."
-        }
-        (false, _) => " You are not its reviewer: you can `wait` on it, read it and `post` on it.",
-        _ => "",
-    };
-    Ok(Plan {
+    Plan {
         reply: Some(
             serde_json::json!({
                 "task": task,
                 "reviewed": false,
                 "state": state.name(),
-                "note": format!("{next}{promise} Nothing was recorded."),
+                "note": format!("Your review is over: {now}. Nothing was recorded."),
             })
             .to_string(),
         ),
         ..Plan::default()
-    })
+    }
+}
+
+pub(crate) fn review_opened(state: &ProjectState, clock: &dyn Clock, task: TaskId) -> Events {
+    let (agent, run) = (new_id(clock, AgentId::new), new_id(clock, RunId::new));
+    let Some((reviewer, run)) = state.review_opening(task, agent, run) else {
+        return Vec::new();
+    };
+    vec![
+        (Actor::Daemon, ProjectEvent::AgentAdded(reviewer)),
+        (Actor::Daemon, ProjectEvent::RunOpened(run)),
+        deliver(clock, agent, InboxItem::Report { task }),
+    ]
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -741,7 +715,7 @@ fn report_with_prefix(
         _ if at.state.reflection_of(task).is_some() => {
             events.push(task_event(Actor::Daemon, task, TaskEvent::Closed));
         }
-        Party::Agent(d) => events.push(deliver(at.ctx.clock, d, InboxItem::Report { task })),
+        Party::Agent(_) => events.extend(review_opened(at.state, at.ctx.clock, task)),
         Party::Builder if completed => {
             events.push(task_event(
                 Actor::Daemon,
@@ -1296,6 +1270,13 @@ pub(crate) fn merged(
             {
                 events.push(deliver(clock, holder, InboxItem::Task { task: parent }));
             }
+            if !plan.builders {
+                events.push(deliver(
+                    clock,
+                    plan.by,
+                    InboxItem::Reviewed { task: plan.task },
+                ));
+            }
             if plan.builders {
                 let task = plan.task;
                 let reflection = crate::reflect::started(state, clock, &events, |_| {
@@ -1360,8 +1341,8 @@ pub(crate) fn report_failed(
     let mut events = vec![task_event(Actor::Daemon, task, TaskEvent::Reported(report))];
     if state.reflection_of(task).is_some() {
         events.push(task_event(Actor::Daemon, task, TaskEvent::Closed));
-    } else if let Party::Agent(d) = a.delegator {
-        events.push(deliver(clock, d, InboxItem::Report { task }));
+    } else if let Party::Agent(_) = a.delegator {
+        events.extend(review_opened(state, clock, task));
     }
     events
 }

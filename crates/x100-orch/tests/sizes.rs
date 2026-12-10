@@ -23,6 +23,7 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Build the waitlist" }
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "Waitlist form", ask = "A form for the waitlist.", attachments = [] } }, effort = "low", size = 3 } }, save = "story" },
+  { call = { task = { size = { task = "{{story.task}}", size = 4, why = "It touches two areas." } } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
@@ -55,7 +56,6 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "A review of Waitlist form" }
 steps = [
-  { call = { task = { size = { task = "{{input:Reviewed}}", size = 4, why = "It took two areas." } } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The waitlist is live." } } },
 ]
 "#;
@@ -118,7 +118,7 @@ async fn a_size_is_set_at_raise_and_delegate_and_changed_only_by_the_delegator_o
                 Actor::Agent(project_lead),
                 Some(size(3)),
                 size(4),
-                "It took two areas.".to_owned()
+                "It touches two areas.".to_owned()
             ),
         ]
     );
@@ -134,7 +134,7 @@ async fn a_size_is_set_at_raise_and_delegate_and_changed_only_by_the_delegator_o
         said,
         [
             "set the size to 3 (Medium): set when delegated",
-            "changed the size from 3 (Medium) to 4 (Complex): It took two areas.",
+            "changed the size from 3 (Medium) to 4 (Complex): It touches two areas.",
         ]
     );
     assert!(matches!(story.state, TaskState::Done(..)));

@@ -93,7 +93,7 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    lands.
    **Decided by the owner, 2026-12-01:** every accepted task lands on main. A task is an issue and its children
    sub-issues; its branch is the feature branch, cut from main; its completed report opens its merge request (the
-   branch's diff against main, the check, the review thread); its delegator's accept, send back and discard are
+   branch's diff against main, the check, the review thread); its Review run's accept, send back and discard are
    approve, request changes and close. Accepting squashes the branch onto main as one commit, "T-<n>: <title>",
    the report's summary and "Closes T-<n>". There is no lead branch in between, and a task is Done exactly when
    its work is on main. A parent (an epic or a story) is reported once its children are Done or Cancelled; its
@@ -122,7 +122,7 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    bounds, named with its value: `max_delegation_depth`, how far below the project lead a run may be (4), and
    `max_open_children`, how many children one run may have open at once (6). Both count open Work runs only
    (section 15.1 point 1).
-7. Every agent may raise tasks, delegate and review what it delegated; only the project lead is held to
+7. Every agent may raise tasks and delegate; only the project lead is held to
    delegating, and x100 does not block other agents from editing code themselves. A connection ends with its
    task (the warm carry ended with the owner's plan of record, 2026-12-05, section 15.1): a fresh agent's next task
    starts on a fresh connection, and a reused agent resumes its earlier provider session when x100 still has it,
@@ -131,6 +131,13 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    once the work it delegated under it is in: while a task under it is queued, in progress or waits for its
    review, a completed report is refused, naming each such task and what to do. A failed report always goes, so an agent
    can always give up.
+   **Plan of record, K5d:** each report on a task an agent delegated is reviewed by a Review run, a fresh agent named
+   "Review of T-012" that x100 starts for that report alone. It is neither the task's author nor its delegator, runs
+   at the delegator's model tier, sees the task, its report, its merge request and a checkout of the reported commit,
+   and not the author's or the delegator's own threads. Its verdict is final. The delegator hears it as "Reviewed":
+   after the merge when it accepts, at once when it sends the task back or discards it. A send back returns the task
+   to its author's same run, and the next report gets a new reviewer. The builder still reviews the tasks the
+   builder delegated.
 9. An agent may message the agent of its parent run, or any agent whose run is under its own in the run lineage, for direct run-to-run steering and questions (`message { to: agent }`, delivered as an input item in the recipient's run thread). The project lead talks to the builder in the lead thread with `post { to: "lead" }` (including question cards). Task discussions stay on their threads via `post`, which carries zero state changes. The owner decided this on 2026-12-03 and updated it with K3b on 2026-12-07; spec discussions were dropped on 2026-12-08 (owner, Q7).
 10. No agent is tied to a connection or a provider. A task runs within the project's effort range, Low to High by
     default (owner, 2026-12-09), which the builder sets in Settings (owner's plan of record, 2026-12-05, section 18.1 point 1). The router can choose a different harness for each task and switch providers after a failure.
@@ -141,7 +148,7 @@ These are the product's behaviour, not suggestions. Other documents cite them by
 13. x100's own bookkeeping stays out of an agent's way (owner, 2026-12-03): gating and sandboxing are for outside
     effects, and inside x100's records a repeated call succeeds, a call in the wrong state explains what happens
     next, inputs are normalized, and a delegator's ancestors watch and comment on the tasks below them. They do not
-    review them: that stays with the direct reviewer of each handoff. See `ARCHITECTURE.md`, "Delegation, the inbox
+    review them: that stays with the Review run of each report. See `ARCHITECTURE.md`, "Delegation, the inbox
     and waiting".
 
 ## Features
@@ -518,7 +525,7 @@ Each item is tagged:
   notification; `post` carries zero state changes. When a worker reports a new app or a
   feature for one as done, x100 has a short recording of it working on the builder's machine, made with a headless
   browser, and keeps it with the task. A report on work that changed what a person sees is refused until it has
-  one, unless the agent says why it cannot be recorded. The project lead or the lead that reviews the report is told which
+  one, unless the agent says why it cannot be recorded. The Review run of the report is told which
   recording it has, or why there is none, and the project lead's report on the builder's task carries the same.
   Recording needs Google Chrome or Chromium on the builder's machine; without one the agent is told what to
   install and reports why there is no recording.
@@ -542,10 +549,11 @@ Each item is tagged:
     spec themselves, send back any required item not met, missing or without evidence, try a hard case
     themselves when the work is risky, and refuse a diff that deletes work outside the task's scope. Before
     they accept they open what the work produced: for a page or an app, its recorded evidence and the page itself,
-    served from their scratch checkout and used as a person would; for code, the diff and its tests run
+    served from their checkout of the reported commit and used as a person would; for code, the diff and its tests run
     (2026-12-10: in the Fourier end-to-end run the lead accepted a quiz 48 seconds after its report, and every
     question listed its right answer first, which one look would have shown). Work a
-    reviewer cannot see is an x100 blocker for the builder, never a reason to accept. Nothing refuses an accept
+    reviewer cannot see is sent back with what it could not see, never accepted on the assignee's word
+    (**proposed (K5d)**). Nothing refuses an accept
     made without a read: the owner said not to overanchor on it.
   - Leads are told to keep the builder's wait short (2026-12-03, the efficiency loop, agreed with a second model
     family): start an independent evaluator at the same time as the build, preparing its own inputs and checks

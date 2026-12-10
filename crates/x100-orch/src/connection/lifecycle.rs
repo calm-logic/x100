@@ -117,10 +117,10 @@ impl Actor_ {
                         task.map_or(LeaseStart::Wake, |task| LeaseStart::NewTask { task })
                     }
                 };
-                let purpose = if s.is_lead(agent) && self_task.is_none() {
-                    RunPurpose::Lead
-                } else {
-                    RunPurpose::Work
+                let purpose = match s.run(lease.run) {
+                    Some(r) => r.run.purpose,
+                    None if s.is_lead(agent) && self_task.is_none() => RunPurpose::Lead,
+                    None => RunPurpose::Work,
                 };
                 let parent = self_task
                     .or(task)

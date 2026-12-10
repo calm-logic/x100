@@ -35,17 +35,17 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "Reviewed: " }
-repeat = true
-steps = [
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The change's merge is checked.", done = 80 } } } },
-]
-
-[[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "It landed on main." }
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The change is in." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Reviewed: " }
+repeat = true
+steps = [
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The change's merge is checked.", done = 80 } } } },
 ]
 
 [[turn]]

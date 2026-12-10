@@ -23,6 +23,9 @@ pub enum InboxItem {
     Report {
         task: TaskId,
     },
+    Reviewed {
+        task: TaskId,
+    },
     Raised {
         task: TaskId,
     },

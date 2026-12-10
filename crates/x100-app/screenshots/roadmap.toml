@@ -3,10 +3,10 @@
 #
 # "Launch the Fernleaf shop": the project lead links the committed request spec, raises Checkout and
 # Reviews, which wait Pending with it behind the builder's task, and hands four stories under the
-# builder's task to four leads, one at a time. Site finishes its story through a worker, and the
+# builder's task to four leads. Site finishes its story through a worker, and the
 # project lead raises a follow-up under it, which stays planned while the work above it is live;
-# Forms reports that it cannot do its story, which the project lead leaves in review; Copy reports the
-# same and the project lead accepts it; Ops waits on a job a day away, for the builder to stop. The project lead
+# Forms reports that it cannot do its story, which its Review run leaves in review; Copy reports the
+# same and its Review run accepts it; Ops waits on a job a day away, for the builder to stop. The project lead
 # asks the builder a question it waits on. A comment on Site's story reaches Site, which answers.
 #
 # "Record the todo page": the project lead hands the page to Web, whose worker builds it and records it
@@ -45,21 +45,19 @@ steps = [
 ]
 
 
-# The project lead hands out one story at a time, so each of its turns reads one report.
+[[turn]]
+when = { start_pack_contains = "PURPOSE: review\n", input_contains = "Cannot collect emails yet." }
+repeat = true
+steps = [{ text = "Leaving it in review." }]
+
+# Forms' failure stays in review, so the project lead hands out the copy with the form.
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "The landing page is up." }
 steps = [
   { call = { task = { raise = { title = "Add a newsletter link", ask = "Under the hero.", attachments = [], parent = "{{input:Reviewed}}" } } } },
   { call = { delegate = { name = "Forms", task = { new = { title = "Waitlist form", ask = "Collect emails before launch.", attachments = [], parent = "{{input:Current task}}" } }, effort = "low" } }, save = "form" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waitlist form with Forms.", done = 30 } } } },
-]
-
-# Forms' failure stays in review; the copy goes to Copy.
-[[turn]]
-when = { start_pack_contains = "NAME: Lead\n", input_contains = "Cannot collect emails yet." }
-steps = [
   { call = { delegate = { name = "Copy", task = { new = { title = "Launch copy", ask = "The words on the landing page.", attachments = [], parent = "{{input:Current task}}" } }, effort = "low" } }, save = "copy" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Copy with Copy.", done = 40 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waitlist form with Forms, copy with Copy.", done = 40 } } } },
 ]
 
 # Copy's failure is accepted: the copy waits for the brand. Then Deploy, and a question.

@@ -196,7 +196,6 @@ impl Models {
                 json!({"task":task,"progress":{"note":"The app is with Tech.","done":30}}),
             ),
             Reply::Text("Waiting on Tech.".into()),
-            accept(),
             tool(
                 "report",
                 json!({"task":task,"outcome":"completed","summary":"The todo app is built: index.html and its API, server.js.","coverage":[{"requirement":"Todo app with an API","spec":"specs/request.md#request","met":true,"how":"Reviewed the accepted UI and API work together."}]}),
@@ -218,7 +217,6 @@ impl Models {
             ),
             wait_on_it("The UI is with its worker."),
             Reply::Text("Waiting on the UI.".into()),
-            accept(),
             delegate(
                 "API",
                 "Write the API",
@@ -226,11 +224,14 @@ impl Models {
             ),
             wait_on_it("The UI is in; the API is with its worker."),
             Reply::Text("Waiting on the API.".into()),
-            accept(),
             report("The UI and the API are in."),
             Reply::Text("Reported to the project lead.".into()),
         ] {
             provider.reply_for("NAME: Tech\n", reply);
+        }
+        for _ in ["UI", "API", "Tech"] {
+            provider.reply_for("PURPOSE: review\n", accept());
+            provider.reply_for("PURPOSE: review\n", Reply::Text("Accepted.".into()));
         }
         let work = |role: &str,
                     files: &[(&str, &str)],

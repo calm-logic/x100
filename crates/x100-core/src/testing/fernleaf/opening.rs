@@ -293,15 +293,17 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
     b.went_idle(research);
     b.warm_period_ends(dr2, 5 * MINUTE);
 
+    let merge = b.review_turn(competitors, sonnet(), Effort::Low, 20_000, |b, rv| {
+        b.accept(rv, competitors)
+    });
+    b.merge(merge, competitors, None);
     b.turn(dp, 70_000, |b| {
-        let merge = b.accept(dp, competitors);
-        b.merge(merge, competitors, None);
         b.report(dp, prd, "PRD approved.");
     });
     b.went_idle(product);
+    let merge = b.review_turn(prd, opus(), Effort::High, 20_000, |b, rv| b.accept(rv, prd));
+    b.merge(merge, prd, None);
     b.turn(dc, 50_000, |b| {
-        let merge = b.accept(dc, prd);
-        b.merge(merge, prd, None);
         b.push(
             Actor::Agent(lead),
             ProjectEvent::SkillCommitted {

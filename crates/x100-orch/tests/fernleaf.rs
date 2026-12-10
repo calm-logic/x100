@@ -96,10 +96,31 @@ async fn fernleaf_runs_as_an_organisation() {
 
     let under = |a: AgentId| -> BTreeSet<String> {
         s.agents()
-            .filter(|c| s.parent_of(c.id) == Some(a))
+            .filter(|c| s.parent_of(c.id) == Some(a) && !c.name.starts_with("Review of "))
             .map(|c| c.name.clone())
             .collect()
     };
+    let reviews: Vec<_> = s
+        .runs()
+        .filter(|r| r.run.purpose == x100_core::run::RunPurpose::Review)
+        .collect();
+    assert!(
+        !reviews.is_empty(),
+        "each report to an agent has its Review run"
+    );
+    for review in reviews {
+        let task = s.task(review.run.task.expect("bound")).unwrap();
+        let a = task.state.assignment().expect("assigned");
+        assert_eq!(
+            Some(x100_core::party::Party::Agent(
+                s.parent_of(review.run.agent).unwrap()
+            )),
+            Some(a.delegator),
+            "a Review run sits under its task's delegator"
+        );
+        assert_ne!(review.run.agent, a.assignee);
+        assert!(!review.is_open(), "every review gave its verdict");
+    }
     assert_eq!(
         under(lead),
         ["Tech", "Product", "Marketing"].map(String::from).into()
@@ -295,7 +316,7 @@ async fn fernleaf_runs_as_an_organisation() {
     let woken = woken_by(
         &log,
         tech,
-        |i| matches!(i, InboxItem::Report { task } if *task == landing),
+        |i| matches!(i, InboxItem::Reviewed { task } if *task == landing),
     );
     assert_eq!(woken, Some(WaitEnd::Arrived));
     let report_item = log
@@ -306,15 +327,15 @@ async fn fernleaf_runs_as_an_organisation() {
                 event:
                     AgentEvent::Delivered {
                         item,
-                        what: InboxItem::Report { task },
+                        what: InboxItem::Reviewed { task },
                     },
             } if *agent == tech && *task == landing => Some(*item),
             _ => None,
         })
-        .expect("the report reached Tech");
+        .expect("the verdict on the landing page reached Tech");
     assert!(
         handled(&log, report_item),
-        "Tech took the report up in a turn that completed"
+        "Tech took the verdict up in a turn that completed"
     );
 
     let smoke = s
@@ -444,11 +465,19 @@ fn assert_invariants(s: &ProjectState, log: &[Envelope<ProjectEvent>]) {
         );
         if let Party::Agent(d) = asg.delegator {
             let reached = log.iter().any(|e| matches!(&e.event,
-                ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what: InboxItem::Report { task }, .. } }
+                ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what: InboxItem::Reviewed { task }, .. } }
                     if *agent == d && *task == t.task.id));
             assert!(
                 reached,
-                "the report on {} did not reach its delegator",
+                "the verdict on {} did not reach its delegator",
+                t.task.title
+            );
+            let reported_to_delegator = log.iter().any(|e| matches!(&e.event,
+                ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what: InboxItem::Report { task }, .. } }
+                    if *agent == d && *task == t.task.id));
+            assert!(
+                !reported_to_delegator,
+                "the report on {} went to its Review run, not its delegator",
                 t.task.title
             );
         }

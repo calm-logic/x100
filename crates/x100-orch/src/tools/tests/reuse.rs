@@ -1,10 +1,9 @@
-use x100_core::agent::Agent;
 use x100_core::effort::Effort;
 use x100_core::event::ProjectEvent;
-use x100_core::id::{AgentId, RunId};
+use x100_core::id::RunId;
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
-use x100_core::run::{Run, RunPurpose};
+use x100_core::run::RunPurpose;
 use x100_core::tool::ToolCall;
 
 use super::{Scene, named, new_task, scene};
@@ -90,32 +89,14 @@ fn the_depth_bound_follows_its_setting_and_its_refusal_names_it() {
 
 #[test]
 fn a_review_run_is_never_reused_and_a_name_is_refused_with_reuse() {
-    let (mut s, run) = backend_scene();
-    let reviewer = AgentId::from_u128(0x5e5e);
-    let review = RunId::from_u128(0x5e5f);
-    set(
-        &mut s,
-        vec![
-            (
-                Actor::Daemon,
-                ProjectEvent::AgentAdded(Agent {
-                    id: reviewer,
-                    name: "Reviewer".into(),
-                }),
-            ),
-            (
-                Actor::Daemon,
-                ProjectEvent::RunOpened(Run {
-                    id: review,
-                    agent: reviewer,
-                    purpose: RunPurpose::Review,
-                    task: None,
-                    parent: Some(run),
-                    continues: None,
-                }),
-            ),
-        ],
-    );
+    let (s, run) = backend_scene();
+    let review = s
+        .state
+        .runs()
+        .find(|r| r.run.purpose == RunPurpose::Review && r.run.parent == Some(run))
+        .expect("a review run x100 opened under Backend's run")
+        .run
+        .id;
     let refusal = s.refused(s.f.backend, &reusing(review, None));
     assert_eq!(
         refusal,

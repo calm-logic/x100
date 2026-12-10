@@ -12,9 +12,7 @@ use x100_core::ledger::CostBasis;
 use x100_core::message::{Message, Route};
 use x100_core::money::{Money, Percent, Usage};
 use x100_core::party::Actor;
-use x100_core::run::{
-    Incompatible, Lease, LeaseGrant, PlannedReason, RoomWait, Run, RunEvent, RunPurpose,
-};
+use x100_core::run::{Incompatible, Lease, LeaseGrant, PlannedReason, RoomWait, Run, RunEvent};
 use x100_core::time::Clock;
 use x100_router::{Choice, Decision, Ending, Need, Upkeep, Warm, World};
 
@@ -62,7 +60,8 @@ pub(crate) fn decide(
             let wider_than = too_long
                 .filter(|(on, _)| *on == task)
                 .map(|(_, t)| t.window);
-            let pick = x100_router::pick_for(p, agent, RunPurpose::Work);
+            let purpose = p.purpose_of(agent, task);
+            let pick = x100_router::pick_for(p, agent, purpose);
             let decision = shared.daemon.with_state(|d| {
                 let world = World {
                     daemon: d,
@@ -75,7 +74,7 @@ pub(crate) fn decide(
                 let need = Need {
                     agent,
                     task,
-                    purpose: RunPurpose::Work,
+                    purpose,
                     warm,
                     avoid,
                     in_flight,

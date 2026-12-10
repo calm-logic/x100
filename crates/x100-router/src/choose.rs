@@ -100,13 +100,17 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
     let rank = rank(world.project, need);
     let stops_at = rank.stops_at(world.daemon.settings());
     let task = need.task_in(world.project);
+    let reviewed = task
+        .and_then(|t| t.state.assignment())
+        .filter(|_| need.purpose == RunPurpose::Review);
     let assignment = task
         .and_then(|task| match &task.state {
             x100_core::task::TaskState::Pending(assignment) => Some(assignment),
             s if s.worked_by().is_some() => s.assignment(),
             _ => None,
         })
-        .filter(|a| a.assignee == need.agent);
+        .filter(|a| a.assignee == need.agent)
+        .or(reviewed);
     let needs = assignment.map_or(range.min(), |a| range.clamp(a.effort));
     let mut ask = Ask::new(*world, project, range, needs, stops_at);
     ask.model.clone_from(&need.pick.model);
@@ -117,15 +121,17 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
         && rank.role >= crate::rank::Role::Delegator;
     let picked = need.pick.any();
     let list = assignment
-        .filter(|_| !picked)
+        .filter(|_| !picked && reviewed.is_none())
         .map_or(&[][..], |a| &a.models);
     let target = assignment
-        .filter(|a| {
-            !picked
-                && matches!(need.purpose, RunPurpose::Work | RunPurpose::Lead)
-                && matches!(a.delegator, Party::Agent(_))
-        })
-        .map(|a| crate::tier::child_tier(a.parent_tier.unwrap_or(Tier::Mid)));
+        .filter(|a| !picked && matches!(a.delegator, Party::Agent(_)))
+        .map(|a| {
+            let delegators = a.parent_tier.unwrap_or(Tier::Mid);
+            match need.purpose {
+                RunPurpose::Review => delegators,
+                RunPurpose::Work | RunPurpose::Lead => crate::tier::child_tier(delegators),
+            }
+        });
     if list.is_empty() && ask.effort.is_none() {
         ask.effort = need
             .advisory_effort

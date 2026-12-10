@@ -191,7 +191,10 @@ impl Desk {
                 let agent = fence(s, lease)?;
                 let lead = s.is_lead(agent);
                 let specs = s.specs_on();
-                Ok(Tool::listed(lead)
+                let purpose = s
+                    .lease(lease)
+                    .map_or(x100_core::run::RunPurpose::Work, |d| d.run.purpose);
+                Ok(Tool::listed(purpose, lead)
                     .map(|t| (t, crate::tools::offered(t, specs)))
                     .collect())
             })

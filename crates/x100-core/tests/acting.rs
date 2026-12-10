@@ -167,40 +167,73 @@ fn a_closed_run_starts_no_turn_and_a_finished_task_opens_no_run() {
 }
 
 #[test]
-fn a_review_run_opens_on_a_task_in_review_and_a_work_run_by_the_reviewer_does_not() {
+fn a_review_run_opens_only_for_an_agent_outside_the_tasks_chain_and_a_work_run_by_it_does_not() {
     let f = fernleaf();
     let state = x100_core::fold::ProjectState::fold(&f.log).expect("fernleaf folds");
-    let (task, reviewer) = state
+    let (task, assignee, delegator) = state
         .tasks()
         .find_map(|t| match &t.state {
-            x100_core::task::TaskState::InReview(a, ..) => match a.delegator {
-                Party::Agent(d) if d != a.assignee => Some((t.task.id, d)),
-                _ => None,
-            },
+            x100_core::task::TaskState::InReview(a, _, x100_core::task::ReviewState::Requested) => {
+                match a.delegator {
+                    Party::Agent(d) if d != a.assignee => Some((t.task.id, a.assignee, d)),
+                    _ => None,
+                }
+            }
             _ => None,
         })
         .expect("a task in review by an agent");
+    let reviewer = state
+        .agents()
+        .find(|a| {
+            state
+                .review_run_of(a.id)
+                .is_some_and(|r| r.run.task == Some(task))
+        })
+        .expect("the review run x100 opened for it")
+        .id;
+    let outsider = state
+        .agents()
+        .find(|a| {
+            ![assignee, delegator, reviewer].contains(&a.id)
+                && state.open_run(a.id, Some(task)).is_none()
+                && a.state != x100_core::agent::AgentState::Retired
+        })
+        .expect("an agent outside the task's chain")
+        .id;
     let last = f.log.last().unwrap();
-    let opened = |purpose, id| Envelope {
+    let opened = |agent, purpose, id| Envelope {
         seq: Seq(last.seq.0 + 1),
         at: last.at,
         by: Actor::Daemon,
         event: ProjectEvent::RunOpened(Run {
             continues: None,
             id: RunId::from_u128(id),
-            agent: reviewer,
+            agent,
             purpose,
             task: Some(task),
             parent: None,
         }),
     };
-    state
-        .clone()
-        .apply(&opened(RunPurpose::Review, 81))
-        .expect("a reviewer's review run opens on the task in review");
     let err = state
         .clone()
-        .apply(&opened(RunPurpose::Work, 82))
+        .apply(&opened(delegator, RunPurpose::Review, 81))
         .unwrap_err();
-    assert_eq!(*err.cause, Corrupt::RunOver(RunId::from_u128(82)));
+    assert_eq!(*err.cause, Corrupt::NotAReviewer(RunId::from_u128(81)));
+    let author = state
+        .open_run(assignee, Some(task))
+        .expect("the author's run continues");
+    let err = state
+        .clone()
+        .apply(&opened(assignee, RunPurpose::Review, 82))
+        .unwrap_err();
+    assert_eq!(*err.cause, Corrupt::SecondOpenRun(author.run.id));
+    state
+        .clone()
+        .apply(&opened(outsider, RunPurpose::Review, 83))
+        .expect("an agent outside the task's chain opens a review run on it");
+    let err = state
+        .clone()
+        .apply(&opened(outsider, RunPurpose::Work, 84))
+        .unwrap_err();
+    assert_eq!(*err.cause, Corrupt::RunOver(RunId::from_u128(84)));
 }

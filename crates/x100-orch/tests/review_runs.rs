@@ -1,0 +1,500 @@
+mod common;
+
+use common::mcp::{Answer, Client};
+use common::*;
+use serde_json::{Value, json};
+use x100_core::agent::AgentEvent;
+use x100_core::event::ProjectEvent;
+use x100_core::fold::{ProjectState, RunRecord};
+use x100_core::id::{AgentId, RunId, TaskId};
+use x100_core::inbox::InboxItem;
+use x100_core::run::RunPurpose;
+use x100_core::task::{TaskEvent, TaskState};
+use x100_core::thread::ThreadKey;
+use x100_core::thread_search::Query;
+use x100_store::thread_search::Reader;
+
+const NEEDLE: &str = "quokkaneedle";
+
+const SCRIPT: &str = r#"
+[harness]
+name = "fake-review-runs"
+
+[[model]]
+model = "fake-long"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { start_pack_contains = "PURPOSE: review\n", input_contains = "Feature written." }
+repeat = true
+steps = [{ text = "Holding the verdict." }]
+
+[[turn]]
+when = { start_pack_contains = "PURPOSE: review\n", input_contains = "Part V, first try." }
+steps = [{ call = { review = { task = "{{input:Report on}}", verdict = { send_back = { note = "Add the tests." } } } } }]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Isolate fresh" }
+steps = [
+  { call = { delegate = { name = "Tech", task = { new = { title = "Build the feature", ask = "Fresh.", attachments = [] } }, effort = "low" } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Isolate reused" }
+steps = [
+  { call = { delegate = { name = "Tech", task = { new = { title = "Build the feature", ask = "Reused.", attachments = [] } }, effort = "low" } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Judge it" }
+steps = [
+  { call = { delegate = { name = "Tech", task = { new = { title = "Judge the part", ask = "Judge.", attachments = [] } }, effort = "low" } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Fresh." }
+steps = [
+  { call = { delegate = { name = "Sib", task = { new = { title = "Write the sibling", ask = "Sibling.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "Author", task = { new = { title = "Write the feature", ask = "Feature.", attachments = [] } }, effort = "low" } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Delegated.", done = 20 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Reused." }
+steps = [
+  { call = { delegate = { name = "Sib", task = { new = { title = "Write the sibling", ask = "Sibling.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "Author", task = { new = { title = "Write the first part", ask = "First part.", attachments = [] } }, effort = "low" } }, save = "first" },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Delegated.", done = 20 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "The report it reviewed: The first part is in." }
+steps = [
+  { call = { delegate = { reuse = "{{first.run}}", task = { new = { title = "Write the feature", ask = "Feature.", attachments = [] } }, effort = "low" } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Reused.", done = 40 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Judge." }
+steps = [
+  { call = { delegate = { name = "Coder", task = { new = { title = "Part V", ask = "Build V.", attachments = [] } }, effort = "low" } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Delegated.", done = 20 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Author\n", input_contains = "A task for you: Write the first part" }
+steps = [
+  { write = "first.txt", content = "First part.\n" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The first part is in." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Author", input_contains = "A task for you: Write the feature" }
+steps = [
+  { thinking = "Private reasoning about quokkaneedle in thinking." },
+  { text = "Private words about quokkaneedle in text." },
+  { run = "echo quokkaneedle in a tool result" },
+  { call = { post = { to = "{{input:Task}}", text = "Public note: the parser is in." } } },
+  { write = "feature.txt", content = "The feature.\n" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Feature written." } } },
+  { write = "scratch.txt", content = "quokkaneedle in an uncommitted file\n" },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Sib\n", input_contains = "A task for you: Write the sibling" }
+steps = [
+  { call = { post = { to = "{{input:Task}}", text = "Sibling note: halfway." } } },
+  { call = { schedule = { when = { once = { at = 1894423600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Sibling holding.", done = 50 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A review of Part V: sent back." }
+steps = [
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder adds the tests.", done = 40 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A review of Part V: accepted." }
+steps = [
+  { call = { schedule = { when = { once = { at = 1894423600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "V is in.", done = 90 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Part V" }
+steps = [
+  { write = "v.txt", content = "V\n" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Part V, first try." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "Add the tests." }
+steps = [
+  { write = "v_test.txt", content = "V tested\n" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Part V, second try." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n" }
+repeat = true
+steps = [
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Still delegated.", done = 50 } } } },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "noted" }]
+"#;
+
+async fn world(brief: &str) -> World {
+    let mut setup = Setup::new(SCRIPT);
+    setup.serve = true;
+    let w = World::new(setup).await;
+    w.send(brief).await;
+    w
+}
+
+fn titled(s: &ProjectState, title: &str) -> TaskId {
+    s.tasks()
+        .find(|t| t.task.title == title)
+        .unwrap_or_else(|| panic!("no task {title}"))
+        .task
+        .id
+}
+
+fn reviews_of(s: &ProjectState, task: TaskId) -> Vec<&RunRecord> {
+    s.runs()
+        .filter(|r| r.run.purpose == RunPurpose::Review && r.run.task == Some(task))
+        .collect()
+}
+
+fn work_runs_of(s: &ProjectState, agent: AgentId, task: TaskId) -> Vec<RunId> {
+    let mut runs: Vec<RunId> = s
+        .runs()
+        .filter(|r| r.run.purpose == RunPurpose::Work && r.run.agent == agent)
+        .filter(|r| s.leases_of_run(r.run.id).any(|l| l.task == Some(task)))
+        .map(|r| r.run.id)
+        .collect();
+    runs.dedup();
+    runs
+}
+
+fn tools_of(w: &World, agent: AgentId) -> Client {
+    let lease = w
+        .state()
+        .acting_lease(agent)
+        .unwrap_or_else(|| panic!("{agent} has a connection:\n{}", w.summary()));
+    Client::new(&w.endpoints.lock().unwrap()[&lease].clone())
+}
+
+async fn search(tools: &Client, args: Value) -> Vec<Value> {
+    let Answer { text, is_error } = tools.call("thread", args.clone()).await;
+    assert!(!is_error, "{args}: {text}");
+    let reply: Value = serde_json::from_str(&text).expect("the reply is JSON");
+    reply["passages"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{args}: {text}"))
+        .clone()
+}
+
+fn builder_sees(w: &World, args: Value) -> usize {
+    let q: Query = serde_json::from_value(args).expect("a query");
+    w.store
+        .search_threads(Reader::Builder, &q, |s| s.to_owned())
+        .expect("the builder searches")
+        .passages
+        .len()
+}
+
+fn quoted(passages: &[Value]) -> String {
+    passages
+        .iter()
+        .filter_map(|p| p["quote"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn delivered(w: &World, to: AgentId) -> Vec<(u64, InboxItem)> {
+    w.log()
+        .iter()
+        .filter_map(|e| match &e.event {
+            ProjectEvent::Agent {
+                agent,
+                event: AgentEvent::Delivered { what, .. },
+            } if *agent == to => Some((e.seq.0, what.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+fn task_events(w: &World, task: TaskId) -> Vec<(u64, TaskEvent)> {
+    w.log()
+        .iter()
+        .filter_map(|e| match &e.event {
+            ProjectEvent::Task { task: t, event } if *t == task => Some((e.seq.0, event.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+async fn a_review_run_reads_only_what_its_task_shows(brief: &str, reused: bool) {
+    let w = world(brief).await;
+    w.until("the feature's Review run is holding its verdict", |s| {
+        s.tasks().any(|t| {
+            t.task.title == "Write the feature"
+                && matches!(t.state, TaskState::InReview(..))
+                && reviews_of(s, t.task.id)
+                    .iter()
+                    .any(|r| s.acting_lease(r.run.agent).is_some())
+        })
+    })
+    .await;
+    w.settle().await;
+    let s = w.state();
+    let (feature, sibling) = (
+        titled(&s, "Write the feature"),
+        titled(&s, "Write the sibling"),
+    );
+    let (tech, author, sib) = (w.agent("Tech"), w.agent("Author"), w.agent("Sib"));
+    let tech_run = s.latest_run(tech).expect("Tech's run").run.id;
+    let author_runs = work_runs_of(&s, author, feature);
+    assert_eq!(author_runs.len(), 1, "{author_runs:?}");
+    let author_run = author_runs[0];
+    if reused {
+        let first = titled(&s, "Write the first part");
+        let earlier = work_runs_of(&s, author, first);
+        assert_eq!(earlier.len(), 1, "{earlier:?}");
+        assert_eq!(
+            s.run(author_run).unwrap().run.continues,
+            Some(earlier[0]),
+            "the author is a reuse of the run that did the first part"
+        );
+    }
+    let sib_run = s.latest_run(sib).expect("Sib's run").run.id;
+
+    let reviews = reviews_of(&s, feature);
+    assert_eq!(reviews.len(), 1, "one report, one Review run");
+    let review = reviews[0];
+    assert_eq!(
+        review.run.parent,
+        Some(tech_run),
+        "under the delegator's run"
+    );
+    assert!(review.is_open(), "the verdict is held, so the run is open");
+    let reviewer = review.run.agent;
+    assert!(
+        ![author, tech, w.lead].contains(&reviewer),
+        "the reviewer is an agent of its own"
+    );
+    assert!(
+        s.agent(reviewer).unwrap().name.starts_with("Review of T-"),
+        "{}",
+        s.agent(reviewer).unwrap().name
+    );
+
+    let project = w.project_dir();
+    assert!(
+        read(&task_worktree(&project, author, feature).join("scratch.txt"))
+            .is_some_and(|t| t.contains(NEEDLE)),
+        "the author left the needle uncommitted"
+    );
+    let checkout = task_worktree(&project, reviewer, feature);
+    assert_eq!(
+        read(&checkout.join("feature.txt")).as_deref(),
+        Some("The feature.\n"),
+        "the Review run's checkout holds the reported work"
+    );
+    assert!(
+        !checkout.join("scratch.txt").exists(),
+        "and not the author's uncommitted file"
+    );
+
+    let author_key = ThreadKey::run(author, author_run).to_string();
+    let refused = [
+        ("the needle anywhere", json!({ "query": NEEDLE })),
+        (
+            "the author's run thread by key",
+            json!({ "thread": author_key }),
+        ),
+        (
+            "the author's run by id",
+            json!({ "thread": author_run.to_string() }),
+        ),
+        ("the lead thread", json!({ "thread": "lead" })),
+        (
+            "a sibling task's thread",
+            json!({ "thread": sibling.to_string() }),
+        ),
+        (
+            "a run it did not open",
+            json!({ "thread": sib_run.to_string() }),
+        ),
+        ("its parent run", json!({ "thread": "parent" })),
+    ];
+    let reviewing = tools_of(&w, reviewer);
+    reviewing.initialize().await;
+    for (what, args) in &refused {
+        if *what != "its parent run" {
+            assert!(
+                builder_sees(&w, args.clone()) > 0,
+                "{what} holds something to refuse: {args}"
+            );
+        }
+        let seen = search(&reviewing, args.clone()).await;
+        assert!(seen.is_empty(), "the Review run read {what}: {seen:?}");
+    }
+
+    let task_thread = search(&reviewing, json!({ "thread": feature.to_string() })).await;
+    let words = quoted(&task_thread);
+    assert!(
+        words.contains("Public note: the parser is in."),
+        "the Review run reads the public note: {words}"
+    );
+    assert!(
+        words.contains("Feature written."),
+        "and the report: {words}"
+    );
+    assert!(!words.contains(NEEDLE), "{words}");
+
+    let delegating = tools_of(&w, tech);
+    delegating.initialize().await;
+    let found = quoted(&search(&delegating, json!({ "query": NEEDLE })).await);
+    for place in ["in thinking", "in text", "in a tool result"] {
+        assert!(
+            found.contains(&format!("{NEEDLE} {place}")),
+            "the delegator's Work run finds the needle {place} in its child's thread: {found}"
+        );
+    }
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_review_run_of_a_fresh_authors_report_reads_its_task_and_nothing_of_the_authors_run() {
+    a_review_run_reads_only_what_its_task_shows("Isolate fresh", false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_review_run_of_a_reused_authors_report_reads_its_task_and_nothing_of_the_authors_run() {
+    a_review_run_reads_only_what_its_task_shows("Isolate reused", true).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_delegator_hears_each_verdict_never_the_report_and_cannot_review() {
+    let w = world("Judge it").await;
+    w.until("Part V is merged", |s| {
+        s.tasks()
+            .any(|t| t.task.title == "Part V" && t.merged.is_some())
+    })
+    .await;
+    w.settle().await;
+    let s = w.state();
+    let part = titled(&s, "Part V");
+    let (tech, coder) = (w.agent("Tech"), w.agent("Coder"));
+    let tech_run = s
+        .runs()
+        .find(|r| r.run.agent == tech && r.run.purpose == RunPurpose::Work)
+        .expect("Tech's Work run")
+        .run
+        .id;
+
+    let heard: Vec<(u64, InboxItem)> = delivered(&w, tech)
+        .into_iter()
+        .filter(|(_, i)| {
+            matches!(i, InboxItem::Report { task } | InboxItem::Reviewed { task } if *task == part)
+        })
+        .collect();
+    assert_eq!(
+        heard.iter().map(|(_, i)| i.clone()).collect::<Vec<_>>(),
+        vec![
+            InboxItem::Reviewed { task: part },
+            InboxItem::Reviewed { task: part }
+        ],
+        "the delegator hears each verdict and never the report"
+    );
+
+    let events = task_events(&w, part);
+    let at = |pick: fn(&TaskEvent) -> bool, nth: usize| {
+        events
+            .iter()
+            .filter(|(_, e)| pick(e))
+            .nth(nth)
+            .map(|(seq, _)| *seq)
+            .unwrap_or_else(|| panic!("event {nth} not in {events:?}"))
+    };
+    let sent_back = at(
+        |e| {
+            matches!(
+                e,
+                TaskEvent::Reviewed(x100_core::task::Verdict::SendBack { .. })
+            )
+        },
+        0,
+    );
+    let second_report = at(|e| matches!(e, TaskEvent::Reported(_)), 1);
+    let merged = at(|e| matches!(e, TaskEvent::Merged { .. }), 0);
+    let (first_heard, second_heard) = (heard[0].0, heard[1].0);
+    assert!(
+        sent_back < first_heard && first_heard < second_report,
+        "the send back is heard at once, before the author reports again: \
+         {sent_back} < {first_heard} < {second_report}"
+    );
+    assert!(
+        merged < second_heard,
+        "the accept is heard after the merge: {merged} < {second_heard}"
+    );
+
+    assert_eq!(
+        work_runs_of(&s, coder, part).len(),
+        1,
+        "the send back continues the author's same run"
+    );
+    let reviews = reviews_of(&s, part);
+    assert_eq!(
+        reviews.len(),
+        2,
+        "a second report opens a second Review run"
+    );
+    assert_ne!(reviews[0].run.id, reviews[1].run.id);
+    assert_ne!(reviews[0].run.agent, reviews[1].run.agent);
+    for r in &reviews {
+        assert_eq!(r.run.parent, Some(tech_run));
+        assert!(!r.is_open(), "a Review run closes after its verdict");
+        assert!(![tech, coder].contains(&r.run.agent));
+    }
+
+    let commit = match &events.iter().find(|(seq, _)| *seq == merged).unwrap().1 {
+        TaskEvent::Merged { commit } => commit.clone(),
+        _ => unreachable!(),
+    };
+    let git = x100_store::Git::new(w.project_dir());
+    let main = git.resolve("main").expect("main");
+    assert!(
+        git.is_ancestor(&commit, &main).unwrap(),
+        "the accept landed on main, as every accepted task does"
+    );
+
+    w.expect_review_refusals();
+    let delegating = tools_of(&w, tech);
+    delegating.initialize().await;
+    assert!(!delegating.names().await.contains(&"review".to_owned()));
+    let own = delegating
+        .call(
+            "review",
+            json!({ "task": part.to_string(), "verdict": "accept" }),
+        )
+        .await;
+    assert!(own.is_error, "{own:?}");
+    assert!(
+        own.text.contains("`review` is not offered to you"),
+        "{}",
+        own.text
+    );
+    w.finish().await;
+}

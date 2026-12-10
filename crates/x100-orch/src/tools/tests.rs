@@ -115,6 +115,51 @@ impl Scene {
         }
     }
 
+    fn as_reviewer(&self, task: TaskId) -> (Scene, AgentId) {
+        let run = self
+            .state
+            .runs()
+            .find(|r| {
+                r.is_open()
+                    && r.run.purpose == x100_core::run::RunPurpose::Review
+                    && r.run.task == Some(task)
+            })
+            .expect("x100 opened a Review run for the task's report")
+            .run
+            .clone();
+        if let Some(live) = self.state.live_leases().find(|d| d.lease.run == run.id) {
+            let mut scene = self.on(self.state.clone());
+            scene.lease = Some(live.lease);
+            return (scene, run.agent);
+        }
+        let lease = x100_core::run::Lease::first(run.id);
+        let why = x100_core::run::LeaseStart::NewTask { task };
+        let grant = x100_core::testing::grant(x100_core::testing::opus(), Effort::High, why);
+        let granted = ProjectEvent::Run {
+            run: run.id,
+            event: x100_core::run::RunEvent::LeaseGranted {
+                generation: lease.generation,
+                grant,
+            },
+        };
+        let mut state = self.state.clone();
+        let mut seq = state.seq().unwrap().0;
+        self.append(
+            &mut state,
+            &mut seq,
+            vec![(x100_core::party::Actor::Daemon, granted)],
+            false,
+        );
+        let mut scene = self.on(state);
+        scene.lease = Some(lease);
+        (scene, run.agent)
+    }
+
+    fn reviews(&self, task: TaskId, verdict: Verdict) -> ProjectState {
+        let (scene, reviewer) = self.as_reviewer(task);
+        scene.folds(reviewer, &ToolCall::Review { task, verdict })
+    }
+
     fn refused(&self, agent: AgentId, call: &ToolCall) -> String {
         match self.call(agent, call) {
             Err(e) => e,
@@ -826,45 +871,70 @@ fn an_agent_cancels_only_jobs_it_scheduled_and_only_while_they_can_fire() {
 }
 
 #[test]
-fn only_the_delegator_reviews_and_only_a_reported_task() {
+fn only_the_tasks_review_run_reviews_it_and_its_verdict_is_final() {
     let s = scene();
     let in_review = s
         .state
         .tasks()
         .find(|t| t.state.review() == Some(x100_core::task::ReviewState::Requested))
         .expect("a task in review");
+    let task = in_review.task.id;
+    let assignment = in_review.state.assignment().unwrap().clone();
+    let delegator = match assignment.delegator {
+        x100_core::party::Party::Agent(a) => a,
+        x100_core::party::Party::Builder => panic!("an agent's task"),
+    };
     let review = |task| ToolCall::Review {
         task,
         verdict: Verdict::Accept,
     };
-    assert!(
-        s.refused(s.f.tech, &review(in_review.task.id))
-            .contains("that you may see")
-    );
-    let early = s.call(s.f.tech, &review(s.f.api)).unwrap();
-    assert!(early.events.is_empty() && early.merge.is_none());
-    assert!(early.reply.unwrap().contains("changes requested"));
+    for agent in [delegator, assignment.assignee, s.f.tech] {
+        let why = s.refused(agent, &review(task));
+        assert!(why.contains("`review` is not offered to you"), "{why}");
+        assert!(why.contains("Reviewed"), "{why}");
+    }
+    let (r, reviewer) = s.as_reviewer(task);
+    assert!(![delegator, assignment.assignee].contains(&reviewer));
+    let other = r.refused(reviewer, &review(s.f.api));
+    assert!(other.contains("is not yours to review"), "{other}");
     let send_back = ToolCall::Review {
-        task: in_review.task.id,
+        task,
         verdict: Verdict::SendBack {
             note: "Warmer.".into(),
             effort: Some(Effort::Max),
         },
     };
-    let delegator = match in_review.state.assignment().unwrap().delegator {
-        x100_core::party::Party::Agent(a) => a,
-        x100_core::party::Party::Builder => panic!("an agent's task"),
-    };
-    let after = s.folds(delegator, &send_back);
+    let after = r.folds(reviewer, &send_back);
     assert_eq!(
-        after.task(in_review.task.id).unwrap().state.review(),
+        after.task(task).unwrap().state.review(),
         Some(x100_core::task::ReviewState::ChangesRequested(
             x100_core::task::ChangesBy::Reviewer
         )),
         "sent back, it stays In review"
     );
-    let accept = s.call(delegator, &review(in_review.task.id)).unwrap();
-    assert!(accept.merge.is_some_and(|m| m.by == delegator));
+    let heard = |agent| {
+        after
+            .agent(agent)
+            .unwrap()
+            .items
+            .values()
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert!(heard(delegator).contains(&x100_core::inbox::InboxItem::Reviewed { task }));
+    assert!(heard(assignment.assignee).contains(&x100_core::inbox::InboxItem::Task { task }));
+    assert!(
+        after
+            .review_run_of(reviewer)
+            .is_some_and(|run| !run.is_open()),
+        "the Review run closes with its verdict"
+    );
+    let accept = r.call(reviewer, &review(task)).unwrap();
+    assert!(
+        accept
+            .merge
+            .is_some_and(|m| m.by == delegator && m.from == assignment.assignee)
+    );
 }
 
 #[test]
@@ -1722,20 +1792,39 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
         task: story,
         verdict,
     };
-    let send_back = || {
-        review(Verdict::SendBack {
-            note: "Once more.".into(),
-            effort: None,
-        })
+    let send_back = || Verdict::SendBack {
+        note: "Once more.".into(),
+        effort: None,
     };
-    let told = |state: &ProjectState, agent| {
+    let holds = |state: &ProjectState, agent, item: x100_core::inbox::InboxItem| {
         state
             .agent(agent)
             .unwrap()
             .items
             .values()
-            .filter(|i| **i == x100_core::inbox::InboxItem::Report { task: story })
+            .filter(|i| **i == item)
             .count()
+    };
+    let told = |state: &ProjectState, agent| {
+        holds(
+            state,
+            agent,
+            x100_core::inbox::InboxItem::Report { task: story },
+        ) + holds(
+            state,
+            agent,
+            x100_core::inbox::InboxItem::Reviewed { task: story },
+        )
+    };
+    let reviewed = |s: &Scene, verdict| {
+        let (r, reviewer) = s.as_reviewer(story);
+        let report = x100_core::inbox::InboxItem::Report { task: story };
+        assert_eq!(
+            holds(&r.state, reviewer, report),
+            1,
+            "the report came to its Review run"
+        );
+        (r.settles(reviewer, &review(verdict)), reviewer)
     };
     let assignee = |state: &ProjectState| {
         state
@@ -1788,12 +1877,23 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
     );
 
     s.state = s.settles(migrations, &report);
-    assert_eq!(told(&s.state, backend), 1, "the report came to Backend");
-    assert_eq!((told(&s.state, tech), told(&s.state, lead)), (0, 0));
-    s.state = s.settles(backend, &send_back());
+    assert_eq!(
+        (
+            told(&s.state, backend),
+            told(&s.state, tech),
+            told(&s.state, lead)
+        ),
+        (0, 0, 0),
+        "the report goes to its Review run, not up the chain"
+    );
+    let (state, first) = reviewed(&s, send_back());
+    s.state = state;
+    assert_eq!(told(&s.state, backend), 1, "the verdict came to Backend");
     assert_eq!((told(&s.state, tech), told(&s.state, lead)), (0, 0));
     s.state = s.settles(migrations, &report);
-    s.state = s.settles(backend, &review(Verdict::Accept));
+    let (state, second) = reviewed(&s, Verdict::Accept);
+    s.state = state;
+    assert_ne!(first, second, "a second report has a Review run of its own");
     assert!(matches!(
         s.state.task(story).unwrap().state,
         TaskState::Done(..)

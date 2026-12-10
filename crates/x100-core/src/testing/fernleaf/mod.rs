@@ -127,20 +127,21 @@ pub fn fernleaf() -> Fernleaf {
         b.report(dg, schema, "Three tables, two indexes.")
     });
     b.went_idle(migrations);
-    b.turn(db, 30_000, |b| {
-        let merge = b.accept(db, schema);
-        b.merge(
-            merge,
-            schema,
-            Some("migrations/0002.sql conflicts with main"),
-        );
-        b.wait(db, api, "Schema merge conflicted; sent back.", 40);
+    let merge = b.review_turn(schema, gpt(), Effort::Medium, 30_000, |b, rv| {
+        b.accept(rv, schema)
     });
+    b.merge(
+        merge,
+        schema,
+        Some("migrations/0002.sql conflicts with main"),
+    );
     b.turn(dg, 20_000, |b| b.report(dg, schema, "Rebased on main."));
     b.went_idle(migrations);
+    let merge = b.review_turn(schema, gpt(), Effort::Medium, 30_000, |b, rv| {
+        b.accept(rv, schema)
+    });
+    b.merge(merge, schema, None);
     b.turn(db, 30_000, |b| {
-        let merge = b.accept(db, schema);
-        b.merge(merge, schema, None);
         b.update(db, api, "Endpoints done, auth next.", 60);
     });
     b.lease_event(dg, LeaseEvent::Retired(RetireReason::CannotCompact));
@@ -239,9 +240,11 @@ pub fn fernleaf() -> Fernleaf {
     });
     b.went_idle(backend);
 
+    b.review_turn(landing, opus(), Effort::High, 20_000, |b, rv| {
+        b.accept(rv, landing)
+    });
     let mut deploy = ActionId::from_u128(0);
     b.turn(dt, 40_000, |b| {
-        b.accept(dt, landing);
         let request = Request::Command {
             lease: dt,
             command: "wrangler deploy --env production".into(),
@@ -286,13 +289,18 @@ pub fn fernleaf() -> Fernleaf {
             outcome: UseOutcome::Injected,
         };
         b.push(Actor::Daemon, ProjectEvent::CredentialUsed(used));
+        b.wait(dt, site, "Deployed; API in review.", 75);
+    });
+    b.review_turn(api, opus(), Effort::High, 20_000, |b, rv| {
         b.send_back(
-            dt,
+            rv,
             api,
             "Add rate limiting to the public routes.",
             Some(Effort::High),
-        );
-        b.wait(dt, site, "Deployed; API back with Backend.", 75);
+        )
+    });
+    b.turn(dt, 10_000, |b| {
+        b.wait(dt, site, "Deployed; API back with Backend.", 75)
     });
     let ds = b.grant_lease(
         smoker,
@@ -365,11 +373,17 @@ pub fn fernleaf() -> Fernleaf {
         b.report(dm, copy, "Launch copy written; no email was sent.")
     });
     b.went_idle(marketing);
+    let reading = b.review_lease(copy, sonnet(), Effort::Low);
+    b.turn(reading, 10_000, |_| {});
+    let reader = b.agent_of(reading);
+    b.went_idle(reader);
 
     let mut budget_question = question;
+    let merge = b.review_turn(smoke, sonnet(), Effort::Low, 20_000, |b, rv| {
+        b.accept(rv, smoke)
+    });
+    b.merge(merge, smoke, None);
     b.turn(dc, 60_000, |b| {
-        let merge = b.accept(dc, smoke);
-        b.merge(merge, smoke, None);
         b.lease_event(ds, LeaseEvent::Retired(RetireReason::AssignmentEnded));
         budget_question = b.post_lead(
             dc,

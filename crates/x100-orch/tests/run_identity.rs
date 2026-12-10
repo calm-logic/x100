@@ -144,9 +144,18 @@ async fn a_message_beside_the_next_task_is_worked_in_that_tasks_run_not_the_fini
         "nothing is charged to A once it is accepted"
     );
     assert_eq!(
-        s.runs().filter(|r| r.run.task == Some(a)).count(),
+        s.runs()
+            .filter(|r| r.run.task == Some(a) && r.run.purpose == x100_core::run::RunPurpose::Work)
+            .count(),
         1,
-        "A has one run"
+        "A has one Work run"
+    );
+    assert_eq!(
+        s.runs()
+            .filter(|r| r.run.task == Some(a) && r.run.purpose == x100_core::run::RunPurpose::Review)
+            .count(),
+        1,
+        "and one Review run for its one report"
     );
     assert!(
         s.leases()

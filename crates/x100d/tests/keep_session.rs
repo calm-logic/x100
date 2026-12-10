@@ -326,6 +326,7 @@ fn given_kinds(events: &[ProjectEvent], lease: Lease) -> Vec<&'static str> {
                 ..
             } if given.contains(item) => Some(match what {
                 x100_core::inbox::InboxItem::Report { .. } => "report",
+                x100_core::inbox::InboxItem::Reviewed { .. } => "reviewed",
                 x100_core::inbox::InboxItem::Comment { .. } => "comment",
                 x100_core::inbox::InboxItem::Message { .. } => "message",
                 x100_core::inbox::InboxItem::Task { .. } => "task",
@@ -364,17 +365,21 @@ fn reported(s: &ProjectState, task: TaskId) -> bool {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_report_reaching_a_waiting_lead_is_handled_in_the_same_turn() {
+async fn a_verdict_reaching_a_waiting_lead_is_handled_in_the_same_turn() {
     let r = Rig::start().await;
     let (project, lead) = r.brief("KEEP").await;
-    r.until(project, "the project lead handles Tech's report", |p| {
-        p.messages()
-            .any(|m| {
-                m.message.route == Route::LeadToBuilder
-                    && m.message.body == "HANDLED IN THE SAME TURN"
-            })
-            .then_some(())
-    })
+    r.until(
+        project,
+        "the project lead handles the verdict on Tech's task",
+        |p| {
+            p.messages()
+                .any(|m| {
+                    m.message.route == Route::LeadToBuilder
+                        && m.message.body == "HANDLED IN THE SAME TURN"
+                })
+                .then_some(())
+        },
+    )
     .await;
 
     let log = events(&r.client, project).await;
@@ -398,11 +403,11 @@ async fn a_report_reaching_a_waiting_lead_is_handled_in_the_same_turn() {
             }
         )),
         1,
-        "the report was given to the turn that waited, as the answer to its wait"
+        "the verdict was given to the turn that waited, as the answer to its wait"
     );
     assert_eq!(
         given_kinds(&log, project_lead),
-        ["report"],
+        ["reviewed"],
         "the log says what was given, as for a turn's first items"
     );
     drop(r.daemon);

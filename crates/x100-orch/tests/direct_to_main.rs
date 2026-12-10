@@ -20,17 +20,29 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
+when = { start_pack_contains = "PURPOSE: review\n", input_contains = "Review requested again: round 2" }
+repeat = true
+steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]
+
+[[turn]]
+when = { start_pack_contains = "PURPOSE: review\n", input_contains = "Feature R is done." }
+steps = [{ call = { review = { task = "{{input:Report on}}", verdict = { send_back = { note = "X needs a follow-up part." } } } } }]
+
+[[turn]]
+when = { start_pack_contains = "PURPOSE: review\n", input_contains = "Part Z, first try." }
+steps = [{ call = { review = { task = "{{input:Report on}}", verdict = { send_back = { note = "Z needs polish." } } } } }]
+
+[[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Build feature R" }
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "Feature R", ask = "Build R in three parts.", attachments = [] } }, effort = "medium" } }, save = "r" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech builds R.", done = 10 } } } },
 ]
 
-# The first report on R is sent back for a follow-up; the second is accepted.
+# The first report on R is sent back for a follow-up by its Review run; the second is accepted.
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Feature R is done." }
 steps = [
-  { call = { review = { task = "{{input:Reviewed}}", verdict = { send_back = { note = "X needs a follow-up part." } } } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "R is back with Tech.", done = 50 } } } },
 ]
 
@@ -61,7 +73,6 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Part Z, first try." }
 steps = [
-  { call = { review = { task = "{{input:Reviewed}}", verdict = { send_back = { note = "Z needs polish." } } } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder polishes Z.", done = 60 } } } },
 ]
 

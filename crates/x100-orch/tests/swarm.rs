@@ -69,42 +69,41 @@ steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Strategy C benchmarked at 68ms p99." } } },
 ]
 
-# Tech reviews each strategy as reports arrive: accept B (winner), discard A and C.
+# Each strategy's Review run decides as its report arrives: accept B (winner), discard A and C.
 [[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "Strategy A benchmarked" }
-steps = [
-  { call = { review = { task = "{{a.task}}", verdict = { discard = { reason = "Slower than vectorized hash (42ms vs 11ms)." } } } } },
-  { call = { task = { update = { task = "{{input:Current task}}", progress = { note = "Discarded Strategy A.", done = 60 } } } } },
-]
+when = { start_pack_contains = "PURPOSE: review\n", input_contains = "Strategy A benchmarked" }
+steps = [{ call = { review = { task = "{{input:Report on}}", verdict = { discard = { reason = "Slower than vectorized hash (42ms vs 11ms)." } } } } }]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "Strategy C benchmarked" }
-steps = [
-  { call = { review = { task = "{{c.task}}", verdict = { discard = { reason = "Slower than vectorized hash (68ms vs 11ms)." } } } } },
-  { call = { task = { update = { task = "{{input:Current task}}", progress = { note = "Discarded Strategy C.", done = 75 } } } } },
-]
+when = { start_pack_contains = "PURPOSE: review\n", input_contains = "Strategy C benchmarked" }
+steps = [{ call = { review = { task = "{{input:Report on}}", verdict = { discard = { reason = "Slower than vectorized hash (68ms vs 11ms)." } } } } }]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "Strategy B benchmarked" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A review of Strategy" }
+repeat = true
 steps = [
-  { call = { task = { update = { task = "{{input:Current task}}", progress = { note = "Accepted Strategy B.", done = 85 } } } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Strategy B won at 11ms p99 and is merged; A and C discarded.", coverage = [{ requirement = "P99 query latency under 20ms", spec = "specs/perf.md#perf-1", met = true, how = "benchmarked the three strategies", ran = { command = "cargo bench", result = "B at 11ms p99" } }] } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Strategies still landing.", done = 60 } } } },
 ]
 
-# Once Tech has reviewed all three reports (in any arrival order under concurrency), a nudge or
-# follow-up turn reports the winning strategy to project lead.
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "ended with your task neither reported nor waited on" }
 repeat = true
 steps = [
-  { call = { review = { task = "{{a.task}}", verdict = { discard = { reason = "Slower than vectorized hash (42ms vs 11ms)." } } } } },
-  { call = { review = { task = "{{c.task}}", verdict = { discard = { reason = "Slower than vectorized hash (68ms vs 11ms)." } } } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Strategy B won at 11ms p99 and is merged; A and C discarded.", coverage = [{ requirement = "P99 query latency under 20ms", spec = "specs/perf.md#perf-1", met = true, how = "benchmarked the three strategies", ran = { command = "cargo bench", result = "B at 11ms p99" } }] } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Lead\n", input_contains = "Strategy B won" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "A review of Optimize query engine: accepted." }
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Vectorized hash optimization landed (11ms p99)." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n" }
+repeat = true
+steps = [
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech is landing the winner.", done = 60 } } } },
 ]
 "#;
 

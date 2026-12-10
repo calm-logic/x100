@@ -42,6 +42,11 @@ cache_lifetime_secs = 604800
 efforts = ["low", "medium", "high", "max"]
 price = {{ input = 1.0, output = 5.0 }}
 
+[[turn]]
+when = {{ start_pack_contains = "PURPOSE: review\n", input_contains = "A report on Write the site: failed" }}
+repeat = true
+steps = [{{ text = "Holding the failed report." }}]
+
 # The worker answers a comment on a line it wrote.
 [[turn]]
 when = {{ input_contains = "A comment from the builder on line" }}
@@ -126,9 +131,8 @@ steps = [
 when = {{ start_pack_contains = "NAME: Tech\n", input_contains = "Site re" }}
 repeat = true
 steps = [
-  {{ call = {{ review = {{ task = "{{{{input:Reviewed}}}}", verdict = "accept" }} }} }},
-  # Landed in the accept, the work is on main and the report goes up; still checked, the report
-  # is refused and the wait lasts until the landing's word comes.
+  # Accepted by its Review run, the work is on main and the report goes up; still checked, the
+  # report is refused and the wait lasts until the landing's word comes.
   {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "The site is built." }} }} }},
   {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "The site lands.", done = 80 }} }} }} }},
 ]
@@ -137,9 +141,8 @@ steps = [
 when = {{ start_pack_contains = "NAME: Tech\n", input_contains = "Site written." }}
 repeat = true
 steps = [
-  {{ call = {{ review = {{ task = "{{{{input:Reviewed}}}}", verdict = "accept" }} }} }},
-  # Landed in the accept, the work is on main and the report goes up; still checked, the report
-  # is refused and the wait lasts until the landing's word comes.
+  # Accepted by its Review run, the work is on main and the report goes up; still checked, the
+  # report is refused and the wait lasts until the landing's word comes.
   {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "The site is built." }} }} }},
   {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "The site lands.", done = 80 }} }} }} }},
 ]
@@ -149,7 +152,6 @@ steps = [
 when = {{ start_pack_contains = "NAME: Lead\n", input_contains = "The site is built." }}
 repeat = true
 steps = [
-  {{ call = {{ review = {{ task = "{{{{input:Reviewed}}}}", verdict = "accept" }} }} }},
   {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Shipped." }} }} }},
 ]
 
@@ -1361,9 +1363,8 @@ steps = [
 when = {{ start_pack_contains = "NAME: Tech\n", input_contains = "Reviewed: " }}
 repeat = true
 steps = [
-  {{ call = {{ review = {{ task = "{{{{input:Reviewed}}}}", verdict = "accept" }} }} }},
-  # Landed in the accept, the work is on main and the report goes up; still checked, the report
-  # is refused and the wait lasts until the landing's word comes.
+  # Accepted by its Review run, the work is on main and the report goes up; still checked, the
+  # report is refused and the wait lasts until the landing's word comes.
   {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "The site is built." }} }} }},
   {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "The site's merge is checked.", done = 80 }} }} }} }},
 ]
@@ -1400,7 +1401,6 @@ steps = [
 when = {{ start_pack_contains = "NAME: Lead\n", input_contains = "The site is built." }}
 repeat = true
 steps = [
-  {{ call = {{ review = {{ task = "{{{{input:Reviewed}}}}", verdict = "accept" }} }} }},
   {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Shipped." }} }} }},
 ]
 
@@ -1719,12 +1719,10 @@ steps = [
   {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "Delegated.", done = 10 }} }} }} }},
 ]
 
-# Both reports are in: accept both, so both merges are underway into this branch at once.
+# Each report's Review run accepts it, so both merges go into this branch.
 [[turn]]
 when = {{ start_pack_contains = "NAME: Tech\n", input_contains = "The copy is written." }}
 steps = [
-  {{ call = {{ review = {{ task = "{{{{site.task}}}}", verdict = "accept" }} }} }},
-  {{ call = {{ review = {{ task = "{{{{copy.task}}}}", verdict = "accept" }} }} }},
   {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "Merging.", done = 80 }} }} }} }},
 ]
 
@@ -2067,11 +2065,20 @@ async fn a_daemon_stopped_between_the_merge_made_again_and_its_new_hold_holds_it
 }
 
 fn accept_reply(w: &World) -> String {
-    let delegator = w.agent("Tech");
+    let s = w.state();
+    let written = self::task(&s, "Write the site");
+    let reviewer = s
+        .runs()
+        .find(|r| {
+            r.run.purpose == x100_core::run::RunPurpose::Review && r.run.task == Some(written)
+        })
+        .expect("the site's Review run")
+        .run
+        .agent;
     let items: Vec<_> = w
         .store
         .threads
-        .read_agent(delegator, None, 1_000)
+        .read_agent(reviewer, None, 1_000)
         .unwrap()
         .into_iter()
         .map(|(_, e)| e.body)
@@ -2084,7 +2091,7 @@ fn accept_reply(w: &World) -> String {
             }
             _ => None,
         })
-        .expect("the lead reviewed");
+        .expect("the Review run reviewed");
     items
         .into_iter()
         .find_map(|i| match i {
@@ -2130,8 +2137,12 @@ async fn an_accept_whose_merge_landed_says_so_and_does_not_say_to_wait() {
     let reply = accept_reply(&w);
     assert!(!reply.contains("\"merged\""), "{reply}");
     assert!(
-        reply.contains("first `wait` until your inbox says so"),
+        reply.contains("the delegator hears your verdict once it lands"),
         "{reply}"
+    );
+    assert!(
+        !reply.contains("`wait`"),
+        "a reviewer has nothing to wait on: {reply}"
     );
     w.settle().await;
     w.finish().await;

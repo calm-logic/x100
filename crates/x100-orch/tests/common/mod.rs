@@ -53,6 +53,55 @@ pub struct World {
     pub room_takes: Arc<Mutex<Duration>>,
     pub on_room: OnRoom,
     pub redactor: x100_vault::Redactor,
+    pub review_refusals_expected: std::sync::atomic::AtomicBool,
+}
+
+impl Drop for World {
+    fn drop(&mut self) {
+        if std::thread::panicking()
+            || self
+                .review_refusals_expected
+                .load(std::sync::atomic::Ordering::SeqCst)
+        {
+            return;
+        }
+        let refused = refused_reviews(&self.log());
+        assert!(
+            refused.is_empty(),
+            "a scripted `review` was refused, so a turn reviews from a run that may not: {refused:?}"
+        );
+    }
+}
+
+pub fn refused_reviews(log: &[Envelope<ProjectEvent>]) -> Vec<String> {
+    use x100_core::action::{ActionEvent, Request};
+    use x100_core::tool::ToolCall;
+    let reviews: std::collections::HashSet<_> = log
+        .iter()
+        .filter_map(|e| match &e.event {
+            ProjectEvent::ActionProposed(a)
+                if matches!(
+                    a.request,
+                    Request::Tool {
+                        call: ToolCall::Review { .. },
+                        ..
+                    }
+                ) =>
+            {
+                Some(a.id)
+            }
+            _ => None,
+        })
+        .collect();
+    log.iter()
+        .filter_map(|e| match &e.event {
+            ProjectEvent::Action {
+                action,
+                event: ActionEvent::Failed { error },
+            } if reviews.contains(action) => Some(error.clone()),
+            _ => None,
+        })
+        .collect()
 }
 
 pub type OnRoom = Arc<Mutex<Option<Box<dyn FnOnce() + Send>>>>;
@@ -420,7 +469,13 @@ impl World {
             room_takes,
             on_room,
             redactor: setup.redactor,
+            review_refusals_expected: std::sync::atomic::AtomicBool::new(false),
         }
+    }
+
+    pub fn expect_review_refusals(&self) {
+        self.review_refusals_expected
+            .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     pub async fn restart(&mut self) {

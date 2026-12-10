@@ -40,6 +40,14 @@ impl ProjectState {
         if self.assignment_over(r) {
             return Err((Some(record), Corrupt::RunOver(r.id)));
         }
+        if r.purpose == run::RunPurpose::Review
+            && !run::may_review(
+                r.agent,
+                r.task.and_then(|t| self.tasks.get(&t)).map(|t| &t.state),
+            )
+        {
+            return Err((Some(record), Corrupt::NotAReviewer(r.id)));
+        }
         if let Some(from) = r.continues
             && !self.continuable(r.agent, from)
         {

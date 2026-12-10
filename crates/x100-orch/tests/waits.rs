@@ -108,7 +108,7 @@ steps = [
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_waiting_delegator_is_woken_by_a_report_on_a_task_it_delegated_before_its_latest() {
+async fn a_waiting_delegator_is_woken_by_the_verdict_on_a_task_it_delegated_before_its_latest() {
     let script = script(
         r#"
 [[turn]]
@@ -163,9 +163,9 @@ steps = [
         .iter()
         .position(|e| {
             matches!(&e.event, ProjectEvent::Agent { agent, event: AgentEvent::Delivered {
-                what: InboxItem::Report { task }, .. } } if *agent == tech && *task == first)
+                what: InboxItem::Reviewed { task }, .. } } if *agent == tech && *task == first)
         })
-        .expect("the first part's report reached Tech");
+        .expect("the verdict on the first part reached Tech");
     let ended = log[delivered + 1..].iter().find_map(|e| match &e.event {
         ProjectEvent::Agent {
             agent,
@@ -176,7 +176,7 @@ steps = [
     assert_eq!(
         ended,
         Some(WaitEnd::Arrived),
-        "the report ended Tech's wait"
+        "the verdict ended Tech's wait"
     );
     assert!(
         w.store
@@ -187,7 +187,7 @@ steps = [
             .any(
                 |(_, e)| matches!(&e.body, ItemBody::Text { text } if text == "The first part is in.")
             ),
-        "Tech had a turn with the report"
+        "Tech had a turn with the verdict"
     );
     w.finish().await;
 }

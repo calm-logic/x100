@@ -5,11 +5,11 @@
 # merges wait and set a check command first. On "Go ahead" it forms Tech, which has a worker,
 # Site, write the page, a stylesheet, a lockfile and a script on one line of 3,500 characters with
 # no space, as a bundle a tool wrote, and rewrite the README, which on a project started in a
-# folder that has one drops a line. Tech accepts the worker's report, which lands it on main and
-# is the landing reviewed, waits on it, and reports once it is on main; the project lead accepts Tech's
-# and reports the builder's task. Site answers a comment on a line it wrote, and when the builder
-# sends the landing back with that comment, it renames the farm and reports again, and Tech's
-# accept makes a new landing to review.
+# folder that has one drops a line. A Review run accepts the worker's report, which lands it on main and
+# is the landing reviewed; Tech waits on it and reports once it is on main, and the project lead
+# reports the builder's task once Tech's is accepted. Site answers a comment on a line it wrote, and when the builder
+# sends the landing back with that comment, it renames the farm and reports again, and the next
+# Review run's accept makes a new landing to review.
 #
 # Read by the terminal interface's review test, and by capture-review.sh.
 
@@ -94,15 +94,6 @@ steps = [
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The page is with Site.", done = 10 } } } },
 ]
 
-# Tech accepts a report, which lands it on main once the check and the builder let it, waits on
-# the landing, and reports once the work is on main.
-[[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "A review of" }
-repeat = true
-steps = [
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The page's merge is checked.", done = 80 } } } },
-]
-
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "It landed on main." }
 repeat = true
@@ -115,6 +106,15 @@ when = { start_pack_contains = "NAME: Tech\n", input_contains = "did not land on
 repeat = true
 steps = [
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The page went back to Site.", done = 50 } } } },
+]
+
+# A Review run's accept lands a report on main once the check and the builder let it; Tech waits
+# on the landing through every other input and reports once the work is on main.
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Current task: " }
+repeat = true
+steps = [
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The page's merge is checked.", done = 80 } } } },
 ]
 
 [[turn]]

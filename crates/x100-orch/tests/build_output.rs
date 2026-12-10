@@ -44,23 +44,17 @@ steps = [
 
 const LEAD: &str = r#"
 [[turn]]
+when = { start_pack_contains = "PURPOSE: review\n" }
+repeat = true
+steps = [{ text = "Holding the review open." }]
+
+[[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Start: " }
 steps = [
   { call = { delegate = { name = "Alpha", task = { new = { title = "alpha-work", ask = "Build.", attachments = [] } }, effort = "low" } }, save = "a" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Alpha builds.", done = 10 } } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "NAME: Lead\n", input_contains = "Reviewed: " }
-steps = [
   { call = { delegate = { name = "Beta", task = { new = { title = "beta-work", ask = "Build.", attachments = [] } }, effort = "low" } }, save = "b" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Beta builds.", done = 50 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Alpha and Beta build; their work waits in review.", done = 10 } } } },
 ]
-
-[[turn]]
-when = { start_pack_contains = "NAME: Lead\n", input_contains = "Reviewed: " }
-repeat = true
-steps = [{ text = "Both built; their work waits in review." }]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n" }

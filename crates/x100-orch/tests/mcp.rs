@@ -200,8 +200,12 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
     );
     assert_eq!(
         lead_names.len(),
-        36,
-        "every tool is offered to the project lead"
+        35,
+        "every tool but a Review run's `review` is offered to the project lead"
+    );
+    assert!(
+        !lead_names.contains(&"review"),
+        "the project lead reviews nothing"
     );
     for name in ["thread", "load_skill", "search_log"] {
         assert!(

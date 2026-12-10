@@ -55,10 +55,14 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Lead\n", input_contains = "No list." }
+when = { start_pack_contains = "PURPOSE: review\n", input_contains = "No list." }
 steps = [
-  { call = { review = { task = "{{input:Reviewed}}", verdict = { discard = { reason = "The builder's task was given up." } } } } },
+  { call = { review = { task = "{{input:Report on}}", verdict = { discard = { reason = "The builder's task was given up." } } } } },
 ]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "No list." }
+steps = [{ text = "The list was discarded." }]
 "#;
 
 fn reports(w: &World, agent: AgentId) -> Vec<Option<String>> {

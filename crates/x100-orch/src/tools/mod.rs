@@ -147,6 +147,12 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
     if tool.lead_only() && !at.is_lead() {
         return Err(format!("only the project lead calls `{}`", tool.name()));
     }
+    if !tool.offered_to(at.purpose(), at.is_lead()) {
+        return Err(not_offered(tool, at.purpose()));
+    }
+    if let Some(bound) = at.review_task() {
+        reviews_only(state, call, bound)?;
+    }
     match call {
         ToolCall::Delegate {
             name,
@@ -334,6 +340,58 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
     }
 }
 
+fn not_offered(tool: Tool, purpose: x100_core::run::RunPurpose) -> Refusal {
+    match (tool, purpose) {
+        (Tool::Review, _) => {
+            "`review` is not offered to you: a Review run, started by x100 with an \
+             agent of its own, reviews each report on a task you delegated, and its verdict is \
+             final. You hear it as Reviewed in your inbox: after the merge when it accepts, at \
+             once when it sends the task back or discards it"
+                .into()
+        }
+        (_, x100_core::run::RunPurpose::Review) => format!(
+            "`{}` is not offered to a Review run: you review your one task with `review`, \
+             reading it with `thread`, `task` (`read` and `search`), `read_merge_request`, \
+             `read_file` and your working directory",
+            tool.name()
+        ),
+        _ => format!("`{}` is not offered to you", tool.name()),
+    }
+}
+
+fn reviews_only(state: &ProjectState, call: &ToolCall, bound: TaskId) -> Result<(), Refusal> {
+    let named = match call {
+        ToolCall::Review { task, .. }
+        | ToolCall::ReadMergeRequest { task, .. }
+        | ToolCall::RecordEvidence { task, .. } => Some(*task),
+        ToolCall::Task(TaskOp::Read { task }) => x100_core::task_search::find(state, task)
+            .ok()
+            .map(|n| n.task.task.id),
+        ToolCall::Task(op) if !op.reads_only() => {
+            return Err(format!(
+                "a Review run reads tasks and searches them with `task`, and changes none: \
+                 your verdict on task {bound} is `review`"
+            ));
+        }
+        ToolCall::Post { to, .. } => match to.clone().into_comment_target() {
+            Some(x100_core::comment::Target::Task(task)) => Some(task),
+            _ => {
+                return Err(format!(
+                    "a Review run posts only on the task it reviews, {bound}"
+                ));
+            }
+        },
+        _ => None,
+    };
+    match named {
+        Some(task) if task != bound => Err(format!(
+            "you review task {bound} and work on no other: task {task} is not yours to {}",
+            Tool::of(call).name().replace('_', " ")
+        )),
+        _ => Ok(()),
+    }
+}
+
 pub(crate) struct At<'a> {
     pub state: &'a ProjectState,
     pub project: &'a Project,
@@ -375,6 +433,20 @@ impl At<'_> {
 
     pub(crate) fn lease_run(&self) -> Option<x100_core::id::RunId> {
         Some(self.ctx.lease?.run)
+    }
+
+    pub(crate) fn purpose(&self) -> x100_core::run::RunPurpose {
+        self.ctx
+            .lease
+            .and_then(|l| self.state.lease(l))
+            .map_or(x100_core::run::RunPurpose::Work, |d| d.run.purpose)
+    }
+
+    pub(crate) fn review_task(&self) -> Option<TaskId> {
+        let d = self.state.lease(self.ctx.lease?)?;
+        (d.run.purpose == x100_core::run::RunPurpose::Review)
+            .then_some(d.run.task)
+            .flatten()
     }
 
     pub(crate) fn lease_task(&self) -> Option<TaskId> {

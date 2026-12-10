@@ -5,6 +5,57 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **K5d: Review runs (2026-12-10).** On `t3/12578093` after e2948af3, by the owner's plan of record (K5 items 25 and
+  28 and the K5d brief).
+  - A report no longer goes to the delegator. In the commit where a task enters In review from a report on a task an
+    agent delegated, x100 mints a fresh agent named "Review of T-012", opens a Review run for it with the task bound
+    and the delegator's run as parent, and delivers the report to it (`tools/work.rs` `review_opened`). Its verdict is
+    final. The delegator hears `Reviewed`: after `Merged` on an accept, at once on a send back or a discard
+    (`tools::merged`, `tools::review`). `review` is offered only to a Review run, for its own task. A task the
+    builder delegated is still reviewed by the builder.
+  - The Review run takes the delegator's tier (`x100-router` `choose.rs`). A send back continues the author's same
+    run, a second report opens a second Review run with a new agent, and the Review run closes with its verdict. Its
+    checkout is a worktree on a branch of its own at the reported commit (`branches::ready_review`), so a sandbox
+    sets up its git as for any task, and its tools read the work: `read_merge_request`, `read_file`, `thread` on its
+    own task, processes and evidence. Its agent retires once its lease ends. **proposed (K5d)** for the retirement, the effort and the tool list; see ARCHITECTURE, Review runs.
+  - The fold refuses a Review run whose agent is in the task's chain (`Corrupt::NotAReviewer`). The model in
+    `verify/takeover.rs` ports the review steps to a Review lease and checks "a task is reviewed only by a Review run
+    whose agent is not its author's" (refuted when any agent may review, seeded through `Machines`) and "at most one
+    open Work run per task".
+  - Item 25 was already on main: `need_parents` uses the scoped query and `Scope::allows_item` and
+    `allows_run_record` were gone (44c92368, 718f3021).
+  - No delegator reviews are left in the scripts. The fake harness refuses a `review` step in a turn not matched on
+    `PURPOSE: review` at load, and inserts one shared accepting review turn after a script's own review turns. The
+    shared test world fails a test that logs a refused `review`. Scripted `review` calls: 151 in 55 files on
+    e2948af3, 10 in 6 files after (the shared turn, the loader's test and eight explicit Review run verdicts). The
+    accept steps were removed by `rewrite_reviews.py`, kept with the build's briefs; the rest were moved by hand.
+  - New tests that fail on e2948af3: `x100-orch/tests/review_runs.rs` (the Review run of a fresh and of a reused
+    author reads its task's note and report and none of the author's thinking, text, tool result or uncommitted file,
+    and is refused the author's run by key and by id, the lead thread, a sibling task's thread, a run it did not open
+    and its parent, while the delegator's Work run finds the needle; the delegator hears each verdict and never the
+    report, cannot review, hears a send back before the author reports again and an accept after the merge; a second
+    report opens a second Review run; both close), `review_sees_work.rs` (the Review run reads the merge request),
+    `router.rs` `a_review_run_takes_its_delegators_tier_not_its_authors`, and the harness loader's refusal.
+  - Stored shapes changed with no migration (`InboxItem::Reviewed`): the fixtures were written again, and the round
+    trip passes.
+  - Found by the other crates' tests and fixed here. The terminal interface's log and budget pages give an agent's
+    name 16 columns and a space, so "Review of T-002" shows whole and no longer runs into the event's text. The
+    Fernleaf fixture gives the launch copy's Review run one turn with no verdict, so the fixture ends with no item
+    waiting, as on e2948af3. The benchmark runner read the log in one page, and the daemon caps a page at 1,000
+    events: the evolving climb run passed that with the Review runs' events and lost its last reflection's start, so
+    the runner now reads every page (`x100-bench` `team.rs` `whole_log`). The screenshot scripts and the app's
+    fake-provider run give their Review runs the verdicts the delegators gave, and their delegators act on
+    `Reviewed`.
+  - Open: `fernleaf` `the_run_is_the_same_every_time` failed once in a full `x100-orch` run and diverged in 2 of 7 runs
+    under 32 busy loops, where e2948af3 passed 6 of 6 under the same load. At the day's clock jump a watchdog job that is due can retire
+    agents before the connection loop retires the project lead's old lease, or after it; e2948af3 has the same two
+    loops, and Review agents add watchdog wakes. Not fixed here.
+  - Open: `x100-orch` `spec_links` `a_link_to_a_heading_committed_only_on_the_callers_branch_is_stored_as_written`
+    failed once in a full run, 0.3 s in, with Tech's branch missing the spec Tech's script commits before it delegates.
+    Only the project lead, Tech and the worker had connected, so no Review run had started. It passed 6 of 6 alone and
+    in three other full runs. Not fixed here.
+  - Checked on Linux under WSL2, not verified on macOS.
+
 - **K5c: one `task` tool, and a task starts on accepted input (2026-12-10).** On `t3/7e2bf6c5` after ecd5b376,
   by the owner's plan of record of 2026-12-08 (K5 items 12 to 17 and the K5c split), with one repair after review.
   - Agents have one `task` tool, `task { raise | read | search | update | cancel | size }` (`TaskOp`,

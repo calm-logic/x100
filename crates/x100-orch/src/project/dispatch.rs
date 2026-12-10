@@ -9,7 +9,6 @@ use x100_core::id::{AgentId, InboxItemId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::run::{
     self, Handoff, HandoffCause, InFlight, Incompatible, NextTask, PlannedReason, RetireReason,
-    RunPurpose,
 };
 use x100_core::task::TaskEvent;
 use x100_core::time::Timestamp;
@@ -33,6 +32,10 @@ fn by_task(
         grouped.insert(None, items);
         return grouped;
     }
+    if let Some(review) = s.review_run_of(a.id) {
+        grouped.insert(review.run.task, items);
+        return grouped;
+    }
     let held = |t: &TaskId| !run::assignment_over(a.id, s.task(*t).map(|r| &r.state));
     for id in items {
         let own = |task: &TaskId| {
@@ -51,6 +54,7 @@ fn by_task(
                 ..
             }
             | InboxItem::Report { task }
+            | InboxItem::Reviewed { task }
             | InboxItem::Stopped { task }
             | InboxItem::NotMerged { task, .. }
             | InboxItem::CouldNotStart { task, .. }
@@ -145,6 +149,7 @@ impl Loop {
                     .agents()
                     .filter(|a| a.state != AgentState::Retired && !skip.contains(&a.id))
                     .filter(|a| s.stop_holding(a.id).is_none())
+                    .filter(|a| s.review_run_of(a.id).is_none_or(|r| r.is_open()))
                 {
                     let items: Vec<_> = a.inbox.waiting().collect();
                     if items.is_empty() {
@@ -161,7 +166,7 @@ impl Loop {
                             let need = Need {
                                 agent: a.id,
                                 task,
-                                purpose: RunPurpose::Work,
+                                purpose: s.purpose_of(a.id, task),
                                 warm: warm.get(&slot).cloned(),
                                 avoid: Default::default(),
                                 in_flight: resuming.contains(&a.id),

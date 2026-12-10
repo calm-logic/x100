@@ -58,7 +58,6 @@ when = {{ system_pack_contains = "NAME: Lead\n", input_contains = "Reviewed: ", 
 repeat = true
 steps = [
   {{ usage = {{ input = 100, output = 50, cache_read = 1400 }} }},
-  {{ call = {{ review = {{ task = "{{{{input:Reviewed}}}}", verdict = "accept" }} }} }},
   {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Built." }} }} }},
 ]
 
@@ -67,7 +66,6 @@ when = {{ system_pack_contains = "NAME: Lead\n", input_contains = "Reviewed: ", 
 repeat = true
 steps = [
   {{ usage = {{ input = 1200, output = 50, cache_read = 0 }} }},
-  {{ call = {{ review = {{ task = "{{{{input:Reviewed}}}}", verdict = "accept" }} }} }},
   {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Built." }} }} }},
 ]
 
@@ -158,7 +156,10 @@ async fn warm_connection_is_evicted_on_slot_pressure_and_resumes_before_cache_ex
     );
     let cache = s.budget().unwrap().cache;
     assert_eq!(cache.resumed_starts, 1);
-    assert_eq!(cache.cold_starts, 2);
+    assert_eq!(
+        cache.cold_starts, 3,
+        "the project lead, Dev and the report's Review run each start cold"
+    );
     assert!(cache.hit_rate.is_some());
     w.finish().await;
 }
@@ -551,7 +552,6 @@ steps = [
 when = {{ system_pack_contains = "NAME: Lead\n", input_contains = "Reviewed: " }}
 repeat = true
 steps = [
-  {{ call = {{ review = {{ task = "{{{{input:Reviewed}}}}", verdict = "accept" }} }} }},
   {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Built." }} }} }},
 ]
 "#

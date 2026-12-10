@@ -3,13 +3,14 @@ use x100_core::agent::AgentState;
 use x100_core::effort::Effort;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{ChatItem, ProjectPart, ProjectState, Record, RunPhase};
+use x100_core::id::AgentId;
 use x100_core::job::JobState;
 use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
 use x100_core::process::ProcessName;
 use x100_core::project::SettingChange;
 use x100_core::run::{
-    EndReason, Failure, HandoffCause, InFlight, LeaseStart, LeaseState, PlannedReason,
+    EndReason, Failure, HandoffCause, InFlight, LeaseStart, LeaseState, PlannedReason, RunPurpose,
     TakeoverCause,
 };
 use x100_core::task::TaskState;
@@ -28,14 +29,50 @@ fn dollars(micros: u64) -> Money {
 #[test]
 fn the_team_tab_shows_the_lineage_of_runs_with_each_runs_task_and_lease() {
     let (f, s) = scenario();
+    let reviewing = |a: AgentId| s.agent(a).unwrap().name.starts_with("Review of ");
+    let workers = |of| -> Vec<AgentId> {
+        s.children(of)
+            .into_iter()
+            .filter(|&a| !reviewing(a))
+            .collect()
+    };
+    let reviewers = |of| -> Vec<String> {
+        s.children(of)
+            .into_iter()
+            .filter(|&a| reviewing(a))
+            .map(|a| s.agent(a).unwrap().name.clone())
+            .collect()
+    };
     assert_eq!(
-        s.children(f.lead),
+        workers(f.lead),
         vec![f.tech, f.product, f.marketing, f.smoker]
     );
-    assert_eq!(s.children(f.tech), vec![f.backend, f.frontend]);
-    assert_eq!(s.children(f.backend), vec![f.migrations]);
-    assert_eq!(s.children(f.product), vec![f.research]);
-    assert_eq!(s.children(f.marketing), vec![]);
+    assert_eq!(workers(f.tech), vec![f.backend, f.frontend]);
+    assert_eq!(workers(f.backend), vec![f.migrations]);
+    assert_eq!(workers(f.product), vec![f.research]);
+    assert_eq!(workers(f.marketing), vec![]);
+    assert_eq!(
+        reviewers(f.lead),
+        ["Review of T-003", "Review of T-010", "Review of T-007"]
+    );
+    assert_eq!(reviewers(f.tech), ["Review of T-005", "Review of T-004"]);
+    assert_eq!(reviewers(f.backend), ["Review of T-008", "Review of T-008"]);
+    assert_eq!(reviewers(f.product), ["Review of T-006"]);
+    assert_eq!(reviewers(f.marketing), Vec::<String>::new());
+    for run in s.runs().filter(|r| r.run.purpose == RunPurpose::Review) {
+        let task = s.task(run.run.task.expect("a review run's task")).unwrap();
+        let delegator = match task.state.assignment().map(|a| a.delegator) {
+            Some(Party::Agent(d)) => d,
+            other => panic!("a review run on a task an agent delegated: {other:?}"),
+        };
+        assert_eq!(s.parent_of(run.run.agent), Some(delegator));
+        assert_ne!(Some(run.run.agent), task.state.worked_by());
+        assert_eq!(
+            run.closed.is_none(),
+            task.state.review() == Some(x100_core::task::ReviewState::Requested),
+            "a review run is open exactly while its task waits for review"
+        );
+    }
 
     let rows = s.run_rows();
     let row = |agent| {
@@ -152,6 +189,12 @@ fn an_agents_view_shows_its_skills_and_the_trials_about_them() {
 fn the_connections_list_shows_every_live_connection() {
     let (f, s) = scenario();
     let live: Vec<_> = s.live_leases().map(|d| d.run.agent).collect();
+    let copy_reviewer = s
+        .runs()
+        .find(|r| r.run.purpose == RunPurpose::Review && r.run.task == Some(f.copy))
+        .expect("the launch copy's review run")
+        .run
+        .agent;
     let mut expected = vec![
         f.lead,
         f.tech,
@@ -159,6 +202,7 @@ fn the_connections_list_shows_every_live_connection() {
         f.frontend,
         f.backend,
         f.marketing,
+        copy_reviewer,
     ];
     let mut got = live.clone();
     got.sort();
@@ -253,12 +297,12 @@ fn the_budget_tab_shows_spend_against_the_project_budget() {
     let (f, s) = scenario();
     let b = s.budget().unwrap();
     assert_eq!(b.project.budget, Money::from_dollars(60));
-    assert_eq!(b.project.spent, dollars(7_315_090));
+    assert_eq!(b.project.spent, dollars(7_465_090));
     assert!(!b.project.stopped);
 
     assert_eq!(b.agents[&f.lead].cost, dollars(710_000));
     assert_eq!(b.agents[&f.marketing].cost, dollars(5_000_000));
-    assert_eq!(b.agents[&f.backend].cost, dollars(440_000));
+    assert_eq!(b.agents[&f.backend].cost, dollars(410_000));
     assert!(b.usage.input > 0 && b.usage.cache_read > b.usage.input);
 }
 
@@ -355,7 +399,7 @@ fn specs_settings_preview_and_the_sidebar() {
     assert_eq!(project.preview.as_deref(), Some("http://localhost:4321"));
 
     assert!(s.is_live());
-    assert_eq!(s.agent_count(), 9);
+    assert_eq!(s.agent_count(), 17);
 }
 
 #[test]

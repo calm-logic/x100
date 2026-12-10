@@ -12,7 +12,7 @@ use x100_core::id::{AgentId, TaskId};
 use x100_core::job::{JobState, ProjectJob};
 use x100_core::message::Route;
 use x100_core::party::Party;
-use x100_core::run::LeaseStart;
+use x100_core::run::{LeaseStart, RunPurpose};
 use x100_core::task::{Phase, TaskState};
 use x100_core::task_search::TaskStatus;
 use x100_core::thread::{ItemBody, ThreadItem};
@@ -330,7 +330,9 @@ fn head_split(
             let _ = writeln!(sys, "PROJECT: {}\n{}", identity.name, identity.intent);
         }
         let lead = state.is_lead(agent);
+        let purpose = state.purpose_of(agent, for_.task);
         let place = match state.parent_of(agent) {
+            _ if purpose == RunPurpose::Review => reviews(state, agent),
             _ if lead => "You are the project lead, and you answer to the builder.".to_owned(),
             Some(parent) => format!(
                 "You were started by {} for one piece of its work.",
@@ -339,7 +341,11 @@ fn head_split(
             None => "You are no longer on the project.".to_owned(),
         };
         let specs = state.specs_on();
-        let _ = write!(sys, "\nHOW YOU WORK:\n{}", guide::guide(lead, specs));
+        let how = match purpose {
+            RunPurpose::Review => guide::review_guide(specs),
+            RunPurpose::Work | RunPurpose::Lead => guide::guide(lead, specs),
+        };
+        let _ = write!(sys, "\nHOW YOU WORK:\n{how}");
         let _ = write!(sys, "\nYOUR WORKING DIRECTORY:\n{}\n", for_.workspace);
         if let Some(check) = state
             .project()
@@ -369,6 +375,7 @@ fn head_split(
         }
 
         let _ = writeln!(sys, "\nNAME: {}", a.name);
+        let _ = writeln!(sys, "PURPOSE: {}", purpose_word(purpose));
         let _ = writeln!(sys, "Your id: {agent}");
         let _ = write!(sys, "\nYOU:\n{place}\n");
         let range = project.settings.effort;
@@ -587,6 +594,35 @@ fn head_split(
         )
     );
     (sys, init)
+}
+
+fn purpose_word(purpose: RunPurpose) -> &'static str {
+    match purpose {
+        RunPurpose::Work => "work",
+        RunPurpose::Review => "review",
+        RunPurpose::Lead => "lead",
+    }
+}
+
+fn reviews(state: &ProjectState, agent: AgentId) -> String {
+    let Some(t) = state
+        .review_run_of(agent)
+        .and_then(|r| r.run.task)
+        .and_then(|t| state.task(t))
+    else {
+        return "Your review is over.".to_owned();
+    };
+    let a = t.state.assignment();
+    let author = a.map_or_else(
+        || "its assignee".to_owned(),
+        |a| who(state, Party::Agent(a.assignee)),
+    );
+    let delegator = a.map_or_else(|| "its delegator".to_owned(), |a| who(state, a.delegator));
+    format!(
+        "x100 started you to review task {} ({}), which {delegator} delegated to {author}. You are \
+         neither, and your verdict is final.",
+        t.task.id, t.task.title
+    )
 }
 
 #[cfg(test)]
@@ -835,8 +871,8 @@ fn open_business(state: &ProjectState, agent: AgentId) -> String {
         {
             let _ = writeln!(
                 b,
-                "  Reported failed: {}. It stays open until you `review` it: send it back, \
-                 discard it, or accept it as failed.",
+                "  Reported failed: {}. Its Review run decides: send it back, discard it, or \
+                 accept it as failed, and you hear the verdict.",
                 items::failure(f)
             );
         }

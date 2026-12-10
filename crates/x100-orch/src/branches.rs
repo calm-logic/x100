@@ -164,6 +164,32 @@ pub(crate) fn ready_task(
     Ok(ready)
 }
 
+pub(crate) fn ready_review(
+    git: Option<&Git>,
+    scratch: &Path,
+    agent: AgentId,
+    task: TaskId,
+    commit: Option<CommitId>,
+) -> Result<Ready, String> {
+    let Some(git) = git else {
+        return std::fs::create_dir_all(scratch)
+            .map(|()| Ready::default())
+            .map_err(|e| format!("could not make the scratch directory: {e}"));
+    };
+    let path = git.task_worktree_path(agent, task);
+    if path.exists() {
+        return Ok(Ready::default());
+    }
+    let at = match commit {
+        Some(c) => c.0,
+        None => main_branch(git)?,
+    };
+    git.create_task_worktree(agent, task, &task_branch(agent, task), &at)
+        .map_err(|e| format!("could not check out the reported commit: {e}"))?;
+    tell_socket_room(&path);
+    Ok(Ready::default())
+}
+
 fn take_main(
     git: &Git,
     dir: &Path,

@@ -39,13 +39,7 @@ fn tech_reports(s: &mut Scene) -> ProjectState {
     if s.state.task(api).unwrap().state.worked_by() == Some(s.f.backend) {
         s.state = s.folds(s.f.backend, &report(api, None));
     }
-    s.state = s.folds(
-        s.f.tech,
-        &ToolCall::Review {
-            task: api,
-            verdict: Verdict::Accept,
-        },
-    );
+    s.state = s.reviews(api, Verdict::Accept);
     for task in [s.f.landing, api] {
         if matches!(
             s.state.task(task).unwrap().state,

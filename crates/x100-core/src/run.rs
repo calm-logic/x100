@@ -11,7 +11,7 @@ use crate::harness::{Blocked, HarnessModel, Login, ModelName, ProviderFailure};
 use crate::id::{ActionId, AgentId, HarnessId, InboxItemId, MachineId, RunId, TaskId};
 use crate::machine::{MachineKind, Rejected};
 use crate::money::Percent;
-use crate::task::TaskState;
+use crate::task::{ReviewState, TaskState};
 use crate::time::Timestamp;
 
 pub const FAILURES_BEFORE_HOLDING: u32 = 3;
@@ -68,8 +68,20 @@ pub fn assignment_over(agent: AgentId, task: Option<&TaskState>) -> bool {
 
 pub fn run_over(run: &Run, task: Option<&TaskState>) -> bool {
     match run.purpose {
-        RunPurpose::Review => task.is_none_or(TaskState::is_finished),
+        RunPurpose::Review => !matches!(
+            task,
+            Some(TaskState::InReview(_, _, ReviewState::Requested))
+        ),
         RunPurpose::Work | RunPurpose::Lead => assignment_over(run.agent, task),
+    }
+}
+
+pub fn may_review(agent: AgentId, task: Option<&TaskState>) -> bool {
+    match task {
+        Some(TaskState::InReview(a, _, ReviewState::Requested)) => a
+            .chain()
+            .all(|a| a.assignee != agent && a.delegator != crate::party::Party::Agent(agent)),
+        _ => false,
     }
 }
 

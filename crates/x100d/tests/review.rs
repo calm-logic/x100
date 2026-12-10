@@ -481,17 +481,17 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "Reviewed: " }
-repeat = true
-steps = [
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The site's merge is checked.", done = 80 } } } },
-]
-
-[[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "It landed on main." }
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The site is built." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Reviewed: " }
+repeat = true
+steps = [
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The site's merge is checked.", done = 80 } } } },
 ]
 
 [[turn]]

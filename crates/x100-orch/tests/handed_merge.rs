@@ -201,9 +201,14 @@ async fn a_handed_on_task_is_reviewed_once_by_whoever_handed_it_on_and_lands_onc
         "{woken:?}"
     );
     assert!(
+        woken.contains(&(tech, InboxItem::Reviewed { task: marker })),
+        "the agent that handed it on hears the verdict after the merge: {woken:?}"
+    );
+    assert!(
         woken.iter().all(|(a, i)| *a == lead
-            || matches!(i, InboxItem::WaitEnded { .. } | InboxItem::Finished { .. })),
-        "nobody else is woken but by its own wait or accept: {woken:?}"
+            || matches!(i, InboxItem::WaitEnded { .. } | InboxItem::Finished { .. })
+            || (*a == tech && *i == InboxItem::Reviewed { task: marker })),
+        "nobody else is woken but by its own wait, its merge or its verdict: {woken:?}"
     );
     assert!(
         !s.task(marker)

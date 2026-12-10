@@ -162,6 +162,10 @@ pub enum Corrupt {
     RunOver(RunId),
     #[error("run {0} cannot be continued: it must be a closed Work run of the same agent")]
     NotContinuable(RunId),
+    #[error(
+        "run {0} would review a task its own author or delegator worked on, or one not waiting for review"
+    )]
+    NotAReviewer(RunId),
     #[error(transparent)]
     Fenced(#[from] crate::run::Fenced),
     #[error("a connection at {effort:?} is outside the project's effort range {range:?}")]

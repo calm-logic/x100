@@ -211,9 +211,14 @@ async fn a_nearly_spent_window_queues_new_agents_until_its_reset_then_starts_the
         })
         .await
         .unwrap();
-    run.until("the worker in flight is done and reviewed", |s| {
-        done(s, "long-one") && done(s, "plan")
-    })
+    run.until(
+        "the worker in flight is done and the plan's report waits for its Review run",
+        |s| {
+            done(s, "long-one")
+                && s.tasks()
+                    .any(|t| t.task.title == "plan" && matches!(t.state, TaskState::InReview(..)))
+        },
+    )
     .await;
     run.settle().await;
 
@@ -278,7 +283,7 @@ async fn a_nearly_spent_window_queues_new_agents_until_its_reset_then_starts_the
     assert_eq!(windows[0].summary(), "96% used, resets 11 Nov 10:00:00");
     assert!(windows[0].holding && !windows[1].holding);
     let order: Vec<_> = view.queue.iter().map(|q| q.agent.as_str()).collect();
-    assert_eq!(order, ["Urgent", "Normal", "Later"]);
+    assert_eq!(order, ["Urgent", "Normal", "Review of T-002", "Later"]);
     assert_eq!(view.queue[0].expected(), "expected 11 Nov 10:00:00");
 
     run.client.request(SetClock { at: resets }).await.unwrap();
@@ -322,7 +327,7 @@ async fn a_nearly_spent_window_queues_new_agents_until_its_reset_then_starts_the
 
     let lines = run.lines().await;
     let queued: Vec<&String> = lines.iter().filter(|l| l.contains("Queued")).collect();
-    assert_eq!(queued.len(), 3, "{lines:#?}");
+    assert_eq!(queued.len(), 4, "{lines:#?}");
     assert!(
         queued[0].contains("has used 96% of its 5-hour window")
             && queued[0].contains("starts only below 90%"),
@@ -361,7 +366,7 @@ steps = [{{ call = {{ task = {{ raise = {{ title = "Start: build it all", ask = 
 [[turn]]
 when = {{ start_pack_contains = "NAME: Lead\n", input_contains = "Reviewed: " }}
 repeat = true
-steps = [{{ call = {{ review = {{ task = "{{{{input:Reviewed}}}}", verdict = "accept" }} }} }}]
+steps = [{{ text = "noted" }}]
 
 [[turn]]
 when = {{ start_pack_contains = "NAME: Lead\n" }}
@@ -377,7 +382,7 @@ steps = [
 [[turn]]
 when = {{ start_pack_contains = "NAME: Dev\n", input_contains = "Reviewed: " }}
 repeat = true
-steps = [{{ call = {{ review = {{ task = "{{{{input:Reviewed}}}}", verdict = "accept" }} }} }}]
+steps = [{{ text = "noted" }}]
 
 [[turn]]
 when = {{ start_pack_contains = "NAME: Dev\n" }}
@@ -559,11 +564,26 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
     let s = client
         .with_state(|s| s.projects.get(&project).cloned())
         .unwrap();
+    let (reviewers, staff): (Vec<_>, Vec<_>) =
+        s.agents().partition(|a| a.name.starts_with("Review of "));
     assert_eq!(
-        s.agents().count(),
+        staff.len(),
         20,
         "the project lead, a lead and eighteen workers"
     );
+    for part in s
+        .tasks()
+        .filter(|t| t.task.title.starts_with("part-"))
+        .filter(|t| matches!(t.state, TaskState::InReview(..) | TaskState::Done(..)))
+    {
+        let reviews: Vec<_> = s
+            .runs()
+            .filter(|r| r.run.purpose == x100_core::run::RunPurpose::Review)
+            .filter(|r| r.run.task == Some(part.task.id))
+            .collect();
+        assert_eq!(reviews.len(), 1, "{} has one Review run", part.task.title);
+        assert!(reviewers.iter().any(|a| a.id == reviews[0].run.agent));
+    }
     let log = {
         let page = client
             .request(ReadLog {

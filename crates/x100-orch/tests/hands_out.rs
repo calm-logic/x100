@@ -216,8 +216,25 @@ async fn a_delegated_agent_can_edit_files_itself_while_lead_stays_delegate_only(
 
     let reviews = refusals(&w, tech, "review");
     let reports = refusals(&w, tech, "report");
-    assert_eq!(reviews, vec![None], "{reviews:?}");
+    assert_eq!(
+        reviews,
+        vec![],
+        "Tech hears the verdict and reviews nothing"
+    );
     assert_eq!(reports, vec![None], "{reports:?}");
+    let reviewers: Vec<_> = s
+        .agents()
+        .filter(|a| a.name.starts_with("Review of "))
+        .map(|a| a.id)
+        .collect();
+    assert_eq!(
+        reviewers.len(),
+        2,
+        "each report to an agent has its own reviewer"
+    );
+    for reviewer in reviewers {
+        assert_eq!(refusals(&w, reviewer, "review"), vec![None]);
+    }
 
     assert!(matches!(s.task(task).unwrap().state, TaskState::Done(..)));
     assert!(read(&w.project_dir().join("routes.ts")).is_some());
@@ -243,8 +260,23 @@ async fn the_lead_and_the_agent_it_starts_both_delegate_to_fresh_agents() {
     );
     assert_eq!(s.parent_of(list), Some(project_lead));
     assert_eq!(s.parent_of(helper), Some(list));
-    assert_eq!(s.children(project_lead), vec![list]);
-    assert_eq!(s.children(list), vec![helper]);
+    let split = |of| -> (Vec<AgentId>, usize) {
+        let (reviewers, workers): (Vec<AgentId>, Vec<AgentId>) = s
+            .children(of)
+            .into_iter()
+            .partition(|a| s.agent(*a).unwrap().name.starts_with("Review of "));
+        (workers, reviewers.len())
+    };
+    assert_eq!(
+        split(project_lead),
+        (vec![list], 1),
+        "List, and its report's reviewer"
+    );
+    assert_eq!(
+        split(list),
+        (vec![helper], 1),
+        "Helper, and its report's reviewer"
+    );
     assert!(matches!(s.task(task).unwrap().state, TaskState::Done(..)));
     assert_eq!(
         read(&w.project_dir().join("list.js")).as_deref(),

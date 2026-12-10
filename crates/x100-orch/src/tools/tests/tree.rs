@@ -719,9 +719,19 @@ fn review_discard_closes_task_without_merge_and_update_project_settings_is_tier1
             reason: "Strategy B was faster (80ms).".into(),
         },
     };
-    let plan = s.call(s.f.tech, &discard_call).expect("discard allowed");
+    let (r, reviewer) = s.as_reviewer(s.f.api);
+    let plan = r.call(reviewer, &discard_call).expect("discard allowed");
     assert!(plan.merge.is_none(), "discard must not trigger a merge");
-    let after = s.folds(s.f.tech, &discard_call);
+    let after = r.folds(reviewer, &discard_call);
+    assert!(
+        after
+            .agent(s.f.tech)
+            .unwrap()
+            .items
+            .values()
+            .any(|i| *i == x100_core::inbox::InboxItem::Reviewed { task: s.f.api }),
+        "the delegator hears the discard at once"
+    );
     let rec = after.task(s.f.api).unwrap();
     assert!(matches!(
         rec.state,
@@ -841,9 +851,12 @@ fn a_delegator_hands_a_task_it_holds_with_nothing_under_it_to_a_fresh_agent() {
         task: footer,
         verdict: Verdict::Accept,
     };
-    let why = s.refused(s.f.lead, &accept);
-    assert!(why.contains("you did not delegate"), "{why}");
-    let merge = s.call(polisher, &accept).unwrap().merge.expect("a merge");
+    for not_offered in [s.f.lead, polisher] {
+        let why = s.refused(not_offered, &accept);
+        assert!(why.contains("`review` is not offered to you"), "{why}");
+    }
+    let (r, reviewer) = s.as_reviewer(footer);
+    let merge = r.call(reviewer, &accept).unwrap().merge.expect("a merge");
     assert_eq!(
         (merge.from, merge.builders),
         (hand_agent, false),
@@ -870,17 +883,22 @@ fn a_delegator_hands_a_task_it_holds_with_nothing_under_it_to_a_fresh_agent() {
         x100_core::id::ActionId::from_u128(0xa1),
         Ok(x100_core::git::CommitId("0".repeat(40))),
     );
-    assert!(
-        !landed.iter().any(|(_, e)| matches!(
-            e,
+    let delivered: Vec<_> = landed
+        .iter()
+        .filter_map(|(_, e)| match e {
             x100_core::event::ProjectEvent::Agent {
-                event: x100_core::agent::AgentEvent::Delivered { .. },
-                ..
-            }
-        )),
-        "{landed:?}"
+                agent,
+                event: x100_core::agent::AgentEvent::Delivered { what, .. },
+            } => Some((*agent, what.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        delivered,
+        vec![(polisher, InboxItem::Reviewed { task: footer })],
+        "only the delegator hears, and only the verdict after the merge"
     );
-    s.state = s.folds(polisher, &accept);
+    s.state = r.folds(reviewer, &accept);
     let done = s.state.task(footer).unwrap();
     assert!(
         matches!(&done.state, TaskState::Done(a, _) if a.assignee == hand_agent),

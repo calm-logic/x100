@@ -192,7 +192,7 @@ fn a_message_shows_its_reply_only_to_a_party_of_the_reply() {
 }
 
 #[test]
-fn ancestors_observe_and_comment_but_only_the_direct_reviewer_reviews() {
+fn ancestors_observe_and_comment_and_only_the_tasks_review_run_reviews() {
     let mut s = scene();
     let lead = s.f.lead;
     let epic = s.f.brief;
@@ -249,36 +249,32 @@ fn ancestors_observe_and_comment_but_only_the_direct_reviewer_reviews() {
     }
     assert!(!s.observes(s.f.product, story));
     assert!(!s.observes(s.f.frontend, story));
-    s.refused(migrator, &review(Verdict::Accept));
-    for not_the_reviewer in [lead, holder] {
+    for not_the_reviewer in [migrator, lead, holder, platform] {
         let why = s.refused(not_the_reviewer, &review(Verdict::Accept));
-        assert!(why.contains("you did not delegate"), "{why}");
-        assert!(why.contains("`post`"), "says what they may do: {why}");
+        assert!(why.contains("`review` is not offered to you"), "{why}");
     }
-    let accept = s.call(platform, &review(Verdict::Accept)).unwrap();
-    assert!(accept.merge.is_some());
-    let mut approved = s.state.clone();
+    let (r, reviewer) = s.as_reviewer(story);
+    let accept = r.call(reviewer, &review(Verdict::Accept)).unwrap();
+    assert!(
+        accept
+            .merge
+            .is_some_and(|m| m.by == platform && m.from == migrator)
+    );
+    let mut approved = r.state.clone();
     let mut seq = approved.seq().unwrap().0;
-    s.append(&mut approved, &mut seq, accept.events, true);
+    r.append(&mut approved, &mut seq, accept.events, true);
     assert_eq!(
         approved.task(story).unwrap().state.review(),
         Some(ReviewState::Approved)
     );
-    let again = s.on(approved);
-    let second = again.call(platform, &review(Verdict::Accept)).unwrap();
+    let mut again = r.on(approved);
+    again.lease = r.lease;
+    let second = again.call(reviewer, &review(Verdict::Accept)).unwrap();
     assert!(
         second.merge.is_none() && second.events.is_empty(),
         "no second merge"
     );
     assert!(json(&second)["note"].as_str().unwrap().contains("merging"));
-    let by_tech = again.call(holder, &review(Verdict::Accept)).unwrap();
-    assert!(by_tech.merge.is_none() && by_tech.events.is_empty());
-    assert!(
-        json(&by_tech)["note"]
-            .as_str()
-            .unwrap()
-            .contains("not its reviewer")
-    );
 }
 
 impl Scene {
@@ -297,41 +293,6 @@ impl Scene {
             }
         }
     }
-}
-
-#[test]
-fn an_early_review_explains_the_state_and_promises_the_report_only_to_its_reviewer() {
-    let s = scene();
-    let give = ToolCall::Delegate {
-        reuse: None,
-        name: None,
-        task: under(s.f.site, "Add rate limits"),
-        effort: Effort::Low,
-        priority: Default::default(),
-        models: vec![],
-        size: None,
-    };
-    let s = s.on(s.folds(s.f.tech, &give));
-    let task = s
-        .state
-        .tasks()
-        .find(|t| t.task.title == "Add rate limits")
-        .unwrap()
-        .task
-        .id;
-    let review = ToolCall::Review {
-        task,
-        verdict: Verdict::Accept,
-    };
-    let by_reviewer = s.call(s.f.tech, &review).expect("explained, not refused");
-    let note = json(&by_reviewer)["note"].as_str().unwrap().to_owned();
-    assert!(by_reviewer.events.is_empty() && by_reviewer.merge.is_none());
-    assert!(note.contains("will reach your inbox"), "{note}");
-    let by_ancestor = s.call(s.f.lead, &review).expect("explained");
-    let note = json(&by_ancestor)["note"].as_str().unwrap().to_owned();
-    assert!(note.contains("not its reviewer"), "{note}");
-    assert!(!note.contains("reach your inbox"), "{note}");
-    assert!(s.refused(s.f.product, &review).contains("that you may see"));
 }
 
 #[test]

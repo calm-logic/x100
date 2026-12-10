@@ -474,7 +474,11 @@ pub(super) fn execute(
             };
             let mut reply = reply_override.unwrap_or_else(|| answer(call, &own));
             if checking {
-                reply = with_note(&reply, CHECKING);
+                let note = match call {
+                    ToolCall::Review { .. } => CHECKING_REVIEWED,
+                    _ => CHECKING,
+                };
+                reply = with_note(&reply, note);
             }
             let mut tail = vec![gate::finished(action.id, None)];
             tail.extend(told(Ok(&reply)));
@@ -497,6 +501,10 @@ pub(super) fn execute(
 const CHECKING: &str = "The project's check command runs on the landing before it reaches main; \
      you are told in your inbox when it has passed and the work is on main, or why not. Main does \
      not have this work until then: to report on it, first `wait` until your inbox says so.";
+
+const CHECKING_REVIEWED: &str = "The project's check command runs on the landing before it \
+     reaches main: the delegator hears your verdict once it lands, and if the check fails the \
+     task goes back to its author. Your review is done: end your turn.";
 
 fn with_note(reply: &str, note: &str) -> String {
     match serde_json::from_str::<serde_json::Value>(reply) {

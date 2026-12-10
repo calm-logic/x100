@@ -5,6 +5,7 @@ use crate::agent::{Agent, AgentEvent};
 use crate::comment::{PostTarget, ReplyId};
 use crate::effort::Effort;
 use crate::event::ProjectEvent;
+use crate::harness::HarnessModel;
 use crate::id::{ActionId, AgentId, JobId, MessageId, TaskId};
 use crate::inbox::InboxItem;
 use crate::job::{JobEvent, ProjectJob, ProjectRoutine, Schedule};
@@ -260,9 +261,59 @@ impl LogBuilder {
         self.tool(lease, call, |b| {
             b.task_event(Actor::Agent(agent), task, TaskEvent::Reported(report));
         });
-        let delegator = self.delegator(task);
-        if let Party::Agent(d) = delegator {
-            self.deliver(d, InboxItem::Report { task });
+        if let Party::Agent(_) = self.delegator(task) {
+            self.open_review(task);
+        }
+    }
+
+    fn open_review(&mut self, task: TaskId) {
+        let (agent, run) = (self.id(AgentId::new), self.id(crate::id::RunId::new));
+        let (reviewer, run) = self
+            .state
+            .review_opening(task, agent, run)
+            .expect("a task an agent delegated");
+        self.push(Actor::Daemon, ProjectEvent::AgentAdded(reviewer));
+        self.push(Actor::Daemon, ProjectEvent::RunOpened(run));
+        self.deliver(agent, InboxItem::Report { task });
+    }
+
+    pub fn review_lease(&mut self, task: TaskId, on: HarnessModel, effort: Effort) -> Lease {
+        let run = self
+            .state
+            .runs()
+            .find(|r| {
+                r.is_open()
+                    && r.run.purpose == crate::run::RunPurpose::Review
+                    && r.run.task == Some(task)
+            })
+            .expect("an open Review run of the task")
+            .run
+            .id;
+        let why = crate::run::LeaseStart::NewTask { task };
+        self.grant_in(run, super::grant(on, effort, why))
+    }
+
+    pub fn review_turn<R>(
+        &mut self,
+        task: TaskId,
+        on: HarnessModel,
+        effort: Effort,
+        cost: u64,
+        verdict: impl FnOnce(&mut Self, Lease) -> R,
+    ) -> R {
+        let lease = self.review_lease(task, on, effort);
+        let mut out = None;
+        self.turn(lease, cost, |b| out = Some(verdict(b, lease)));
+        let reviewer = self.agent_of(lease);
+        self.went_idle(reviewer);
+        let ended = LeaseEvent::Retired(crate::run::RetireReason::AssignmentEnded);
+        self.lease_event(lease, ended);
+        out.expect("the verdict ran")
+    }
+
+    fn reviewed(&mut self, task: TaskId) {
+        if let Party::Agent(d) = self.delegator(task) {
+            self.deliver(d, InboxItem::Reviewed { task });
         }
     }
 
@@ -289,7 +340,10 @@ impl LogBuilder {
                 TaskEvent::Reviewed(Verdict::Accept),
             );
         });
-        let merge = self.propose(agent, Request::Merge { task });
+        let Party::Agent(delegator) = self.delegator(task) else {
+            panic!("a Review run reviews a task an agent delegated");
+        };
+        let merge = self.propose(delegator, Request::Merge { task });
         self.classify(
             merge,
             ActionKind::Merge,
@@ -307,6 +361,7 @@ impl LogBuilder {
                 let commit = commit("merge");
                 self.task_event(Actor::Daemon, task, TaskEvent::Merged { commit });
                 self.action_event(Actor::Daemon, merge, ActionEvent::CarriedOut);
+                self.reviewed(task);
             }
             Some(conflict) => {
                 let failed = TaskEvent::MergeFailed {
@@ -342,6 +397,7 @@ impl LogBuilder {
         });
         let assignee = self.assignee(task);
         self.deliver(assignee, InboxItem::Task { task });
+        self.reviewed(task);
     }
 
     pub fn fire(&mut self, job: JobId) -> Option<TaskId> {

@@ -503,9 +503,9 @@ ended; it never works another run's turn.
 Each turn's input names the task its run was opened for on its "Current task" line. The project lead
 keeps one slot, `(AgentId, None)`, and its own worktree, which nothing lands from (see [Landing on
 main](#landing-on-main)). Competing or parallel tasks go to fresh agents, one per task, each in its slot.
-When competing strategies report back, the delegator accepts the winner (`Verdict::Accept`, landing its branch on main)
-and discards losing strategies (`Verdict::Discard { reason }`, closing them without merging and marking their
-branches `BranchStatus::Discarded`).
+When competing strategies report back, each report's Review run accepts the winner (`Verdict::Accept`, landing its
+branch on the delegator's) and discards losing strategies (`Verdict::Discard { reason }`, closing them without merging
+and marking their branches `BranchStatus::Discarded`); see [Review runs](#review-runs).
 
 **Agent concurrency and the scheduler. Decided by the owner, 2026-12-01** (replacing the queue of
 T-209/T-212; one task at a time by the owner's plan of record, 2026-12-05, sections 15 and 15.1). Every assignment is
@@ -529,7 +529,7 @@ project has at most one `ProjectRoutine::Watchdog` job (`x100-orch` `watchdog.rs
 a daemon setting and tells the agent who can act on it, with one `InboxItem::Stuck { at, work }` listing every
 piece of stuck work under it, urgent before normal before later, then the oldest first:
 
-- `StuckWork::Review { task, failed, since }`: a task in review its delegator has not reviewed for
+- `StuckWork::Review { task, failed, since }`: a task in review whose Review run has given no verdict for
   `stuck_review_after` (default 1h), counted from the report. A failed report counts whatever is under it; a
   completed one only when nothing under it is queued, in progress or in review. Told to the delegator.
 - `StuckWork::Open { tasks, since }`: tasks Open, with nobody assigned, for `OPEN_TOO_LONG` (1 day, **proposed
@@ -717,7 +717,7 @@ was decided. Agents keep it current with `task` `update`, and `wait` cannot be c
 - **`thread` tool and permissions.** Agents (`thread`) and the builder (`threads.search`) query `thread_items` and `thread_items_fts` directly, with `thread_kind` (`run`, `lead`, `task`), `run` (`RunId`), `byte_budget` (default 32768, maximum 262144), and a UTF-8-safe `continuation` cursor. Reading a task thread (and `task` `read`) returns `BoundRun` links to the runs bound to that task that the reader may read. One rule decides what a run may read, and it is the SQL `WHERE` clause built from the reader's scope (`x100-store/src/threads.rs`, `push_auth_cond`): rows, FTS snippets and bound-run links all come through it, and nothing is read unscoped and filtered afterwards.
   - A run reads its immediate `parent_run` (`thread: "parent"` or `run: <parent_run>`), never its grandparent.
   - A `RunPurpose::Review` run never reads its parent, and neither it nor any run under it reads a run outside its own lineage, so a reviewer never sees the author's run thread, even through a parent that saw it. A run under a review reads its own Work parent.
-  - Reviews today run inside the delegator's own `Work` or `Lead` run, which can read the author's child run. No production path starts a `Review` run yet: K5 dispatches review runs, and only then does reviewer isolation hold end to end. Until K5 it is enforced for `Review` runs and tested on the store.
+  - Since K5d every report on a task an agent delegated is reviewed in a `Review` run x100 opens for it (see [Review runs](#review-runs)), so reviewer isolation holds end to end: the delegator's own `Work` or `Lead` run reads its child's run but no longer reviews.
 - **Protocol and views.** `threads.read` and `threads.subscribe` take a `ThreadAddress` (`Run(ThreadKey)` or `Named("lead" | "tsk_...")`) and stream rows straight from `thread_items`. A run's thread can be followed from the moment its lease is granted, before its first row. The app's `ThreadPane` (`x100-app/src/team/threads/mod.rs`) and the terminal's `ThreadUi` (`x100-tui/src/thread.rs`) follow `ThreadAddress::lead()` alongside the project lead's runs and enrich live question and report state from `ProjectState`.
 - **Accepted exception: the lead chat's merge.** The lead chat keeps its current look until K6, which interleaves the lead stream with the project lead's run rows by time. Each client does that interleave in `x100_client::thread_view::merge_lead_view`. Serving it from the daemon would need a cursor across two threads that K6 replaces, so the one client-side merge stays until K6.
 
@@ -1416,13 +1416,49 @@ on the working directory say the same, so a model seldom meets a refusal.
 agent that finished goes to it with `delegate { reuse }` when its run's context is relevant; an agent still at
 work takes no second task, so that follow-up goes to a fresh agent or waits until the agent is done. When a task the delegator holds is one worker's whole job and has no tasks under it,
 the delegator hands that task on with `task: { held }` instead of opening a single task under it only to give
-it out. The worker reports to the delegator, who reviews it as any other; once accepted and merged, the task is
+it out. The worker's report goes to a Review run as any other; once accepted and merged, the task is
 back with the delegator, which reports it in turn, so a report still goes up one level at a time. The assignee
-owns the task until it reports. The delegator then calls `review` to
-accept the report or send the task back. There is no cap on internal send-back rounds: when a lead's work is
-incomplete or fails checks, the project lead keeps sending it back (raising `effort` if needed) until it is done
-rather than asking the builder to edit code or accept broken work. Meanwhile the delegator carries on with
-other work, or waits for the report.
+owns the task until it reports. A Review run then accepts the report, sends the task back or discards it, and the
+delegator hears the verdict (see [Review runs](#review-runs)). There is no cap on internal send-back rounds. Meanwhile
+the delegator carries on with other work, or waits for the verdict.
+
+### Review runs
+
+**decided (plan of record, K5d)** A report no longer goes to the delegator to review. In the commit where a task
+enters `InReview(Requested)` from a report on a task an agent delegated, the daemon mints a fresh agent named
+"Review of T-012", opens a `RunPurpose::Review` run for it with the task bound and the delegator's run as its parent,
+and delivers the `Report` item to that agent (`x100-orch` `tools/work.rs` `review_opened`). The Review run's verdict
+(`accept`, `send_back` or `discard`) is final, and the delegator can no longer review: `review` is offered only to a
+Review run, and only for its own task (`tools/catalogue.rs` `Tool::listed`, `tools/mod.rs` `reviews_only`).
+
+- **When the delegator hears it.** The delegator gets `InboxItem::Reviewed { task }`. On `accept` it comes after the
+  merge, in the commit that records `Merged` (`tools::merged`). On `send_back` or `discard` it comes at once, in the
+  verdict's own commit. A merge that fails sends the task back to its author with no `Reviewed`, and the next report
+  opens a new Review run. **proposed (K5d)**
+- **Who reviews.** The fold refuses a Review run whose agent is the task's assignee or delegator at any step of its
+  chain, or whose task is not waiting for review (`Corrupt::NotAReviewer`, `run::may_review`). The model in
+  `x100-core/src/verify/takeover.rs` checks "a task is reviewed only by a Review run whose agent is not its author's",
+  "a send back continues the author's same run", "a Review run closes with its verdict" and "at most one open Work run
+  per task".
+- **Model tier.** The Review run takes the delegator's model tier (`x100-router` `choose.rs`, the parent tier rather
+  than the child tier), and its effort is the task's assignment effort. A Review run is a new agent, so an allowance
+  window that holds new agents back queues it with the rest, and its task waits in review until the window resets.
+  **proposed (K5d)** for the effort and the queue.
+- **Rounds.** A send back continues the author's same Work run. Each report opens its own Review run with a new agent,
+  so a second report gets a second, independent reviewer. The Review run closes as soon as its task leaves
+  `InReview(Requested)` (`run::run_over`), and its agent, whose runs are all reviews, retires at once when its lease
+  ends. **proposed (K5d)** for the retirement.
+- **What it sees.** The Review run's checkout is a worktree on a branch of its own at the reported commit, or main
+  when the report records none (`branches::ready_review`), so a sandbox sets up its git as for a task's worktree;
+  nothing it writes is merged, and the sweep removes the worktree once the run closes. Its tools are `review`, `thread`, `task`, `read_merge_request`, `read_file`, `post`, `load_skill`,
+  `start_process`, `stop_process`, `record_evidence`, `environments`, `env_http` and `request_access`. `task` `read`,
+  `read_merge_request`, `record_evidence` and `post` must name its own task; `task` `search` is allowed but changes to
+  tasks are refused. The schema still lists every `task` op, and the restriction holds at call time. **proposed
+  (K5d)** Thread scope is the Review purpose's isolation: no parent, no lead thread, no run outside its lineage.
+- **Its guide.** The start pack carries `PURPOSE: review` after `NAME`, and the guide is the review guide: who it is,
+  the REVIEW text, the hard inputs and the verdict. A Work or Lead guide instead says that reviews come back as
+  `Reviewed`.
+- **The builder's tasks.** A task delegated by the builder is still reviewed by the builder (`tasks.review`).
 
 **decided (owner, 2026-12-01)** Accepting a task lands the assignee's branch for it on main as one squash
 commit: see [Landing on main](#landing-on-main). The landing is an action the gate can hold. If it conflicts, the
@@ -1506,8 +1542,8 @@ follow, each with its limit:
   notification or attachment; to add to a task already reported, the agent uses `post`. A task sent back is the
   assignee's again, so its next report is a new round, and a failed builder task the project lead resumes takes a fresh one.
   `stop_process` on a name the caller has no process under succeeds and says so, and never says whose any other is.
-- A call in the wrong state explains what will happen instead of refusing, and records nothing: `review` on a task not
-  yet reported says where it stands and that the report will reach its delegator, and promises that to no one else;
+- A call in the wrong state explains what will happen instead of refusing, and records nothing: `review` from a Review
+  run whose task is no longer waiting for review says where it stands and records nothing;
   a `task` `update` note on a task that is reported or done becomes the caller's comment through the ordinary comment
   path. State changes still follow the state machine.
 - Inputs are normalized and ambiguity is explicit. A spec link names one heading of one file; one the caller's
@@ -1637,7 +1673,7 @@ The fake harness and Antigravity's ACP get the text alone. The builder or the pr
 tool, `task`, whose input names one operation: `raise`, `read`, `search`, `update`, `cancel` or `size`
 (`ToolCall::Task(TaskOp)`). Each keeps the authority the tool it replaced had, the gate rules `read` and `search`
 `tool.recall` and the rest `tool.routine`, and a refusal names the operation ("`task` `raise` refused: ...").
-No tool starts or reassigns a task. `task` `update` carries the progress note with the share of the task that is done; a note without that share is a `post` on the task. An agent may `message` the agent of its parent run, or any agent whose run is under its own in the run lineage, for steering and questions. The project lead talks to the builder with `post { to: lead }`. Task work stays on its thread. The owner decided this on 2026-12-03; spec threads were dropped on 2026-12-08 (owner, Q7). Every agent may `delegate`, `review`, `task` `raise` and `schedule(Delegate)`; only the project lead has `update_project_settings`, `add_codebase`, `upsert_environment`, `read_log`, `propose_change`, `list_integrations`, `link_project`, `upsert_homebox` and `deploy`. A driving coding agent may still use internal subagents inside its sandbox. Every tool call is an event and an `Action`, an entry in `/actions/`, which is where the gate sits.
+No tool starts or reassigns a task. `task` `update` carries the progress note with the share of the task that is done; a note without that share is a `post` on the task. An agent may `message` the agent of its parent run, or any agent whose run is under its own in the run lineage, for steering and questions. The project lead talks to the builder with `post { to: lead }`. Task work stays on its thread. The owner decided this on 2026-12-03; spec threads were dropped on 2026-12-08 (owner, Q7). Every agent in a Work or Lead run may `delegate`, `task` `raise` and `schedule(Delegate)`, and only a Review run may `review`; only the project lead has `update_project_settings`, `add_codebase`, `upsert_environment`, `read_log`, `propose_change`, `list_integrations`, `link_project`, `upsert_homebox` and `deploy`. A driving coding agent may still use internal subagents inside its sandbox. Every tool call is an event and an `Action`, an entry in `/actions/`, which is where the gate sits.
 
 ## The task tree and threads
 
@@ -2338,7 +2374,7 @@ a fact of the log, never by a mark the builder sets:
 | Stuck: no room | An agent waits for room and only a setting clears the wait: nothing it may run on is allowed, or nothing runs in its effort range (`RoomWait::Setting`). | Room is found, or the wait's reasons come to something that clears by itself or is an item of its own. | Look at the agent |
 | Stuck: waited too long | An agent that still waits for room after its wait's deadline fired, or after the watchdog told the agent of its parent run of the wait. Nothing is given up: its tasks stay in progress with it (the owner's rule of 2026-12-01, infrastructure never fails a task). Not listed while it is listed as "no room". | Room is found and its wait ends. | Look at the agent |
 | Stuck: connections failed | An agent whose connections failed three times running, so the daemon holds it, with what reached it still unread and nothing new since (word of its own turn failing is not new). It names the count, the task the last lease was on, the last failure in the daemon's own words, and when the daemon tries it again. Its task stays with it. Not listed while a connection of its tries again. | A turn of its ends, or anything new reaches it, which has it try again. | Look at the agent |
-| Stuck: given up | A task reported failed: by its assignee, or by the daemon for it after the turns without progress. Not a reflection, whose failed report closes it in the same append. | Its delegator reviews the report; for the builder's own task, the builder writes to the project lead after it. | Look at the agent |
+| Stuck: given up | A task reported failed: by its assignee, or by the daemon for it after the turns without progress. Not a reflection, whose failed report closes it in the same append. | Its Review run reviews the report; for the builder's own task, the builder writes to the project lead after it. | Look at the agent |
 | Stuck: unanswered | The project lead is idle, or holds only a reflection and is idle or waiting in it (R6a's reminders count a reflection as no work of the builder's), and is out of reminders (R6a's `Unanswered`), with messages of the builder's it was reminded of still neither answered nor taken up. A log from before the reminders holds none, so its old messages are never brought up. | It answers them or takes work up, or anything new reaches it. | Answer, Look at the agent |
 | Stopped | A stop of the builder's. | The builder starts it again. | Start again |
 | Paused | The project is paused. | The builder resumes it. | Resume |
@@ -2357,9 +2393,9 @@ events.
 What is not in the list, and why: work queued for a usage window, the machine's room, a login's cap or a cool-off
 starts by itself when that clears and needs no decision; the Budget tab shows it.
 
-A failed report on a task an agent delegated is listed too (T-210): it waits for that agent's `review`, and a
-delegator that never reviews it no longer hides it. The delegator's start pack lists it under open business,
-with the reason and that it stays open until reviewed.
+A failed report on a task an agent delegated is listed too (T-210): it waits for its Review run's verdict, and a
+review that never comes no longer hides it. The delegator's start pack lists it under open business,
+with the reason and that its Review run decides it.
 
 **A wait for room needs the builder only when nothing would clear it by itself** (proposed R8, round 2). The
 router gives one reason per candidate, so a harness the builder disallowed, an ordinary setting, puts

@@ -252,6 +252,15 @@ impl Actor_ {
         let Some(turn) = self.turn.take() else {
             return Ok(());
         };
+        let run = self.lease.run;
+        if self
+            .ctx
+            .store
+            .log
+            .with_state(|s| s.run(run).is_some_and(|r| !r.is_open()))
+        {
+            self.reap().await;
+        }
         let ended_item = self.build_item(Entry::of(ItemBody::TurnEnded {
             how: Ended::Completed,
         }));

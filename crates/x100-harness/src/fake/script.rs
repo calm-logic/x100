@@ -114,7 +114,35 @@ pub struct When {
     pub resumed: Option<bool>,
 }
 
+pub const REVIEW_PURPOSE: &str = "PURPOSE: review\n";
+
+pub const REVIEW_TURN: &str = r#"
+[[turn]]
+when = { start_pack_contains = "PURPOSE: review\n", input_contains = "Report on: " }
+repeat = true
+steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]
+"#;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Turns {
+    turn: Vec<TurnScript>,
+}
+
+fn review_turn() -> TurnScript {
+    let mut turns = toml::from_str::<Turns>(REVIEW_TURN)
+        .expect("the shared review turn parses")
+        .turn;
+    turns.remove(0)
+}
+
 impl When {
+    fn reviews(&self) -> bool {
+        self.start_pack_contains
+            .as_deref()
+            .is_some_and(|m| m.contains(REVIEW_PURPOSE.trim_end()))
+    }
+
     pub fn matches(
         &self,
         full_pack: &str,
@@ -231,6 +259,14 @@ pub enum Shown {
 }
 
 impl Step {
+    fn reviews(&self) -> bool {
+        match self {
+            Step::Call { call, .. } => call.get("review").is_some(),
+            Step::Sourced { step, .. } => step.reviews(),
+            _ => false,
+        }
+    }
+
     pub fn takes_its_prompt(&self) -> bool {
         !matches!(
             self,
@@ -430,8 +466,14 @@ pub enum ScriptError {
 
 impl Script {
     pub fn parse(text: &str) -> Result<Self, ScriptError> {
-        let script: Script = toml::from_str(text)?;
+        let mut script: Script = toml::from_str(text)?;
         script.validate()?;
+        let at = script
+            .turns
+            .iter()
+            .rposition(|t| t.when.reviews())
+            .map_or(0, |last| last + 1);
+        script.turns.insert(at, review_turn());
         Ok(script)
     }
 
@@ -459,6 +501,20 @@ impl Script {
                     model.model
                 )));
             }
+        }
+        for turn in self.turns.iter().filter(|t| !t.when.reviews()) {
+            if turn.steps.iter().any(Step::reviews) {
+                return Err(ScriptError::Invalid(format!(
+                    "a turn that is not matched on {:?} calls `review`: only a Review run \
+                     reviews, so the delegator's turn has no `review` step",
+                    REVIEW_PURPOSE.trim_end()
+                )));
+            }
+        }
+        if self.compaction.steps.iter().any(Step::reviews) {
+            return Err(ScriptError::Invalid(
+                "the compaction steps call `review`: only a Review run's turn reviews".into(),
+            ));
         }
         let steps = self
             .turns
@@ -571,7 +627,7 @@ mod tests {
         );
         let script = Script::parse(&both).unwrap();
         assert!(matches!(
-            script.turns[0].steps[..],
+            script.turns.last().unwrap().steps[..],
             [Step::Call { crash: Some(9), .. }]
         ));
     }
@@ -585,7 +641,7 @@ mod tests {
         };
         let call = Script::parse(&shown("call")).unwrap();
         assert!(matches!(
-            call.turns[0].steps[..],
+            call.turns.last().unwrap().steps[..],
             [Step::Call {
                 shown: Shown::Call,
                 ..
@@ -593,16 +649,66 @@ mod tests {
         ));
         let nothing = Script::parse(&shown("nothing")).unwrap();
         assert!(matches!(
-            nothing.turns[0].steps[..],
+            nothing.turns.last().unwrap().steps[..],
             [Step::Call {
                 shown: Shown::Nothing,
                 ..
             }]
         ));
-        assert!(!nothing.turns[0].steps[0].takes_its_prompt());
-        assert!(call.turns[0].steps[0].takes_its_prompt());
+        assert!(!nothing.turns.last().unwrap().steps[0].takes_its_prompt());
+        assert!(call.turns.last().unwrap().steps[0].takes_its_prompt());
         let stray = format!("{MINIMAL}\n[[turn]]\nsteps = [{{ text = \"a\", shown = \"call\" }}]");
         assert!(Script::parse(&stray).is_err());
+    }
+
+    #[test]
+    fn a_review_step_outside_a_review_runs_turn_is_refused_at_load() {
+        let call = "{ call = { review = { task = \"tsk_01M74XBRM0GEA2FPAY71BHA3B7\", verdict = \"accept\" } } }";
+        let delegators = format!(
+            "{MINIMAL}\n[[turn]]\nwhen = {{ start_pack_contains = \"NAME: Lead\\n\", input_contains = \"Written.\" }}\nsteps = [{call}]"
+        );
+        let refused = Script::parse(&delegators);
+        assert!(
+            matches!(&refused, Err(ScriptError::Invalid(why)) if why.contains("PURPOSE: review")),
+            "{refused:?}"
+        );
+        let unmatched = format!("{MINIMAL}\n[[turn]]\nsteps = [{call}]");
+        assert!(Script::parse(&unmatched).is_err());
+        let reviews = format!(
+            "{MINIMAL}\n[[turn]]\nwhen = {{ start_pack_contains = \"PURPOSE: review\\n\" }}\nsteps = [{call}]"
+        );
+        assert!(
+            Script::parse(&reviews).is_ok(),
+            "a Review run's turn reviews"
+        );
+    }
+
+    #[test]
+    fn the_shared_review_turn_comes_after_a_scripts_own_review_turns_and_before_the_rest() {
+        let rest = "[[turn]]\nwhen = { input_contains = \"a\" }\nsteps = [{ text = \"a\" }]\n\
+                    [[turn]]\nrepeat = true\nsteps = [{ text = \"rest\" }]\n";
+        let shared = |script: &Script| -> Vec<usize> {
+            script
+                .turns
+                .iter()
+                .enumerate()
+                .filter(|(_, t)| t.when.input_contains.as_deref() == Some("Report on: "))
+                .map(|(i, _)| i)
+                .collect()
+        };
+        let plain = Script::parse(&format!("{MINIMAL}\n{rest}")).unwrap();
+        assert_eq!(shared(&plain), [0], "first, before every other turn");
+        assert!(plain.turns[0].repeat && plain.turns[0].steps[0].reviews());
+        let own = "[[turn]]\nwhen = { start_pack_contains = \"PURPOSE: review\\n\", input_contains = \"Report on: X\" }\n\
+                   steps = [{ text = \"send it back\" }]\n";
+        let explicit = Script::parse(&format!("{MINIMAL}\n{rest}{own}")).unwrap();
+        assert_eq!(shared(&explicit), [3], "after the script's own review turn");
+        let bare = Script::parse(MINIMAL).unwrap();
+        assert_eq!(
+            bare.turns.len(),
+            1,
+            "a script with no turns gets the review turn"
+        );
     }
 
     #[test]

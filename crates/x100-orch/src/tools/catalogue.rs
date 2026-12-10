@@ -1,4 +1,5 @@
 use serde_json::{Value, json};
+use x100_core::run::RunPurpose;
 use x100_core::tool::ToolCall;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -181,10 +182,34 @@ impl Tool {
         }
     }
 
-    pub(crate) fn listed(lead: bool) -> impl Iterator<Item = Tool> {
+    pub(crate) fn listed(purpose: RunPurpose, lead: bool) -> impl Iterator<Item = Tool> {
         Tool::ALL
             .into_iter()
-            .filter(move |t| lead || !t.lead_only())
+            .filter(move |t| t.offered_to(purpose, lead))
+    }
+
+    pub(crate) fn offered_to(self, purpose: RunPurpose, lead: bool) -> bool {
+        match purpose {
+            RunPurpose::Review => matches!(
+                self,
+                Tool::Review
+                    | Tool::Thread
+                    | Tool::Task
+                    | Tool::ReadMergeRequest
+                    | Tool::ReadFile
+                    | Tool::Post
+                    | Tool::LoadSkill
+                    | Tool::StartProcess
+                    | Tool::StopProcess
+                    | Tool::RecordEvidence
+                    | Tool::Environments
+                    | Tool::EnvHttp
+                    | Tool::RequestAccess
+            ),
+            RunPurpose::Work | RunPurpose::Lead => {
+                self != Tool::Review && (lead || !self.lead_only())
+            }
+        }
     }
 
     pub(crate) fn lead_only(self) -> bool {
@@ -264,8 +289,8 @@ impl Tool {
             Tool::Delegate => {
                 "Give a task to a fresh agent: each call starts a new agent, with its own run under \
                  yours, and the reply names the task, the agent and the run. Delegate each separate piece of \
-                 work to its own fresh agent; to follow up on work an agent finished, `post` on its task or send \
-                 it back with `review`. Name the agent for what it does with `name` (two or three words, such as \
+                 work to its own fresh agent; to follow up on work an agent finished, `post` on its task or \
+                 delegate a new task. Name the agent for what it does with `name` (two or three words, such as \
                  Signup form or Billing tests); without one it is named from the task's title. No agent may take \
                  the name Lead. Ask another agent for help with `message`, not with this. The task's effort is \
                  clamped into the project's effort range. When the logins' usage or the machine runs short, work \
@@ -280,35 +305,34 @@ impl Tool {
                  part of it; holding more than one, name it as `parent` (the refusal lists the tasks you hold, and \
                  none is guessed). When the whole of a task you hold is one agent's job and you have put no tasks \
                  under it, hand that task on instead with `task: { held }` rather than opening a single task under \
-                 it. The report comes to your inbox; `wait` for it when you have nothing else to do. Once you \
-                 accept a held task's report, its merge makes the task Done and no report of yours follows; \
-                 if you discard it, the task is back with you to do and `report` to whoever gave it to you. \
-                 Naming as `raised` a task you hold hands it on the same way."
+                 it. Its report goes to a Review run, a fresh agent x100 starts that is neither its author \
+                 nor you, whose verdict is final; you hear it as Reviewed in your inbox, so `wait` for it \
+                 when you have nothing else to do. Once a held task's report is accepted, its merge makes \
+                 the task Done and no report of yours follows; if it is discarded, the task is back with \
+                 you to do and `report` to whoever gave it to you. Naming as `raised` a task you hold \
+                 hands it on the same way."
             }
             Tool::Review => {
-                "Accept the report on a task you delegated, or send the task back with a note \
-                 saying what is missing or wrong (and optionally a higher `effort`). You can send \
-                 a task back across as many internal rounds as needed until the work is complete: \
-                 do not accept incomplete or failing work, and for the project lead, do not push code or \
-                 test fixes onto the builder when an agent should resolve them. The report is the \
-                 task's merge request: accepting approves it and lands the assignee's branch on \
-                 main as one commit for the task (a task with tasks under it has nothing more to \
-                 land: they landed as you accepted them). Read the merge request before you \
-                 accept: the report gives its commit, its files and the assignee's coverage, and \
-                 `read_merge_request` the whole diff and any file at that commit. Check the \
-                 coverage against the ask and the spec yourself, and send back any required item \
-                 not met, missing, or with no evidence. Refuse a diff that deletes work outside \
-                 the task's scope. If you cannot see the work, that is an x100 blocker to report \
-                 up to the builder, never a reason to accept on the assignee's word. Returns the \
-                 task's id, and the landing commit or the conflict that stopped it, in which case \
-                 the task goes back to the assignee. Only the delegator of the report reviews it. \
-                 Calling it on a task that is not reported yet, or already settled, tells you \
-                 where it stands and who gets what next, and records nothing; the report reaches \
-                 only its delegator's inbox. Anyone above a task in the tree can `wait` on it \
-                 with `observe`, read it and `post` on it, but does not review it."
+                "Give your verdict on the one task this Review run reviews; it is final. `accept` \
+                 approves its merge request and lands the assignee's branch on the delegator's as \
+                 one commit, through the project's check (on main for the project lead's tasks; a \
+                 task with tasks under it has nothing more to land). `send_back` with a `note` \
+                 saying what is missing or wrong, and optionally a higher `effort`, returns it to \
+                 its assignee, whose next report gets a fresh review. `discard` with a `reason` \
+                 drops it. Read the merge request before you accept: the report gives its commit, \
+                 its files and the assignee's coverage, and `read_merge_request` the whole diff and \
+                 any file at that commit, which is also your working directory. Check the coverage \
+                 against the ask and the spec yourself, and send back any required item not met, \
+                 missing, or with no evidence. Do not accept incomplete or failing work. Refuse a \
+                 diff that deletes work outside the task's scope. If you cannot see the work, say so \
+                 on the task and send it back, never accept on the assignee's word. The delegator \
+                 hears the verdict: after the merge on accept, at once otherwise. Returns the task's \
+                 id, and the landing commit or the conflict that stopped it, in which case the task \
+                 goes back to the assignee. Called after the task left review, it says where it \
+                 stands and records nothing."
             }
             Tool::ReadMergeRequest => {
-                "Read the merge request of a task you delegated, or one under it, \
+                "Read the merge request of the task you review, or of a task you delegated or one under it, \
                  as the daemon reads it from the repository: with no `file`, the diff of the \
                  reported commit against main, a `page` at a time (from 0), every file it \
                  changes listed first; with `file`, that file as the commit has it, 400 lines a \
@@ -326,8 +350,8 @@ impl Tool {
                  builder's task, the summary goes to the builder; if a top-level builder task \
                  failed into `InReview`, the project lead can also call `report` on it directly once the \
                  work is ready. A completed report opens the task's merge request: its branch's \
-                 diff against main, for its delegator to accept (land on main as one commit) or \
-                 send back. Completed work gives `coverage`: each requirement of the ask, and while specs \
+                 diff against main, for a Review run x100 starts to accept (land on the delegator's \
+                 branch as one commit) or send back. Completed work gives `coverage`: each requirement of the ask, and while specs \
                  are on every spec heading the task links, by its `path#anchor` in `spec` (a report \
                  that leaves one out is refused), met \
                  or not, how you checked it with inputs of your own and not only the happy path, \
@@ -335,7 +359,7 @@ impl Tool {
                  command and its result. A known limit that breaks something the ask requires is \
                  not met, not a footnote. A task with tasks under it reports what they landed, and a completed \
                  report is refused while a task delegated under it is in progress, waits for \
-                 your review or is still landing (a failed one always goes). Reporting again the \
+                 its review or is still landing (a failed one always goes). Reporting again the \
                  same thing your report already says, as when an answer was lost, returns what \
                  was recorded and does nothing twice; to add to a task already reported, `post` \
                  on it instead, until it is sent back. Report failed only for a real blocker, \
@@ -412,8 +436,8 @@ impl Tool {
                  Pending tasks under it are cancelled with it; cancel any under it In progress \
                  or In review first. A task you handed on whole comes back to you, to delegate \
                  again or do. Its assignee is told if it had started it, and nobody if it was \
-                 Pending. The project lead cancels anywhere, the task's reviewer (whoever \
-                 delegated it) its own, and others in a branch they hold. `size`: change the \
+                 Pending. The project lead cancels anywhere, the task's delegator its own, and \
+                 others in a branch they hold. `size`: change the \
                  size, 1 to 5, of a task you delegated, or raised and have not handed out, and \
                  say why in `why`: the change shows in the task's timeline with your name. Only \
                  the task's delegator and the builder may change it. A size 5 is split into \
@@ -425,7 +449,8 @@ impl Tool {
                  evidence files share their task's thread), a file (`fil_...`), or the project lead thread \
                  (`lead`, project lead only, with optional `question` decision cards for the \
                  builder). Carries no state change: use `report` to submit work for review, \
-                 `review` to accept or send back, and `task` with `update` for structured task fields. \
+                 and `task` with `update` for structured task fields; a Review run gives its \
+                 verdict with `review`. \
                  Reply to an earlier post or message with `in_reply_to`, and alert agents on \
                  task threads with `mentions` or `@mentions`. On `lead`, ask one decision \
                  per card (2 to 4 options, recommended first), and end non-question statements \
@@ -652,10 +677,9 @@ mod tests {
     }
 
     #[test]
-    fn a_work_run_and_the_lead_are_listed_exactly_the_k5c_tools() {
-        const WORK: [&str; 27] = [
+    fn a_work_run_the_lead_and_a_review_run_are_listed_exactly_their_tools() {
+        const WORK: [&str; 26] = [
             "delegate",
-            "review",
             "read_merge_request",
             "report",
             "message",
@@ -693,17 +717,35 @@ mod tests {
             "add_codebase",
             "upsert_environment",
         ];
-        let names = |lead| {
-            let mut names: Vec<&str> = Tool::listed(lead).map(Tool::name).collect();
+        const REVIEW: [&str; 13] = [
+            "env_http",
+            "environments",
+            "load_skill",
+            "post",
+            "read_file",
+            "read_merge_request",
+            "record_evidence",
+            "request_access",
+            "review",
+            "start_process",
+            "stop_process",
+            "task",
+            "thread",
+        ];
+        let names = |purpose, lead| {
+            let mut names: Vec<&str> = Tool::listed(purpose, lead).map(Tool::name).collect();
             names.sort_unstable();
             names
         };
         let mut work = WORK.to_vec();
         work.sort_unstable();
-        assert_eq!(names(false), work);
+        assert_eq!(names(RunPurpose::Work, false), work);
         let mut lead: Vec<&str> = WORK.iter().chain(&LEAD_ONLY).copied().collect();
         lead.sort_unstable();
-        assert_eq!(names(true), lead);
+        assert_eq!(names(RunPurpose::Work, true), lead);
+        assert_eq!(names(RunPurpose::Lead, true), lead);
+        assert_eq!(names(RunPurpose::Review, false), REVIEW);
+        assert_eq!(names(RunPurpose::Review, true), REVIEW);
         for gone in ["form_team", "create_worker", "set_effort", "set_budget"] {
             assert_eq!(Tool::named(gone), None, "`{gone}` is deleted");
         }

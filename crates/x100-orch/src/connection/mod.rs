@@ -224,12 +224,24 @@ pub(crate) fn ready_for(
     task: Option<TaskId>,
     items: &[InboxItemId],
 ) -> Result<Ready, String> {
-    let (git, hands_out, refresh) = ctx.store.log.with_state(|s| {
+    let (git, hands_out, refresh, review) = ctx.store.log.with_state(|s| {
         let refresh = task
             .filter(|t| branches::delivered(s, agent, *t, items))
             .map(|t| s.task_branches(t).find(|b| b.worker == agent).map(|b| b.id));
-        (git_of(s), s.is_lead(agent), refresh)
+        let review = s.review_run_of(agent).and_then(|r| r.run.task).map(|t| {
+            let reported = s.task(t).and_then(|r| r.state.report());
+            (
+                t,
+                reported
+                    .and_then(|r| r.change.as_ref())
+                    .map(|c| c.commit.clone()),
+            )
+        });
+        (git_of(s), s.is_lead(agent), refresh, review)
     });
+    if let Some((t, commit)) = review {
+        return branches::ready_review(git.as_ref(), &ctx.store.scratch(), agent, t, commit);
+    }
     if let Some(t) = task {
         return branches::ready_task(
             git.as_ref(),

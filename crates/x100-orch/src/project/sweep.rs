@@ -51,6 +51,17 @@ impl Loop {
                     .map(|b| (b.worker, b.task))
                     .filter(|&(a, t)| has_worktree(a, t) || has_orch(a, t))
                     .collect();
+                for r in s
+                    .runs()
+                    .filter(|r| r.run.purpose == x100_core::run::RunPurpose::Review && !r.is_open())
+                {
+                    if let Some(t) = r.run.task
+                        && !running(r.run.agent)
+                        && (has_worktree(r.run.agent, t) || has_orch(r.run.agent, t))
+                    {
+                        pairs.insert((r.run.agent, t));
+                    }
+                }
                 for record in s.tasks() {
                     let assignee = match &record.state {
                         TaskState::Done(a, _) => Some(a.assignee),

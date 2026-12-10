@@ -24,6 +24,9 @@ pub(super) fn of(at: &At, subject: Subject) -> Result<Observed, Refusal> {
 
 impl At<'_> {
     pub(super) fn observes_task(&self, task: TaskId) -> bool {
+        if let Some(bound) = self.review_task() {
+            return bound == task;
+        }
         if self.is_lead() {
             return true;
         }

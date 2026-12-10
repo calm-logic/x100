@@ -15,7 +15,9 @@ use x100_core::message::Route;
 use x100_core::money::Money;
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
-use x100_core::run::{EndReason, Incompatible, LeaseEvent, LeaseStart, LeaseState, RetireReason};
+use x100_core::run::{
+    EndReason, Incompatible, LeaseEvent, LeaseStart, LeaseState, RetireReason, RunPurpose,
+};
 use x100_core::settings::DaemonSettings;
 use x100_core::task::TaskState;
 
@@ -756,6 +758,43 @@ async fn each_delegate_goes_one_tier_below_its_delegators_actual_tier() {
         w.start_pack(leaf.lease)
             .unwrap()
             .contains("Your connection uses `small` on the Small tier.")
+    );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_review_run_takes_its_delegators_tier_not_its_authors() {
+    let script = format!("{DELEGATED_TIERS}{DELEGATED_TURNS}");
+    let w = delegated_world(&script, &[]).await;
+    w.until("leaf work is merged", |s| {
+        s.tasks()
+            .any(|t| t.task.title == "Leaf work" && t.merged.is_some())
+    })
+    .await;
+    let s = w.state();
+    let leaf_work = s
+        .tasks()
+        .find(|t| t.task.title == "Leaf work")
+        .unwrap()
+        .task
+        .id;
+    let review = s
+        .runs()
+        .find(|r| r.run.purpose == RunPurpose::Review && r.run.task == Some(leaf_work))
+        .expect("the leaf's report opened a Review run");
+    let granted: Vec<String> = s
+        .leases_of_run(review.run.id)
+        .map(|l| l.grant.model.0.clone())
+        .collect();
+    assert_eq!(
+        granted,
+        vec!["mid-cheap".to_owned()],
+        "the Review run is on Manager's Mid tier, not Leaf's Small"
+    );
+    assert_eq!(
+        leases(&s, role_id(&s, "Leaf"))[0].grant.model.0,
+        "small",
+        "while the author ran a tier below"
     );
     w.finish().await;
 }

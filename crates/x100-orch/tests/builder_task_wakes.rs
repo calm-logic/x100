@@ -212,8 +212,8 @@ async fn a_task_created_while_the_lead_waits_is_taken_up_when_the_wait_ends() {
         .unwrap()
         .items
         .iter()
-        .find_map(|(id, what)| matches!(what, InboxItem::Report { .. }).then_some(*id))
-        .expect("the worker's report reached the lead");
+        .find_map(|(id, what)| matches!(what, InboxItem::Reviewed { .. }).then_some(*id))
+        .expect("the verdict on the worker's report reached the lead");
     let given_with_report = w.log().into_iter().any(|e| match e.event {
         ProjectEvent::Lease {
             event: LeaseEvent::ItemsGiven { given, .. } | LeaseEvent::TurnStarted { given },
@@ -223,7 +223,7 @@ async fn a_task_created_while_the_lead_waits_is_taken_up_when_the_wait_ends() {
     });
     assert!(
         given_with_report,
-        "the task comes with the report that ended the wait"
+        "the task comes with the verdict that ended the wait"
     );
     assert!(s.task(ship).is_some());
     w.finish().await;

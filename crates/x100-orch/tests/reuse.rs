@@ -245,6 +245,12 @@ fn last_call(w: &World, agent: AgentId, name: &str) -> Call {
         .unwrap_or_else(|| panic!("no `{name}` call by {agent}:\n{}", w.summary()))
 }
 
+fn reviewing(passage: &serde_json::Value) -> bool {
+    passage["child_run"]["name"]
+        .as_str()
+        .is_some_and(|n| n.starts_with("Review of "))
+}
+
 fn named(s: &ProjectState, name: &str) -> Vec<AgentId> {
     s.agents()
         .filter(|a| a.name == name)
@@ -264,7 +270,7 @@ fn done(s: &ProjectState, title: &str) -> bool {
 fn run_of(s: &ProjectState, title: &str) -> RunId {
     let task = task_titled(s, title).unwrap_or_else(|| panic!("no task {title}"));
     s.runs()
-        .find(|r| r.run.task == Some(task))
+        .find(|r| r.run.task == Some(task) && r.run.purpose == x100_core::run::RunPurpose::Work)
         .unwrap_or_else(|| panic!("no run for {title}"))
         .run
         .id
@@ -548,6 +554,7 @@ async fn a_reused_delegator_lists_and_reads_the_children_of_its_earlier_run() {
         .as_array()
         .unwrap()
         .iter()
+        .filter(|p| !reviewing(p))
         .filter_map(|p| p["child_run"]["run"].as_str())
         .collect();
     assert_eq!(
@@ -582,8 +589,18 @@ async fn the_lead_lists_its_child_runs_with_their_state_and_another_agent_lists_
     };
     let order: Vec<&str> = rows
         .iter()
+        .filter(|p| !reviewing(p))
         .filter_map(|p| p["child_run"]["run"].as_str())
         .collect();
+    let reviews: Vec<_> = rows.iter().filter(|p| reviewing(p)).collect();
+    assert_eq!(reviews.len(), 1, "parent-work's Review run: {rows:#?}");
+    assert!(
+        reviews[0]["child_run"]["reuse_refused"]
+            .to_string()
+            .contains("review"),
+        "a Review run is listed and never reused: {:#}",
+        reviews[0]
+    );
     assert_eq!(
         order,
         vec![holder_run.to_string(), dev_run.to_string()],

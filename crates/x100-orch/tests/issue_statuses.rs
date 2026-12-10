@@ -24,6 +24,10 @@ price = { input = 1.0, output = 5.0 }
 
 const FORWARD: &str = r#"
 [[turn]]
+when = { start_pack_contains = "PURPOSE: review\n", input_contains = "X, first try." }
+steps = [{ call = { review = { task = "{{input:Report on}}", verdict = { send_back = { note = "Polish X." } } } } }]
+
+[[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Build feature R" }
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "Feature R", ask = "Build R.", attachments = [] } }, effort = "medium" } }, save = "r" },
@@ -46,14 +50,13 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "X, first try." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A review of Part X: sent back." }
 steps = [
-  { call = { review = { task = "{{input:Reviewed}}", verdict = { send_back = { note = "Polish X." } } } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder polishes X.", done = 40 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "X, second try." }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A review of Part X: accepted." }
 steps = [
   # Landed in the accept, X was R's last open work: Tech reports R.
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Feature R is done." } } },
@@ -223,18 +226,31 @@ async fn a_task_goes_forward_from_pending_to_done_through_review_rounds_and_wake
             && matches!(i, InboxItem::Comment { .. })),
         "a comment while reworking wakes nobody: {to_tech:?}"
     );
-    let (asked, report_item) = to_tech
+    let reports: Vec<(u64, AgentId)> = log
         .iter()
-        .find(|(seq, i)| *seq > rereport && *i == InboxItem::Report { task: x })
-        .cloned()
-        .expect("asking again wakes the reviewer");
-    let news = x100_orch::pack::describe(&state_at(&log, asked), tech, &report_item);
+        .filter_map(|e| match &e.event {
+            ProjectEvent::Agent {
+                agent,
+                event: AgentEvent::Delivered { what, .. },
+            } if *what == (InboxItem::Report { task: x }) => Some((e.seq.0, *agent)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        reports.len(),
+        2,
+        "each report goes to a Review run: {reports:?}"
+    );
+    let (asked, second) = reports[1];
+    assert!(asked > rereport);
+    assert!(
+        ![tech, coder, reports[0].1].contains(&second),
+        "asking again starts a fresh reviewer"
+    );
+    let report_item = InboxItem::Report { task: x };
+    let news = x100_orch::pack::describe(&state_at(&log, asked), second, &report_item);
     assert!(news.contains("Review requested again: round 2"), "{news}");
     assert!(news.contains("Second note: polishing now."), "{news}");
-    assert!(
-        !news.contains("Polish X."),
-        "its own note is not news to it: {news}"
-    );
 
     let merged = seq_of(&x_history, "Merged", 0);
     assert!(
@@ -246,7 +262,11 @@ async fn a_task_goes_forward_from_pending_to_done_through_review_rounds_and_wake
         .filter(|(seq, _)| *seq >= merged && *seq < seq_of(&history(&log, r), "Reported", 0))
         .map(|(_, i)| i)
         .collect();
-    assert!(after.is_empty(), "{after:?}");
+    assert_eq!(
+        after,
+        vec![&InboxItem::Reviewed { task: x }],
+        "after the merge Tech hears only the verdict"
+    );
     w.finish().await;
 }
 

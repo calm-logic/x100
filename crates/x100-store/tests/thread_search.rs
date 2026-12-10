@@ -778,9 +778,38 @@ fn two_store_reviewer_isolation_hides_author_rows_snippets_and_bound_runs() {
     let child_run = child_lease.run;
 
     let check = TaskId::from_u128(0xaa_1106);
+    let reviewer = AgentId::from_u128(0xaa_1107);
+    let (reviewer_agent, review) = store_a
+        .log
+        .with_state(|s| s.review_opening(f.api, reviewer, reviewer_run))
+        .expect("Tech delegated the API");
+    let reported_again = x100_core::task::Report {
+        outcome: x100_core::task::Outcome::Completed,
+        summary: "Rate limits added.".into(),
+        shown: x100_core::evidence::Shown::Nothing,
+        change: None,
+        coverage: vec![],
+    };
     for store in [&store_a, &store_b] {
+        store
+            .log
+            .append(
+                Actor::Agent(f.backend),
+                ProjectEvent::Task {
+                    task: f.api,
+                    event: x100_core::task::TaskEvent::Reported(reported_again.clone()),
+                },
+            )
+            .unwrap();
+        store
+            .log
+            .append(
+                Actor::Daemon,
+                ProjectEvent::AgentAdded(reviewer_agent.clone()),
+            )
+            .unwrap();
         let mut asked = x100_core::task::Assignment::new(
-            Party::Agent(f.tech),
+            Party::Agent(reviewer),
             f.product,
             x100_core::effort::Effort::Low,
         );
@@ -788,14 +817,14 @@ fn two_store_reviewer_isolation_hides_author_rows_snippets_and_bound_runs() {
         store
             .log
             .append(
-                Actor::Agent(f.tech),
+                Actor::Agent(reviewer),
                 ProjectEvent::TaskOpened {
                     task: x100_core::task::Task {
                         id: check,
                         title: "Check the API's limits".into(),
                         ask: "Try the rate limits.".into(),
                         part: None,
-                        raised_by: Party::Agent(f.tech),
+                        raised_by: Party::Agent(reviewer),
                         attachments: vec![],
                         parent: Some(f.api),
                         specs: vec![],
@@ -819,8 +848,8 @@ fn two_store_reviewer_isolation_hides_author_rows_snippets_and_bound_runs() {
                 reviewer_lease,
                 reviewer_run,
                 RunPurpose::Review,
-                Some(parent_run),
-                f.tech,
+                review.parent,
+                reviewer,
                 x100_core::effort::Effort::Medium,
                 f.api,
             ),
@@ -929,10 +958,10 @@ fn two_store_reviewer_isolation_hides_author_rows_snippets_and_bound_runs() {
     };
     let reviewer_reader = Reader::Run {
         run: reviewer_run,
-        agent: f.tech,
+        agent: reviewer,
         task: Some(f.api),
         purpose: RunPurpose::Review,
-        parent_run: Some(parent_run),
+        parent_run: review.parent,
     };
     let reviewer_child = Reader::Run {
         run: child_run,

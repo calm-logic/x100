@@ -64,15 +64,15 @@ steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Built it, recorded." } } },
 ]
 
-# Tech and the project lead accept only a report that names its evidence.
+# Tech reports once the page's Review run accepted the report that names its evidence.
 [[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "Evidence: todo-page.gif" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "The report it reviewed: Built it, recorded." }
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The todo feature is built." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Lead\n", input_contains = "Evidence: todo-page.gif" }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "The report it reviewed: The todo feature is built." }
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The todo page is built." } } },
 ]
@@ -230,7 +230,7 @@ steps = [
 # The page lands on main with the worker's reason; Tech's and the project lead's tasks change no page
 # against main, so their reports need none.
 [[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "No evidence" }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "The report it reviewed: Done.\n" }
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done, unrecorded." } } },
 ]
@@ -303,6 +303,7 @@ steps = [{ text = "noted" }]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn atomic_comment_with_evidence_and_review_request_sends_one_notification() {
     use x100_core::agent::AgentEvent;
+    use x100_core::id::AgentId;
     use x100_core::inbox::InboxItem;
     use x100_core::party::Party;
 
@@ -389,40 +390,40 @@ steps = [{ text = "noted" }]
     assert_eq!(comment.body, "Verified unit tests pass.");
     assert_eq!(comment.evidence, vec![ev.id]);
 
-    let log = w.log();
-    let tech_reports = log
-        .iter()
-        .filter(|e| {
-            matches!(
-                &e.event,
-                ProjectEvent::Agent {
-                    agent,
-                    event: AgentEvent::Delivered {
-                        what: InboxItem::Report { task, .. },
-                        ..
-                    }
-                } if *agent == tech && *task == worker_task
-            )
+    let delivered: Vec<(AgentId, InboxItem)> = w
+        .log()
+        .into_iter()
+        .filter_map(|e| match e.event {
+            ProjectEvent::Agent {
+                agent,
+                event: AgentEvent::Delivered { what, .. },
+            } => Some((agent, what)),
+            _ => None,
         })
-        .count();
-    let tech_comments = log
+        .collect();
+    let reports: Vec<AgentId> = delivered
         .iter()
-        .filter(|e| {
-            matches!(
-                &e.event,
-                ProjectEvent::Agent {
-                    agent,
-                    event: AgentEvent::Delivered {
-                        what: InboxItem::Comment { .. },
-                        ..
-                    }
-                } if *agent == tech
-            )
-        })
-        .count();
-    assert_eq!(tech_reports, 1, "exactly one report notification to Tech");
+        .filter(|(_, what)| *what == InboxItem::Report { task: worker_task })
+        .map(|(agent, _)| *agent)
+        .collect();
     assert_eq!(
-        tech_comments, 0,
+        reports.len(),
+        1,
+        "exactly one report notification: {reports:?}"
+    );
+    let reviewer = reports[0];
+    assert!(
+        s.agent(reviewer).unwrap().name.starts_with("Review of "),
+        "the report goes to its Review run, not to Tech"
+    );
+    let comments = delivered
+        .iter()
+        .filter(|(agent, what)| {
+            [tech, reviewer].contains(agent) && matches!(what, InboxItem::Comment { .. })
+        })
+        .count();
+    assert_eq!(
+        comments, 0,
         "no separate comment notification when requesting review atomically"
     );
 

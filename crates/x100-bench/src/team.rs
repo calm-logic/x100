@@ -422,15 +422,7 @@ pub async fn result(
     let p = client
         .project(ran.project)
         .ok_or("the daemon no longer serves the project")?;
-    let read = client
-        .read_events(
-            ran.project,
-            x100_proto::Page::OldestFirst {
-                after: None,
-                limit: u32::MAX,
-            },
-        )
-        .await;
+    let read = whole_log(client, ran.project).await;
     let events = match (read, &ran.ending) {
         (Ok(events), _) => events,
         (Err(_), Ending::Failed { .. }) => Vec::new(),
@@ -483,6 +475,21 @@ pub async fn result(
         cache,
         seconds,
     })
+}
+
+async fn whole_log(
+    client: &Client,
+    project: ProjectId,
+) -> Result<Vec<Envelope<ProjectEvent>>, x100_client::ClientError> {
+    let mut events: Vec<Envelope<ProjectEvent>> = Vec::new();
+    loop {
+        let after = events.last().map(|e| e.seq);
+        let page = client.read_events_after(project, after, u32::MAX).await?;
+        if page.is_empty() {
+            return Ok(events);
+        }
+        events.extend(page);
+    }
 }
 
 fn reflection_rows(

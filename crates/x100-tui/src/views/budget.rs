@@ -164,7 +164,7 @@ pub fn page(c: &Ctx, room: Option<&x100_proto::MachineRoom>) -> Page {
     agents.sort_by_key(|a| (Some(a.id) != lead, a.joined, a.name.clone()));
     for a in agents {
         let spent = v.agents.get(&a.id).map(|s| s.cost).unwrap_or_default();
-        page.text(format!("  {}{}", cell(&a.name, 14), words::money(spent)));
+        page.text(format!("  {} {}", cell(&a.name, 16), words::money(spent)));
     }
     page
 }
@@ -188,7 +188,7 @@ mod tests {
         let text = page(&c, None).plain();
         assert!(text.contains("PROMPT CACHE"), "{text}");
         assert!(text.contains("74% cache hit"), "{text}");
-        assert!(text.contains("13 of 25 turns warm"), "{text}");
+        assert!(text.contains("13 of 33 turns warm"), "{text}");
         assert!(text.contains("Project lead"), "{text}");
         assert!(text.contains("Other agents"), "{text}");
     }

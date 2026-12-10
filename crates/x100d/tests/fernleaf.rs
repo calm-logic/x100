@@ -256,6 +256,7 @@ async fn fernleaf_runs_through_the_daemon() {
     let delegated_by = |a: AgentId| -> BTreeSet<AgentId> {
         s.agents()
             .filter(|c| c.id != a && s.parent_of(c.id) == Some(a))
+            .filter(|c| !c.name.starts_with("Review of "))
             .map(|c| c.id)
             .collect()
     };

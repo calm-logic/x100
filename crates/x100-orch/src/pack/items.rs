@@ -86,6 +86,57 @@ pub fn turn_input_within(
     (parts.join("\n\n---\n\n"), given)
 }
 
+fn reviewed(state: &ProjectState, t: &x100_core::fold::TaskRecord) -> String {
+    let task = t.task.id;
+    let (verdict, then) = match &t.state {
+        TaskState::Done(..) => ("accepted", "Its work is merged.".to_owned()),
+        TaskState::InReview(_, _, ReviewState::Approved) => {
+            ("accepted", "x100 is merging its work.".to_owned())
+        }
+        TaskState::InReview(a, _, ReviewState::ChangesRequested(_)) => (
+            "sent back",
+            format!(
+                "It is back with {}, and its next report gets a fresh review.{}",
+                party(state, Party::Agent(a.assignee)),
+                t.sent_back
+                    .as_deref()
+                    .map(|n| format!("\nThe reviewer asked: {n}"))
+                    .unwrap_or_default()
+            ),
+        ),
+        TaskState::Cancelled(..) => (
+            "discarded",
+            format!(
+                "Nothing of it lands: {}.",
+                t.discarded.as_deref().unwrap_or("no reason given")
+            ),
+        ),
+        other => (other.name(), String::new()),
+    };
+    let by = state
+        .runs()
+        .filter(|r| r.run.purpose == x100_core::run::RunPurpose::Review && r.run.task == Some(task))
+        .max_by_key(|r| r.opened_at)
+        .map(|r| party(state, Party::Agent(r.run.agent)));
+    let mut text = format!("A review of {}: {verdict}.\nReviewed: {task}", t.task.title);
+    if let Some(a) = t.state.assignment() {
+        text.push_str(&format!(
+            "\nFrom: {}",
+            party(state, Party::Agent(a.assignee))
+        ));
+    }
+    if let Some(by) = by {
+        text.push_str(&format!("\nBy: {by}"));
+    }
+    if let Some(r) = t.state.report() {
+        text.push_str(&format!("\nThe report it reviewed: {}", r.summary));
+    }
+    text.push_str(&format!(
+        "\n{then}\nThe verdict is final: a follow-up is a new task."
+    ));
+    text
+}
+
 pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> String {
     match item {
         InboxItem::Task { task } => match state.task(*task) {
@@ -246,7 +297,7 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                     .count();
                 if rounds > 1 {
                     text.push_str(&format!(
-                        "\nReview requested again: round {rounds}. What is new since your last \
+                        "\nReview requested again: round {rounds}. What is new since the last \
                          review:"
                     ));
                     text.push_str(&since_review(state, reader, t));
@@ -266,6 +317,10 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                 text
             }
             None => format!("A report on a task that is not in the log.\nReport on: {task}"),
+        },
+        InboxItem::Reviewed { task } => match state.task(*task) {
+            Some(t) => reviewed(state, t),
+            None => format!("A review of a task that is not in the log.\nReviewed: {task}"),
         },
         InboxItem::Raised { task } => match state.task(*task) {
             Some(t) if t.assigned_to_builder => format!(

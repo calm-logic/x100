@@ -71,6 +71,11 @@ steps = [
 
 const REPORTS: &str = r#"
 [[turn]]
+when = { start_pack_contains = "PURPOSE: review\n" }
+repeat = true
+steps = [{ text = "Holding the review open." }]
+
+[[turn]]
 when = { start_pack_contains = "NAME: Coder\n", input_contains = "A task for you: Feature C" }
 steps = [
   { call = { report = { task = "{{input:Task}}", outcome = { failed = { reason = "C needs a decision." } }, summary = "Stopped at C." } } },
@@ -90,13 +95,6 @@ steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Tester finished it." } } },
 ]
 
-[[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "Reviewed: " }
-repeat = true
-steps = [
-  { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Reports are in.", done = 50 } } } },
-]
 "#;
 
 const ONE_AT_A_TIME: &str = r#"

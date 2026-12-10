@@ -33,7 +33,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Tech\n", input_contains = "Evidence: " }
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "A review of Build the todo page: accepted." }
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The todo feature is built." } } },
 ]
@@ -47,7 +47,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Lead\n", input_contains = "Evidence: " }
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "A review of The todo feature: accepted." }
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The todo page is built.", coverage = [{ requirement = "Fulfil the request", spec = "specs/request.md#request", met = true, how = "The recording shows a todo added to the list." }] } } },
 ]

@@ -13,7 +13,7 @@ use crate::job::{JobState, ProjectJob};
 use crate::message::Route;
 use crate::money::{Money, Percent, Usage};
 
-use crate::run::{Lease, LeaseGrant, LeaseStart, LeaseState, Run};
+use crate::run::{Lease, LeaseGrant, LeaseStart, LeaseState, Run, RunPurpose};
 use crate::task::TaskState;
 use crate::time::Timestamp;
 
@@ -165,6 +165,49 @@ impl ProjectState {
         self.runs
             .values()
             .find(|r| r.is_open() && r.run.agent == agent && r.run.task == task)
+    }
+
+    pub fn review_opening(
+        &self,
+        task: TaskId,
+        agent: AgentId,
+        run: RunId,
+    ) -> Option<(crate::agent::Agent, Run)> {
+        let a = self.tasks.get(&task)?.state.assignment()?;
+        let crate::party::Party::Agent(delegator) = a.delegator else {
+            return None;
+        };
+        let parent = a
+            .parent_run
+            .or_else(|| self.latest_run(delegator).map(|r| r.run.id));
+        let code = crate::task_search::number_of(self, task)
+            .map_or_else(|| task.to_string(), crate::task::task_code);
+        let reviewer = crate::agent::Agent {
+            id: agent,
+            name: format!("Review of {code}"),
+        };
+        let run = Run {
+            id: run,
+            agent,
+            purpose: RunPurpose::Review,
+            task: Some(task),
+            parent,
+            continues: None,
+        };
+        Some((reviewer, run))
+    }
+
+    pub fn review_run_of(&self, agent: AgentId) -> Option<&RunRecord> {
+        self.latest_run(agent)
+            .filter(|r| r.run.purpose == RunPurpose::Review)
+    }
+
+    pub fn purpose_of(&self, agent: AgentId, task: Option<TaskId>) -> RunPurpose {
+        match self.open_run(agent, self.run_task(agent, task)) {
+            Some(r) => r.run.purpose,
+            None if self.is_lead(agent) && task.is_none() => RunPurpose::Lead,
+            None => RunPurpose::Work,
+        }
     }
 
     pub fn run_task(&self, agent: AgentId, task: Option<TaskId>) -> Option<TaskId> {
@@ -521,7 +564,9 @@ impl ProjectState {
             .filter_map(|r| r.closed)
             .chain(a.leases.iter().filter_map(|l| self.leases.get(l)?.ended))
             .fold(a.joined, std::cmp::Ord::max);
-        match mine.len() as u64 >= u64::from(runs) {
+        let reviewed_only =
+            !mine.is_empty() && mine.iter().all(|r| r.run.purpose == RunPurpose::Review);
+        match reviewed_only || mine.len() as u64 >= u64::from(runs) {
             true => Some(quiet),
             false => Some(quiet + after),
         }

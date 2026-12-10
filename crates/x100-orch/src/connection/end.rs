@@ -263,7 +263,7 @@ impl Actor_ {
         in_flight
     }
 
-    async fn reap(&mut self) {
+    pub(super) async fn reap(&mut self) {
         if let Some(control) = self.control.take() {
             control.stop().await;
         }

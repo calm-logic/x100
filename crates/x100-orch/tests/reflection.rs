@@ -692,10 +692,8 @@ async fn a_paused_project_starts_no_reflection_and_its_schedule_reflects_once_af
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Built." } } },"#,
     );
     let work = work.replace(
-        r#"  { call = { review = { task = "{{input:Reviewed}}", verdict = "accept" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The shop is built." } } },"#,
-        r#"  { call = { review = { task = "{{input:Reviewed}}", verdict = "accept" } } },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The shop lands.", done = 80 } } } },"#,
+        r#"  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The shop is built." } } },"#,
+        r#"  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The shop lands.", done = 80 } } } },"#,
     );
     assert!(!work.contains("summary = \"The shop is built.\""));
     let landed = r#"

@@ -38,7 +38,7 @@ steps = [
 [[turn]]
 when = {{ start_pack_contains = "NAME: Lead\n", input_contains = "Reviewed: " }}
 repeat = true
-steps = [{{ call = {{ review = {{ task = "{{{{input:Reviewed}}}}", verdict = "accept" }} }} }}]
+steps = [{{ text = "noted" }}]
 
 [[turn]]
 when = {{ start_pack_contains = "NAME: Lead\n" }}

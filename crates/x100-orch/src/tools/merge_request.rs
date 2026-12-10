@@ -100,7 +100,7 @@ pub(super) fn read(at: &At, task: TaskId, page: Option<usize>) -> Result<Plan, R
     if at.state.task(task).is_none() {
         return Err(format!("there is no task {task}"));
     }
-    if !may_read(at.state, at.id(), task) {
+    if at.review_task() != Some(task) && !may_read(at.state, at.id(), task) {
         return Err(format!(
             "you did not delegate task {task} or a task it is under: you read the merge \
              requests you review"

@@ -587,7 +587,7 @@ fn with_specs_off_the_pack_names_no_specs_and_turned_on_names_them_again() {
 }
 
 #[test]
-fn the_lead_sends_back_internally_and_a_delegator_starts_fresh_or_reuses_a_relevant_run() {
+fn the_lead_keeps_work_in_internal_rounds_and_a_delegator_starts_fresh_or_reuses_a_relevant_run() {
     let (f, mut s) = scenario();
     let for_ = Pack {
         why: LeaseStart::Wake,
@@ -610,7 +610,7 @@ fn the_lead_sends_back_internally_and_a_delegator_starts_fresh_or_reuses_a_relev
         &history::History::default(),
     );
     assert!(
-        lead_sys.contains("as many internal rounds as needed")
+        lead_sys.contains("as many internal rounds as it needs")
             && lead_sys.contains("Never ask the builder to edit code"),
         "{lead_sys}"
     );
@@ -894,8 +894,8 @@ fn a_failed_report_stays_in_its_delegators_open_business_until_reviewed() {
         },
     );
     let line = format!(
-        "  Reported failed: {reason}. It stays open until you `review` it: send it back, discard \
-         it, or accept it as failed.\n"
+        "  Reported failed: {reason}. Its Review run decides: send it back, discard it, or accept \
+         it as failed, and you hear the verdict.\n"
     );
     let business = open_business(&s, f.tech);
     assert!(
@@ -967,19 +967,24 @@ fn a_queued_task_is_in_its_assignees_queue_and_its_delegators_list() {
 }
 
 #[test]
-fn every_agent_reads_the_work_it_reviews_and_names_the_hard_inputs() {
+fn a_review_run_reads_the_work_it_reviews_and_every_agent_names_the_hard_inputs() {
     let (f, s) = scenario();
-    let for_ = Pack {
-        why: LeaseStart::Wake,
-        workspace: "Your working directory is a worktree.".into(),
-        window_tokens: 200_000,
-        share_percent: 50,
-        connection_model: None,
-        allowed_models: String::new(),
-        cap: None,
-        task: None,
-    };
-    let sys = |agent| {
+    let reviewer = s
+        .agents()
+        .find(|a| s.review_run_of(a.id).is_some_and(|r| r.is_open()))
+        .expect("fernleaf's open Review run")
+        .id;
+    let sys = |agent, task| {
+        let for_ = Pack {
+            why: LeaseStart::Wake,
+            workspace: "Your working directory is a worktree.".into(),
+            window_tokens: 200_000,
+            share_percent: 50,
+            connection_model: None,
+            allowed_models: String::new(),
+            cap: None,
+            task,
+        };
         head_split(
             &s,
             agent,
@@ -1000,31 +1005,49 @@ fn every_agent_reads_the_work_it_reviews_and_names_the_hard_inputs() {
         "A known limit that breaks something the ask requires is not met, not a footnote.",
     ];
     let review = [
+        "PURPOSE: review\n",
         "Read it before you accept",
         "`read_merge_request` the diff and any file at that commit",
+        "Your working directory is a checkout of that commit on a branch of your own",
         "send back any required item that is not met, missing, or has no evidence",
         "When the work is risky, try at least one hard case yourself.",
         "Open what the work produced before you accept: for a page or an app, watch its recorded \
-         evidence and open the page itself from your scratch checkout, served with \
+         evidence and open the page itself from your working directory, served with \
          `start_process`, and use it as a person would; for code, read the diff and run its tests.",
         "Refuse a diff that deletes work outside the task's scope.",
-        "If you cannot see the work, that is an x100 blocker to report up to the builder, never a \
-         reason to accept on the assignee's word.",
+        "If you cannot see the work, say so with `post` on the task and send it back, never \
+         accept on the assignee's word.",
         "for text, non-Latin scripts, emoji and right-to-left; for documents, embedded images, \
          tables, links and nested structure; empty, very large and corrupt inputs",
+        "Call `review` once, on your task, and your verdict is final",
     ];
+    let reviewed = "You do not review the work you delegate";
     for agent in [f.lead, f.tech, f.backend] {
-        let text = sys(agent);
-        for what in coverage.iter().chain(&review) {
+        let text = sys(agent, None);
+        for what in &coverage {
             assert!(text.contains(what), "{agent} is not told {what:?}");
         }
+        for what in &review[..4] {
+            assert!(!text.contains(what), "{agent} is told {what:?}");
+        }
+        assert!(text.contains(reviewed), "{agent} is not told {reviewed:?}");
     }
+    let task = s.review_run_of(reviewer).unwrap().run.task;
+    let text = sys(reviewer, task);
+    for what in &review {
+        assert!(text.contains(what), "the reviewer is not told {what:?}");
+    }
+    assert!(!text.contains(reviewed), "{text}");
+    assert!(
+        !text.contains("Each `delegate` starts an agent"),
+        "a reviewer hands nothing on: {text}"
+    );
 }
 
 #[test]
 fn a_task_handed_on_whole_is_done_at_its_merge_and_the_lead_tells_the_builder_with_a_post() {
     let (f, s) = scenario();
-    let done = "once you accept it, its merge makes the task Done: no report of yours follows.";
+    let done = "once it is accepted, its merge makes the task Done: no report of yours follows.";
     let lead = "A builder's task you handed on whole is Done once its merge lands: no report \
                 follows a merge, so tell the builder with `post` (`to: \"lead\"`).";
     for agent in [f.lead, f.tech, f.backend] {
