@@ -124,8 +124,8 @@ pub(crate) const SOLO_DIFFERS: [(&str, &str); 9] = [
     ),
     (
         "It is told the score and the failures' names after each round as its next turn's input.",
-        "Fair: the runner sends the x100 project lead the same text as a message from the \
-         builder, the count and at most nineteen names, never a step.",
+        "Fair: the runner gives the x100 project lead the same text as the ask of the \
+         builder's task for the round, the count and at most nineteen names, never a step.",
     ),
 ];
 
