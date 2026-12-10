@@ -114,7 +114,7 @@ steps = [
 const PERF: &str = "# Query engine performance\n\n## PERF-1: P99 query latency\nKeep p99 latency \
                     under 20ms.\n\n## PERF-2: Heap overhead\nKeep heap overhead under 64MB.\n";
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn three_fresh_agents_run_parallel_strategies_and_the_winner_is_accepted_and_the_losers_discarded()
  {
     let mut setup = Setup::new(SCRIPT);

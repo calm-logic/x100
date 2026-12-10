@@ -25,7 +25,7 @@ async fn score(suite: &Suite, app: &Path, browser: &Path) -> (usize, Vec<String>
     (outcomes.len() - failed.len(), failed)
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_suite_scores_the_starting_state_and_each_reference_part_exactly() {
     let Some(browser) = common::skip() else {
         return;
@@ -113,7 +113,7 @@ steps = [
 ]
 "##;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_step_waits_for_the_page_to_finish_the_last_before_it_acts() {
     let Some(browser) = common::skip() else {
         return;
@@ -131,7 +131,7 @@ async fn a_step_waits_for_the_page_to_finish_the_last_before_it_acts() {
     assert_eq!(passed, 1, "{failed:#?}");
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn evals_at_once_share_nothing_and_each_scores_exactly() {
     let Some(browser) = common::skip() else {
         return;

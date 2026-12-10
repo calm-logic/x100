@@ -192,7 +192,7 @@ fn said(rows: &[ThreadItem]) -> Vec<String> {
         .collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn two_connections_of_one_agent_on_two_tasks_are_two_threads_and_a_task_lists_its_own() {
     let r = Rig::start().await;
     let (a, b) = (
@@ -249,7 +249,7 @@ async fn two_connections_of_one_agent_on_two_tasks_are_two_threads_and_a_task_li
     r.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_builder_searches_threads_through_the_daemon_and_reads_a_window_around_a_hit() {
     let r = Rig::start().await;
     let d = Lease::first(RunId::from_u128(31));
@@ -306,7 +306,7 @@ async fn the_builder_searches_threads_through_the_daemon_and_reads_a_window_arou
     r.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_gates_steps_are_placed_where_they_happened_among_the_transcript_and_paging_loses_none()
 {
     let r = Rig::start().await;
@@ -369,7 +369,7 @@ async fn the_gates_steps_are_placed_where_they_happened_among_the_transcript_and
     r.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rows_of_equal_time_are_in_one_order_across_every_page_boundary() {
     let r = Rig::start().await;
     let d = Lease::first(RunId::from_u128(11));
@@ -406,7 +406,7 @@ async fn rows_of_equal_time_are_in_one_order_across_every_page_boundary() {
     r.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_ruling_that_comes_after_the_last_transcript_entry_reaches_a_follower() {
     let r = Rig::start().await;
     let d = Lease::first(RunId::from_u128(11));
@@ -463,7 +463,7 @@ async fn a_ruling_that_comes_after_the_last_transcript_entry_reaches_a_follower(
     r.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_subagent_is_a_thread_under_the_call_that_spawned_it_and_a_late_one_is_still_attributed()
 {
     let r = Rig::start().await;
@@ -549,7 +549,7 @@ async fn a_subagent_is_a_thread_under_the_call_that_spawned_it_and_a_late_one_is
     r.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_subagent_whose_capture_is_partial_says_so_in_the_list_and_on_the_connections_thread() {
     let r = Rig::start().await;
     let d = Lease::first(RunId::from_u128(11));
@@ -568,7 +568,7 @@ async fn a_subagent_whose_capture_is_partial_says_so_in_the_list_and_on_the_conn
     r.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn what_a_terminal_connection_showed_only_on_its_screen_is_not_in_the_thread_but_is_in_its_terminal()
  {
     let r = Rig::start().await;
@@ -648,7 +648,7 @@ async fn what_a_terminal_connection_showed_only_on_its_screen_is_not_in_the_thre
     r.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_follower_and_a_later_reader_see_one_order_at_one_millisecond() {
     let r = Rig::start().await;
     let d = Lease::first(RunId::from_u128(11));
@@ -687,7 +687,7 @@ async fn a_follower_and_a_later_reader_see_one_order_at_one_millisecond() {
     r.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_subagent_known_only_by_its_start_and_its_gap_is_still_a_thread_that_reads() {
     let r = Rig::start().await;
     let d = Lease::first(RunId::from_u128(11));
@@ -729,7 +729,7 @@ async fn a_subagent_known_only_by_its_start_and_its_gap_is_still_a_thread_that_r
     r.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn steering_the_lead_is_a_message_in_the_projects_chat_and_a_bad_target_is_refused() {
     use x100_client::ClientError;
     use x100_core::message::Route;

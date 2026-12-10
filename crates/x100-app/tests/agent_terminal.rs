@@ -1,3 +1,5 @@
+#[path = "../../x100d/tests/common/runtime.rs"]
+mod test_runtime;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -611,7 +613,7 @@ struct Pane {
 }
 
 fn open(cx: &mut TestAppContext, w: &Arc<World>, agent: AgentId) -> Pane {
-    let rt = tokio::runtime::Runtime::new().unwrap();
+    let rt = test_runtime::runtime();
     let asked = Asked::default();
     let dir = tempfile::tempdir().unwrap();
     let client = connect(&rt, &dir, w, &asked);

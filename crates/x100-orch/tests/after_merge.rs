@@ -248,7 +248,7 @@ fn file(w: &World, name: &str) -> PathBuf {
     w.dir.path().join(name)
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn only_the_builder_sets_the_command_and_only_the_daemon_records_a_run() {
     let w = world(LEAD).await;
     let lead = w.lead;
@@ -285,7 +285,7 @@ async fn only_the_builder_sets_the_command_and_only_the_daemon_records_a_run() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_merge_into_main_runs_the_command_once_on_the_new_main() {
     let w = world(LEAD).await;
     let ran = file(&w, "ran");
@@ -326,7 +326,7 @@ async fn a_merge_into_main_runs_the_command_once_on_the_new_main() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn merges_close_together_are_run_once_on_the_newest() {
     let w = world(LEAD).await;
     let ran = file(&w, "ran");
@@ -350,7 +350,7 @@ async fn merges_close_together_are_run_once_on_the_newest() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn merges_during_a_run_are_run_once_after_it_on_the_newest() {
     let w = world(LEAD).await;
     let (ran, go) = (file(&w, "ran"), file(&w, "go"));
@@ -376,7 +376,7 @@ async fn merges_during_a_run_are_run_once_after_it_on_the_newest() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_workers_task_its_delegator_accepts_lands_on_main_and_runs_the_command() {
     let w = world(TEAM_LEAD).await;
     let ran = file(&w, "ran");
@@ -412,7 +412,7 @@ async fn a_workers_task_its_delegator_accepts_lands_on_main_and_runs_the_command
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_run_that_fails_waits_for_the_builder_until_one_passes() {
     let w = world(LEAD).await;
     set(&w, Some(on_host("echo broken; exit 3".into())));
@@ -455,7 +455,7 @@ async fn a_run_that_fails_waits_for_the_builder_until_one_passes() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_run_past_its_limit_is_stopped_with_what_it_started() {
     let w = world(LEAD).await;
     let child = file(&w, "child");
@@ -497,7 +497,7 @@ async fn a_run_past_its_limit_is_stopped_with_what_it_started() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn what_a_run_prints_is_cut_of_credential_values() {
     let secret = x100_vault::SecretValue::from("tok_live_0123456789abcdef");
     let reference = CredentialRef::from_u128(7);

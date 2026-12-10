@@ -119,7 +119,7 @@ fn has(why: &[Incompatible], f: impl Fn(&Incompatible) -> bool) -> bool {
     why.iter().any(f)
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn work_that_clears_by_itself_is_not_listed_though_a_harness_is_disallowed() {
     let rig = Rig::start_on("queued", &fail("rate_limited"), ANSWER, args).await;
     disallow(&rig, DEAR).await;
@@ -228,7 +228,7 @@ async fn tried(rig: &Rig, n: usize) {
     .await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_key_refused_once_is_tried_again_and_cleared_with_no_one_and_the_lead_starts() {
     let refused = fail("key_refused");
     let rig = Rig::start_on("refused-once", &refused, &refused, args).await;
@@ -278,7 +278,7 @@ async fn a_key_refused_once_is_tried_again_and_cleared_with_no_one_and_the_lead_
     rig.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_refusal_that_persists_reaches_the_builder_after_the_limit_and_clears_by_itself() {
     let refused = fail("key_refused");
     let rig = Rig::start_on("refused", &refused, &refused, args).await;
@@ -354,7 +354,7 @@ async fn a_refusal_that_persists_reaches_the_builder_after_the_limit_and_clears_
     rig.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_lead_whose_connections_failed_three_times_is_listed_until_a_turn_of_its_ends() {
     let crash = r#"
 [[turn]]

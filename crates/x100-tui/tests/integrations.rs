@@ -57,7 +57,7 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked_and_deployed
     let bin = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     let remotes = bin.path().join("github");
     std::fs::create_dir_all(remotes.join(ACCOUNT)).unwrap();
-    let rt = tokio::runtime::Runtime::new().unwrap();
+    let rt = common::test_runtime::runtime();
     let hb = rt.block_on(HomeboxStandIn::start(&remotes));
     hb.key(MINTED, "edit");
     hb.key(PASTED, "edit");

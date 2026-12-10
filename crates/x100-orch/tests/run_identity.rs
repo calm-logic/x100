@@ -177,7 +177,7 @@ async fn finished(script: &str) -> (World, ProjectState, Vec<Envelope<ProjectEve
     (w, s, log)
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_message_beside_the_next_task_is_worked_in_that_tasks_run_not_the_finished_ones() {
     let (w, s, log) = finished(&format!("{HEAD}{AFTER_A_TASK}")).await;
     let worker = w.agent("Implementer");
@@ -216,7 +216,7 @@ async fn a_message_beside_the_next_task_is_worked_in_that_tasks_run_not_the_fini
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_message_beside_a_task_is_not_worked_in_the_run_for_no_task() {
     let (w, s, log) = finished(&format!("{HEAD}{AFTER_NO_TASK}")).await;
     let worker = w.agent("Implementer");

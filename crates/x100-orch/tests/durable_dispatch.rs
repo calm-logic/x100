@@ -180,7 +180,7 @@ async fn thread_shows(w: &World, agent: AgentId, what: &str, found: impl Fn(&Ite
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_start_granted_but_never_carried_out_is_carried_out_once_after_a_crash() {
     let mut w = World::new(Setup::new(&script(&[]))).await;
     let mut held = w.orch.hold_starts_after_grant(None);
@@ -223,7 +223,7 @@ async fn a_start_granted_but_never_carried_out_is_carried_out_once_after_a_crash
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_start_whose_prompt_was_accepted_is_taken_over_after_a_crash() {
     let stalls = r#"[{ text = "Working." }, { stall = true }]"#;
     let mut w = World::new(Setup::new(&script(&[("accepted", stalls)]))).await;
@@ -261,7 +261,7 @@ async fn a_start_whose_prompt_was_accepted_is_taken_over_after_a_crash() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_start_whose_prompt_was_never_accepted_is_rewound_not_failed_after_a_crash() {
     let stalls = "[{ stall = true }]";
     let mut w = World::new(Setup::new(&script(&[("unaccepted", stalls)]))).await;
@@ -317,7 +317,7 @@ fn previews(w: &World) -> usize {
         .count()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_start_whose_first_call_took_effect_before_any_output_is_taken_over_not_rewound_after_a_crash()
  {
     let unseen = r#"[{ call = { set_preview = { url = "http://effect.test" } }, shown = "nothing" }, { stall = true }]"#;
@@ -443,7 +443,7 @@ fn turns_given(w: &World, items: &[InboxItemId]) -> usize {
         .count()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_steer_never_confirmed_read_reaches_the_next_turn_once() {
     let Steered { w, agent, _dir, .. } =
         steered("Start: steer-unread", "STEER-UNREAD", false).await;
@@ -459,7 +459,7 @@ async fn a_steer_never_confirmed_read_reaches_the_next_turn_once() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_steer_confirmed_read_is_not_given_again() {
     let Steered { w, agent, _dir, .. } = steered("Start: steer-read", "STEER-READ", false).await;
     w.settle().await;
@@ -497,7 +497,7 @@ fn told_back(w: &World, agent: AgentId, task: TaskId, marker: &str) {
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_steer_unread_when_its_run_closes_under_a_turn_that_ends_normally_goes_back_and_its_sender_is_told()
  {
     let Steered {
@@ -526,7 +526,7 @@ async fn a_steer_unread_when_its_run_closes_under_a_turn_that_ends_normally_goes
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_steer_unread_when_the_builder_cancels_its_task_goes_back_and_its_sender_is_told() {
     let Steered {
         w,

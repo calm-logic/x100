@@ -171,7 +171,7 @@ fn seq_of(w: &World, task: TaskId, what: impl Fn(&TaskEvent) -> bool) -> Vec<u64
         .collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn children_land_on_main_as_accepted_and_a_parent_sent_back_closes_after_its_follow_up() {
     let mut setup = Setup::new(CYCLE);
     setup.serial = false;
@@ -375,7 +375,7 @@ fn editing() -> String {
     )
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_landing_that_drops_an_earlier_tasks_lines_lands_without_a_hold_and_git_keeps_the_earlier_work()
  {
     let script = dropping();
@@ -407,7 +407,7 @@ async fn a_landing_that_drops_an_earlier_tasks_lines_lands_without_a_hold_and_gi
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_task_that_edits_lines_an_earlier_task_landed_lands_without_a_hold() {
     let script = editing();
     let w = World::new(Setup::new(&script)).await;
@@ -495,7 +495,7 @@ repeat = true
 steps = [{ text = "Nothing for me here." }]
 "#;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_landing_that_conflicts_with_main_goes_back_to_its_assignee() {
     let mut setup = Setup::new(CONFLICT);
     setup.serial = false;

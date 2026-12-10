@@ -290,7 +290,7 @@ struct Seen {
 #[ignore = "runs a real project on the builder's own logins; see the module docs"]
 fn a_todo_app_is_built_from_the_brief_on_the_builders_logins() {
     common::available::opted_in("X100_REAL_LOGINS", "runs on the builder's own logins");
-    let rt = tokio::runtime::Runtime::new().unwrap();
+    let rt = common::test_runtime::runtime();
     build_from_the_brief(&rt, Models::Real);
 }
 
@@ -302,7 +302,7 @@ fn the_same_run_goes_through_on_the_fake_provider() {
     if common::available::skip_without_sandbox() {
         return;
     }
-    let rt = tokio::runtime::Runtime::new().unwrap();
+    let rt = common::test_runtime::runtime();
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     let (home, login) = (dir.path().join("home"), dir.path().join("claude-login"));
     std::fs::create_dir_all(&home).unwrap();

@@ -245,7 +245,7 @@ async fn lines(dir: &Path, file: &str, n: usize) -> Vec<String> {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn each_decision_model_classifies_what_no_rule_covers() {
     if common::available::skip_without_sandbox() {
         return;
@@ -482,7 +482,7 @@ fn files(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn with_no_decision_model_a_read_goes_and_a_write_waits_and_nothing_is_started() {
     if common::available::skip_without_sandbox() {
         return;
@@ -549,7 +549,7 @@ async fn threshold(client: &Client) -> u8 {
     daemon.settings().decision_threshold.value()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_threshold_decides_which_answers_are_raised_and_survives_a_restart() {
     if common::available::skip_without_sandbox() {
         return;

@@ -138,7 +138,7 @@ async fn planned(
     (rig, task, new)
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_connection_below_its_tasks_new_effort_hands_off() {
     let work = r#"  { call = { update_task = { task = "{{input:Task}}", progress = { note = "EFFORT-MORE: this needs more.", done = 30 }, effort = "max" } } },"#;
     let (rig, task, new) = planned("EFFORT", work, PlannedReason::EffortChanged, None).await;
@@ -155,7 +155,7 @@ async fn a_connection_below_its_tasks_new_effort_hands_off() {
     rig.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_connection_whose_harness_the_builder_disallows_hands_off() {
     fn disallow(rig: &Rig) -> Change<'_> {
         Box::pin(async move {
@@ -188,7 +188,7 @@ async fn a_connection_whose_harness_the_builder_disallows_hands_off() {
     rig.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_connection_below_its_agents_narrowed_range_hands_off() {
     fn narrow(rig: &Rig) -> Change<'_> {
         Box::pin(async move {

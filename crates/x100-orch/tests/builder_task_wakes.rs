@@ -82,7 +82,7 @@ async fn idle(w: &World, what: &str) {
         .await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_builders_task_wakes_an_idle_lead_and_an_edit_or_a_task_raised_mid_turn_starts_none() {
     let w = World::new(Setup::new(SCRIPT)).await;
     assert_eq!(w.state().agent(w.lead).unwrap().state, AgentState::Planned);

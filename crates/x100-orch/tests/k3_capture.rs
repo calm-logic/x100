@@ -80,7 +80,7 @@ async fn tool_result_arrives(w: &World) {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn steer_starts_unread_flips_read_on_confirmation_and_turn_one_logs_initial_context() {
     let dir = tempfile::tempdir().unwrap();
     let flag = dir.path().join("go.flag");
@@ -138,7 +138,7 @@ async fn steer_starts_unread_flips_read_on_confirmation_and_turn_one_logs_initia
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn unconfirmed_steer_stays_unread_when_turn_crashes_mid_tool_call() {
     let dir = tempfile::tempdir().unwrap();
     let flag = dir.path().join("go.flag");
@@ -239,7 +239,7 @@ async fn unconfirmed_steer_stays_unread_when_turn_crashes_mid_tool_call() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn delegation_records_parent_run_on_assignment_and_lead_uses_lead_purpose() {
     let dir = tempfile::tempdir().unwrap();
     let script = steer_script(&dir.path().join("unused"));
@@ -315,7 +315,7 @@ steps = [
 ]
 "#;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_resumed_session_replayed_from_its_top_is_stored_and_charged_once() {
     use x100_core::event::DaemonEvent;
     use x100_core::party::Actor;

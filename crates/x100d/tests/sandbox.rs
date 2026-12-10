@@ -198,7 +198,7 @@ fn processes_with(needle: &str) -> Vec<u32> {
         .collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn every_connection_runs_contained_in_its_agents_sandbox() {
     if common::available::skip_without_sandbox() {
         return;

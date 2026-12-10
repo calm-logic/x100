@@ -20,7 +20,9 @@ browser = { max-threads = 1 }
 tui = { max-threads = 2 }
 # The same for the desktop app's window against a daemon.
 app = { max-threads = 2 }
-# Bubblewrap or Docker sandboxes, some with cargo builds inside them.
+# Bubblewrap or Docker sandboxes, some with cargo builds inside them, and the daemon tests whose
+# fake connections run in bubblewrap: each sandbox makes a network namespace, and WSL2's kernel
+# falls behind when many are made and torn down at once.
 sandbox = { max-threads = 2 }
 # Waits on the wall clock: a job's due time, a window's reset, a timer that must fire in order.
 real-clock = { max-threads = 2 }
@@ -76,6 +78,8 @@ filter = """
   package(x100-sandbox) |
   (package(x100-orchestrate) & binary(=sandbox)) |
   (package(x100d) & binary(/^(access|sandbox|expose|process|control|triage|check_contained|task_sandbox|dogfood|daemon_socket|gate|rating|decision|vault|measure)$/)) |
+  (package(x100d) & binary(/^(after_merge|attachments|beginning|discard_planned|done_on_main|environment_http|fernleaf|handoff|handoff_planned|handoff_restart|integrations|keep_session|needs_leases|protocol|questions|reflection_commits|relay|review|skills|threads|unanswered|upgrade|waiting)$/)) |
+  (package(x100-mcp) & binary(=builder)) |
   (package(x100-app) & binary(/^(sandboxes|daemon_settings)$/)) |
   (package(x100-tui) & binary(=daemon_settings)) |
   (package(x100-orch) & binary(=merge_review))

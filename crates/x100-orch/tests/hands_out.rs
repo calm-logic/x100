@@ -161,7 +161,7 @@ fn refusals(w: &World, agent: AgentId, tool: &str) -> Vec<Option<String>> {
         .collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_leads_own_files_and_commits_never_reach_main() {
     let w = World::new(Setup::new(SCRIPT)).await;
     let task = w.send("Make the page").await;
@@ -212,7 +212,7 @@ async fn a_leads_own_files_and_commits_never_reach_main() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_delegated_agent_can_edit_files_itself_while_lead_stays_delegate_only() {
     let w = World::new(Setup::new(SCRIPT)).await;
     let task = w.send("Build the API").await;
@@ -231,7 +231,7 @@ async fn a_delegated_agent_can_edit_files_itself_while_lead_stays_delegate_only(
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_lead_and_the_agent_it_starts_both_delegate_to_fresh_agents() {
     let w = World::new(Setup::new(SCRIPT)).await;
     let task = w.send("Make the list").await;

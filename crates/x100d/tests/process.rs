@@ -16,7 +16,7 @@ fn say(project: x100_core::id::ProjectId, body: &str) -> SendChat {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_message_to_the_lead_is_answered_as_events() {
     let env = Env::new();
     let mut daemon = env.spawn();
@@ -104,7 +104,7 @@ async fn a_message_to_the_lead_is_answered_as_events() {
     daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn killing_the_daemon_mid_turn_fails_that_connection_and_ends_the_warm_ones() {
     if common::available::skip_without_sandbox() {
         return;
@@ -235,7 +235,7 @@ async fn killing_the_daemon_mid_turn_fails_that_connection_and_ends_the_warm_one
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn two_clients_see_the_same_events() {
     let env = Env::new();
     let mut daemon = env.spawn();
@@ -271,7 +271,7 @@ async fn two_clients_see_the_same_events() {
     daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_client_that_reconnects_resumes_without_a_gap_or_a_repeat() {
     let env = Env::new();
     let mut daemon = env.spawn();
@@ -339,7 +339,7 @@ async fn a_client_that_reconnects_resumes_without_a_gap_or_a_repeat() {
     daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn closing_every_client_does_not_stop_a_running_turn() {
     let env = Env::new();
     let mut daemon = env.spawn();
@@ -371,7 +371,7 @@ async fn closing_every_client_does_not_stop_a_running_turn() {
     daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_thread_subscription_delivers_a_turns_entries_in_order() {
     use x100_core::thread::{InputKind, ItemBody, ThreadItem, ThreadKey, TurnEnd};
     let env = Env::new();
@@ -473,7 +473,7 @@ async fn the_thread_subscription_delivers_a_turns_entries_in_order() {
     daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_message_soon_after_another_goes_to_the_same_warm_connection() {
     let env = Env::new();
     let mut daemon = env.spawn();
@@ -508,7 +508,7 @@ async fn a_message_soon_after_another_goes_to_the_same_warm_connection() {
     daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_connection_that_fails_is_recorded_with_its_reason_and_its_message_is_kept() {
     use x100_core::run::Failure;
     let env = Env::new();
@@ -579,7 +579,7 @@ async fn a_connection_that_fails_is_recorded_with_its_reason_and_its_message_is_
     daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_tool_call_from_a_connection_is_carried_out_and_recorded() {
     use x100_core::thread::{ItemBody as Item, ThreadKey};
     let env = Env::new();
@@ -633,7 +633,7 @@ fn lines(path: &std::path::Path) -> usize {
     std::fs::read_to_string(path).map_or(0, |s| s.lines().count())
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_crashed_connection_is_reaped_before_its_runs_next_lease_takes_its_message() {
     use x100_core::run::Failure;
     let env = Env::new();
@@ -735,7 +735,7 @@ async fn a_crashed_connection_is_reaped_before_its_runs_next_lease_takes_its_mes
     daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_client_that_finds_no_daemon_starts_one() {
     let env = Env::new();
     let launch = x100_client::Launch {
@@ -770,7 +770,7 @@ async fn a_client_that_finds_no_daemon_starts_one() {
     gone(&[pid as u32]).await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_connection_killed_with_the_daemon_during_its_handshake_is_reaped_on_the_next_start() {
     let env = Env::new();
     let slow = env.dir.path().join("slow-harness.sh");

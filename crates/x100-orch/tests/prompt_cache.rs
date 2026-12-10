@@ -82,7 +82,7 @@ steps = [
     )
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_warm_connection_past_the_share_evicted_on_slot_pressure_starts_fresh() {
     let first = "{ usage = { input = 1000, output = 100, cache_write_short = 500 } },";
     let script =
@@ -117,7 +117,7 @@ async fn a_warm_connection_past_the_share_evicted_on_slot_pressure_starts_fresh(
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn warm_connection_is_evicted_on_slot_pressure_and_resumes_before_cache_expiry() {
     let script = resume_script(false);
     let w = World::new(Setup::new(&script)).await;
@@ -163,7 +163,7 @@ async fn warm_connection_is_evicted_on_slot_pressure_and_resumes_before_cache_ex
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn failed_session_resume_falls_back_to_fresh_cold_start() {
     let script = resume_script(true);
     let w = World::new(Setup::new(&script)).await;
@@ -193,7 +193,7 @@ async fn failed_session_resume_falls_back_to_fresh_cold_start() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn evicted_session_starts_fresh_once_cache_expires() {
     let script = r#"
 [harness]
@@ -272,7 +272,7 @@ steps = [
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn observed_long_cache_write_extends_warm_lifetime_to_one_hour() {
     let script = r#"
 [harness]
@@ -330,7 +330,7 @@ steps = [
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn lead_keeps_builder_selected_model_and_effort_across_followup_turns() {
     use x100_core::effort::Effort;
     use x100_core::harness::ModelName;
@@ -514,7 +514,7 @@ price = {{ input = 5.0, output = 25.0 }}
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn lead_session_persists_while_tasks_are_active_and_closes_when_all_tasks_are_idle() {
     let wake_at = START.as_millis() + 600_000;
     let script = format!(
@@ -597,7 +597,7 @@ steps = [
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn auto_keeps_the_picked_model_until_its_connections_warm_period_ends() {
     use x100_core::effort::Effort;
     use x100_core::harness::ModelName;

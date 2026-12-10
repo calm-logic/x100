@@ -27,7 +27,7 @@ fn ms(d: Duration) -> String {
     format!("{:.1} ms", d.as_secs_f64() * 1000.0)
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "a measurement, run by hand"]
 async fn create_and_start() {
     for (label, backend) in backends().await {
@@ -78,7 +78,7 @@ async fn create_and_start() {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "a measurement, run by hand: several clean builds"]
 async fn workspace_build() {
     let home = PathBuf::from(std::env::var("HOME").unwrap());

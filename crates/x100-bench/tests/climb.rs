@@ -13,7 +13,7 @@ fn close(a: f64, b: f64, what: &str) {
     assert!((a - b).abs() < 1e-9, "{what}: {a} is not {b}");
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_three_arms_run_to_their_budget_and_the_report_draws_each_curve() {
     let Some(browser) = common::skip() else {
         return;

@@ -82,7 +82,7 @@ fn playwright(cache: &Path, browsers: &Path) -> PathBuf {
     prefix
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_leads_sandbox_runs_the_shared_node_sees_the_shared_playwright_and_its_pack_says_so() {
     if skip_without_sandbox() {
         return;

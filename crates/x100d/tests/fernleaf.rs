@@ -181,7 +181,7 @@ fn task(s: &ProjectState, title: &str) -> TaskId {
         .unwrap_or_else(|| panic!("no task {title}"))
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fernleaf_runs_through_the_daemon() {
     let mut run = Run::start().await;
     let project = run.project;
@@ -366,7 +366,7 @@ async fn fernleaf_runs_through_the_daemon() {
     assert!(left.is_empty(), "connections left: {left:?}");
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn runs_list_gives_each_run_under_the_run_that_delegated_it() {
     let mut run = Run::start().await;
     let project = run.project;
@@ -438,7 +438,7 @@ async fn runs_list_gives_each_run_under_the_run_that_delegated_it() {
     run.daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_daemon_on_the_real_clock_refuses_to_move_it() {
     let env = Env::new();
     let mut daemon = env.spawn();

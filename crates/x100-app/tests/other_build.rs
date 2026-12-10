@@ -1,5 +1,7 @@
 #[path = "../../x100-proto/tests/common/old_daemon.rs"]
 mod old_daemon;
+#[path = "../../x100d/tests/common/runtime.rs"]
+mod test_runtime;
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -16,7 +18,7 @@ fn a_daemon_of_another_build_is_named_where_the_projects_would_be() {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("x100d.sock");
     old_daemon(&socket);
-    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let runtime = test_runtime::runtime();
     let (client, ready) = {
         let _inside = runtime.enter();
         Client::start(Options::new(&socket, "x100-app"))

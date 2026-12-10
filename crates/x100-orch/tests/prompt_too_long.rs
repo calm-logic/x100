@@ -165,7 +165,7 @@ fn nothing_held(w: &World) {
     });
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_prompt_too_long_holds_nothing_and_the_next_connection_has_a_wider_window() {
     let w = world(true).await;
     w.send("Start: big-prompt").await;
@@ -188,7 +188,7 @@ async fn a_prompt_too_long_holds_nothing_and_the_next_connection_has_a_wider_win
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn with_no_wider_model_each_connection_gets_less_and_the_third_refusal_holds_the_agent() {
     let w = world(false).await;
     w.send("Start: too-big").await;
@@ -254,7 +254,7 @@ steps = [{{ fail = "usage_limit", detail = "You've hit your 5-hour limit \u00b7 
     )
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_limit_whose_hold_did_not_keep_its_pair_out_counts_and_holds_the_agent() {
     let script = limited();
     let only = [0];
@@ -364,7 +364,7 @@ repeat = true
 steps = [{ text = "Noted." }]
 "#;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_item_that_does_not_fit_in_a_turn_waits_for_the_next_and_is_not_lost() {
     let gates = tempfile::tempdir().unwrap();
     let gate = gates.path().join("gate");

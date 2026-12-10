@@ -144,7 +144,7 @@ fn comments(s: &ProjectState, on: Target) -> Vec<(Party, Option<CommentId>, Stri
         .collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_comment_on_a_story_and_one_on_a_file_each_wake_the_owner_who_answers_in_the_thread() {
     let w = World::new(Setup::new(SCRIPT)).await;
     w.send("Build the waitlist").await;
@@ -271,7 +271,7 @@ async fn a_comment_on_a_story_and_one_on_a_file_each_wake_the_owner_who_answers_
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_post_and_a_report_made_through_the_tools_land_in_task_streams_and_chatter_stays_in_runs()
 {
     use x100_core::thread::{ItemBody, ThreadKind};

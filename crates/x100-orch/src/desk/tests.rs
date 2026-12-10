@@ -27,7 +27,7 @@ fn note(call: &ToolCall) -> Option<&str> {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_close_waits_for_a_call_admitted_before_it_which_takes_effect_once() {
     let f = fernleaf();
     let dir = tempfile::tempdir().unwrap();
@@ -140,7 +140,7 @@ fn names_specs(schema: &serde_json::Value) -> bool {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn with_specs_off_no_tool_offers_a_specs_field_and_turning_them_on_offers_it_again() {
     use x100_core::party::Actor;
     use x100_core::project::SettingChange;

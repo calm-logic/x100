@@ -195,7 +195,7 @@ async fn saw_in_transcript(
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn jev_routes_follow_up_turn_effort_and_runs_classify_batch() {
     let mut r = Rig::start().await;
     let project = create_project(&r.client, &r.env, "jev-route").await;
@@ -312,7 +312,7 @@ async fn jev_routes_follow_up_turn_effort_and_runs_classify_batch() {
     r.daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn jev_suppresses_fyi_worker_comment_wake() {
     let mut r = Rig::start().await;
     let project = create_project(&r.client, &r.env, "jev-comment").await;
@@ -385,7 +385,7 @@ async fn jev_suppresses_fyi_worker_comment_wake() {
     r.daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn jev_auto_retries_flaky_merge_check_once_and_lands() {
     let mut r = Rig::start().await;
     let project = create_project(&r.client, &r.env, "jev-flake").await;

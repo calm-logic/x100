@@ -11,7 +11,7 @@ use x100_core::credential::Projects;
 use x100_core::integration::{GitHubWay, HomeboxWay};
 use x100_proto::{ErrorCode, GitHubConnecting, GitHubMethod, Integration};
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn use_local_is_offered_first_and_connects_with_no_key_typed() {
     let mut r = Rig::start(Has {
         local: true,
@@ -83,7 +83,7 @@ async fn use_local_is_offered_first_and_connects_with_no_key_typed() {
     r.daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn without_a_local_homebox_the_builder_gives_a_host_and_a_key() {
     let mut r = Rig::start(Has {
         local: false,
@@ -164,7 +164,7 @@ async fn without_a_local_homebox_the_builder_gives_a_host_and_a_key() {
     r.daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_project_is_linked_from_settings_and_by_the_lead_by_name_and_the_link_survives_a_restart()
 {
     let mut r = Rig::start(Has {
@@ -227,7 +227,7 @@ async fn a_project_is_linked_from_settings_and_by_the_lead_by_name_and_the_link_
     r.daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn without_github_a_deploy_is_refused_with_the_reason() {
     let mut r = Rig::start(Has {
         local: true,
@@ -262,7 +262,7 @@ async fn without_github_a_deploy_is_refused_with_the_reason() {
     r.daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_deploy_from_the_chat_waits_for_approve_and_the_lead_is_told_the_address_or_why_not() {
     let mut r = Rig::start(Has {
         local: true,
@@ -379,7 +379,7 @@ async fn a_deploy_from_the_chat_waits_for_approve_and_the_lead_is_told_the_addre
     r.daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_project_with_no_repository_is_published_added_linked_and_deployed() {
     let mut r = Rig::start(Has {
         local: true,
@@ -454,7 +454,7 @@ async fn a_project_with_no_repository_is_published_added_linked_and_deployed() {
     r.daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn remote_repo_toggle_creates_private_repo_once_and_auto_pulls_and_pushes() {
     let mut r = Rig::start(Has {
         local: true,
@@ -596,7 +596,7 @@ async fn remote_repo_toggle_creates_private_repo_once_and_auto_pulls_and_pushes(
     r.daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_change_asked_with_its_deploy_is_deployed_once_it_is_on_main() {
     let mut r = Rig::start(Has {
         local: true,
@@ -646,7 +646,7 @@ async fn a_change_asked_with_its_deploy_is_deployed_once_it_is_on_main() {
     r.daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn both_auto_deploy_settings_follow_the_rule_and_never_deploy_twice() {
     let mut r = Rig::start(Has {
         local: true,
@@ -690,7 +690,7 @@ async fn both_auto_deploy_settings_follow_the_rule_and_never_deploy_twice() {
     r.daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_deploy_cut_off_by_the_daemon_stopping_fails_when_it_starts_again() {
     let mut r = Rig::start(Has {
         local: true,
@@ -744,7 +744,7 @@ async fn a_deploy_cut_off_by_the_daemon_stopping_fails_when_it_starts_again() {
     r.daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn archive_unarchive_and_delete_project_respects_remote_cleanup_scope() {
     let mut r = Rig::start(Has {
         local: true,

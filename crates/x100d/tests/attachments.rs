@@ -102,7 +102,7 @@ async fn start_packs(
         .collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_builders_attachments_reach_agents_with_their_ids_and_are_passed_on() {
     let env = Env::new();
     std::fs::write(env.scripts.join("fake.toml"), SCRIPT).unwrap();

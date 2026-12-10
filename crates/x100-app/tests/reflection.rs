@@ -1,3 +1,5 @@
+#[path = "../../x100d/tests/common/runtime.rs"]
+mod test_runtime;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -147,7 +149,7 @@ fn an_agents_page_lists_skills_and_events_with_no_memory_pane() {
     assert!(Pane::ALL.iter().all(|(_, name, _)| *name != "Memory"));
 
     let mut cx = TestAppContext::single();
-    let rt = tokio::runtime::Runtime::new().unwrap();
+    let rt = test_runtime::runtime();
     let w = Arc::new(world());
     let asked = Arc::new(Mutex::new(Vec::new()));
     let dir = tempfile::tempdir().unwrap();

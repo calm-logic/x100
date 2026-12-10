@@ -301,7 +301,7 @@ async fn held(w: &World) -> TaskId {
     task(&w.state(), "Write the site")
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_held_merge_shows_its_diff_and_lands_on_approve_and_not_before() {
     let script = script(FIRST);
     let w = World::new(Setup::new(&script)).await;
@@ -380,7 +380,7 @@ async fn a_held_merge_shows_its_diff_and_lands_on_approve_and_not_before() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_merge_the_gate_has_not_ruled_on_never_reads_as_landing_event_by_event() {
     let script = script(FIRST);
     let w = World::new(Setup::new(&script)).await;
@@ -415,7 +415,7 @@ async fn a_merge_the_gate_has_not_ruled_on_never_reads_as_landing_event_by_event
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_line_comment_reaches_the_worker_and_its_next_report_carries_the_change() {
     let script = script(FIRST);
     let w = World::new(Setup::new(&script)).await;
@@ -538,7 +538,7 @@ async fn a_line_comment_reaches_the_worker_and_its_next_report_carries_the_chang
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_failing_check_stops_the_landing_and_the_worker_is_told_why() {
     let script = script(FIRST);
     let w = World::new(Setup::new(&script)).await;
@@ -590,7 +590,7 @@ async fn a_failing_check_stops_the_landing_and_the_worker_is_told_why() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_checks_whole_output_is_kept_as_a_file_of_the_project_its_end_alone_in_the_log() {
     let script = script(FIRST);
     let w = World::new(Setup::new(&script)).await;
@@ -651,7 +651,7 @@ async fn a_checks_whole_output_is_kept_as_a_file_of_the_project_its_end_alone_in
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_passing_check_lets_the_landing_through() {
     let script = script(FIRST);
     let w = World::new(Setup::new(&script)).await;
@@ -698,7 +698,7 @@ async fn a_passing_check_lets_the_landing_through() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_check_that_times_out_or_cannot_start_is_the_builders_and_runs_again_on_request() {
     let script = script(FIRST);
     let w = World::new(Setup::new(&script)).await;
@@ -808,7 +808,7 @@ const BUILDS: &str = r##"
   { write = ".gitignore", content = "target/\n" },
   { write = "target/site.o", content = "built" },"##;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_idle_workers_build_output_goes_once_its_work_merges() {
     let script = script_with(FIRST, SECOND, BUILDS);
     let w = World::new(Setup::new(&script)).await;
@@ -858,7 +858,7 @@ steps = [{ stall = true }]
     script_with(FIRST, SECOND, BUILDS).replacen("[[turn]]", busy, 1)
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_workers_merged_task_frees_its_build_output_while_it_holds_another_task() {
     let script = second_task_script();
     let w = World::new(Setup::new(&script)).await;
@@ -894,7 +894,7 @@ async fn a_workers_merged_task_frees_its_build_output_while_it_holds_another_tas
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_workers_build_output_stays_while_it_runs_a_process() {
     let script = script_with(FIRST, SECOND, BUILDS);
     let w = World::new(Setup::new(&script)).await;
@@ -945,7 +945,7 @@ async fn a_workers_build_output_stays_while_it_runs_a_process() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_repositorys_rules_reach_every_roles_start_pack() {
     let script = script(FIRST);
     let w = World::new(Setup::new(&script)).await;
@@ -977,7 +977,7 @@ async fn the_repositorys_rules_reach_every_roles_start_pack() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_check_waits_for_the_disk_floor_and_the_build_room_and_starts_once_there_is_room() {
     let script = script(FIRST);
     let mut setup = Setup::new(&script);
@@ -1031,7 +1031,7 @@ async fn a_check_waits_for_the_disk_floor_and_the_build_room_and_starts_once_the
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_check_runs_on_the_tree_the_merge_would_make() {
     let script = script(FIRST);
     let w = World::new(Setup::new(&script)).await;
@@ -1154,7 +1154,7 @@ async fn runs_when_the_check_changed_under_review(before: CheckAs, after: CheckA
     runs
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_pass_without_the_network_does_not_count_for_the_check_with_it() {
     let limit = Duration::from_secs(60);
     assert_eq!(
@@ -1163,7 +1163,7 @@ async fn a_pass_without_the_network_does_not_count_for_the_check_with_it() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_pass_with_the_network_does_not_count_for_the_check_without_it() {
     let limit = Duration::from_secs(60);
     assert_eq!(
@@ -1172,7 +1172,7 @@ async fn a_pass_with_the_network_does_not_count_for_the_check_without_it() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_pass_in_another_directory_does_not_count() {
     let limit = Duration::from_secs(60);
     assert_eq!(
@@ -1181,7 +1181,7 @@ async fn a_pass_in_another_directory_does_not_count() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_pass_counts_under_another_time_limit() {
     assert_eq!(
         runs_when_the_check_changed_under_review(
@@ -1193,7 +1193,7 @@ async fn a_pass_counts_under_another_time_limit() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_merge_is_not_started_in_a_pause_and_a_running_check_is_let_end() {
     let script = script(FIRST);
     let w = World::new(Setup::new(&script)).await;
@@ -1237,7 +1237,7 @@ async fn a_merge_is_not_started_in_a_pause_and_a_running_check_is_let_end() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_daemon_stopped_after_approve_lands_the_merge_once() {
     let script = script(FIRST);
     let mut w = World::new(Setup::new(&script)).await;
@@ -1264,7 +1264,7 @@ async fn a_daemon_stopped_after_approve_lands_the_merge_once() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_merge_that_landed_before_its_record_is_recorded_once_and_not_merged_again() {
     let script = script(FIRST);
     let mut w = World::new(Setup::new(&script)).await;
@@ -1288,7 +1288,7 @@ async fn a_merge_that_landed_before_its_record_is_recorded_once_and_not_merged_a
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_held_merge_whose_worker_is_retired_still_lands_on_approve() {
     let script = script(FIRST);
     let w = World::new(Setup::new(&script)).await;
@@ -1438,7 +1438,7 @@ fn seq_of(w: &World, task: TaskId, is: impl Fn(&TaskEvent) -> bool) -> u64 {
         .expect("the event is in the log")
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_check_on_every_merge_tells_the_worker_why_and_its_delegator_waits_for_the_work() {
     let script = every_merge_script();
     let w = World::new(Setup::new(&script)).await;
@@ -1561,7 +1561,7 @@ async fn comment_on(
     *c.at.expect("on a line")
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_line_reaches_its_writer_whichever_pass_of_its_task_wrote_it() {
     let script = script_with(FIRST, THIRD, "");
     let w = World::new(Setup::new(&script)).await;
@@ -1601,7 +1601,7 @@ async fn a_line_reaches_its_writer_whichever_pass_of_its_task_wrote_it() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_comment_on_a_removed_line_reaches_the_agent_whose_task_removed_it() {
     let before = r##"
   { write = "README.md", content = "# Fernleaf\n" },"##;
@@ -1750,7 +1750,7 @@ steps = [{{ text = "noted: {{{{input}}}}" }}]
     )
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn checks_of_merges_into_the_same_branch_run_one_after_another_on_what_landed() {
     let script = one_delegator_two_workers_script();
     let w = World::new(Setup::new(&script)).await;
@@ -1827,7 +1827,7 @@ fn remade(s: &ProjectState, task: TaskId) -> Vec<x100_core::review::Remade> {
         .collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_approved_merge_made_again_with_another_change_is_held_again_and_lands_once_approved() {
     let (w, task) = held_with_readme().await;
     let reviewed = candidate(&w.state(), task);
@@ -1896,7 +1896,7 @@ async fn an_approved_merge_made_again_with_another_change_is_held_again_and_land
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_approved_merge_made_again_with_the_same_change_lands_once_and_says_main_moved() {
     let (w, task) = held_with_readme().await;
     let reviewed = candidate(&w.state(), task);
@@ -1991,17 +1991,17 @@ async fn two_held_merges_approved_in_turn(order: [&str; 2]) {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn two_held_landings_approved_site_first_land_one_on_the_other() {
     two_held_merges_approved_in_turn(["Write the site", "Write the copy"]).await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn two_held_landings_approved_copy_first_land_one_on_the_other() {
     two_held_merges_approved_in_turn(["Write the copy", "Write the site"]).await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_daemon_stopped_between_the_merge_made_again_and_its_new_hold_holds_it_on_the_next_start()
 {
     let (mut w, task) = held_with_readme().await;
@@ -2102,7 +2102,7 @@ fn accept_reply(w: &World) -> String {
         .expect("its reply")
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_accept_whose_merge_landed_says_so_and_does_not_say_to_wait() {
     let script = script(FIRST);
     let w = World::new(Setup::new(&script)).await;
@@ -2209,7 +2209,7 @@ async fn a_running_check_changed_to(then: Option<&str>) -> (World, TaskId, Strin
     (w, task, marks)
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_running_check_whose_command_changed_is_stopped_and_the_new_one_decides() {
     let (w, task, marks) = a_running_check_changed_to(Some("echo new")).await;
     assert_eq!(marks, "new\n", "the first command never finished");
@@ -2222,7 +2222,7 @@ async fn a_running_check_whose_command_changed_is_stopped_and_the_new_one_decide
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_running_check_cleared_is_stopped_and_its_result_never_recorded() {
     let (w, task, marks) = a_running_check_changed_to(None).await;
     assert_eq!(marks, "", "the first command never finished");

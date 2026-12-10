@@ -93,7 +93,7 @@ fn leases_of(s: &ProjectState, agent: AgentId) -> Vec<LeaseRecord> {
         .collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_follow_up_goes_to_a_fresh_agent_and_the_first_agents_lease_ends_with_its_assignment() {
     let w = World::new(Setup::new(SCRIPT)).await;
     w.send("Fix the defects").await;

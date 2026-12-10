@@ -169,7 +169,7 @@ async fn world() -> World {
     World::new(Setup::new(SCRIPT)).await
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_lead_that_never_answers_is_reminded_up_to_the_limit_then_the_builder_is_told() {
     let w = world().await;
     let asked = w.say("Add a search box, please.").await;
@@ -196,7 +196,7 @@ async fn a_lead_that_never_answers_is_reminded_up_to_the_limit_then_the_builder_
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_message_that_needs_no_reply_is_never_unanswered() {
     let w = world().await;
     let told = w.say("The check passed on main.\nNo reply needed.").await;
@@ -209,7 +209,7 @@ async fn a_message_that_needs_no_reply_is_never_unanswered() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_reminded_lead_is_never_idle_while_its_reminder_waits() {
     let w = world().await;
     w.say("Add a search box, please.").await;
@@ -251,7 +251,7 @@ async fn a_reminded_lead_is_never_idle_while_its_reminder_waits() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_second_message_before_the_first_is_handled_does_not_double_the_reminders() {
     let w = world().await;
     let footer = w.say("Add a footer.").await;
@@ -278,7 +278,7 @@ async fn a_second_message_before_the_first_is_handled_does_not_double_the_remind
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_message_that_arrives_during_a_turn_is_judged_by_the_turn_that_reads_it() {
     let w = world().await;
     w.say("What colour is the button?").await;
@@ -304,7 +304,7 @@ async fn a_message_that_arrives_during_a_turn_is_judged_by_the_turn_that_reads_i
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_message_that_joins_work_the_lead_holds_brings_no_reminder() {
     let w = world().await;
     w.send("Build the waitlist").await;
@@ -334,7 +334,7 @@ async fn a_message_that_joins_work_the_lead_holds_brings_no_reminder() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_message_no_turn_was_given_is_never_brought_up() {
     let w = world().await;
     let message = MessageId::from_u128(5);

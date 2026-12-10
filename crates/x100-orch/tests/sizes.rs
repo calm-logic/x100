@@ -97,7 +97,7 @@ fn refusals(w: &World, agent: x100_core::id::AgentId) -> Vec<String> {
         .collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_size_is_set_at_raise_and_delegate_and_changed_only_by_the_delegator_or_the_builder() {
     let w = World::new(Setup::new(SCRIPT)).await;
     w.send("Build the waitlist").await;

@@ -279,7 +279,7 @@ async fn said(client: &Client, p: &Project, needle: &str) -> (Lease, String) {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn at_high_risk_only_a_deploy_waits_for_the_builder_and_the_rest_goes_through() {
     if common::available::skip_without_sandbox() {
         return;
@@ -496,7 +496,7 @@ async fn at_high_risk_only_a_deploy_waits_for_the_builder_and_the_rest_goes_thro
     daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_level_decides_what_waits() {
     if common::available::skip_without_sandbox() {
         return;
@@ -554,7 +554,7 @@ async fn the_level_decides_what_waits() {
     daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_git_fetch_goes_through_a_push_is_held_and_each_line_names_its_path() {
     if common::available::skip_without_sandbox() {
         return;
@@ -658,7 +658,7 @@ async fn a_git_fetch_goes_through_a_push_is_held_and_each_line_names_its_path() 
     daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_held_action_survives_a_restart_and_can_be_decided() {
     if common::available::skip_without_sandbox() {
         return;

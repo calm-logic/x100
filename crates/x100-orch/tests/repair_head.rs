@@ -29,7 +29,7 @@ when={start_pack_contains="NAME: Tech",input_contains="A task for you: Check"}
 steps=[{run="sleep 600"}]
 "#;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cold_connection_receives_the_unresolved_head_note_and_keeps_its_work() {
     let mut w = World::new(Setup::new(SCRIPT)).await;
     w.send("Delegate the check").await;

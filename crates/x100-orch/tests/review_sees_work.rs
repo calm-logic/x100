@@ -91,7 +91,7 @@ fn reads(w: &World, delegator: x100_core::id::AgentId) -> Vec<String> {
         .collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_delegator_reviewing_its_workers_report_sees_the_merge_request_and_reads_it() {
     let w = World::new(Setup::new(SCRIPT)).await;
     w.send("Convert files").await;

@@ -207,7 +207,7 @@ async fn uses(client: &Client, project: ProjectId) -> Vec<(String, UseOutcome)> 
         .collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_reference_works_only_where_allowed_and_the_value_is_found_nowhere() {
     if common::available::skip_without_sandbox() {
         return;
@@ -384,7 +384,7 @@ async fn a_reference_works_only_where_allowed_and_the_value_is_found_nowhere() {
     assert!(found.is_empty(), "{found:?}");
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_credential_added_for_one_project_is_kept_in_that_projects_vault() {
     let env = Env::new();
     std::fs::write(env.scripts.join("fake.toml"), SCRIPT).unwrap();

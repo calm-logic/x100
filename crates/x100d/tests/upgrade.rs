@@ -294,7 +294,7 @@ fn turns_started(events: &[ProjectEvent]) -> usize {
         .count()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_turn_running_when_the_program_is_replaced_ends_before_the_daemon_moves_onto_it() {
     let env = Env::new();
     let install = Install::new(&env);
@@ -357,7 +357,7 @@ async fn a_turn_running_when_the_program_is_replaced_ends_before_the_daemon_move
     again.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn with_a_client_and_no_turn_the_daemon_moves_at_once_and_the_client_follows_it() {
     let env = Env::new();
     let install = Install::new(&env);
@@ -397,7 +397,7 @@ async fn with_a_client_and_no_turn_the_daemon_moves_at_once_and_the_client_follo
     successor.stop().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn installing_the_same_program_again_leaves_the_daemon_where_it_is() {
     let env = Env::new();
     let install = Install::new(&env);
@@ -425,7 +425,7 @@ async fn installing_the_same_program_again_leaves_the_daemon_where_it_is() {
     successor.stop().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_client_whose_daemon_moves_onto_another_build_says_so() {
     let env = Env::new();
     let install = Install::new(&env);
@@ -459,7 +459,7 @@ async fn a_client_whose_daemon_moves_onto_another_build_says_so() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_turn_that_never_ends_lets_the_drain_end_it_and_no_turn_starts_meanwhile() {
     let env = Env::new();
     let install = Install::new(&env);
@@ -528,7 +528,7 @@ async fn a_turn_that_never_ends_lets_the_drain_end_it_and_no_turn_starts_meanwhi
     successor.stop().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_held_wait_ends_its_turn_when_the_daemon_drains() {
     let env = Env::new();
     let install = Install::new(&env);
@@ -583,7 +583,7 @@ async fn a_held_wait_ends_its_turn_when_the_daemon_drains() {
     successor.stop().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_after_merge_command_that_installs_the_daemon_is_recorded_once_by_the_new_one() {
     let env = Env::new();
     let install = Install::new(&env);

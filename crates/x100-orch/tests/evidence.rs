@@ -84,7 +84,7 @@ repeat = true
 steps = [{ text = "noted" }]
 "##;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_page_is_reported_only_with_its_recording_which_is_a_file_of_its_task() {
     let w = World::new(Setup::new(SCRIPT)).await;
     let stand = Arc::new(Stand::default());
@@ -194,7 +194,7 @@ async fn a_page_is_reported_only_with_its_recording_which_is_a_file_of_its_task(
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn without_a_recorder_the_call_fails_and_the_reason_reaches_the_builders_task() {
     const ALONE: &str = r##"
 [harness]
@@ -304,7 +304,7 @@ steps = [{ text = "noted" }]
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn atomic_comment_with_evidence_and_review_request_sends_one_notification() {
     use x100_core::agent::AgentEvent;
     use x100_core::inbox::InboxItem;

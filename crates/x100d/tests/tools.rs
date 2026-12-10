@@ -22,7 +22,7 @@ async fn post(url: &str, path: &str, token: &str, body: Value) -> std::io::Resul
     Ok(answer)
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_daemon_serves_its_tools_on_loopback_and_refuses_strangers() {
     let env = Env::new();
     let config = env.config();

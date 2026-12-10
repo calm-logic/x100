@@ -22,7 +22,7 @@ struct Open {
 }
 
 fn open(world: scripted::World, width: u16, height: u16) -> Open {
-    let rt = tokio::runtime::Runtime::new().unwrap();
+    let rt = common::test_runtime::runtime();
     let dir = tempfile::tempdir().unwrap();
     let world = Arc::new(world);
     let client = scripted::start(&rt, &dir, &world);

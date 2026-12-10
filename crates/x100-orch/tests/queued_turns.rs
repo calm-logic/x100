@@ -154,7 +154,7 @@ async fn lead_queued_behind_dev(script: &str, go: &std::path::Path) -> (World, A
     (w, dev)
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_turn_queued_on_a_full_login_starts_once_the_connection_holding_it_ends() {
     let gate = tempfile::tempdir().unwrap();
     let go = gate.path().join("go");
@@ -174,7 +174,7 @@ async fn a_turn_queued_on_a_full_login_starts_once_the_connection_holding_it_end
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_turn_queued_on_a_full_login_starts_once_the_connection_holding_it_goes_warm() {
     let gate = tempfile::tempdir().unwrap();
     let go = gate.path().join("go");
@@ -196,7 +196,7 @@ async fn a_turn_queued_on_a_full_login_starts_once_the_connection_holding_it_goe
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_wait_that_runs_out_starts_the_agents_turn() {
     let deadline = millis(START + HOUR);
     let far = millis(START + 30 * 24 * HOUR);

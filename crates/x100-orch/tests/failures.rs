@@ -199,7 +199,7 @@ fn reached_delegator(w: &World, task: TaskId) -> bool {
             if *agent == delegator && *t == task))
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_task_whose_connection_crashes_is_finished_by_the_next_and_reported() {
     let (w, brief) = delegate("crash-once").await;
     w.settle().await;
@@ -280,7 +280,7 @@ async fn a_task_whose_connection_crashes_is_finished_by_the_next_and_reported() 
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_worker_whose_connections_keep_crashing_is_held_with_its_task_and_tries_again_on_news() {
     let setup = Setup::new(SCRIPT);
     let cool_off = setup.settings.cool_off;
@@ -378,7 +378,7 @@ async fn a_worker_whose_connections_keep_crashing_is_held_with_its_task_and_trie
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn three_starts_never_accepted_while_the_daemon_runs_hold_the_worker_and_tell_its_delegator_once()
  {
     let w = World::new(Setup::new(SCRIPT)).await;
@@ -409,7 +409,7 @@ async fn three_starts_never_accepted_while_the_daemon_runs_hold_the_worker_and_t
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_worker_that_cannot_start_is_held_its_delegator_told_and_it_starts_once_mended() {
     let setup = Setup::new(SCRIPT);
     let cool_off = setup.settings.cool_off;
@@ -500,7 +500,7 @@ async fn a_worker_that_cannot_start_is_held_its_delegator_told_and_it_starts_onc
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_task_never_reported_nor_waited_on_is_nudged_then_reported_failed() {
     let (w, brief) = delegate("never-finish").await;
     w.settle().await;
@@ -555,7 +555,7 @@ async fn settled_running(w: &World, expected: usize) -> Option<usize> {
     running
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_connection_is_crossed_off_the_process_list_before_its_end_is_logged() {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex, mpsc};

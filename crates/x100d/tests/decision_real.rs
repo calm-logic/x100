@@ -119,19 +119,19 @@ async fn one_real_call(provider: DecisionProvider, name: &str) {
     daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "a real call to Gemini on the builder's key"]
 async fn gemini() {
     one_real_call(DecisionProvider::Gemini, "gemini").await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "a real call to OpenAI on the builder's key"]
 async fn openai() {
     one_real_call(DecisionProvider::OpenAi, "openai").await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "a real call to Jev on the builder's key"]
 async fn jev() {
     one_real_call(DecisionProvider::Jev, "jev").await;

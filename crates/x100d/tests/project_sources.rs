@@ -21,7 +21,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8(out.stdout).unwrap().trim().into()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn sources_are_ready_on_return_and_creation_spends_no_turn() {
     let env = Env::new();
     let bin = env.dir.path().join("bin");
@@ -173,7 +173,7 @@ esac
     daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_local_folder_commits_eligible_files_and_keeps_ignored_files_untracked() {
     let env = Env::new();
     let mut daemon = env.spawn();
@@ -205,7 +205,7 @@ async fn a_local_folder_commits_eligible_files_and_keeps_ignored_files_untracked
     daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_local_repository_keeps_its_branch_and_existing_history() {
     let env = Env::new();
     let local = env.dir.path().join("local");
@@ -244,7 +244,7 @@ async fn a_local_repository_keeps_its_branch_and_existing_history() {
     daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn creation_without_a_harness_is_unavailable_before_preparing_the_source() {
     let env = Env::new();
     std::fs::remove_file(env.scripts.join("fake.toml")).unwrap();

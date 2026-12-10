@@ -14,7 +14,7 @@ fn median(mut v: Vec<Duration>) -> Duration {
     v[v.len() / 2]
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "a measurement, slow and only worth reading by hand"]
 async fn a_brief_to_the_first_output_with_and_without_the_sandbox() {
     let env = Env::new();

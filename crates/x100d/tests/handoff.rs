@@ -68,7 +68,7 @@ fn takeover_of(why: &LeaseStart) -> (HandoffCause, InFlight) {
     (h.cause.clone(), h.in_flight.clone())
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_killed_connection_is_taken_over_by_the_other_provider_which_finishes_the_task() {
     let turns = format!(
         "{}{HELPED}{}{KILL}",
@@ -239,7 +239,7 @@ steps = [
 ]
 "#;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_daemon_call_in_flight_when_its_connection_dies_takes_effect_once() {
     let turns = format!(
         "{}{}{INFLIGHT}",
@@ -311,7 +311,7 @@ steps = [
 ]
 "#;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_call_from_a_crashed_lease_is_refused_naming_the_runs_live_generation() {
     let turns = format!(
         "{}{}{REPLACED}",
@@ -392,7 +392,7 @@ when = { input_contains = "A task for you: SCENARIO STALL" }
 steps = [{ text = "going quiet" }, { stall = true }]
 "#;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_stalled_connection_is_replaced_once_the_stall_timeout_passes() {
     let turns = format!(
         "{}{}{STALL}",

@@ -48,7 +48,7 @@ repeat = true
 steps = [{text = "Noted."}]
 "#;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_lead_reads_mid_turn_creations_and_delegates_only_the_unassigned_issue() {
     let w = World::new(Setup::new(SCRIPT)).await;
     w.say("Prepare for incoming issues").await;

@@ -394,7 +394,7 @@ async fn stop_and_check_nothing_is_left(mut r: Real, project: ProjectId, pids: &
     assert_eq!(r.provider.unused(), 0, "every scripted reply was asked for");
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_brief_runs_on_claude_codes_terminal_and_is_followed_live() {
     let Some(r) = Real::start(Program::Claude).await else {
         return;
@@ -510,7 +510,7 @@ fn codex_replies(task: TaskId) -> Vec<Reply> {
     ]
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_brief_runs_on_codexs_terminal_and_is_followed_live() {
     let Some(r) = Real::start(Program::Codex).await else {
         return;
@@ -544,7 +544,7 @@ async fn a_brief_runs_on_codexs_terminal_and_is_followed_live() {
     stop_and_check_nothing_is_left(r, ran.project, &pids).await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_codex_terminal_connection_left_by_a_killed_daemon_is_gone_after_a_restart() {
     let Some(mut r) = Real::start(Program::Codex).await else {
         return;
@@ -575,7 +575,7 @@ async fn a_codex_terminal_connection_left_by_a_killed_daemon_is_gone_after_a_res
     stop_and_check_nothing_is_left(r, ran.project, &pids).await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_terminal_harness_whose_login_is_missing_is_passed_over_and_a_new_project_runs_on_logins()
 {
     let Some(mut r) = Real::start(Program::Claude).await else {

@@ -129,7 +129,7 @@ fn started(w: &World) -> Vec<String> {
     seen
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn queued_agents_start_in_priority_order_though_the_clock_passes_the_reset_mid_pass() {
     let w = World::new(Setup::new(SCRIPT)).await;
     w.send("Start: go").await;

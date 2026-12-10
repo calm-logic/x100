@@ -51,7 +51,7 @@ steps = [
 ]
 "#;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn three_failures_in_a_row_hold_the_agent_with_its_task_and_list_it() {
     let turns = format!("{}{THREE}", set_up("THREE"));
     let rig = Rig::start("three", &turns).await;
@@ -165,7 +165,7 @@ steps = [
 ]
 "#;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn killing_the_daemon_mid_task_every_working_agent_carries_on_after_the_restart() {
     let turns = format!("{}{RESTART}", set_up("RESTART"));
     let mut rig = Rig::start("restart", &turns).await;

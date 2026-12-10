@@ -48,8 +48,9 @@ Linux without a user systemd instance, invoke it with `X100_TEST_IN_SCOPE=1`.
 `.config/nextest.toml` runs four tests at a time, with test groups that cap the heavy ones:
 installed `claude` and `codex` programs in a terminal (`real-cli`, 2), Chromium (`browser`, 1),
 the terminal and desktop clients, each with a daemon and a replayed script (`tui` and `app`,
-2 each), bubblewrap and Docker sandboxes (`sandbox`, 2) and tests that wait on the wall clock
-(`real-clock`, 2). A test is put in a group because it failed under the full run and passed with
+2 each), bubblewrap and Docker sandboxes, including the daemon tests whose fake connections run in
+bubblewrap (`sandbox`, 2), and tests that wait on the wall clock (`real-clock`, 2). A tokio test
+runtime has two worker threads, as `#[tokio::test(flavor = "multi_thread", worker_threads = 2)]`. A test is put in a group because it failed under the full run and passed with
 fewer beside it, never to hide a failure: nothing retries. Tests of the crates that only write
 to their own temporary folder run it on tmpfs through `scripts/test-tmpfs.sh` where the host has
 one. The stores sync every commit, and on WSL2's disk a sync takes milliseconds, so one

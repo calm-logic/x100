@@ -259,7 +259,7 @@ async fn session(script: &str) -> Session {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_builder_adds_edits_and_removes_an_environment_http_capability() {
     let Session {
         daemon,
@@ -362,7 +362,7 @@ async fn the_builder_adds_edits_and_removes_an_environment_http_capability() {
     let _ = server.wait().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_builder_runs_a_project_over_mcp() {
     let Session {
         daemon,
@@ -765,7 +765,7 @@ async fn wait_for(mcp: &Mcp, until: &str, needle: &str) -> String {
 
 const REVIEW: &str = include_str!("../../x100-app/screenshots/review.toml");
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_merge_is_read_commented_on_sent_back_and_approved_over_mcp() {
     let Session {
         daemon,
@@ -954,7 +954,7 @@ fn line_of(text: &str, field: x100_client::daemon_settings::Field) -> String {
         .to_owned()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_daemons_settings_are_read_and_changed_over_mcp() {
     use x100_client::daemon_settings::{Field, Group, decision, rows};
     let Session {
@@ -1100,7 +1100,7 @@ fn code_in(text: &str) -> String {
     text[at..].split('"').next().expect("a code").to_owned()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_unsafe_switch_never_turns_on_in_one_call_over_mcp() {
     use x100_client::daemon_settings::Field;
     let Session {
@@ -1180,7 +1180,7 @@ async fn an_unsafe_switch_never_turns_on_in_one_call_over_mcp() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_after_merge_command_on_the_host_is_set_only_with_its_code_over_mcp() {
     let Session {
         daemon: _daemon,
@@ -1310,7 +1310,7 @@ fn mcp_waiting(inbox: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_terminal_and_mcp_list_the_same_waiting_items() {
     let Session {
         daemon,
@@ -1370,7 +1370,7 @@ repeat = true
 steps = [{ text = "noted" }]
 "##;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn every_question_the_lead_asks_waits_until_the_builder_answers_it() {
     let Session {
         daemon,
@@ -1443,7 +1443,7 @@ async fn every_question_the_lead_asks_waits_until_the_builder_answers_it() {
     let _ = server.wait().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_daemon_gone_or_of_another_build_is_never_answered_from_the_last_snapshot() {
     let Session {
         mut daemon,
@@ -1554,7 +1554,7 @@ repeat = true
 steps = [{ text = "noted" }]
 "##;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_file_sent_over_mcp_reaches_the_lead_with_its_id() {
     let Session {
         daemon,
@@ -1651,7 +1651,7 @@ async fn pick_line(mcp: &Mcp, needle: &str) -> String {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn send_fixes_subagents_to_the_chat_pick_and_settings_says_so() {
     let Session {
         daemon: _daemon,
@@ -1720,7 +1720,7 @@ fn dump(client: &Client, project: x100_core::id::ProjectId) -> String {
     format!("{:?}", client.project(project))
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mcp_pages_keep_a_runs_reference_and_increase_its_count() {
     let beginning = SCRIPT
         .find("[[turn]]\nwhen = { start_pack_contains = \"NAME: Lead")
@@ -1819,7 +1819,7 @@ async fn mcp_pages_keep_a_runs_reference_and_increase_its_count() {
     let _ = server.wait().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn three_decision_cards_keep_their_options_and_answers_reach_the_lead() {
     let script = include_str!("../../x100-orch/tests/scripts-single/questions.toml");
     let Session {
@@ -1903,7 +1903,7 @@ async fn three_decision_cards_keep_their_options_and_answers_reach_the_lead() {
     let _ = server.wait().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn wait_until_inbox_returns_when_a_new_decision_card_arrives() {
     let script = SCRIPT.replace(
         "text = \"Blue or green?\", attachments",
@@ -1971,7 +1971,7 @@ steps = [
     format!("{}{reflect}{}", &script[..first], &script[first..])
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn task_throughput_counts_first_merges_and_reflections_apart_over_mcp_and_the_cli() {
     use x100_core::task_history::throughput::{Bucket, Range, Row, Totals, label};
     use x100_core::time::Timestamp;
@@ -2279,7 +2279,7 @@ repeat = true
 steps = [{ text = "noted" }]
 "##;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_run_is_read_as_a_thread_with_its_subagent_linked_and_the_task_lists_its_threads() {
     let Session {
         daemon: _daemon,
@@ -2379,7 +2379,7 @@ async fn a_run_is_read_as_a_thread_with_its_subagent_linked_and_the_task_lists_i
     let _ = server.kill().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn builder_edits_a_paused_project_in_batches() {
     let Session {
         mcp,

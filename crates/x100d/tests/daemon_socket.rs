@@ -367,7 +367,7 @@ async fn preview_log(env: &Env) -> String {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn no_agents_previews_or_checks_sandbox_reaches_the_daemon_and_each_shares_the_toolchain() {
     if skip_without_sandbox() {
         return;

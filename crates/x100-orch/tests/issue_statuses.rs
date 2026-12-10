@@ -142,7 +142,7 @@ fn seq_of(history: &[(u64, String, String)], event: &str, nth: usize) -> u64 {
         .0
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_task_goes_forward_from_pending_to_done_through_review_rounds_and_wakes_only_whose_turn_it_is()
  {
     let w = World::new(Setup::new(&format!("{HEAD}{FORWARD}"))).await;
@@ -339,7 +339,7 @@ async fn parts(then: &str) -> (World, TaskId, TaskId, u64) {
     (w, p, q, before)
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_cancelled_task_wakes_its_worker_only_if_it_had_started_it() {
     let (w, p, q, before) = parts(
         r#"{ call = { cancel_task = { task = "{{input:Q task}}", reason = "Duplicate of P." } } },
@@ -379,7 +379,7 @@ async fn a_cancelled_task_wakes_its_worker_only_if_it_had_started_it() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_reassigned_task_keeps_its_status_and_its_branch_goes_to_the_new_assignee() {
     let (w, p, _, _) = parts(
         r#"{ call = { reassign_task = { task = "{{input:P task}}", to = "{{input:Helper}}" } } },"#,
@@ -429,7 +429,7 @@ async fn a_reassigned_task_keeps_its_status_and_its_branch_goes_to_the_new_assig
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_gone_assignee_is_raised_to_the_reviewer_and_the_status_stays() {
     let (w, p, _, _) = parts("").await;
     let s = w.state();
@@ -475,7 +475,7 @@ repeat = true
 steps = [{ text = "Nothing for me here." }]
 "#;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn tasks_open_too_long_reach_the_lead_in_one_batched_nudge() {
     let w = World::new(Setup::new(&format!("{HEAD}{OPEN}"))).await;
     w.send("Some ideas").await;
@@ -568,7 +568,7 @@ async fn leads_failed_report() -> (World, TaskId) {
     (w, task)
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_builder_cancels_the_leads_failed_report() {
     let (w, task) = leads_failed_report().await;
     let refused = w
@@ -604,7 +604,7 @@ async fn the_builder_cancels_the_leads_failed_report() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_builder_approves_the_leads_failed_report_and_it_is_done() {
     let (w, task) = leads_failed_report().await;
     w.orch

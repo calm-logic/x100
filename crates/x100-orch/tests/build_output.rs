@@ -198,7 +198,7 @@ fn short_of_disk(w: &World) {
     });
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_turn_end_measures_the_build_output_and_the_next_turn_past_the_cap_names_it() {
     let w = world(ByteCount(64 * 1024), 256, 4).await;
     let (alpha, beta) = both_built(&w).await;
@@ -254,7 +254,7 @@ async fn a_turn_end_measures_the_build_output_and_the_next_turn_past_the_cap_nam
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn low_disk_removes_only_the_cargo_target_of_an_agent_that_is_idle() {
     let w = world_ignoring(ByteCount::gib(30), 64, 32).await;
     let (alpha, beta) = both_built(&w).await;
@@ -350,7 +350,7 @@ async fn low_disk_removes_only_the_cargo_target_of_an_agent_that_is_idle() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn nothing_is_removed_while_the_disk_has_room() {
     let w = world(ByteCount::gib(30), 64, 32).await;
     let (alpha, beta) = both_built(&w).await;
@@ -367,7 +367,7 @@ async fn nothing_is_removed_while_the_disk_has_room() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_target_git_tracks_is_left_alone_when_the_disk_is_short_and_the_log_says_why() {
     let w = world_of(ByteCount::gib(30), 64, 32, true).await;
     let (_, beta) = both_built(&w).await;

@@ -196,7 +196,7 @@ async fn shipped(client: &Client, project: ProjectId) -> (TaskId, x100_core::id:
     found.unwrap_or_else(|_| panic!("the landing on main is held\n{}", dump(client, project)))
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_held_merge_shows_its_diff_and_a_line_comment_comes_back_up_the_tree() {
     let env = env();
     let mut daemon = env.spawn();
@@ -311,7 +311,7 @@ async fn a_held_merge_shows_its_diff_and_a_line_comment_comes_back_up_the_tree()
     daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_failing_check_stops_the_landing_and_the_worker_is_told_why() {
     let env = env();
     let mut daemon = env.spawn();
@@ -383,7 +383,7 @@ async fn a_failing_check_stops_the_landing_and_the_worker_is_told_why() {
     daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_approved_merge_made_again_on_a_moved_main_with_another_change_waits_for_review_again() {
     let env = env();
     let mut daemon = env.spawn();
@@ -535,7 +535,7 @@ repeat = true
 steps = [{ text = "noted" }]
 "#;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_failing_check_on_a_workers_merge_tells_the_worker_why() {
     let env = Env::new();
     let toml = |s: &str| s.replace('\n', "\\n");
@@ -653,7 +653,7 @@ async fn a_failing_check_on_a_workers_merge_tells_the_worker_why() {
     daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn leftovers_of_a_killed_daemons_checks_and_merges_are_cleared_at_the_next_start() {
     let env = env();
     let mut daemon = env.spawn();

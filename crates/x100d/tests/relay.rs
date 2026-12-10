@@ -54,7 +54,7 @@ async fn answered(client: &Client, project: ProjectId, body: &str) {
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_client_reaches_the_daemon_through_the_relay_which_starts_it() {
     let env = Env::new();
     let mut options = Options::with_transport(Transport::Relay(relay(&env)), "test");
@@ -95,7 +95,7 @@ async fn a_client_reaches_the_daemon_through_the_relay_which_starts_it() {
     gone(&[pid as u32]).await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_relay_carries_lines_both_ways_and_ends_when_its_input_does() {
     let env = Env::new();
     let mut daemon = env.spawn();
@@ -145,7 +145,7 @@ async fn the_relay_carries_lines_both_ways_and_ends_when_its_input_does() {
     daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_client_of_another_build_is_refused_through_the_relay() {
     let env = Env::new();
     let mut daemon = env.spawn();

@@ -335,12 +335,12 @@ fn sandboxes(r: &Real) -> Vec<u32> {
         .collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_claude_code_connection_is_contained_and_its_server_outlives_it() {
     contained(Program::Claude).await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_codex_connection_is_contained_and_its_server_outlives_it() {
     contained(Program::Codex).await;
 }

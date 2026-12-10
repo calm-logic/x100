@@ -105,7 +105,7 @@ async fn first_report_ruled(w: &World) {
     .await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_completed_report_waits_for_the_work_delegated_under_it() {
     let w = World::new(Setup::new(SCRIPT)).await;
     let brief = w.send("Make the page").await;
@@ -149,7 +149,7 @@ async fn a_completed_report_waits_for_the_work_delegated_under_it() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_failed_report_goes_through_with_work_still_out() {
     let w = World::new(Setup::new(SCRIPT)).await;
     let brief = w.send("Make the list").await;

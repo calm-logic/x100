@@ -109,7 +109,7 @@ fn read(s: &ProjectState, agent: AgentId, task: TaskId) -> Vec<String> {
         .collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_handed_on_task_is_reviewed_once_by_whoever_handed_it_on_and_lands_once() {
     let mut setup = Setup::new(SCRIPT);
     setup.serial = false;

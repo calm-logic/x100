@@ -94,7 +94,7 @@ fn read_gif(bytes: &[u8]) -> (u16, u16, usize, u32) {
     (w, h, frames, ms)
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_page_the_test_serves_is_recorded_playing_its_steps_and_reaches_nothing_else() {
     let Some(chromium) = browser() else { return };
     let (probe, escaped) = server("no".into()).await;
@@ -132,7 +132,7 @@ async fn a_page_the_test_serves_is_recorded_playing_its_steps_and_reaches_nothin
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_page_in_a_working_directory_is_served_for_the_recording_alone() {
     let Some(chromium) = browser() else { return };
     let (probe, escaped) = server("no".into()).await;
@@ -170,7 +170,7 @@ async fn a_page_in_a_working_directory_is_served_for_the_recording_alone() {
     assert!(missing.contains("no page nope.html"), "{missing}");
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_step_that_cannot_be_played_says_which_and_why() {
     let Some(chromium) = browser() else { return };
     let (port, _) = server(PAGE.replace("PROBE", "9")).await;

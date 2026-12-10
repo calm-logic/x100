@@ -321,7 +321,7 @@ async fn prepared_project(client: &Client, folder: Option<String>) -> ProjectId 
     project
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn environment_operations_are_scoped_approved_disclosed_and_recovered() {
     let env = Env::new();
     std::fs::write(env.scripts.join("fake.toml"), SCRIPT).unwrap();
@@ -762,7 +762,7 @@ async fn environment_operations_are_scoped_approved_disclosed_and_recovered() {
     daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn identical_operation_ids_in_two_projects_keep_their_own_pending_requests() {
     let env = Env::new();
     std::fs::write(env.scripts.join("fake.toml"), SCRIPT).unwrap();

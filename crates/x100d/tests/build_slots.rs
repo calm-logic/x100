@@ -23,7 +23,7 @@ async fn set(client: &Client, dir: &Path) -> Result<(), String> {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_slots_folder_that_would_show_more_than_its_own_is_refused() {
     let env = Env::new();
     let root = env.dir.path().canonicalize().unwrap();

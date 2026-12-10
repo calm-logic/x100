@@ -14,7 +14,7 @@ fn edit_skill(name: &str, line: &str) -> String {
     )
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn reflection_commits_project_skill_edits_without_modifying_library() {
     let reflection = edit_skill("executive-summary", "Lead with the answer, in one line.");
     let r = Rig::start("off", &script(&reflection), &[]).await;

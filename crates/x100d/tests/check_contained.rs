@@ -170,7 +170,7 @@ fn wrote_no_worktree(env: &Env) {
     assert!(std::fs::read_dir(worktrees(env)).unwrap().count() > 0);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_check_runs_contained_with_no_home_no_writes_outside_its_copy_and_no_network() {
     if common::available::skip_without_sandbox() {
         return;
@@ -187,7 +187,7 @@ async fn the_check_runs_contained_with_no_home_no_writes_outside_its_copy_and_no
     daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_check_given_the_network_reaches_it_and_is_otherwise_contained_as_before() {
     if common::available::skip_without_sandbox() {
         return;

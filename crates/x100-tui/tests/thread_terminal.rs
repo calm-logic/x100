@@ -216,7 +216,7 @@ async fn serve(listener: UnixListener, w: Arc<World>) {
 
 #[test]
 fn a_prompt_only_the_terminal_shows_is_reached_with_r() {
-    let rt = tokio::runtime::Runtime::new().unwrap();
+    let rt = common::test_runtime::runtime();
     let dir = tempfile::tempdir().unwrap();
     let (w, research, _) = world();
     let w = Arc::new(w);

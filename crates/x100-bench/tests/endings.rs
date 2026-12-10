@@ -51,7 +51,7 @@ repeat = true
 steps = [{ text = "nothing to do" }]
 "#;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_question_is_answered_by_the_script_and_without_an_answer_the_run_is_blocked() {
     let Some(browser) = common::skip() else {
         return;
@@ -170,7 +170,7 @@ repeat = true
 steps = [{ text = "nothing to do" }]
 "#;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_run_in_which_nothing_happens_with_money_left_ends_idle() {
     let Some(browser) = common::skip() else {
         return;
@@ -197,7 +197,7 @@ async fn a_run_in_which_nothing_happens_with_money_left_ends_idle() {
     assert_eq!(found(&out.join("fixed-1")), Found::Finished);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_run_past_its_wall_clock_limit_ends_there() {
     let Some(browser) = common::skip() else {
         return;
@@ -304,7 +304,7 @@ impl Killed {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_run_whose_runner_was_killed_is_told_from_a_finished_one_and_starts_again() {
     let Some(k) = Killed::new() else {
         return;
@@ -322,7 +322,7 @@ async fn a_run_whose_runner_was_killed_is_told_from_a_finished_one_and_starts_ag
     assert!(k.again().await.unwrap_err().contains("finished run"));
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_run_whose_runner_and_daemon_were_killed_starts_again() {
     let Some(k) = Killed::new() else {
         return;
@@ -338,7 +338,7 @@ async fn a_run_whose_runner_and_daemon_were_killed_starts_again() {
     assert_eq!(found(&k.run_dir()), Found::Finished);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_run_whose_daemon_was_killed_under_it_fails_and_starts_again() {
     let Some(k) = Killed::new() else {
         return;

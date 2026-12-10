@@ -121,12 +121,12 @@ fn spent_until(said: &str) -> x100_core::time::Timestamp {
 
 const CHICAGO: &str = "You've hit your 5-hour limit \u{b7} resets 1:20pm (America/Chicago)";
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_limit_in_claude_codes_words_spends_the_login_and_the_work_moves_to_a_key() {
     moves_to_a_key(FIVE_HOUR).await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_limit_naming_its_time_zone_spends_the_login_until_then_in_that_zone() {
     moves_to_a_key(CHICAGO).await;
 }
@@ -183,7 +183,7 @@ async fn moves_to_a_key(limit: &str) {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn with_nothing_else_allowed_the_work_waits_for_the_weekly_reset_and_then_finishes() {
     let w = world(WEEKLY, false).await;
     w.send("Start: limit-b").await;
@@ -224,7 +224,7 @@ async fn with_nothing_else_allowed_the_work_waits_for_the_weekly_reset_and_then_
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_floors_hold_a_connection_back_while_free_space_looks_low_and_start_it_once_it_recovers()
  {
     let script = format!("{KEY}{TURNS}");
@@ -266,7 +266,7 @@ async fn the_floors_hold_a_connection_back_while_free_space_looks_low_and_start_
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_turn_queued_on_the_disk_floor_starts_on_the_next_recheck_once_the_disk_frees() {
     let script = format!("{KEY}{TURNS}");
     let mut setup = Setup::new(&script);
@@ -312,7 +312,7 @@ async fn a_turn_queued_on_the_disk_floor_starts_on_the_next_recheck_once_the_dis
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_lead_with_no_task_whose_connections_fail_stops_after_three() {
     let script = r#"
 [harness]
@@ -429,7 +429,7 @@ steps = [{{ fail = "usage_limit", detail = "{limit}" }}]
     )
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn antigravitys_third_party_quota_moves_the_work_to_the_same_logins_gemini_model() {
     let recorded =
         include_str!("../../x100-harness/fixtures/failures/antigravity-third-party-quota.txt");
@@ -503,7 +503,7 @@ async fn antigravitys_third_party_quota_moves_the_work_to_the_same_logins_gemini
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_spent_account_moves_the_work_off_every_model_on_it() {
     let shape =
         include_str!("../../x100-harness/fixtures/failures/antigravity-resource-exhausted.txt");
@@ -595,7 +595,7 @@ async fn dev_held(w: &World, limits: usize) -> (x100_core::time::Timestamp, (u32
     (until, (backoff.count, minutes))
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_keys_limit_with_no_reset_cools_off_two_minutes_doubling_to_an_hour() {
     let w = World::new(Setup::new(&gemini_key())).await;
     w.send("Start: quota").await;
@@ -621,7 +621,7 @@ async fn a_keys_limit_with_no_reset_cools_off_two_minutes_doubling_to_an_hour() 
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_turn_completed_on_the_key_starts_its_cool_off_again_from_two_minutes() {
     let shape =
         include_str!("../../x100-harness/fixtures/failures/antigravity-resource-exhausted.txt");
@@ -708,7 +708,7 @@ steps = [{{ fail = "usage_limit", detail = "{shape}" }}]
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_lead_with_no_task_moves_off_a_harness_and_model_that_failed() {
     let broken = r#"
 [harness]
@@ -769,7 +769,7 @@ steps = [{ text = "Hello." }]
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn limits_in_a_row_never_give_the_task_up_and_each_waits_for_its_reset() {
     let script = format!(
         r#"
@@ -816,7 +816,7 @@ steps = [{{ fail = "usage_limit", detail = "You've hit your usage limit · try a
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_queued_agent_whose_wait_passes_its_deadline_keeps_its_task_and_starts_when_capacity_returns()
  {
     let script = format!(

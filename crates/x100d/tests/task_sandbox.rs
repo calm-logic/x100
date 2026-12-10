@@ -74,7 +74,7 @@ fn reported(p: &x100_core::fold::ProjectState, title: &str) -> Option<TaskId> {
         .map(|t| t.task.id)
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_sandbox_for_one_task_shows_nothing_of_the_workers_other_tasks_worktree() {
     if common::available::skip_without_sandbox() {
         return;

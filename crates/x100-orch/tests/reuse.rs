@@ -384,7 +384,7 @@ async fn finished(w: &World, body: &str, title: &str) {
     w.settle().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_reused_run_resumes_its_agents_warm_session_and_a_plain_delegate_mints_a_new_agent() {
     let w = World::new(Setup::new(SCRIPT)).await;
     finished(&w, "Start: first\nName: Dev", "first").await;
@@ -426,7 +426,7 @@ async fn a_reused_run_resumes_its_agents_warm_session_and_a_plain_delegate_mints
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_reuse_after_its_session_expired_starts_fresh_names_the_earlier_thread_and_reads_it() {
     let w = World::new(Setup::new(SCRIPT)).await;
     finished(&w, "Start: first\nName: Dev", "first").await;
@@ -476,7 +476,7 @@ async fn a_reuse_after_its_session_expired_starts_fresh_names_the_earlier_thread
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_reuse_is_refused_while_the_agent_has_an_open_run_and_to_another_delegator() {
     let w = World::new(Setup::new(SCRIPT)).await;
     handled(&w, "Start: hold-a\nName: Dev").await;
@@ -513,7 +513,7 @@ async fn a_reuse_is_refused_while_the_agent_has_an_open_run_and_to_another_deleg
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_reuse_is_refused_for_a_retired_agent_and_a_failed_run() {
     let w = World::new(Setup::new(SCRIPT)).await;
     finished(&w, "Start: first\nName: Ann", "first").await;
@@ -557,7 +557,7 @@ async fn a_reuse_is_refused_for_a_retired_agent_and_a_failed_run() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_reused_delegator_lists_and_reads_the_children_of_its_earlier_run() {
     let w = World::new(Setup::new(SCRIPT)).await;
     finished(&w, "Start: parent-work\nName: Dev", "parent-work").await;
@@ -582,7 +582,7 @@ async fn a_reused_delegator_lists_and_reads_the_children_of_its_earlier_run() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_lead_lists_its_child_runs_with_their_state_and_another_agent_lists_none_of_them() {
     let w = World::new(Setup::new(SCRIPT)).await;
     finished(&w, "Start: parent-work\nName: Dev", "parent-work").await;
@@ -661,7 +661,7 @@ async fn the_lead_lists_its_child_runs_with_their_state_and_another_agent_lists_
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_delegation_four_below_the_lead_is_admitted_and_a_fifth_is_refused_by_its_setting() {
     let w = World::new(Setup::new(SCRIPT)).await;
     handled(&w, "Start: deep-1\nName: Deeper").await;
@@ -689,7 +689,7 @@ async fn a_delegation_four_below_the_lead_is_admitted_and_a_fifth_is_refused_by_
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_seventh_open_child_is_refused_by_its_setting_and_a_closed_child_frees_a_place() {
     let w = World::new(Setup::new(SCRIPT)).await;
     handled(&w, "Many: hold").await;
@@ -716,7 +716,7 @@ async fn a_seventh_open_child_is_refused_by_its_setting_and_a_closed_child_frees
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn runs_list_says_a_run_is_reusable_exactly_when_delegate_reuses_it() {
     let w = World::new(Setup::new(SCRIPT)).await;
     finished(&w, "Start: first\nName: Ann", "first").await;
@@ -744,7 +744,7 @@ async fn runs_list_says_a_run_is_reusable_exactly_when_delegate_reuses_it() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_scheduled_reuse_continues_the_run_when_it_fires() {
     let w = World::new(Setup::new(SCRIPT)).await;
     finished(&w, "Start: first\nName: Dev", "first").await;
@@ -769,7 +769,7 @@ async fn a_scheduled_reuse_continues_the_run_when_it_fires() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_scheduled_reuse_whose_agent_is_busy_when_it_fires_is_refused_and_the_scheduler_told() {
     let w = World::new(Setup::new(SCRIPT)).await;
     finished(&w, "Start: first\nName: Dev", "first").await;
@@ -798,7 +798,7 @@ async fn a_scheduled_reuse_whose_agent_is_busy_when_it_fires_is_refused_and_the_
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_run_at_the_depth_limit_cannot_schedule_a_deeper_delegation() {
     let w = World::new(Setup::new(SCRIPT)).await;
     set(&w, SettingChange::MaxDelegationDepth(1));
@@ -823,7 +823,7 @@ async fn a_run_at_the_depth_limit_cannot_schedule_a_deeper_delegation() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_fired_delegation_past_max_open_children_is_refused_and_the_scheduler_told() {
     let w = World::new(Setup::new(SCRIPT)).await;
     set(&w, SettingChange::MaxOpenChildren(1));
@@ -847,7 +847,7 @@ async fn a_fired_delegation_past_max_open_children_is_refused_and_the_scheduler_
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_reuse_in_the_turn_that_accepts_its_run_is_refused_while_a_reassigned_task_waits() {
     let w = World::new(Setup::new(SCRIPT)).await;
     handled(&w, "Start: window-work\nName: X").await;
@@ -892,7 +892,7 @@ async fn a_reuse_in_the_turn_that_accepts_its_run_is_refused_while_a_reassigned_
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn reusing_a_run_that_was_already_continued_is_refused_naming_the_newer_run() {
     let w = World::new(Setup::new(SCRIPT)).await;
     finished(&w, "Start: first\nName: Dev", "first").await;
@@ -916,7 +916,7 @@ async fn reusing_a_run_that_was_already_continued_is_refused_naming_the_newer_ru
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_child_run_whose_session_window_passed_is_listed_as_gone() {
     let w = World::new(Setup::new(SCRIPT)).await;
     finished(&w, "Start: first\nName: Dev", "first").await;
@@ -931,7 +931,7 @@ async fn a_child_run_whose_session_window_passed_is_listed_as_gone() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_reuse_resumes_on_its_sessions_model_where_a_fresh_delegate_takes_the_cheaper_one() {
     let w = two_models().await;
     finished(&w, "Dear: first\nName: Dev", "first").await;
@@ -958,7 +958,7 @@ async fn a_reuse_resumes_on_its_sessions_model_where_a_fresh_delegate_takes_the_
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_reuse_whose_model_is_no_longer_allowed_starts_fresh_and_says_why() {
     let w = two_models().await;
     finished(&w, "Dear: first\nName: Dev", "first").await;

@@ -216,7 +216,7 @@ fn waiting_for_room(s: &ProjectState, agent: AgentId) -> Option<Vec<Incompatible
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_second_task_reusing_the_first_run_resumes_its_session_in_a_new_connection() {
     let w = world(None, Money::from_dollars(50)).await;
     w.send("Start: first\nLevel: low").await;
@@ -251,7 +251,7 @@ async fn a_second_task_reusing_the_first_run_resumes_its_session_in_a_new_connec
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_connection_whose_warm_period_ended_before_the_project_heard_its_turn_end_is_retired() {
     let w = world(None, Money::from_dollars(50)).await;
     w.send("Start: first\nLevel: low").await;
@@ -290,7 +290,7 @@ async fn a_connection_whose_warm_period_ended_before_the_project_heard_its_turn_
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_second_task_needing_more_effort_gets_a_connection_at_that_effort() {
     let w = world(None, Money::from_dollars(50)).await;
     w.send("Start: first\nLevel: low").await;
@@ -311,7 +311,7 @@ async fn a_second_task_needing_more_effort_gets_a_connection_at_that_effort() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_full_connection_ends_with_its_task_and_its_reuse_starts_fresh_naming_the_earlier_thread()
 {
     let w = world(None, Money::from_dollars(50)).await;
@@ -397,7 +397,7 @@ async fn waiting_for_max() -> (World, AgentId) {
     (w, dev)
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn nothing_compatible_the_agent_waits_its_parent_is_told_and_it_starts_when_a_setting_changes()
  {
     let (w, dev) = waiting_for_max().await;
@@ -426,7 +426,7 @@ async fn nothing_compatible_the_agent_waits_its_parent_is_told_and_it_starts_whe
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_login_at_its_cap_evicts_a_warm_connection_and_resumes_it_within_the_cap() {
     const LOGIN: &str = "/home/builder/.cheap";
     let allowed: &[usize] = &[0];
@@ -472,7 +472,7 @@ async fn a_login_at_its_cap_evicts_a_warm_connection_and_resumes_it_within_the_c
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_leaf_held_back_by_a_login_that_keeps_slots_never_retires_its_delegators_warm_connection()
 {
     const LOGIN: &str = "/home/builder/.cheap";
@@ -529,7 +529,7 @@ async fn a_leaf_held_back_by_a_login_that_keeps_slots_never_retires_its_delegato
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn changing_a_range_changes_the_next_decision() {
     let (w, dev) = waiting_for_max().await;
     let range = EffortRange::new(Effort::Low, Effort::High).unwrap();
@@ -546,7 +546,7 @@ async fn changing_a_range_changes_the_next_decision() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_wait_for_a_connection_past_its_deadline_gives_nothing_up() {
     let (w, dev) = waiting_for_max().await;
     w.clock_to(START + 8 * 24 * HOUR).await;
@@ -587,7 +587,7 @@ async fn a_wait_for_a_connection_past_its_deadline_gives_nothing_up() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_project_at_its_total_starts_nothing() {
     let w = world(None, Money::from_dollars(1)).await;
     w.send("Start: costly-x\nLevel: low").await;
@@ -629,7 +629,7 @@ async fn a_project_at_its_total_starts_nothing() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_harness_and_model_that_fail_with_a_provider_error_are_skipped_until_their_cool_off_ends()
 {
     let w = world(None, Money::from_dollars(50)).await;
@@ -722,7 +722,7 @@ steps = [
 ]
 "#;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn each_delegate_goes_one_tier_below_its_delegators_actual_tier() {
     let script = format!("{DELEGATED_TIERS}{DELEGATED_TURNS}");
     let w = delegated_world(&script, &[]).await;
@@ -806,7 +806,7 @@ price = {{ input = {price}.0, output = {price}.0 }}
     )
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn delegated_tier_precedes_price_and_ties_use_the_harness_id() {
     let primary = format!("{DELEGATED_TIERS}{DELEGATED_TURNS}");
     let provider = |name, model| {
@@ -825,7 +825,7 @@ async fn delegated_tier_precedes_price_and_ties_use_the_harness_id() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn delegated_tiers_step_down_before_stepping_up() {
     use x100_core::harness::Tier;
     use x100_core::run::Chosen;
@@ -858,7 +858,7 @@ async fn delegated_tiers_step_down_before_stepping_up() {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_exhausted_list_tries_the_preferred_tier_before_retrying_a_failed_entry() {
     use x100_core::harness::Tier;
     use x100_core::run::Chosen;
@@ -911,7 +911,7 @@ efforts = ["low"]
 price = { input = 3.0, output = 3.0 }
 "#;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn with_subagents_fixed_every_agent_runs_on_the_picked_model_and_without_it_the_router_chooses()
  {
     use x100_core::run::Chosen;
@@ -978,7 +978,7 @@ async fn with_subagents_fixed_every_agent_runs_on_the_picked_model_and_without_i
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_turn_held_to_a_picked_model_no_allowed_harness_offers_waits_and_says_why() {
     let other = format!("[harness]\nname = \"other\"\n{HAIKU}{DELEGATED_TURNS}");
     let primary = format!("{DELEGATED_TIERS}{DELEGATED_TURNS}");

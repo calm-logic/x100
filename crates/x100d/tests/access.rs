@@ -329,7 +329,7 @@ fn script(pairs: &[(&str, &Path)]) -> String {
     })
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_file_and_a_folder_named_with_at_are_every_agents_of_the_project_and_no_one_elses() {
     if common::available::skip_without_sandbox() {
         return;
@@ -479,7 +479,7 @@ async fn a_file_and_a_folder_named_with_at_are_every_agents_of_the_project_and_n
     assert!(said.contains("lead-wrote"), "{said}");
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_path_written_plainly_or_wanted_by_an_agent_is_seen_only_once_the_builder_approves() {
     if common::available::skip_without_sandbox() {
         return;
@@ -557,7 +557,7 @@ async fn a_path_written_plainly_or_wanted_by_an_agent_is_seen_only_once_the_buil
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_credential_location_or_a_folder_that_holds_one_is_never_granted() {
     if common::available::skip_without_sandbox() {
         return;
@@ -627,7 +627,7 @@ async fn a_credential_location_or_a_folder_that_holds_one_is_never_granted() {
     assert_eq!(run.granted(a).len(), 1);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_mention_with_a_space_grants_the_path_meant_or_is_refused_and_says_what_it_granted() {
     if common::available::skip_without_sandbox() {
         return;
@@ -703,7 +703,7 @@ async fn a_mention_with_a_space_grants_the_path_meant_or_is_refused_and_says_wha
     assert_eq!(sent.granted, vec![spaced.clone()]);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn x100s_own_data_and_the_projects_own_folder_are_never_granted() {
     if common::available::skip_without_sandbox() {
         return;
@@ -781,7 +781,7 @@ async fn x100s_own_data_and_the_projects_own_folder_are_never_granted() {
     assert!(through.is_empty(), "{through:#?}");
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_link_changed_between_a_request_and_approve_is_not_granted_and_says_why() {
     if common::available::skip_without_sandbox() {
         return;
@@ -930,7 +930,7 @@ fn check_runs(s: &x100_proto::Snapshot, project: ProjectId) -> Option<Vec<CheckR
     Some(runs)
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_check_command_reads_what_is_granted_and_shown_until_a_grant_is_taken_back() {
     if common::available::skip_without_sandbox() {
         return;

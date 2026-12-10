@@ -4,6 +4,17 @@ use std::time::Duration;
 
 use x100d::{Config, Daemon, Ended};
 
+const DAEMON_WORKERS: usize = 4;
+const RELAY_WORKERS: usize = 1;
+
+fn runtime(workers: usize) -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(workers)
+        .enable_all()
+        .build()
+        .expect("a runtime")
+}
+
 fn main() -> ExitCode {
     let mut args: Vec<OsString> = std::env::args_os().skip(1).collect();
     if args.first().is_some_and(|a| a == "build-id") {
@@ -21,10 +32,7 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .expect("a runtime");
+    let runtime = runtime(DAEMON_WORKERS);
     let ended = runtime.block_on(async {
         let daemon = match Daemon::start(config).await {
             Ok(d) => d,
@@ -62,10 +70,7 @@ fn main() -> ExitCode {
 }
 
 fn relay(args: Vec<OsString>) -> ExitCode {
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .expect("a runtime");
+    let runtime = runtime(RELAY_WORKERS);
     let relayed = runtime.block_on(x100d::relay(args));
     runtime.shutdown_background();
     match relayed {

@@ -199,7 +199,7 @@ async fn three_in_turn(priorities: [&str; 3]) -> (World, AgentId, [TaskId; 3]) {
     (w, coder, features(&s))
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_one_slot_worker_given_three_tasks_is_given_one_and_the_rest_in_turn_as_it_reports() {
     let (w, coder, [a, b, c]) = three_in_turn(["normal", "normal", "normal"]).await;
     let log = w.log();
@@ -224,7 +224,7 @@ async fn a_one_slot_worker_given_three_tasks_is_given_one_and_the_rest_in_turn_a
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_pending_task_of_a_higher_priority_is_started_before_one_assigned_earlier() {
     let (w, coder, [a, b, c]) = three_in_turn(["normal", "later", "urgent"]).await;
     let log = w.log();
@@ -258,7 +258,7 @@ async fn coder_begun_on_a(w: &World) -> (AgentId, [TaskId; 3]) {
     (agent(&s, "Coder"), features(&s))
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_restart_mid_queue_loses_no_queued_task_and_delivers_none_twice() {
     let script = script(["normal", "normal", "normal"], "", CODER_STOPS_ON_A);
     let mut w = World::new(Setup::new(&script)).await;
@@ -284,7 +284,7 @@ async fn a_restart_mid_queue_loses_no_queued_task_and_delivers_none_twice() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_slot_freed_just_before_a_daemon_stopped_is_filled_when_it_starts_again() {
     let script = script(["normal", "normal", "normal"], "", CODER_WAITS_ON_A);
     let mut w = World::new(Setup::new(&script)).await;
@@ -324,7 +324,7 @@ async fn a_slot_freed_just_before_a_daemon_stopped_is_filled_when_it_starts_agai
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_pending_task_cancelled_frees_nothing_and_is_never_delivered() {
     let discard = r#"{ call = { cancel_task = { task = "{{b.task}}", reason = "Not needed after all." } } },"#;
     let w = World::new(Setup::new(&script(
@@ -412,7 +412,7 @@ repeat = true
 steps = [{ text = "The lead gave this to Tech." }]
 "#;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_delegator_whose_task_waits_on_its_child_is_started_on_a_second_task() {
     let w = World::new(Setup::new(DELEGATOR)).await;
     w.send("Two for Tech").await;
@@ -452,7 +452,7 @@ steps = [
 ]
 "#;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn changes_requested_are_given_past_the_limit_and_count_as_in_review() {
     let script = format!(
         "{HEAD}{}{SEND_BACK}{TECH_WAITS}{SPARE}{CODER}",
@@ -502,7 +502,7 @@ async fn changes_requested_are_given_past_the_limit_and_count_as_in_review() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_builders_stop_of_a_task_frees_its_slot_for_the_next_queued_task() {
     let script = script(["normal", "normal", "normal"], "", CODER_STOPS_ON_A);
     let w = World::new(Setup::new(&script)).await;
@@ -532,7 +532,7 @@ async fn the_builders_stop_of_a_task_frees_its_slot_for_the_next_queued_task() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_stop_of_the_worker_holds_its_queue() {
     let script = script(["normal", "normal", "normal"], "", CODER_STOPS_ON_A);
     let w = World::new(Setup::new(&script)).await;

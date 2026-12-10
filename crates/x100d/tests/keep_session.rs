@@ -363,7 +363,7 @@ fn reported(s: &ProjectState, task: TaskId) -> bool {
     )
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_report_reaching_a_waiting_lead_is_handled_in_the_same_turn() {
     let r = Rig::start().await;
     let (project, lead) = r.brief("KEEP").await;
@@ -408,7 +408,7 @@ async fn a_report_reaching_a_waiting_lead_is_handled_in_the_same_turn() {
     drop(r.daemon);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_supervisors_comment_reaches_a_busy_worker_on_its_next_tool_result_as_a_steer() {
     let r = Rig::start().await;
     let (project, _) = r.brief("STEER").await;
@@ -452,7 +452,7 @@ async fn a_supervisors_comment_reaches_a_busy_worker_on_its_next_tool_result_as_
     drop(r.daemon);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_managers_direct_message_reaches_a_busy_worker_on_its_next_tool_result_as_a_steer() {
     let r = Rig::start().await;
     let (project, _) = r.brief("DIRECT").await;
@@ -496,7 +496,7 @@ async fn a_managers_direct_message_reaches_a_busy_worker_on_its_next_tool_result
     drop(r.daemon);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_wait_past_the_bound_says_nothing_yet_and_the_next_wait_resumes_it() {
     let r = Rig::holding_for(2).await;
     let (project, _) = r.brief("BOUND").await;
@@ -561,7 +561,7 @@ async fn a_wait_past_the_bound_says_nothing_yet_and_the_next_wait_resumes_it() {
     drop(r.daemon);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_lead_waits_in_a_task_it_handed_on_for_its_report() {
     let r = Rig::start().await;
     let (project, lead) = r.brief("HELD").await;
@@ -595,7 +595,7 @@ async fn a_lead_waits_in_a_task_it_handed_on_for_its_report() {
     drop(r.daemon);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_turn_that_neither_reports_nor_waits_still_fails_its_task() {
     let r = Rig::start().await;
     let (project, _) = r.brief("IDLE").await;
@@ -610,7 +610,7 @@ async fn a_turn_that_neither_reports_nor_waits_still_fails_its_task() {
     drop(r.daemon);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_lead_past_half_its_window_in_a_held_wait_ends_the_turn_and_compacts_before_the_next() {
     let r = Rig::start().await;
     let high = ChatPick {
@@ -691,7 +691,7 @@ async fn a_lead_past_half_its_window_in_a_held_wait_ends_the_turn_and_compacts_b
     drop(r.daemon);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_paused_held_wait_keeps_the_builder_edit_until_resumed() {
     let r = Rig::holding_for(60).await;
     let (project, _) = r.brief("BOUND").await;
@@ -733,7 +733,7 @@ async fn a_paused_held_wait_keeps_the_builder_edit_until_resumed() {
     assert!(!state.agent(tech).unwrap().waits.is_empty());
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_builder_cancel_interrupts_the_worker_and_cascades_its_planned_children() {
     use x100_proto::{CreateTasks, TaskEditResult, UpdateTasks};
     let r = Rig::start().await;

@@ -129,7 +129,7 @@ fn task_titled(s: &x100_core::fold::ProjectState, title: &str) -> TaskId {
         .id
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_task_handed_on_whole_keeps_each_agents_work_on_its_own_branch() {
     let mut setup = Setup::new(SCRIPT);
     setup.serial = false;

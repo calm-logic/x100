@@ -169,7 +169,7 @@ fn link(text: &str) -> SpecLink {
     SpecLink::parse(text).expect("a link")
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_link_to_a_heading_committed_only_on_the_callers_branch_is_stored_as_written() {
     let w = world(ON_THE_BRANCH, |_| {}).await;
     w.send("Build the signup").await;
@@ -220,7 +220,7 @@ async fn a_link_to_a_heading_committed_only_on_the_callers_branch_is_stored_as_w
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_spec_folder_is_a_setting_and_a_markdown_file_outside_it_is_no_spec() {
     let w = world(IN_DOCS, |w| set(w, SettingChange::SpecDir("docs".into()))).await;
     w.send("Build the signup").await;
@@ -242,7 +242,7 @@ async fn the_spec_folder_is_a_setting_and_a_markdown_file_outside_it_is_no_spec(
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_top_level_raise_needs_a_spec_link_only_while_specs_are_on_and_a_spec_file_exists() {
     for on in [true, false] {
         let w = world(RAISES, |w| {
@@ -274,7 +274,7 @@ async fn a_top_level_raise_needs_a_spec_link_only_while_specs_are_on_and_a_spec_
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_new_projects_first_top_level_task_needs_no_spec_link() {
     let w = world(FIRST, |_| {}).await;
     answered(&w, "Plan the signup").await;
@@ -290,7 +290,7 @@ async fn a_new_projects_first_top_level_task_needs_no_spec_link() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_link_to_a_missing_spec_says_how_to_add_it_and_once_the_lead_commits_it_links() {
     let w = world(FIRST, |_| {}).await;
     w.say("Plan the billing").await;

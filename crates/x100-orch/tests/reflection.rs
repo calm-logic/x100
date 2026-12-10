@@ -123,7 +123,7 @@ fn seq_of(w: &World, kind: SignalKind) -> u64 {
         .0
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_builders_task_accepted_starts_a_reflection_that_never_holds_up_the_builder() {
     let w = World::new(setup(
         script(&[HARNESS, CRASH_ON_FOOTER, HOLD_IT, WORK]),
@@ -254,7 +254,7 @@ fn messages(s: &ProjectState) -> Vec<x100_core::id::MessageId> {
         .collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_question_answered_in_a_line_opens_no_task_and_starts_no_reflection() {
     let w = World::new(setup(
         script(&[HARNESS, REPORT_IT, CHAT, WORK]),
@@ -287,7 +287,7 @@ async fn a_question_answered_in_a_line_opens_no_task_and_starts_no_reflection() 
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_lead_holding_only_a_reflection_is_reminded_of_a_message_it_left_unanswered() {
     let w = World::new(setup(
         script(&[HARNESS, HOLD_IT, CHAT, WORK]),
@@ -324,7 +324,7 @@ async fn a_lead_holding_only_a_reflection_is_reminded_of_a_message_it_left_unans
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_trigger_the_builder_turns_off_starts_nothing() {
     let w = World::new(setup(
         script(&[HARNESS, REPORT_IT, WORK]),
@@ -350,7 +350,7 @@ async fn a_trigger_the_builder_turns_off_starts_nothing() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_schedule_fires_on_the_clock_and_finds_nothing_new_the_second_time() {
     let w = World::new(setup(
         script(&[HARNESS, REPORT_IT, WORK]),
@@ -434,7 +434,7 @@ fn reflect_jobs(s: &ProjectState) -> Vec<x100_core::time::Timestamp> {
         .collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_daemon_restarted_in_the_middle_of_a_period_reflects_once_at_its_end() {
     let mut w = World::new(setup(
         script(&[HARNESS, REPORT_IT, THANKS, WORK]),
@@ -524,7 +524,7 @@ steps = [
 ]
 "#;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_schedule_falling_due_as_the_builders_task_is_accepted_starts_one_reflection() {
     let w = World::new(setup(
         script(&[HARNESS, SAME_MOMENT, HOLD_IT, WORK, HOLD_LEFT]),
@@ -596,7 +596,7 @@ steps = [
 ]
 "#;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn turning_a_trigger_off_leaves_the_reflection_it_started_running() {
     let w = World::new(setup(
         script(&[HARNESS, HOLD_AN_HOUR, WORK]),
@@ -685,7 +685,7 @@ repeat = true
 steps = [{ text = "Noted." }]
 "#;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_paused_project_starts_no_reflection_and_its_schedule_reflects_once_after_the_resume() {
     use x100_core::action::{AskMeAbout, Decision, Request};
     let work = WORK.replace(
@@ -859,7 +859,7 @@ fn reported(s: &ProjectState, task: x100_core::id::TaskId) -> Option<String> {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_stopped_reflection_ends_its_connection_holds_the_next_and_carries_on_when_started_again()
 {
     use x100_core::control::StopTarget;
@@ -950,7 +950,7 @@ repeat = true
 steps = [{ crash = 3 }]
 "#;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_lead_whose_connections_fail_on_a_reflection_keeps_it_and_is_listed_from_the_third_failure()
  {
     use x100_core::fold::{Key, Stuck, WaitingKind};
@@ -1025,7 +1025,7 @@ async fn a_lead_whose_connections_fail_on_a_reflection_keeps_it_and_is_listed_fr
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_lead_waiting_in_its_only_reflection_is_listed_once_its_reminders_ran_out() {
     use x100_core::fold::Key;
     let w = World::new(setup(
@@ -1074,7 +1074,7 @@ fn listed(w: &World) -> Vec<x100_core::fold::Key> {
     w.state().waiting().iter().map(|i| i.key()).collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn stop_everything_on_the_leads_only_reflection_and_a_stop_then_a_pause_lose_nothing() {
     use x100_core::control::StopTarget;
     use x100_core::fold::Key;

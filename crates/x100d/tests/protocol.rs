@@ -141,7 +141,7 @@ impl Raw {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn hello_comes_first_and_the_same_build_is_welcomed() {
     let d = Local::start(|_| {}).await;
     let mut raw = Raw::connect(&d.env).await;
@@ -173,7 +173,7 @@ async fn hello_comes_first_and_the_same_build_is_welcomed() {
     d.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_client_of_another_build_is_told_this_daemons_build_and_the_connection_ends() {
     let d = Local::start(|_| {}).await;
     for theirs in [
@@ -201,7 +201,7 @@ async fn a_client_of_another_build_is_told_this_daemons_build_and_the_connection
     d.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_line_over_the_limit_is_refused_and_ends_the_connection() {
     let d = Local::start(|c| c.max_line = 4096).await;
     let mut raw = Raw::connect(&d.env).await;
@@ -247,7 +247,7 @@ fn rand_id() -> u128 {
     u128::from(NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)) << 64 | 7
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_subscriber_that_lags_is_cut_off_and_resumes_without_a_gap() {
     let d = Local::start(|c| {
         c.queue_capacity = 8;
@@ -321,7 +321,7 @@ async fn a_subscriber_that_lags_is_cut_off_and_resumes_without_a_gap() {
     d.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_project_created_later_is_followed_from_its_first_event() {
     let d = Local::start(|_| {}).await;
     let client = d.client().await;
@@ -447,7 +447,7 @@ fn every_method_is_real_and_listed_here() {
     assert_eq!(named, all);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_new_project_gets_the_effort_range_low_to_high() {
     use x100_core::effort::{Effort, EffortRange};
     let d = Local::start(|_| {}).await;
@@ -460,7 +460,7 @@ async fn a_new_project_gets_the_effort_range_low_to_high() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn projects_files_tasks_and_settings_work_through_the_protocol() {
     use x100_core::project::SettingChange;
     let d = Local::start(|_| {}).await;
@@ -753,7 +753,7 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
     d.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_job_that_wakes_an_agent_fires_and_a_cancelled_one_does_not() {
     use x100_core::job::{ProjectJob, Schedule};
     let d = Local::start(|_| {}).await;
@@ -834,7 +834,7 @@ async fn a_job_that_wakes_an_agent_fires_and_a_cancelled_one_does_not() {
     d.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_builders_controls_for_connections_work_through_the_protocol() {
     let d = Local::start(|_| {}).await;
     let c = d.client().await;
@@ -907,7 +907,7 @@ async fn the_builders_controls_for_connections_work_through_the_protocol() {
     d.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn start_preview_runs_the_recorded_command_on_main_and_stop_preview_clears_it() {
     let d = Local::start(|_| {}).await;
     let c = d.client().await;
@@ -1024,7 +1024,7 @@ async fn start_preview_runs_the_recorded_command_on_main_and_stop_preview_clears
     d.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn send_chat_with_effort_override_starts_lead_outside_standing_range() {
     let d = Local::start(|_| {}).await;
     let c = d.client().await;
@@ -1060,7 +1060,7 @@ async fn send_chat_with_effort_override_starts_lead_outside_standing_range() {
     d.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn paused_builder_edits_record_revisions_and_notices_without_starting_a_turn() {
     let d = Local::start(|_| {}).await;
     let c = d.client().await;

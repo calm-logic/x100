@@ -126,7 +126,7 @@ async fn approve(rig: &Rig, project: ProjectId, action: ActionId) {
         .expect("approved");
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_handled() {
     let rig = Rig::start("alpha", TURNS).await;
     let alpha = rig.project;

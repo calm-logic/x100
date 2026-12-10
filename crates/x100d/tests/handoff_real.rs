@@ -34,13 +34,13 @@ const NOT_PASSED: [&str; 7] = [
     "OPENAI_BASE_URL",
 ];
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "real model turns on the builder's own logins; see the module docs"]
 async fn claude_code_killed_mid_task_is_taken_over_by_codex() {
     kill_test(Program::Claude, Program::Codex).await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "real model turns on the builder's own logins; see the module docs"]
 async fn codex_killed_mid_task_is_taken_over_by_claude_code() {
     kill_test(Program::Codex, Program::Claude).await;

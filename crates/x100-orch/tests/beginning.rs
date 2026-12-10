@@ -39,7 +39,7 @@ fn upload(w: &World) -> FileId {
     file
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_greeting_on_an_existing_folder_is_answered_from_its_worktree() {
     let w = World::new(Setup {
         start: Start::Existing,

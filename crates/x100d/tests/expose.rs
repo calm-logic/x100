@@ -280,7 +280,7 @@ fn web() -> ProcessName {
     ProcessName("web".into())
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_server_an_agent_exposes_answers_on_the_builders_loopback_until_its_process_ends() {
     if common::available::skip_without_sandbox() {
         return;
@@ -365,7 +365,7 @@ async fn a_server_an_agent_exposes_answers_on_the_builders_loopback_until_its_pr
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn at_every_decision_nothing_listens_until_the_builder_approves() {
     if common::available::skip_without_sandbox() {
         return;

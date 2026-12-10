@@ -51,7 +51,7 @@ repeat = true
 steps = [{ text = "Noted." }]
 "#;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_retry_of_a_report_repeats_nothing_and_a_different_one_is_refused() {
     let w = World::new(Setup::new(SCRIPT)).await;
     w.send("Retry it").await;
@@ -123,7 +123,7 @@ async fn a_retry_of_a_report_repeats_nothing_and_a_different_one_is_refused() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_wait_that_observes_what_has_happened_is_answered_at_once_by_a_harness_that_holds_calls()
 {
     let mut setup = Setup::new(SCRIPT);

@@ -201,12 +201,12 @@ async fn probe(arm: Arm, script: &str) {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_agent_of_an_x100_arm_finds_nothing_of_the_suite() {
     probe(Arm::Fixed, TEAM).await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_solo_agent_finds_nothing_of_the_suite() {
     probe(Arm::Solo, SOLO).await;
 }

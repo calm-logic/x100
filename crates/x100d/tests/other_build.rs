@@ -14,7 +14,7 @@ fn options(env: &Env) -> Options {
     options
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_daemon_of_another_build_is_named_at_the_start_and_nothing_is_shown_from_it() {
     let env = Env::new();
     std::fs::create_dir_all(&env.data).unwrap();
@@ -37,7 +37,7 @@ async fn a_daemon_of_another_build_is_named_at_the_start_and_nothing_is_shown_fr
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_daemon_of_another_build_that_takes_the_socket_later_is_named_until_its_own_is_back() {
     let env = Env::new();
     let mut daemon = env.spawn();
@@ -87,7 +87,7 @@ async fn raw_hello(socket: &std::path::Path, params: serde_json::Value) -> serde
     serde_json::from_str(line.trim_end()).expect("valid json response")
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_idle_daemon_stops_on_replace_if_idle_and_a_busy_daemon_stays_up() {
     let env = Env::new();
     let mut daemon = env.spawn();
@@ -145,7 +145,7 @@ async fn an_idle_daemon_stops_on_replace_if_idle_and_a_busy_daemon_stays_up() {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn client_connect_replaces_an_idle_mismatched_daemon_and_starts_the_new_one() {
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::UnixListener;

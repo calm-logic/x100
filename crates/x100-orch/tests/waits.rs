@@ -29,7 +29,7 @@ fn script(turns: &str) -> String {
     format!("{HEADER}\n{turns}")
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_waiting_lead_is_woken_by_a_builder_message_that_is_not_the_reply() {
     let script = script(
         r#"
@@ -107,7 +107,7 @@ steps = [
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_waiting_delegator_is_woken_by_a_report_on_a_task_it_delegated_before_its_latest() {
     let script = script(
         r#"
@@ -192,7 +192,7 @@ steps = [
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_wait_past_its_deadline_wakes_the_agent_and_says_so() {
     let script = script(
         r#"
@@ -264,7 +264,7 @@ steps = [
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_agent_whose_connection_crashes_during_a_long_wait_resumes_from_its_start_pack() {
     let script = script(
         r#"
@@ -331,7 +331,7 @@ steps = [
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_item_given_to_a_connection_that_crashes_before_its_turn_completes_reaches_the_next() {
     let script = script(
         r#"
@@ -398,7 +398,7 @@ steps = [{ text = "Starting the long job." }, { sleep_ms = 500 }, { crash = 3 }]
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_second_wait_resumes_the_first_and_the_first_arrival_ends_it() {
     let script = script(
         r#"
@@ -473,7 +473,7 @@ steps = [
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_turn_whose_wait_ends_before_the_turn_does_has_still_waited() {
     let gate = tempfile::tempdir().unwrap();
     let go = gate.path().join("go");
@@ -538,7 +538,7 @@ steps = [
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_wait_with_something_in_the_inbox_is_over_at_once_and_the_turn_has_waited() {
     let gate = tempfile::tempdir().unwrap();
     let go = gate.path().join("go");
@@ -603,7 +603,7 @@ steps = [
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn items_delivered_together_reach_the_turn_in_the_order_they_arrived() {
     let script = script(
         r#"
@@ -700,7 +700,7 @@ steps = [
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_wait_whose_deadline_fired_in_a_daemon_that_stopped_before_closing_it_is_closed_when_it_starts_again()
  {
     let script = script(

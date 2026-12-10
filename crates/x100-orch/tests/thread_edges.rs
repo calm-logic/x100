@@ -136,7 +136,7 @@ async fn built() -> World {
     w
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_comment_whose_owner_retired_goes_up_the_team_and_one_on_an_upload_is_refused() {
     let w = built().await;
     let (tech, ui) = (w.agent("Tech"), w.agent("UI"));
@@ -244,7 +244,7 @@ fn chat(s: &ProjectState) -> Vec<String> {
         .collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_lead_that_ends_its_turn_without_taking_up_a_request_is_woken_and_takes_it_up() {
     let w = built().await;
     let tasks_before = w.state().tasks().count();

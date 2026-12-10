@@ -111,7 +111,7 @@ async fn run(w: &World, title: &str) -> AgentId {
     w.agent("Dev")
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_worker_mid_task_past_half_its_window_compacts_before_its_next_turn() {
     let w = world(true, 3_000).await;
     let dev = run(&w, "full-compact").await;
@@ -150,7 +150,7 @@ async fn a_worker_mid_task_past_half_its_window_compacts_before_its_next_turn() 
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_worker_past_half_its_window_on_a_harness_that_cannot_compact_gets_a_new_connection() {
     let w = world(false, 3_000).await;
     let dev = run(&w, "full-nocompact").await;
@@ -176,7 +176,7 @@ async fn a_worker_past_half_its_window_on_a_harness_that_cannot_compact_gets_a_n
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_worker_still_past_half_its_window_after_compacting_gets_a_new_connection() {
     let w = world(true, 150_000).await;
     let dev = run(&w, "full-stillover").await;

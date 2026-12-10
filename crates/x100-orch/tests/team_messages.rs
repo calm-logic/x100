@@ -34,7 +34,7 @@ when = { start_pack_contains = "NAME: Lead\n", input_contains = "Receipt confirm
 steps = [{ call = { post = { to = "lead", text = "Both messages arrived.", attachments = [] } } }]
 "#;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_direct_message_appears_in_the_sending_and_receiving_threads() {
     let w = World::new(Setup::new(SCRIPT)).await;
     w.send("Check direct messages").await;

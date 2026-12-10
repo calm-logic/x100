@@ -90,6 +90,13 @@ Two rules hold throughout:
 One daemon per machine owns all state and all agents. The desktop app holds no state it cannot rebuild from the
 daemon. Closing the window does not stop the agents.
 
+**proposed (Tech, 2026-12-09)** The daemon's tokio runtime has four worker threads (`x100d/src/main.rs`), not one
+per core. Its async work waits on sockets, pipes, child processes and timers; the event store, git and file work
+runs on tokio's separate blocking pool through `spawn_blocking`, so the workers only poll futures. Four let several
+clients and connections make progress at once, and a test run that starts dozens of daemons holds four threads
+for each instead of 32 on a 32-core machine. `x100d relay`, which only copies between its standard streams and
+the daemon's socket, has one. The tests' runtimes have two.
+
 **proposed (Tech, 2026-12-01)** `open_daemon_log` in `x100-store` takes a POSIX record lock (`fcntl(2)`
 `F_SETLK`) on `daemon.lock` beside `daemon.sqlite`. A POSIX record lock belongs to the process, not to the
 open-file description, so a child that `fork(2)`s from the daemon does not inherit it. A killed daemon cannot

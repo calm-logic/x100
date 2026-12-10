@@ -532,7 +532,7 @@ async fn builds_itself(
     assert_eq!(found(&run.repo), before);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_repository_opens_as_a_project_and_a_worker_builds_tests_and_lands_a_change() {
     if common::available::skip_without_sandbox() {
         return;
@@ -576,7 +576,7 @@ async fn a_repository_opens_as_a_project_and_a_worker_builds_tests_and_lands_a_c
     run.daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_link_that_leads_to_credentials_is_refused_naming_them() {
     let env = Env::new();
     let home = home_with_credentials(env.dir.path());
@@ -645,7 +645,7 @@ async fn a_link_that_leads_to_credentials_is_refused_naming_them() {
     daemon.terminate();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_detached_checkout_is_refused_and_left_as_it_was() {
     let env = Env::new();
     let repo = standin(env.dir.path());
@@ -715,7 +715,7 @@ const CANNOT_RUN_NESTED: &[&str] = &[
     "the_suite_scores_the_starting_state_and_each_reference_part_exactly",
 ];
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "by hand: a full build and test of x100 inside a sandbox, twice, an hour or more and tens of gigabytes"]
 async fn x100s_own_repository_by_hand() {
     let clone = PathBuf::from(std::env::var("X100_DOGFOOD_CLONE").expect("X100_DOGFOOD_CLONE"));

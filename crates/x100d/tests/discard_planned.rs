@@ -7,7 +7,7 @@ use x100_core::comment::Target;
 use x100_core::message::Route;
 use x100_core::task::TaskState;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_lead_discards_a_planned_branch_and_keeps_its_history() {
     let env = Env::new();
     std::fs::write(

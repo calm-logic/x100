@@ -152,7 +152,7 @@ fn checkpointed(rig: &Rig, agent: AgentId, file: &str) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn stopping_a_task_ends_its_connections_keeps_its_work_and_tells_its_delegator() {
     if common::available::skip_without_sandbox() {
         return;
@@ -285,7 +285,7 @@ async fn stopping_a_task_ends_its_connections_keeps_its_work_and_tells_its_deleg
     rig.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_stop_ends_a_connection_whose_command_ignores_sigterm() {
     let turns = format!("{}{STOP}", set_up("STOP"));
     let rig = Rig::start("stubborn", &turns).await;
@@ -325,7 +325,7 @@ async fn a_stop_ends_a_connection_whose_command_ignores_sigterm() {
     rig.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_stop_holds_across_a_daemon_killed_before_its_connections_ended() {
     if common::available::skip_without_sandbox() {
         return;
@@ -475,7 +475,7 @@ fn fired(log: &[x100_core::event::Envelope<ProjectEvent>], job: x100_core::id::J
         .count()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_was() {
     let turns = format!("{}{PAUSE}", set_up("PAUSE"));
     let mut rig = Rig::start("pause", &turns).await;

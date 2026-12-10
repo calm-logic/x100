@@ -105,7 +105,7 @@ async fn follow_lead(w: &World) -> tokio::sync::mpsc::UnboundedReceiver<ThreadIt
     w.store.threads.follow_thread(&thread, None).unwrap()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_turn_is_recorded_with_its_task_its_input_and_its_thinking_and_a_late_subagent_changes_nothing()
  {
     let (setup, reference) = world_with_secret();
@@ -283,7 +283,7 @@ async fn a_turn_is_recorded_with_its_task_its_input_and_its_thinking_and_a_late_
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_lead_turn_on_no_task_names_none_and_still_numbers_its_turn_and_records_its_input() {
     let (setup, _) = world_with_secret();
     let w = World::new(setup).await;
@@ -306,7 +306,7 @@ async fn a_lead_turn_on_no_task_names_none_and_still_numbers_its_turn_and_record
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_request_told_twice_is_charged_once_and_recorded_once_and_heard_once() {
     let (setup, _) = world_with_secret();
     let w = World::new(setup).await;
@@ -338,7 +338,7 @@ async fn a_request_told_twice_is_charged_once_and_recorded_once_and_heard_once()
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_call_and_its_result_told_twice_are_recorded_once_and_heard_once() {
     let (setup, _) = world_with_secret();
     let w = World::new(setup).await;
@@ -369,7 +369,7 @@ async fn a_call_and_its_result_told_twice_are_recorded_once_and_heard_once() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_subagent_that_ends_in_a_later_turn_has_its_end_in_the_turn_that_spawned_it() {
     let (setup, _) = world_with_secret();
     let w = World::new(setup).await;

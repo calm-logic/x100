@@ -241,7 +241,7 @@ fn skill_text(name: &str, description: &str, body: &str) -> String {
     format!("---\nname: {name}\ndescription: {description}\n---\n\n{body}\n")
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn builtin_skills_assets_and_project_shadowing_round_trip() {
     let r = rig("skills").await;
 
@@ -376,7 +376,7 @@ async fn builtin_skills_assets_and_project_shadowing_round_trip() {
     assert!(r.env.data.join("skills/design/SKILL.md").is_file());
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_delegating_agent_loads_both_orchestration_skills_and_is_told_where_the_helper_is() {
     let helper = env!("CARGO_BIN_EXE_x100d-fake-harness");
     let r = rig_with_helper("orchestrate", Some(helper)).await;
@@ -413,7 +413,7 @@ async fn a_delegating_agent_loads_both_orchestration_skills_and_is_told_where_th
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn without_a_helper_the_orchestration_skills_say_it_is_missing() {
     let missing = "/nonexistent/x100-orchestrate";
     let r = rig_with_helper("no-helper", Some(missing)).await;
@@ -431,7 +431,7 @@ async fn without_a_helper_the_orchestration_skills_say_it_is_missing() {
     assert_eq!(skill.assets_path, None);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn deleting_a_project_removes_its_orchestration_directory() {
     let r = rig("orch-cleanup").await;
     let orch_dir = x100_sandbox::orchestration_dir(&r.project_dir(), "lead");
@@ -447,7 +447,7 @@ async fn deleting_a_project_removes_its_orchestration_directory() {
     assert!(!r.project_dir().exists());
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn start_pack_lists_on_demand_skills_within_limit_and_has_no_memory_sections() {
     let r = rig("pack").await;
     r.client
@@ -500,7 +500,7 @@ async fn start_pack_lists_on_demand_skills_within_limit_and_has_no_memory_sectio
     assert!(next_pack.contains("deploy"), "{next_pack}");
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_thread_search_finds_a_past_message_and_not_its_own_query() {
     let r = rig("thread-search").await;
     r.say("My lucky orange tractor is parked behind the barn.")
@@ -516,7 +516,7 @@ async fn the_thread_search_finds_a_past_message_and_not_its_own_query() {
     assert_eq!(found.matches("orange tractor").count(), 1, "{found}");
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn search_log_finds_a_project_decision_and_leaves_messages_to_the_thread_search() {
     let r = rig("log-search").await;
     r.client
@@ -537,7 +537,7 @@ async fn search_log_finds_a_project_decision_and_leaves_messages_to_the_thread_s
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn read_log_reads_the_events_a_search_points_to() {
     let r = rig("log-read").await;
     r.client

@@ -125,7 +125,7 @@ fn tasks_under(list: &SpecList, path: &str, anchor: &str) -> Option<Vec<TaskId>>
         .map(|h| h.tasks.clone())
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_list_is_mains_spec_files_and_headings_with_the_tasks_that_link_them() {
     let o = open().await;
     let task = o
@@ -266,7 +266,7 @@ async fn the_list_is_mains_spec_files_and_headings_with_the_tasks_that_link_them
     o.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn with_specs_off_the_list_is_refused_the_files_are_untouched_and_on_shows_them_again() {
     let o = open().await;
     o.raise("Signup", &["specs/product.md#signup"]).await;

@@ -288,14 +288,14 @@ async fn worked_and_merged(
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_one_slot_worker_does_two_tasks_in_turn_and_each_accept_merges_only_its_own() {
     let (w, coder, merges) = two_tasks_in_turn("normal", "B").await;
     worked_and_merged(&w, coder, &merges, ["Feature A", "Feature B"]).await;
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_urgent_task_waits_for_a_busy_one_slot_worker_and_each_accept_still_merges_only_its_own()
 {
     let (w, coder, merges) = two_tasks_in_turn("urgent", "B").await;
@@ -339,7 +339,7 @@ steps = [
 ]
 "#;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn after_a_restart_mid_task_a_one_slot_worker_takes_up_both_its_tasks_in_turn() {
     let script = format!("{HEAD}{}{RESTART_CODER}", DELEGATE.replace("{B}", "normal"));
     let mut w = World::new(Setup::new(&script)).await;
@@ -417,7 +417,7 @@ steps = [
 ]
 "#;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_first_start_on_one_branch_per_agent_carries_its_uncommitted_work_into_its_tasks_branch()
 {
     let script = format!("{HEAD}{OLD_LAYOUT}");

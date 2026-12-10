@@ -323,7 +323,7 @@ impl Run {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn claude_code_posts_the_brief_and_reports_through_mcp() {
     let Some(program) = available::installed("claude") else {
         return;
@@ -362,7 +362,7 @@ async fn claude_code_posts_the_brief_and_reports_through_mcp() {
     run.check(task).await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn codex_posts_the_brief_and_reports_through_mcp_from_its_exec_tool() {
     let Some(program) = available::installed("codex") else {
         return;

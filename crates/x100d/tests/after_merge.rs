@@ -89,7 +89,7 @@ fn recorded(env: &Env, project: ProjectId) -> (usize, Vec<String>) {
     (started, ended)
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_host_run_goes_on_through_a_restart_and_is_recorded_once_when_it_ends() {
     let env = Env::new();
     let mut daemon = env.spawn();
@@ -131,7 +131,7 @@ async fn a_host_run_goes_on_through_a_restart_and_is_recorded_once_when_it_ends(
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_host_run_that_ends_while_the_daemon_is_down_is_recorded_once_by_the_next() {
     let env = Env::new();
     let mut daemon = env.spawn();

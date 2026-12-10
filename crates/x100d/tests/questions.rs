@@ -2,7 +2,7 @@ mod common;
 use common::*;
 use x100_core::message::Route;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn decision_cards_and_their_options_survive_restart_and_only_the_answered_card_closes() {
     let env = Env::new();
     std::fs::write(

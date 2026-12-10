@@ -1,4 +1,6 @@
 #![allow(dead_code)]
+#[path = "../../../x100d/tests/common/runtime.rs"]
+pub mod test_runtime;
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -175,7 +177,7 @@ impl Run {
     }
 
     fn with_daemon(daemon: Daemon) -> Run {
-        let rt = tokio::runtime::Runtime::new().expect("a runtime");
+        let rt = test_runtime::runtime();
         let cx = TestAppContext::single();
         cx.update(x100_app::init);
         Run { rt, daemon, cx }

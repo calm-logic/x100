@@ -101,7 +101,7 @@ fn kind_of(call: &ToolCall) -> String {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn two_connections_reach_their_own_tools_over_http_at_once() {
     let (w, _) = world("Two at once").await;
     let s = w.state();
@@ -273,7 +273,7 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_crashed_lease_is_fenced_off_and_its_runs_next_generation_acts() {
     let (w, _) = world("Get started.").await;
     let first = acting(&w.state(), w.lead);
@@ -416,7 +416,7 @@ fn stored(
     file
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn read_file_gives_a_text_file_as_text_and_an_image_as_an_image() {
     let (w, _) = world("Get started.").await;
     let notes = stored(

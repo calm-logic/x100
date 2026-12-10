@@ -198,7 +198,7 @@ fn assignee(s: &ProjectState, title: &str) -> x100_core::id::AgentId {
     t.state.assignment().unwrap().assignee
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_nearly_spent_window_queues_new_agents_until_its_reset_then_starts_them_in_order() {
     let run = Run::start(SCRIPT).await;
     run.client
@@ -448,7 +448,7 @@ fn bytes_under(dir: &std::path::Path) -> u64 {
         .sum()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
     const CAP: u32 = 6;
     let env = Env::new();
@@ -675,7 +675,7 @@ repeat = true
 steps = [{ text = "Building." }, { fail = "usage_limit", detail = "You've hit your 5-hour limit · resets 1:20pm (America/Chicago)" }]
 "#;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_limit_through_the_daemon_spends_the_login_until_the_time_in_the_zone_it_names() {
     const SAID: &str = "You've hit your 5-hour limit \u{b7} resets 1:20pm (America/Chicago)";
     let run = Run::start(LIMITED).await;
@@ -720,7 +720,7 @@ async fn a_limit_through_the_daemon_spends_the_login_until_the_time_in_the_zone_
     eprintln!("{queued}");
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_reset_that_fell_due_while_the_daemon_was_stopped_fires_when_it_starts_and_the_queue_drains()
  {
     const AHEAD: u64 = 45;

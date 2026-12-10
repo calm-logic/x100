@@ -17,7 +17,7 @@ fn conversation(p: &ProjectState) -> Vec<(Route, String)> {
         .collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_project_is_ready_before_chat_and_its_conversation_survives_restart() {
     let env = Env::new();
     let mut daemon = env.spawn();

@@ -101,7 +101,7 @@ fn the_leads_view_shows_its_terminal_connections_screen_as_recorded() {
     }
     let mut cx = TestAppContext::single();
     cx.update(x100_app::init);
-    let rt = tokio::runtime::Runtime::new().unwrap();
+    let rt = common::test_runtime::runtime();
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     let (data, home, login) = (
         dir.path().join("data"),

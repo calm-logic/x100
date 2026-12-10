@@ -50,7 +50,7 @@ ls @RUN@/vault 2>&1
 echo "== probed"
 "#;
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_solo_agent_holds_no_key_and_reaches_nothing_off_the_allow_list() {
     let Some(browser) = common::skip() else {
         return;

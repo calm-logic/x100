@@ -78,7 +78,7 @@ fn read_all(mut reader: File) -> (File, Vec<u8>) {
     (reader, bytes)
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn shutdown_returns_only_once_every_connection_task_has_finished() {
     let w = World::new(Setup::new(SCRIPT)).await;
     w.send("Get started.").await;
@@ -117,7 +117,7 @@ async fn shutdown_returns_only_once_every_connection_task_has_finished() {
     w.assert_log_folds();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_crashed_connections_successor_waits_for_its_handoff() {
     let script = r#"
 [harness]
