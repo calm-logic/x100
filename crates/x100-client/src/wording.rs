@@ -11,18 +11,19 @@ use x100_core::id::{
     TaskId,
 };
 use x100_core::inbox::InboxItem;
-use x100_core::job::{JobEvent, ProjectJob, ProjectRoutine, Schedule};
+use x100_core::job::{JobEvent, Schedule};
 use x100_core::ledger::ChargeSource;
 use x100_core::party::{Actor, Party};
 use x100_core::process::ProcessEnd;
-use x100_core::project::SettingChange;
 use x100_core::run::{Lease, LeaseGrant, LeaseStart, RoomWait, RunEvent};
-use x100_core::task::{Opening, Outcome, TaskEvent, Verdict};
+use x100_core::task::Opening;
 use x100_core::time::Timestamp;
 use x100_core::wait::WaitEnd;
 
 mod actions;
 mod leases;
+mod project;
+mod tasks;
 
 pub use actions::{kind, request, request_details};
 
@@ -31,6 +32,9 @@ use actions::{action_event, routine_egress};
 pub use leases::incompatible;
 pub(crate) use leases::{failure, planned, retired, stop_reason};
 use leases::{handoff, lease_event, one_off};
+pub use project::job;
+use project::{opened, setting};
+use tasks::task_event;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
@@ -660,81 +664,6 @@ pub fn grant_detail(p: &ProjectState, g: &x100_core::fold::GrantRecord) -> Strin
     )
 }
 
-fn setting(n: &Names, change: &SettingChange) -> String {
-    match change {
-        SettingChange::AskMeAbout(level) => {
-            format!("Changed Ask me about to {}", words::ask_me_about(*level))
-        }
-        SettingChange::Budget(total) => {
-            format!("Set the project budget to {}", words::money(*total))
-        }
-        SettingChange::Effort(r) => format!(
-            "Set the project's effort range to {} to {}",
-            words::effort(r.min()),
-            words::effort(r.max())
-        ),
-        SettingChange::Allow { harness, allowed } => format!(
-            "{} {}",
-            if *allowed {
-                "Allowed"
-            } else {
-                "Stopped allowing"
-            },
-            words::harness(n.daemon, *harness)
-        ),
-        SettingChange::Homebox(Some(link)) => format!(
-            "Linked the project to the Homebox project {} ({}), {}",
-            link.project_name, link.repo_full_name, link.environment
-        ),
-        SettingChange::Homebox(None) => "Unlinked the project from Homebox".into(),
-        SettingChange::Repository(full) => {
-            format!("Published the project to the GitHub repository {full}")
-        }
-        SettingChange::RemoteRepo(true) => {
-            "Turned on remote repository sync (auto-pull and auto-push on main)".into()
-        }
-        SettingChange::RemoteRepo(false) => {
-            "Turned off remote repository sync (auto-pull and auto-push paused)".into()
-        }
-        SettingChange::ReflectAfterAccepted(on) => format!(
-            "Turned {} reflection after the project lead's report on your task is accepted",
-            if *on { "on" } else { "off" }
-        ),
-        SettingChange::ReflectEvery(every) => {
-            format!(
-                "Set the reflection schedule to {}",
-                words::reflect_every(*every)
-            )
-        }
-        SettingChange::MergeReview(review) => format!(
-            "Set review before landing: {}",
-            words::merge_review(*review)
-        ),
-        SettingChange::Check(Some(check)) => format!(
-            "Set the check command that must pass before a merge into main: `{}`",
-            check.command
-        ),
-        SettingChange::Check(None) => "Cleared the check command".into(),
-        SettingChange::AfterMerge(Some(a)) => format!(
-            "Set the command run after a merge into main: {}",
-            words::after_merge(a)
-        ),
-        SettingChange::AfterMerge(None) => "Cleared the after-merge command".into(),
-        SettingChange::Sandbox(setup) => sandbox_setup(setup),
-        SettingChange::Specs(true) => "Turned specs on".into(),
-        SettingChange::Specs(false) => {
-            "Turned specs off: tasks need no spec link and the Specs tab is hidden".into()
-        }
-        SettingChange::SpecDir(dir) => format!("Set the spec folder to `{dir}/`"),
-        SettingChange::MaxDelegationDepth(depth) => {
-            format!("Allowed delegations at most {depth} below the project lead")
-        }
-        SettingChange::MaxOpenChildren(open) => {
-            format!("Allowed each run at most {open} children open at once")
-        }
-    }
-}
-
 fn lease_granted(n: &Names, lease: Lease, grant: &LeaseGrant) -> String {
     let task = n.project.run(lease.run).and_then(|r| r.run.task);
     let what = format!(
@@ -798,73 +727,6 @@ fn lease_granted(n: &Names, lease: Lease, grant: &LeaseGrant) -> String {
         }
     };
     format!("Chose {what}{why}{chosen}")
-}
-
-fn opened(o: &x100_core::project::Opened) -> String {
-    use x100_core::project::Added;
-    let short: String = o.head.0.chars().take(7).collect();
-    let remotes = match o.remotes.as_slice() {
-        [] => "no remote".to_owned(),
-        [one] => format!("the remote {one}, which x100 never pushes to"),
-        many => format!(
-            "the remotes {}, which x100 never pushes to",
-            many.join(", ")
-        ),
-    };
-    let added: Vec<String> = o
-        .added
-        .iter()
-        .map(|a| match a {
-            Added::Repository => "a git repository, since the folder had none".to_owned(),
-            Added::FirstCommit(c) => format!(
-                "a first commit {} of the files there",
-                c.0.chars().take(7).collect::<String>()
-            ),
-            Added::Excluded => "the line .x100/ to .git/info/exclude".to_owned(),
-        })
-        .collect();
-    format!(
-        "Opened the repository on {} at {short}, with {} {} and {remotes}. x100 added {}; its \
-         agents work on branches named x100/ in worktrees under .x100/",
-        o.branch,
-        o.branches,
-        if o.branches == 1 {
-            "branch"
-        } else {
-            "branches"
-        },
-        if added.is_empty() {
-            "nothing".to_owned()
-        } else {
-            added.join(" and ")
-        },
-    )
-}
-
-fn sandbox_setup(s: &x100_core::sandbox::SandboxSetup) -> String {
-    let shown = if s.show.is_empty() {
-        "nothing more".to_owned()
-    } else {
-        s.show
-            .iter()
-            .map(|p| p.display().to_string())
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    let vars = if s.env.is_empty() {
-        "no variables".to_owned()
-    } else {
-        s.env
-            .iter()
-            .map(|(k, v)| format!("{k}={v}"))
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
-    let room = match s.build_room {
-        Some(r) => format!("{r} of disk for each build"),
-        None => "no disk kept for builds".to_owned(),
-    };
-    format!("Set what the project's sandboxes see: {shown} read-only; {vars}; {room}")
 }
 
 fn trigger(n: &Names, t: x100_core::signal::Trigger) -> String {
@@ -997,116 +859,6 @@ pub fn inbox(n: &Names, item: &InboxItem) -> String {
 
 pub fn waiting_on_inbox(deadline: Timestamp) -> String {
     format!("Waiting on inbox until {}", words::moment(deadline))
-}
-
-fn task_event(n: &Names, task: TaskId, event: &TaskEvent) -> String {
-    let title = n.task(task);
-    match event {
-        TaskEvent::BuilderReopened => format!("Builder reopened {}", n.task(task)),
-        TaskEvent::BuilderCompleted { commit, .. } => {
-            format!("Builder completed {} at {}", n.task(task), commit.0)
-        }
-        TaskEvent::Delegated(a) => format!(
-            "Assigned {title} to {}, Pending until its prompt is accepted",
-            n.agent(a.assignee)
-        ),
-        TaskEvent::Started => format!("Started {title}: In progress"),
-        TaskEvent::ProgressNoted(p) => match p.done {
-            Some(done) => format!(
-                "Progress on {title}, {}%: {}",
-                done.value(),
-                snippet(&p.note)
-            ),
-            None => format!("Progress on {title}: {}", snippet(&p.note)),
-        },
-        TaskEvent::EffortChanged(e) => {
-            format!("Changed the effort {title} needs to {}", words::effort(*e))
-        }
-        TaskEvent::PrioritySet(p) => {
-            format!("Marked {title} {} in the queue", words::priority(*p))
-        }
-        TaskEvent::SizeSet { size, why } => {
-            format!(
-                "Set the size of {title} to {}: {}",
-                size.words(),
-                snippet(why)
-            )
-        }
-        TaskEvent::SpecsSet(links) => {
-            if links.is_empty() {
-                format!("Cleared the spec links on {title}")
-            } else {
-                let listed = links
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                format!("Linked {title} to {listed}")
-            }
-        }
-        TaskEvent::Reported(r) => format!(
-            "Reported on {title}, {}: {}",
-            match r.outcome {
-                Outcome::Completed => "done",
-                Outcome::Failed(_) => "failed",
-            },
-            snippet(&r.summary)
-        ),
-        TaskEvent::Reviewed(Verdict::Accept) => format!("Approved the work on {title}"),
-        TaskEvent::Reviewed(Verdict::SendBack { note, .. }) => {
-            format!("Requested changes on {title}: {}", snippet(note))
-        }
-        TaskEvent::Reviewed(Verdict::Discard { reason }) => {
-            format!("Cancelled {title} at review: {}", snippet(reason))
-        }
-        TaskEvent::Cancelled { reason } => format!("Cancelled {title}: {}", snippet(reason)),
-        TaskEvent::Merged { .. } => format!("Merged the work on {title}"),
-        TaskEvent::MergeFailed { conflict, by } => format!(
-            "The merge of {title} did not happen, {}: {}",
-            by.words(),
-            snippet(conflict)
-        ),
-        TaskEvent::Closed => reflection_end(n, task),
-        TaskEvent::Reopened { .. } => {
-            format!("Opened {title} again for the builder's comments on its lines")
-        }
-    }
-}
-
-pub fn job(n: &Names, does: &ProjectJob) -> String {
-    match does {
-        ProjectJob::Wake { agent, note, .. } => {
-            format!("a wake-up for {}: {}", n.agent(*agent), snippet(note))
-        }
-        ProjectJob::Delegate { name, title, .. } => {
-            format!("the task {} for a new agent, {name}", quote(title))
-        }
-        ProjectJob::Routine(ProjectRoutine::EndWarmPeriod { lease }) => {
-            format!("the end of {}'s warm period", n.lease_agent(*lease))
-        }
-        ProjectJob::Routine(ProjectRoutine::WaitDeadline { agent, .. }) => {
-            format!("the deadline of {}'s wait", n.agent(*agent))
-        }
-        ProjectJob::Routine(ProjectRoutine::RoomWaitDeadline { agent }) => {
-            format!(
-                "the deadline of {}'s wait for a connection",
-                n.agent(*agent)
-            )
-        }
-        ProjectJob::Routine(ProjectRoutine::Reflect) => "the scheduled reflection".into(),
-        ProjectJob::Routine(ProjectRoutine::Watchdog) => {
-            "the watchdog's next look for stuck work".into()
-        }
-        ProjectJob::Routine(ProjectRoutine::AfterMerge) => {
-            "the after-merge command's look at whether main is quiet".into()
-        }
-        ProjectJob::Routine(ProjectRoutine::RetryHeld { agent }) => {
-            format!(
-                "another try for {}, whose connections kept failing",
-                n.agent(*agent)
-            )
-        }
-    }
 }
 
 pub(crate) fn quote(s: &str) -> String {

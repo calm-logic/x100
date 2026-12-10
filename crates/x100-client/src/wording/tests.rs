@@ -1,4 +1,5 @@
 use super::*;
+use x100_core::task::{Outcome, TaskEvent};
 use x100_core::testing::{daemon_log, fernleaf};
 
 #[test]

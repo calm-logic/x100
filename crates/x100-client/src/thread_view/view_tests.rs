@@ -1,7 +1,9 @@
 use super::*;
 use serde_json::json;
-use x100_core::id::{ActionId, AgentId};
-use x100_core::thread::{ActionStep, Capture, ItemBody, Pos, ThreadItem, ThreadKind, Visibility};
+use x100_core::id::{ActionId, AgentId, RunId};
+use x100_core::thread::{
+    ActionStep, Capture, ItemBody, Pos, ThreadItem, ThreadKind, ThreadState, Visibility,
+};
 
 struct Thread {
     view: View,

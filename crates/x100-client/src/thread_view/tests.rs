@@ -1,0 +1,329 @@
+use super::*;
+use serde_json::Value;
+use x100_core::thread::{
+    Capture, ItemBody, Pos, SubEnd, ThreadItem, ThreadKind, ThreadState, Visibility,
+};
+use x100_core::time::Timestamp;
+
+fn view(items: Vec<ItemBody>) -> View {
+    let mut v = View::default();
+    for (i, body) in items.into_iter().enumerate() {
+        let at = Timestamp::from_millis(1_000 + i as u64);
+        v.push(ThreadItem {
+            thread: "run:test".into(),
+            position: Pos(i as u64 + 1),
+            thread_kind: ThreadKind::Run,
+            run_id: None,
+            task_id: None,
+            agent_id: None,
+            lease: None,
+            parent_call: None,
+            turn: Some(1),
+            author: "agent".into(),
+            at,
+            visibility: Visibility::RunPrivate,
+            item_id: format!("i-{i}"),
+            streaming: false,
+            read_state: None,
+            body,
+        });
+    }
+    v
+}
+
+fn row(thread: &str, position: u64, at: u64) -> ThreadItem {
+    ThreadItem {
+        thread: thread.into(),
+        position: Pos(position),
+        thread_kind: ThreadKind::Run,
+        run_id: None,
+        task_id: None,
+        agent_id: None,
+        lease: None,
+        parent_call: None,
+        turn: Some(1),
+        author: "agent".into(),
+        at: Timestamp::from_millis(at),
+        visibility: Visibility::RunPrivate,
+        item_id: format!("{thread}-{position}"),
+        streaming: false,
+        read_state: None,
+        body: ItemBody::Text {
+            text: format!("{thread} {position}"),
+        },
+    }
+}
+
+#[test]
+fn an_agents_rows_keep_each_threads_order_when_the_clock_steps_back() {
+    let a = vec![
+        row("a", 1, 10_000),
+        row("a", 2, 20_000),
+        row("a", 3, 19_000),
+    ];
+    let b = vec![row("b", 1, 15_000), row("b", 2, 14_500)];
+    let order: Vec<_> = in_thread_order(vec![a, b])
+        .into_iter()
+        .map(|r| (r.thread, r.position.0))
+        .collect();
+    assert_eq!(
+        order,
+        [("a", 1), ("b", 1), ("b", 2), ("a", 2), ("a", 3)].map(|(t, p)| (t.to_string(), p))
+    );
+}
+
+fn call(id: &str, name: &str, input: Value) -> ItemBody {
+    ItemBody::ToolCall {
+        call: id.into(),
+        name: name.into(),
+        input,
+    }
+}
+
+fn result(id: &str) -> ItemBody {
+    ItemBody::ToolResult {
+        call: id.into(),
+        output: "ok".into(),
+        is_error: false,
+    }
+}
+
+#[test]
+fn work_between_messages_folds_into_one_summary_row_and_a_message_breaks_it() {
+    let v = view(vec![
+        ItemBody::Text {
+            text: "Starting.".into(),
+        },
+        call(
+            "a",
+            "Edit",
+            serde_json::json!({"file_path": "/w/a.rs", "old_string": "x"}),
+        ),
+        result("a"),
+        call(
+            "b",
+            "Edit",
+            serde_json::json!({"file_path": "/w/a.rs", "old_string": "y"}),
+        ),
+        result("b"),
+        call("c", "Bash", serde_json::json!({"command": "cargo test"})),
+        result("c"),
+        ItemBody::Text {
+            text: "Done.".into(),
+        },
+        call("d", "Bash", serde_json::json!({"command": "git status"})),
+        call("e", "Bash", serde_json::json!({"command": "git diff"})),
+    ]);
+    let shown = items(&v);
+    let kinds: Vec<&str> = shown
+        .iter()
+        .map(|s| match &s.item {
+            Item::Message { .. } => "message",
+            Item::Group(_) => "work",
+            _ => "other",
+        })
+        .collect();
+    assert_eq!(kinds, ["message", "work", "message", "work"]);
+    let summaries: Vec<String> = shown
+        .iter()
+        .filter_map(|s| match &s.item {
+            Item::Group(g) => Some(g.summary()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        summaries,
+        ["Changed 1 file and ran 1 command", "Ran 2 commands"]
+    );
+    assert!(matches!(&shown[3].item, Item::Group(g) if g.running()));
+}
+
+#[test]
+fn a_call_is_one_line_of_what_it_ran_or_touched() {
+    let tool = |name: &str, input: Value| Tool {
+        at: Timestamp::from_millis(0),
+        turn: None,
+        call: "t".into(),
+        name: name.into(),
+        input,
+        live: String::new(),
+        result: None,
+    };
+    assert_eq!(
+        call_line(&tool(
+            "Bash",
+            serde_json::json!({"command": "cat >> notes.md <<'EOF'\nhello\nEOF"})
+        )),
+        "cat >> notes.md <<'EOF' hello EOF"
+    );
+    assert_eq!(
+        call_line(&tool(
+            "shell",
+            serde_json::json!({"command": ["bash", "-lc", "cargo build"]})
+        )),
+        "cargo build"
+    );
+    assert_eq!(
+        call_line(&tool("Read", serde_json::json!({"file_path": "/w/a.rs"}))),
+        "Read /w/a.rs"
+    );
+    assert_eq!(
+        call_line(&tool(
+            "mcp__x100__post",
+            serde_json::json!({"to": "tsk_1", "text": "b"})
+        )),
+        "post tsk_1"
+    );
+}
+
+#[test]
+fn a_spawning_call_is_the_subagent_card_and_a_call_with_no_child_is_a_delegated_row() {
+    let v = view(vec![
+        call(
+            "toolu_a",
+            "Agent",
+            serde_json::json!({"description": "look"}),
+        ),
+        ItemBody::SubagentStart {
+            call: "toolu_a".into(),
+            child_run: None,
+            kind: Some("Explore".into()),
+            description: Some("look".into()),
+            model: None,
+            agent: None,
+        },
+        call(
+            "toolu_b",
+            "Task",
+            serde_json::json!({"description": "summary only"}),
+        ),
+        result("toolu_b"),
+    ]);
+    let shown = items(&v);
+    assert_eq!(shown.len(), 2, "{shown:#?}");
+    assert!(matches!(&shown[0].item, Item::Subagent(s) if s.call == "toolu_a"));
+    assert!(matches!(&shown[1].item, Item::Delegated(t) if t.call == "toolu_b"));
+}
+
+#[test]
+fn a_thought_shows_its_first_line() {
+    assert_eq!(
+        first_line("\n  **Checking the schema**\nThen the rest."),
+        "Checking the schema"
+    );
+}
+
+fn info(run: u128, state: ThreadState, started: u64) -> ThreadInfo {
+    ThreadInfo {
+        key: ThreadKey::run(
+            x100_core::id::AgentId::from_u128(1),
+            x100_core::id::RunId::from_u128(run),
+        ),
+        run: None,
+        task: None,
+        harness: None,
+        model: None,
+        effort: None,
+        started: Some(Timestamp::from_millis(started)),
+        ended: None,
+        state,
+        how: None,
+        entries: 0,
+        capture: Capture::Whole,
+        kind: None,
+        description: None,
+        terminal: false,
+    }
+}
+
+#[test]
+fn a_run_whose_connection_the_state_no_longer_holds_is_numbered_among_the_runs_listed() {
+    let f = x100_core::testing::fernleaf();
+    let p = ProjectState::fold(&f.log).expect("the log folds");
+    let mut all = [
+        info(0x9002, ThreadState::Ended, 30),
+        info(0x9001, ThreadState::Ended, 10),
+        info(0x9003, ThreadState::Running, 20),
+    ];
+    for t in &mut all {
+        t.key.agent = f.research;
+    }
+    let number = |run: u128| {
+        let key = ThreadKey::run(f.research, x100_core::id::RunId::from_u128(run));
+        super::number(&p, &key, &all)
+    };
+    assert_eq!([number(0x9001), number(0x9003), number(0x9002)], [1, 2, 3]);
+}
+
+#[test]
+fn the_runs_going_come_first_in_the_order_they_started_and_the_newest_going_is_current() {
+    let all = [
+        info(1, ThreadState::Ended, 10),
+        info(2, ThreadState::Running, 30),
+        info(3, ThreadState::Idle, 20),
+        info(4, ThreadState::Failed, 40),
+    ];
+    let runs = runs(&all);
+    let ids = |v: &[ThreadInfo]| v.iter().map(|t| t.key.run).collect::<Vec<_>>();
+    assert_eq!(
+        ids(&runs.active),
+        [
+            x100_core::id::RunId::from_u128(3),
+            x100_core::id::RunId::from_u128(2)
+        ]
+    );
+    assert_eq!(
+        ids(&runs.earlier),
+        [
+            x100_core::id::RunId::from_u128(4),
+            x100_core::id::RunId::from_u128(1)
+        ]
+    );
+    assert_eq!(
+        runs.current().map(|t| t.key.run),
+        Some(x100_core::id::RunId::from_u128(2))
+    );
+    let none = super::runs(&[
+        info(1, ThreadState::Ended, 10),
+        info(4, ThreadState::Failed, 40),
+    ]);
+    assert_eq!(
+        none.current().map(|t| t.key.run),
+        Some(x100_core::id::RunId::from_u128(4))
+    );
+}
+
+#[test]
+fn the_foot_says_what_a_live_thread_waits_on_and_counts_the_agents_in_it() {
+    let v = view(vec![
+        ItemBody::SubagentStart {
+            call: "a".into(),
+            child_run: None,
+            kind: None,
+            description: Some("one".into()),
+            model: None,
+            agent: None,
+        },
+        ItemBody::SubagentStart {
+            call: "b".into(),
+            child_run: None,
+            kind: None,
+            description: Some("two".into()),
+            model: None,
+            agent: None,
+        },
+        ItemBody::SubagentEnd {
+            call: "b".into(),
+            how: SubEnd::Completed { summary: None },
+        },
+    ]);
+    let live = foot(&info(1, ThreadState::Running, 0), &v);
+    assert_eq!(live.waiting.as_deref(), Some("Waiting on a subagent"));
+    assert_eq!(live.count(), "2/3");
+    let over = foot(&info(1, ThreadState::Ended, 0), &v);
+    assert_eq!(over.waiting.as_deref(), Some("Ended"));
+    assert_eq!(over.count(), "0/3");
+    let sub = v.subagent_of("a").unwrap();
+    assert_eq!(sub_state(sub, true), SubState::Working);
+    assert_eq!(sub_state(sub, false), SubState::Unfinished);
+}
