@@ -4,7 +4,7 @@
     "credentials": {},
     "events": 4,
     "harnesses": {
-      "hns_01M74XBRM01EXBQSZQ8KN29FYN": {
+      "hns_01M74XBRM0ZC6W216XEB1VKWZD": {
         "kind": {
           "custom": {
             "name": "fake-anthropic"
@@ -20,14 +20,14 @@
     },
     "jobs": {},
     "machines": {
-      "mch_01M74XBRM0XKXAAPAATSC74XT8": {
+      "mch_01M74XBRM0MNN6K4FVAJNGH1TM": {
         "cap": 16,
         "harnesses": 1,
         "name": "local"
       }
     },
     "projects": [
-      "prj_01M74XBRM00DMMJHM90SF345YP"
+      "prj_01M74XBRM0BDEGYKN2KYG16EBG"
     ],
     "settings": {
       "accounts": [],
@@ -84,10 +84,6 @@
         "nanos": 0,
         "secs": 3600
       },
-      "stuck_queue_after": {
-        "nanos": 0,
-        "secs": 7200
-      },
       "stuck_renudge_after": {
         "nanos": 0,
         "secs": 14400
@@ -105,10 +101,10 @@
     }
   },
   "projects": {
-    "prj_01M74XBRM00DMMJHM90SF345YP": {
+    "prj_01M74XBRM0BDEGYKN2KYG16EBG": {
       "actions": {},
       "agents": {
-        "agt_01M74XBRM0B15V8KX0NEY5T78Q": {
+        "agt_01M74XBRM0WE4A4CW1YF5E8V55": {
           "connections": 1,
           "cost": 0,
           "name": "Lead",
@@ -125,7 +121,7 @@
       "connections": {
         "run_0000000000000000000000000B/1": {
           "accepted": false,
-          "agent": "agt_01M74XBRM0B15V8KX0NEY5T78Q",
+          "agent": "agt_01M74XBRM0WE4A4CW1YF5E8V55",
           "cost": 0,
           "ended": false,
           "harness": "hns_00000000000000000000000009",
@@ -144,7 +140,7 @@
       "homebox": false,
       "intent": "",
       "jobs": {},
-      "lead": "agt_01M74XBRM0B15V8KX0NEY5T78Q",
+      "lead": "agt_01M74XBRM0WE4A4CW1YF5E8V55",
       "messages": {},
       "name": "threads",
       "preview": null,
@@ -152,7 +148,7 @@
       "repository": null,
       "settings": {
         "allowed": [
-          "hns_01M74XBRM01EXBQSZQ8KN29FYN"
+          "hns_01M74XBRM0ZC6W216XEB1VKWZD"
         ],
         "ask_me_about": "high_risk_only",
         "budget": 100000000,
@@ -186,7 +182,7 @@
         "run_0000000000000000000000000B/1": 1
       },
       "thread_items": {
-        "agt_01M74XBRM0B15V8KX0NEY5T78Q": {
+        "agt_01M74XBRM0WE4A4CW1YF5E8V55": {
           "text": 1
         }
       }
