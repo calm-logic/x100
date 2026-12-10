@@ -47,6 +47,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   - Stored shapes changed with no migration: the fixtures were written again, and the round trip passes.
   - Checked on Linux under WSL2, not verified on macOS. The counts are in the build's report; the full suite is
     the orchestrator's.
+  - The orchestrator's run, 2026-12-10. On d9c157c2 before the repair: `scripts/test.sh` 1,881 of 1,884, the three
+    failures in `x100-router` (`choice` and `upkeep`, a task's effort and models not read), doc tests, clippy and fmt
+    pass. On f81b7d4b after it: `scripts/test.sh` 1,883 of 1,883 (40 skipped, none for a missing prerequisite), doc
+    tests, clippy and fmt pass, under the load guard, which never paused. Open: a Reflect now reflection is still
+    reported while Pending with no `Started`, since the lead's turn acts for the task it is on.
 
 - **Fixes from the Fourier end-to-end run (2026-12-10).** On `t3/fec31d36` after b147bca5. The run took a project
   from an empty folder to merged on main in about 7.5 minutes and showed five problems; each is fixed with a test
