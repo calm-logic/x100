@@ -501,7 +501,6 @@ fn every_reason() -> Vec<Incompatible> {
             free: ByteCount(1),
             floor: ByteCount(2),
         },
-        Incompatible::RoundOver(x100_core::objective::RoundNo(1)),
     ]
 }
 
@@ -517,7 +516,6 @@ fn what_a_wait_for_a_connection_waits_for_is_decided_by_its_reasons_in_a_fixed_o
     use x100_core::capacity::ByteCount;
     use x100_core::harness::{HarnessModel, ModelName};
     use x100_core::id::HarnessId;
-    use x100_core::objective::RoundNo;
     use x100_core::run::RoomWait::{self, *};
     let harness = HarnessId::from_u128(1);
     let budget = Incompatible::Budget;
@@ -529,7 +527,6 @@ fn what_a_wait_for_a_connection_waits_for_is_decided_by_its_reasons_in_a_fixed_o
         free: ByteCount(1),
         floor: ByteCount(2),
     };
-    let round = Incompatible::RoundOver(RoundNo(1));
     let blocked = Incompatible::HarnessBlocked(harness);
     let allowed = Incompatible::NothingAllowed;
     let no_level = Incompatible::NoEffortInRange;
@@ -538,29 +535,20 @@ fn what_a_wait_for_a_connection_waits_for_is_decided_by_its_reasons_in_a_fixed_o
         (vec![&budget], Budget),
         (vec![&cooling], queued),
         (vec![&memory], queued),
-        (vec![&round], RoundEnd),
         (vec![&blocked], Harness),
         (vec![&allowed], Setting),
         (vec![&no_level], Setting),
         (vec![], Setting),
         (vec![&budget, &cooling], Budget),
         (vec![&cooling, &budget], Budget),
-        (vec![&budget, &round], Budget),
-        (vec![&round, &budget], Budget),
         (vec![&budget, &blocked], Budget),
         (vec![&blocked, &budget], Budget),
         (vec![&budget, &allowed], Budget),
         (vec![&allowed, &budget], Budget),
-        (vec![&cooling, &round], queued),
-        (vec![&round, &cooling], queued),
         (vec![&memory, &blocked], queued),
         (vec![&blocked, &memory], queued),
         (vec![&cooling, &no_level], queued),
         (vec![&no_level, &cooling], queued),
-        (vec![&round, &blocked], RoundEnd),
-        (vec![&blocked, &round], RoundEnd),
-        (vec![&round, &allowed], RoundEnd),
-        (vec![&allowed, &round], RoundEnd),
         (vec![&blocked, &allowed], Harness),
         (vec![&allowed, &blocked], Harness),
         (vec![&blocked, &no_level], Harness),

@@ -278,7 +278,6 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
     after_merge(&mut page, project);
     sandboxes(&mut page, s);
     grants(&mut page, c.p);
-    objective(&mut page, c);
     page.blank()
         .heading("Harnesses x100 may use, with every model each offers");
     for h in c.d.harnesses() {
@@ -387,23 +386,17 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
         "  The project lead also reflects by itself, on what you leave on here:",
         DIM,
     );
-    use x100_core::signal::AutoTrigger;
-    for (when, label) in [
-        (AutoTrigger::RoundEnd, "At the end of each round"),
-        (AutoTrigger::Stalled, "When the score stalls"),
-        (AutoTrigger::Accepted, "After your task is accepted"),
-    ] {
-        page.row(
-            spans(vec![
-                span(
-                    format!("  {} ", on(s.reflection.on(when))),
-                    Default::default(),
-                ),
-                span(label, Default::default()),
-            ]),
-            Target::Setting(Setting::Reflect(when)),
-        );
-    }
+    let accepted = x100_core::signal::AutoTrigger::Accepted;
+    page.row(
+        spans(vec![
+            span(
+                format!("  {} ", on(s.reflection.on(accepted))),
+                Default::default(),
+            ),
+            span("After your task is accepted", Default::default()),
+        ]),
+        Target::Setting(Setting::Reflect(accepted)),
+    );
     page.row(
         spans(vec![
             span(cell("  On a schedule", 28), Default::default()),
@@ -418,54 +411,4 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
     super::integrations::section(&mut page, c, ig);
     page.blank().styled(words::version_tag(), DIM);
     page
-}
-
-fn objective(page: &mut Page, c: &Ctx) {
-    use x100_client::objective;
-    page.blank().heading("Objective");
-    let record = c.p.objective();
-    match record {
-        None => {
-            page.row(
-                spans(vec![
-                    span(cell("  Objective", 28), Default::default()),
-                    span("None. Enter sets one.", DIM),
-                ]),
-                Target::Setting(Setting::Objective),
-            );
-        }
-        Some(r) => {
-            let o = &r.objective;
-            page.row(
-                spans(vec![
-                    span(cell("  Command", 28), Default::default()),
-                    span(o.command.clone(), BOLD),
-                ]),
-                Target::Setting(Setting::Objective),
-            );
-            let dir = o.dir.display().to_string();
-            page.text(format!(
-                "{}{}",
-                cell("  Runs in", 28),
-                if dir.is_empty() {
-                    "the project's root".to_owned()
-                } else {
-                    dir
-                }
-            ));
-            page.paragraph(&objective::limits(o), &" ".repeat(28), c.width);
-            page.row(
-                spans(vec![span("  Clear the objective", Default::default())]),
-                Target::Setting(Setting::ClearObjective),
-            );
-        }
-    }
-    page.paragraph(
-        &objective::hidden_line(record.map(|r| &r.hidden)),
-        "  ",
-        c.width,
-    );
-    for l in crate::page::wrap(objective::ABOUT, c.width.saturating_sub(2).max(8)) {
-        page.styled(format!("  {l}"), DIM);
-    }
 }

@@ -7,69 +7,11 @@ use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use x100_core::git::CommitId;
-use x100_core::objective::{EvalFailure, EvalOutcome, Objective, RoundNo, read_output};
 use x100_core::review::LOG_BYTES;
 
-use x100_core::settings::DaemonSettings;
-
 use crate::processes::ProcessRegistry;
-use crate::sandbox::Sandboxes;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Eval {
-    pub commit: Option<CommitId>,
-    pub outcome: EvalOutcome,
-    pub took: Duration,
-    pub summary: Vec<String>,
-}
 
 const OUTPUT_MAX: usize = 1 << 20;
-
-pub(crate) struct Run<'a> {
-    pub project_dir: &'a Path,
-    pub work: PathBuf,
-    pub hidden: &'a Path,
-    pub objective: &'a Objective,
-    pub round: RoundNo,
-    pub registry: &'a Arc<ProcessRegistry>,
-    pub owner: String,
-    pub sandboxes: &'a Sandboxes,
-    pub settings: DaemonSettings,
-    pub setup: x100_core::sandbox::SandboxSetup,
-    pub mounts: Vec<x100_sandbox::Mount>,
-    pub id: String,
-}
-
-pub(crate) async fn run(run: Run<'_>, clock: &dyn x100_core::Clock) -> Eval {
-    let started = clock.now();
-    let checkout = run.work.join("main");
-    let exported = {
-        let (dir, out) = (run.project_dir.to_owned(), checkout.clone());
-        let work = run.work.clone();
-        tokio::task::spawn_blocking(move || export(&dir, &work, &out, "HEAD"))
-            .await
-            .unwrap_or_else(|e| Err(format!("the export stopped: {e}")))
-    };
-    let (commit, outcome, summary) = match exported {
-        Err(why) => (
-            None,
-            EvalOutcome::Failed(EvalFailure::CouldNotRun { why }),
-            Vec::new(),
-        ),
-        Ok(commit) => {
-            let (outcome, summary) = command(&run, &checkout).await;
-            (Some(commit), outcome, summary)
-        }
-    };
-    let _ = std::fs::remove_dir_all(&run.work);
-    let took = clock.now().as_millis().saturating_sub(started.as_millis());
-    Eval {
-        commit,
-        outcome,
-        took: Duration::from_millis(took),
-        summary,
-    }
-}
 
 pub(crate) fn export(
     project: &Path,
@@ -145,42 +87,6 @@ impl Drop for Group<'_> {
     }
 }
 
-async fn command(run: &Run<'_>, checkout: &Path) -> (EvalOutcome, Vec<String>) {
-    let failed = |why: String| {
-        (
-            EvalOutcome::Failed(EvalFailure::CouldNotRun { why }),
-            vec![],
-        )
-    };
-    let dir = match inside(checkout, &run.objective.dir) {
-        Ok(dir) => dir,
-        Err(why) => return failed(why),
-    };
-    let tmp = run.work.join("tmp");
-    if let Err(e) = std::fs::create_dir_all(&tmp) {
-        return failed(format!("could not make {}: {e}", tmp.display()));
-    }
-    let made = run
-        .sandboxes
-        .eval_box(
-            &run.settings,
-            &run.id,
-            checkout,
-            &dir,
-            Some(run.hidden),
-            run.objective.network,
-            &run.mounts,
-        )
-        .await;
-    let eval_box = match made {
-        Ok(b) => b,
-        Err(why) => return failed(why),
-    };
-    let ran = in_box(run, &eval_box, checkout, &dir, &tmp).await;
-    eval_box.end().await;
-    ran
-}
-
 pub(crate) fn inside(checkout: &Path, dir: &Path) -> Result<PathBuf, String> {
     let root = checkout
         .canonicalize()
@@ -199,58 +105,6 @@ pub(crate) fn inside(checkout: &Path, dir: &Path) -> Result<PathBuf, String> {
         return Err(format!("{} in main is not a directory", dir.display()));
     }
     Ok(resolved)
-}
-
-async fn in_box(
-    run: &Run<'_>,
-    eval_box: &crate::sandbox::EvalBox,
-    checkout: &Path,
-    dir: &Path,
-    tmp: &Path,
-) -> (EvalOutcome, Vec<String>) {
-    let env = [
-        ("X100_HIDDEN", run.hidden.as_os_str()),
-        ("X100_CHECKOUT", checkout.as_os_str()),
-    ];
-    let round = run.round.to_string();
-    let mut env: Vec<(&str, &std::ffi::OsStr)> = env.to_vec();
-    env.push(("X100_ROUND", std::ffi::OsStr::new(&round)));
-    env.extend(
-        run.setup
-            .env
-            .iter()
-            .map(|(k, v)| (k.as_str(), std::ffi::OsStr::new(v))),
-    );
-    let ran = in_sandbox(Contained {
-        eval_box,
-        command: &run.objective.command,
-        dir,
-        tmp,
-        env: &env,
-        limit: run.objective.eval_limit,
-        registry: run.registry,
-        owner: &run.owner,
-        log: None,
-    })
-    .await;
-    match ran {
-        Err(why) => (
-            EvalOutcome::Failed(EvalFailure::CouldNotRun { why }),
-            vec![],
-        ),
-        Ok(Ran::TimedOut { .. }) => (EvalOutcome::Failed(EvalFailure::TimedOut), Vec::new()),
-        Ok(Ran::Exited { status, output }) => {
-            let text = String::from_utf8_lossy(&output);
-            let (score, summary) = read_output(&text);
-            let outcome = match score {
-                Some(s) => EvalOutcome::Score(s),
-                None => EvalOutcome::Failed(EvalFailure::NoScore {
-                    exit: status.and_then(|s| s.code()),
-                }),
-            };
-            (outcome, summary)
-        }
-    }
 }
 
 pub(crate) struct Contained<'a> {
@@ -396,54 +250,6 @@ impl Log {
 
     async fn finish(mut self) {
         let _ = self.file.flush().await;
-    }
-}
-
-pub(crate) async fn score(
-    shared: Arc<crate::Shared>,
-    ctx: Arc<crate::ctx::ProjectCtx>,
-    round: RoundNo,
-) {
-    let read = Arc::clone(&ctx);
-    let found = crate::store::blocking(move || {
-        read.store.log.with_state(|s| {
-            let waiting = matches!(
-                s.round(round)?.state,
-                x100_core::objective::RoundState::Ended(_)
-            );
-            let dir = s.project()?.code_dir.clone()?;
-            waiting.then(|| (s.objective().cloned(), dir))
-        })
-    })
-    .await;
-    let Some((Some(objective), dir)) = found else {
-        return;
-    };
-    let eval = run(
-        Run {
-            project_dir: &dir,
-            work: ctx.store.dir.join("evals").join(round.to_string()),
-            hidden: &objective.hidden,
-            objective: &objective.objective,
-            round,
-            registry: &shared.processes,
-            owner: format!("eval {} round {round}", ctx.id),
-            sandboxes: &shared.sandboxes,
-            settings: (shared.settings)(),
-            setup: ctx.sandbox_setup(),
-            mounts: ctx.sandbox_mounts(),
-            id: format!("e{round}-{}", short(ctx.id)),
-        },
-        &*ctx.clock,
-    )
-    .await;
-    let write = Arc::clone(&ctx);
-    let recorded = crate::store::blocking(move || {
-        write.commit(|s, clock| (crate::rounds::scored(s, clock, round, &eval), ()))
-    })
-    .await;
-    if let Err(e) = recorded {
-        eprintln!("x100: round {round}'s score is not in the log: {e}");
     }
 }
 

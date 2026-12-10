@@ -7,22 +7,17 @@ use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, TaskId};
 use x100_core::job::{JobEvent, ProjectJob, ProjectRoutine, Schedule};
 use x100_core::money::Money;
-use x100_core::objective::{
-    Direction, EvalOutcome, Objective, Round, RoundEnd, RoundEvent, RoundNo, Score, Scored,
-};
 use x100_core::party::{Actor, Party};
 use x100_core::project::{Identity, SettingChange, Settings};
 use x100_core::run::LeaseStart;
 use x100_core::signal::{AutoTrigger, ReflectEvery, ReflectionSettings, SignalKind, Trigger};
 use x100_core::task::TaskEvent;
-use x100_core::testing::{LogBuilder, START, commit, opus};
+use x100_core::testing::{LogBuilder, START, opus};
 use x100_core::time::{Clock, FakeClock};
 
-use super::{at_score, opening, schedule_job, started};
+use super::{opening, schedule_job, started};
 
 const ALL_ON: ReflectionSettings = ReflectionSettings {
-    at_round_end: true,
-    when_stalled: true,
     after_accepted: true,
     every: ReflectEvery::Daily,
 };
@@ -129,16 +124,8 @@ impl Scene {
     }
 }
 
-fn every_trigger(work: TaskId) -> [(Trigger, Option<AutoTrigger>); 4] {
+fn every_trigger(work: TaskId) -> [(Trigger, Option<AutoTrigger>); 2] {
     [
-        (
-            Trigger::RoundEnd { round: RoundNo(1) },
-            Some(AutoTrigger::RoundEnd),
-        ),
-        (
-            Trigger::Stalled { round: RoundNo(3) },
-            Some(AutoTrigger::Stalled),
-        ),
         (
             Trigger::Accepted { task: work },
             Some(AutoTrigger::Accepted),
@@ -228,97 +215,6 @@ fn a_reflection_never_stands_in_for_the_builders_task_or_comes_before_it() {
     assert!(given.contains("Make it green."), "{given}");
 }
 
-fn objective() -> Objective {
-    Objective {
-        command: "echo 5".into(),
-        dir: "".into(),
-        direction: Direction::Higher,
-        eval_limit: Duration::from_secs(60),
-        round_budget: Money::from_dollars(5),
-        round_time: None,
-        network: false,
-    }
-}
-
-fn scored(s: &mut Scene, n: u32, score: f64) {
-    let round = RoundNo(n);
-    let open = Round {
-        number: round,
-        budget: Money::from_dollars(5),
-        time: None,
-    };
-    s.b.push(Actor::Daemon, ProjectEvent::RoundOpened(open));
-    let ended = RoundEvent::Ended(RoundEnd::Budget);
-    s.b.push(
-        Actor::Daemon,
-        ProjectEvent::Round {
-            round,
-            event: ended,
-        },
-    );
-    let sc = Score::new(score).unwrap();
-    let best = s
-        .state()
-        .rounds()
-        .filter_map(|r| r.scored()?.best)
-        .fold(sc, |a, b| Direction::Higher.best(Some(a), b));
-    let record = Scored {
-        commit: Some(commit("main")),
-        outcome: EvalOutcome::Score(sc),
-        best: Some(best),
-        spent: Money::ZERO,
-        round_spent: Money::ZERO,
-        took: Duration::ZERO,
-        summary: vec![],
-    };
-    s.b.push(
-        Actor::Daemon,
-        ProjectEvent::Round {
-            round,
-            event: RoundEvent::Scored(record),
-        },
-    );
-}
-
-#[test]
-fn a_stalled_score_is_reflected_on_as_a_stall_and_any_other_as_the_rounds_end() {
-    let mut s = scene(ALL_ON);
-    s.b.push(
-        Actor::Builder,
-        ProjectEvent::ObjectiveSet {
-            objective: objective(),
-            hidden: "/data/hidden".into(),
-        },
-    );
-    scored(&mut s, 1, 5.0);
-    assert_eq!(
-        at_score(s.state(), RoundNo(1)),
-        Some(Trigger::RoundEnd { round: RoundNo(1) })
-    );
-    scored(&mut s, 2, 5.0);
-    scored(&mut s, 3, 5.0);
-    assert_eq!(
-        at_score(s.state(), RoundNo(3)),
-        Some(Trigger::Stalled { round: RoundNo(3) })
-    );
-    let stall_off = SettingChange::Reflect {
-        when: AutoTrigger::Stalled,
-        on: false,
-    };
-    s.b.push(Actor::Builder, ProjectEvent::SettingChanged(stall_off));
-    assert_eq!(
-        at_score(s.state(), RoundNo(3)),
-        Some(Trigger::RoundEnd { round: RoundNo(3) }),
-        "with the stall trigger off, a round's end still is one"
-    );
-    let end_off = SettingChange::Reflect {
-        when: AutoTrigger::RoundEnd,
-        on: false,
-    };
-    s.b.push(Actor::Builder, ProjectEvent::SettingChanged(end_off));
-    assert_eq!(at_score(s.state(), RoundNo(3)), None);
-}
-
 #[test]
 fn the_schedule_job_follows_the_setting_and_running_twice_changes_nothing() {
     let mut s = scene(ReflectionSettings::default());
@@ -363,75 +259,4 @@ fn the_schedule_job_follows_the_setting_and_running_twice_changes_nothing() {
         ),
         "{off:?}"
     );
-}
-
-fn score_and_reflect(s: &mut Scene, n: u32, score: f64) -> Option<Trigger> {
-    scored(s, n, score);
-    let round = RoundNo(n);
-    let events = started(s.state(), &s.clock(), &Vec::new(), |after| {
-        at_score(after, round)
-    });
-    let mut started = None;
-    for (by, e) in events {
-        if let ProjectEvent::ReflectionStarted(r) = &e {
-            started = Some(r.clone());
-        }
-        s.b.push(by, e);
-    }
-    let r = started?;
-    s.close(r.task);
-    Some(r.trigger)
-}
-
-fn with_objective(reflection: ReflectionSettings) -> Scene {
-    let mut s = scene(reflection);
-    s.b.push(
-        Actor::Builder,
-        ProjectEvent::ObjectiveSet {
-            objective: objective(),
-            hidden: "/data/hidden".into(),
-        },
-    );
-    s
-}
-
-#[test]
-fn with_only_the_stall_trigger_a_flat_score_reflects_at_rounds_3_5_7_and_9() {
-    let mut s = with_objective(ReflectionSettings {
-        when_stalled: true,
-        ..ReflectionSettings::default()
-    });
-    let started: Vec<(u32, Trigger)> = (1..=10)
-        .filter_map(|n| score_and_reflect(&mut s, n, 5.0).map(|t| (n, t)))
-        .collect();
-    let stall = |n| (n, Trigger::Stalled { round: RoundNo(n) });
-    assert_eq!(started, [stall(3), stall(5), stall(7), stall(9)]);
-}
-
-#[test]
-fn a_flat_round_with_something_else_new_still_reflects_and_the_count_starts_from_it() {
-    let mut s = with_objective(ReflectionSettings {
-        at_round_end: true,
-        when_stalled: true,
-        ..ReflectionSettings::default()
-    });
-    let mut started = Vec::new();
-    for n in 1..=10 {
-        if n == 4 {
-            s.b.builder_says("Make it blue.", None);
-        }
-        if let Some(t) = score_and_reflect(&mut s, n, 5.0) {
-            started.push(t);
-        }
-    }
-    let end = |n| Trigger::RoundEnd { round: RoundNo(n) };
-    let stall = |n| Trigger::Stalled { round: RoundNo(n) };
-    assert_eq!(
-        started,
-        [end(1), stall(3), end(4), stall(6), stall(8), stall(10)]
-    );
-    let fourth = s.state().reflections()[2].clone();
-    let ask = &s.state().task(fourth.reflection.task).unwrap().task.ask;
-    assert!(ask.contains("Make it blue."), "{ask}");
-    assert!(ask.contains("not improved for 3 scored rounds"), "{ask}");
 }

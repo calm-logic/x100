@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use x100_core::action::{ActionKind, AskMeAbout, ClassifiedBy, Decision, Request};
 use x100_core::agent::{Agent, AgentEvent};
 use x100_core::comment::{Comment, Target};
@@ -10,10 +8,6 @@ use x100_core::file::{ContentHash, FileRef};
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, CommentId, FileId, TaskId};
 use x100_core::money::Money;
-use x100_core::objective::{
-    Direction, EvalFailure, EvalOutcome, Objective, Round, RoundEnd, RoundEvent, RoundNo, Score,
-    Scored,
-};
 use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
 use x100_core::run::{
@@ -580,116 +574,6 @@ fn failed_tasks_do_not_move_the_usual_cost() {
     }
     done_at(&mut p, &["Dear"], Effort::High, 3_000_000);
     assert!(p.of(SignalKind::OverEffort).is_empty());
-}
-
-fn objective() -> Objective {
-    Objective {
-        command: "cat score".into(),
-        dir: "".into(),
-        direction: Direction::Higher,
-        eval_limit: Duration::from_secs(60),
-        round_budget: Money::from_dollars(5),
-        round_time: None,
-        network: false,
-    }
-}
-
-fn round(p: &mut P, n: u32, score: Option<f64>) {
-    let number = RoundNo(n);
-    p.b.push(
-        Actor::Daemon,
-        ProjectEvent::RoundOpened(Round {
-            number,
-            budget: Money::from_dollars(5),
-            time: None,
-        }),
-    );
-    p.b.push(
-        Actor::Daemon,
-        ProjectEvent::Round {
-            round: number,
-            event: RoundEvent::Ended(RoundEnd::Budget),
-        },
-    );
-    let earlier = p
-        .state()
-        .rounds()
-        .filter_map(|r| r.scored()?.best)
-        .fold(None, |best: Option<Score>, s| {
-            Some(Direction::Higher.best(best, s))
-        });
-    let outcome = match score.and_then(Score::new) {
-        Some(s) => EvalOutcome::Score(s),
-        None => EvalOutcome::Failed(EvalFailure::TimedOut),
-    };
-    let best = match outcome.score() {
-        Some(s) => Some(Direction::Higher.best(earlier, s)),
-        None => earlier,
-    };
-    p.b.push(
-        Actor::Daemon,
-        ProjectEvent::Round {
-            round: number,
-            event: RoundEvent::Scored(Scored {
-                commit: Some(commit("main")),
-                outcome,
-                best,
-                spent: Money::ZERO,
-                round_spent: Money::ZERO,
-                took: Duration::ZERO,
-                summary: vec![],
-            }),
-        },
-    );
-}
-
-fn kinds_in(p: &P, n: u32) -> Vec<SignalKind> {
-    p.state()
-        .signals()
-        .iter()
-        .filter(|s| s.round == Some(RoundNo(n)))
-        .map(|s| s.kind)
-        .collect()
-}
-
-#[test]
-fn a_score_rises_falls_and_stalls_over_rounds_and_a_failed_eval_improves_nothing() {
-    let mut p = project();
-    p.b.push(
-        Actor::Builder,
-        ProjectEvent::ObjectiveSet {
-            objective: objective(),
-            hidden: "/data/hidden".into(),
-        },
-    );
-    round(&mut p, 1, Some(5.0));
-    assert_eq!(kinds_in(&p, 1), [SignalKind::ScoreRose]);
-    round(&mut p, 2, Some(4.0));
-    assert_eq!(
-        kinds_in(&p, 2),
-        [SignalKind::ScoreFell],
-        "one round without gain is no stall"
-    );
-    assert!(p.state().stall().is_none());
-    round(&mut p, 3, Some(5.0));
-    assert_eq!(kinds_in(&p, 3), [SignalKind::ScoreStalled]);
-    assert!(p.state().stall().is_some());
-    round(&mut p, 4, Some(7.0));
-    assert_eq!(kinds_in(&p, 4), [SignalKind::ScoreRose]);
-    assert!(p.state().stall().is_none());
-    round(&mut p, 5, None);
-    assert_eq!(
-        kinds_in(&p, 5),
-        [] as [SignalKind; 0],
-        "a failed eval is not a fall"
-    );
-    round(&mut p, 6, Some(6.0));
-    assert_eq!(kinds_in(&p, 6), [SignalKind::ScoreStalled]);
-    let stall = p.of(SignalKind::ScoreStalled)[0];
-    assert_eq!(
-        (stall.agent, stall.strength),
-        (Some(p.lead), Strength::Strong)
-    );
 }
 
 #[test]

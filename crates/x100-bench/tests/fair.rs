@@ -76,7 +76,7 @@ async fn the_solo_agent_holds_no_key_and_reaches_nothing_off_the_allow_list() {
     let dir = common::dir();
     let out = dir.path().join("out");
     let run = out.join("solo-1");
-    let task_dir = common::small_task(dir.path(), &["01-"], "0.2", "0.2", &[]);
+    let task_dir = common::small_task(dir.path(), &["01-"], "0.2", &[]);
     let net = NET
         .replace("@PORT@", &port.to_string())
         .replace("@RUN@", &run.display().to_string());

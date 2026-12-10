@@ -68,13 +68,7 @@ pub fn plan(task: &Task, arm: Arm, run: u32, out: &Path, browser: &Path) -> Plan
     }
 }
 
-pub fn small_task(
-    dir: &Path,
-    scenarios: &[&str],
-    budget: &str,
-    round: &str,
-    start: &[(&str, &str)],
-) -> PathBuf {
+pub fn small_task(dir: &Path, scenarios: &[&str], budget: &str, start: &[(&str, &str)]) -> PathBuf {
     let to = dir.join("task");
     x100_bench::team::copy_dir(Path::new(TASK), &to).expect("the task is copied");
     for entry in std::fs::read_dir(to.join("suite/scenarios"))
@@ -87,17 +81,11 @@ pub fn small_task(
         }
     }
     let manifest = std::fs::read_to_string(to.join("task.toml")).unwrap();
-    let manifest = manifest
-        .replacen(
-            "budget_dollars = 3.0",
-            &format!("budget_dollars = {budget}"),
-            1,
-        )
-        .replacen(
-            "round_budget_dollars = 1.0",
-            &format!("round_budget_dollars = {round}"),
-            1,
-        );
+    let manifest = manifest.replacen(
+        "budget_dollars = 3.0",
+        &format!("budget_dollars = {budget}"),
+        1,
+    );
     std::fs::write(to.join("task.toml"), manifest).unwrap();
     for (name, text) in start {
         std::fs::write(to.join("start").join(name), text).unwrap();
@@ -108,23 +96,16 @@ pub fn small_task(
 pub const CLIMB: [&str; 4] = ["01-", "09-", "16-", "22-"];
 
 pub fn climb_task(dir: &Path) -> PathBuf {
-    let to = small_task(dir, &CLIMB, "3.0", "1.0", &[]);
+    let to = small_task(dir, &CLIMB, "3.0", &[]);
     let script = to.join("fake/team.toml");
-    let mut text = std::fs::read_to_string(&script).unwrap();
-    for (from, to) in [
-        ("Raise the score from 8\"", "Raise the score from 1\""),
-        ("Raise the score from 15\"", "Raise the score from 2\""),
-        ("Raise the score from 21\"", "Raise the score from 3\""),
-        ("Best so far: 21 ", "Best so far: 3 "),
-    ] {
-        assert_eq!(
-            text.matches(from).count(),
-            1,
-            "the team script reads {from} once"
-        );
-        text = text.replace(from, to);
-    }
-    std::fs::write(&script, text).unwrap();
+    let text = std::fs::read_to_string(&script).unwrap();
+    let from = "Raise the score from 8\"";
+    assert_eq!(
+        text.matches(from).count(),
+        1,
+        "the team script reads {from} once"
+    );
+    std::fs::write(&script, text.replace(from, "Raise the score from 1\"")).unwrap();
     to
 }
 

@@ -5,7 +5,6 @@ pub enum MachineKind {
     Job,
     Action,
     Task,
-    Round,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, thiserror::Error)]

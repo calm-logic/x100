@@ -116,12 +116,6 @@ pub struct ChangeProjectSetting {
     pub change: SettingChange,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SetObjective {
-    pub project: ProjectId,
-    pub objective: Option<x100_core::objective::Objective>,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PauseProject {
     pub project: ProjectId,

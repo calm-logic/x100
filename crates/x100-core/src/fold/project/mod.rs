@@ -5,7 +5,6 @@ mod entities;
 mod gate;
 mod lineage;
 mod review;
-mod rounds;
 mod signals;
 mod team;
 mod tree;
@@ -25,7 +24,6 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use self::gate::GateIndex;
 use self::lineage::LineageIndex;
-pub use self::rounds::{CurvePoint, ObjectiveRecord, RoundRecord};
 use super::records::{
     ActionRecord, AgentRecord, ChatEntry, EvidenceEntry, FileRecord, JobRecord, LeaseRecord,
     MessageRecord, ReflectionRecord, RunRecord, SkillRecord, Spent, TaskRecord,
@@ -42,7 +40,6 @@ use crate::id::{
 };
 use crate::job::ProjectJob;
 use crate::money::{Money, Usage};
-use crate::objective::RoundNo;
 use crate::party::Actor;
 use crate::project::{Identity, SettingChange, Settings};
 use crate::run::{Lease, RunEvent};
@@ -78,8 +75,6 @@ pub struct Project {
     pub homebox: Option<crate::integration::HomeboxLink>,
     pub repository: Option<String>,
     #[serde(default)]
-    pub objective: Option<ObjectiveRecord>,
-    #[serde(default)]
     pub paused: Option<Timestamp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_pick: Option<crate::message::ChatPick>,
@@ -110,8 +105,6 @@ pub struct ProjectState {
     pub(super) skills: Vec<SkillRecord>,
     pub(super) spent: Money,
     pub(super) usage: Usage,
-    #[serde(default)]
-    pub(super) rounds: BTreeMap<RoundNo, RoundRecord>,
     #[serde(default)]
     pub(super) signals: Vec<crate::signal::Signal>,
     #[serde(default)]
@@ -536,10 +529,6 @@ impl ProjectState {
                 version,
                 commit,
             } => self.skill_committed(*scope, skill, *version, commit, ch),
-            P::ObjectiveSet { objective, hidden } => self.objective_set(objective, hidden, ch),
-            P::ObjectiveCleared => self.objective_cleared(ch),
-            P::RoundOpened(round) => self.round_opened(s, round, ch),
-            P::Round { round, event } => self.round_event(*round, event, ch),
             P::ReflectionStarted(r) => self.reflection_started(s, r, ch),
             P::Paused => self.paused(s, ch),
             P::Resumed => self.resumed(s, ch),
@@ -621,7 +610,6 @@ impl ProjectState {
             preview_command: None,
             homebox: None,
             repository: None,
-            objective: None,
             paused: None,
             chat_pick: None,
             after_merge: AfterMergeRecord::default(),

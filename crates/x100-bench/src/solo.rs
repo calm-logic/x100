@@ -3,17 +3,14 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use tokio::io::AsyncReadExt;
 use x100_core::effort::Effort;
 use x100_core::harness::ModelName;
 use x100_core::money::Money;
-use x100_core::objective::read_output;
 use x100_core::time::{Clock, FakeClock, Timestamp};
 use x100_harness::claude::{ClaudeCode, ClaudeCodeConfig};
 use x100_harness::fake::FakeHarness;
 use x100_harness::{
-    ApiKey, CommandLine, ConnectionOutput, ConnectionSpec, Expose, Harness, Permissions, SpawnHook,
-    StallPolicy,
+    ApiKey, ConnectionOutput, ConnectionSpec, Expose, Harness, Permissions, SpawnHook, StallPolicy,
 };
 use x100_sandbox::{Backend, Bubblewrap, Mount, SandboxSpec};
 
@@ -38,20 +35,6 @@ fn start_pack(brief: &str) -> String {
     )
 }
 
-fn turn_input(round: u32, best: Option<f64>, summary: &[String]) -> String {
-    let mut text = format!(
-        "Round {round}. Improve the score.\nBest so far: {}\n",
-        best.map_or("none".to_owned(), |b| b.to_string())
-    );
-    if !summary.is_empty() {
-        text.push_str("The last round's public summary:\n");
-        for line in summary {
-            text.push_str(&format!("- {line}\n"));
-        }
-    }
-    text
-}
-
 pub async fn run(
     ctx: &Ctx<'_>,
     key: Option<SecretValue>,
@@ -62,9 +45,7 @@ pub async fn run(
     copy_dir(&ctx.task.start, &code)?;
     git(&code, &["init", "-q"])?;
     commit(&code, "The starting state")?;
-    let hidden = ctx.dir.join("hidden");
-    copy_dir(&ctx.task.suite, &hidden)?;
-    private(&hidden)?;
+    let hidden = crate::eval::hide_suite(ctx)?;
 
     let scripts = ctx.dir.join("scripts");
     std::fs::create_dir_all(&scripts).map_err(|e| format!("{e}"))?;
@@ -150,7 +131,6 @@ pub async fn run(
     let mut turns = 0u32;
     let mut rounds: Vec<RoundRow> = Vec::new();
     let mut best: Option<f64> = None;
-    let mut summary: Vec<String> = Vec::new();
     let ending = loop {
         if spent >= setup.budget {
             break Ending::Budget;
@@ -162,7 +142,8 @@ pub async fn run(
         way.gate
             .round
             .store(n, std::sync::atomic::Ordering::Relaxed);
-        if let Err(e) = control.turn(turn_input(n, best, &summary)).await {
+        let summary = rounds.last().map_or(&[][..], |r| &r.summary[..]);
+        if let Err(e) = control.turn(crate::eval::told(n, best, summary)).await {
             break Ending::Failed {
                 why: format!("the agent took no turn: {e}"),
             };
@@ -170,17 +151,14 @@ pub async fn run(
         turns += 1;
         let mut round_spent = Money::ZERO;
         let mut interrupted = false;
-        let mut by_round_budget = false;
         let failed = loop {
             match lease.next().await {
                 Some(ConnectionOutput::Spent(s)) => {
                     spent += s.cost;
                     round_spent += s.cost;
                     usage += s.usage;
-                    if !interrupted && (round_spent >= setup.round_budget || spent >= setup.budget)
-                    {
+                    if !interrupted && spent >= setup.budget {
                         interrupted = true;
-                        by_round_budget = round_spent >= setup.round_budget;
                         let _ = control.interrupt().await;
                     }
                 }
@@ -196,27 +174,17 @@ pub async fn run(
             break Ending::Failed { why };
         }
         commit(&code, &format!("Round {n}"))?;
-        let (score, lines, failure) = eval(ctx, &code, &hidden, n).await?;
-        let (score, failure) = crate::curve::admit(score, failure, ctx.task.max_score);
-        if let Some(s) = score {
-            best = Some(best.map_or(s, |b: f64| b.max(s)));
-        }
-        rounds.push(RoundRow {
+        let at = crate::eval::Scored {
             round: n,
-            ended: if by_round_budget {
+            ended: if interrupted {
                 RoundEnding::Budget
             } else {
                 RoundEnding::TurnEnded
             },
-            scored: true,
             spent,
             round_spent,
-            score,
-            best: best.unwrap_or(crate::curve::FLOOR),
-            summary: lines.clone(),
-            eval_failed: failure,
-        });
-        summary = lines;
+        };
+        rounds.push(crate::eval::round(ctx, &code, &hidden, at, &mut best).await?);
         if let Some(on) = way.gate.blocked() {
             break Ending::Blocked { on };
         }
@@ -250,7 +218,6 @@ pub async fn run(
         fake: ctx.fake,
         given: Given {
             budget: setup.budget,
-            round_budget: setup.round_budget,
             harness: setup.harness.clone(),
             model: setup.model.clone(),
             project: None,
@@ -299,94 +266,6 @@ impl Clock for WallClock {
     }
 }
 
-async fn eval(
-    ctx: &Ctx<'_>,
-    code: &Path,
-    hidden: &Path,
-    round: u32,
-) -> Result<(Option<f64>, Vec<String>, Option<String>), String> {
-    let copy = ctx.dir.join("evals").join(round.to_string()).join("main");
-    std::fs::create_dir_all(&copy).map_err(|e| format!("{e}"))?;
-    let archive = std::process::Command::new("sh")
-        .arg("-c")
-        .arg("git -C \"$0\" archive HEAD | tar -x -C \"$1\"")
-        .arg(code)
-        .arg(&copy)
-        .status()
-        .map_err(|e| format!("main could not be copied: {e}"))?;
-    if !archive.success() {
-        return Err("main could not be copied".into());
-    }
-    let backend = Bubblewrap::new(&ctx.programs.sandbox_helper);
-    let mut paths = vec![Mount::read_only(hidden)];
-    paths.extend(
-        x100_sandbox::skill_asset_mounts(ctx.dir)
-            .map_err(|e| format!("the eval's sandbox could not be made: {e}"))?,
-    );
-    let sandbox = backend
-        .create(SandboxSpec {
-            name: format!("x100-bench-eval-{}-{round}", std::process::id()),
-            dir: ctx.dir.join("evals").join(round.to_string()).join("box"),
-            worktree: copy.clone(),
-            programs: ctx.shown.clone(),
-            paths,
-            endpoints: Vec::new(),
-            network: false,
-        })
-        .await
-        .map_err(|e| format!("the eval's sandbox could not be made: {e}"))?;
-    let line = sandbox.wrap().apply(CommandLine {
-        program: "/bin/sh".into(),
-        args: vec!["-c".into(), command(ctx).into()],
-    });
-    let mut c = tokio::process::Command::new(&line.program);
-    c.args(&line.args)
-        .current_dir(&copy)
-        .env_clear()
-        .envs(
-            ["PATH", "USER", "LANG", "LC_ALL"]
-                .into_iter()
-                .filter_map(|k| std::env::var(k).ok().map(|v| (k, v))),
-        )
-        .env("HOME", sandbox.home())
-        .env("X100_HIDDEN", hidden)
-        .env("X100_CHECKOUT", &copy)
-        .env("X100_ROUND", round.to_string())
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true);
-    let ran = async {
-        let mut child = c
-            .spawn()
-            .map_err(|e| format!("the eval could not start: {e}"))?;
-        let mut out = String::new();
-        if let Some(mut stdout) = child.stdout.take() {
-            let _ = stdout.read_to_string(&mut out).await;
-        }
-        let _ = child.wait().await;
-        Ok::<String, String>(out)
-    };
-    let result = match tokio::time::timeout(ctx.task.eval_limit, ran).await {
-        Ok(Ok(out)) => {
-            let (score, summary) = read_output(&out);
-            let failure = score
-                .is_none()
-                .then(|| "the eval's last line was not a number".to_owned());
-            (score.map(|s| s.get()), summary, failure)
-        }
-        Ok(Err(why)) => (None, Vec::new(), Some(why)),
-        Err(_) => (None, Vec::new(), Some("the eval ran past its limit".into())),
-    };
-    let _ = sandbox.destroy().await;
-    let _ = std::fs::remove_dir_all(&copy);
-    Ok(result)
-}
-
-fn command(ctx: &Ctx<'_>) -> String {
-    crate::team::objective_command(&ctx.scorer, &ctx.browser)
-}
-
 fn git(dir: &Path, args: &[&str]) -> Result<(), String> {
     let status = std::process::Command::new("git")
         .arg("-C")
@@ -415,10 +294,4 @@ fn git(dir: &Path, args: &[&str]) -> Result<(), String> {
 fn commit(dir: &Path, message: &str) -> Result<(), String> {
     git(dir, &["add", "-A"])?;
     git(dir, &["commit", "-q", "--allow-empty", "-m", message])
-}
-
-fn private(dir: &PathBuf) -> Result<(), String> {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
-        .map_err(|e| format!("{}: {e}", dir.display()))
 }

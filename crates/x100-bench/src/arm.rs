@@ -34,7 +34,7 @@ impl Arm {
         match self {
             Arm::Solo => "one coding agent, outside x100, told each round to improve the score",
             Arm::Fixed => "x100 with reflection off",
-            Arm::Evolving => "x100 with reflection at each round's end and on a stall",
+            Arm::Evolving => "x100 with reflection after the builder's task is accepted",
         }
     }
 
@@ -42,8 +42,6 @@ impl Arm {
         match self {
             Arm::Solo => None,
             Arm::Fixed => Some(ReflectionSettings {
-                at_round_end: false,
-                when_stalled: false,
                 after_accepted: false,
                 every: ReflectEvery::Off,
             }),
@@ -113,22 +111,21 @@ pub(crate) const SOLO_DIFFERS: [(&str, &str); 9] = [
          it judge such requests for the x100 arms.",
     ),
     (
-        "A round is one turn, and the round's budget, or the run's, interrupts that turn.",
-        "Costs: in x100 a turn running when a budget is reached finishes, so an x100 arm can go \
-         over by the turns then running, and solo cannot. A round ended by its budget is counted \
-         in each run's result for every arm.",
+        "A round is one turn, and the run's budget interrupts that turn.",
+        "Costs: in x100 a turn running when the budget is reached finishes, so an x100 arm can go \
+         over by the turns then running, and solo cannot. An x100 arm's round lasts \
+         until its team comes to rest, however many turns that takes.",
     ),
     (
         "Its spend is the sum of the harness's own reports of usage, priced by x100's table.",
         "Fair: the x100 arms' ledger charges the same reports at the same prices. Whether Claude \
-         Code reports usage during a turn, which the round's interrupt needs, has not been run; \
-         the provider's own figures are the check on both.",
+         Code reports usage during a turn, which the budget's interrupt needs, has not \
+         been run; the provider's own figures are the check on both.",
     ),
     (
-        "It is told the score and the failures' names after each round directly, not through a \
-         round's report and a project lead.",
-        "Fair: it is told what the x100 project lead is told, the count and at most nineteen names, never \
-         a step.",
+        "It is told the score and the failures' names after each round as its next turn's input.",
+        "Fair: the runner sends the x100 project lead the same text as a message from the \
+         builder, the count and at most nineteen names, never a step.",
     ),
 ];
 
@@ -202,7 +199,6 @@ impl FromStr for Arm {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Given {
     pub budget: Money,
-    pub round_budget: Money,
     pub harness: String,
     pub model: String,
     pub project: Option<Settings>,

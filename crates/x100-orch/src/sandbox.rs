@@ -801,20 +801,18 @@ impl Sandboxes {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn eval_box(
         &self,
         settings: &DaemonSettings,
         id: &str,
         checkout: &Path,
         run_in: &Path,
-        hidden: Option<&Path>,
         network: bool,
         shown: &[Mount],
     ) -> Result<EvalBox, String> {
         if settings.run_without_sandbox {
             eprintln!(
-                "x100: the objective's eval or the check command runs without a sandbox, as the \
+                "x100: the check or after-merge command runs without a sandbox, as the \
                  daemon's run_without_sandbox setting allows: it can do anything you can"
             );
             return Ok(EvalBox {
@@ -831,8 +829,7 @@ impl Sandboxes {
         })?;
         let name = format!("{}-{id}", self.containment.tag);
         let programs = self.programs_with(settings);
-        let mut paths: Vec<Mount> = hidden.into_iter().map(Mount::read_only).collect();
-        paths.extend(shown.iter().cloned());
+        let mut paths: Vec<Mount> = shown.to_vec();
         if run_in != checkout {
             paths.push(Mount::read_write(checkout));
         }

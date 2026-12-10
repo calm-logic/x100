@@ -27,6 +27,16 @@ steps = [
 ]
 
 [[turn]]
+when = { input_contains = "Improve the score." }
+repeat = true
+steps = [
+  { call = { raise_task = { title = "Improve the score", ask = "Improve the score.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
+  { usage = { input = 1000, output = 100, cost_micros = 250000 } },
+  { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Done.", no_evidence = "Nothing to show.", coverage = [{ requirement = "Record the request", spec = "specs/request.md#request", met = true, how = "Read the request spec." }] } } },
+]
+
+[[turn]]
 when = { input_contains = "A message from the builder." }
 steps = [
   { call = { raise_task = { title = "Lend books", ask = "Lend books.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
@@ -34,14 +44,6 @@ steps = [
   { usage = { input = 1000, output = 100, cost_micros = 250000 } },
   { call = { post = { to = "lead", text = "Should the page be green or blue?", attachments = [] } }, save = "q" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Asked.", done = 10 } } } },
-]
-
-[[turn]]
-when = { input_contains = "A task for you: Round" }
-repeat = true
-steps = [
-  { usage = { input = 1000, output = 100, cost_micros = 250000 } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done.", no_evidence = "Nothing to show.", coverage = [{ requirement = "Record the request", spec = "specs/request.md#request", met = true, how = "Read the request spec." }] } } },
 ]
 
 [[turn]]
@@ -55,7 +57,7 @@ async fn a_question_is_answered_by_the_script_and_without_an_answer_the_run_is_b
         return;
     };
     let dir = common::dir();
-    let task_dir = common::small_task(dir.path(), &["01-"], "1.0", "1.0", &[]);
+    let task_dir = common::small_task(dir.path(), &["01-"], "1.0", &[]);
     let script = dir.path().join("asks.toml");
     std::fs::write(&script, ASKS).unwrap();
     let mut task = Task::read(&task_dir).unwrap();
@@ -116,6 +118,11 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
+when = { input_contains = "Improve the score." }
+repeat = true
+steps = [{ text = "Nothing more to do." }]
+
+[[turn]]
 when = { input_contains = "A message from the builder." }
 steps = [
   { call = { raise_task = { title = "Lend books", ask = "Lend books.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
@@ -140,20 +147,22 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { input_contains = "A message from the builder." }
+when = { input_contains = "Improve the score." }
+repeat = true
 steps = [
-  { call = { raise_task = { title = "Lend books", ask = "Lend books.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
+  { call = { raise_task = { title = "Improve the score", ask = "Improve the score.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { usage = { input = 1000, output = 100, cost_micros = 100000 } },
   { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Done.", no_evidence = "Nothing to show.", coverage = [{ requirement = "Record the request", spec = "specs/request.md#request", met = true, how = "Read the request spec." }] } } },
 ]
 
 [[turn]]
-when = { input_contains = "A task for you: " }
-repeat = true
+when = { input_contains = "A message from the builder." }
 steps = [
+  { call = { raise_task = { title = "Lend books", ask = "Lend books.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
   { usage = { input = 1000, output = 100, cost_micros = 100000 } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done.", no_evidence = "Nothing to show.", coverage = [{ requirement = "Record the request", spec = "specs/request.md#request", met = true, how = "Read the request spec." }] } } },
+  { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Done.", no_evidence = "Nothing to show.", coverage = [{ requirement = "Record the request", spec = "specs/request.md#request", met = true, how = "Read the request spec." }] } } },
 ]
 
 [[turn]]
@@ -167,7 +176,7 @@ async fn a_run_in_which_nothing_happens_with_money_left_ends_idle() {
         return;
     };
     let dir = common::dir();
-    let task_dir = common::small_task(dir.path(), &["01-"], "1.0", "1.0", &[]);
+    let task_dir = common::small_task(dir.path(), &["01-"], "1.0", &[]);
     let script = dir.path().join("stops.toml");
     std::fs::write(&script, STOPS).unwrap();
     let mut task = Task::read(&task_dir).unwrap();
@@ -184,7 +193,7 @@ async fn a_run_in_which_nothing_happens_with_money_left_ends_idle() {
         "money was left: {:?}",
         idle.spent
     );
-    assert_eq!(idle.rounds.iter().filter(|r| r.scored).count(), 1);
+    assert_eq!(idle.rounds.len(), 1);
     assert_eq!(found(&out.join("fixed-1")), Found::Finished);
 }
 
@@ -194,7 +203,7 @@ async fn a_run_past_its_wall_clock_limit_ends_there() {
         return;
     };
     let dir = common::dir();
-    let task_dir = common::small_task(dir.path(), &["01-"], "100.0", "1.0", &[]);
+    let task_dir = common::small_task(dir.path(), &["01-"], "100.0", &[]);
     let script = dir.path().join("goes-on.toml");
     std::fs::write(&script, GOES_ON).unwrap();
     let mut task = Task::read(&task_dir).unwrap();
@@ -208,7 +217,7 @@ async fn a_run_past_its_wall_clock_limit_ends_there() {
     assert!(started.elapsed() < Duration::from_secs(60));
     assert!(ran.spent < ran.given.budget);
     assert!(
-        ran.rounds.iter().filter(|r| r.scored).count() >= 2,
+        ran.rounds.len() >= 2,
         "it was going on: {:?}",
         ran.rounds.len()
     );
@@ -262,7 +271,7 @@ impl Killed {
     fn new() -> Option<Killed> {
         let browser = common::skip()?;
         let dir = common::dir();
-        let task_dir = common::small_task(dir.path(), &["01-"], "3.0", "3.0", &[]);
+        let task_dir = common::small_task(dir.path(), &["01-"], "3.0", &[]);
         Some(Killed {
             task: Task::read(&task_dir).unwrap(),
             task_dir,
@@ -338,8 +347,8 @@ async fn a_run_whose_daemon_was_killed_under_it_fails_and_starts_again() {
     let dir = k.run_dir();
     let daemon = daemon_of(&dir);
     let until = Instant::now() + Duration::from_secs(60);
-    while common::find(&dir.join("data/projects"), "suite.toml").is_empty() {
-        assert!(Instant::now() < until, "the objective was never set");
+    while !dir.join("hidden/suite.toml").exists() {
+        assert!(Instant::now() < until, "the suite was never hidden");
         std::thread::sleep(Duration::from_millis(100));
     }
     std::thread::sleep(Duration::from_secs(1));

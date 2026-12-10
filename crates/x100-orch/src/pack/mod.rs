@@ -302,9 +302,6 @@ fn head_split(
         let specs = state.specs_on();
         let _ = write!(sys, "\nHOW YOU WORK:\n{}", guide::guide(lead, specs));
         let _ = write!(sys, "\nYOUR WORKING DIRECTORY:\n{}\n", for_.workspace);
-        if lead && let Some(objective) = crate::rounds::standing(state) {
-            let _ = write!(sys, "\nOBJECTIVE:\n{objective}\n");
-        }
         if let Some(check) = state
             .project()
             .and_then(|p| p.settings.review.check.as_ref())

@@ -317,7 +317,7 @@ impl Actor_ {
                 dir: session_dir,
             });
         }
-        if let Err(detail) = self.begin_turn(&control, first, ready, msgs).await {
+        if let Err(detail) = self.begin_turn(&control, first, ready).await {
             return self.fail(error(detail)).await;
         }
         let mut last_turn_check = tokio::time::interval(LAST_TURN_CHECK);
@@ -330,7 +330,7 @@ impl Actor_ {
                             Ok(r) => r,
                             Err(detail) => return self.fail(error(detail)).await,
                         };
-                        if let Err(detail) = self.begin_turn(&control, items, ready, msgs).await {
+                        if let Err(detail) = self.begin_turn(&control, items, ready).await {
                             return self.fail(error(detail)).await;
                         }
                     }

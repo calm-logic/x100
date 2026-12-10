@@ -23,7 +23,6 @@ use crate::id::{
 use crate::job::{Job, JobEvent, ProjectJob};
 use crate::ledger::Charge;
 use crate::message::Message;
-use crate::objective::{Objective, Round, RoundEvent, RoundNo};
 use crate::party::Party;
 use crate::process::{Exposed, Process, ProcessEnd, ProcessName};
 use crate::project::{Identity, Opened, SettingChange, Settings};
@@ -171,17 +170,6 @@ pub enum ProjectEvent {
     },
 
     CredentialUsed(CredentialUse),
-
-    ObjectiveSet {
-        objective: Objective,
-        hidden: PathBuf,
-    },
-    ObjectiveCleared,
-    RoundOpened(Round),
-    Round {
-        round: RoundNo,
-        event: RoundEvent,
-    },
 
     ReflectionStarted(Reflection),
 

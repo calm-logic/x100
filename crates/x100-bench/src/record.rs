@@ -65,23 +65,17 @@ impl Ending {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RoundEnding {
-    Reported,
+    Rested,
     TurnEnded,
     Budget,
-    Time,
-    Open,
-    Dropped,
 }
 
 impl RoundEnding {
     pub fn words(self) -> &'static str {
         match self {
-            RoundEnding::Reported => "the project lead reported its work",
+            RoundEnding::Rested => "the team came to rest",
             RoundEnding::TurnEnded => "the agent ended its turn",
-            RoundEnding::Budget => "it spent its budget",
-            RoundEnding::Time => "its time ran out",
-            RoundEnding::Open => "open when the run ended",
-            RoundEnding::Dropped => "dropped",
+            RoundEnding::Budget => "the run spent its budget",
         }
     }
 }
@@ -90,7 +84,6 @@ impl RoundEnding {
 pub struct RoundRow {
     pub round: u32,
     pub ended: RoundEnding,
-    pub scored: bool,
     pub spent: Money,
     pub round_spent: Money,
     pub score: Option<f64>,
@@ -120,7 +113,6 @@ impl RunResult {
     pub fn scored(&self) -> Vec<Scored> {
         self.rounds
             .iter()
-            .filter(|r| r.scored)
             .map(|r| Scored {
                 spent: r.spent,
                 score: r.score,

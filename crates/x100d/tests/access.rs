@@ -10,8 +10,6 @@ use x100_core::comment::{Said, Target};
 use x100_core::fold::requested;
 use x100_core::id::{ActionId, AgentId, ProjectId};
 use x100_core::message::Route;
-use x100_core::money::Money;
-use x100_core::objective::{Direction, Objective, RoundNo};
 use x100_core::project::SettingChange;
 use x100_core::review::{CheckCommand, CheckOutcome, CheckRun};
 use x100_core::sandbox::SandboxSetup;
@@ -843,15 +841,6 @@ context_window = 200000
 efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
-# Round 2 waits until the folder is taken back, which stops the turn and starts it again.
-[[turn]]
-when = { input_contains = "A task for you: Round 2 of the objective" }
-repeat = true
-steps = [
-  { run = "while [ -e %GRANTED%/g.txt ]; do sleep 0.1; done" },
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Round two done." } } },
-]
-
 # A merge whose check failed is fixed once the folder is taken back, which stops a turn that
 # still sees it and starts it again, so the next check runs only after the take-back.
 [[turn]]
@@ -900,18 +889,6 @@ when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you:
 steps = [
   { call = { delegate = { name = "Site", task = { new = { title = "Write the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "Delegated.", done = 10 } } } },
-]
-
-[[turn]]
-when = { input_contains = "\nClimb, with @" }
-steps = [
-  { call = { post = { to = "lead", text = "Ready to climb.", attachments = [], in_reply_to = "{{input:Message}}" } } },
-]
-
-[[turn]]
-when = { input_contains = "A task for you: Round 1 of the objective" }
-steps = [
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Round one done." } } },
 ]
 
 [[turn]]
@@ -1010,69 +987,4 @@ async fn the_check_command_reads_what_is_granted_and_shown_until_a_grant_is_take
         "{}",
         second.output
     );
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn the_objectives_eval_reads_what_is_granted_and_shown_until_a_grant_is_taken_back() {
-    if common::available::skip_without_sandbox() {
-        return;
-    }
-    let env = Env::new();
-    let (granted, shown) = granted_and_shown(&env);
-    let script = CHECKED.replace("%GRANTED%", &granted.display().to_string());
-    let run = start(env, &script).await;
-    let a = create_project(&run.client, &run.env, "a").await;
-    run.say(a, &format!("Climb, with @{}", granted.display()))
-        .await;
-    run.client
-        .wait_for(WAIT, |s| {
-            let p = s.projects.get(&a)?;
-            p.messages()
-                .any(|m| m.message.body == "Ready to climb.")
-                .then_some(())
-        })
-        .await
-        .unwrap_or_else(|_| {
-            panic!(
-                "the project lead sets the project up\n{}",
-                dump(&run.client, a)
-            )
-        });
-    run.show(a, &shown).await;
-    run.client
-        .change_setting(a, SettingChange::MergeReview(Some(false)))
-        .await
-        .unwrap();
-    let objective = Objective {
-        command: format!(
-            "cat {}/g.txt >/dev/null 2>&1 && echo summary: granted; cat {}/s.txt >/dev/null \
-             2>&1 && echo summary: shown; echo 1",
-            granted.display(),
-            shown.display()
-        ),
-        dir: "".into(),
-        direction: Direction::Higher,
-        eval_limit: std::time::Duration::from_secs(60),
-        round_budget: Money::from_dollars(5),
-        round_time: None,
-        network: false,
-    };
-    run.client
-        .set_objective(a, Some(objective))
-        .await
-        .expect("the objective is set");
-    let scored = |n: u32| {
-        let client = run.client.clone();
-        async move {
-            client
-                .wait_for(WAIT * 2, |s| {
-                    s.projects.get(&a)?.round(RoundNo(n))?.scored().cloned()
-                })
-                .await
-                .unwrap_or_else(|_| panic!("round {n} is scored\n{}", dump(&client, a)))
-        }
-    };
-    assert_eq!(scored(1).await.summary, ["granted", "shown"]);
-    run.client.revoke_access(a, granted.clone()).await.unwrap();
-    assert_eq!(scored(2).await.summary, ["shown"]);
 }

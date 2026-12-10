@@ -6,7 +6,6 @@ use crate::action::Decision;
 use crate::comment::Target;
 use crate::event::Seq;
 use crate::id::{ActionId, AgentId, CommentId, InboxItemId, JobId, MessageId, TaskId, WaitId};
-use crate::objective::RoundNo;
 use crate::run::{Failure, Incompatible, Lease, LeaseEvent, Via};
 use crate::stuck::StuckWork;
 use crate::time::Timestamp;
@@ -55,9 +54,6 @@ pub enum InboxItem {
     Nudge {
         task: TaskId,
         turns: u32,
-    },
-    Scored {
-        round: RoundNo,
     },
     Unanswered {
         messages: Vec<MessageId>,

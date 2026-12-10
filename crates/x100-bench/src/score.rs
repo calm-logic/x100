@@ -62,7 +62,7 @@ const READY: Duration = Duration::from_secs(20);
 const SCENARIO_LIMIT: Duration = Duration::from_secs(120);
 const SHOWN: &str = "e.getClientRects().length > 0";
 pub const AT_ONCE: usize = 12;
-const SUMMARY_LINES: usize = x100_core::objective::SUMMARY_LINES;
+const SUMMARY_LINES: usize = crate::eval::SUMMARY_LINES;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outcome {

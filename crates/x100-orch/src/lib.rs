@@ -33,7 +33,6 @@ mod redact;
 mod reflect;
 mod retry;
 mod room;
-mod rounds;
 mod route;
 mod sandbox;
 mod settle;
@@ -517,15 +516,6 @@ impl Orchestrator {
     pub async fn reflect(&self, project: ProjectId) -> Result<TaskId, Refused> {
         let ctx = self.ctx(project)?;
         blocking(move || reflect::reflect(&ctx)).await
-    }
-
-    pub async fn set_objective(
-        &self,
-        project: ProjectId,
-        objective: Option<x100_core::objective::Objective>,
-    ) -> Result<(), Refused> {
-        let ctx = self.ctx(project)?;
-        blocking(move || rounds::set(&ctx, objective)).await
     }
 
     pub async fn cancel_job(&self, project: ProjectId, job: JobId) -> Result<(), Refused> {

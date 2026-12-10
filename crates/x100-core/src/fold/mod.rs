@@ -14,9 +14,8 @@ pub use daemon::{
     BlockedRecord, CoolOffRecord, CredentialRecord, DaemonPart, DaemonState, ProjectEntry,
 };
 pub use project::{
-    Act, CurvePoint, Denial, GrantRecord, Key, MergeStage, MergeView, ObjectiveRecord, Project,
-    ProjectPart, ProjectState, Rollup, RoundRecord, StopRecord, Stuck, Waiting, WaitingKind,
-    requested,
+    Act, Denial, GrantRecord, Key, MergeStage, MergeView, Project, ProjectPart, ProjectState,
+    Rollup, StopRecord, Stuck, Waiting, WaitingKind, requested,
 };
 pub use records::{
     ActionRecord, AgentRecord, Answer, Approved, Candidate, ChatEntry, ChatItem, EvidenceEntry,
@@ -135,8 +134,6 @@ pub enum Corrupt {
     NotCreated,
     #[error("the project was already created")]
     AlreadyCreated,
-    #[error("the project has no code directory")]
-    NoCodeDirectory,
     #[error("the project's code directory is set already, and it never moves")]
     CodeDirAlreadySet,
     #[error(transparent)]
@@ -171,14 +168,6 @@ pub enum Corrupt {
     Fenced(#[from] crate::run::Fenced),
     #[error("a connection at {effort:?} is outside the project's effort range {range:?}")]
     OutOfRange { effort: Effort, range: EffortRange },
-    #[error("the project has no objective")]
-    NoObjective,
-    #[error("round {expected} must open next")]
-    RoundOutOfOrder { expected: crate::objective::RoundNo },
-    #[error("the last round is still open, or not scored or dropped yet")]
-    RoundStillOn,
-    #[error("there is no round {0}")]
-    NoSuchRound(crate::objective::RoundNo),
     #[error("the project is paused already")]
     AlreadyPaused,
     #[error("the project is not paused")]

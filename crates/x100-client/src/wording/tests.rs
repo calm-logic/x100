@@ -133,7 +133,7 @@ fn a_reflection_reads_with_its_trigger_and_what_it_changed() {
             ProjectEvent::TaskOpened {
                 task: Task {
                     id: task,
-                    title: "Reflect on round 3".into(),
+                    title: "Reflect on the work since the last reflection".into(),
                     ask: "Reflect.".into(),
                     part: None,
                     raised_by: Party::Builder,
@@ -158,9 +158,7 @@ fn a_reflection_reads_with_its_trigger_and_what_it_changed() {
             Actor::Daemon,
             ProjectEvent::ReflectionStarted(Reflection {
                 task,
-                trigger: Trigger::Stalled {
-                    round: x100_core::objective::RoundNo(3),
-                },
+                trigger: Trigger::Schedule,
             }),
         ),
         (
@@ -217,9 +215,7 @@ fn a_reflection_reads_with_its_trigger_and_what_it_changed() {
     let started = &lines[1];
     assert_eq!(started.who, "x100");
     assert!(
-        started
-            .text
-            .contains("because the score has not improved for two rounds")
+        started.text.contains("because the schedule came round")
             && started.text.contains("signals since the last"),
         "{started:?}"
     );

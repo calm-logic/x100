@@ -7,9 +7,9 @@ use x100_core::action::Decision;
 use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::{Key, ProjectState, Stuck, Waiting, WaitingKind};
 use x100_core::id::ProjectId;
-use x100_core::objective::{Direction, EvalOutcome, Objective, RoundEnd, RoundState};
+use x100_core::money::Money;
 use x100_core::signal::Trigger;
-use x100_proto::{CreateProject, PauseProject, ResumeProject, SetDaemonSetting};
+use x100_proto::{CreateProject, SetDaemonSetting};
 
 use crate::arm::Given;
 use crate::record::{
@@ -23,6 +23,8 @@ pub struct Ran {
     pub project: ProjectId,
     pub given: Given,
     pub operator: Vec<OperatorAct>,
+    pub rounds: Vec<RoundRow>,
+    pub scored_at: Vec<x100_core::event::Seq>,
 }
 
 pub async fn run(ctx: &Ctx<'_>, client: &Client) -> Result<Ran, String> {
@@ -72,7 +74,6 @@ pub async fn run(ctx: &Ctx<'_>, client: &Client) -> Result<Ran, String> {
         .map_err(|_| "the client never saw the project".to_owned())?;
     let given = Given {
         budget: setup.budget,
-        round_budget: setup.round_budget,
         harness: setup.harness.clone(),
         model: setup.model.clone(),
         project: client
@@ -93,107 +94,63 @@ pub async fn run(ctx: &Ctx<'_>, client: &Client) -> Result<Ran, String> {
         did: "sent the brief".into(),
         waited_ms: 0,
     });
-    if let Err(ending) = objective(ctx, client, project, started).await {
-        return Ok(Ran {
-            ending,
-            project,
-            given,
-            operator: operator.acts,
-        });
-    }
-    let ending = watch(ctx, client, project, &mut operator, started).await;
+    let hidden = crate::eval::hide_suite(ctx)?;
+    let mut climb = Climb {
+        hidden,
+        rounds: Vec::new(),
+        scored_at: Vec::new(),
+        best: None,
+    };
+    let ending = watch(ctx, client, project, &mut operator, &mut climb, started).await;
     Ok(Ran {
         ending,
         project,
         given,
         operator: operator.acts,
+        rounds: climb.rounds,
+        scored_at: climb.scored_at,
     })
 }
 
-async fn objective(
-    ctx: &Ctx<'_>,
-    client: &Client,
-    project: ProjectId,
-    started: Instant,
-) -> Result<(), Ending> {
-    let left = ctx.wall_limit.saturating_sub(started.elapsed());
-    client
-        .wait_for(left, |s| {
-            let state = s.projects.get(&project)?;
-            let project_lead = state.project()?.lead;
-            state
-                .tasks()
-                .find(|task| {
-                    task.task.parent.is_none()
-                        && task
-                            .state
-                            .assignment()
-                            .is_some_and(|a| a.assignee == project_lead)
-                })
-                .map(|_| ())
-        })
-        .await
-        .map_err(|_| match client.project(project) {
-            Some(p) if !p.waiting().is_empty() => Ending::Blocked {
-                on: words(&p, &p.waiting()[0]),
-            },
-            _ => Ending::Failed {
-                why: "the project lead never took the brief".into(),
-            },
-        })?;
-    let failed = |why: String| Ending::Failed { why };
-    client
-        .request(PauseProject { project })
-        .await
-        .map_err(|e| failed(format!("the project could not be paused: {e}")))?;
-    client
-        .set_objective(
-            project,
-            Some(Objective {
-                command: objective_command(&ctx.scorer, &ctx.browser),
-                dir: "".into(),
-                direction: Direction::Higher,
-                eval_limit: ctx.task.eval_limit,
-                round_budget: ctx.setup.round_budget,
-                round_time: None,
-                network: false,
-            }),
-        )
-        .await
-        .map_err(|e| failed(format!("the objective could not be set: {e}")))?;
-    let hidden = client
-        .wait_for(Duration::from_secs(30), |s| {
-            s.projects
-                .get(&project)?
-                .objective()
-                .map(|o| o.hidden.clone())
-        })
-        .await
-        .map_err(|_| failed("the objective has no hidden directory".into()))?;
-    copy_dir(&ctx.task.suite, &hidden).map_err(failed)?;
-    client
-        .request(ResumeProject { project })
-        .await
-        .map_err(|e| failed(format!("the project could not be resumed: {e}")))?;
-    client
-        .wait_for(Duration::from_secs(30), |s| {
-            (s.projects.get(&project)?.paused_since().is_none()).then_some(())
-        })
-        .await
-        .map_err(|_| failed("the project never resumed".into()))?;
-    Ok(())
+struct Climb {
+    hidden: std::path::PathBuf,
+    rounds: Vec<RoundRow>,
+    scored_at: Vec<x100_core::event::Seq>,
+    best: Option<f64>,
 }
 
-pub(crate) fn objective_command(scorer: &Path, browser: &Path) -> String {
-    format!(
-        "{} score --suite \"$X100_HIDDEN\" --app \"$X100_CHECKOUT\" --browser {}",
-        quote(scorer),
-        quote(browser)
-    )
+impl Climb {
+    fn spent_before(&self) -> Money {
+        self.rounds.last().map_or(Money::ZERO, |r| r.spent)
+    }
+
+    async fn score(
+        &mut self,
+        ctx: &Ctx<'_>,
+        p: &ProjectState,
+        ended: RoundEnding,
+    ) -> Result<(), String> {
+        let spent = spent(p);
+        let at = crate::eval::Scored {
+            round: self.rounds.len() as u32 + 1,
+            ended,
+            spent,
+            round_spent: Money::from_micros(spent.micros() - self.spent_before().micros()),
+        };
+        let row = crate::eval::round(ctx, &ctx.code, &self.hidden, at, &mut self.best).await?;
+        self.rounds.push(row);
+        self.scored_at.extend(p.seq());
+        Ok(())
+    }
+
+    fn told(&self) -> String {
+        let summary = self.rounds.last().map_or(&[][..], |r| &r.summary[..]);
+        crate::eval::told(self.rounds.len() as u32 + 1, self.best, summary)
+    }
 }
 
-fn quote(p: &Path) -> String {
-    format!("'{}'", p.display().to_string().replace('\'', "'\\''"))
+fn spent(p: &ProjectState) -> Money {
+    p.budget().map_or(Money::ZERO, |b| b.project.spent)
 }
 
 async fn watch(
@@ -201,6 +158,7 @@ async fn watch(
     client: &Client,
     project: ProjectId,
     operator: &mut Operator<'_>,
+    climb: &mut Climb,
     started: Instant,
 ) -> Ending {
     let mut changes = client.changes();
@@ -213,21 +171,19 @@ async fn watch(
         };
         let mut waiting = p.waiting();
         waiting.extend(client.with_state(|s| s.daemon.waiting([&p])));
-        if let Err(ending) = operator.answer(client, project, &p, &waiting).await {
+        let round = climb.rounds.len() as u32 + 1;
+        if let Err(ending) = operator.answer(client, project, &p, &waiting, round).await {
             return ending;
-        }
-        let at_rest = !p.is_live() && !scoring(&p);
-        let spent = p
-            .budget()
-            .is_some_and(|b| b.project.spent >= b.project.budget);
-        if spent && at_rest {
-            return Ending::Budget;
-        }
-        if at_rest && last_change.elapsed() >= ctx.quiet {
-            return Ending::Idle;
         }
         if started.elapsed() >= ctx.wall_limit {
             return Ending::WallClock;
+        }
+        if !p.is_live() && last_change.elapsed() >= ctx.quiet {
+            match rested(ctx, client, project, &p, climb).await {
+                Ok(Some(ending)) => return ending,
+                Ok(None) => last_change = Instant::now(),
+                Err(why) => return Ending::Failed { why },
+            }
         }
         tokio::select! {
             changed = changes.recv() => {
@@ -246,9 +202,32 @@ async fn watch(
     }
 }
 
-fn scoring(p: &ProjectState) -> bool {
-    p.latest_round()
-        .is_some_and(|r| matches!(r.state, RoundState::Ended(_)))
+async fn rested(
+    ctx: &Ctx<'_>,
+    client: &Client,
+    project: ProjectId,
+    p: &ProjectState,
+    climb: &mut Climb,
+) -> Result<Option<Ending>, String> {
+    let moved = climb.spent_before() != spent(p);
+    let all_spent = p
+        .budget()
+        .is_some_and(|b| b.project.spent >= b.project.budget);
+    if all_spent {
+        if moved {
+            climb.score(ctx, p, RoundEnding::Budget).await?;
+        }
+        return Ok(Some(Ending::Budget));
+    }
+    if !moved {
+        return Ok(Some(Ending::Idle));
+    }
+    climb.score(ctx, p, RoundEnding::Rested).await?;
+    client
+        .send_chat(project, climb.told(), vec![], None)
+        .await
+        .map_err(|e| format!("the score could not be told: {e}"))?;
+    Ok(None)
 }
 
 struct Operator<'a> {
@@ -274,6 +253,7 @@ impl<'a> Operator<'a> {
         project: ProjectId,
         p: &ProjectState,
         waiting: &[Waiting],
+        round: u32,
     ) -> Result<(), Ending> {
         for item in waiting {
             let key = item.key();
@@ -318,7 +298,7 @@ impl<'a> Operator<'a> {
             })?;
             self.handled.insert(key);
             self.acts.push(OperatorAct {
-                round: open_round(p),
+                round: Some(round),
                 waits: Some(waits),
                 what: words(p, item),
                 did,
@@ -405,12 +385,6 @@ fn first_line(s: &str) -> String {
     line.chars().take(160).collect()
 }
 
-fn open_round(p: &ProjectState) -> Option<u32> {
-    p.latest_round()
-        .filter(|r| r.state == RoundState::Open)
-        .map(|r| r.round.number.0)
-}
-
 pub async fn result(
     ctx: &Ctx<'_>,
     client: &Client,
@@ -434,42 +408,8 @@ pub async fn result(
         (Err(_), Ending::Failed { .. }) => Vec::new(),
         (Err(e), _) => return Err(format!("the project's log could not be read: {e}")),
     };
-    let spent = p.budget().map_or(Default::default(), |b| b.project.spent);
-    let mut best = crate::curve::FLOOR;
-    let rounds: Vec<RoundRow> = p
-        .rounds()
-        .map(|r| {
-            let (ended, scored) = match &r.state {
-                RoundState::Scored(end, s) => (round_ending(end), Some(s)),
-                RoundState::Ended(end) => (round_ending(end), None),
-                RoundState::Open => (RoundEnding::Open, None),
-                RoundState::Dropped => (RoundEnding::Dropped, None),
-            };
-            let (score, eval_failed) = crate::curve::admit(
-                scored.and_then(|s| s.outcome.score()).map(|s| s.get()),
-                scored.and_then(|s| match &s.outcome {
-                    EvalOutcome::Failed(f) => Some(format!("{f:?}")),
-                    EvalOutcome::Score(_) => None,
-                }),
-                ctx.task.max_score,
-            );
-            if let Some(s) = score {
-                best = best.max(s);
-            }
-            RoundRow {
-                round: r.round.number.0,
-                ended,
-                scored: scored.is_some(),
-                spent: scored.map_or(spent, |s| s.spent),
-                round_spent: scored.map_or(r.spent, |s| s.round_spent),
-                score,
-                best,
-                summary: scored.map(|s| s.summary.clone()).unwrap_or_default(),
-                eval_failed,
-            }
-        })
-        .collect();
-    let reflections = reflection_rows(&events, &p);
+    let spent = spent(&p);
+    let reflections = reflection_rows(&events, &p, &ran.scored_at);
     let mut waiting = p.waiting();
     waiting.extend(client.with_state(|s| s.daemon.waiting([&p])));
     let windows = client.with_state(|s| {
@@ -479,9 +419,9 @@ pub async fn result(
             .map(|a| format!("{a:?}"))
             .collect()
     });
+    let rounds = ran.rounds;
     let scored: Vec<crate::curve::Scored> = rounds
         .iter()
-        .filter(|r| r.scored)
         .map(|r| crate::curve::Scored {
             spent: r.spent,
             score: r.score,
@@ -517,35 +457,28 @@ pub async fn result(
     })
 }
 
-fn round_ending(end: &RoundEnd) -> RoundEnding {
-    match end {
-        RoundEnd::Reported { .. } => RoundEnding::Reported,
-        RoundEnd::Budget => RoundEnding::Budget,
-        RoundEnd::Time => RoundEnding::Time,
-    }
-}
-
-fn reflection_rows(events: &[Envelope<ProjectEvent>], p: &ProjectState) -> Vec<ReflectionRow> {
-    let mut round = None;
-    let mut started = Vec::new();
-    for e in events {
-        match &e.event {
-            ProjectEvent::RoundOpened(r) => round = Some(r.number.0),
-            ProjectEvent::ReflectionStarted(r) => started.push((r.task, round)),
-            _ => {}
-        }
-    }
+fn reflection_rows(
+    events: &[Envelope<ProjectEvent>],
+    p: &ProjectState,
+    scored_at: &[x100_core::event::Seq],
+) -> Vec<ReflectionRow> {
+    let started: Vec<_> = events
+        .iter()
+        .filter_map(|e| match &e.event {
+            ProjectEvent::ReflectionStarted(r) => Some((r.task, e.seq)),
+            _ => None,
+        })
+        .collect();
+    let round_of = |seq| scored_at.iter().filter(|at| **at < seq).count() as u32 + 1;
     p.reflections()
         .iter()
         .map(|r| ReflectionRow {
             round: started
                 .iter()
                 .find(|(t, _)| *t == r.reflection.task)
-                .and_then(|(_, n)| *n),
+                .map(|(_, seq)| round_of(*seq)),
             trigger: match r.reflection.trigger {
                 Trigger::Builder => "the builder's Reflect now".into(),
-                Trigger::RoundEnd { round } => format!("round {} was scored", round.0),
-                Trigger::Stalled { round } => format!("the score stalled at round {}", round.0),
                 Trigger::Accepted { .. } => "the builder's task was accepted".into(),
                 Trigger::Schedule => "the schedule".into(),
             },

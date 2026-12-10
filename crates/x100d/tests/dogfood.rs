@@ -697,7 +697,6 @@ const CANNOT_RUN_NESTED: &[&str] = &[
     "bubblewrap::a_served_port_is_reachable_on_the_hosts_loopback_only",
     "a_server_an_agent_exposes_answers_on_the_builders_loopback_until_its_process_ends",
     "at_every_decision_nothing_listens_until_the_builder_approves",
-    "an_eval_given_the_network_reaches_it_and_is_otherwise_contained_as_before",
     "bubblewrap::the_network_is_there_only_when_asked_for",
     "the_three_arms_run_to_their_budget_and_the_report_draws_each_curve",
     "a_question_is_answered_by_the_script_and_without_an_answer_the_run_is_blocked",

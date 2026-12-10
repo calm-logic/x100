@@ -1,14 +1,11 @@
 mod common;
 
-use std::path::PathBuf;
 use std::time::Duration;
 
 use common::*;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::job::{JobEvent, JobState, ProjectJob, ProjectRoutine};
-use x100_core::money::Money;
-use x100_core::objective::{Direction, Objective, RoundNo};
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
 use x100_core::signal::{AutoTrigger, ReflectEvery, ReflectionSettings, SignalKind, Trigger};
@@ -24,33 +21,6 @@ context_window = 200000
 cache_lifetime_secs = 604800
 efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
-"#;
-
-const ROUNDS: &str = r#"
-[[turn]]
-when = { input_contains = "A task for you: Round 4" }
-steps = [
-  { text = "GIVEN {{input}}" },
-  { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Read the signals." } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = { failed = { reason = "The score has stalled." } }, summary = "Stopping." } } },
-]
-
-[[turn]]
-when = { input_contains = "Reflection: " }
-repeat = true
-steps = [
-  { text = "GIVEN {{input}}" },
-  { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Read the signals." } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done." } } },
-]
-
-[[turn]]
-when = { input_contains = "A task for you: Round" }
-repeat = true
-steps = [
-  { usage = { input = 100000, output = 10000 } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done." } } },
-]
 "#;
 
 const WORK: &str = r#"
@@ -151,76 +121,6 @@ fn seq_of(w: &World, kind: SignalKind) -> u64 {
         .unwrap_or_else(|| panic!("no {kind:?} signal"))
         .seq
         .0
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_score_stalled_for_two_rounds_starts_a_reflection_with_the_signals_since_the_last() {
-    let on = ReflectionSettings {
-        at_round_end: true,
-        when_stalled: true,
-        after_accepted: true,
-        every: ReflectEvery::Off,
-    };
-    let w = World::new(setup(script(&[HARNESS, ROUNDS]), on)).await;
-    let objective = Objective {
-        command: "echo 5".into(),
-        dir: PathBuf::new(),
-        direction: Direction::Higher,
-        eval_limit: Duration::from_secs(30),
-        round_budget: Money::from_dollars(5),
-        round_time: None,
-        network: false,
-    };
-    w.orch
-        .set_objective(w.project, Some(objective))
-        .await
-        .expect("the objective is set");
-    w.until("the project lead stops at round 4", |s| {
-        s.round(RoundNo(4)).is_some()
-            && s.reflections().len() == 2
-            && s.open_reflection().is_none()
-            && quiet(s)
-    })
-    .await;
-    let s = w.state();
-    assert_eq!(
-        triggers(&s),
-        [
-            Trigger::RoundEnd { round: RoundNo(1) },
-            Trigger::Stalled { round: RoundNo(3) }
-        ]
-    );
-    let started_by: Vec<Actor> = w
-        .log()
-        .into_iter()
-        .filter(|e| matches!(e.event, ProjectEvent::ReflectionStarted(_)))
-        .map(|e| e.by)
-        .collect();
-    assert_eq!(started_by, [Actor::Daemon, Actor::Daemon], "no Reflect now");
-    let stall = seq_of(&w, SignalKind::ScoreStalled);
-    let rose = seq_of(&w, SignalKind::ScoreRose);
-    let second = &s.reflections()[1];
-    assert_eq!(second.signals, 1, "only the stall is new since the first");
-    let ask = &s.task(second.reflection.task).unwrap().task.ask;
-    assert!(ask.contains(&format!("#{stall} score stalled")), "{ask}");
-    assert!(
-        !ask.contains(&format!("#{rose} ")),
-        "the first reflection had it: {ask}"
-    );
-    assert!(
-        ask.contains("usually a different split of the work"),
-        "{ask}"
-    );
-    let said = given(&w);
-    assert!(said.contains(&format!("#{stall} score stalled")), "{said}");
-    assert!(said.contains("SIGNALS SINCE THE LAST REFLECTION"), "{said}");
-    for r in s.reflections() {
-        let t = s.task(r.reflection.task).unwrap();
-        assert!(matches!(t.state, TaskState::Done(..)), "{:?}", t.state);
-        assert!(t.merged.is_none());
-    }
-    w.assert_log_folds();
-    w.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -513,249 +413,6 @@ fn reflect_job(s: &ProjectState) -> Option<x100_core::time::Timestamp> {
             JobState::Scheduled { due, .. } => Some(due),
             _ => None,
         })
-}
-
-const CLIMB: &str = r#"
-[[turn]]
-when = { input_contains = "Reflection: " }
-repeat = true
-steps = [
-  { text = "GIVEN {{input}}" },
-  { usage = { input = 150000, output = 15000 } },
-  { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Read the signals." } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done." } } },
-]
-
-[[turn]]
-when = { input_contains = "A task for you: Round" }
-repeat = true
-steps = [
-  { usage = { input = 100000, output = 10000 } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done." } } },
-]
-"#;
-
-enum Scores {
-    Flat(u32),
-    ChangesAt { round: u32, before: u32, after: u32 },
-}
-
-async fn climb(
-    reflection: ReflectionSettings,
-    scores: Scores,
-    direction: Direction,
-    upto: u32,
-) -> World {
-    let w = World::new(setup(script(&[HARNESS, CLIMB]), reflection)).await;
-    let runs = w.dir.path().join("evals");
-    let command = match scores {
-        Scores::Flat(n) => format!("echo {n}"),
-        Scores::ChangesAt {
-            round,
-            before,
-            after,
-        } => format!(
-            "echo r >> '{}'; if [ \"$(wc -l < '{}')\" -ge {round} ]; then echo {after}; else echo {before}; fi",
-            runs.display(),
-            runs.display()
-        ),
-    };
-    let objective = Objective {
-        command,
-        dir: PathBuf::new(),
-        direction,
-        eval_limit: Duration::from_secs(30),
-        round_budget: Money::from_dollars(5),
-        round_time: None,
-        network: false,
-    };
-    w.orch
-        .set_objective(w.project, Some(objective))
-        .await
-        .expect("the objective is set");
-    w.until(&format!("round {upto} is scored"), |s| {
-        s.round(RoundNo(upto)).is_some_and(|r| r.scored().is_some())
-    })
-    .await;
-    w
-}
-
-fn scores(s: &ProjectState, upto: u32) -> Vec<f64> {
-    (1..=upto)
-        .map(|n| {
-            let scored = s.round(RoundNo(n)).and_then(|r| r.scored()).unwrap();
-            scored.outcome.score().map_or(f64::NAN, f64::from)
-        })
-        .collect()
-}
-
-fn started_up_to(s: &ProjectState, upto: u32) -> Vec<Trigger> {
-    triggers(s)
-        .into_iter()
-        .filter(|t| match t {
-            Trigger::RoundEnd { round } | Trigger::Stalled { round } => round.0 <= upto,
-            _ => true,
-        })
-        .collect()
-}
-
-fn round_end(n: u32) -> Trigger {
-    Trigger::RoundEnd { round: RoundNo(n) }
-}
-
-fn stalled(n: u32) -> Trigger {
-    Trigger::Stalled { round: RoundNo(n) }
-}
-
-const WORK_TRIGGERS: ReflectionSettings = ReflectionSettings {
-    at_round_end: true,
-    when_stalled: true,
-    after_accepted: true,
-    every: ReflectEvery::Off,
-};
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_flat_score_is_reflected_on_every_second_round_from_the_stall_not_every_round() {
-    let w = climb(WORK_TRIGGERS, Scores::Flat(5), Direction::Higher, 10).await;
-    let s = w.state();
-    assert_eq!(scores(&s, 10), [5.0; 10]);
-    assert_eq!(
-        started_up_to(&s, 10),
-        [round_end(1), stalled(3), stalled(5), stalled(7), stalled(9)]
-    );
-    let stalls: Vec<(u32, u32, bool)> = s
-        .signals()
-        .iter()
-        .filter(|g| g.kind == SignalKind::ScoreStalled && g.round.is_some_and(|r| r.0 <= 10))
-        .map(|g| {
-            let st = g.stall.unwrap();
-            (g.round.unwrap().0, st.rounds, st.repeat)
-        })
-        .collect();
-    assert_eq!(
-        stalls,
-        [
-            (3, 2, false),
-            (4, 3, true),
-            (5, 4, false),
-            (6, 5, true),
-            (7, 6, false),
-            (8, 7, true),
-            (9, 8, false),
-            (10, 9, true)
-        ]
-    );
-    let fifth = s
-        .reflections()
-        .iter()
-        .find(|r| r.reflection.trigger == stalled(5))
-        .unwrap();
-    let ask = &s.task(fifth.reflection.task).unwrap().task.ask;
-    assert!(
-        ask.contains("has not improved for 4 scored rounds"),
-        "{ask}"
-    );
-    assert!(
-        ask.contains("in round 4: round 4 scored 5; best 5, not improved for 3 scored rounds"),
-        "{ask}"
-    );
-    assert_eq!(fifth.signals, 2, "round 4's stall and round 5's");
-    w.finish().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_rise_starts_the_count_of_flat_rounds_again() {
-    let w = climb(
-        WORK_TRIGGERS,
-        Scores::ChangesAt {
-            round: 6,
-            before: 5,
-            after: 6,
-        },
-        Direction::Higher,
-        10,
-    )
-    .await;
-    let s = w.state();
-    assert_eq!(
-        scores(&s, 10),
-        [5.0, 5.0, 5.0, 5.0, 5.0, 6.0, 6.0, 6.0, 6.0, 6.0]
-    );
-    assert_eq!(
-        started_up_to(&s, 10),
-        [
-            round_end(1),
-            stalled(3),
-            stalled(5),
-            round_end(6),
-            stalled(8),
-            stalled(10)
-        ]
-    );
-    w.finish().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_lower_is_better_score_stalls_and_starts_again_the_same_way() {
-    let w = climb(
-        WORK_TRIGGERS,
-        Scores::ChangesAt {
-            round: 6,
-            before: 5,
-            after: 4,
-        },
-        Direction::Lower,
-        10,
-    )
-    .await;
-    let s = w.state();
-    assert_eq!(
-        scores(&s, 10),
-        [5.0, 5.0, 5.0, 5.0, 5.0, 4.0, 4.0, 4.0, 4.0, 4.0]
-    );
-    assert_eq!(
-        started_up_to(&s, 10),
-        [
-            round_end(1),
-            stalled(3),
-            stalled(5),
-            round_end(6),
-            stalled(8),
-            stalled(10)
-        ]
-    );
-    w.finish().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_rounds_task_accepted_starts_no_reflection_so_the_stall_at_its_score_still_does() {
-    let on = ReflectionSettings {
-        at_round_end: false,
-        when_stalled: true,
-        after_accepted: true,
-        every: ReflectEvery::Off,
-    };
-    let w = climb(
-        on,
-        Scores::ChangesAt {
-            round: 2,
-            before: 5,
-            after: 4,
-        },
-        Direction::Higher,
-        5,
-    )
-    .await;
-    let s = w.state();
-    assert_eq!(scores(&s, 5), [5.0, 4.0, 4.0, 4.0, 4.0]);
-    assert_eq!(started_up_to(&s, 5), [stalled(3), stalled(5)]);
-    assert!(
-        s.tasks()
-            .filter(|t| t.task.title.starts_with("Round "))
-            .any(|t| matches!(t.state, TaskState::Done(..)) && t.merged.is_some()),
-        "rounds' tasks were accepted and merged"
-    );
-    w.finish().await;
 }
 
 const THANKS: &str = r#"
@@ -1123,7 +780,7 @@ steps = [
     assert_eq!(turns_after(&w, paused), 0, "no turn in a pause");
     assert_eq!(reflect_fired(&w), 0, "the schedule's job is held");
     assert!(
-        w.state().new_signals().any(|g| g.fresh()),
+        w.state().new_signals().next().is_some(),
         "what the pause brought waits for the next reflection"
     );
 
@@ -1510,69 +1167,5 @@ async fn stop_everything_on_the_leads_only_reflection_and_a_stop_then_a_pause_lo
     assert_eq!(reported(&s, task).as_deref(), Some("Carried on."));
     assert_eq!(s.reflections().len(), 2, "nothing lost and nothing doubled");
     assert!(listed(&w).is_empty(), "{:?}", listed(&w));
-    w.finish().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_stall_and_a_rounds_end_scored_in_a_pause_reach_the_next_reflection() {
-    use x100_core::objective::RoundState;
-    let w = World::new(setup(script(&[HARNESS, CLIMB]), WORK_TRIGGERS)).await;
-    let objective = Objective {
-        command: "sleep 2; echo 5".into(),
-        dir: PathBuf::new(),
-        direction: Direction::Higher,
-        eval_limit: Duration::from_secs(30),
-        round_budget: Money::from_dollars(5),
-        round_time: None,
-        network: false,
-    };
-    w.orch
-        .set_objective(w.project, Some(objective))
-        .await
-        .expect("the objective is set");
-    w.until("round 3 has ended and waits for its score", |s| {
-        matches!(
-            s.round(RoundNo(3)).map(|r| &r.state),
-            Some(RoundState::Ended(_))
-        )
-    })
-    .await;
-    w.orch.pause(w.project).await.unwrap();
-    let paused = w.state().seq().unwrap().0;
-    w.until("round 3 is scored in the pause", |s| {
-        s.round(RoundNo(3)).is_some_and(|r| r.scored().is_some())
-    })
-    .await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    let s = w.state();
-    assert_eq!(triggers(&s), [round_end(1)], "nothing starts in the pause");
-    assert_eq!(turns_after(&w, paused), 0, "no turn in the pause");
-    let stall = s
-        .signals()
-        .iter()
-        .find(|g| g.kind == SignalKind::ScoreStalled && g.round == Some(RoundNo(3)))
-        .expect("round 3 stalled")
-        .seq
-        .0;
-    assert!(stall > paused, "the stall came in the pause");
-    assert!(
-        s.new_signals().any(|g| g.seq.0 == stall),
-        "it waits for the next reflection"
-    );
-
-    w.orch.resume(w.project).await.unwrap();
-    let resumed = w.state().seq().unwrap().0;
-    w.until("a reflection starts after the resume", |s| {
-        s.reflections().len() == 2
-    })
-    .await;
-    let s = w.state();
-    let next = &s.reflections()[1];
-    assert!(next.seq.0 > resumed, "started after the resume");
-    let ask = &s.task(next.reflection.task).unwrap().task.ask;
-    assert!(
-        ask.contains(&format!("#{stall} score stalled")),
-        "the stall from the pause is given to it: {ask}"
-    );
     w.finish().await;
 }

@@ -425,7 +425,6 @@ fn every_method_is_real_and_listed_here() {
         "tasks.series",
         "tasks.times",
         "projects.reflect",
-        "projects.set_objective",
         "comments.post",
         "projects.pause",
         "projects.resume",

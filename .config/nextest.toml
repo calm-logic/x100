@@ -67,8 +67,7 @@ test-group = "real-cli"
 filter = """
   (package(x100-jobs) & binary(=real_clock)) |
   (package(x100-client) & binary(=other_build)) |
-  (package(x100d) & binary(=capacity)) |
-  (package(x100-orch) & binary(=objective))
+  (package(x100d) & binary(=capacity))
 """
 test-group = "real-clock"
 
@@ -76,7 +75,7 @@ test-group = "real-clock"
 filter = """
   package(x100-sandbox) |
   (package(x100-orchestrate) & binary(=sandbox)) |
-  (package(x100d) & binary(/^(access|sandbox|expose|process|control|triage|objective|task_sandbox|dogfood|daemon_socket|gate|rating|decision|vault|measure)$/)) |
+  (package(x100d) & binary(/^(access|sandbox|expose|process|control|triage|task_sandbox|dogfood|daemon_socket|gate|rating|decision|vault|measure)$/)) |
   (package(x100-app) & binary(/^(sandboxes|daemon_settings)$/)) |
   (package(x100-tui) & binary(=daemon_settings)) |
   (package(x100-orch) & binary(=merge_review))

@@ -32,10 +32,7 @@ pub(crate) fn started(
     lease: Lease,
     given: Vec<InboxItemId>,
     refreshed: Vec<ProjectEvent>,
-) -> Option<Events> {
-    if state.round_stops().is_some() {
-        return None;
-    }
+) -> Events {
     let mut out: Events = refreshed.into_iter().map(|e| (Actor::Daemon, e)).collect();
     if let Some(agent) = state.lease(lease).map(|d| d.run.agent) {
         out.extend(route::found(state, agent));
@@ -56,7 +53,7 @@ pub(crate) fn started(
             event: LeaseEvent::TurnStarted { given },
         },
     ));
-    Some(out)
+    out
 }
 
 pub(crate) fn warm_period_job(state: &ProjectState, lease: Lease) -> Option<JobId> {
@@ -459,60 +456,6 @@ fn nudged(state: &ProjectState, agent: AgentId, given: &[InboxItemId], task: Tas
 mod tests {
     use super::*;
 
-    #[test]
-    fn no_turn_starts_in_a_round_a_charge_has_ended() {
-        use std::time::Duration;
-        use x100_core::money::Money;
-        use x100_core::objective::{Direction, Objective, Round, RoundEnd, RoundEvent, RoundNo};
-        use x100_core::testing::LogBuilder;
-
-        let f = fernleaf();
-        let mut b = LogBuilder::after(f.log);
-        let lease = b
-            .state()
-            .agent(f.backend)
-            .and_then(|a| a.leases.last().copied())
-            .expect("backend has a connection");
-        b.push(
-            Actor::Builder,
-            ProjectEvent::ObjectiveSet {
-                objective: Objective {
-                    command: "cat score".into(),
-                    dir: "".into(),
-                    direction: Direction::Higher,
-                    eval_limit: Duration::from_secs(60),
-                    round_budget: Money::from_dollars(1),
-                    round_time: None,
-                    network: false,
-                },
-                hidden: "/data/p/objective".into(),
-            },
-        );
-        b.push(
-            Actor::Daemon,
-            ProjectEvent::RoundOpened(Round {
-                number: RoundNo(1),
-                budget: Money::from_dollars(1),
-                time: None,
-            }),
-        );
-        let decided = started(b.state(), lease, Vec::new(), Vec::new()).expect("open round");
-        assert!(decided.iter().any(|(_, e)| matches!(
-            e,
-            ProjectEvent::Lease {
-                event: LeaseEvent::TurnStarted { .. },
-                ..
-            }
-        )));
-        b.push(
-            Actor::Daemon,
-            ProjectEvent::Round {
-                round: RoundNo(1),
-                event: RoundEvent::Ended(RoundEnd::Budget),
-            },
-        );
-        assert_eq!(started(b.state(), lease, Vec::new(), Vec::new()), None);
-    }
     use x100_core::event::{Envelope, Seq};
     use x100_core::task::{Outcome, TaskEvent};
     use x100_core::testing::fernleaf;

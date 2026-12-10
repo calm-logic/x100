@@ -1148,19 +1148,7 @@ impl ProjectStore {
                     .into(),
             ));
         }
-        let hidden: Vec<String> = state
-            .objective()
-            .map(|o| o.objective.command.clone())
-            .filter(|c| !c.is_empty())
-            .into_iter()
-            .collect();
-        let clean = |source: &str| {
-            let mut text = source.to_owned();
-            for command in &hidden {
-                text = text.replace(command, "[redacted]");
-            }
-            redact(&text)
-        };
+        let clean = |source: &str| redact(source);
         let query_text = q.query.as_deref().map(str::trim).filter(|s| !s.is_empty());
         let listing_children = q.kind == Some(BlockKind::Subagent);
         let limit = q.limit.unwrap_or(20).min(100) as usize;

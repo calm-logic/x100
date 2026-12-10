@@ -252,8 +252,6 @@ impl Loop {
     }
 
     pub(super) async fn shutdown(&mut self) {
-        self.scorers.abort_all();
-        while self.scorers.join_next().await.is_some() {}
         self.measures.abort_all();
         self.cleaners.abort_all();
         let mut stopped = Vec::new();

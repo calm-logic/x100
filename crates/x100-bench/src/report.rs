@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::arm::Arm;
 use crate::curve::{Spread, spread, steps};
-use crate::record::{RoundEnding, RunResult, dollars};
+use crate::record::{RunResult, dollars};
 use crate::task::Task;
 
 pub fn results(out: &Path) -> Result<Vec<RunResult>, String> {
@@ -142,11 +142,11 @@ fn section_task(h: &mut String, task: &Task, runs: &[RunResult]) {
     let _ = writeln!(
         h,
         "<p>Scored by a hidden acceptance suite of {} user flows, each played in a headless \
-         browser against the app built from the main branch at the end of each round. The \
-         score is the number passed. Each arm had a budget of ${} and a round's budget of ${}.</p>",
+         browser against the app built from the main branch at the end of each round: each \
+         time the team came to rest, or the solo agent ended its turn. The score is the number \
+         passed. Each arm had a budget of ${}.</p>",
         task.max_score,
-        dollars(r.given.budget),
-        dollars(r.given.round_budget)
+        dollars(r.given.budget)
     );
 }
 
@@ -156,7 +156,7 @@ fn section_arms(h: &mut String, task: &Task, by_arm: &BTreeMap<Arm, Vec<&RunResu
         "<h2>The arms and their settings</h2><div class=\"wrap\"><table>"
     );
     h.push_str(
-        "<tr><th>Arm</th><th>What it is</th><th>Budget</th><th>Round</th><th>Model</th>\
+        "<tr><th>Arm</th><th>What it is</th><th>Budget</th><th>Model</th>\
          <th>Approval level</th><th>Reflection</th></tr>\n",
     );
     for (arm, runs) in by_arm {
@@ -164,20 +164,10 @@ fn section_arms(h: &mut String, task: &Task, by_arm: &BTreeMap<Arm, Vec<&RunResu
         let (ask, reflect) = match &g.project {
             Some(s) => {
                 let r = &s.reflection;
-                let mut on = Vec::new();
-                if r.at_round_end {
-                    on.push("at each round's end");
-                }
-                if r.when_stalled {
-                    on.push("on a stall");
-                }
-                if r.after_accepted {
-                    on.push("after accepted work");
-                }
-                let on = if on.is_empty() {
-                    "off".to_owned()
+                let on = if r.after_accepted {
+                    "after accepted work"
                 } else {
-                    on.join(", ")
+                    "off"
                 };
                 (
                     format!("{:?}", s.ask_me_about),
@@ -192,12 +182,11 @@ fn section_arms(h: &mut String, task: &Task, by_arm: &BTreeMap<Arm, Vec<&RunResu
         let _ = writeln!(
             h,
             "<tr><td><span class=\"key\" style=\"border-color: var(--c{})\"></span>{}</td><td>{}</td>\
-             <td class=\"n\">${}</td><td class=\"n\">${}</td><td>{} on {}</td><td>{}</td><td>{}</td></tr>",
+             <td class=\"n\">${}</td><td>{} on {}</td><td>{}</td><td>{}</td></tr>",
             slot(*arm),
             arm,
             esc(arm.describe()),
             dollars(g.budget),
-            dollars(g.round_budget),
             esc(&g.model),
             esc(&g.harness),
             esc(&ask),
@@ -240,20 +229,19 @@ fn section_headline(h: &mut String, by_arm: &BTreeMap<Arm, Vec<&RunResult>>) {
     );
     h.push_str(
         "<tr><th>Arm</th><th>Runs</th><th>Area, share of most</th><th>Area</th><th>Final score</th>\
-         <th>Plateaus broken</th><th>Spent</th><th>Rounds ended by their budget</th><th>Ended</th></tr>\n",
+         <th>Plateaus broken</th><th>Spent</th><th>Ended</th></tr>\n",
     );
     for (arm, runs) in by_arm {
         let f =
             |get: fn(&RunResult) -> f64| spread(&runs.iter().map(|r| get(r)).collect::<Vec<_>>());
         let share = f(|r| r.figures.share * 100.0);
         let endings: Vec<String> = runs.iter().map(|r| r.ending.words()).collect();
-        let by_budget: Vec<String> = runs.iter().map(|r| by_budget(r)).collect();
         let _ = writeln!(
             h,
             "<tr><td data-k=\"arm\">{arm}</td><td class=\"n\" data-k=\"runs\">{}</td>\
              <td class=\"n\" data-k=\"share\">{}%</td><td class=\"n\" data-k=\"area\">{}</td>\
              <td class=\"n\" data-k=\"final\">{} of {}</td><td class=\"n\" data-k=\"plateaus\">{}</td>\
-             <td class=\"n\" data-k=\"spent\">${}</td><td class=\"n\" data-k=\"by-budget\">{}</td>\
+             <td class=\"n\" data-k=\"spent\">${}</td>\
              <td data-k=\"ended\">{}</td></tr>",
             runs.len(),
             spread_words(share, 1),
@@ -262,7 +250,6 @@ fn section_headline(h: &mut String, by_arm: &BTreeMap<Arm, Vec<&RunResult>>) {
             runs[0].max_score,
             spread_words(f(|r| r.figures.plateau_breaks as f64), 0),
             spread_words(f(|r| r.spent.micros() as f64 / 1e6), 2),
-            esc(&by_budget.join("; ")),
             esc(&endings.join("; "))
         );
     }
@@ -349,7 +336,7 @@ fn section_curves(
                 "<path d=\"{d}\" fill=\"none\" stroke=\"var(--c{})\" stroke-width=\"2\" stroke-dasharray=\"{dash}\"/>",
                 slot(*arm)
             );
-            for (s, row) in st.iter().zip(r.rounds.iter().filter(|r| r.scored)) {
+            for (s, row) in st.iter().zip(r.rounds.iter()) {
                 let _ = writeln!(
                     h,
                     "<circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"6\" fill=\"transparent\"><title>{arm} run {}, \
@@ -387,19 +374,6 @@ fn section_curves(
     h.push_str("</svg></div>\n");
 }
 
-fn by_budget(r: &RunResult) -> String {
-    let ended: Vec<_> = r
-        .rounds
-        .iter()
-        .filter(|x| x.ended != RoundEnding::Open)
-        .collect();
-    let budget = ended
-        .iter()
-        .filter(|x| x.ended == RoundEnding::Budget)
-        .count();
-    format!("{budget} of {}", ended.len())
-}
-
 fn section_run(h: &mut String, arm: Arm, r: &RunResult) {
     let _ = writeln!(
         h,
@@ -407,8 +381,7 @@ fn section_run(h: &mut String, arm: Arm, r: &RunResult) {
          $<span data-k=\"spent\">{}</span> of ${}, in {:.0} seconds on the wall clock. Final \
          score <span data-k=\"final\">{}</span> of {}; area <span data-k=\"area\">{:.1}</span> \
          scenario-dollars, <span data-k=\"share\">{:.1}</span>% of the most; \
-         <span data-k=\"plateaus\">{}</span> plateau{} broken. Rounds ended by their budget: \
-         <span data-k=\"by-budget\">{}</span>.</p>",
+         <span data-k=\"plateaus\">{}</span> plateau{} broken.</p>",
         r.run,
         esc(&r.ending.words()),
         dollars(r.spent),
@@ -423,8 +396,7 @@ fn section_run(h: &mut String, arm: Arm, r: &RunResult) {
             ""
         } else {
             "s"
-        },
-        by_budget(r)
+        }
     );
     if let Some(c) = &r.cache {
         let rate = c
@@ -520,8 +492,7 @@ mod tests {
             .enumerate()
             .map(|(i, s)| RoundRow {
                 round: i as u32 + 1,
-                ended: crate::record::RoundEnding::Reported,
-                scored: true,
+                ended: crate::record::RoundEnding::Rested,
                 spent: money(0.5 * (i as f64 + 1.0)),
                 round_spent: money(0.5),
                 score: Some(*s),
@@ -545,7 +516,6 @@ mod tests {
             fake: true,
             given: Given {
                 budget: money(1.0),
-                round_budget: money(0.5),
                 harness: "fake-anthropic".into(),
                 model: "fake-small".into(),
                 project: None,

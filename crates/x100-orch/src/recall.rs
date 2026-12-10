@@ -101,10 +101,7 @@ fn search_log(store: &ProjectStore, query: &str, limit: usize) -> Result<Vec<Hit
         for e in page {
             if !matches!(
                 &e.event,
-                ProjectEvent::Created { .. }
-                    | ProjectEvent::Renamed(_)
-                    | ProjectEvent::ObjectiveSet { .. }
-                    | ProjectEvent::Round { .. }
+                ProjectEvent::Created { .. } | ProjectEvent::Renamed(_)
             ) {
                 continue;
             }
@@ -174,30 +171,6 @@ pub(crate) fn readable(event: &ProjectEvent) -> Option<(&'static str, String)> {
             )
         }
         ProjectEvent::Renamed(i) => ("project", format!("{}: {}", i.name, i.intent)),
-        ProjectEvent::ObjectiveSet { objective, .. } => (
-            "objective",
-            format!(
-                "the builder set the objective, {}, in rounds of {}; its command and files are \
-                 hidden",
-                crate::rounds::direction(objective),
-                crate::rounds::dollars(objective.round_budget)
-            ),
-        ),
-        ProjectEvent::Round {
-            round,
-            event: x100_core::objective::RoundEvent::Scored(s),
-        } => (
-            "score",
-            format!(
-                "round {round}: {}; best {}; {} spent in all; {}",
-                s.outcome
-                    .score()
-                    .map_or_else(|| "no score".to_owned(), |sc| sc.to_string()),
-                s.best.map_or_else(|| "none".to_owned(), |b| b.to_string()),
-                crate::rounds::dollars(s.spent),
-                s.summary.join("; ")
-            ),
-        ),
         _ => return None,
     })
 }

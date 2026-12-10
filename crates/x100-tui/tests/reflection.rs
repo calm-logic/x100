@@ -51,17 +51,12 @@ fn each_trigger_and_each_schedule_is_set_from_settings_and_held_by_the_daemon() 
     let mut want = ReflectionSettings::NEW_PROJECT;
     assert_eq!(held(&run, project), want, "a new project's");
 
-    for when in [
-        AutoTrigger::RoundEnd,
-        AutoTrigger::Stalled,
-        AutoTrigger::Accepted,
-    ] {
-        for on in [false, true] {
-            assert!(screen.select(&Target::Setting(Setting::Reflect(when))));
-            screen.press(KeyCode::Enter);
-            want.set(when, on);
-            until_held(&run, project, want);
-        }
+    for on in [false, true] {
+        let when = AutoTrigger::Accepted;
+        assert!(screen.select(&Target::Setting(Setting::Reflect(when))));
+        screen.press(KeyCode::Enter);
+        want.set(when, on);
+        until_held(&run, project, want);
     }
 
     for every in [

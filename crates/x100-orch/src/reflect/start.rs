@@ -3,9 +3,8 @@ use x100_core::fold::ProjectState;
 use x100_core::id::{JobId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, JobEvent, JobState, ProjectJob, ProjectRoutine, Schedule};
-use x100_core::objective::RoundNo;
 use x100_core::party::Actor;
-use x100_core::signal::{ReflectEvery, Reflection, Signal, Trigger};
+use x100_core::signal::{ReflectEvery, Reflection, Trigger};
 use x100_core::time::Clock;
 
 use super::given;
@@ -37,15 +36,6 @@ pub(crate) fn started(
         return Vec::new();
     }
     opening(&after, clock, trigger).map_or_else(|_| Vec::new(), |(_, events)| events)
-}
-
-pub(crate) fn at_score(after: &ProjectState, round: RoundNo) -> Option<Trigger> {
-    let settings = after.project()?.settings.reflection;
-    if settings.when_stalled && after.stall().is_some_and(Signal::fresh) {
-        Some(Trigger::Stalled { round })
-    } else {
-        settings.at_round_end.then_some(Trigger::RoundEnd { round })
-    }
 }
 
 pub(crate) fn scheduled(state: &ProjectState, clock: &dyn Clock, pending: &Events) -> Events {
@@ -101,12 +91,10 @@ fn wanted(s: &ProjectState, trigger: Trigger) -> bool {
     };
     let on = match trigger {
         Trigger::Builder => true,
-        Trigger::RoundEnd { .. } => settings.at_round_end,
-        Trigger::Stalled { .. } => settings.when_stalled,
         Trigger::Accepted { .. } => settings.after_accepted,
         Trigger::Schedule => settings.every != ReflectEvery::Off,
     };
-    on && s.new_signals().any(Signal::fresh)
+    on && s.new_signals().next().is_some()
 }
 
 fn opening(

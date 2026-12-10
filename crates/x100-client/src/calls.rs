@@ -12,8 +12,8 @@ use x100_proto::{
     AddCredential, ArchiveProject, ChangeProjectSetting, ConnectDecisionModel, DecideAction,
     DeleteProject, DisconnectDecisionModel, ListSkills, LogId, LogPage, Page, PostComment, ReadLog,
     ReadSkill, Reflect, RemoveCredential, RemoveFile, RenameProject, ReplaceCredential,
-    ResizeTerminal, ScopeCredential, Secret, SetDecisionModelEnabled, SetObjective, SkillInfo,
-    SkillWritten, Skills, WriteSkill,
+    ResizeTerminal, ScopeCredential, Secret, SetDecisionModelEnabled, SkillInfo, SkillWritten,
+    Skills, WriteSkill,
 };
 
 use crate::{Client, ClientError};
@@ -80,16 +80,6 @@ impl Client {
         })
         .await
         .map(drop)
-    }
-
-    pub async fn set_objective(
-        &self,
-        project: ProjectId,
-        objective: Option<x100_core::objective::Objective>,
-    ) -> Result<(), ClientError> {
-        self.request(SetObjective { project, objective })
-            .await
-            .map(drop)
     }
 
     pub async fn resize_terminal(

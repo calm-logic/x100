@@ -290,15 +290,6 @@ methods! {
     /// Records that the builder checked the upstream outcome of an unknown write.
     ReconcileEnvironmentHttp, "environments.reconcile_http", ReconcileEnvironmentHttp => Done, [NotFound, WrongState];
 
-    /// Sets the project's objective, changes it, or clears it with `null`: a command the daemon
-    /// runs as the builder, outside every sandbox, on a copy of the project's main branch at the
-    /// end of each round, which prints its score as the last line of its output. Setting one
-    /// opens a round when none is going and gives the project lead a task for it; a change to an open
-    /// round's objective holds from the next round. Clearing it drops an open round. Before the
-    /// project is set up, and while a round is being scored, it is `wrong_state`; an objective
-    /// that fails its checks, or whose round budget is more than the project's, is `rejected`.
-    SetObjective, "projects.set_objective", SetObjective => Done, [NotFound, WrongState, Rejected];
-
     /// Links a project to a project of the connected Homebox, found by its name or its
     /// repository's full name, deploying to `environment` (production unless named). A name that
     /// finds none or several is `rejected` with the choices.

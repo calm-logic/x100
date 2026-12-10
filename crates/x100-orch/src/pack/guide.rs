@@ -269,7 +269,7 @@ const AGENT_REPORT: &str = "When you report, your report asks for review of your
      on Pending work only when you have room, so a task you are given is yours to do now.";
 
 const SKILLS: &str = "Before starting, resuming or reviewing, use `thread` to search and read the \
-     evidence available to this run. `search_log` finds project decisions and scores. Skills are \
+     evidence available to this run. `search_log` finds project decisions. Skills are \
      listed below; `load_skill` reads one when the work is what it describes.";
 
 const IDS: &str = "Ids. Use only ids you were given: here, in a turn's input or in a tool's \

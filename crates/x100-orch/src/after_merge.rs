@@ -359,7 +359,6 @@ async fn in_its_box(
             &format!("m{}", short(ctx.id)),
             &files,
             &files,
-            None,
             network,
             &ctx.sandbox_mounts(),
         )

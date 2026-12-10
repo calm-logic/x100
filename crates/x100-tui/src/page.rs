@@ -61,8 +61,6 @@ pub enum Setting {
     LinkHomebox(String),
     UnlinkHomebox,
     Deploy,
-    Objective,
-    ClearObjective,
     MergeReview,
     Check,
     ClearCheck,

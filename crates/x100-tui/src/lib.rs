@@ -13,7 +13,6 @@ mod keys;
 pub mod logfeed;
 pub mod msg;
 pub mod needs;
-mod objective_edits;
 pub mod page;
 mod pages;
 mod project_picker;

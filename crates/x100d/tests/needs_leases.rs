@@ -14,13 +14,11 @@ use x100_core::harness::KEY_REFUSED_LIMIT;
 use x100_core::harness::{Blocked, HarnessKind};
 use x100_core::id::HarnessId;
 use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
-use x100_core::money::Money;
-use x100_core::objective::{Direction, Objective};
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
 use x100_core::run::{Failure, Incompatible};
 use x100_core::time::Timestamp;
-use x100_proto::{ChangeProjectSetting, LogId, LogPage, Page, ReadLog, SetObjective};
+use x100_proto::{ChangeProjectSetting, LogId, LogPage, Page, ReadLog};
 
 const ANSWER: &str = r#"
 [[turn]]
@@ -174,86 +172,6 @@ steps = [
 
 fn chat_says_any(p: &ProjectState, words: &str) -> bool {
     p.messages().any(|m| m.message.body.contains(words))
-}
-
-const ROUND: &str = r#"
-[[turn]]
-when = { input_contains = "\nSCENARIO ROUND" }
-steps = [
-  { call = { raise_task = { title = "ROUND: the work", ask = "ROUND: the work.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Set up.", coverage = [{ requirement = "Record the request", spec = "specs/request.md#request", met = true, how = "Read the request back from the draft BRD." }] } } },
-]
-
-[[turn]]
-when = { input_contains = "A task for you: Round 1 of the objective" }
-steps = [
-  { usage = { input = 10, output = 5, cost_micros = 2000000 } },
-  { text = "Spent the round." },
-]
-
-[[turn]]
-when = { input_contains = "A message from the builder." }
-repeat = true
-steps = [
-  { call = { post = { to = "lead", text = "Heard.", attachments = [] } } },
-]
-"#;
-
-#[tokio::test(flavor = "multi_thread")]
-async fn the_rounds_end_is_not_listed_though_a_harness_is_disallowed() {
-    let rig = Rig::start_on("round", ROUND, ROUND, args).await;
-    rig.client
-        .send_chat(rig.project, "SCENARIO ROUND", vec![], None)
-        .await
-        .unwrap();
-    rig.until("the builder's task is reported", |p| {
-        let reported = p
-            .tasks()
-            .all(|t| !matches!(t.state, x100_core::task::TaskState::InProgress(_)));
-        (p.project()?.code_dir.is_some() && reported && p.tasks().count() > 0).then_some(())
-    })
-    .await;
-    disallow(&rig, DEAR).await;
-    rig.client
-        .request(SetObjective {
-            project: rig.project,
-            objective: Some(Objective {
-                command: "sleep 15; echo 1".into(),
-                dir: "".into(),
-                direction: Direction::Higher,
-                eval_limit: Duration::from_secs(60),
-                round_budget: Money::from_dollars(1),
-                round_time: None,
-                network: false,
-            }),
-        })
-        .await
-        .unwrap();
-    rig.until("round 1 ends", |p| {
-        p.latest_round()
-            .filter(|r| !matches!(r.state, x100_core::objective::RoundState::Open))
-            .map(|_| ())
-    })
-    .await;
-    rig.client
-        .send_chat(rig.project, "Anything new?", vec![], None)
-        .await
-        .unwrap();
-    listed_while(
-        &rig,
-        "the project lead's warm connection waits on the round",
-        |why| has(why, |w| matches!(w, Incompatible::RoundOver(_))),
-    )
-    .await;
-    rig.clock_to(START + Duration::from_secs(60 * 60)).await;
-    let (_, items) = listed_while(&rig, "the project lead waits on the round", |why| {
-        has(why, |w| matches!(w, Incompatible::RoundOver(_)))
-            && has(why, |w| *w == Incompatible::NothingAllowed)
-    })
-    .await;
-    assert!(items.is_empty(), "the round ends by itself: {items:#?}");
-    rig.finish().await;
 }
 
 async fn daemon_log(rig: &Rig) -> Vec<Envelope<DaemonEvent>> {

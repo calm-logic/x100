@@ -6,11 +6,7 @@ use x100_bench::run::{Found, found};
 use x100_bench::task::{Task, dollars};
 
 fn scores(r: &RunResult) -> Vec<Option<f64>> {
-    r.rounds
-        .iter()
-        .filter(|x| x.scored)
-        .map(|x| x.score)
-        .collect()
+    r.rounds.iter().map(|x| x.score).collect()
 }
 
 fn close(a: f64, b: f64, what: &str) {
@@ -27,11 +23,11 @@ async fn the_three_arms_run_to_their_budget_and_the_report_draws_each_curve() {
     assert_eq!(task.max_score, 4.0);
     let out = dir.path().join("out");
     let some = |v: &[f64]| v.iter().map(|s| Some(*s)).collect::<Vec<_>>();
-    let arms = [
-        (Arm::Evolving, 1, [1.0, 2.0, 2.0, 2.0, 3.0, 4.0]),
-        (Arm::Fixed, 1, [1.0, 2.0, 2.0, 2.0, 2.0, 2.0]),
-        (Arm::Solo, 1, [2.0; 6]),
-        (Arm::Evolving, 2, [1.0, 2.0, 2.0, 2.0, 3.0, 4.0]),
+    let arms: [(Arm, u32, &[f64]); 4] = [
+        (Arm::Evolving, 1, &[1.0, 2.0, 2.0, 2.0, 2.0]),
+        (Arm::Fixed, 1, &[1.0, 2.0, 2.0, 2.0, 2.0, 2.0]),
+        (Arm::Solo, 1, &[2.0; 6]),
+        (Arm::Evolving, 2, &[1.0, 2.0, 2.0, 2.0, 2.0]),
     ];
     let ran = futures::future::join_all(arms.iter().map(|(arm, run, _)| {
         let mut plan = common::plan(&task, *arm, *run, &out, &browser);
@@ -50,24 +46,21 @@ async fn the_three_arms_run_to_their_budget_and_the_report_draws_each_curve() {
         assert_eq!(r.spent, dollars(3.0), "{arm}");
         assert_eq!(
             scores(&r),
-            some(&expected),
+            some(expected),
             "{arm} run {run}: {:#?}",
             r.rounds
                 .iter()
-                .filter(|x| x.scored)
                 .map(|x| (x.round, x.score, &x.summary, &x.eval_failed))
                 .collect::<Vec<_>>()
         );
         let done = if arm == Arm::Solo {
             RoundEnding::TurnEnded
         } else {
-            RoundEnding::Reported
+            RoundEnding::Rested
         };
+        let (last, before) = r.rounds.split_last().expect("a round");
         assert!(
-            r.rounds
-                .iter()
-                .filter(|x| x.scored)
-                .all(|x| x.ended == done),
+            before.iter().all(|x| x.ended == done) && last.ended == RoundEnding::Budget,
             "{arm}: {:?}",
             r.rounds.iter().map(|x| x.ended).collect::<Vec<_>>()
         );
@@ -79,24 +72,28 @@ async fn the_three_arms_run_to_their_budget_and_the_report_draws_each_curve() {
 
     close(solo.figures.area, 5.0, "solo's area");
     close(fixed.figures.area, 4.5, "fixed's area");
-    close(evolving.figures.area, 5.0, "evolving's area");
-    close(evolving.figures.share, 5.0 / 12.0, "evolving's share");
+    close(evolving.figures.area, 4.2, "evolving's area");
+    close(evolving.figures.share, 4.2 / 12.0, "evolving's share");
     assert_eq!(
         [solo, fixed, evolving].map(|r| (r.figures.final_score, r.figures.plateau_breaks)),
-        [(2.0, 0), (2.0, 0), (4.0, 1)]
+        [(2.0, 0), (2.0, 0), (2.0, 0)]
     );
     let csv = std::fs::read_to_string(out.join("evolving-1/curve.csv")).unwrap();
-    assert!(csv.contains("\n5,2.50,0.50,3,3,"), "{csv}");
+    assert!(csv.contains("\n2,1.20,0.60,2,2,"), "{csv}");
 
-    let stalled = |r: &RunResult| {
-        r.reflections
+    let rounds: Vec<Option<u32>> = evolving.reflections.iter().map(|f| f.round).collect();
+    assert_eq!(
+        rounds,
+        [1, 2, 3, 4, 5].map(Some),
+        "a reflection after each round's accepted task: {:#?}",
+        evolving.reflections
+    );
+    assert!(
+        evolving
+            .reflections
             .iter()
-            .filter(|f| f.trigger.starts_with("the score stalled"))
-            .cloned()
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(stalled(evolving).len(), 1, "{:#?}", evolving.reflections);
-    assert_eq!(stalled(evolving)[0].round, Some(5));
+            .all(|f| f.trigger == "the builder's task was accepted")
+    );
     assert!(fixed.reflections.is_empty());
 
     let curve = |r: &RunResult| {
@@ -106,23 +103,13 @@ async fn the_three_arms_run_to_their_budget_and_the_report_draws_each_curve() {
             .collect::<Vec<_>>()
     };
     assert_eq!(curve(evolving), curve(again));
-    assert_eq!(stalled(evolving), stalled(again));
+    assert_eq!(evolving.reflections, again.reflections);
     assert_eq!(evolving.figures, again.figures);
 
     for r in &runs {
         assert_eq!(
-            (
-                r.given.budget,
-                r.given.round_budget,
-                &r.given.harness,
-                &r.given.model
-            ),
-            (
-                fixed.given.budget,
-                fixed.given.round_budget,
-                &fixed.given.harness,
-                &fixed.given.model
-            ),
+            (r.given.budget, &r.given.harness, &r.given.model),
+            (fixed.given.budget, &fixed.given.harness, &fixed.given.model),
             "{}",
             r.arm
         );

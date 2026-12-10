@@ -1,8 +1,5 @@
 mod common;
 
-use std::path::PathBuf;
-use std::time::Duration;
-
 use common::*;
 use x100_core::agent::AgentEvent;
 use x100_core::comment::Target;
@@ -13,8 +10,6 @@ use x100_core::harness::ModelName;
 use x100_core::id::{AgentId, InboxItemId, MessageId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::message::{Message, Route};
-use x100_core::money::Money;
-use x100_core::objective::{Direction, Objective, RoundEnd, RoundEvent, RoundNo, RoundState};
 use x100_core::party::{Actor, Party};
 use x100_core::run::{
     Lease, LeaseEvent, LeaseGrant, LeaseStart, RetireReason, Run, RunEvent, RunPurpose, View,
@@ -460,150 +455,6 @@ async fn a_message_no_turn_was_given_is_never_brought_up() {
         "the earlier build's turn, and the one that answered the comment"
     );
     assert!(reminders(&w.log()).is_empty());
-    assert!(notices(&w.state()).is_empty());
-    w.finish().await;
-}
-
-const ROUNDS: &str = r##"
-[harness]
-name = "fake-rounds"
-
-[[model]]
-model = "fake-one"
-context_window = 200000
-cache_lifetime_secs = 604800
-efforts = ["low", "medium", "high", "max"]
-price = { input = 1.0, output = 5.0 }
-
-# Reminded once round 1 is scored, the project lead answers and stops round 2 the same way. Listed
-# first: the reminder quotes the message, which the entry after the next also matches.
-[[turn]]
-when = { start_pack_contains = "NAME: Lead\n", input_contains = "has had no answer" }
-steps = [
-  { call = { post = { to = "lead", text = "Noted: a chart comes after the climb.", attachments = [] } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = { failed = { reason = "Not now." } }, summary = "Stopping." } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "NAME: Lead\n", input_contains = "A task for you: Round 1 of the objective" }
-steps = [
-  { call = { report = { task = "{{input:Current task}}", outcome = { failed = { reason = "Not now." } }, summary = "Waiting." } } },
-]
-
-# Spends past the round's budget, and says nothing to the builder.
-[[turn]]
-when = { start_pack_contains = "NAME: Lead\n", input_contains = "Add a chart too" }
-steps = [
-  { usage = { input = 300000, output = 0 } },
-  { text = "Thinking about a chart." },
-]
-"##;
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_reminder_at_a_rounds_end_waits_for_the_score_and_comes_with_the_next_round() {
-    let w = World::new(Setup::new(ROUNDS)).await;
-    w.orch
-        .set_objective(
-            w.project,
-            Some(Objective {
-                command: "sleep 2; echo 1".into(),
-                dir: PathBuf::new(),
-                direction: Direction::Higher,
-                eval_limit: Duration::from_secs(30),
-                round_budget: Money::from_micros(250_000),
-                round_time: None,
-                network: false,
-            }),
-        )
-        .await
-        .expect("the objective is set");
-    w.until(
-        "round 1's task is reported and the project lead rests",
-        |s| {
-            s.round(RoundNo(1))
-                .is_some_and(|r| r.state == RoundState::Open)
-                && s.tasks().count() == 1
-                && s.tasks()
-                    .all(|t| !matches!(t.state, TaskState::InProgress(_)))
-                && quiet(s)
-        },
-    )
-    .await;
-    let asked = w.say("Add a chart too.").await;
-    w.until("round 2 opens and the project lead stops", |s| {
-        s.round(RoundNo(2)).is_some() && quiet(s)
-    })
-    .await;
-
-    let log = w.log();
-    let reminder = log
-        .iter()
-        .enumerate()
-        .find_map(|(i, e)| match &e.event {
-            ProjectEvent::Agent {
-                event:
-                    AgentEvent::Delivered {
-                        item,
-                        what: InboxItem::Unanswered { messages, turns: 1 },
-                    },
-                ..
-            } if *messages == [asked] => Some((i, *item)),
-            _ => None,
-        })
-        .expect("the project lead that reported the round without answering was reminded");
-    let at = |p: &dyn Fn(&ProjectEvent) -> bool| log.iter().position(|e| p(&e.event)).unwrap();
-    let ended = at(&|e| {
-        matches!(
-            e,
-            ProjectEvent::Round {
-                round: RoundNo(1),
-                event: RoundEvent::Ended(RoundEnd::Budget)
-            }
-        )
-    });
-    let scored = at(&|e| {
-        matches!(
-            e,
-            ProjectEvent::Round {
-                round: RoundNo(1),
-                event: RoundEvent::Scored(_)
-            }
-        )
-    });
-    assert!(
-        ended < reminder.0 && reminder.0 < scored,
-        "the reminder comes as the round ends, before it is scored"
-    );
-    let lead_turns: Vec<(usize, Vec<InboxItemId>)> = log
-        .iter()
-        .enumerate()
-        .filter_map(|(i, e)| match &e.event {
-            ProjectEvent::Lease {
-                lease,
-                event: LeaseEvent::TurnStarted { given },
-            } if w
-                .state()
-                .lease(*lease)
-                .is_some_and(|d| d.run.agent == w.lead) =>
-            {
-                Some((i, given.clone()))
-            }
-            _ => None,
-        })
-        .collect();
-    assert!(
-        lead_turns.iter().all(|(i, _)| *i < ended || *i > scored),
-        "no turn of the project lead's starts while the round is scored"
-    );
-    let (_, given) = lead_turns
-        .iter()
-        .find(|(i, _)| *i > scored)
-        .expect("the project lead has a turn once the round is scored");
-    assert!(
-        given.contains(&reminder.1),
-        "the reminder waited and came with the score and round 2's task"
-    );
-    assert_eq!(reminders(&log).len(), 1, "and the answer ends it");
     assert!(notices(&w.state()).is_empty());
     w.finish().await;
 }

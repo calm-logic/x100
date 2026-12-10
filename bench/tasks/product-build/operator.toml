@@ -1,6 +1,7 @@
 # The operator's script for the product build: what the builder does, the same for every arm. The
 # runner follows it with nobody at the keyboard and counts every message and decision it makes.
-# The first message is the task's brief, sent as it is; after it, rounds start by themselves.
+# The first message is the task's brief, sent as it is. After it, each time the team comes to rest
+# the runner scores main and tells the project lead the score in a message of its own.
 
 # The approval level every arm runs at.
 ask_me_about = "high_risk_only"

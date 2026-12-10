@@ -3,7 +3,6 @@ use std::sync::Arc;
 use x100_core::agent::{AgentState, Waiting};
 use x100_core::event::ProjectEvent;
 use x100_core::job::{Job, ProjectJob, ProjectRoutine};
-use x100_core::objective::RoundNo;
 use x100_core::run::{Lease, RetireReason};
 use x100_core::time::Timestamp;
 
@@ -20,16 +19,6 @@ impl Loop {
                 Arc::clone(&self.shared),
                 Arc::clone(&self.ctx),
                 task,
-            ));
-        }
-    }
-
-    pub(super) fn score(&mut self, round: RoundNo) {
-        if self.scoring.insert(round) {
-            self.scorers.spawn(crate::eval::score(
-                Arc::clone(&self.shared),
-                Arc::clone(&self.ctx),
-                round,
             ));
         }
     }

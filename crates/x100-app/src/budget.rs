@@ -2,13 +2,9 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use crate::zoom::px;
-use gpui::{
-    AnyElement, Context, ElementId, Entity, FontWeight, Subscription, Task, Window, div,
-    prelude::*, relative,
-};
+use gpui::{Context, ElementId, Entity, FontWeight, Subscription, Task, Window, div, prelude::*};
 use x100_client::Change;
 use x100_client::capacity::CapacityView;
-use x100_client::objective::{self, Rounds};
 use x100_core::fold::DaemonPart;
 use x100_core::fold::{BudgetView, CacheSummary, ProjectPart, ProjectState};
 use x100_core::id::{AgentId, ProjectId};
@@ -27,7 +23,6 @@ pub struct BudgetModel {
     pub agents: Vec<(AgentId, String)>,
     pub lead: AgentId,
     pub capacity: CapacityView,
-    pub rounds: Option<Rounds>,
 }
 
 const ROOM_EVERY: Duration = Duration::from_secs(5);
@@ -46,7 +41,6 @@ impl BudgetModel {
             lead,
             capacity: CapacityView::read(p, daemon, room),
             view,
-            rounds: Rounds::read(p),
             agents: agents.into_iter().map(|a| (a.id, a.name.clone())).collect(),
         })
     }
@@ -489,233 +483,6 @@ fn capacity(
     out
 }
 
-pub fn rounds(r: &Rounds) -> AnyElement {
-    let dim = |text: String| {
-        div()
-            .text_size(px(theme::SMALL))
-            .text_color(theme::muted())
-            .child(text)
-    };
-    let headline = match &r.best {
-        Some(b) => div()
-            .flex()
-            .items_end()
-            .gap(px(8.))
-            .child(div().text_size(px(24.)).child(words::score(b.score)))
-            .child(div().pb(px(4.)).child(dim(format!(
-                "best so far, {}, {}",
-                b.detail(),
-                words::direction(r.direction)
-            )))),
-        None => dim(format!("No score yet, {}", words::direction(r.direction))),
-    };
-    div()
-        .debug_selector(|| "objective-rounds".into())
-        .flex()
-        .flex_col()
-        .gap(px(4.))
-        .child(section("Objective"))
-        .child(headline)
-        .children(r.current.map(|now| {
-            div()
-                .flex()
-                .flex_col()
-                .when(now.scoring, |d| d.child(dim(now.line())))
-                .child(line(
-                    format!("Round {}", now.round),
-                    now.percent(),
-                    format!(
-                        "{} of {}",
-                        words::money(now.spent),
-                        words::money(now.budget)
-                    ),
-                    now.stopped_note(),
-                ))
-        }))
-        .child(curve(r))
-        .child(table(r))
-        .into_any_element()
-}
-
-const CURVE_HEIGHT: f32 = 170.;
-const INSET: f32 = 10.;
-
-fn curve(r: &Rounds) -> AnyElement {
-    let Some(plot) = r.plot(1.0, 1.0) else {
-        return div()
-            .py(px(8.))
-            .text_size(px(theme::SMALL))
-            .text_color(theme::dim())
-            .child("No round has been scored yet.")
-            .into_any_element();
-    };
-    const STROKE: f32 = 2.;
-    let segments = plot.steps.windows(2).filter_map(|w| {
-        let ((x0, y0), (x1, y1)) = (w[0], w[1]);
-        let seg = div().absolute().bg(theme::text());
-        if (y0 - y1).abs() < 1e-9 && (x1 - x0).abs() > 1e-9 {
-            Some(
-                seg.left(relative(x0.min(x1) as f32))
-                    .top(relative(y0 as f32))
-                    .w(relative((x1 - x0).abs() as f32))
-                    .h(px(STROKE))
-                    .mt(px(-STROKE / 2.)),
-            )
-        } else if (x0 - x1).abs() < 1e-9 && (y1 - y0).abs() > 1e-9 {
-            Some(
-                seg.left(relative(x0 as f32))
-                    .top(relative(y0.min(y1) as f32))
-                    .h(relative((y1 - y0).abs() as f32))
-                    .w(px(STROKE))
-                    .ml(px(-STROKE / 2.)),
-            )
-        } else {
-            None
-        }
-    });
-    let segments = segments.enumerate().map(|(i, seg)| {
-        let selector = format!("curve-step-{i}");
-        seg.debug_selector(move || selector.clone())
-    });
-    const DOT: f32 = 9.;
-    let marks = plot.marks.iter().map(|(round, x, y)| {
-        let selector = format!("curve-mark-{round}");
-        div()
-            .debug_selector(move || selector.clone())
-            .absolute()
-            .left(relative(*x as f32))
-            .top(relative(*y as f32))
-            .ml(px(-DOT / 2.))
-            .mt(px(-DOT / 2.))
-            .size(px(DOT))
-            .rounded_full()
-            .bg(theme::live())
-    });
-    let axis = |text: String| {
-        div()
-            .text_size(px(theme::TINY))
-            .text_color(theme::dim())
-            .child(text)
-    };
-    div()
-        .debug_selector(|| "objective-curve".into())
-        .flex()
-        .gap(px(8.))
-        .py(px(8.))
-        .child(
-            div()
-                .flex_none()
-                .w(px(44.))
-                .h(px(CURVE_HEIGHT))
-                .flex()
-                .flex_col()
-                .justify_between()
-                .items_end()
-                .py(px(INSET - 7.))
-                .child(axis(objective::axis(plot.high)))
-                .child(axis(objective::axis(plot.low))),
-        )
-        .child(
-            div()
-                .flex_1()
-                .flex()
-                .flex_col()
-                .gap(px(4.))
-                .child(
-                    div()
-                        .relative()
-                        .h(px(CURVE_HEIGHT))
-                        .rounded(px(8.))
-                        .bg(theme::raised())
-                        .child(
-                            div()
-                                .absolute()
-                                .top(px(INSET))
-                                .bottom(px(INSET))
-                                .left(px(INSET))
-                                .right(px(INSET))
-                                .children(segments)
-                                .children(marks),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .justify_between()
-                        .child(axis("$0".into()))
-                        .child(axis(format!("{} spent", words::money(plot.right)))),
-                ),
-        )
-        .into_any_element()
-}
-
-const COLUMNS: [(&str, f32); 7] = [
-    ("Round", 56.),
-    ("Ended", 160.),
-    ("Score", 130.),
-    ("Best", 64.),
-    ("Spent", 76.),
-    ("In all", 76.),
-    ("Eval", 56.),
-];
-
-fn table(r: &Rounds) -> impl IntoElement {
-    let cells = |values: [String; 7], colour| {
-        div().flex().gap(px(8.)).children(
-            values
-                .into_iter()
-                .zip(COLUMNS)
-                .map(move |(v, (_, w))| div().flex_none().w(px(w)).text_color(colour).child(v)),
-        )
-    };
-    let header = div()
-        .flex()
-        .gap(px(8.))
-        .py(px(4.))
-        .text_size(px(theme::TINY))
-        .text_color(theme::dim())
-        .child(cells(
-            COLUMNS.map(|(name, _)| name.to_uppercase()),
-            theme::dim(),
-        ))
-        .child(div().flex_1().child("SUMMARY"));
-    let rows = r.rows.iter().map(|row| {
-        let selector = format!("round-row-{}", row.round);
-        div()
-            .debug_selector(move || selector.clone())
-            .flex()
-            .gap(px(8.))
-            .py(px(6.))
-            .text_size(px(theme::SMALL))
-            .child(cells(
-                [
-                    row.round.to_string(),
-                    row.ended.clone(),
-                    row.score.clone(),
-                    row.best.clone(),
-                    row.spent.clone(),
-                    row.total.clone(),
-                    row.took.clone(),
-                ],
-                theme::body(),
-            ))
-            .child(
-                div()
-                    .flex_1()
-                    .flex()
-                    .flex_col()
-                    .text_color(theme::muted())
-                    .children(row.summary.iter().cloned()),
-            )
-    });
-    div()
-        .flex()
-        .flex_col()
-        .pt(px(4.))
-        .child(header)
-        .children(rows)
-}
-
 impl Render for BudgetTab {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page = div()
@@ -777,7 +544,6 @@ impl Render for BudgetTab {
                     )),
             )
         })
-        .children(m.rounds.as_ref().map(rounds))
         .child(prompt_cache(&v.cache, &open, cx))
         .child(capacity(&m.capacity, &open, cx))
         .child(section("Spend by agent"))

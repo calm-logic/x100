@@ -195,24 +195,6 @@ fn mixed_hits_windows_and_counts_use_the_authenticated_scope() {
     };
     let redact = |s: &str| s.replace("secretvalue", "[redacted]");
     store.set_redactor(redact);
-    store
-        .log
-        .append(
-            Actor::Builder,
-            ProjectEvent::ObjectiveSet {
-                objective: x100_core::objective::Objective {
-                    command: "hiddenevaluator".into(),
-                    dir: ".".into(),
-                    direction: x100_core::objective::Direction::Lower,
-                    eval_limit: std::time::Duration::from_secs(5),
-                    round_budget: x100_core::money::Money::from_dollars(2),
-                    round_time: None,
-                    network: false,
-                },
-                hidden: "hidden".into(),
-            },
-        )
-        .unwrap();
     push_item(
         &store,
         f.backend,
@@ -222,7 +204,7 @@ fn mixed_hits_windows_and_counts_use_the_authenticated_scope() {
         f.log.last().unwrap().at,
         "thinking:1",
         ItemBody::Thinking {
-            text: "marigold privatepass secretvalue hiddenevaluator".into(),
+            text: "marigold privatepass secretvalue".into(),
         },
     );
     store
@@ -233,7 +215,7 @@ fn mixed_hits_windows_and_counts_use_the_authenticated_scope() {
                 id: CommentId::from_u128(90000),
                 on: Target::Task(f.api),
                 by: Party::Builder,
-                body: "marigold task evidence secretvalue hiddenevaluator".into(),
+                body: "marigold task evidence secretvalue".into(),
                 in_reply_to: None,
                 at: None,
                 mentions: vec![],
@@ -253,7 +235,7 @@ fn mixed_hits_windows_and_counts_use_the_authenticated_scope() {
         ..Default::default()
     };
     let index = rusqlite::Connection::open(store.dir.join(x100_store::DATABASE)).unwrap();
-    for (word, count) in [("hiddenevaluator", 0), ("secretvalue", 0), ("marigold", 2)] {
+    for (word, count) in [("secretvalue", 0), ("marigold", 2)] {
         assert_eq!(
             index
                 .query_row(
@@ -266,16 +248,6 @@ fn mixed_hits_windows_and_counts_use_the_authenticated_scope() {
             "fts count for {word}"
         );
     }
-    assert!(
-        search(
-            reviewer,
-            Query {
-                query: Some("hiddenevaluator".into()),
-                ..Default::default()
-            }
-        )
-        .is_empty()
-    );
     let hits = search(caller, q.clone());
     assert_eq!(hits.len(), 2);
     let landed = search(

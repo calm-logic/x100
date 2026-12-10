@@ -11,7 +11,6 @@ use crate::harness::{Blocked, HarnessModel, Login, ModelName, ProviderFailure};
 use crate::id::{ActionId, AgentId, HarnessId, InboxItemId, MachineId, RunId, TaskId};
 use crate::machine::{MachineKind, Rejected};
 use crate::money::Percent;
-use crate::objective::RoundNo;
 use crate::task::TaskState;
 use crate::time::Timestamp;
 
@@ -418,7 +417,6 @@ pub enum Incompatible {
         needed: ByteCount,
         builds: u32,
     },
-    RoundOver(RoundNo),
 }
 
 impl Incompatible {
@@ -448,7 +446,6 @@ impl Incompatible {
 pub enum RoomWait {
     Budget,
     Queued { expected: Option<Timestamp> },
-    RoundEnd,
     Harness,
     Setting,
 }
@@ -461,8 +458,6 @@ impl RoomWait {
             RoomWait::Queued {
                 expected: why.iter().filter_map(Incompatible::clears_at).min(),
             }
-        } else if why.iter().any(|w| matches!(w, Incompatible::RoundOver(_))) {
-            RoomWait::RoundEnd
         } else if why
             .iter()
             .any(|w| matches!(w, Incompatible::HarnessBlocked(_)))
@@ -474,7 +469,7 @@ impl RoomWait {
     }
 
     pub fn clears_by_itself(self) -> bool {
-        matches!(self, RoomWait::Queued { .. } | RoomWait::RoundEnd)
+        matches!(self, RoomWait::Queued { .. })
     }
 }
 

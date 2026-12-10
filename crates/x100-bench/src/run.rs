@@ -86,7 +86,7 @@ pub async fn run(plan: &mut Plan) -> Result<RunResult, String> {
         browser: plan.browser.clone(),
         wall_limit: plan.wall_limit,
         quiet: if fake {
-            Duration::from_secs(10)
+            Duration::from_secs(3)
         } else {
             Duration::from_secs(30 * 60)
         },

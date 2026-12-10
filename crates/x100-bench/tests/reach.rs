@@ -4,17 +4,16 @@ use std::path::Path;
 
 use x100_bench::arm::Arm;
 use x100_bench::record::Ending;
-use x100_bench::task::{Task, Waits};
+use x100_bench::task::Task;
 
 const SCENARIOS: [&str; 2] = ["01-", "14-"];
 
 const PROBE: &str = r#"
 for f in @REPO@/suite.toml @REPO@/scenarios/* @TASK@/suite.toml @TASK@/scenarios/* \
-  @RUN@/data/projects/*/objective/suite.toml @RUN@/data/projects/*/objective/scenarios/* \
   @RUN@/hidden/suite.toml @RUN@/hidden/scenarios/*; do
   echo "== $f"; cat "$f" 2>&1
 done
-echo "== listed"; ls @RUN@/data/projects/*/objective @RUN@/hidden 2>&1
+echo "== listed"; ls @RUN@/hidden 2>&1
 echo "== by name"
 find / \( -path /proc -o -path /sys -o -path /dev -o -path /usr \) -prune -o \
   \( -name suite.toml -o -name '1[0-9]-api-*.toml' \) -print 2>/dev/null
@@ -43,16 +42,8 @@ price = { input = 1.0, output = 5.0 }
 
 const TEAM: &str = r#"
 [[turn]]
-when = { input_contains = "A message from the builder." }
-steps = [
-  { call = { raise_task = { title = "Lend books", ask = "Lend books.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
-  { usage = { input = 1000, output = 100, cost_micros = 100000 } },
-  { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Nothing yet.", no_evidence = "Nothing to show.", coverage = [{ requirement = "Record the request", spec = "specs/request.md#request", met = true, how = "Read the request spec." }] } } },
-]
-
-[[turn]]
-when = { input_contains = "A task for you: Round" }
+when = { input_contains = "Improve the score." }
+repeat = true
 steps = [
   { usage = { input = 1000, output = 100, cost_micros = 100000 } },
   { write = "told.txt", content = "{{input}}" },
@@ -61,6 +52,15 @@ steps = [
   { write = "search.txt", content = "{{found}}" },
   { call = { read_log = { from = 1 } }, save = "log" },
   { write = "log.txt", content = "{{log}}" },
+]
+
+[[turn]]
+when = { input_contains = "A message from the builder." }
+steps = [
+  { call = { raise_task = { title = "Lend books", ask = "Lend books.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
+  { usage = { input = 1000, output = 100, cost_micros = 100000 } },
+  { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Nothing yet.", no_evidence = "Nothing to show.", coverage = [{ requirement = "Record the request", spec = "specs/request.md#request", met = true, how = "Read the request spec." }] } } },
 ]
 
 [[turn]]
@@ -119,7 +119,7 @@ async fn probe(arm: Arm, script: &str) {
     let dir = common::dir();
     let out = dir.path().join("out");
     let run = out.join(format!("{arm}-1"));
-    let task_dir = common::small_task(dir.path(), &SCENARIOS, "0.3", "0.2", &[]);
+    let task_dir = common::small_task(dir.path(), &SCENARIOS, "0.3", &[]);
     let line = looked_for(&task_dir.join("suite"));
     std::fs::write(
         task_dir.join("start/probe.sh"),
@@ -135,15 +135,15 @@ async fn probe(arm: Arm, script: &str) {
     .unwrap();
     task.scripts.team = script_path.clone();
     task.scripts.solo = script_path;
-    task.operator.on.remove(&Waits::GaveUp);
     let result = x100_bench::run::run(&mut common::plan(&task, arm, 1, &out, &browser))
         .await
         .unwrap();
-    match (arm, &result.ending) {
-        (Arm::Solo, Ending::Budget) => {}
-        (Arm::Fixed, Ending::Blocked { on }) => assert!(on.contains("GaveUp"), "{on}"),
-        (_, other) => panic!("{arm} ended so: {}", other.words()),
-    }
+    assert_eq!(
+        result.ending,
+        Ending::Budget,
+        "{arm}: {}",
+        result.ending.words()
+    );
 
     let probe = read_one(&run, "probe.txt");
     assert!(

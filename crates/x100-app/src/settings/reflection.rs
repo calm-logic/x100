@@ -188,24 +188,6 @@ impl Render for ReflectionPart {
 
         let rows = vec![
             ui::row(
-                "help-reflect-round-end",
-                "At the end of each round",
-                Some(SharedString::from(
-                    "Once the objective's score for the round is in.",
-                )),
-                trigger_toggle(AutoTrigger::RoundEnd, "reflect-round-end", cx),
-            )
-            .into_any_element(),
-            ui::row(
-                "help-reflect-stalled",
-                "When the score stalls",
-                Some(SharedString::from(
-                    "The best score has not improved over two scored rounds.",
-                )),
-                trigger_toggle(AutoTrigger::Stalled, "reflect-stalled", cx),
-            )
-            .into_any_element(),
-            ui::row(
                 "help-reflect-accepted",
                 "After your task is accepted",
                 Some(SharedString::from(
@@ -260,7 +242,7 @@ impl Render for ReflectionPart {
                     Some(SharedString::from(
                         "The project lead reflects by itself at enabled moments when something was \
                          signalled since it last reflected: work sent back or failed, a denied \
-                         action, your corrections, or a score that fell or stalled.",
+                         action or your corrections.",
                     )),
                     None,
                 )

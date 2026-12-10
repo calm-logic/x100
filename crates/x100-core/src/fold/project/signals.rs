@@ -8,12 +8,9 @@ use crate::fold::{Corrupt, Fail, Record, unknown};
 use crate::id::{AgentId, RunId, TaskId};
 use crate::message::Route;
 use crate::money::Money;
-use crate::objective::{RoundEvent, RoundNo, RoundState, Scored};
 use crate::party::{Actor, Party};
 use crate::run::{Failure, HandoffCause, LeaseGrant, LeaseStart, RunEvent, TakeoverCause};
-use crate::signal::{
-    ModelUse, Reflection, SIGNAL_WORDS, STALL_ROUNDS, Signal, SignalKind, Stall, Strength,
-};
+use crate::signal::{ModelUse, Reflection, SIGNAL_WORDS, Signal, SignalKind, Strength};
 use crate::task::{Outcome, TaskEvent, TaskFailure, TaskState, Verdict};
 
 const PEERS: usize = 3;
@@ -123,10 +120,6 @@ impl ProjectState {
                 run,
                 event: RunEvent::LeaseGranted { grant, .. },
             } => self.taken_over(s, *run, grant).into_iter().collect(),
-            ProjectEvent::Round {
-                round,
-                event: RoundEvent::Scored(scored),
-            } => self.of_score(s, *round, scored),
             _ => Vec::new(),
         }
     }
@@ -164,9 +157,7 @@ impl ProjectState {
             agent,
             skills,
             model,
-            round: None,
             words: clip(words),
-            stall: None,
         }
     }
 
@@ -409,104 +400,6 @@ impl ProjectState {
             effort: old.grant.effort,
         });
         Some(signal)
-    }
-
-    fn of_score(&self, s: Stamp, round: RoundNo, scored: &Scored) -> Vec<Signal> {
-        let earlier: Vec<&Scored> = self
-            .rounds
-            .range(..round)
-            .filter_map(|(_, r)| match &r.state {
-                RoundState::Scored(_, sc) => Some(sc),
-                _ => None,
-            })
-            .collect();
-        let before = earlier.last().copied();
-        let improved = |now: &Scored, prev: Option<&Scored>| now.best != prev.and_then(|p| p.best);
-        let all: Vec<&Scored> = earlier.iter().copied().chain([scored]).collect();
-        let flat = (0..all.len())
-            .rev()
-            .take_while(|&i| !improved(all[i], i.checked_sub(1).map(|j| all[j])))
-            .count();
-        let flat = u32::try_from(flat).unwrap_or(u32::MAX);
-        let direction = self.objective().map(|o| o.objective.direction);
-        let lead = self.project.as_ref().map(|p| p.lead);
-        let here = |n: Option<crate::objective::Score>| {
-            n.map_or_else(|| "no score".to_owned(), |sc| sc.to_string())
-        };
-        let lasted = match flat {
-            0 => String::new(),
-            1 => ", not improved this round".to_owned(),
-            n => format!(", not improved for {n} scored rounds"),
-        };
-        let words = format!(
-            "round {round} scored {}; best {}{lasted}; the round before scored {}",
-            here(scored.outcome.score()),
-            here(scored.best),
-            here(before.and_then(|b| b.outcome.score()))
-        );
-        let mut out = Vec::new();
-        let mut add = |kind, strength, stall| {
-            let mut signal = self.about(s, kind, strength, lead, None, &words);
-            signal.round = Some(round);
-            signal.stall = stall;
-            out.push(signal);
-        };
-        if improved(scored, before) {
-            add(SignalKind::ScoreRose, Strength::Medium, None);
-        }
-        if let (Some(now), Some(prev), Some(direction)) = (
-            scored.outcome.score(),
-            before.and_then(|b| b.outcome.score()),
-            direction,
-        ) && direction.better(prev, now)
-        {
-            add(SignalKind::ScoreFell, Strength::Medium, None);
-        }
-        if flat >= STALL_ROUNDS {
-            let stall = Stall {
-                rounds: flat,
-                repeat: self.stall_told(),
-            };
-            add(SignalKind::ScoreStalled, Strength::Strong, Some(stall));
-        }
-        out
-    }
-
-    fn stall_told(&self) -> bool {
-        let rose = self
-            .signals
-            .iter()
-            .rev()
-            .find(|g| g.kind == SignalKind::ScoreRose)
-            .map(|g| g.seq);
-        let stalls: Vec<Seq> = self
-            .signals
-            .iter()
-            .filter(|g| g.kind == SignalKind::ScoreStalled && Some(g.seq) > rose)
-            .map(|g| g.seq)
-            .collect();
-        let told = self
-            .reflections
-            .iter()
-            .rev()
-            .find(|r| stalls.iter().any(|q| Some(*q) > r.after && *q < r.seq));
-        told.is_some_and(|r| {
-            let since = stalls.iter().filter(|q| **q > r.seq).count() + 1;
-            since < STALL_ROUNDS as usize
-        })
-    }
-
-    pub fn stall(&self) -> Option<&Signal> {
-        let last = self
-            .rounds
-            .iter()
-            .rev()
-            .find(|(_, r)| matches!(r.state, RoundState::Scored(..)))
-            .map(|(n, _)| *n)?;
-        self.signals
-            .iter()
-            .rev()
-            .find(|s| s.kind == SignalKind::ScoreStalled && s.round == Some(last))
     }
 
     fn title(&self, task: TaskId) -> String {

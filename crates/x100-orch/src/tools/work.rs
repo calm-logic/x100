@@ -1335,16 +1335,11 @@ pub(crate) fn merged(
                 events.push(deliver(clock, holder, InboxItem::Task { task: parent }));
             }
             if plan.builders {
-                let round_ended = crate::rounds::ended_by_report(state, plan.task);
-                let accepted = round_ended.is_empty();
-                events.extend(round_ended);
-                if accepted {
-                    let task = plan.task;
-                    let reflection = crate::reflect::started(state, clock, &events, |_| {
-                        Some(x100_core::signal::Trigger::Accepted { task })
-                    });
-                    events.extend(reflection);
-                }
+                let task = plan.task;
+                let reflection = crate::reflect::started(state, clock, &events, |_| {
+                    Some(x100_core::signal::Trigger::Accepted { task })
+                });
+                events.extend(reflection);
             }
             return events;
         }

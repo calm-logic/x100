@@ -10,7 +10,7 @@ use x100_core::thread::{
 use x100_core::time::Timestamp;
 
 use crate::error::{Error, Result};
-use crate::log::{Folded, ProjectLog, Redactor, Shared};
+use crate::log::{ProjectLog, Redactor, Shared};
 
 pub(crate) struct RunThreadRow {
     pub thread: String,
@@ -200,20 +200,12 @@ impl ThreadStore {
         if let Some(lease) = item.lease.filter(|_| fenced) {
             run::admit(sh.state.live_lease_of(lease.run), lease).map_err(Error::Fenced)?;
         }
-        let hidden = sh.state.hidden_commands();
         let redactor = sh.redactor.clone();
         let mut local_next = HashMap::new();
         let (outcome, stored) = {
             let Shared { conn, next_pos, .. } = &mut *sh;
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let out = upsert_in_tx(
-                &tx,
-                next_pos,
-                &mut local_next,
-                item,
-                redactor.as_ref(),
-                &hidden,
-            )?;
+            let out = upsert_in_tx(&tx, next_pos, &mut local_next, item, redactor.as_ref())?;
             tx.commit()?;
             out
         };
@@ -623,19 +615,13 @@ fn build_search_query(
     (sql, bound)
 }
 
-fn clean_search_text(raw: &str, redactor: Option<&Redactor>, hidden: &[String]) -> String {
+fn clean_search_text(raw: &str, redactor: Option<&Redactor>) -> String {
     if raw.is_empty() {
         return String::new();
     }
-    let mut text = raw.to_owned();
-    for cmd in hidden {
-        if !cmd.is_empty() {
-            text = text.replace(cmd, "[redacted]");
-        }
-    }
     match redactor {
-        Some(f) => f(&text),
-        None => text,
+        Some(f) => f(raw),
+        None => raw.to_owned(),
     }
 }
 
@@ -660,31 +646,17 @@ pub(crate) fn mark_read_in_tx(
     Ok(Some((UpsertOutcome::Updated(item.position), item)))
 }
 
-pub(crate) fn scrub_hidden_in_tx(tx: &Connection, command: &str) -> Result<()> {
-    if command.is_empty() {
-        return Ok(());
-    }
-    tx.execute(
-        "UPDATE thread_items \
-         SET search_text = replace(search_text, ?1, '[redacted]') \
-         WHERE instr(search_text, ?1) > 0",
-        params![command],
-    )?;
-    Ok(())
-}
-
 pub(crate) fn upsert_in_tx(
     tx: &Connection,
     cached_next: &HashMap<String, u64>,
     local_next: &mut HashMap<String, u64>,
     item: NewThreadItem,
     redactor: Option<&Redactor>,
-    hidden: &[String],
 ) -> Result<(UpsertOutcome, ThreadItem)> {
     let existing = stored_twin(tx, &item)?;
     let payload = serde_json::to_string(&item.body).expect("thread item body serialises");
     let kind = item.body.kind_name();
-    let search_text = clean_search_text(&item.body.search_text(), redactor, hidden);
+    let search_text = clean_search_text(&item.body.search_text(), redactor);
     if let Some((rowid, pos, was_streaming)) = existing {
         let pos = Pos(pos as u64);
         if was_streaming == 0 {

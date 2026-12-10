@@ -695,10 +695,7 @@ impl ProjectState {
             AgentState::Waiting(Waiting::OnWaits) => current == Some(task) || drives(),
             AgentState::Waiting(Waiting::ForRoom(why)) => {
                 current == Some(task)
-                    && matches!(
-                        RoomWait::of(why),
-                        RoomWait::Queued { .. } | RoomWait::RoundEnd
-                    )
+                    && matches!(RoomWait::of(why), RoomWait::Queued { .. })
                     && !self.room_wait_overdue.contains_key(&agent.id)
             }
             AgentState::Planned | AgentState::Idle | AgentState::Retired => false,

@@ -343,14 +343,6 @@ pub async fn revoke_access(hub: &Hub, p: x100_proto::RevokeAccess) -> Result<Don
     Ok(Done {})
 }
 
-pub async fn set_objective(hub: &Hub, p: x100_proto::SetObjective) -> Result<Done, RpcError> {
-    hub.orch
-        .set_objective(p.project, p.objective)
-        .await
-        .map_err(refused)?;
-    Ok(Done {})
-}
-
 pub async fn change_setting(hub: &Hub, mut p: ChangeProjectSetting) -> Result<Done, RpcError> {
     let store = project(hub, p.project)?;
     if let SettingChange::SpecDir(dir) = &mut p.change {

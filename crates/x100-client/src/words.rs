@@ -414,46 +414,6 @@ pub fn when_full(at: Timestamp, zone: &jiff::tz::TimeZone) -> String {
     at.strftime("%A %-d %B %Y, %H:%M:%S %Z").to_string()
 }
 
-pub fn direction(d: x100_core::objective::Direction) -> &'static str {
-    match d {
-        x100_core::objective::Direction::Higher => "higher is better",
-        x100_core::objective::Direction::Lower => "lower is better",
-    }
-}
-
-pub fn score(s: x100_core::objective::Score) -> String {
-    let v = s.get();
-    if v.fract() == 0.0 && v.abs() < 1e15 {
-        format!("{v:.0}")
-    } else {
-        let text = format!("{v:.4}");
-        text.trim_end_matches('0').trim_end_matches('.').to_owned()
-    }
-}
-
-pub fn round_end(end: &x100_core::objective::RoundEnd) -> &'static str {
-    match end {
-        x100_core::objective::RoundEnd::Reported { .. } => "the lead reported",
-        x100_core::objective::RoundEnd::Budget => "its budget was spent",
-        x100_core::objective::RoundEnd::Time => "its time ran out",
-    }
-}
-
-pub fn eval(outcome: &x100_core::objective::EvalOutcome) -> String {
-    use x100_core::objective::{EvalFailure, EvalOutcome};
-    match outcome {
-        EvalOutcome::Score(s) => score(*s),
-        EvalOutcome::Failed(EvalFailure::NoScore { exit: Some(code) }) => {
-            format!("no score (exit {code})")
-        }
-        EvalOutcome::Failed(EvalFailure::NoScore { exit: None }) => {
-            "no score (stopped by a signal)".into()
-        }
-        EvalOutcome::Failed(EvalFailure::TimedOut) => "timed out".into(),
-        EvalOutcome::Failed(EvalFailure::CouldNotRun { why }) => format!("could not run: {why}"),
-    }
-}
-
 pub fn after_merge_outcome(o: &x100_core::after_merge::AfterMergeOutcome) -> String {
     use x100_core::after_merge::AfterMergeOutcome as O;
     match o {
@@ -573,8 +533,6 @@ pub fn parse_duration(text: &str) -> Option<std::time::Duration> {
 pub(crate) fn auto_trigger(t: x100_core::signal::AutoTrigger) -> &'static str {
     use x100_core::signal::AutoTrigger as T;
     match t {
-        T::RoundEnd => "at the end of each round",
-        T::Stalled => "when the score stalls for two rounds",
         T::Accepted => "after the project lead's report on your task is accepted",
     }
 }

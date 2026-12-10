@@ -15,7 +15,28 @@ use x100_core::money::Money;
 use x100_core::project::Settings;
 use x100_proto::CreateProject;
 
-const CLIMB: &str = include_str!("../screenshots/climb.toml");
+const SET_UP: &str = r#"
+[harness]
+name = "fake-set-up"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { input_contains = "A message from the builder." }
+steps = [
+  { call = { raise_task = { title = "Set up", ask = "Set up.", attachments = [], specs = ["specs/request.md#request"] } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
+  { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Set up.", coverage = [{ requirement = "Record the request", spec = "specs/request.md#request", met = true, how = "Read the request spec." }] } } },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "nothing to do" }]
+"#;
 
 fn wait_answer(vcx: &mut VisualTestContext, part: &Entity<SandboxesPart>) -> Option<Outcome> {
     pump_until(vcx, "sandbox change has an answer", |vcx| {
@@ -26,7 +47,7 @@ fn wait_answer(vcx: &mut VisualTestContext, part: &Entity<SandboxesPart>) -> Opt
 
 #[test]
 fn the_toolchain_is_shown_to_the_projects_sandboxes_from_settings_and_cargo_whole_is_refused() {
-    let mut run = Run::scripted(CLIMB);
+    let mut run = Run::scripted(SET_UP);
     let client = run.client();
     let project = run.rt.block_on(async {
         let harness = client.with_state(|s| {
@@ -35,11 +56,11 @@ fn the_toolchain_is_shown_to_the_projects_sandboxes_from_settings_and_cargo_whol
                 .find(|h| {
                     h.kind
                         == HarnessKind::Custom {
-                            name: "fake-climb".into(),
+                            name: "fake-set-up".into(),
                         }
                 })
                 .map(|h| h.id)
-                .expect("the climb's harness")
+                .expect("the script's harness")
         });
         let settings = Settings {
             effort: x100_core::effort::EffortRange::FULL,
@@ -70,12 +91,7 @@ fn the_toolchain_is_shown_to_the_projects_sandboxes_from_settings_and_cargo_whol
             .project;
         seed_request(&client, project).await;
         client
-            .send_chat(
-                project,
-                "Climb\nRaise the number in score.txt.",
-                vec![],
-                None,
-            )
+            .send_chat(project, "Set up\nA project to set up.", vec![], None)
             .await
             .expect("the first message is sent");
         client

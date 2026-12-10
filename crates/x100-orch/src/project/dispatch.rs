@@ -96,10 +96,6 @@ pub(super) fn could_help(event: &ProjectEvent) -> bool {
                 event: TaskEvent::EffortChanged(_),
                 ..
             }
-            | ProjectEvent::RoundOpened(_)
-            | ProjectEvent::Round { .. }
-            | ProjectEvent::ObjectiveSet { .. }
-            | ProjectEvent::ObjectiveCleared
     )
 }
 

@@ -52,7 +52,6 @@ impl Actor_ {
         control: &ConnectionControl,
         items: Vec<InboxItemId>,
         ready: Ready,
-        msgs: &mpsc::UnboundedSender<Msg>,
     ) -> Result<(), String> {
         let (agent, lease, task, mut notes) = (self.agent, self.lease, self.task, ready.notes);
         let build_cap = (self.shared.settings)().build_output_cap;
@@ -92,79 +91,67 @@ impl Actor_ {
             .map(|i| self.shared.redactor.redact_str(i));
         let (ctx, lease, refreshed) = (Arc::clone(&self.ctx), self.lease, ready.events);
         let given = items.clone();
-        let started = blocking(move || {
+        let acting = blocking(move || {
             ctx.commit_with_items(|s, clock| {
-                match turns::started(s, lease, given.clone(), refreshed) {
-                    Some(events) => {
-                        let current = s.agent(agent).and_then(|a| a.open_tasks.last().copied());
-                        let acting = x100_core::run::acts_for(task, current);
-                        let key = ThreadKey::run(agent, lease.run);
-                        let now = clock.now();
-                        let mut thread_items = Vec::new();
-                        let mut start_item = NewThreadItem::for_run(
-                            &key,
-                            lease,
-                            lease.run,
-                            format!("x100:{lease}:turn:{turn_num}:start"),
-                            now,
-                            ItemBody::TurnStarted,
-                        );
-                        start_item.task_id = acting;
-                        start_item.turn = Some(turn_num);
-                        thread_items.push(start_item);
-                        if let Some(init) = stored_initial {
-                            let mut init_item = NewThreadItem::for_run(
-                                &key,
-                                lease,
-                                lease.run,
-                                format!("x100:{lease}:turn:{turn_num}:initial_context"),
-                                now,
-                                ItemBody::Input {
-                                    kind: InputKind::InitialContext,
-                                    text: init,
-                                    inbox: Vec::new(),
-                                },
-                            );
-                            init_item.task_id = acting;
-                            init_item.turn = Some(turn_num);
-                            thread_items.push(init_item);
-                        }
-                        let mut input_item = NewThreadItem::for_run(
-                            &key,
-                            lease,
-                            lease.run,
-                            format!("x100:{lease}:turn:{turn_num}:input"),
-                            now,
-                            ItemBody::Input {
-                                kind,
-                                text: stored_text,
-                                inbox: given,
-                            },
-                        );
-                        input_item.task_id = acting;
-                        input_item.turn = Some(turn_num);
-                        input_item.author = if kind == InputKind::Builder {
-                            "builder".into()
-                        } else {
-                            "daemon".into()
-                        };
-                        thread_items.push(input_item);
-                        (events, thread_items, (true, acting))
-                    }
-                    None => (Vec::new(), Vec::new(), (false, task)),
+                let events = turns::started(s, lease, given.clone(), refreshed);
+                let current = s.agent(agent).and_then(|a| a.open_tasks.last().copied());
+                let acting = x100_core::run::acts_for(task, current);
+                let key = ThreadKey::run(agent, lease.run);
+                let now = clock.now();
+                let mut thread_items = Vec::new();
+                let mut start_item = NewThreadItem::for_run(
+                    &key,
+                    lease,
+                    lease.run,
+                    format!("x100:{lease}:turn:{turn_num}:start"),
+                    now,
+                    ItemBody::TurnStarted,
+                );
+                start_item.task_id = acting;
+                start_item.turn = Some(turn_num);
+                thread_items.push(start_item);
+                if let Some(init) = stored_initial {
+                    let mut init_item = NewThreadItem::for_run(
+                        &key,
+                        lease,
+                        lease.run,
+                        format!("x100:{lease}:turn:{turn_num}:initial_context"),
+                        now,
+                        ItemBody::Input {
+                            kind: InputKind::InitialContext,
+                            text: init,
+                            inbox: Vec::new(),
+                        },
+                    );
+                    init_item.task_id = acting;
+                    init_item.turn = Some(turn_num);
+                    thread_items.push(init_item);
                 }
+                let mut input_item = NewThreadItem::for_run(
+                    &key,
+                    lease,
+                    lease.run,
+                    format!("x100:{lease}:turn:{turn_num}:input"),
+                    now,
+                    ItemBody::Input {
+                        kind,
+                        text: stored_text,
+                        inbox: given,
+                    },
+                );
+                input_item.task_id = acting;
+                input_item.turn = Some(turn_num);
+                input_item.author = if kind == InputKind::Builder {
+                    "builder".into()
+                } else {
+                    "daemon".into()
+                };
+                thread_items.push(input_item);
+                (events, thread_items, acting)
             })
         })
         .await
         .map_err(|e| format!("the log refused the start of a turn: {e}"))?;
-        if !started.0 {
-            let _ = msgs.send(Msg::TurnHeld {
-                agent: self.agent,
-                lease,
-                task: self.task,
-            });
-            return Ok(());
-        }
         self.pending_initial = None;
         self.turn = Some(Turn {
             given: items,
@@ -172,7 +159,7 @@ impl Actor_ {
             last_text: None,
         });
         self.turns = turn_num;
-        self.acting = started.1;
+        self.acting = acting;
         let _ = control.turn(text).await;
         Ok(())
     }

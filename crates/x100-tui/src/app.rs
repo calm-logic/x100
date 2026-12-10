@@ -108,8 +108,6 @@ pub enum Then {
     DecisionKey(x100_core::decision::DecisionProvider),
     Agent(crate::agent_edits::SkillAsked),
     Integration(crate::integrations::Asked),
-    Objective(crate::objective_edits::Asked),
-    ClearObjective,
     LineComment {
         task: x100_core::id::TaskId,
         at: x100_core::comment::LineRef,

@@ -12,7 +12,6 @@ use x100_core::harness::Login;
 use x100_core::id::{AgentId, JobId, TaskId};
 use x100_core::job::{DaemonJob, Job, Schedule};
 use x100_core::money::{Money, Percent};
-use x100_core::objective::{Direction, Objective, Round, RoundEnd, RoundEvent, RoundNo};
 use x100_core::party::{Actor, Party};
 use x100_core::run::{Incompatible, RoomWait, RunPurpose};
 use x100_core::task::{Progress, TaskEvent};
@@ -148,68 +147,6 @@ fn a_window_past_where_new_work_stops_queues_a_new_agent_until_it_resets() {
     );
     let after = started(decide(&d, &t, &need(WORKER), None, START + 2 * HOUR));
     assert_eq!(after.harness, CHEAP);
-}
-
-#[test]
-fn a_worker_queued_for_a_window_when_the_round_ends_waits_for_the_window_then_for_the_round() {
-    let d = daemon_reporting(vec![window("5-hour", 96, Some(2 * HOUR))]);
-    let mut t = team(false);
-    t.p.b.push(
-        Actor::Builder,
-        ProjectEvent::CodeDirSet {
-            dir: "/code/shop".into(),
-        },
-    );
-    t.p.b.push(
-        Actor::Builder,
-        ProjectEvent::ObjectiveSet {
-            objective: Objective {
-                command: "cat score".into(),
-                dir: "".into(),
-                direction: Direction::Higher,
-                eval_limit: Duration::from_secs(60),
-                round_budget: Money::from_dollars(1),
-                round_time: None,
-                network: false,
-            },
-            hidden: "/data/p/objective".into(),
-        },
-    );
-    t.p.b.push(
-        Actor::Daemon,
-        ProjectEvent::RoundOpened(Round {
-            number: RoundNo(1),
-            budget: Money::from_dollars(1),
-            time: None,
-        }),
-    );
-    let why = decide(&d, &t, &need(WORKER), None, START).unwrap_err();
-    assert!(
-        matches!(why.as_slice(), [Incompatible::Allowance { .. }]),
-        "{why:?}"
-    );
-    t.p.b.push(
-        Actor::Daemon,
-        ProjectEvent::Round {
-            round: RoundNo(1),
-            event: RoundEvent::Ended(RoundEnd::Time),
-        },
-    );
-    let why = decide(&d, &t, &need(WORKER), None, START).unwrap_err();
-    assert!(
-        matches!(why.as_slice(), [Incompatible::Allowance { .. }]),
-        "{why:?}"
-    );
-    assert_eq!(
-        RoomWait::of(&why),
-        RoomWait::Queued {
-            expected: Some(START + 2 * HOUR)
-        }
-    );
-    assert_eq!(
-        decide(&d, &t, &need(WORKER), None, START + 2 * HOUR).unwrap_err(),
-        vec![Incompatible::RoundOver(RoundNo(1))]
-    );
 }
 
 #[test]
@@ -622,7 +559,7 @@ fn a_full_window_with_no_reset_time_clears_the_fallback_after_it_was_heard() {
 }
 
 #[test]
-fn a_reflection_held_alone_queues_as_the_leads_work_and_waits_out_a_rounds_end() {
+fn a_reflection_held_alone_queues_as_the_leads_work() {
     let mut p = Project::new(&[CHEAP], EffortRange::FULL, Money::from_dollars(50));
     let task = p.b.open_delegated(
         Party::Builder,
@@ -672,48 +609,6 @@ fn a_reflection_held_alone_queues_as_the_leads_work_and_waits_out_a_rounds_end()
         RoomWait::Queued {
             expected: Some(START + HOUR)
         }
-    );
-
-    p.b.push(
-        Actor::Builder,
-        ProjectEvent::CodeDirSet {
-            dir: "/code/shop".into(),
-        },
-    );
-    p.b.push(
-        Actor::Builder,
-        ProjectEvent::ObjectiveSet {
-            objective: Objective {
-                command: "cat score".into(),
-                dir: "".into(),
-                direction: Direction::Higher,
-                eval_limit: Duration::from_secs(60),
-                round_budget: Money::from_dollars(1),
-                round_time: None,
-                network: false,
-            },
-            hidden: "/data/p/objective".into(),
-        },
-    );
-    p.b.push(
-        Actor::Daemon,
-        ProjectEvent::RoundOpened(Round {
-            number: RoundNo(1),
-            budget: Money::from_dollars(1),
-            time: None,
-        }),
-    );
-    p.b.push(
-        Actor::Daemon,
-        ProjectEvent::Round {
-            round: RoundNo(1),
-            event: RoundEvent::Ended(RoundEnd::Time),
-        },
-    );
-    assert_eq!(
-        decide(&p, 10).unwrap_err(),
-        vec![Incompatible::RoundOver(RoundNo(1))],
-        "no turn between a round's end and its score"
     );
 }
 

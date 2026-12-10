@@ -186,11 +186,7 @@ impl<'a> Ask<'a> {
 
     pub fn budget(&self) -> Result<(), Incompatible> {
         x100_core::ledger::admits(self.project.settings.budget, self.spent)
-            .map_err(|_| Incompatible::Budget)?;
-        match self.world.project.round_stops() {
-            Some(round) => Err(Incompatible::RoundOver(round)),
-            None => Ok(()),
-        }
+            .map_err(|_| Incompatible::Budget)
     }
 }
 

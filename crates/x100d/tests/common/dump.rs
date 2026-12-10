@@ -26,7 +26,6 @@ pub fn dump(client: &Client, project: ProjectId) -> String {
         .agents()
         .map(|a| (a.name.clone(), format!("{:?}", a.state)))
         .collect();
-    let rounds: Vec<_> = p.rounds().map(|r| format!("{:?}", r.state)).collect();
     let leases: Vec<_> = p
         .agents()
         .flat_map(|a| a.leases.iter().filter_map(|d| p.lease(*d)))
@@ -36,5 +35,5 @@ pub fn dump(client: &Client, project: ProjectId) -> String {
         .messages()
         .map(|m| format!("{:?}: {}", m.message.route, m.message.body))
         .collect();
-    format!("{actions:#?}\n{tasks:?}\n{agents:?}\n{rounds:?}\n{leases:#?}\n{chat:#?}")
+    format!("{actions:#?}\n{tasks:?}\n{agents:?}\n{leases:#?}\n{chat:#?}")
 }

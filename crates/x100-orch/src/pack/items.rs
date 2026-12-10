@@ -350,7 +350,6 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
             "{} is waiting for a connection: {why:?}\nAgent: {agent}",
             who(state, Party::Agent(*agent))
         ),
-        InboxItem::Scored { round } => crate::rounds::words(state, *round),
         InboxItem::Unanswered { messages, turns } => {
             let said: Vec<String> = messages
                 .iter()
@@ -570,7 +569,6 @@ fn room_wait(state: &ProjectState, agent: AgentId) -> &'static str {
             RoomWait::Queued { .. } => {
                 "it is queued for capacity: a usage window, the machine's room or a cap"
             }
-            RoomWait::RoundEnd => "the objective's round is over",
             RoomWait::Harness => {
                 "a harness it needs is blocked until the daemon's next try of it works"
             }

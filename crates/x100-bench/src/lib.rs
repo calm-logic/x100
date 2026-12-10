@@ -2,6 +2,7 @@ pub mod arm;
 pub mod curve;
 pub mod daemon;
 pub mod egress;
+pub mod eval;
 pub mod pilot;
 pub mod record;
 pub mod report;

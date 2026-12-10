@@ -532,10 +532,8 @@ impl Tool {
                  returns the file's id and name, or which step failed and why."
             }
             Tool::SearchLog => {
-                "Search the project's decisions and scores in its log: what it was set up or \
-                 renamed to, the builder's objective (never its command) and each round's \
-                 score. Messages, tasks and reports are in the threads: search them with \
-                 `thread`. Every word of `query` must appear in an event. Returns the newest \
+                "Search the project's decisions in its log: what it was set up or renamed to. \
+                 Messages, tasks and reports are in the threads: search them with `thread`. Every word of `query` must appear in an event. Returns the newest \
                  matches first, each with its number."
             }
             Tool::Thread => {
@@ -623,7 +621,7 @@ impl Tool {
                  auto-push on main (required before deploying to Homebox or other cloud targets). \
                  Turning it off pauses auto-pull-and-push while keeping the repository recorded. \
                  Guardrail and security settings (budget, approval policy, allowed models, sandbox \
-                 rules, merge review, and hidden objective) remain builder-only."
+                 rules, and merge review) remain builder-only."
             }
             Tool::ListCodebases => {
                 "List all git codebases attached to this project along with their active and \

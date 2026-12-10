@@ -1,4 +1,4 @@
-use x100_bench::record::{RoundEnding, RunResult, dollars};
+use x100_bench::record::{RunResult, dollars};
 
 fn marked(html: &str, key: &str) -> Vec<String> {
     let mark = format!("data-k=\"{key}\">");
@@ -73,19 +73,6 @@ fn spread(text: &str, values: &[f64], digits: i32, what: &str) {
     }
 }
 
-fn by_budget(r: &RunResult) -> String {
-    let ended: Vec<_> = r
-        .rounds
-        .iter()
-        .filter(|x| x.ended != RoundEnding::Open)
-        .collect();
-    let budget = ended
-        .iter()
-        .filter(|x| x.ended == RoundEnding::Budget)
-        .count();
-    format!("{budget} of {}", ended.len())
-}
-
 pub fn check(html: &str, runs: &[RunResult]) {
     let mut arms: Vec<_> = runs.iter().map(|r| r.arm).collect();
     arms.sort();
@@ -143,13 +130,6 @@ pub fn check(html: &str, runs: &[RunResult]) {
         );
         let ended: Vec<String> = of.iter().map(|r| r.ending.words()).collect();
         assert_eq!(one(row, "ended"), ended.join("; "), "{}", what("endings"));
-        let budget: Vec<String> = of.iter().map(|r| by_budget(r)).collect();
-        assert_eq!(
-            one(row, "by-budget"),
-            budget.join("; "),
-            "{}",
-            what("rounds by budget")
-        );
     }
 
     for r in runs {
@@ -170,12 +150,6 @@ pub fn check(html: &str, runs: &[RunResult]) {
             r.figures.plateau_breaks.to_string(),
             "{}",
             what("plateaus broken")
-        );
-        assert_eq!(
-            one(s, "by-budget"),
-            by_budget(r),
-            "{}",
-            what("rounds by budget")
         );
 
         let rounds = s

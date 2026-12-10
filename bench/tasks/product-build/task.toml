@@ -12,14 +12,12 @@ eval_limit_secs = 900
 # A run on the scripted fake harness: dollars of the scripts' own reported cost.
 [fake]
 budget_dollars = 3.0
-round_budget_dollars = 1.0
 harness = "fake-anthropic"
 model = "fake-small"
 
 # The pilot, on a real provider. It waits for the owner's yes.
 [pilot]
 budget_dollars = 50.0
-round_budget_dollars = 5.0
 harness = "Claude Code"
 model = "claude-sonnet-5-5"
 

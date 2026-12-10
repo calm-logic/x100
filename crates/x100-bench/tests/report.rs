@@ -9,7 +9,6 @@ fn row(round: u32, spent: f64, score: Option<f64>, best: f64, ended: RoundEnding
     RoundRow {
         round,
         ended,
-        scored: ended != RoundEnding::Open,
         spent: dollars(spent),
         round_spent: dollars(0.5),
         score,
@@ -17,15 +16,13 @@ fn row(round: u32, spent: f64, score: Option<f64>, best: f64, ended: RoundEnding
         summary: Vec::new(),
         eval_failed: score
             .is_none()
-            .then(|| "the eval ran past its limit".to_owned())
-            .filter(|_| ended != RoundEnding::Open),
+            .then(|| "the eval ran past its limit".to_owned()),
     }
 }
 
 fn result(arm: Arm, run: u32, rounds: Vec<RoundRow>, ending: Ending) -> RunResult {
     let scored: Vec<Scored> = rounds
         .iter()
-        .filter(|r| r.scored)
         .map(|r| Scored {
             spent: r.spent,
             score: r.score,
@@ -55,7 +52,6 @@ fn result(arm: Arm, run: u32, rounds: Vec<RoundRow>, ending: Ending) -> RunResul
         fake: true,
         given: Given {
             budget: dollars(3.0),
-            round_budget: dollars(1.0),
             harness: "fake-anthropic".into(),
             model: "fake-small".into(),
             project: None,
@@ -92,10 +88,9 @@ fn every_number_the_report_shows_is_its_results_number() {
             Arm::Fixed,
             1,
             vec![
-                row(1, 0.5, Some(8.0), 8.0, Reported),
-                row(2, 1.0, Some(15.0), 15.0, Reported),
+                row(1, 0.5, Some(8.0), 8.0, Rested),
+                row(2, 1.0, Some(15.0), 15.0, Rested),
                 row(3, 2.5, None, 15.0, Budget),
-                row(4, 3.0, None, 15.0, Open),
             ],
             Ending::Budget,
         ),
@@ -103,12 +98,12 @@ fn every_number_the_report_shows_is_its_results_number() {
             Arm::Evolving,
             1,
             vec![
-                row(1, 0.5, Some(8.0), 8.0, Reported),
-                row(2, 1.0, Some(15.0), 15.0, Reported),
-                row(3, 1.5, Some(15.0), 15.0, Reported),
-                row(4, 2.0, Some(15.0), 15.0, Reported),
-                row(5, 2.5, Some(21.0), 21.0, Reported),
-                row(6, 3.0, Some(25.0), 25.0, Reported),
+                row(1, 0.5, Some(8.0), 8.0, Rested),
+                row(2, 1.0, Some(15.0), 15.0, Rested),
+                row(3, 1.5, Some(15.0), 15.0, Rested),
+                row(4, 2.0, Some(15.0), 15.0, Rested),
+                row(5, 2.5, Some(21.0), 21.0, Rested),
+                row(6, 3.0, Some(25.0), 25.0, Rested),
             ],
             Ending::Budget,
         ),
@@ -116,10 +111,10 @@ fn every_number_the_report_shows_is_its_results_number() {
             Arm::Evolving,
             2,
             vec![
-                row(1, 0.5, Some(8.0), 8.0, Reported),
-                row(2, 1.0, Some(8.0), 8.0, Reported),
+                row(1, 0.5, Some(8.0), 8.0, Rested),
+                row(2, 1.0, Some(8.0), 8.0, Rested),
                 row(3, 1.5, Some(8.0), 8.0, Budget),
-                row(4, 2.0, Some(19.0), 19.0, Reported),
+                row(4, 2.0, Some(19.0), 19.0, Rested),
             ],
             Ending::WallClock,
         ),

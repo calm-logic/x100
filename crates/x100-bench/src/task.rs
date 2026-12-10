@@ -27,7 +27,6 @@ pub struct Task {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Setup {
     pub budget: Money,
-    pub round_budget: Money,
     pub harness: String,
     pub model: String,
 }
@@ -58,7 +57,6 @@ struct TaskFile {
 #[serde(deny_unknown_fields)]
 struct SetupFile {
     budget_dollars: f64,
-    round_budget_dollars: f64,
     harness: String,
     model: String,
 }
@@ -79,12 +77,11 @@ impl SetupFile {
     fn setup(self) -> Result<Setup, String> {
         let s = Setup {
             budget: dollars(self.budget_dollars),
-            round_budget: dollars(self.round_budget_dollars),
             harness: self.harness,
             model: self.model,
         };
-        if s.round_budget > s.budget || s.round_budget == Money::ZERO {
-            return Err("a round's budget must be above nothing and within the run's".into());
+        if s.budget == Money::ZERO {
+            return Err("a run's budget must be above nothing".into());
         }
         Ok(s)
     }

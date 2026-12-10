@@ -9,7 +9,6 @@ use x100_core::event::ProjectEvent;
 use x100_core::harness::HarnessModel;
 use x100_core::id::{AgentId, TaskId};
 use x100_core::job::{Job, ProjectJob};
-use x100_core::objective::{RoundEvent, RoundNo, RoundState};
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
 use x100_core::run::{Handoff, Lease, LeaseEvent};
@@ -62,11 +61,6 @@ pub(crate) enum Ctl {
 }
 
 pub(crate) enum Msg {
-    TurnHeld {
-        agent: AgentId,
-        lease: Lease,
-        task: Option<TaskId>,
-    },
     Session {
         agent: AgentId,
         lease: Lease,
@@ -117,8 +111,6 @@ struct Loop {
     msgs: mpsc::UnboundedSender<Msg>,
     leases: JoinSet<()>,
     changes: watch::Receiver<u64>,
-    scoring: HashSet<RoundNo>,
-    scorers: JoinSet<()>,
     measuring: HashSet<AgentId>,
     measures: JoinSet<AgentId>,
     cleaners: JoinSet<()>,
@@ -156,8 +148,6 @@ pub(crate) fn spawn(
         msgs,
         leases: JoinSet::new(),
         changes,
-        scoring: HashSet::new(),
-        scorers: JoinSet::new(),
         measuring: HashSet::new(),
         measures: JoinSet::new(),
         cleaners: JoinSet::new(),
@@ -195,18 +185,6 @@ impl Loop {
         .await;
         self.adopt().await;
         self.sweep().await;
-        let ctx = Arc::clone(&self.ctx);
-        let unscored = blocking(move || {
-            ctx.store.log.with_state(|s| {
-                s.latest_round()
-                    .filter(|r| matches!(r.state, RoundState::Ended(_)))
-                    .map(|r| r.round.number)
-            })
-        })
-        .await;
-        if let Some(round) = unscored {
-            self.score(round);
-        }
         self.merges();
         self.carry_after_merge(false);
         self.after_merge().await;
@@ -255,10 +233,6 @@ impl Loop {
                         ProjectEvent::AfterMergeFinished { .. }
                         | ProjectEvent::SettingChanged(SettingChange::AfterMerge(_)) => {
                             self.after_merge().await;
-                        }
-                        ProjectEvent::Round { round, event: RoundEvent::Ended(_) } => {
-                            self.score(*round);
-                            self.no_room.clear();
                         }
                         ProjectEvent::SettingChanged(SettingChange::ReflectEvery(_)) => {
                             self.commit(crate::reflect::schedule_job).await;
@@ -317,7 +291,6 @@ impl Loop {
                             crate::turns::After::HandOff(_) => {}
                         }
                     }
-                    Msg::TurnHeld { agent, lease, task } => self.idle((agent, task), lease, None),
                     Msg::Compacted { agent, lease, task } => {
                         let slot = (agent, task);
                         if let Some(l) = self.pool.live.get_mut(&slot).filter(|l| {
@@ -344,7 +317,6 @@ impl Loop {
                     }
                 },
                 Some(_) = self.leases.join_next(), if !self.leases.is_empty() => {}
-                Some(_) = self.scorers.join_next(), if !self.scorers.is_empty() => {}
                 Some(done) = self.measures.join_next(), if !self.measures.is_empty() => {
                     match done {
                         Ok(agent) => {

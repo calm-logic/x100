@@ -272,7 +272,6 @@ async fn contained(
             &format!("c{}", short(job.task)),
             files,
             &dir,
-            None,
             job.command.network,
             &ctx.sandbox_mounts(),
         )

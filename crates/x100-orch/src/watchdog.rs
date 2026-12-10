@@ -271,7 +271,7 @@ fn candidates(state: &ProjectState, limits: Limits) -> Vec<Candidate> {
                 let wait = RoomWait::of(why);
                 let since = state.room_wait_since(a.id);
                 match (wait, since) {
-                    (RoomWait::RoundEnd, _) | (_, None) => None,
+                    (_, None) => None,
                     (RoomWait::Queued { expected: Some(at) }, Some(since)) => {
                         Some((since, since.max(at), false))
                     }
@@ -580,18 +580,6 @@ mod tests {
                 since
             }]
         );
-    }
-
-    #[test]
-    fn a_wait_on_the_rounds_end_is_never_stuck() {
-        let f = fernleaf();
-        let mut b = LogBuilder::after(f.log);
-        waits(
-            &mut b,
-            f.backend,
-            vec![Incompatible::RoundOver(x100_core::objective::RoundNo(1))],
-        );
-        assert!(leases(&sweep(b.state(), b.now() + 100 * HOUR, limits())).is_empty());
     }
 
     #[test]

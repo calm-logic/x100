@@ -1997,19 +1997,16 @@ async fn task_throughput_counts_first_merges_and_reflections_apart_over_mcp_and_
     let listed = call(&mcp, "projects", json!({})).await;
     let project = id_in(&listed, "Fernleaf", "prj_");
     let id: x100_core::id::ProjectId = project.parse().unwrap();
-    for when in [
-        x100_core::signal::AutoTrigger::Accepted,
-        x100_core::signal::AutoTrigger::Stalled,
-        x100_core::signal::AutoTrigger::RoundEnd,
-    ] {
-        client
-            .change_setting(
-                id,
-                x100_core::project::SettingChange::Reflect { when, on: false },
-            )
-            .await
-            .unwrap();
-    }
+    client
+        .change_setting(
+            id,
+            x100_core::project::SettingChange::Reflect {
+                when: x100_core::signal::AutoTrigger::Accepted,
+                on: false,
+            },
+        )
+        .await
+        .unwrap();
     call(
         &mcp,
         "change_setting",

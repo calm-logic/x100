@@ -7,7 +7,6 @@ use crate::effort::Effort;
 use crate::harness::HarnessModel;
 use crate::id::{AgentId, JobId, TaskId, WaitId};
 use crate::machine::{MachineKind, Rejected};
-use crate::objective::RoundNo;
 use crate::party::Actor;
 use crate::run::Lease;
 use crate::time::Timestamp;
@@ -92,7 +91,6 @@ pub enum ProjectRoutine {
     EndWarmPeriod { lease: Lease },
     WaitDeadline { agent: AgentId, wait: WaitId },
     RoomWaitDeadline { agent: AgentId },
-    RoundTime { round: RoundNo },
     Reflect,
     RetryHeld { agent: AgentId },
     Watchdog,

@@ -26,7 +26,6 @@ pub mod ledger;
 pub mod machine;
 pub mod message;
 pub mod money;
-pub mod objective;
 pub mod party;
 pub mod process;
 pub mod project;

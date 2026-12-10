@@ -10,7 +10,7 @@ use x100_bench::task::Task;
 const USAGE: &str = "usage:
   x100-bench run --task DIR --arm solo|fixed|evolving --out DIR [--run N] [--suite DIR] [--pilot [--attach SOCKET]] [--wall-limit SECS]
   x100-bench report --task DIR --out DIR
-  x100-bench pilot --task DIR [--out DIR]
+  x100-bench pilot --task DIR
   x100-bench score --suite DIR --app DIR --browser PATH";
 
 fn main() -> ExitCode {
@@ -124,11 +124,7 @@ fn report(args: &[String]) -> Result<(), String> {
 fn pilot(args: &[String]) -> Result<(), String> {
     let dir = needed(args, "--task")?;
     let task = Task::read(&PathBuf::from(&dir))?;
-    let so_far = match flag(args, "--out") {
-        Some(out) => x100_bench::report::results(&PathBuf::from(out))?,
-        None => Vec::new(),
-    };
-    print!("{}", x100_bench::pilot::plan(&task, &dir, &so_far));
+    print!("{}", x100_bench::pilot::plan(&task, &dir));
     Ok(())
 }
 

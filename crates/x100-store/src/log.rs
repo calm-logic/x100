@@ -44,16 +44,8 @@ pub trait Folded: Default + Clone + Send + 'static {
 
     fn project_items(&self, _envelope: &Envelope<Self::Event>, _out: &mut Vec<NewThreadItem>) {}
 
-    fn hidden_command(_event: &Self::Event) -> Option<&str> {
-        None
-    }
-
     fn read_mark(&self, _event: &Self::Event) -> Option<(String, String)> {
         None
-    }
-
-    fn hidden_commands(&self) -> Vec<String> {
-        Vec::new()
     }
 }
 
@@ -364,15 +356,6 @@ impl Folded for ProjectState {
         }
     }
 
-    fn hidden_command(event: &ProjectEvent) -> Option<&str> {
-        match event {
-            ProjectEvent::ObjectiveSet { objective, .. } if !objective.command.is_empty() => {
-                Some(&objective.command)
-            }
-            _ => None,
-        }
-    }
-
     fn read_mark(&self, event: &ProjectEvent) -> Option<(String, String)> {
         let ProjectEvent::Lease {
             lease,
@@ -384,14 +367,6 @@ impl Folded for ProjectState {
         let agent = self.lease(*lease)?.run.agent;
         let thread = ThreadKey::run(agent, lease.run).to_string();
         Some((thread, steer_item_id(*lease, *items.first()?)))
-    }
-
-    fn hidden_commands(&self) -> Vec<String> {
-        self.objective()
-            .map(|o| o.objective.command.clone())
-            .filter(|c| !c.is_empty())
-            .into_iter()
-            .collect()
     }
 }
 
@@ -685,7 +660,6 @@ fn write_commit<S: Folded>(
     items: Vec<NewThreadItem>,
     local_next: &mut HashMap<String, u64>,
 ) -> Result<Vec<(UpsertOutcome, ThreadItem)>> {
-    let hidden = sh.state.hidden_commands();
     #[cfg(feature = "testing")]
     let fault = std::mem::take(&mut sh.fault_between_item_and_event);
     let Shared {
@@ -699,8 +673,7 @@ fn write_commit<S: Folded>(
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let mut written = Vec::with_capacity(items.len());
     for item in items {
-        let out =
-            threads::upsert_in_tx(&tx, next_pos, local_next, item, redactor.as_ref(), &hidden)?;
+        let out = threads::upsert_in_tx(&tx, next_pos, local_next, item, redactor.as_ref())?;
         written.push(out);
     }
     #[cfg(feature = "testing")]
@@ -718,9 +691,6 @@ fn write_commit<S: Folded>(
         )?;
     }
     if *has_threads {
-        for cmd in envelopes.iter().filter_map(|e| S::hidden_command(&e.event)) {
-            threads::scrub_hidden_in_tx(&tx, cmd)?;
-        }
         for (thread, item_id) in envelopes.iter().filter_map(|e| state.read_mark(&e.event)) {
             written.extend(threads::mark_read_in_tx(&tx, &thread, &item_id)?);
         }

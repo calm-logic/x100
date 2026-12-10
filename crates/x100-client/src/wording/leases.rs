@@ -72,7 +72,6 @@ pub fn incompatible(n: &Names, why: &Incompatible) -> String {
             "the disk has {free} free, under the {needed} that the floor and room for {builds} \
              builds of this project need"
         ),
-        Incompatible::RoundOver(round) => format!("round {round} is over until it is scored"),
     }
 }
 

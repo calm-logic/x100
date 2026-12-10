@@ -10,7 +10,6 @@ pub mod chrome;
 pub mod daemon_settings;
 pub mod link;
 pub mod loglines;
-pub mod objective;
 pub mod output_log;
 pub mod paths;
 pub mod review;

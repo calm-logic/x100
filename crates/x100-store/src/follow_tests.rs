@@ -73,7 +73,7 @@ fn a_follower_reads_its_backlog_while_a_writer_holds_the_lock_and_misses_nothing
         said(&key, "row-2", "Hello", false),
         said(&key, "row-3", "after", false),
     ] {
-        upsert_in_tx(&held.conn, &held.next_pos, &mut next, item, None, &[]).unwrap();
+        upsert_in_tx(&held.conn, &held.next_pos, &mut next, item, None).unwrap();
     }
     held.next_pos.extend(next);
     drop(held);

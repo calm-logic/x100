@@ -179,9 +179,7 @@ pub(crate) fn no_room(
     };
     let again = match &a.state {
         AgentState::Working => false,
-        AgentState::Waiting(Waiting::ForRoom(old)) if *old != why => {
-            RoomWait::of(old) != RoomWait::RoundEnd
-        }
+        AgentState::Waiting(Waiting::ForRoom(old)) if *old != why => true,
         _ => return Vec::new(),
     };
     let wait = RoomWait::of(&why);
@@ -193,10 +191,6 @@ pub(crate) fn no_room(
         },
     )];
     let set = deadlines(state, agent);
-    if wait == RoomWait::RoundEnd {
-        out.extend(cancelled(&set));
-        return out;
-    }
     let now = clock.now();
     let due = match wait {
         RoomWait::Queued { expected: Some(at) } => {
@@ -355,7 +349,6 @@ pub(crate) fn charged(
         return Vec::new();
     };
     let mut out = vec![(Actor::Daemon, ProjectEvent::Charged(billed.charge))];
-    out.extend(crate::rounds::ended_by_charge(state, cost));
     if billed.spends_budget {
         out.push((Actor::Daemon, ProjectEvent::BudgetSpent));
         let total = state.project().map_or(Money::ZERO, |p| p.settings.budget);
@@ -364,7 +357,7 @@ pub(crate) fn charged(
             format!(
                 "The project has reached its budget of {}. Nothing new starts until the budget \
                  is raised.",
-                crate::rounds::dollars(total)
+                dollars(total)
             ),
         ));
     }
@@ -632,12 +625,17 @@ fn reasons(daemon: &DaemonState, why: &[Incompatible]) -> String {
                 "the disk has {free} free, below the {needed} that the floor and room for \
                  {builds} builds of this project need"
             ),
-            Incompatible::RoundOver(round) => format!(
-                "round {round} of the objective is over, and work resumes when its score is in"
-            ),
         })
         .collect();
     words.join("; ")
+}
+
+fn dollars(m: Money) -> String {
+    format!(
+        "${}.{:02}",
+        m.micros() / 1_000_000,
+        m.micros() % 1_000_000 / 10_000
+    )
 }
 
 #[cfg(test)]
@@ -645,7 +643,6 @@ mod tests {
     use x100_core::agent::AgentState;
     use x100_core::event::Seq;
     use x100_core::fold::ProjectState;
-    use x100_core::objective::RoundNo;
     use x100_core::testing::fernleaf;
     use x100_core::time::{FakeClock, Timestamp};
 
@@ -660,25 +657,6 @@ mod tests {
             .map(|a| a.id)
             .expect("Fernleaf has a working agent under another");
         (state, agent)
-    }
-
-    fn told_or_deadline(events: &Events) -> (bool, bool) {
-        let told = events.iter().any(|(_, e)| {
-            matches!(
-                e,
-                ProjectEvent::Agent {
-                    event: AgentEvent::Delivered {
-                        what: InboxItem::NoRoom { .. },
-                        ..
-                    },
-                    ..
-                }
-            )
-        });
-        let deadline = events
-            .iter()
-            .any(|(_, e)| matches!(e, ProjectEvent::JobScheduled(_)));
-        (told, deadline)
     }
 
     fn appended(state: &ProjectState, events: &Events) -> Result<ProjectState, ()> {
@@ -770,100 +748,6 @@ mod tests {
     }
 
     #[test]
-    fn a_wait_on_the_rounds_end_alone_tells_nobody_and_has_no_deadline() {
-        let (state, agent) = working();
-        let clock = FakeClock::new(Timestamp::from_millis(1));
-        let wait = std::time::Duration::from_secs(60);
-        let round = vec![Incompatible::RoundOver(RoundNo(1))];
-        assert_eq!(
-            told_or_deadline(&no_room(
-                &state,
-                &DaemonState::default(),
-                &clock,
-                agent,
-                round,
-                wait
-            )),
-            (false, false)
-        );
-        for why in [vec![], vec![Incompatible::NothingAllowed]] {
-            assert_eq!(
-                told_or_deadline(&no_room(
-                    &state,
-                    &DaemonState::default(),
-                    &clock,
-                    agent,
-                    why.clone(),
-                    wait
-                )),
-                (true, true),
-                "{why:?}"
-            );
-        }
-    }
-
-    fn then(state: &mut ProjectState, clock: &FakeClock, events: Events) {
-        for (by, event) in events {
-            let seq = Seq(state.seq().map_or(1, |s| s.0 + 1));
-            let at = clock.now();
-            state
-                .apply(&x100_core::event::Envelope { seq, at, by, event })
-                .expect("the log folds");
-        }
-    }
-
-    fn window_spent_until(at: Timestamp) -> Incompatible {
-        Incompatible::Allowance {
-            account: Account::Login(x100_core::harness::Login("builder@example.com".into())),
-            window: "five-hour".into(),
-            used: Percent::ALL,
-            stops_at: Percent::ALL,
-            resets_at: Some(at),
-        }
-    }
-
-    fn deadlines_due(state: &ProjectState, agent: AgentId) -> Vec<Timestamp> {
-        deadlines(state, agent)
-            .into_iter()
-            .map(|(_, d)| d)
-            .collect()
-    }
-
-    #[test]
-    fn a_queued_agent_whose_reasons_become_the_rounds_end_alone_loses_its_deadline_and_tells_nobody()
-     {
-        let (mut state, agent) = working();
-        let clock = FakeClock::new(Timestamp::from_millis(1_000_000));
-        let wait = std::time::Duration::from_secs(60);
-        let reset = clock.now() + std::time::Duration::from_secs(3_600);
-        let queued = vec![
-            window_spent_until(reset),
-            Incompatible::RoundOver(RoundNo(1)),
-        ];
-        let events = no_room(&state, &DaemonState::default(), &clock, agent, queued, wait);
-        assert_eq!(told_or_deadline(&events), (false, true));
-        then(&mut state, &clock, events);
-        assert_eq!(deadlines_due(&state, agent), [reset + wait]);
-        clock.advance(std::time::Duration::from_secs(3_700));
-        let round = vec![Incompatible::RoundOver(RoundNo(1))];
-        let events = no_room(
-            &state,
-            &DaemonState::default(),
-            &clock,
-            agent,
-            round.clone(),
-            wait,
-        );
-        assert_eq!(told_or_deadline(&events), (false, false));
-        then(&mut state, &clock, events);
-        assert_eq!(deadlines_due(&state, agent), []);
-        assert_eq!(
-            state.agent(agent).unwrap().state,
-            AgentState::Waiting(Waiting::ForRoom(round))
-        );
-    }
-
-    #[test]
     fn work_out_of_the_projects_budget_whose_harness_is_also_cooling_off_is_told_to_its_parent() {
         let (state, agent) = working();
         let parent = state.parent_of(agent).expect("it has a parent");
@@ -901,49 +785,5 @@ mod tests {
         }
         let events = no_room(&state, &daemon, &clock, agent, vec![cooling], wait);
         assert_eq!(told_to(&events), [], "a cool-off alone clears by itself");
-    }
-
-    #[test]
-    fn a_reason_after_a_wait_on_the_rounds_end_alone_is_told_as_a_new_wait() {
-        let (mut state, agent) = working();
-        let clock = FakeClock::new(Timestamp::from_millis(1_000_000));
-        let wait = std::time::Duration::from_secs(60);
-        let events = no_room(
-            &state,
-            &DaemonState::default(),
-            &clock,
-            agent,
-            vec![Incompatible::RoundOver(RoundNo(1))],
-            wait,
-        );
-        then(&mut state, &clock, events);
-        clock.advance(std::time::Duration::from_secs(10));
-        let budget = vec![Incompatible::Budget];
-        let events = no_room(&state, &DaemonState::default(), &clock, agent, budget, wait);
-        assert_eq!(told_or_deadline(&events), (true, true));
-        then(&mut state, &clock, events);
-        assert_eq!(deadlines_due(&state, agent), [clock.now() + wait]);
-        let (mut state, agent) = working();
-        let events = no_room(
-            &state,
-            &DaemonState::default(),
-            &clock,
-            agent,
-            vec![Incompatible::RoundOver(RoundNo(1))],
-            wait,
-        );
-        then(&mut state, &clock, events);
-        let reset = clock.now() + std::time::Duration::from_secs(3_600);
-        let events = no_room(
-            &state,
-            &DaemonState::default(),
-            &clock,
-            agent,
-            vec![window_spent_until(reset)],
-            wait,
-        );
-        assert_eq!(told_or_deadline(&events), (false, true));
-        then(&mut state, &clock, events);
-        assert_eq!(deadlines_due(&state, agent), [reset + wait]);
     }
 }
