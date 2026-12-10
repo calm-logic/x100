@@ -32,6 +32,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     tried, and a test covers every refused tool. Work a reviewer cannot see is an x100 blocker for the builder again,
     as the owner decided. The owner's Q3 answer is cited where decided paragraphs changed.
   - Checked on Linux under WSL2, not verified on macOS.
+  - The orchestrator's run, 2026-12-10. On 33e1fe4c before the repair: `scripts/test.sh` 1,889 of 1,889, doc tests,
+    clippy and fmt pass. On 0a47159a after it: `scripts/test.sh` 1,894 of 1,894 (40 skipped, none for a missing
+    prerequisite), doc tests, clippy and fmt pass, under the load guard, which never paused. Open: a Review run can
+    post only on its task, so how "work a reviewer cannot see" reaches the builder as an x100 blocker is not built
+    yet (a question for the owner).
 
 - **K5d: Review runs (2026-12-10).** On `t3/12578093` after e2948af3, by the owner's plan of record (K5 items 25 and
   28 and the K5d brief).
