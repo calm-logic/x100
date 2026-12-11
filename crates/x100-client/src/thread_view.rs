@@ -364,17 +364,19 @@ pub fn items(view: &View) -> Vec<Shown> {
                     });
                 }
             }
-            Block::Tool(t) if delegated_run(t).is_some() => out.push(Shown {
-                key: format!("delegated:{}", t.call),
-                item: Item::Delegated(t.clone(), delegated_run(t)),
-            }),
-            Block::Tool(t) => work(
-                &mut out,
-                Part::Call {
-                    tool: t.clone(),
-                    outcome: None,
-                },
-            ),
+            Block::Tool(t) => match delegated_run(t) {
+                Some(run) => out.push(Shown {
+                    key: format!("delegated:{}", t.call),
+                    item: Item::Delegated(t.clone(), Some(run)),
+                }),
+                None => work(
+                    &mut out,
+                    Part::Call {
+                        tool: t.clone(),
+                        outcome: None,
+                    },
+                ),
+            },
             Block::Thinking(at, text) => {
                 thoughts += 1;
                 work(

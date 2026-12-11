@@ -308,7 +308,9 @@ Each item is tagged:
   offered only for a run that has one. The Tasks tab is unchanged, and a task's row still opens its run's thread.
 - **v1** **decided (owner, 2026-12-10)** Opening a run from the lead's chat (a subagent's row, a delegation's row
   or a link) shows it in a side panel beside the chat, which another opening replaces. The panel goes back
-  through the runs and tasks it showed, closes, and moves its run into the Agents tab. In the terminal interface
+  through the runs and tasks it showed, closes, and moves its run into the Agents tab. **proposed (K6b)** The
+  panel takes the main panel's place while it is open, so the chat keeps its width and the run gets the rest;
+  closing it, moving its run into the Agents tab, or opening anything in a tab brings the main panel back. In the terminal interface
   the same opening replaces the whole view with the run's thread, and Esc goes back through what was opened, to
   where it started. There is no split screen in the terminal.
 - **v1** Any run or agent id written in a thread is a link that opens that run's thread (an agent's latest run),

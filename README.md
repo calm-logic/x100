@@ -68,7 +68,7 @@ The project lead forms a team of leads, and each lead runs its own workers. The 
 each named by its task. Open any run to see what it is doing right now: every turn, tool call and wait, as it happens.
 When a connection hands its work to another, the run's thread and the log show one continuous story.
 
-<p align="center"><img src="docs/media/team.gif" alt="The agents tree: the project lead and three leads, then Tech's workers, Tech's live output, and a research agent's work handed from one connection to the next" width="860"></p>
+<p align="center"><img src="crates/x100-app/screenshots/agents-tab.png" alt="The Agents tab: the tree of runs from the project lead down, each named by its task, beside the opened run's thread" width="860"></p>
 
 ### Everything in one window
 

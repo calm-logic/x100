@@ -457,7 +457,7 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
     let seen_on = seen
         .lead_working_on
         .expect("the lead chat never showed the project lead working on a connection");
-    assert!(seen_on.contains("terminal"), "{seen_on}");
+    assert!(names_harness(&seen_on), "{seen_on}");
     assert!(
         seen.lead_terminal_drawn,
         "the project lead's terminal was never drawn"
@@ -571,14 +571,20 @@ fn watch(
     }
 }
 
+fn names_harness(line: &str) -> bool {
+    line.contains("terminal")
+}
+
 fn observe(
     vcx: &mut VisualTestContext,
     pane: Option<Entity<x100_app::agents::ThreadPane>>,
     seen: &mut Seen,
 ) {
     if let Some(pane) = pane {
-        if seen.lead_working_on.is_none() {
-            seen.lead_working_on = vcx.read(|cx| pane.read(cx).title_text(cx));
+        if !seen.lead_working_on.as_deref().is_some_and(names_harness)
+            && let Some(line) = vcx.read(|cx| pane.read(cx).title_text(cx))
+        {
+            seen.lead_working_on = Some(line);
         }
         if !vcx.read(|cx| pane.read(cx).raw_on()) {
             pane.update(vcx, |p, cx| p.set_raw(true, cx));
