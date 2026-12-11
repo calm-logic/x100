@@ -431,21 +431,6 @@ impl Supervisor {
             if let Some(wait) = fx.wake_after {
                 self.wake_at = Some(Instant::now() + wait);
             }
-            for (id, call) in fx.daemon_calls {
-                let replies = self.replies_tx.clone();
-                match &self.launch.daemon_call {
-                    Some(daemon_call) => {
-                        let pending = daemon_call(call);
-                        tokio::spawn(async move {
-                            let _ = replies.send((id, pending.await));
-                        });
-                    }
-                    None => {
-                        let _ =
-                            replies.send((id, Err("this connection has no daemon tools".into())));
-                    }
-                }
-            }
             match fx.started {
                 Some(Ok(ready)) => {
                     self.phase = Phase::Idle;
@@ -503,8 +488,26 @@ impl Supervisor {
                 }
                 let _ = self.output.send(out);
             }
+            self.call_daemon(fx.daemon_calls);
         }
         None
+    }
+
+    fn call_daemon(&self, calls: Vec<(String, ToolCall)>) {
+        for (id, call) in calls {
+            let replies = self.replies_tx.clone();
+            match &self.launch.daemon_call {
+                Some(daemon_call) => {
+                    let pending = daemon_call(call);
+                    tokio::spawn(async move {
+                        let _ = replies.send((id, pending.await));
+                    });
+                }
+                None => {
+                    let _ = replies.send((id, Err("this connection has no daemon tools".into())));
+                }
+            }
+        }
     }
 
     fn signal_all(&self, signal: Signal) {

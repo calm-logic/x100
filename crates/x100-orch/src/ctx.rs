@@ -55,6 +55,19 @@ impl ProjectCtx {
         }
     }
 
+    pub async fn caught_up(&self, lease: x100_core::run::Lease) {
+        let Some(ctl) = self.ctl.get().and_then(|c| c.upgrade()) else {
+            return;
+        };
+        let (ack, done) = tokio::sync::oneshot::channel();
+        if ctl
+            .send(crate::project::Ctl::CaughtUp { lease, ack })
+            .is_ok()
+        {
+            let _ = done.await;
+        }
+    }
+
     pub fn sandbox_setup(&self) -> x100_core::sandbox::SandboxSetup {
         self.store.log.with_state(|s| {
             s.project()

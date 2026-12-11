@@ -642,3 +642,47 @@ fn print_summary(s: &ProjectState, log: &[Envelope<ProjectEvent>]) {
     eprintln!("Team:");
     tree(s, s.project().unwrap().lead, 0);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_x100_call_is_in_its_thread_before_the_gates_record_of_it() {
+    use x100_core::thread::{ItemBody, ThreadKey};
+    for _ in 0..3 {
+        let w = World::new(Setup {
+            files: &[("specs/brief.md", BRIEF)],
+            ..Setup::new(SCRIPT)
+        })
+        .await;
+        w.say("Launch Fernleaf\nA landing page for Fernleaf, a plant shop, with a waitlist.")
+            .await;
+        w.settle().await;
+        let mut recorded = 0;
+        for r in w.state().run_rows() {
+            let key = ThreadKey::run(r.run.agent, r.run.id);
+            let rows = w
+                .store
+                .threads
+                .read_thread(&key.to_string(), None, 10_000)
+                .expect("the run's thread");
+            let kinds: Vec<&str> = rows.iter().map(|row| row.body.kind_name()).collect();
+            for (i, row) in rows.iter().enumerate() {
+                let ItemBody::Action { brief, .. } = &row.body else {
+                    continue;
+                };
+                if brief.kind != "tool" {
+                    continue;
+                }
+                let before = i.checked_sub(1).map(|b| &rows[b].body);
+                assert!(
+                    matches!(
+                        before,
+                        Some(ItemBody::ToolCall { .. } | ItemBody::Action { .. })
+                    ),
+                    "{key} row {i}: {kinds:?}"
+                );
+                recorded += 1;
+            }
+        }
+        assert!(recorded > 0, "the gate recorded no call");
+        w.finish().await;
+    }
+}

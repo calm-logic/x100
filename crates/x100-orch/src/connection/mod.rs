@@ -44,6 +44,7 @@ pub(crate) enum Cmd {
     Compact(Option<OverShare>),
     Resize(Size, oneshot::Sender<bool>),
     Interrupt(oneshot::Sender<bool>),
+    CaughtUp(oneshot::Sender<()>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -44,6 +44,10 @@ pub(crate) enum Ctl {
         task: Option<TaskId>,
         ack: oneshot::Sender<bool>,
     },
+    CaughtUp {
+        lease: Lease,
+        ack: oneshot::Sender<()>,
+    },
     Halt {
         agents: Option<Vec<AgentId>>,
         ack: oneshot::Sender<()>,
@@ -336,6 +340,7 @@ impl Loop {
                 Some(c) = ctl.recv() => match c {
                     Ctl::Resize { lease, size, ack } => self.resize(lease, size, ack),
                     Ctl::Interrupt { agent, task, ack } => self.interrupt(agent, task, ack),
+                    Ctl::CaughtUp { lease, ack } => self.caught_up(lease, ack),
                     Ctl::Halt { agents, ack } => self.halt(agents.as_deref(), ack),
                     Ctl::Fired { job, at, ack } => {
                         self.fired(job, at).await;

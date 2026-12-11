@@ -49,6 +49,7 @@ pub struct Refusal {
 pub struct Desk {
     passes: Mutex<HashMap<Lease, Pass>>,
     answered: Notify,
+    closing: Notify,
     refusals: Mutex<VecDeque<Refusal>>,
     address: OnceLock<String>,
     settings: Settings,
@@ -86,6 +87,7 @@ impl Desk {
         Arc::new(Self {
             passes: Mutex::new(HashMap::new()),
             answered: Notify::new(),
+            closing: Notify::new(),
             refusals: Mutex::new(VecDeque::new()),
             address: OnceLock::new(),
             settings,
@@ -220,6 +222,10 @@ impl Desk {
 
     async fn carry(&self, ticket: &Ticket, call: ToolCall) -> Result<String, String> {
         let (ctx, lease) = (Arc::clone(&ticket.ctx), ticket.lease);
+        tokio::select! {
+            () = ctx.caught_up(lease) => {}
+            () = self.until_closed(lease) => {}
+        }
         blocking(move || ctx.commit(|s, _| (connection::prompt_accepted(s, lease), ())))
             .await
             .map_err(|e| format!("the log refused the start of {lease}'s first call: {e}"))?;
@@ -404,6 +410,18 @@ impl Desk {
         })
     }
 
+    async fn until_closed(&self, lease: Lease) {
+        loop {
+            let closing = self.closing.notified();
+            tokio::pin!(closing);
+            closing.as_mut().enable();
+            if self.closed(lease) {
+                return;
+            }
+            closing.await;
+        }
+    }
+
     pub(crate) async fn close(&self, lease: Lease) -> Option<(ActionId, Tool)> {
         loop {
             let answered = self.answered.notified();
@@ -415,6 +433,7 @@ impl Desk {
                 pass.closed = true;
                 (pass.in_flight == 0).then(|| (Arc::clone(&pass.ctx), pass.last))
             };
+            self.closing.notify_waiters();
             if let Some((ctx, last)) = ready {
                 if !self
                     .environment_calls

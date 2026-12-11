@@ -1,14 +1,5 @@
 #!/usr/bin/env bash
-# The Agents tab and the side panel in the real window, on an X display the caller names and owns,
-# such as a private Xvfb: x100d on the fake clock playing the Fernleaf script of x100-orch's tests,
-# and x100-app, captured with xwd. The builder starts the project with the brief "Launch Fernleaf";
-# the project lead forms three leads and they start workers. The shots:
-#   agents-tab      the Agents tab: the tree of runs from the project lead, each named by its task
-#   agents-run      a run opened from the tree: its one-line header over its whole thread
-#   agents-folded   the same tree with a node folded
-#   side-panel      a delegation's row in the lead's chat opened: the run's thread beside the chat
-# Builds nothing: run `cargo build -p x100d -p x100-app -p x100-tui --bins` first. The binaries are
-# read from $CARGO_TARGET_DIR/debug, or target/debug when it is not set.
+# Builds nothing: run `cargo build -p x100d -p x100-app -p x100-tui --bins` first.
 # Coordinates assume the app's 1400x900 window at the screen's top left, with no window manager.
 # Where llvmpipe's Vulkan draws nothing on Xvfb, set VK_ICD_FILENAMES=/nonexistent.json so the
 # app draws with OpenGL instead.
@@ -34,13 +25,24 @@ stop() {
 }
 trap stop EXIT
 
+within() {
+  local limit=$1 what=$2
+  shift 2
+  for _ in $(seq "$limit"); do
+    "$@" && return
+    sleep 0.25
+  done
+  echo "capture-agent-pages: $what never happened" >&2
+  exit 1
+}
+
 mkdir -p "$work/scripts"
 cp "$root/crates/x100-orch/tests/scripts/fernleaf.toml" "$work/scripts/fake.toml"
 "$bin/x100d" --data-dir "$work/data" --projects-root "$work/projects" --scripts-dir "$work/scripts" \
   --fake-harness "$bin/x100d-fake-harness" --fake-clock 1794387600000 >"$work/daemon.log" 2>&1 &
 daemon=$!
 sock=$work/data/x100d.sock
-until [[ -S $sock ]]; do sleep 0.2; done
+within 120 "the daemon's socket" test -S "$sock"
 x100() { "$bin/x100" --socket "$sock" "$@"; }
 # Where no sandbox can be made, no connection would start without this.
 python3 -I "$here/run-uncontained.py" "$sock"
@@ -54,32 +56,49 @@ window() {
     fi
   done
 }
+shown() { [[ -n $(window) ]]; }
+grab() { xwd -root -silent -out "$work/$1.xwd"; }
+caret=400
+same() {
+  grab settle
+  local changed=$caret
+  [[ -f $work/before.xwd ]] && changed=$(cmp -l "$work/before.xwd" "$work/settle.xwd" | wc -l)
+  mv "$work/settle.xwd" "$work/before.xwd"
+  ((changed < caret))
+}
+settled() {
+  rm -f "$work/before.xwd"
+  within 480 "a settled screen" same
+}
 project=$(x100 new --name "Fernleaf")
 brief_spec "$work/projects/fernleaf"
 RUST_LOG=info "$bin/x100-app" --socket "$sock" >>"$work/app.log" 2>&1 &
 app=$!
-until [[ -n $(window) ]]; do sleep 0.2; done
-sleep 7
+within 240 "the app's window" shown
+settled
 id=$(window)
 drive() { python3 -I "$here/xtest.py" "$id" "$@"; }
 shot() {
-  xwd -root -silent -out "$work/$1.xwd"
+  settled
+  grab "$1"
   ffmpeg -loglevel error -y -i "$work/$1.xwd" "$out/$1.png"
   echo "captured $out/$1.png"
+}
+click() {
+  drive move "$1" "$2"
+  settled
+  drive click "$1" "$2"
 }
 
 # The builder sends the brief; the script runs to its end and the agents wait.
 x100 send --project "$project" "Launch Fernleaf" >/dev/null
-sleep "${PAGES_SETTLE:-25}"
+x100 log --project "$project" -f --until "The site is in; the PRD is next." --timeout 180 >/dev/null
 shot agents-tab
-# Build the API, Tech's run: its header line over its thread, beside the tree.
-drive move 720 127 sleep 0.4 click 720 127 sleep "${PAGES_THREAD_SETTLE:-6}"
+click 720 127
 shot agents-run
-# Its chevron folds the two runs under it.
-drive move 643 127 sleep 0.4 click 643 127 sleep 1
+click 643 127
 shot agents-folded
-# The lead's "Delegated Build the site" row opens that run in the side panel beside the chat. The chat
-# is scrolled to its top first. Where the group of the delegation's x100 outcome lands after the row
-# rather than before it, the row is one higher and this click opens that group instead.
-drive move 380 300 scroll 380 300 -60 sleep 2 move 300 387 sleep 0.4 click 300 387 sleep "${PAGES_THREAD_SETTLE:-6}"
+drive move 380 300 scroll 380 300 -60
+settled
+click 300 358
 shot side-panel

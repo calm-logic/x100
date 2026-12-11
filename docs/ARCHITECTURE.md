@@ -720,6 +720,7 @@ was decided. Agents keep it current with `task` `update`, and `wait` cannot be c
 
 - **Two streams, no leakage (owner decision 19.3).** Run threads (`kind = run`, `visibility = run_private`) hold what a run's connections saw and did: start pack, inputs, model prose, full reasoning, tool calls, tool results, commands, file changes, subagent lifecycle, capture gaps, gate actions, and landings. Task threads (`kind = task`, `visibility = shared`) and the project lead chat (`kind = lead`, `visibility = shared`) hold deliberate communication and durable records: `post` entries, builder messages, question cards, task openings, reports, reviews, structured progress notes, and evidence. Ordinary model prose, thinking, and tool chatter in a run thread never leak into `kind = task` or `kind = lead`.
 - **Atomic projection at ingest.** `ProjectState::project_items` projects project events (gate action steps, landings, task openings, reports, reviews, structured progress, cancellations, merges, posts, evidence, and lead chat messages) into `thread_items` in the same SQLite transaction as the event log commit. A message to an agent (`message { to: agent }` or the builder's steer) is not projected when it is sent: its delivery writes it once, as an input item in the recipient's run thread (a mid-turn steer starts `read_state = unread` and turns `read` only when the harness confirms it), so a run thread holds only what its model was given.
+- **proposed (K6b)** **A call is in its thread before the gate's record of it.** The transcript's tool call and the gate's action steps are two writers to one run thread, and a row's position is the order it was written. So before the desk carries an x100 call it asks the lease's connection to ingest what the harness has already given it (`ProjectCtx::caught_up`, `Cmd::CaughtUp`), and the harness supervisor gives a call's transcript output before it starts the daemon call. A call row then comes before its action steps, and a thread reads the same on every run of a script (`x100-orch/tests/fernleaf.rs`). For a harness that reaches the daemon over MCP the barrier covers what the supervisor has already read from the harness, not what is still in its pipe.
 - **Runs and identity.** Each run (`Run`, `run_...`) has a `RunPurpose` (`Work`, `Review`, or `Lead`) and an optional immediate parent (`Run.parent: Option<RunId>`), and each lease belongs to one run. A run thread is keyed by `ThreadKey { agent, run, call }`, so it continues across the run's lease generations. Each `thread_items` row has a stable `(thread, item_id)` upsert key, monotonic per-thread `position`, `thread_kind`, `run_id`, `lease` (the lease that wrote it), `thread_run`, `parent_call`, `agent_id`, `task_id`, `turn`, `author`, `at`, `visibility`, `streaming`, `read_state`, JSON `body`, and `search_text` indexed into `thread_items_fts` by SQLite triggers.
 - **Full capture and honest gaps (18.2).** All four adapters (Claude Code headless, Claude Code terminal, Codex, and Antigravity) capture full user-visible reasoning (`Thinking`), tool calls and results, subagent lifecycles, and compaction boundaries into `thread_items`, redacted at the storage boundary. A subagent that cannot be joined to a spawning call is kept under `agent:<id>` (`Partial::Unattributed`) and never dropped; any capture gap is recorded as `ItemBody::CaptureGap` (`Partial::Gap` or `Partial::SummaryOnly`). Terminal-only screen interactions stay in `terminal.read`.
 - **`post` for deliberate words.** `post { to: task | file | lead, text, attachments, in_reply_to, mentions, question }` writes a post and changes no state. Only the project lead posts `to: lead`, with an optional `question` card for the builder. `message { to: agent }` steers a related run directly. A review request and report evidence go with `report` (`request_review`, `no_evidence`), standalone evidence with `add_evidence` or `record_evidence`, and a turn is interrupted with `agents.interrupt_turn` or `task` `cancel`. `task` `update` with a `progress` that has `done` records the task's progress; a `progress` without `done`, and no other change, is a `post` on the task. A start pack shows the newest of the two as the task's progress note.
@@ -3279,8 +3280,9 @@ daemon watches what each agent's builds leave, in three steps.
 - **Measured after every turn.** When an agent's turn ends the project loop walks its build output off the
   project's writer lock, on the blocking pool, and records the result as `BuildOutputMeasured` when it changed.
   It is a fact folded into the agent's record (`AgentRecord::build_output`): its cargo target directories with
-  the disk each takes, largest first. The terminal's connections list and the builder MCP's `team` say
-  `builds 12.3 GB`, and `over the 30.0 GB cap` past the cap. The walk covers the agent's worktrees
+  the disk each takes, largest first. Each of the agent's runs in the Agents tree, in the app and the terminal
+  (`team_view::builds`, a dim suffix on the run's line), and the builder MCP's `team` say `builds 12.3 GB`, and
+  `over the 30.0 GB cap` past the cap. The walk covers the agent's worktrees
   (`.x100/worktrees/<a>` and one for each task it ran at once) and each of its sandboxes' home and `/tmp`,
   to six levels, reading at most 4 million entries; past that the figure says `at least`. A cargo target is a
   directory cargo marked: a `CACHEDIR.TAG` that has the cache-directory signature and says cargo made it, or a
@@ -4498,13 +4500,21 @@ Neither interface holds logic of its own beyond drawing and input.
   links to it. In the app, `ThreadPane` has three hosts: the lead's chat (agent-scoped, following the lead), the
   side panel and the Agents tab (run-scoped). It emits `PaneEvent`s (open a run, a task or a reference) that its
   host routes: the chat to the side panel, the side panel to its own stack, the Agents tab in place.
-  `side::SidePanel` holds a stack of at most eight runs and tasks, drawn between the chat and the main panel at
-  32% of the width, with back, close and "Open in Agents". `markdown::Ref::Run` makes a `run_` id a link like an
+  `side::SidePanel` holds a stack of at most `team_view::RUN_STACK_DEPTH` (eight) runs and tasks, each with its
+  own pane so Back returns to where it was scrolled. It is drawn in the main panel's place beside the chat, and
+  the main panel is hidden while it is open; close, "Open in Agents" or anything that opens a tab
+  (`tabs::Opened`) brings the main panel back. `refs::resolve` is the one place a found reference becomes a
+  `Place`, and `ThreadPane::follow_ref` opens a run or task and passes the rest to its host. An `agt_` id is a
+  link only when the agent has a run. A pane drops its parsed messages when the project's team or tasks change,
+  so an id written before its run was known is named once it is. `markdown::Ref::Run` makes a `run_` id a link like an
   `agt_` id; both open the run's thread. The terminal keeps a stack of `RunUi`, each a `ThreadUi` for one run and
   the tab and place it was opened from: Enter on a subagent, a delegation, a run in a task's thread or a message
-  naming a run pushes one, and Esc pops it. Folded nodes are kept per project in `App::collapsed`.
-  **proposed (K6b)** The panel's depth of eight and share of 32%, and opening a subagent in the terminal as a new
-  view on the stack rather than in place.
+  naming a run pushes one, and Esc pops it. The stack holds at most `RUN_STACK_DEPTH` runs; past that its oldest
+  is dropped and the next keeps its way home. A tab key (a number, Tab or Shift+Tab) clears the stack, so the
+  Agents key shows the tree and Esc never jumps to another tab. Folded nodes are kept per project in
+  `App::collapsed`.
+  **proposed (K6b)** The stack depth of eight in both clients, the side panel taking the main panel's place, and
+  opening a subagent in the terminal as a new view on the stack rather than in place.
 - **The clients' modules (K6a).** No source file of `x100-client`, `x100-app` or `x100-tui` is over 1,000 lines.
   `x100-client::thread_view` keeps the rows of a thread and has `group` (work groups and their call lines) and
   `runs` (the run listing, headers, foots and subagent states); `wording` has `actions`, `leases`, `project`

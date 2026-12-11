@@ -354,6 +354,14 @@ impl Actor_ {
                     Some(Cmd::Resize(size, ack)) => {
                         let _ = ack.send(control.resize(size).await.is_ok());
                     }
+                    Some(Cmd::CaughtUp(ack)) => {
+                        while let Some(out) = handle.try_next() {
+                            if let Some(exit) = self.take(&control, out, msgs).await {
+                                return exit;
+                            }
+                        }
+                        let _ = ack.send(());
+                    }
                     Some(Cmd::Interrupt(ack)) => {
                         let running = self.turn.is_some() && self.handing_off.is_none();
                         self.interrupting = running && control.interrupt().await.is_ok();
@@ -362,19 +370,9 @@ impl Actor_ {
                     None => return self.stopped(How::Shutdown).await,
                 },
                 out = handle.next() => match out {
-                    Some(ConnectionOutput::Failed(f)) => return self.fail(f).await,
                     Some(out) => {
-                        match self.on_output(&control, out, msgs).await {
-                            Err(detail) => return self.fail(error(detail)).await,
-                            Ok(Some(exit)) => {
-                                control.stop().await;
-                                return exit;
-                            }
-                            Ok(None) => {}
-                        }
-                        if self.ended {
-                            control.stop().await;
-                            return Exit::Quiet;
+                        if let Some(exit) = self.take(&control, out, msgs).await {
+                            return exit;
                         }
                     }
                     None => return self.fail(Failure::StreamBroke).await,
@@ -388,6 +386,25 @@ impl Actor_ {
                 }
             }
         }
+    }
+
+    async fn take(
+        &mut self,
+        control: &x100_harness::ConnectionControl,
+        out: ConnectionOutput,
+        msgs: &mpsc::UnboundedSender<Msg>,
+    ) -> Option<Exit> {
+        if let ConnectionOutput::Failed(f) = out {
+            return Some(self.fail(f).await);
+        }
+        let exit = match self.on_output(control, out, msgs).await {
+            Err(detail) => return Some(self.fail(error(detail)).await),
+            Ok(Some(exit)) => exit,
+            Ok(None) if self.ended => Exit::Quiet,
+            Ok(None) => return None,
+        };
+        control.stop().await;
+        Some(exit)
     }
 
     async fn carry_session(&self, r: Resume, to: std::path::PathBuf) -> Option<Resume> {

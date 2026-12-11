@@ -55,6 +55,12 @@ impl Loop {
         });
     }
 
+    pub(super) fn caught_up(&self, lease: Lease, ack: oneshot::Sender<()>) {
+        if let Some(live) = self.pool.live.values().find(|l| l.lease == lease) {
+            let _ = live.cmds.send(Cmd::CaughtUp(ack));
+        }
+    }
+
     pub(super) fn resize(&self, lease: Lease, size: Size, ack: oneshot::Sender<bool>) {
         match self.pool.live.values().find(|l| l.lease == lease) {
             Some(live) => {

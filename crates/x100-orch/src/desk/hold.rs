@@ -170,7 +170,7 @@ impl Desk {
         }
     }
 
-    fn closed(&self, lease: Lease) -> bool {
+    pub(super) fn closed(&self, lease: Lease) -> bool {
         self.passes
             .lock()
             .expect("desk lock")
