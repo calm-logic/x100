@@ -10,8 +10,8 @@
 # asks the builder a question it waits on. A comment on Site's story reaches Site, which answers.
 #
 # "Record the todo page": the project lead hands the page to Web, whose worker builds it and records it
-# working with the machine's browser. A comment on the worker's task, and one on the recording,
-# reach the worker, which answers each in its thread.
+# working with the machine's browser. A comment on the worker's task reaches the worker, which
+# answers in its thread, and Web, its lead, which only notes it.
 #
 # Read by the app's and the terminal interface's roadmap tests, which start only the first, and by
 # capture-roadmap.sh, which starts both.
@@ -137,6 +137,10 @@ steps = [
 ]
 
 [[turn]]
+when = { start_pack_contains = "NAME: Web\n", input_contains = "Can the button say Add todo?" }
+steps = [{ text = "Noted." }]
+
+[[turn]]
 when = { start_pack_contains = "NAME: Web\n", input_contains = "The todo page is built and recorded." }
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The todo feature is built." } } },
@@ -153,12 +157,6 @@ steps = [
 when = { start_pack_contains = "NAME: Pages\n", input_contains = "Can the button say Add todo?" }
 steps = [
   { call = { post = { to = "{{input:On}}", text = "It can: the button will say Add todo once the project lead hands that change out.", in_reply_to = "{{input:Comment}}" } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "NAME: Pages\n", input_contains = "Is this the final copy?" }
-steps = [
-  { call = { post = { to = "{{input:On}}", text = "Yes: the recording shows the page as it ships.", in_reply_to = "{{input:Comment}}" } } },
 ]
 
 # A turn that only noted something is nudged, and the project lead waits again on its inbox.

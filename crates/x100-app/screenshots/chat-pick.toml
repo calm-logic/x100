@@ -23,7 +23,7 @@ when = { input_contains = "Set up the farm" }
 steps = [
   { call = { task = { raise = { title = "Set up the farm", ask = "Set up the farm.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { post = { to = "lead", text = "Set up.", attachments = [] } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Set up." } } },
+  { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Set up.", coverage = [{ requirement = "Set up the farm", spec = "specs/request.md#request", met = true, how = "Set the farm up." }] } } },
 ]
 
 [[turn]]

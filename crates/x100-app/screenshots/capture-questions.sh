@@ -1,42 +1,69 @@
-#!/bin/bash
+#!/usr/bin/env bash
+# The question dock in the real window, on an X display the caller names and owns, such as a private
+# Xvfb: x100d on the fake clock with x100-orch's scripts-single/questions.toml, and x100-app, driven
+# through that X server (xtest.py) and grabbed with xwd. The project lead asks three questions and
+# waits. The shots: the dock with the first of three (questions-three), the dock folded
+# (questions-folded), unfolded and answered by typing an option's number in the box
+# (questions-number), the next answered by a click on an option (questions-click), and the last
+# answered in the builder's own words (questions-freeform). Each step waits on the daemon, read
+# through the terminal interface's commands, and each shot on a settled screen.
+# Builds nothing: run `cargo build -p x100d -p x100-app -p x100-tui --bins` first. Coordinates assume
+# the app's 1400x900 window at the screen's top left, with no window manager.
+#
+# Usage: capture-questions.sh DISPLAY [OUT_DIR]   (e.g. :93; OUT_DIR defaults to this directory)
 set -euo pipefail
+
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
-cd "$here/../../.."
-out=${1:-$here}
-mkdir -p "$out"
-work=$(mktemp -d /tmp/x100-cards.XXXXXX)
-mkdir -m 700 "$work/runtime"
-mkdir "$work/scripts"
-cp crates/x100-orch/tests/scripts-single/questions.toml "$work/scripts/fake.toml"
-export DISPLAY=:97 XDG_RUNTIME_DIR=$work/runtime VK_ICD_FILENAMES=/nonexistent.json
-app= daemon= xvfb=
-stop() { for pid in "$app" "$daemon" "$xvfb"; do if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || true; fi; done; wait 2>/dev/null || true; }
-trap stop EXIT
-Xvfb "$DISPLAY" -screen 0 1400x900x24 -nolisten tcp >"$work/xvfb.log" 2>&1 &
-xvfb=$!
-target/debug/x100d --data-dir "$work/data" --projects-root "$work/projects" --scripts-dir "$work/scripts" --fake-harness "$PWD/target/debug/x100d-fake-harness" --fake-clock 1794387600000 >"$work/daemon.log" 2>&1 &
-daemon=$!
-for _ in $(seq 100); do [[ -S $work/data/x100d.sock ]] && break; sleep .1; done
-target/debug/x100-app --socket "$work/data/x100d.sock" >"$work/app.log" 2>&1 &
-app=$!
-project=$(target/debug/x100 --socket "$work/data/x100d.sock" new --name "Project")
-request_spec "$work/projects/project"
-target/debug/x100 --socket "$work/data/x100d.sock" send --project "$project" "Ask me three things" >/dev/null
-sleep 9
-id=$(xwininfo -root -tree | awk '/"x100/ {print $1;exit}')
-drive() { python3 -I "$here/xtest.py" "$id" "$@"; }
-shot() {
-  xwd -id "$id" -silent -out "$work/$1.xwd"
-  ffmpeg -loglevel error -y -i "$work/$1.xwd" "$out/$1.png"
+[[ ${1:-} == :* ]] || { echo "usage: capture-questions.sh DISPLAY [OUT_DIR]" >&2; exit 2; }
+export DISPLAY=$1
+out=${2:-$here}
+work=$(mktemp -d /tmp/x100-questions.XXXXXX)
+daemon= app=
+
+stop() {
+  # Only the processes this script started.
+  [[ -n $app ]] && kill "$app" 2>/dev/null || true
+  [[ -n $daemon ]] && kill "$daemon" 2>/dev/null || true
+  wait 2>/dev/null || true
 }
-drive click 70 65 sleep 2
+trap stop EXIT
+
+mkdir -p "$work/scripts"
+cp "$here/../../x100-orch/tests/scripts-single/questions.toml" "$work/scripts/fake.toml"
+"$bin/x100d" --data-dir "$work/data" --projects-root "$work/projects" --scripts-dir "$work/scripts" \
+  --fake-harness "$bin/x100d-fake-harness" --fake-clock 1794387600000 >"$work/daemon.log" 2>&1 &
+daemon=$!
+sock=$work/data/x100d.sock
+within 120 "the daemon's socket" test -S "$sock"
+x100() { "$bin/x100" --socket "$sock" "$@"; }
+# Where no sandbox can be made, no connection would start without this.
+python3 -I "$here/run-uncontained.py" "$sock"
+
+questions() { [[ $(x100 waiting | awk -F'\t' -v p="$project" '$1 == p && $3 == "Question"' | wc -l) == "$1" ]]; }
+answered() { x100 chat --project "$project" | grep -qF -- "$1"; }
+
+project=$(x100 new --name "Asks")
+request_spec "$work/projects/asks"
+x100 send --project "$project" "Ask me three things" >/dev/null
+within 240 "three questions" questions 3
+
+RUST_LOG=info "$bin/x100-app" --socket "$sock" >>"$work/app.log" 2>&1 &
+app=$!
+app_shown
+
+click 50 66
 shot questions-three
-drive click 330 574 sleep 1
+click 202 563
 shot questions-folded
-drive click 330 752 sleep 1 click 300 820 key 2 sleep 2
+click 202 563
+drive click 380 820 key 2
+within 120 "the answer by number" questions 2
 shot questions-number
-drive click 320 648 sleep 2
+click 260 638
+within 120 "the answer by a click" questions 1
 shot questions-click
-drive click 300 820 type 'Tomorrow at noon' key Return sleep 2
+drive click 380 820 type 'Tomorrow at noon' key Return
+within 120 "the answer in words" answered 'Tomorrow at noon'
+within 120 "the last question settled" questions 0
 shot questions-freeform

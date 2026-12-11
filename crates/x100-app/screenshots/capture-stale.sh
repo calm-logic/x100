@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # The window's notice when the daemon it follows goes away, then is another build, then is back,
 # on an X display the caller names and owns, such as a private Xvfb: x100d on the fake clock with
-# activity.toml, beside this script, a first message that makes a project, then the daemon stopped
-# (stale-lost.png), the socket answered as the build of 2026-11-14 answers a hello
-# (stale-other-build.png), and the daemon of this build started again on the same data
-# (stale-back.png). Recorded with ffmpeg as stale.gif. Builds nothing: run
-# `cargo build -p x100d -p x100-app -p x100-tui --bins` first. Where llvmpipe's Vulkan draws
-# nothing on Xvfb (an agent's sandbox), set VK_ICD_FILENAMES=/nonexistent.json.
+# activity.toml, beside this script, a first message that makes a project and starts a turn
+# (stale-up.png), then the daemon stopped (stale-lost.png), the socket answered as the build of
+# 2026-11-14 answers a hello (stale-other-build.png), and the daemon of this build started again on
+# the same data (stale-back.png). Recorded with ffmpeg as stale.gif. The first shot waits on the
+# daemon's task list and each later one on the window changing from the shot before, then on a
+# settled screen. Builds nothing: run `cargo build -p x100d -p x100-app -p x100-tui --bins` first.
+# Where llvmpipe's Vulkan draws nothing on Xvfb (an agent's sandbox), set
+# VK_ICD_FILENAMES=/nonexistent.json.
 #
 # Usage: capture-stale.sh DISPLAY [OUT_DIR]   (e.g. :93; OUT_DIR defaults to this directory)
 set -euo pipefail
@@ -33,55 +35,53 @@ start_daemon() {
   "$bin/x100d" --data-dir "$work/data" --projects-root "$work/projects" --scripts-dir "$work/scripts" \
     --fake-harness "$bin/x100d-fake-harness" --fake-clock 1794387600000 >>"$work/daemon.log" 2>&1 &
   daemon=$!
-  until [[ -S $work/data/x100d.sock ]]; do sleep 0.2; done
+  within 120 "the daemon's socket" test -S "$sock"
+}
+grab_shown() { grab shown; }
+moved_on() {
+  grab now
+  (($(cmp -l "$work/shown.xwd" "$work/now.xwd" | wc -l) > 10 * caret))
+}
+notice() {
+  within 120 "$1" moved_on
+  shot "$2"
+  grab_shown
 }
 
 mkdir -p "$work/scripts"
 cp "$here/activity.toml" "$work/scripts/fake.toml"
+sock=$work/data/x100d.sock
 start_daemon
-x100() { "$bin/x100" --socket "$work/data/x100d.sock" "$@"; }
+x100() { "$bin/x100" --socket "$sock" "$@"; }
 
-RUST_LOG=info "$bin/x100-app" --socket "$work/data/x100d.sock" >"$work/app.log" 2>&1 &
+RUST_LOG=info "$bin/x100-app" --socket "$sock" >"$work/app.log" 2>&1 &
 app=$!
-
-window() {
-  for w in $(xwininfo -root -tree | grep '"x100' | awk '{print $1}'); do
-    if [[ $(xprop -id "$w" _NET_WM_PID | awk '{print $3}') == "$app" ]] &&
-      xwininfo -id "$w" | grep -q IsViewable; then
-      echo "$w"
-      return
-    fi
-  done
-}
-until [[ -n $(window) ]]; do sleep 0.2; done
-sleep 7
-id=$(window)
-drive() { python3 -I "$here/xtest.py" "$id" "$@"; }
-shot() {
-  xwd -id "$id" -silent -out "$work/$1.xwd"
-  ffmpeg -loglevel error -y -i "$work/$1.xwd" "$out/$1.png"
-  echo "captured $out/$1.png"
-}
+app_shown
 
 ffmpeg -loglevel error -y -f x11grab -video_size 1400x900 -framerate 10 -i "$DISPLAY+0,0" \
   -pix_fmt yuv420p "$work/stale.mp4" </dev/null &
 recorder=$!
-create_from_picker "Review"
-request_spec "$work/projects/review"
-drive click 700 420 sleep 0.5 type "Review the turns." sleep 0.4 key Return
-for _ in $(seq 60); do [[ -n $(x100 projects) ]] && break; sleep 0.5; done
-sleep 3
+create_from_picker "Turns"
+listed() { [[ -n $(x100 projects) ]]; }
+within 120 "the project" listed
+project=$(x100 projects | head -1 | cut -f1)
+request_spec "$work/projects/turns"
+settled
+click 700 420
+drive type "Review the turns." key Return
+raised() { x100 tasks --project "$project" | grep -qF "Review the turns"; }
+within 240 "the task" raised
 shot stale-up
+grab_shown
 
 # The daemon stops.
 kill -TERM "$daemon"
 wait "$daemon" 2>/dev/null || true
 daemon=
-sleep 3
-shot stale-lost
+notice "the notice of a lost daemon" stale-lost
 
 # Another build takes the socket: it answers a hello as the build of 2026-11-14 did.
-python3 -I - "$work/data/x100d.sock" <<'PY' &
+python3 -I - "$sock" <<'PY' &
 import json, socket, sys
 s = socket.socket(socket.AF_UNIX)
 s.bind(sys.argv[1])
@@ -95,17 +95,15 @@ while True:
     c.close()
 PY
 other=$!
-sleep 4
-shot stale-other-build
+notice "the notice of another build" stale-other-build
 
 # The daemon of this build is back on the same data.
 kill "$other"
 wait "$other" 2>/dev/null || true
 other=
-rm -f "$work/data/x100d.sock"
+rm -f "$sock"
 start_daemon
-sleep 4
-shot stale-back
+notice "the notice gone" stale-back
 
 kill -INT "$recorder"
 wait "$recorder" 2>/dev/null || true
