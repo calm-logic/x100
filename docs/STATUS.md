@@ -5,6 +5,42 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **K6b repair batch (2026-12-10).** On `t3/048fef21` after 979b6499, by `repair-k6b.md`, as new commits.
+  - A window that opens on a daemon of another build named it every time: the old daemon's close reached the
+    session as a lost connection before the handshake failed, which set the link Down. A link that was never up
+    now stays Connecting until the handshake answers (`session::Link::after`, unit test
+    `a_link_never_up_stays_connecting_when_the_daemon_closes_before_it_answers`).
+  - The side panel takes the main panel's place instead of squeezing it; close, "Open in Agents" or opening a tab
+    brings the main panel back. Each stack entry keeps its pane, so Back keeps the scroll. `refs::resolve` is the
+    one place a reference becomes a place. An `agt_` id is a link only when the agent has a run. A pane drops its
+    parsed messages when Team or Tasks change, so a run id written before its run was known becomes its name.
+    `team_view::RUN_STACK_DEPTH` (eight) caps both clients' stacks, and a tab key clears the terminal's.
+  - Build output is back, as a dim `builds 12.3 GB (over the 30.0 GB cap)` suffix on each run's tree row in both
+    clients (`team_view::builds`).
+  - Dead code removed: `refs::on_ref`, `ThreadPane::pick_run`, `ThreadUi::pick_run`,
+    `ThreadController::select_run` and its reveal state, `RunNode::title`.
+  - The Delegated row moved because the transcript's tool call and the gate's action steps are two writers to one
+    thread and arrived in either order (seen on three daemon runs). The desk now waits for the connection to
+    ingest what it has before it carries a call, released if the lease closes, and the supervisor gives a call's
+    output before the daemon call. `capture-agent-pages.sh` waits on the log and on a settled screen (two grabs
+    that differ by no more than a caret) and gave the expected four pages on three runs. One difference remains
+    between runs: on the fake clock a task's work and review leases start in the same millisecond, so the step of
+    its merge is written to either run's thread (`action_thread_target`); it is reported, not changed.
+  - Tests added, each failing before its fix: app `a_run_whose_agent_has_build_output_names_it_at_the_end_of_its_tree_row`,
+    `a_run_link_drawn_in_a_lead_message_opens_its_run_beside_the_chat` (a click on a drawn link),
+    `a_native_subagent_in_the_lead_chat_opens_in_the_side_panel`,
+    `a_run_named_before_the_client_knows_it_is_named_by_its_label_once_it_does`, and widths and Back in the
+    delegated-row test; terminal `a_run_whose_agent_has_build_output_names_it_at_the_end_of_its_tree_line`,
+    `runs_opened_one_from_another_are_capped_and_a_tab_key_closes_them`; orch
+    `an_x100_call_is_in_its_thread_before_the_gates_record_of_it`.
+  - Screenshots captured again from this build: the four of `capture-agent-pages.sh`, all of `capture.sh` (its
+    tab offsets are right) and of `capture-reflection.sh`. The README shows `agents-tab.png` in place of the
+    removed `team.gif`.
+  - Checked on Linux under WSL2, not verified on macOS: `cargo build --workspace`, clippy with `-D warnings`,
+    `cargo fmt --check`, and the tests of x100-client (129), x100-app (157, one ignored real-provider test not run),
+    x100-tui (86), x100-mcp (33), x100-harness (150), x100-orch (465) and x100d (183, ignored real-provider tests
+    not run), one crate at a time, none skipped for a missing prerequisite.
+
 - **K6b: the Agents tab, the side panel and run links (2026-12-10).** On `t3/048fef21` after cc234ef7, by brief
   K6b. The Team tab is now the Agents tab in the app and the terminal interface (owner, 2026-12-05 and
   2026-12-10; plan of record section 19.2).
