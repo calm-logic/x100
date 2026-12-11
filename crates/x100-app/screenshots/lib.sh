@@ -6,6 +6,9 @@
 
 export X100_DESKTOP_NOTIFICATIONS=off
 
+# The programs a script starts: X100_BIN names their folder, else the build's debug folder.
+bin=${X100_BIN:-${CARGO_TARGET_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/target}/debug}
+
 x100_bus=
 
 # A D-Bus session bus of this script's own, started here and stopped by its pid with

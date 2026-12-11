@@ -13,11 +13,9 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
-root=$(cd "$here/../../.." && pwd)
 [[ ${1:-} == :* ]] || { echo "usage: capture-reuse.sh DISPLAY [OUT_DIR]" >&2; exit 2; }
 export DISPLAY=$1
 out=${2:-$here}
-bin=${X100_BIN:-$root/target/debug}
 work=$(mktemp -d /tmp/x100-reuse.XXXXXX)
 daemon= app=
 

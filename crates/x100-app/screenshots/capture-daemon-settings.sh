@@ -19,7 +19,6 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 root=$(cd "$here/../../.." && pwd)
 out=${1:-$here}
-bin=$root/target/debug
 # Short, since the daemon's socket path must fit in a Unix socket's 108 bytes.
 work=$(mktemp -d /tmp/x100-ds.XXXX)
 daemon= app= xvfb=

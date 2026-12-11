@@ -45,7 +45,6 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
 work=${1:?a work directory outside the repository}
 out=${2:-$here/e2e}
-bin=$root/target/debug
 mkdir -p "$work" "$out"
 work=$(cd "$work" && pwd)
 # Codex will not set up its sandbox in a home under /tmp, so the daemon's data is in the target

@@ -13,7 +13,6 @@ root=$(cd "$here/../../.." && pwd)
 [[ ${1:-} == :* ]] || { echo "usage: capture-agent-pages.sh DISPLAY [OUT_DIR]" >&2; exit 2; }
 export DISPLAY=$1
 out=${2:-$here}
-bin=${CARGO_TARGET_DIR:-$root/target}/debug
 work=$(mktemp -d /tmp/x100-pages.XXXXXX)
 daemon= app=
 

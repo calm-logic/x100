@@ -20,11 +20,9 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
-root=$(cd "$here/../../.." && pwd)
 [[ ${1:-} == :* ]] || { echo "usage: capture-threads.sh DISPLAY [OUT_DIR]" >&2; exit 2; }
 export DISPLAY=$1
 out=${2:-$here}
-bin=$root/target/debug
 work=$(mktemp -d /tmp/x100-threads.XXXXXX)
 daemon= app=
 

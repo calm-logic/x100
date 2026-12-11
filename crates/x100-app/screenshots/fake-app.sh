@@ -2,12 +2,10 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$here/lib.sh"
 
 start_fake_app() {
-  local toml=$1 root
-  root=$(cd "$here/../../.." && pwd)
+  local toml=$1
   [[ ${2:-} == :* ]] || { echo "usage: $(basename "$0") DISPLAY [OUT_DIR]" >&2; exit 2; }
   export DISPLAY=$2
   out=${3:-$here}
-  local bin=${X100_BIN:-$root/target/debug}
   work=$(mktemp -d /tmp/x100-capture.XXXXXX)
   daemon= app=
   export X100_NO_KEYCHAIN=1 X100_GH=/nonexistent/x100-test/gh X100_GLAB=/nonexistent/x100-test/glab
