@@ -10,10 +10,10 @@ use x100_core::action::{Action, Request};
 use x100_core::comment::Target;
 use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq};
 use x100_core::evidence::EvidenceKind;
-use x100_core::fold::{DaemonState, FoldError, ProjectState, Waiting, WaitingKind};
+use x100_core::fold::{DaemonState, FoldError, ProjectState, Waiting};
 use x100_core::id::{AgentId, RunId, TaskId};
 use x100_core::message::Route;
-use x100_core::need::{How, Settled};
+use x100_core::need::Answers;
 use x100_core::party::{Actor, Party};
 use x100_core::run::{Lease, LeaseEvent, RunEvent};
 use x100_core::task::{Outcome, Report, TaskEvent, TaskFailure};
@@ -21,7 +21,7 @@ use x100_core::thread::{
     ActionBrief, ActionStep, ItemBody, NewThreadItem, Step, ThreadItem, ThreadKey, Visibility,
     steer_item_id,
 };
-use x100_core::time::{Clock, Timestamp};
+use x100_core::time::Clock;
 
 use crate::db::{self, Durability, Lock};
 use crate::error::{Error, Result};
@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS events (
 pub type Redactor = Arc<dyn Fn(&str) -> String + Send + Sync>;
 
 pub trait Folded: Default + Clone + Send + 'static {
-    type Event: Clone + Serialize + DeserializeOwned + Send + 'static;
+    type Event: Clone + Serialize + DeserializeOwned + Send + Answers + 'static;
 
     fn apply(&mut self, e: &Envelope<Self::Event>) -> Result<(), FoldError>;
     fn last(&self) -> Option<Seq>;
@@ -52,19 +52,6 @@ pub trait Folded: Default + Clone + Send + 'static {
 
     fn needs(&self) -> Vec<Waiting> {
         Vec::new()
-    }
-
-    fn settled(
-        &self,
-        _kind: &WaitingKind,
-        _envelopes: &[Envelope<Self::Event>],
-        at: Timestamp,
-    ) -> Settled {
-        Settled {
-            at,
-            by: Actor::Daemon,
-            how: How::Cleared,
-        }
     }
 }
 
@@ -414,15 +401,6 @@ impl Folded for ProjectState {
     fn needs(&self) -> Vec<Waiting> {
         self.waiting()
     }
-
-    fn settled(
-        &self,
-        kind: &WaitingKind,
-        envelopes: &[Envelope<ProjectEvent>],
-        at: Timestamp,
-    ) -> Settled {
-        x100_core::need::settled(kind, envelopes, at)
-    }
 }
 
 impl Folded for DaemonState {
@@ -586,10 +564,7 @@ impl<S: Folded> EventLog<S> {
             return Ok(());
         }
         let Shared { conn, needs, .. } = &mut *sh;
-        let cards = match needs {
-            Some(cards) => cards,
-            None => needs.insert(needs::load(conn)?),
-        };
+        let cards = needs::held(conn, needs)?;
         if cards.outside == outside {
             return Ok(());
         }
@@ -610,10 +585,7 @@ impl<S: Folded> EventLog<S> {
             let Shared {
                 conn, state, needs, ..
             } = &mut *sh;
-            let cards = match needs {
-                Some(cards) => cards,
-                None => needs.insert(needs::load(conn)?),
-            };
+            let cards = needs::held(conn, needs)?;
             items.extend(needs::sync(cards, state, envelopes, at));
         }
         let mut local_next = HashMap::new();

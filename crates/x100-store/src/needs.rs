@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use rusqlite::Connection;
 use x100_core::event::Envelope;
-use x100_core::fold::{Key, Waiting};
+use x100_core::fold::{Key, Waiting, WaitingKind};
 use x100_core::need::{self, Need};
 use x100_core::thread::{ItemBody, NewThreadItem};
 use x100_core::time::Timestamp;
@@ -20,19 +20,32 @@ pub(crate) struct Cards {
     next: usize,
 }
 
-pub(crate) fn load(conn: &Connection) -> Result<Cards> {
+pub(crate) fn held<'a>(conn: &Connection, held: &'a mut Option<Cards>) -> Result<&'a mut Cards> {
+    let cards = match held.take() {
+        Some(cards) => cards,
+        None => load(conn)?,
+    };
+    Ok(held.insert(cards))
+}
+
+fn load(conn: &Connection) -> Result<Cards> {
     let rows = threads::read_kind(conn, "lead", KIND)?;
     let next = rows.len();
-    let open = rows
+    let open: BTreeMap<Key, (String, Need)> = rows
         .into_iter()
         .filter_map(|row| match row.body {
             ItemBody::Need { need } if need.is_open() => Some((need.key(), (row.item_id, need))),
             _ => None,
         })
         .collect();
+    let outside = open
+        .values()
+        .filter(|(_, need)| matches!(need.waiting.kind, WaitingKind::Harness { .. }))
+        .map(|(_, need)| need.waiting.clone())
+        .collect();
     Ok(Cards {
         open,
-        outside: Vec::new(),
+        outside,
         next,
     })
 }
@@ -59,7 +72,7 @@ pub(crate) fn sync<S: Folded>(
     let mut out = Vec::new();
     for key in gone {
         let (id, mut card) = cards.open.remove(&key).expect("a listed key is open");
-        card.settled = Some(state.settled(&card.waiting.kind, envelopes, at));
+        card.settled = Some(need::settled(&card.waiting.kind, envelopes, at));
         out.push(card.item(id));
     }
     for (key, waiting) in now {

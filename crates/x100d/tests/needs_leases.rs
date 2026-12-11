@@ -408,6 +408,65 @@ async fn a_refusal_that_persists_reaches_the_builder_after_the_limit_and_clears_
     rig.finish().await;
 }
 
+fn of_key(rows: &[x100_core::thread::ThreadItem], key: Key) -> Vec<x100_core::thread::ThreadItem> {
+    rows.iter()
+        .filter(|r| need(r).is_some_and(|n| n.key() == key))
+        .cloned()
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_harness_card_stays_open_across_a_restart_and_settles_once() {
+    let refused = fail("key_refused");
+    let mut rig = Rig::start_on("refused-restart", &refused, &refused, args).await;
+    let cheap = harness_of(&rig, CHEAP);
+    rig.client
+        .send_chat(rig.project, "Hello.", vec![], None)
+        .await
+        .unwrap();
+    tried(&rig, 2).await;
+    let since = blocked_since(&rig, cheap);
+    rig.clock_to(since + KEY_REFUSED_LIMIT).await;
+    let card = until_card(&rig.client, rig.project, "the harness's card", |n| {
+        n.is_open() && n.key() == Key::Harness(cheap)
+    })
+    .await;
+
+    rig.kill_and_restart_daemon().await;
+    rig.client
+        .send_chat(rig.project, "Still there?", vec![], None)
+        .await
+        .unwrap();
+    rig.until("the message is in after the restart", |p| {
+        chat_says_any(p, "Still there?").then_some(())
+    })
+    .await;
+    let after = until_card(&rig.client, rig.project, "the card after the restart", |n| {
+        n.is_open() && n.key() == Key::Harness(cheap)
+    })
+    .await;
+    assert_eq!(after.item_id, card.item_id, "the same card");
+    assert_eq!(after.position, card.position, "in the same place");
+    assert_eq!(
+        of_key(&cards(&rig.client, rig.project).await, Key::Harness(cheap)).len(),
+        1,
+        "the restart neither settles it nor writes a second"
+    );
+
+    write_turns(&rig.env, CHEAP, ANSWER);
+    rig.clock_to(since + KEY_REFUSED_LIMIT + Duration::from_secs(5 * 60))
+        .await;
+    let row = until_settled(&rig.client, rig.project, &card).await;
+    let settled = need(&row).and_then(|n| n.settled).expect("settled");
+    assert_eq!((settled.by, settled.how), (Actor::Daemon, How::Cleared));
+    assert_eq!(
+        of_key(&cards(&rig.client, rig.project).await, Key::Harness(cheap)).len(),
+        1,
+        "settled once, and no card after it"
+    );
+    rig.finish().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_login_refused_for_payment_is_passed_over_by_the_next_agent_and_told_to_the_builder_once()
 {

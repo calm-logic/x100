@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::agent::AgentEvent;
-use crate::event::{Envelope, ProjectEvent};
+use crate::event::{DaemonEvent, Envelope, ProjectEvent};
 use crate::fold::{Key, Stuck, Waiting, WaitingKind};
 use crate::id::TaskId;
 use crate::inbox::InboxItem;
@@ -79,10 +79,34 @@ pub fn is_card(kind: &WaitingKind) -> bool {
     )
 }
 
-pub fn settled(kind: &WaitingKind, envelopes: &[Envelope<ProjectEvent>], at: Timestamp) -> Settled {
+pub trait Answers {
+    fn answers(&self, kind: &WaitingKind) -> Option<How>;
+}
+
+impl Answers for ProjectEvent {
+    fn answers(&self, kind: &WaitingKind) -> Option<How> {
+        how(kind, self)
+    }
+}
+
+impl Answers for DaemonEvent {
+    fn answers(&self, _kind: &WaitingKind) -> Option<How> {
+        None
+    }
+}
+
+pub fn settled<E: Answers>(
+    kind: &WaitingKind,
+    envelopes: &[Envelope<E>],
+    at: Timestamp,
+) -> Settled {
     envelopes
         .iter()
-        .find_map(|e| how(kind, &e.event).map(|how| Settled { at, by: e.by, how }))
+        .find_map(|e| {
+            e.event
+                .answers(kind)
+                .map(|how| Settled { at, by: e.by, how })
+        })
         .unwrap_or(Settled {
             at,
             by: envelopes.first().map_or(Actor::Daemon, |e| e.by),

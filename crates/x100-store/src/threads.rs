@@ -249,7 +249,9 @@ impl ThreadStore {
 
     pub fn open_needs(&self) -> Result<Vec<ThreadItem>> {
         let mut rows = self.read_thread_kind("lead", crate::needs::KIND)?;
-        rows.retain(|row| row.streaming);
+        rows.retain(
+            |row| matches!(&row.body, x100_core::thread::ItemBody::Need { need } if need.is_open()),
+        );
         Ok(rows)
     }
 
