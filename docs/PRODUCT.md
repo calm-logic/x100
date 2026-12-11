@@ -199,7 +199,9 @@ Each item is tagged:
   Specs tab while the project's `specs` setting is off. Evidence and
   attachments live inline inside task comment threads rather than a separate Files tab. A tab shows a dot when
   something in it changed while it was not open.
-- **v1** Multiple projects, listed in the sidebar with a live indicator and an agent count. Projects can be archived
+- **v1** Multiple projects, listed in the sidebar by name with a status dot. **proposed (K6c)** The dot is green
+  while an agent works and amber while the project is paused, and its tooltip gives the state and the agent count;
+  the only number on a row is its count of open items, so the name keeps the room. Projects can be archived
   (hidden into a collapsible Archived section at the bottom of the sidebar, with one-click Restore) or permanently
   deleted from project Settings. The website's demo shows one project only because it is scripted.
 - **v1 (owner, 2026-12-08)** Ctrl+= or Ctrl++ zooms the app in, Ctrl+- zooms out and Ctrl+0 goes back to

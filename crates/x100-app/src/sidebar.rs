@@ -35,50 +35,6 @@ impl Render for IconTooltip {
     }
 }
 
-fn agent_icon() -> impl IntoElement {
-    div().flex_none().size(px(12.)).child(
-        canvas(
-            |_, _, _| (),
-            |bounds: Bounds<Pixels>, (), window, _| {
-                let s = f32::from(bounds.size.width.min(bounds.size.height));
-                let o = bounds.origin;
-                let at = |x: f32, y: f32| point(o.x + gpui::px(x * s), o.y + gpui::px(y * s));
-                let colour = theme::body();
-
-                let corners = [
-                    (0.12, 0.24),
-                    (0.24, 0.12),
-                    (0.76, 0.12),
-                    (0.88, 0.24),
-                    (0.88, 0.76),
-                    (0.76, 0.88),
-                    (0.24, 0.88),
-                    (0.12, 0.76),
-                ];
-                let pts: Vec<_> = corners.iter().map(|(x, y)| at(*x, *y)).collect();
-                let mut outline = PathBuilder::stroke(px(1.2));
-                outline.add_polygon(&pts, true);
-                if let Ok(path) = outline.build() {
-                    window.paint_path(path, colour);
-                }
-
-                let (ew, eh) = (s * 0.15, s * 0.21);
-                for cx in [0.36, 0.64] {
-                    let b = Bounds::new(
-                        point(
-                            o.x + gpui::px(cx * s - ew / 2.),
-                            o.y + gpui::px(0.48 * s - eh / 2.),
-                        ),
-                        gpui::size(gpui::px(ew), gpui::px(eh)),
-                    );
-                    window.paint_quad(gpui::fill(b, colour).corner_radii(gpui::px(ew / 2.)));
-                }
-            },
-        )
-        .size_full(),
-    )
-}
-
 fn settings_icon() -> impl IntoElement {
     div().flex_none().size(px(16.)).child(
         canvas(
@@ -253,6 +209,31 @@ fn open_count(line: &ProjectLine, cx: &Context<Sidebar>) -> Option<gpui::Statefu
     )
 }
 
+fn status_dot(line: &ProjectLine) -> gpui::Stateful<gpui::Div> {
+    let (state, colour) = if line.paused {
+        ("Paused", theme::ask())
+    } else if line.live {
+        ("Working", theme::live())
+    } else {
+        ("Idle", gpui::rgb(0x3a3a3d))
+    };
+    let agents = match line.agents {
+        1 => "1 agent".to_owned(),
+        n => format!("{n} agents"),
+    };
+    let tip = SharedString::from(format!("{state} \u{b7} {agents}"));
+    let selector = format!(
+        "project-{}-{}",
+        if line.paused { "paused" } else { "dot" },
+        line.name
+    );
+    widgets::dot(7., colour)
+        .id(SharedString::from(format!("dot-{}", line.id)))
+        .debug_selector(move || selector.clone())
+        .tooltip_show_delay(Duration::from_millis(180))
+        .tooltip(move |_, cx| cx.new(|_| IconTooltip(tip.clone())).into())
+}
+
 impl Render for Sidebar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let session = self.session.read(cx);
@@ -278,16 +259,13 @@ impl Render for Sidebar {
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.session.update(cx, |s, cx| s.select(id, cx))
                 }))
-                .child(widgets::dot(
-                    7.,
-                    if line.live {
-                        theme::live()
-                    } else {
-                        gpui::rgb(0x3a3a3d)
-                    },
-                ))
+                .child(status_dot(&line))
                 .child(
                     div()
+                        .debug_selector({
+                            let name = line.name.clone();
+                            move || format!("project-name-{name}")
+                        })
                         .flex_1()
                         .min_w_0()
                         .whitespace_nowrap()
@@ -296,23 +274,6 @@ impl Render for Sidebar {
                         .child(select::label(line.name)),
                 )
                 .children(count)
-                .child(if line.paused {
-                    div()
-                        .flex_none()
-                        .text_size(px(theme::TINY))
-                        .text_color(theme::ask())
-                        .child(select::label("Paused".to_owned()))
-                } else {
-                    div()
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .gap(px(4.))
-                        .text_size(px(theme::TINY))
-                        .text_color(theme::body())
-                        .child(select::label(line.agents.to_string()))
-                        .child(agent_icon())
-                })
         });
         let archived_count = archived_lines.len();
         let show_archive = self.show_archive;

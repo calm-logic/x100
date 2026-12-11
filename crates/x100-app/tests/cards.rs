@@ -717,6 +717,75 @@ fn an_open_card_older_than_every_row_the_lead_chat_read_stays_and_the_count_reve
     );
 }
 
+fn text_width(vcx: &mut VisualTestContext, text: &str) -> gpui::Pixels {
+    vcx.update(|window, _| {
+        let run = gpui::TextRun {
+            len: text.len(),
+            font: gpui::font(x100_app::theme::FONT),
+            color: gpui::Hsla::default(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        window
+            .text_system()
+            .layout_line(
+                text,
+                x100_app::zoom::px(x100_app::theme::TEXT),
+                &[run],
+                None,
+            )
+            .width
+    })
+}
+
+#[test]
+fn a_rows_name_is_drawn_whole_beside_its_count_and_a_pause_is_its_dot() {
+    let mut run = Run::scripted(SCRIPT);
+    let client = run.client();
+    let orchard = project(&run, &client, "Orchard");
+    project(&run, &client, "Meadow");
+    pause(&run, &client, orchard);
+    let (window, mut vcx) = run.open(client.clone());
+    pump_until(&mut vcx, "Orchard's row counts its pause", |vcx| {
+        count(window, vcx, "Orchard") == 1
+            && bounds(vcx, badge("Orchard")).is_some()
+            && bounds(vcx, "project-Meadow").is_some()
+    });
+    let pad = gpui::px(8.5);
+    for name in ["Orchard", "Meadow"] {
+        let shown = bounds(&mut vcx, leak(format!("project-name-{name}"))).unwrap();
+        let needed = text_width(&mut vcx, name);
+        assert!(
+            shown.size.width >= needed,
+            "{name} is cut: {shown:?} holds less than {needed:?}"
+        );
+    }
+
+    let row = bounds(&mut vcx, "project-Orchard").unwrap();
+    let dot = bounds(&mut vcx, "project-paused-Orchard").expect("the pause is the row's dot");
+    let name = bounds(&mut vcx, "project-name-Orchard").unwrap();
+    let number = bounds(&mut vcx, badge("Orchard")).unwrap();
+    assert!(dot.right() <= name.left(), "the dot is before the name");
+    assert!(
+        name.right() <= number.left(),
+        "the name ends before its count"
+    );
+    assert!(
+        row.right() - number.right() <= pad,
+        "the count is the row's last thing: {row:?} {number:?}"
+    );
+
+    let row = bounds(&mut vcx, "project-Meadow").unwrap();
+    let name = bounds(&mut vcx, "project-name-Meadow").unwrap();
+    assert!(bounds(&mut vcx, badge("Meadow")).is_none());
+    assert!(bounds(&mut vcx, "project-dot-Meadow").is_some());
+    assert!(
+        row.right() - name.right() <= pad,
+        "with nothing open, nothing follows the name: {row:?} {name:?}"
+    );
+}
+
 const REFUSED: &str = r#"
 [harness]
 name = "fake-anthropic"
