@@ -232,11 +232,11 @@ fn open_count(line: &ProjectLine, cx: &Context<Sidebar>) -> Option<gpui::Statefu
     }
     let (id, name) = (line.id, line.name.clone());
     Some(
-        widgets::clickable(SharedString::from(format!("open-{id}")))
+        widgets::clickable_active(SharedString::from(format!("open-{id}")), true)
             .debug_selector(move || format!("project-open-{name}"))
             .flex_none()
-            .min_w(px(18.))
-            .px(px(6.))
+            .min_w(px(16.))
+            .px(px(5.))
             .py(px(1.))
             .rounded_full()
             .bg(theme::ask())
