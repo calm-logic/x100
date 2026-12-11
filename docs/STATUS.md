@@ -34,10 +34,17 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     regenerated as `570b3aa2` with a `needs` scenario; the round trip passes.
   - Screenshots from this build: `cards.png`, `sidebar-count.png`, `tui-cards.png`, `tui-projects-count.png`,
     and those of `capture.sh`, `capture-agent-pages.sh` and the three terminal agent pages. `needs.png`,
-    `needs-notified.png` and `needs-stopped.png` are deleted. Not drawn again, and still showing the old row:
-    the review, access, activity, chat-pick, daemon-settings, files-comments, fix-subagents, questions,
-    reflection, roadmap, stale, tasks-view and threads shots; `capture-review.sh` and `capture-access.sh` click
-    the removed row at fixed places and need new coordinates.
+    `needs-notified.png` and `needs-stopped.png` are deleted. Drawn again from this build and each looked at:
+    the review, access, activity, chat-pick, daemon-settings, fix-subagents, questions, reflection, roadmap,
+    stale, tasks-view and threads shots. `capture-review.sh` and `capture-access.sh` no longer click the removed
+    row: a held merge or a grant is reached through its dock item, and every step waits on `x100 waiting`,
+    `x100 log --until`, `x100 chat --until` or a settled screen, not a fixed sleep. The tasks-view and roadmap
+    scripts wait for today's log words and use today's layout. `lib.sh` holds the one set of window, wait and
+    shot helpers and names the binaries' folder as `${CARGO_TARGET_DIR:-$root/target}/debug`. Deleted with
+    their pages: `review-needs.png` and `access-needs.png` (the Needs you list), `files-comments.png` (the Files
+    tab) and `activity-fold-button.png` (now `activity-following.png` and `activity-folded.png`). Not drawn
+    again: `capture-capacity.sh`, `capture-dogfood.sh`, `capture-e2e.sh`, `capture-log.sh` and
+    `capture-reuse.sh`.
   - No file over 1,000 lines grew. Split out to make room: `x100-core` `thread/view.rs`, `x100-orch`
     `pack/tail.rs`, `x100-mcp` `calls/wait.rs`, and in tests x100d `methods.rs`, x100-mcp `builder/inbox.rs`,
     x100-orch `common/recording.rs` and x100-proto `samples/parts.rs`. The orch tests that checked a need in the
