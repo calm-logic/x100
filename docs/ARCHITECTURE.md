@@ -730,7 +730,7 @@ was decided. Agents keep it current with `task` `update`, and `wait` cannot be c
   - Since K5d every report on a task an agent delegated is reviewed in a `Review` run x100 opens for it (see [Review runs](#review-runs)), so reviewer isolation holds end to end: the delegator's own `Work` or `Lead` run reads its child's run but no longer reviews.
 - **Protocol and views.** `threads.read` and `threads.subscribe` take a `ThreadAddress` (`Run(ThreadKey)` or `Named("lead" | "tsk_...")`) and stream rows straight from `thread_items`. A run's thread can be followed from the moment its lease is granted, before its first row. The app's `ThreadPane` (`x100-app/src/team/threads/mod.rs`) and the terminal's `ThreadUi` (`x100-tui/src/thread.rs`) follow `ThreadAddress::lead()` alongside the project lead's runs and enrich live question and report state from `ProjectState`.
 - **Accepted exception: the lead chat's merge.** The lead chat keeps its current look until K6, which interleaves the lead stream with the project lead's run rows by time. Each client does that interleave in `x100_client::thread_view::interleave_lead_chat`. Serving it from the daemon would need a cursor across two threads that K6 replaces, so the one client-side merge stays until K6.
-  - **K6c kept it, and that needs the owner.** The K6c brief asked to delete `interleave_lead_chat` so the clients read the lead thread as stored. The merge holds no needs: it puts the project lead's own run rows (its words, its tool calls, and K6b's delegated rows that open the side panel) between the lead thread's posts by time. The lead thread does not store those rows, so deleting the merge would take the project lead's own run out of its chat, against K6b's decided chat. The need cards are lead-thread items the clients read as stored, and the merge passes them through as it passes every post. Removing the merge needs the run rows written into the lead thread too, or the owner's word that the lead chat drops them.
+  - **K6c kept it, and that needs the owner.** The K6c brief asked to delete the merge (then `merge_lead_view`, renamed `interleave_lead_chat` in the K6c repair) so the clients read the lead thread as stored. It holds no needs: it puts the project lead's own run rows (its words, its tool calls, and K6b's delegated rows that open the side panel) between the lead thread's posts by time. The lead thread does not store those rows, so deleting it would take the project lead's own run out of its chat, against K6b's decided chat. The orchestrator kept it and reported it to the owner. Removing it needs the run rows written into the lead thread too, or the owner's word that the lead chat drops them.
 
 **proposed** Every fresh connection starts from a **start pack** the daemon builds from those records, split into
 two parts so the provider's prompt cache stays hot across agents and restarts (R17):
@@ -2475,13 +2475,26 @@ need's, and its id is `need:<n>`, numbered in the order the cards were written.
   `Checked` or a new `MergePrepared` for a check (Checked again), and for a need tied to a task, a review of it
   (Approved, Sent back or Cancelled) or its merge or cancel. Anything else is Cleared. By is the actor of that
   event, or of the commit's first event, or the daemon when the need ended in a commit of the daemon's own.
+  Which event answers which need is the event type's (`need::Answers`): no daemon event answers one. A check run
+  again or an after-merge command run again is the daemon's event, so its card reads "by x100" even when the
+  builder pressed the button; an unanswered card closes when the builder's message reaches the project lead,
+  so it reads "Cleared by you". Both are known and left as they are.
 - *A daemon-wide need.* A blocked harness is the daemon's, in no one project's `waiting()`. Each project's loop
   in `x100-orch` follows the daemon's log and, at start, on each daemon event and on a change of what the project
   allows, sets the project's outside needs with `EventLog::set_outside_needs` from `DaemonState::waiting_on`
   (the harnesses that project allows). The store syncs them with the project's own, so the harness card is
   written in each project it holds up, and when a try works it settles in all of them, by the daemon, as Cleared.
-- *Read by the clients as stored.* A card reaches the chat like any post, `Block::Need` in `thread::View` and
-  `thread_view::Item::Need` in the clients, who draw it with its buttons, or with how it was settled and none.
+  When the store first reads a project's cards (`needs::load`, once per open log), it takes the open harness
+  cards as the outside needs it last had, so a commit of the project's own before the loop has read the daemon
+  (a restart's, a client's) keeps them open, and only a real change of the outside needs settles one.
+- *What the clients do with them.* A card is a lead-thread item like any post, `Block::Need` in `thread::View` and
+  `thread_view::Item::Need` in the clients, which draw it with its buttons, or with how it was settled and none.
+  The lead chat is not the lead thread as stored: `interleave_lead_chat` puts the lead thread's posts between the
+  project lead's run rows by time, and while an earlier run of the lead is not read yet it holds back the posts
+  older than the rows it has, so they come in with that run. It never holds back an open card, which the
+  sidebar counts: an open card older than every row read is drawn first. The app shows the lead chat, not its
+  first-run screen, once a project has an open card, though the builder has not written yet. Cards are not
+  searchable yet: their stored search text is empty.
   A button does what the old list did (`x100_client::waiting::press`): Review, Look at the agent and Raise the
   budget open the place (`waiting::go`); the others call the method that settles the need. The terminal
   interface reaches them from the card's row, Enter for the first that opens a place and Alt with a letter for
