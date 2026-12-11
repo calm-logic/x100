@@ -239,7 +239,6 @@ impl ProjectUi {
 pub enum Where {
     Projects,
     New,
-    Needs,
     Daemon(Box<crate::daemon_settings::DaemonUi>),
     Project(Box<ProjectUi>),
 }
@@ -266,7 +265,8 @@ pub struct App {
     next_token: u64,
     pub integrations: crate::integrations::Integrations,
     pub room: Option<x100_proto::MachineRoom>,
-    pub needs: crate::needs::Needs,
+    pub(crate) open: x100_client::waiting::Open,
+    pub(crate) stopping: bool,
     pub roadmaps: HashMap<ProjectId, x100_client::roadmap::Folding>,
     pub collapsed: HashMap<ProjectId, BTreeSet<x100_core::id::RunId>>,
     pub copies: Vec<String>,
@@ -294,13 +294,14 @@ impl App {
             next_token: 1,
             integrations: Default::default(),
             room: None,
-            needs: Default::default(),
+            open: Default::default(),
+            stopping: false,
             roadmaps: HashMap::new(),
             collapsed: HashMap::new(),
             copies: Vec::new(),
             clock: std::sync::Arc::new(crate::clock::WallClock),
         };
-        app.refresh_needs();
+        app.refresh_open();
         app.at = app.opening();
         app.ensure_lead();
         if let Where::Project(ui) = &app.at {
@@ -603,8 +604,13 @@ impl App {
             .map(|t| (t, id))
     }
 
+    fn refresh_open(&mut self) {
+        self.client
+            .with_state(|s| self.open.update(&s.projects, &s.daemon));
+    }
+
     pub fn on_change(&mut self, change: &Change) {
-        self.refresh_needs();
+        self.refresh_open();
         self.ensure_lead();
         self.review_stale();
         match change {

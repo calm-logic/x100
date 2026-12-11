@@ -1,5 +1,6 @@
 pub mod agents;
 pub mod budget;
+pub mod card;
 pub mod chat;
 pub mod integrations;
 pub mod log;

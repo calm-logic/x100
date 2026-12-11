@@ -43,6 +43,7 @@ impl App {
             return;
         }
         self.notice = None;
+        let stopping = std::mem::take(&mut self.stopping);
         if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
             self.quit = true;
             return;
@@ -54,9 +55,6 @@ impl App {
             _ => false,
         };
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-        if !typing && ctrl && key.code == KeyCode::Char('w') {
-            return self.open_needs();
-        }
         let asking = match &self.at {
             Where::New => false,
             _ => typing,
@@ -65,9 +63,8 @@ impl App {
             return self.open_daemon_settings();
         }
         match &self.at {
-            Where::Projects => self.key_list(key),
+            Where::Projects => self.key_list(key, stopping),
             Where::New => self.key_new(key),
-            Where::Needs => self.key_needs(key),
             Where::Daemon(_) => self.key_daemon(key),
             Where::Project(_) => self.key_project(key),
         }
@@ -89,7 +86,7 @@ impl App {
                     p.input.insert_str(text)
                 }
             }
-            Where::Projects | Where::Needs => {}
+            Where::Projects => {}
         }
     }
 
@@ -104,10 +101,11 @@ impl App {
         ids.into_iter().map(|(_, id)| id).collect()
     }
 
-    fn key_list(&mut self, key: KeyEvent) {
+    fn key_list(&mut self, key: KeyEvent, confirmed: bool) {
         let ids = self.project_ids();
         match key.code {
             KeyCode::Char('q') => self.quit = true,
+            KeyCode::Char('X') => self.stop_everything(confirmed),
             KeyCode::Char('n') => {
                 self.at = Where::New;
                 self.saved();
@@ -368,6 +366,7 @@ impl App {
                 ui.input.clear();
                 ui.attachments.clear();
             }
+            KeyCode::Char(_) if key.modifiers.contains(KeyModifiers::ALT) => self.card_key(key),
             KeyCode::Up | KeyCode::Down if ui.input.is_empty() => {
                 self.navigate(key);
             }
@@ -758,6 +757,7 @@ impl App {
                 }
             }
             Some(Target::Fold(key)) => self.thread_act(|t, _, _| t.toggle(&key)),
+            Some(Target::Card(w)) => self.go_card(&w),
             _ => {}
         }
     }

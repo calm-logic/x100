@@ -2,7 +2,7 @@ use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span};
+use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 use x100_client::ClientError;
 use x100_client::daemon_settings::{self, Field, Group, Kind};
@@ -201,10 +201,7 @@ impl App {
         ])
         .split(area);
         frame.render_widget(
-            Paragraph::new(Line::from(vec![
-                Span::styled("x100 · Settings for every project", BOLD),
-                self.needs_span(),
-            ])),
+            Paragraph::new(Line::styled("x100 · Settings for every project", BOLD)),
             rows[0],
         );
         let page = self.daemon_page(width);

@@ -77,13 +77,13 @@ fn tab_bar(app: &App) -> Line<'static> {
 fn hints(app: &App) -> String {
     match &app.at {
         Where::Projects => {
-            "Enter opens · n new project · Ctrl-G settings for every project · q quits".into()
+            "Enter opens · n new project · X stop everything · Ctrl-G settings for every project · q quits"
+                .into()
         }
         Where::New => {
             "Enter sends · Ctrl-D starts on a folder · Ctrl-G settings for every project · Esc back"
                 .into()
         }
-        Where::Needs => crate::needs::hints(app),
         Where::Daemon(_) => crate::daemon_settings::hints(app),
         Where::Project(ui) => {
             let review = ui.review.as_ref().map(|r| {
@@ -93,7 +93,13 @@ fn hints(app: &App) -> String {
                     .and_then(|p| x100_client::review::Review::read(&p, r.task));
                 crate::views::review::keys(model.as_ref(), r)
             });
+            let card = (ui.tab == Tab::Chat)
+                .then(|| app.selected_card())
+                .flatten()
+                .map(|w| crate::cards::hints(&w))
+                .filter(|keys| !keys.is_empty());
             let tab = match ui.tab {
+                Tab::Chat if let Some(keys) = &card => keys,
                 Tab::Chat => {
                     "Enter sends · Ctrl-A attaches · Ctrl-Y copies a message · PgUp/PgDn scroll"
                 }
@@ -158,7 +164,6 @@ impl App {
         match &self.at {
             Where::Projects => self.draw_list(frame, area),
             Where::New => self.draw_new(frame, area),
-            Where::Needs => self.draw_needs(frame, area),
             Where::Daemon(_) => self.draw_daemon(frame, area),
             Where::Project(_) => self.draw_project(frame, area),
         }
@@ -183,10 +188,7 @@ impl App {
         ])
         .split(area);
         frame.render_widget(
-            Paragraph::new(Line::from(vec![
-                Span::styled("x100 · projects", BOLD),
-                self.needs_span(),
-            ])),
+            Paragraph::new(Line::styled("x100 · projects", BOLD)),
             rows[0],
         );
         let ids = self.project_ids();
@@ -207,7 +209,13 @@ impl App {
                 } else {
                     Style::new()
                 };
-                lines.push(Line::styled(text, style));
+                let open = match self.open.count(*id) {
+                    0 => String::new(),
+                    n => format!("  {n} open"),
+                };
+                lines.push(
+                    Line::from(vec![Span::raw(text), Span::styled(open, WARN)]).patch_style(style),
+                );
             }
         });
         if lines.is_empty() {
@@ -271,7 +279,6 @@ impl App {
                 Span::styled(format!("x100 · {name}"), BOLD),
                 Span::styled(format!(" · {}", words::agents(agents)), DIM),
                 Span::styled(paused, WARN),
-                self.needs_span(),
             ])),
             rows[0],
         );

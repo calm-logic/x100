@@ -286,6 +286,7 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
                 page.styled(format!("  Answered: {label}"), DIM);
             }
         }
+        Item::Need(need) => super::card::draw(page, c, need),
         Item::RunBoundary { title, .. } => {
             page.styled(clip(&format!("── {title} ──"), w), DIM);
         }

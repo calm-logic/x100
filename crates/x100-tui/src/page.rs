@@ -24,6 +24,7 @@ pub enum Target {
     Message(String),
     Run(x100_core::thread::ThreadKey),
     Subagent(String),
+    Card(Box<x100_core::fold::Waiting>),
     Line {
         file: String,
         line: u32,

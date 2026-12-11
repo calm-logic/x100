@@ -25,6 +25,17 @@ fn held(p: &ProjectState, task: TaskId) -> bool {
         .any(|a| matches!(a.action.request, x100_core::action::Request::Merge { task: t, .. } if t == Some(task)))
 }
 
+fn review_from_its_task(screen: &mut Screen, task: TaskId) {
+    screen.tui.app.set_tab(Tab::Chat);
+    screen.wait_for("the merge waits in the dock", |t| {
+        t.contains("Merge · 1 of 1")
+    });
+    screen.tui.app.set_tab(Tab::Tasks);
+    assert!(screen.select(&Target::Task(task)), "the task is listed");
+    screen.press(KeyCode::Enter);
+    screen.press(KeyCode::Char('r'));
+}
+
 #[test]
 fn a_merge_is_reviewed_commented_on_sent_back_and_approved_in_the_terminal() {
     let run = Run::scripted(SCRIPT, &[]);
@@ -105,11 +116,7 @@ fn a_merge_is_reviewed_commented_on_sent_back_and_approved_in_the_terminal() {
         }))
         .expect("the worker's landing on main waits for review");
 
-    screen.ctrl('w');
-    let list = screen.wait_for("the merge is listed", |t| t.contains("Merge to review"));
-    assert!(list.contains("and its check passed"), "{list}");
-    assert!(list.contains("Enter review"), "{list}");
-    screen.press(KeyCode::Enter);
+    review_from_its_task(&mut screen, task);
     let review = screen.wait_for("the review's diff is read", |t| {
         t.contains("site.html") && t.contains("<h1>Fernleaf</h1>")
     });
@@ -139,11 +146,7 @@ fn a_merge_is_reviewed_commented_on_sent_back_and_approved_in_the_terminal() {
 
     let mut narrow = run.tui_sized(Remember::none(), 80, 40);
     narrow.tui.app.open_project(project);
-    narrow.ctrl('w');
-    narrow.wait_for("the merge is listed at 80 columns", |t| {
-        t.contains("Merge to review")
-    });
-    narrow.press(KeyCode::Enter);
+    review_from_its_task(&mut narrow, task);
     let small = narrow.wait_for("the review at 80 columns", |t| t.contains("site.html"));
     let rows: Vec<&str> = small.lines().collect();
     assert!(
@@ -291,18 +294,14 @@ fn a_merge_is_reviewed_commented_on_sent_back_and_approved_in_the_terminal() {
     });
     assert!(!held_again.contains("style.css"), "{held_again}");
     screen.press(KeyCode::Esc);
-    screen.ctrl('w');
-    let list = screen.wait_for("the merge is listed again", |t| {
-        t.contains("waits for your review again to merge into main")
-    });
-    assert!(
-        list.contains("the change differs from the one you read"),
-        "{list}"
-    );
-    screen.press(KeyCode::Enter);
-    screen.wait_for("the review of the merge made again", |t| {
+    screen.press(KeyCode::Char('r'));
+    let again = screen.wait_for("the review of the merge made again", |t| {
         t.contains("Waits for your review again")
     });
+    assert!(
+        again.contains("the change differs from the one you read"),
+        "{again}"
+    );
 
     screen.press(KeyCode::Char('a'));
     run.rt
