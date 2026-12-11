@@ -30,6 +30,14 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     `cargo fmt --check`, and each crate's tests alone: x100-core 280, x100-store 95, x100-client 130, x100-mcp 34,
     x100-proto 25, x100-router 44, x100-orch 465, x100d 184, x100-tui 92, x100-app 169, all passed. Not run: the
     ignored tests and the full `scripts/test.sh`.
+  - The orchestrator's run, 2026-12-11. On 6d435ebd before the repair: `scripts/test.sh` 1,931 of 1,931, doc
+    tests, clippy and fmt pass; an independent review then found the restart bug and the hidden open cards above.
+    On fb2cdb46 after the repair: `scripts/test.sh` 1,947 of 1,947 (40 skipped, none for a missing prerequisite),
+    doc tests, clippy and fmt pass, under the load guard, which never paused. `merge_lead_view` is kept as
+    `interleave_lead_chat` by the orchestrator's call, reported to the owner: it places the lead's own run rows,
+    which are not in the lead thread, and it no longer hides open cards. Open for the owner: an admission refusal
+    card (no stored state to draw it from). Not verified on macOS.
+
 - **K6c, needs as cards in the lead thread (2026-12-10).** On `t3/9889e09b` from 305209f3, by `brief-k6c.md`
   and the owner's decisions of 2026-12-10.
   - What waits for the builder and is not in the dock is a card the daemon writes into the project's lead thread
