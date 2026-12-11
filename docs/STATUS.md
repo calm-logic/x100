@@ -5,6 +5,31 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **K6c repair batch (2026-12-11).** On `t3/9889e09b` after 6d435ebd, by `repair-k6c.md`, as new commits.
+  - A restart no longer settles open harness cards and writes new ones: `needs::load` seeds the daemon-wide needs
+    from the stored open harness cards. x100d `a_harness_card_stays_open_across_a_restart_and_settles_once` and
+    x100-store `a_reopened_log_keeps_its_open_cards_and_numbers_new_ones_after_them` failed before and pass.
+  - An open card older than the lead runs read is no longer held back by the lead chat's interleave
+    (`merge_lead_view`, now `interleave_lead_chat`, kept by the orchestrator's call), and the app shows the lead
+    chat rather than its first-run screen once a project has an open card. Tests in x100-client and the app
+    failed before and pass.
+  - `open_needs` filters on `Need::is_open`; `needs::held` is the one load-or-reuse; `Folded::settled` is gone
+    (`need::Answers` says which event answers a need). The roadmap says "Open for you" and "N open below". A
+    merge on a task's page says its check passed and wraps on a narrow screen.
+  - New tests: the GaveUp card in x100-orch `issue_statuses`, settling a card over MCP, and in the app and the
+    terminal one test per kind (check, cannot see, gave up, after merge, unanswered) that draws its buttons and
+    presses one that settles it.
+  - The sidebar row is a status dot (live, paused or idle, the agent count in its tooltip), the whole name, and
+    the open count as its only number (**proposed (K6c)**).
+  - Screenshots: see the K6c entry below, updated in this batch.
+  - Known and left: a card settled by Check again or Run it again reads "by x100", since the settling event is
+    the daemon's; an unanswered card reads "Cleared by you", since the builder's message reaching the lead closes
+    it. Cards are not searchable yet (their stored search text is empty). An admission refusal card is the
+    owner's to decide.
+  - Checked on Linux under WSL2, not verified on macOS: `cargo build --workspace`, clippy with `-D warnings`,
+    `cargo fmt --check`, and each crate's tests alone: x100-core 280, x100-store 95, x100-client 130, x100-mcp 34,
+    x100-proto 25, x100-router 44, x100-orch 465, x100d 184, x100-tui 92, x100-app 169, all passed. Not run: the
+    ignored tests and the full `scripts/test.sh`.
 - **K6c, needs as cards in the lead thread (2026-12-10).** On `t3/9889e09b` from 305209f3, by `brief-k6c.md`
   and the owner's decisions of 2026-12-10.
   - What waits for the builder and is not in the dock is a card the daemon writes into the project's lead thread
