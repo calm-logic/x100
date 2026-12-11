@@ -33,6 +33,10 @@ fn review_from_its_task(screen: &mut Screen, task: TaskId) {
     screen.tui.app.set_tab(Tab::Tasks);
     assert!(screen.select(&Target::Task(task)), "the task is listed");
     screen.press(KeyCode::Enter);
+    let page = screen.wait_for("the task says its merge waits", |t| {
+        t.contains("· r reviews")
+    });
+    assert!(page.contains("and its check passed"), "{page}");
     screen.press(KeyCode::Char('r'));
 }
 

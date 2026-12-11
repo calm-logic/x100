@@ -558,7 +558,12 @@ impl ThreadPane {
                     .flatten()
                     .collect();
                 if self.chat.is_some() {
-                    tv::merge_lead_view(items, self.controller.lead_view(), project, older_unread)
+                    tv::interleave_lead_chat(
+                        items,
+                        self.controller.lead_view(),
+                        project,
+                        older_unread,
+                    )
                 } else {
                     items
                 }

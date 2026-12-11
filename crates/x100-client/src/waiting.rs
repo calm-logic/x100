@@ -135,11 +135,7 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
         }
         WaitingKind::Merge { task, .. } => {
             let into = into(project, &n, *task);
-            let checked = project
-                .task_merge(*task)
-                .and_then(|v| v.checked)
-                .filter(|r| r.outcome.passed())
-                .map_or("", |_| ", and its check passed");
+            let checked = crate::review::check_passed(project, *task);
             match crate::review::again(project, *task) {
                 Some(why) => format!(
                     "The work on {} waits for your review again to merge {into}: {why}{checked}",

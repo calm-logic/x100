@@ -139,6 +139,10 @@ impl Posted {
 }
 
 impl Item {
+    pub fn is_open_need(&self) -> bool {
+        matches!(self, Self::Need(need) if need.is_open())
+    }
+
     pub fn at(&self) -> Option<Timestamp> {
         match self {
             Self::Input { at, .. } | Self::Message { at, .. } | Self::Pack(at, _) => Some(*at),
@@ -208,7 +212,7 @@ pub fn enrich_posted(project: &ProjectState, shown: &mut [Shown]) {
     }
 }
 
-pub fn merge_lead_view(
+pub fn interleave_lead_chat(
     mut run_rows: Vec<Shown>,
     lead: &View,
     project: &ProjectState,
@@ -218,7 +222,7 @@ pub fn merge_lead_view(
     enrich_posted(project, &mut posts);
     if older_unread {
         let floor = run_rows.iter().filter_map(|row| row.item.at()).min();
-        posts.retain(|post| post.item.at() >= floor);
+        posts.retain(|post| post.item.at() >= floor || post.item.is_open_need());
     }
     posts.sort_by_key(|row| row.item.at());
     let mut entries = run_rows.drain(..).peekable();

@@ -729,8 +729,8 @@ was decided. Agents keep it current with `task` `update`, and `wait` cannot be c
   - A `RunPurpose::Review` run never reads its parent, and neither it nor any run under it reads a run outside its own lineage, so a reviewer never sees the author's run thread, even through a parent that saw it. A run under a review reads its own Work parent.
   - Since K5d every report on a task an agent delegated is reviewed in a `Review` run x100 opens for it (see [Review runs](#review-runs)), so reviewer isolation holds end to end: the delegator's own `Work` or `Lead` run reads its child's run but no longer reviews.
 - **Protocol and views.** `threads.read` and `threads.subscribe` take a `ThreadAddress` (`Run(ThreadKey)` or `Named("lead" | "tsk_...")`) and stream rows straight from `thread_items`. A run's thread can be followed from the moment its lease is granted, before its first row. The app's `ThreadPane` (`x100-app/src/team/threads/mod.rs`) and the terminal's `ThreadUi` (`x100-tui/src/thread.rs`) follow `ThreadAddress::lead()` alongside the project lead's runs and enrich live question and report state from `ProjectState`.
-- **Accepted exception: the lead chat's merge.** The lead chat keeps its current look until K6, which interleaves the lead stream with the project lead's run rows by time. Each client does that interleave in `x100_client::thread_view::merge_lead_view`. Serving it from the daemon would need a cursor across two threads that K6 replaces, so the one client-side merge stays until K6.
-  - **K6c kept it, and that needs the owner.** The K6c brief asked to delete `merge_lead_view` so the clients read the lead thread as stored. The merge holds no needs: it puts the project lead's own run rows (its words, its tool calls, and K6b's delegated rows that open the side panel) between the lead thread's posts by time. The lead thread does not store those rows, so deleting the merge would take the project lead's own run out of its chat, against K6b's decided chat. The need cards are lead-thread items the clients read as stored, and the merge passes them through as it passes every post. Removing the merge needs the run rows written into the lead thread too, or the owner's word that the lead chat drops them.
+- **Accepted exception: the lead chat's merge.** The lead chat keeps its current look until K6, which interleaves the lead stream with the project lead's run rows by time. Each client does that interleave in `x100_client::thread_view::interleave_lead_chat`. Serving it from the daemon would need a cursor across two threads that K6 replaces, so the one client-side merge stays until K6.
+  - **K6c kept it, and that needs the owner.** The K6c brief asked to delete `interleave_lead_chat` so the clients read the lead thread as stored. The merge holds no needs: it puts the project lead's own run rows (its words, its tool calls, and K6b's delegated rows that open the side panel) between the lead thread's posts by time. The lead thread does not store those rows, so deleting the merge would take the project lead's own run out of its chat, against K6b's decided chat. The need cards are lead-thread items the clients read as stored, and the merge passes them through as it passes every post. Removing the merge needs the run rows written into the lead thread too, or the owner's word that the lead chat drops them.
 
 **proposed** Every fresh connection starts from a **start pack** the daemon builds from those records, split into
 two parts so the provider's prompt cache stays hot across agents and restarts (R17):
@@ -1879,7 +1879,7 @@ and only then is it folded away:
 | Closed with a failed report its delegator accepted | Failed | folded; the roll-up counts it as failed |
 | Its report discarded at review | Discarded | folded; the roll-up leaves it out |
 | Done, with a follow-up or other open work under it | Done | shown, with that work under it |
-| Waiting for the builder: a held action, a held merge, a question, a stop, a task given up | as its status, with its dock item or its card in the chat | as its status says |
+| Waiting for the builder: a held action, a held merge, a question, a stop, a task given up | as its status, with "Open for you" (its dock item or its card in the chat) | as its status says |
 | A reflection (R2) | as its status | like any other task: at the top while it runs, folded once it is finished. Its thread is where the builder steers it |
 | From a log an earlier build wrote | as its status | at the top of the tree, naming no spec, as R6a folds it |
 
@@ -1924,7 +1924,7 @@ project keeps it while the window is open, and the terminal interface keeps one 
 Nothing of it is in the log or the daemon: it is how one window looks at the project, not what the project
 is, and a window opened later opens on what is in progress and planned (`TaskFilter::open`), every branch open,
 which is what the owner asked the tab to open on. The form factor and the timeline's folded lanes are kept the same
-way. A collapsed branch keeps its row, its roll-up and "N below need you" when
+way. A collapsed branch keeps its row, its roll-up and "N open below" when
 something under it waits for the builder; a task with nothing under it has nothing to collapse.
 
 **The thread.** `roadmap::Thread` is a task's or a file's thread as both interfaces show it: a task's opens with

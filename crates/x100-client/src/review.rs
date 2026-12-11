@@ -10,16 +10,26 @@ pub fn waits(p: &ProjectState, task: TaskId) -> Option<String> {
     let view = p.task_merge(task)?;
     let into = INTO.to_owned();
     match view.stage() {
-        MergeStage::Held => Some(match again(p, task) {
-            Some(why) => format!("Waits for your review again to merge {into}: {why}"),
-            None => format!("Waits for your review to merge {into}"),
-        }),
+        MergeStage::Held => {
+            let checked = check_passed(p, task);
+            Some(match again(p, task) {
+                Some(why) => format!("Waits for your review again to merge {into}: {why}{checked}"),
+                None => format!("Waits for your review to merge {into}{checked}"),
+            })
+        }
         MergeStage::CheckStuck => Some(format!(
             "Its check could not run, so it waits for you to merge {into}"
         )),
         MergeStage::Checking => Some(checking(view.since, &into)),
         _ => None,
     }
+}
+
+pub fn check_passed(p: &ProjectState, task: TaskId) -> &'static str {
+    p.task_merge(task)
+        .and_then(|v| v.checked)
+        .filter(|r| r.outcome.passed())
+        .map_or("", |_| ", and its check passed")
 }
 
 pub fn again(p: &ProjectState, task: TaskId) -> Option<String> {

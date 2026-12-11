@@ -146,7 +146,9 @@ pub fn thread(
         page.styled("  Enter on a spec opens it at its heading", DIM);
     }
     if let Some(merge) = &t.merge {
-        page.styled(format!("{merge} · r reviews the change"), WARN);
+        for line in crate::page::wrap(&format!("{merge} · r reviews the change"), c.width.max(8)) {
+            page.styled(line, WARN);
+        }
     }
     page.paragraph(&t.reaches_words(), "", c.width);
     let own: Vec<_> = runs

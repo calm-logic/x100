@@ -167,9 +167,9 @@ impl Row {
 
     pub fn needs_words(&self) -> Option<String> {
         match (self.needs_you, self.collapsed, self.needs_you_below) {
-            (0, true, n) if n > 0 => Some(format!("{n} below need you")),
+            (0, true, n) if n > 0 => Some(format!("{n} open below")),
             (0, _, _) => None,
-            _ => Some("Needs you".into()),
+            _ => Some("Open for you".into()),
         }
     }
 }

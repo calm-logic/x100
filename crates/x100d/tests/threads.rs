@@ -770,7 +770,7 @@ async fn steering_the_lead_is_a_message_in_the_projects_chat_and_a_bad_target_is
         let message = s.messages().find(|m| m.message.body == body).unwrap();
         assert_eq!(message.message.route, Route::BuilderToLead);
         assert_eq!(s.chat().len(), before + 1);
-        let rows = x100_client::thread_view::merge_lead_view(Vec::new(), &lead_view, s, false);
+        let rows = x100_client::thread_view::interleave_lead_chat(Vec::new(), &lead_view, s, false);
         assert!(rows.iter().any(|row| matches!(
             &row.item,
             x100_client::thread_view::Item::Posted(post) if post.by == x100_client::thread_view::By::Builder && post.text == body

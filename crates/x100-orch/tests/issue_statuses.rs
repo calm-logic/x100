@@ -3,9 +3,11 @@ mod common;
 use common::*;
 use x100_core::agent::AgentEvent;
 use x100_core::event::{Envelope, ProjectEvent};
+use x100_core::fold::Key;
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, TaskId};
 use x100_core::inbox::InboxItem;
+use x100_core::need::How;
 use x100_core::party::Actor;
 use x100_core::stuck::StuckWork;
 use x100_core::task::{ChangesBy, ReviewState, TaskState};
@@ -525,7 +527,7 @@ repeat = true
 steps = [{ text = "Nothing for me here." }]
 "#;
 
-async fn leads_failed_report() -> (World, TaskId) {
+async fn leads_failed_report() -> (World, TaskId, x100_core::thread::ThreadItem) {
     let w = World::new(Setup::new(&format!("{HEAD}{GIVES_UP}"))).await;
     let task = w.send("Try the impossible").await;
     w.until("the project lead reported it failed", |s| {
@@ -533,26 +535,21 @@ async fn leads_failed_report() -> (World, TaskId) {
     })
     .await;
     w.settle().await;
-    let s = w.state();
-    let listed = s
-        .waiting()
-        .into_iter()
-        .find(|i| i.key() == x100_core::fold::Key::GaveUp(task))
-        .expect("the failed report waits for the builder");
+    let card = w.open_card(Key::GaveUp(task));
     assert_eq!(
-        listed.acts(),
+        cards::need_of(&card).waiting.acts(),
         [
             x100_core::fold::Act::Approve,
             x100_core::fold::Act::Cancel,
             x100_core::fold::Act::LookAtAgent
         ]
     );
-    (w, task)
+    (w, task, card)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_builder_cancels_the_leads_failed_report() {
-    let (w, task) = leads_failed_report().await;
+    let (w, task, card) = leads_failed_report().await;
     let refused = w
         .orch
         .review(
@@ -578,21 +575,19 @@ async fn the_builder_cancels_the_leads_failed_report() {
     let rec = s.task(task).unwrap();
     assert!(matches!(rec.state, TaskState::Cancelled(Some(_), Some(_))));
     assert_eq!(rec.discarded.as_deref(), Some("Not worth it."));
-    assert!(
-        !s.waiting()
-            .iter()
-            .any(|i| i.key() == x100_core::fold::Key::GaveUp(task))
-    );
+    w.no_open_card(Key::GaveUp(task));
+    w.settled_card(&card, Some(Actor::Builder), How::Cancelled);
     w.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_builder_approves_the_leads_failed_report_and_it_is_done() {
-    let (w, task) = leads_failed_report().await;
+    let (w, task, card) = leads_failed_report().await;
     w.orch
         .review(w.project, task, x100_orch::BuilderVerdict::Approve)
         .await
         .expect("approved");
+    w.settled_card(&card, Some(Actor::Builder), How::Approved);
     w.until("the task is Done", |s| {
         matches!(s.task(task).unwrap().state, TaskState::Done(..))
     })

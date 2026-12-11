@@ -86,7 +86,46 @@ async fn inbox_lists_an_open_card_and_not_once_it_is_settled() {
     assert!(paused.contains("settle with `resume`"), "{paused}");
     assert_eq!(terminal_waiting(&daemon), mcp_waiting(&paused), "{paused}");
 
+    let client = Client::connect(Options::new(daemon.socket(), "inbox-test"))
+        .await
+        .unwrap();
+    let project = client.with_state(|s| *s.projects.keys().next().unwrap());
+    let open = client
+        .request(x100_proto::OpenNeeds { project })
+        .await
+        .unwrap()
+        .needs;
+    assert_eq!(open.len(), 1, "{open:#?}");
+    let card = open[0].clone();
+
     call(&mcp, "resume", json!({})).await;
+    let read = client
+        .request(x100_proto::ReadThread {
+            project,
+            thread: x100_core::thread::ThreadAddress::lead(),
+            after: None,
+            limit: 500,
+        })
+        .await
+        .unwrap();
+    let row = read
+        .slice
+        .rows
+        .iter()
+        .find(|r| r.item_id == card.item_id)
+        .expect("the card's row");
+    let x100_core::thread::ItemBody::Need { need } = &row.body else {
+        panic!("a need: {row:?}")
+    };
+    let settled = need.settled.expect("resume over MCP settles the card");
+    assert_eq!(
+        (settled.by, settled.how),
+        (
+            x100_core::party::Actor::Builder,
+            x100_core::need::How::Resumed
+        )
+    );
+    assert_eq!(row.position, card.position, "in place");
     let resumed = call(&mcp, "inbox", json!({})).await;
     assert!(
         cards(&resumed).is_empty(),

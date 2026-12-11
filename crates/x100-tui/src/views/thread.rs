@@ -77,7 +77,7 @@ pub(super) fn timeline(c: &Ctx, t: &ThreadUi, lead_chat: bool) -> Page {
     }
     let (Some(key), Some(view)) = (t.shown_key(&runs), t.view()) else {
         if lead_chat {
-            for row in tv::merge_lead_view(vec![], t.lead_view(), c.p, false) {
+            for row in tv::interleave_lead_chat(vec![], t.lead_view(), c.p, false) {
                 item(&mut page, c, t, &row, false);
             }
         }
@@ -110,7 +110,7 @@ pub(super) fn timeline(c: &Ctx, t: &ThreadUi, lead_chat: bool) -> Page {
             }
         }
         let shown_rows = if lead_chat {
-            tv::merge_lead_view(rows, t.lead_view(), c.p, older_unread)
+            tv::interleave_lead_chat(rows, t.lead_view(), c.p, older_unread)
         } else {
             rows
         };

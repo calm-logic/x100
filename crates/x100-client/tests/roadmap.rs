@@ -455,7 +455,7 @@ fn a_collapsed_branch_keeps_its_roll_up_and_says_what_under_it_needs_the_builder
     assert_eq!(site.below, row(&open, SITE).below, "the roll-up is kept");
     assert_eq!(
         site.needs_words().as_deref(),
-        Some("2 below need you"),
+        Some("2 open below"),
         "the halted story, and the failing story's report its delegator has not reviewed"
     );
 

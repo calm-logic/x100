@@ -441,9 +441,12 @@ async fn a_harness_card_stays_open_across_a_restart_and_settles_once() {
         chat_says_any(p, "Still there?").then_some(())
     })
     .await;
-    let after = until_card(&rig.client, rig.project, "the card after the restart", |n| {
-        n.is_open() && n.key() == Key::Harness(cheap)
-    })
+    let after = until_card(
+        &rig.client,
+        rig.project,
+        "the card after the restart",
+        |n| n.is_open() && n.key() == Key::Harness(cheap),
+    )
     .await;
     assert_eq!(after.item_id, card.item_id, "the same card");
     assert_eq!(after.position, card.position, "in the same place");
