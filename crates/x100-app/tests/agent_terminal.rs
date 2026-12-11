@@ -12,8 +12,8 @@ use gpui::{Bounds, Entity, Pixels, TestAppContext, VisualTestContext, prelude::*
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixListener;
 use tokio::sync::mpsc;
+use x100_app::agents::{Host, RawState, ThreadPane};
 use x100_app::session::Session;
-use x100_app::team::{RawState, ThreadPane};
 use x100_app::term::{FONT, SETTLE, Size, screen_text};
 use x100_client::{Client, Options};
 use x100_core::event::{DaemonEvent, ProjectEvent};
@@ -612,7 +612,7 @@ struct Pane {
     _dir: tempfile::TempDir,
 }
 
-fn open(cx: &mut TestAppContext, w: &Arc<World>, agent: AgentId) -> Pane {
+fn open(cx: &mut TestAppContext, w: &Arc<World>, key: ThreadKey) -> Pane {
     let rt = test_runtime::runtime();
     let asked = Asked::default();
     let dir = tempfile::tempdir().unwrap();
@@ -620,7 +620,7 @@ fn open(cx: &mut TestAppContext, w: &Arc<World>, agent: AgentId) -> Pane {
     let (pane, vcx) = cx.add_window_view(move |_, cx| {
         let session =
             cx.new(|cx| Session::with_notifier(client, std::sync::Arc::new(|_, _| {}), cx));
-        ThreadPane::new(session, FERNLEAF, agent, cx)
+        ThreadPane::run(session, FERNLEAF, key, Host::Agents, cx)
     });
     let vcx = vcx.clone();
     vcx.simulate_resize(gpui::size(gpui::px(900.), gpui::px(700.)));
@@ -719,21 +719,13 @@ impl Pane {
             .unwrap_or_else(|| panic!("no {kind} says {text:?}: {:#?}", self.texts()))
     }
 
-    fn raw(&self) -> Option<x100_app::team::RawShown> {
+    fn raw(&self) -> Option<x100_app::agents::RawShown> {
         let pane = self.pane.clone();
         self.vcx.read(|cx| pane.read(cx).raw_shown(cx))
     }
 
     fn set_raw(&mut self, on: bool) {
         self.pane.update(&mut self.vcx, |t, cx| t.set_raw(on, cx));
-    }
-
-    fn pick_earlier(&mut self, n: usize) {
-        let key = self
-            .pane
-            .read_with(&self.vcx, |pane, cx| pane.run_keys(cx)[n].0.clone());
-        self.pane
-            .update(&mut self.vcx, |pane, cx| pane.pick_run(key, cx));
     }
 
     fn open_card(&mut self, text: &str) {
@@ -745,9 +737,7 @@ impl Pane {
     }
 }
 
-#[test]
-fn three_runs_are_drawn_in_order_in_one_agent_thread() {
-    let mut cx = TestAppContext::single();
+fn middle_run() -> (World, ThreadKey) {
     let mut w = world();
     let middle = ThreadKey::run(w.research, w.live.1.run);
     let project = &w.snapshot.projects[&FERNLEAF];
@@ -759,7 +749,7 @@ fn three_runs_are_drawn_in_order_in_one_agent_thread() {
         project,
     ));
     w.rows.insert(
-        middle,
+        middle.clone(),
         vec![row(
             1,
             1000,
@@ -768,26 +758,51 @@ fn three_runs_are_drawn_in_order_in_one_agent_thread() {
             },
         )],
     );
+    (w, middle)
+}
+
+#[test]
+fn a_run_opens_on_its_own_thread_with_none_of_its_agents_other_runs() {
+    let mut cx = TestAppContext::single();
+    let (w, middle) = middle_run();
     let w = Arc::new(w);
-    let mut p = open(&mut cx, &w, w.research);
-    p.until("three runs have arrived", |p| {
-        p.texts()
-            .iter()
-            .filter(|(kind, _)| kind == "divider")
-            .count()
-            == 3
+    let mut p = open(&mut cx, &w, middle.clone());
+    p.until("the middle run has arrived", |p| {
+        p.has("message", "Middle run report")
     });
-    let first = p.place("message", "Shown in the thread");
-    let middle = p.place("message", "Middle run report");
-    let last = p.place("message", "Two of three price per seat.");
-    assert!(first < middle && middle < last);
+    assert_eq!(p.shown_key(), Some(middle));
+    assert!(!p.has("message", "Shown in the thread"), "{:#?}", p.texts());
+    assert!(!p.has("message", "Two of three price per seat."));
+    let dividers = p.texts().iter().filter(|(k, _)| k == "divider").count();
+    assert_eq!(dividers, 1, "{:#?}", p.texts());
+}
+
+#[test]
+fn raw_terminal_is_offered_only_for_a_run_with_a_terminal() {
+    let mut cx = TestAppContext::single();
+    let (w, middle) = middle_run();
+    let w = Arc::new(w);
+    let mut p = open(&mut cx, &w, middle);
+    p.until("the middle run's header is drawn", |p| {
+        p.has("message", "Middle run report") && bounds(&mut p.vcx, "thread-header").is_some()
+    });
+    assert!(bounds(&mut p.vcx, "raw-terminal").is_none());
+    let mut q = open(&mut cx, &w, key(&w, 0));
+    q.until("run 1's header is drawn", |q| {
+        q.has("message", "Shown in the thread") && bounds(&mut q.vcx, "thread-header").is_some()
+    });
+    let header = bounds(&mut q.vcx, "thread-header").unwrap();
+    let raw = bounds(&mut q.vcx, "raw-terminal").expect("the raw terminal is offered");
+    assert!(header.contains(&raw.center()), "{header:?} {raw:?}");
+    for gone in ["thread-bar", "drill-name", "pane-Skills", "pane-Events"] {
+        assert!(bounds(&mut q.vcx, gone).is_none(), "{gone}");
+    }
 }
 
 #[test]
 fn a_runs_raw_terminal_replays_and_one_the_daemon_will_not_show_says_so() {
     let mut cx = TestAppContext::single();
     let w = Arc::new(world());
-    let mut p = open(&mut cx, &w, w.research);
 
     let mut want = Term::new(
         Config::default(),
@@ -801,65 +816,67 @@ fn a_runs_raw_terminal_replays_and_one_the_daemon_will_not_show_says_so() {
     parser.advance(&mut want, CLAUDE);
     let want = screen_text(&want);
 
+    let mut p = open(&mut cx, &w, key(&w, 1));
     p.until("run 2's thread is shown", |p| {
         p.has("message", "Two of three price per seat.")
     });
     assert_eq!(p.shown_key(), Some(key(&w, 1)));
     assert!(p.raw().is_none());
     assert!(!p.asked.methods().contains(&"terminal.subscribe".to_owned()));
-
-    p.pick_earlier(1);
-    p.until("run 1's thread is shown", |p| {
-        p.has("message", "Shown in the thread, not on the screen.")
-    });
     p.set_raw(true);
-    p.until("run 1's screen is replayed", |p| {
-        p.raw().is_some_and(|r| r.screen == want)
-    });
-    let raw = p.raw().unwrap();
-    assert_eq!(raw.lease, w.leases[0]);
-    assert!(!raw.text.contains("Shown in the thread"));
-
-    p.pick_earlier(0);
     p.until("run 2's refusal is shown", |p| {
         p.raw().is_some_and(
             |r| matches!(&r.state, RawState::Refused(why) if why.contains("no terminal")),
         )
     });
 
-    p.vcx.executor().advance_clock(SETTLE * 4);
-    p.vcx.run_until_parked();
-    std::thread::sleep(Duration::from_millis(50));
-    p.vcx.run_until_parked();
-    assert_eq!(p.asked.resized(), []);
-    let asked = p.asked.methods();
-    for method in &asked {
-        assert!(
-            [
-                "hello",
-                "events.subscribe",
-                "threads.list",
-                "threads.read",
-                "threads.subscribe",
-                "terminal.subscribe",
-                "unsubscribe",
-            ]
-            .contains(&method.as_str()),
-            "{asked:?}"
+    let mut q = open(&mut cx, &w, key(&w, 0));
+    q.until("run 1's thread is shown", |q| {
+        q.has("message", "Shown in the thread, not on the screen.")
+    });
+    q.set_raw(true);
+    q.until("run 1's screen is replayed", |q| {
+        q.raw().is_some_and(|r| r.screen == want)
+    });
+    let raw = q.raw().unwrap();
+    assert_eq!(raw.lease, w.leases[0]);
+    assert!(!raw.text.contains("Shown in the thread"));
+
+    for pane in [&mut p, &mut q] {
+        pane.vcx.executor().advance_clock(SETTLE * 4);
+        pane.vcx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(50));
+        pane.vcx.run_until_parked();
+        assert_eq!(pane.asked.resized(), []);
+        let asked = pane.asked.methods();
+        for method in &asked {
+            assert!(
+                [
+                    "hello",
+                    "events.subscribe",
+                    "threads.list",
+                    "threads.read",
+                    "threads.subscribe",
+                    "terminal.subscribe",
+                    "unsubscribe",
+                ]
+                .contains(&method.as_str()),
+                "{asked:?}"
+            );
+        }
+        assert_eq!(
+            asked.iter().filter(|m| *m == "terminal.subscribe").count(),
+            1
         );
     }
-    assert_eq!(
-        asked.iter().filter(|m| *m == "terminal.subscribe").count(),
-        2
-    );
 }
 
 #[test]
 fn a_subagents_thread_opens_from_its_card_and_the_way_back_is_the_run_it_came_from() {
     let mut cx = TestAppContext::single();
     let w = Arc::new(world());
-    let mut p = open(&mut cx, &w, w.research);
     let (run1, run2) = (key(&w, 0), key(&w, 1));
+    let mut p = open(&mut cx, &w, run2.clone());
 
     p.until("run 2's card is shown", |p| {
         p.has("subagent", "look around · Done")
@@ -886,39 +903,39 @@ fn a_subagents_thread_opens_from_its_card_and_the_way_back_is_the_run_it_came_fr
     assert_eq!(p.trail(), std::slice::from_ref(&run2));
     assert!(!p.has("message", "The prices are in prices.csv."));
 
-    p.pick_earlier(1);
-    p.until("run 1's thread is shown", |p| {
-        p.has("message", "Shown in the thread, not on the screen.")
+    let mut q = open(&mut cx, &w, run1.clone());
+    q.until("run 1's thread is shown", |q| {
+        q.has("message", "Shown in the thread, not on the screen.")
     });
     assert!(
-        p.has("subagent", "list the shops · Unfinished"),
+        q.has("subagent", "list the shops · Unfinished"),
         "{:#?}",
-        p.texts()
+        q.texts()
     );
-    p.open_card("list the shops");
-    p.until("run 1's subagent is shown", |p| {
-        p.has("message", "Three shops are listed.")
+    q.open_card("list the shops");
+    q.until("run 1's subagent is shown", |q| {
+        q.has("message", "Three shops are listed.")
     });
-    assert_eq!(p.trail(), [run1.clone(), run1.child("toolu_b")]);
-    click(&mut p.vcx, "thread-back");
-    p.until("run 1 and run 2 are back", |p| {
-        p.has("message", "Shown in the thread, not on the screen.")
-            && p.has("message", "Back with the prices.")
+    assert_eq!(q.trail(), [run1.clone(), run1.child("toolu_b")]);
+    click(&mut q.vcx, "thread-back");
+    q.until("run 1 is back", |q| {
+        q.has("message", "Shown in the thread, not on the screen.")
     });
-    assert_eq!(p.shown_key(), Some(run2.clone()));
-    assert_eq!(p.pinned(), None, "nothing holds the pane on run 1");
+    assert!(!q.has("message", "Back with the prices."));
+    assert_eq!(q.shown_key(), Some(run1.clone()));
+    assert_eq!(q.pinned(), Some(run1.clone()), "the pane keeps its run");
 
-    p.open_card("list the shops");
-    p.until("the subagent is open again", |p| {
-        bounds(&mut p.vcx, "thread-crumb-0").is_some()
+    q.open_card("list the shops");
+    q.until("the subagent is open again", |q| {
+        bounds(&mut q.vcx, "thread-crumb-0").is_some()
     });
-    click(&mut p.vcx, "thread-crumb-0");
-    assert_eq!(p.trail(), [run2]);
-    assert_eq!(p.pinned(), None);
+    click(&mut q.vcx, "thread-crumb-0");
+    assert_eq!(q.trail(), std::slice::from_ref(&run1));
+    assert_eq!(q.pinned(), Some(run1));
 }
 
 #[test]
-fn an_agent_in_two_runs_at_once_switches_between_them() {
+fn a_run_pane_follows_only_its_run_while_its_agent_runs_another() {
     let mut cx = TestAppContext::single();
     let mut w = world();
     for i in &mut w.infos {
@@ -928,30 +945,33 @@ fn an_agent_in_two_runs_at_once_switches_between_them() {
         }
     }
     let w = Arc::new(w);
-    let mut p = open(&mut cx, &w, w.research);
     let (run1, run2) = (key(&w, 0), key(&w, 1));
+    let mut p = open(&mut cx, &w, run1.clone());
 
-    p.until("both runs appear in the same list", |p| {
-        p.has("message", "Two of three price per seat.")
-            && p.has("message", "Shown in the thread, not on the screen.")
+    p.until("run 1 is shown", |p| {
+        p.has("message", "Shown in the thread, not on the screen.")
     });
-    assert!(p.place("message", "Shown in the thread") < p.place("message", "Two of three"));
+    assert!(!p.has("message", "Two of three price per seat."));
     assert_eq!(
         p.pane.read_with(&p.vcx, |t, cx| t.run_keys(cx)),
-        [(run1, true), (run2, true)]
+        [(run1, true)]
     );
-    assert!(bounds(&mut p.vcx, "run-0").is_none());
+    assert!(
+        !p.pane
+            .read_with(&p.vcx, |t, cx| t.run_keys(cx))
+            .iter()
+            .any(|(k, _)| *k == run2)
+    );
 }
 
 #[test]
 fn a_prompt_only_the_terminal_shows_is_reached_through_the_raw_terminal() {
     let mut cx = TestAppContext::single();
     let w = Arc::new(world());
-    let mut p = open(&mut cx, &w, w.research);
-    p.until("the runs are known", |p| {
+    let mut p = open(&mut cx, &w, key(&w, 0));
+    p.until("the run is known", |p| {
         bounds(&mut p.vcx, "raw-terminal").is_some() && p.shown_key().is_some()
     });
-    p.pick_earlier(1);
     p.until("run 1's thread is shown", |p| {
         p.has("message", "Shown in the thread, not on the screen.")
     });
@@ -1000,7 +1020,7 @@ fn a_thread_the_daemon_refuses_is_said_to_be_so_and_opened_again() {
     let run2 = key(&w, 1);
     Pane::plan(&mut w, &run2, &[Plan::Refuse]);
     let w = Arc::new(w);
-    let mut p = open(&mut cx, &w, w.research);
+    let mut p = open(&mut cx, &w, key(&w, 1));
     p.until("the refusal is said", |p| {
         p.notice().is_some() && bounds(&mut p.vcx, "thread-retry").is_some()
     });
@@ -1020,7 +1040,7 @@ fn a_thread_whose_stream_ends_while_it_is_read_goes_on_from_where_it_reached() {
     let run2 = key(&w, 1);
     Pane::plan(&mut w, &run2, &[Plan::Cut(2), Plan::Refuse]);
     let w = Arc::new(w);
-    let mut p = open(&mut cx, &w, w.research);
+    let mut p = open(&mut cx, &w, key(&w, 1));
     p.until("the first rows are read", |p| {
         p.has("message", "Two of three price per seat.")
     });
@@ -1037,73 +1057,60 @@ fn a_thread_whose_stream_ends_while_it_is_read_goes_on_from_where_it_reached() {
 }
 
 #[test]
-fn another_runs_message_at_the_same_place_is_drawn_from_its_own_text() {
+fn two_runs_with_a_message_at_the_same_place_each_draw_their_own_text() {
     let mut cx = TestAppContext::single();
     let mut w = world();
     let (run1, run2) = (key(&w, 0), key(&w, 1));
     let (a, b) = ("Alpha alpha alpha alpha.", "Bravo bravo bravo bravo.");
     w.rows
-        .insert(run1, vec![row(1, 5, Item::Text { text: a.into() })]);
+        .insert(run1.clone(), vec![row(1, 5, Item::Text { text: a.into() })]);
     w.rows
-        .insert(run2, vec![row(1, 5, Item::Text { text: b.into() })]);
+        .insert(run2.clone(), vec![row(1, 5, Item::Text { text: b.into() })]);
     let w = Arc::new(w);
-    let mut p = open(&mut cx, &w, w.research);
-    p.until(
-        "both equal-position messages have independent parses",
-        |p| {
+    for (run, text, other) in [(run1, a, b), (run2, b, a)] {
+        let mut p = open(&mut cx, &w, run);
+        p.until("the message is parsed from its own text", |p| {
             p.pane.read_with(&p.vcx, |t, _| {
                 let parsed: Vec<_> = t
                     .item_keys()
                     .iter()
                     .filter_map(|k| t.markdown_of(k))
                     .collect();
-                [a, b]
-                    .iter()
-                    .all(|text| parsed.contains(&x100_app::markdown::Markdown::parse(text)))
+                parsed.contains(&x100_app::markdown::Markdown::parse(text))
+                    && !parsed.contains(&x100_app::markdown::Markdown::parse(other))
             })
-        },
-    );
+        });
+    }
 }
 
 #[test]
-fn what_is_open_in_one_thread_is_not_open_in_another_and_is_kept_for_its_own() {
+fn what_is_opened_in_one_runs_thread_stays_closed_in_another() {
     let mut cx = TestAppContext::single();
     let mut w = world();
     let (run1, run2) = (key(&w, 0), key(&w, 1));
-    w.rows.get_mut(&run1).unwrap().push(row(
-        9,
-        9,
-        Item::Thinking {
-            text: "Weighing A".into(),
-        },
-    ));
-    w.rows.get_mut(&run2).unwrap().push(row(
-        9,
-        9,
-        Item::Thinking {
-            text: "Weighing B".into(),
-        },
-    ));
+    for (run, text) in [(&run1, "Weighing A"), (&run2, "Weighing B")] {
+        w.rows
+            .get_mut(run)
+            .unwrap()
+            .push(row(9, 9, Item::Thinking { text: text.into() }));
+    }
     let w = Arc::new(w);
-    let mut p = open(&mut cx, &w, w.research);
     let thought = |p: &Pane| {
         p.texts()
             .iter()
-            .enumerate()
-            .filter(|(_, (k, t))| k == "work" && t == "Thought once")
-            .map(|(at, _)| at)
-            .collect::<Vec<_>>()
+            .position(|(k, t)| k == "work" && t == "Thought once")
     };
-    p.until("both runs have their thinking group", |p| {
-        thought(p).len() == 2
-    });
-    let [a, b] = thought(&p)[..] else {
-        unreachable!()
-    };
+    let mut p = open(&mut cx, &w, run2);
+    p.until("run 2 has its thinking group", |p| thought(p).is_some());
+    let b = thought(&p).unwrap();
     let key = p.pane.read_with(&p.vcx, |t, _| t.item_keys()[b].clone());
     p.pane.update(&mut p.vcx, |t, cx| t.toggle(&key, cx));
     let shown = p.pane.read_with(&p.vcx, |t, cx| t.items_shown(cx));
     assert_eq!(shown[b].open, ["thinking: Weighing B"]);
+    let mut q = open(&mut cx, &w, run1);
+    q.until("run 1 has its thinking group", |q| thought(q).is_some());
+    let a = thought(&q).unwrap();
+    let shown = q.pane.read_with(&q.vcx, |t, cx| t.items_shown(cx));
     assert!(shown[a].open.is_empty());
 }
 
@@ -1112,7 +1119,7 @@ fn a_live_connections_terminal_is_asked_to_take_the_panes_size_once_and_again_wh
     let mut cx = TestAppContext::single();
     let w = Arc::new(world());
     let (agent, lease) = w.live;
-    let mut p = open(&mut cx, &w, agent);
+    let mut p = open(&mut cx, &w, ThreadKey::run(agent, lease.run));
     p.until("the live run's thread is shown", |p| {
         p.has("message", "Working on the live screen.")
     });
@@ -1180,7 +1187,7 @@ fn a_terminal_connections_pane_leaves_out_its_programs_input_box() {
         let mut cx = TestAppContext::single();
         let w = Arc::new(live_on(&kind, program));
         let (agent, lease) = w.live;
-        let mut p = open(&mut cx, &w, agent);
+        let mut p = open(&mut cx, &w, ThreadKey::run(agent, lease.run));
         p.until("the live run's thread is shown", |p| {
             p.has("message", "Working on the live screen.")
         });

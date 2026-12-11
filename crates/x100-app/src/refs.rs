@@ -9,8 +9,10 @@ use x100_core::party::Party;
 
 use crate::markdown::{Markdown, Named, OnRef, Ref};
 use crate::session::Session;
-use crate::tabs::{MainPanel, Tab};
+use crate::tabs::MainPanel;
 use crate::theme;
+use x100_core::id::AgentId;
+use x100_core::thread::ThreadKey;
 
 pub fn parse(
     session: &Entity<Session>,
@@ -32,10 +34,8 @@ pub fn named(p: &ProjectState, found: Ref) -> Option<Named> {
         color: theme::link().into(),
     };
     match found {
-        Ref::Agent(agent) => p.agent(agent).map(|a| Named {
-            name: a.name.clone(),
-            color: theme::text().into(),
-        }),
+        Ref::Agent(agent) => p.agent(agent).map(|a| link(a.name.clone())),
+        Ref::Run(run) => x100_client::team_view::run_label(p, run).map(link),
         Ref::Task(task) => {
             let t = p.task(task)?;
             let number = x100_client::roadmap::task_numbers(p).get(&task).copied()?;
@@ -78,21 +78,27 @@ pub fn on_ref(main: WeakEntity<MainPanel>) -> OnRef {
 pub enum Place {
     Task(x100_core::id::TaskId),
     Thread(Target),
-    Agent(x100_core::id::AgentId),
+    Run(ThreadKey),
     Chat,
+}
+
+fn run_of(p: &ProjectState, agent: AgentId) -> Option<Place> {
+    let run = p.latest_run(agent)?;
+    Some(Place::Run(ThreadKey::run(agent, run.run.id)))
 }
 
 pub fn place(p: &ProjectState, found: Ref) -> Option<Place> {
     Some(match found {
         Ref::Task(task) => Place::Task(task),
-        Ref::Agent(agent) => Place::Agent(agent),
+        Ref::Agent(agent) => run_of(p, agent)?,
+        Ref::Run(run) => Place::Run(ThreadKey::run(p.run(run)?.run.agent, run)),
         Ref::Comment(id) => match comment(p, id)?.on.clone() {
             Target::Task(task) => Place::Task(task),
             on => Place::Thread(on),
         },
         Ref::Message(id) => match p.message(id)?.message.route {
-            Route::BuilderToAgent { to } => Place::Agent(to),
-            Route::Between { from, .. } => Place::Agent(from),
+            Route::BuilderToAgent { to } => run_of(p, to)?,
+            Route::Between { from, .. } => run_of(p, from)?,
             _ => Place::Chat,
         },
         Ref::File(id) => Place::Thread(Target::File(id)),
@@ -103,10 +109,7 @@ pub fn place(p: &ProjectState, found: Ref) -> Option<Place> {
 pub fn open(main: &mut MainPanel, place: Place, cx: &mut gpui::Context<MainPanel>) {
     match place {
         Place::Task(task) => main.open_task(task, cx),
-        Place::Agent(agent) => {
-            main.open(Tab::Team, cx);
-            main.team().update(cx, |t, cx| t.open(Some(agent), cx));
-        }
+        Place::Run(key) => main.open_run(key, cx),
         Place::Thread(on) => main.open_thread(on, cx),
         Place::Chat => {}
     }
@@ -206,5 +209,22 @@ mod tests {
             place(p, Ref::File(f.sketch)),
             Some(Place::Thread(Target::File(x))) if x == f.sketch
         ));
+        let latest = p.latest_run(f.tech).unwrap().run.id;
+        assert!(matches!(
+            place(p, Ref::Agent(f.tech)),
+            Some(Place::Run(k)) if k == ThreadKey::run(f.tech, latest)
+        ));
+        let row = p.run_rows().into_iter().last().unwrap();
+        assert!(matches!(
+            place(p, Ref::Run(row.run.id)),
+            Some(Place::Run(k)) if k == ThreadKey::run(row.run.agent, row.run.id)
+        ));
+        assert_eq!(
+            name(Ref::Run(row.run.id)),
+            x100_client::team_view::run_label(p, row.run.id)
+        );
+        let unknown: x100_core::id::RunId = "run_01JC6Q4ZB0Q1V7XK4N5W1D8M3Z".parse().unwrap();
+        assert!(place(p, Ref::Run(unknown)).is_none());
+        assert_eq!(name(Ref::Run(unknown)), None);
     }
 }

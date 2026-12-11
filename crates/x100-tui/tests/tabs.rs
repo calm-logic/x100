@@ -113,24 +113,26 @@ fn the_chat_shows_the_conversation_and_sending_reaches_the_lead() {
 }
 
 #[test]
-fn the_team_tab_lists_each_run_indented_under_the_run_that_delegated_it() {
+fn the_agents_tab_lists_each_run_indented_under_the_run_that_delegated_it() {
     let mut o = script();
-    let text = o.tab(Tab::Team);
+    let text = o.tab(Tab::Agents);
     let p = o.state();
-    let (rows, _) = x100_client::team_view::hierarchy(&p, true);
+    let rows = x100_client::team_view::tree(&p, &Default::default());
     assert_eq!(rows.len(), p.run_rows().len());
     assert!(rows.iter().any(|r| r.depth >= 2), "{rows:#?}");
     let short = |title: &str| title.chars().take(12).collect::<String>();
-    let col = |row: &x100_client::team_view::TeamRow| {
-        let title = short(&row.title);
+    let col = |row: &x100_client::team_view::RunNode| {
+        let label = short(&row.label);
         let line = text
             .lines()
-            .find(|l| l.contains(&title) && l.contains(&row.name))
-            .unwrap_or_else(|| panic!("no row for {} {} on\n{text}", row.title, row.name));
-        let agent = p.agent(row.agent).unwrap();
-        assert!(line.contains(words::agent_state(&agent.state)), "{line}");
+            .find(|l| l.contains(&label) && l.contains(&row.name))
+            .unwrap_or_else(|| panic!("no row for {} {} on\n{text}", row.label, row.name));
+        assert!(
+            line.contains(x100_client::team_view::phase_word(row.phase)),
+            "{line}"
+        );
         line.chars()
-            .take_while(|c| *c != '●' && *c != '○' && *c != '◐')
+            .take_while(|c| !['●', '○', '◐'].contains(c))
             .count()
     };
     let top = col(&rows[0]);
@@ -408,7 +410,7 @@ fn settings_change_what_the_daemon_holds_and_a_credential_value_is_never_shown()
 fn tab_keys_and_dots() {
     let mut o = script();
     o.screen.press(KeyCode::Tab);
-    assert_eq!(o.screen.tui.app.project_ui().unwrap().tab, Tab::Team);
+    assert_eq!(o.screen.tui.app.project_ui().unwrap().tab, Tab::Agents);
     o.screen.press(KeyCode::BackTab);
     assert_eq!(o.screen.tui.app.project_ui().unwrap().tab, Tab::Chat);
     o.screen.press(KeyCode::Tab);
@@ -445,7 +447,7 @@ fn with_specs_off_the_specs_tab_is_hidden_and_on_shows_it_again() {
             )
             .expect("the setting is taken");
     };
-    shows(&o.tab(Tab::Team), "3 Specs");
+    shows(&o.tab(Tab::Agents), "3 Specs");
 
     set(&o, false);
     let text = o.wait("the Specs tab goes", |s| !s.contains("Specs"));

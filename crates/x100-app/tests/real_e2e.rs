@@ -13,7 +13,6 @@ use x100_app::budget::BudgetTab;
 use x100_app::log::LogView;
 use x100_app::shell::Shell;
 use x100_app::tabs::{MainPanel, Tab};
-use x100_app::team::TeamView;
 use x100_client::{Client, Options};
 use x100_core::agent::AgentState;
 use x100_core::id::{ProjectId, TaskId};
@@ -392,7 +391,7 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
     );
     models.script(task);
     common::pump_until(&mut vcx, "the main panel opens", |vcx| {
-        bounds(vcx, "tab-Team").is_some()
+        bounds(vcx, "tab-Agents").is_some()
     });
 
     let seen = watch(
@@ -457,7 +456,7 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
     }
     let seen_on = seen
         .lead_working_on
-        .expect("the Team tab never showed the project lead working on a connection");
+        .expect("the lead chat never showed the project lead working on a connection");
     assert!(seen_on.contains("terminal"), "{seen_on}");
     assert!(
         seen.lead_terminal_drawn,
@@ -513,8 +512,6 @@ fn watch(
     models: &Models,
     daemon_log: &Path,
 ) -> Seen {
-    let main = main_panel(vcx, window, project);
-    let team = vcx.read(|cx| main.read(cx).team().clone());
     let until = Instant::now() + models.deadline();
     let mut seen = Seen::default();
     let mut said = Instant::now();
@@ -531,7 +528,7 @@ fn watch(
                 .read(cx)
                 .thread()
         });
-        observe(vcx, &team, pane, &mut seen);
+        observe(vcx, pane, &mut seen);
         let log = std::fs::read_to_string(daemon_log).unwrap_or_default();
         for sign in [
             "usage window is",
@@ -576,17 +573,13 @@ fn watch(
 
 fn observe(
     vcx: &mut VisualTestContext,
-    team: &Entity<TeamView>,
-    pane: Option<Entity<x100_app::team::ThreadPane>>,
+    pane: Option<Entity<x100_app::agents::ThreadPane>>,
     seen: &mut Seen,
 ) {
-    let header = vcx.read(|cx| team.read(cx).header());
-    if let Some(label) = header.and_then(|h| vcx.read(|cx| h.read(cx).shown()?.lease.clone()))
-        && seen.lead_working_on.is_none()
-    {
-        seen.lead_working_on = Some(label);
-    }
     if let Some(pane) = pane {
+        if seen.lead_working_on.is_none() {
+            seen.lead_working_on = vcx.read(|cx| pane.read(cx).title_text(cx));
+        }
         if !vcx.read(|cx| pane.read(cx).raw_on()) {
             pane.update(vcx, |p, cx| p.set_raw(true, cx));
         }

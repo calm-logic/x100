@@ -69,5 +69,5 @@ shot() {
 # worker reports the 5-hour window at 96 percent, and the other three are queued.
 create_from_picker "Shop"
 drive click 785 470 sleep 0.5 type "Start: go" key Return sleep 12
-drive click 848 21 sleep 7
+drive click 859 21 sleep 7
 shot budget-capacity

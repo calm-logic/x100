@@ -10,6 +10,7 @@ use x100_client::Change;
 use x100_core::fold::ProjectPart;
 use x100_core::id::ProjectId;
 
+use crate::agents::{AgentsEvent, AgentsView};
 use crate::budget::BudgetTab;
 use crate::infra::{self, InfraView};
 use crate::log::LogView;
@@ -18,12 +19,11 @@ use crate::session::{Session, SessionEvent};
 use crate::settings::SettingsView;
 use crate::specs::SpecsView;
 use crate::tasks::{TasksEvent, TasksView};
-use crate::team::TeamView;
 use crate::{theme, widgets};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Tab {
-    Team,
+    Agents,
     Specs,
     Tasks,
     Budget,
@@ -35,7 +35,7 @@ pub enum Tab {
 
 impl Tab {
     pub const ALL: [Tab; 8] = [
-        Tab::Team,
+        Tab::Agents,
         Tab::Specs,
         Tab::Tasks,
         Tab::Budget,
@@ -47,7 +47,7 @@ impl Tab {
 
     pub fn name(self) -> &'static str {
         match self {
-            Tab::Team => "Team",
+            Tab::Agents => "Agents",
             Tab::Specs => "Specs",
             Tab::Tasks => "Tasks",
             Tab::Budget => "Budget",
@@ -60,7 +60,7 @@ impl Tab {
 
     pub fn showing(part: ProjectPart) -> Option<Tab> {
         Some(match part {
-            ProjectPart::Team => Tab::Team,
+            ProjectPart::Team => Tab::Agents,
             ProjectPart::Specs => Tab::Specs,
             ProjectPart::Tasks | ProjectPart::Files => Tab::Tasks,
             ProjectPart::Budget => Tab::Budget,
@@ -137,7 +137,7 @@ pub struct MainPanel {
     project: ProjectId,
     open: Tab,
     unseen: BTreeSet<Tab>,
-    team: Entity<TeamView>,
+    agents: Entity<AgentsView>,
     others: HashMap<Tab, AnyView>,
     tab_subs: HashMap<Tab, Subscription>,
     pausing: Option<crate::notice::Outcome>,
@@ -151,25 +151,26 @@ impl MainPanel {
                 this.changed(change, cx);
             }
         });
-        let team = cx.new(|cx| TeamView::new(session.clone(), project, cx));
-        let team_sub = cx.subscribe(&team, |this, _, task: &x100_core::id::TaskId, cx| {
-            this.open_task(*task, cx)
+        let agents = cx.new(|cx| AgentsView::new(session.clone(), project, cx));
+        let agents_sub = cx.subscribe(&agents, |this, _, event: &AgentsEvent, cx| match event {
+            AgentsEvent::OpenTask(task) => this.open_task(*task, cx),
+            AgentsEvent::OpenRef(found) => this.open_ref(*found, cx),
         });
         Self {
             session,
             project,
-            open: Tab::Team,
+            open: Tab::Agents,
             unseen: BTreeSet::new(),
-            team,
+            agents,
             others: HashMap::new(),
-            tab_subs: HashMap::from([(Tab::Team, team_sub)]),
+            tab_subs: HashMap::from([(Tab::Agents, agents_sub)]),
             pausing: None,
             _subscription: subscription,
         }
     }
 
-    pub fn team(&self) -> &Entity<TeamView> {
-        &self.team
+    pub fn agents(&self) -> &Entity<AgentsView> {
+        &self.agents
     }
 
     pub fn open_tab(&self) -> Tab {
@@ -235,24 +236,8 @@ impl MainPanel {
     }
 
     pub fn open_run(&mut self, key: x100_core::thread::ThreadKey, cx: &mut Context<Self>) {
-        self.open(Tab::Team, cx);
-        let agent = Some(key.agent);
-        let project_lead = self
-            .session
-            .read(cx)
-            .project(self.project, |p, _| p.project().map(|pr| pr.lead))
-            .flatten();
-        self.team.update(cx, |t, cx| {
-            if project_lead == agent {
-                t.open_thread(key.agent, cx);
-            } else {
-                t.open(agent, cx);
-            }
-
-            if let Some(pane) = t.threads() {
-                pane.update(cx, |p, cx| p.pick_run(key, cx));
-            }
-        });
+        self.open(Tab::Agents, cx);
+        self.agents.update(cx, |a, cx| a.open_run(key, cx));
     }
 
     pub fn open_thread(&mut self, on: x100_core::comment::Target, cx: &mut Context<Self>) {
@@ -318,7 +303,7 @@ impl MainPanel {
     fn make(&mut self, tab: Tab, cx: &mut Context<Self>) -> AnyView {
         let (session, project) = (self.session.clone(), self.project);
         match tab {
-            Tab::Team => self.team.clone().into(),
+            Tab::Agents => self.agents.clone().into(),
             Tab::Specs => {
                 let entity = cx.new(|cx| SpecsView::new(session, project, cx));
                 let sub = cx.subscribe(&entity, |this, _, task: &x100_core::id::TaskId, cx| {
@@ -387,7 +372,7 @@ impl Render for MainPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let visible = self.visible_tabs(cx);
         if !visible.contains(&self.open) {
-            self.open = Tab::Team;
+            self.open = Tab::Agents;
         }
         let open = self.open;
         let view = self.view(open, cx);

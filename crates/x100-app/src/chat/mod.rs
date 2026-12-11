@@ -6,10 +6,11 @@ pub mod opening;
 mod pick;
 mod start;
 
+use crate::agents::{PaneEvent, ThreadPane};
 use crate::dock::Dock;
 use crate::session::{Session, SessionEvent};
+use crate::side::SidePanel;
 use crate::tabs::MainPanel;
-use crate::team::ThreadPane;
 use crate::zoom::px;
 pub use composer::Composer;
 use gpui::{AnyElement, Context, Entity, Subscription, WeakEntity, Window, div, prelude::*};
@@ -33,9 +34,11 @@ pub struct ChatView {
     session: Entity<Session>,
     project: ProjectId,
     main: WeakEntity<MainPanel>,
+    side: WeakEntity<SidePanel>,
     composer: Entity<Composer>,
     dock: Entity<Dock>,
     thread: Option<Entity<ThreadPane>>,
+    _thread: Option<Subscription>,
     _subscription: Subscription,
 }
 
@@ -44,6 +47,7 @@ impl ChatView {
         session: Entity<Session>,
         project: ProjectId,
         main: WeakEntity<MainPanel>,
+        side: WeakEntity<SidePanel>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -61,9 +65,11 @@ impl ChatView {
             session,
             project,
             main,
+            side,
             composer,
             dock,
             thread: None,
+            _thread: None,
             _subscription: subscription,
         }
     }
@@ -75,6 +81,45 @@ impl ChatView {
     }
     pub fn dock(&self) -> &Entity<Dock> {
         &self.dock
+    }
+
+    fn pane_event(&mut self, event: &PaneEvent, cx: &mut Context<Self>) {
+        let opened = match event {
+            PaneEvent::Open(key) => Some(key.clone()),
+            PaneEvent::OpenTask(task) => {
+                let task = *task;
+                self.in_main(cx, move |main, cx| main.open_task(task, cx));
+                None
+            }
+            PaneEvent::OpenRef(found) => {
+                let found = *found;
+                let place = self
+                    .session
+                    .read(cx)
+                    .project(self.project, |p, _| crate::refs::place(p, found))
+                    .flatten();
+                match place {
+                    Some(crate::refs::Place::Run(key)) => Some(key),
+                    _ => {
+                        self.in_main(cx, move |main, cx| main.open_ref(found, cx));
+                        None
+                    }
+                }
+            }
+        };
+        if let (Some(key), Some(side)) = (opened, self.side.upgrade()) {
+            side.update(cx, |side, cx| side.open(key, cx));
+        }
+    }
+
+    fn in_main(
+        &self,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut MainPanel, &mut Context<MainPanel>),
+    ) {
+        if let Some(main) = self.main.upgrade() {
+            main.update(cx, f);
+        }
     }
 }
 
@@ -91,14 +136,16 @@ impl Render for ChatView {
         let Some(project_lead) = project_lead else {
             return first_run(self.composer.clone().into_any_element(), None, None);
         };
-        let thread = self.thread.get_or_insert_with(|| {
-            cx.new(|cx| {
-                let mut pane =
-                    ThreadPane::new(self.session.clone(), self.project, project_lead, cx);
-                pane.for_chat(self.composer.clone(), self.main.clone(), cx);
-                pane
-            })
-        });
+        if self.thread.is_none() {
+            let (session, project, composer) =
+                (self.session.clone(), self.project, self.composer.clone());
+            let pane = cx.new(|cx| ThreadPane::lead(session, project, project_lead, composer, cx));
+            self._thread = Some(cx.subscribe(&pane, |this, _, event: &PaneEvent, cx| {
+                this.pane_event(event, cx)
+            }));
+            self.thread = Some(pane);
+        }
+        let thread = self.thread.as_ref().expect("the lead's thread");
         div()
             .size_full()
             .flex()

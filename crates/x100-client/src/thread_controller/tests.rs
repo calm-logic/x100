@@ -430,3 +430,43 @@ fn the_lead_is_followed_once() {
     c.lead_rows([text(1, "Hello")]);
     assert_eq!(c.lead_view().blocks.len(), 1);
 }
+
+#[test]
+fn a_controller_for_one_run_shows_only_that_run_and_keeps_it() {
+    let mut io = Io::default();
+    let mut c = Controller::for_run(key(1));
+    c.relist(&mut io);
+    let mut child = info(1, ThreadState::Ended, 12);
+    child.key = key(1).child("toolu_a");
+    assert!(c.listed(
+        Some(vec![
+            info(1, ThreadState::Ended, 10),
+            child,
+            info(2, ThreadState::Running, 20),
+        ]),
+        &mut io,
+    ));
+    assert_eq!(
+        c.infos().iter().map(|i| i.key.clone()).collect::<Vec<_>>(),
+        [key(1), key(1).child("toolu_a")]
+    );
+    assert!(sync(&mut c, &mut io).switched);
+    assert_eq!(c.loaded_key(), Some(&key(1)));
+    assert_eq!(io.follows, [key(1)]);
+    assert!(!c.follow_newest());
+    c.go_to(0);
+    assert_eq!(c.pinned_run(), Some(&key(1)));
+
+    let mut io = Io::default();
+    let mut c = Controller::for_run(key(1).child("toolu_a"));
+    c.relist(&mut io);
+    let mut child = info(1, ThreadState::Ended, 12);
+    child.key = key(1).child("toolu_a");
+    assert!(c.listed(Some(vec![info(1, ThreadState::Ended, 10), child]), &mut io));
+    sync(&mut c, &mut io);
+    assert_eq!(c.loaded_key(), Some(&key(1).child("toolu_a")));
+    assert_eq!(
+        c.trail(&tv::runs(c.infos())),
+        [key(1), key(1).child("toolu_a")]
+    );
+}

@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use x100_core::fold::{DaemonState, ProjectState};
-use x100_core::id::RunId;
+use x100_core::id::{RunId, TaskId};
 use x100_core::run::{Lease, LeaseStart, RunPurpose};
 use x100_core::thread::{
     ActionBlock, Block, Capture, Partial, Step, SubEnd, Subagent, ThreadInfo, ThreadKey,
@@ -186,10 +186,28 @@ pub(crate) fn run_title(p: &ProjectState, info: &ThreadInfo) -> String {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Header {
     pub title: String,
-    pub meta: String,
+    pub task: Option<(TaskId, String)>,
+    pub model: String,
+    pub status: &'static str,
+}
+
+impl Header {
+    pub fn line(&self) -> String {
+        [
+            Some(self.title.clone()),
+            self.task.as_ref().map(|(_, code)| code.clone()),
+            Some(self.model.clone()).filter(|m| !m.is_empty()),
+            Some(self.status.to_owned()),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" \u{b7} ")
+    }
 }
 
 pub fn header(p: &ProjectState, d: &DaemonState, info: &ThreadInfo) -> Header {
+    let status = run_state(info);
     if info.key.is_child() {
         return Header {
             title: info
@@ -198,39 +216,34 @@ pub fn header(p: &ProjectState, d: &DaemonState, info: &ThreadInfo) -> Header {
                 .map(|t| one_line(t, 120))
                 .or_else(|| info.kind.clone())
                 .unwrap_or_else(|| "Subagent".into()),
-            meta: [
-                Some(words::project_name(Some(p))),
-                info.kind.clone(),
-                info.model.clone(),
-            ]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(" \u{b7} "),
+            task: None,
+            model: [info.kind.clone(), info.model.clone()]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" \u{b7} "),
+            status,
         };
     }
-    let mut parts = vec![words::project_name(Some(p))];
-    if let Some(record) = p
-        .run(info.key.run)
-        .and_then(|r| r.latest())
-        .and_then(|l| p.lease(l))
-    {
-        parts.push(words::machine(d, record.grant.machine));
-    }
-    let branch = info.task.and_then(|task| {
-        p.task_branches(task)
-            .find(|b| b.worker == info.key.agent)
-            .map(|b| b.name.clone())
-    });
-    parts.extend(branch);
-    let harness = info.harness.map(|h| words::harness(d, h));
-    let ran = model_line(info, harness);
-    if !ran.is_empty() {
-        parts.push(ran);
-    }
+    let fallback = run_title(p, info);
+    let run = p.run(info.key.run).map(|r| &r.run);
+    let task = info
+        .task
+        .or_else(|| run.and_then(|r| r.task))
+        .filter(|t| p.task(*t).is_some())
+        .map(|t| {
+            let code = crate::roadmap::task_numbers(p)
+                .get(&t)
+                .map_or_else(|| t.to_string(), |n| crate::roadmap::task_code(*n));
+            (t, code)
+        });
     Header {
-        title: run_title(p, info),
-        meta: parts.join(" \u{b7} "),
+        title: run.map_or(fallback.clone(), |r| {
+            one_line(&crate::team_view::label(p, r, &fallback), 80)
+        }),
+        task,
+        model: model_line(info, info.harness.map(|h| words::harness(d, h))),
+        status,
     }
 }
 

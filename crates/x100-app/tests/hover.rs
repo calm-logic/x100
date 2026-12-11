@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use common::*;
 use gpui::{Entity, VisualTestContext, WindowHandle};
+use x100_app::agents::{ItemShown, ThreadPane};
 use x100_app::shell::Shell;
-use x100_app::team::{ItemShown, ThreadPane};
 use x100_client::Client;
 use x100_core::id::ProjectId;
 

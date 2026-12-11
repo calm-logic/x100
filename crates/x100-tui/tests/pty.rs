@@ -107,7 +107,12 @@ fn open_row(x: &mut Pty, name: &str) {
     let text = x.text();
     let rows: Vec<&str> = text
         .lines()
-        .filter(|l| l.trim_start().starts_with(['●', '○', '◐']))
+        .filter(|l| {
+            l.trim_start()
+                .trim_start_matches(['▾', '▸'])
+                .trim_start()
+                .starts_with(['●', '○', '◐'])
+        })
         .collect();
     let at = rows
         .iter()
@@ -165,12 +170,12 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     capture("chat", &text);
 
     x.send("\t");
-    let text = x.wait_for("the Team tab", |s| s.contains("Enter opens its agent."));
+    let text = x.wait_for("the Agents tab", |s| s.contains("Enter opens its thread."));
     let p = run.client.project(project).unwrap();
     for a in p.agents() {
         assert!(text.contains(&a.name), "{} is not on\n{text}", a.name);
     }
-    capture("team", &text);
+    capture("agents", &text);
     x.send("3");
     let text = x.wait_for("the Specs tab", |s| s.contains("#launch"));
     capture("specs", &text);
@@ -196,28 +201,10 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     assert!(text.contains("each agent's next lease"), "{text}");
 
     x.send("2");
-    x.wait_for("the Team tab", |s| s.contains("Enter opens its agent."));
-    x.send("\r");
-    let text = x.wait_for("the project lead's page", |s| {
-        s.contains("c agents") && s.contains("Product") && s.contains("…")
-    });
-    capture("agent-chief", &text);
-    x.send("\x1b[F\r");
-    x.wait_for("every run is listed", |s| s.contains("Show fewer"));
-    x.send("\x1b[H");
-    open_row(&mut x, "Tech");
-    x.wait_for("Tech's page", |s| s.contains("Lead > Tech"));
-    x.send("c");
-    x.wait_for("its agents", |s| s.contains("[c agents]"));
-    open_row(&mut x, "Backend");
-    x.wait_for("Backend's page", |s| s.contains("Lead > Tech > Backend"));
-    x.send("c");
-    x.wait_for("its agents", |s| s.contains("[c agents]"));
+    x.wait_for("the Agents tab", |s| s.contains("Enter opens its thread."));
     open_row(&mut x, "Migrations");
     let text = x.wait_for("Migrations' thread", |s| {
-        s.contains("Lead > Tech > Backend > Migrations")
-            && s.contains("Ended · 0/1 agents active")
-            && s.contains("↳ Input")
+        s.contains("Ended · 0/1 agents active") && s.contains("↳ Input")
     });
     assert!(text.contains("↳ Input"), "{text}");
     capture("agent-thread", &text);

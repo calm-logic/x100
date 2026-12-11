@@ -96,7 +96,7 @@ fn shop() -> Open {
     run.settle(&client, project);
     let (window, mut vcx) = run.open(client.clone());
     pump_until(&mut vcx, "the main panel opens", |vcx| {
-        bounds(vcx, "tab-Team").is_some()
+        bounds(vcx, "tab-Agents").is_some()
     });
     Open {
         run,
@@ -217,7 +217,7 @@ fn the_roadmap_draws_and_filters_a_settled_project() {
             o.vcx.update(|window, _| window.remove_window());
             (o.window, o.vcx) = o.run.open(o.client.clone());
             pump_until(&mut o.vcx, "the main panel opens", |vcx| {
-                bounds(vcx, "tab-Team").is_some()
+                bounds(vcx, "tab-Agents").is_some()
             });
         }
         eprintln!("checking {name}");
@@ -603,7 +603,7 @@ steps = [{ text = "Noted." }]
     ));
     let (window, mut vcx) = run.open(client.clone());
     pump_until(&mut vcx, "the main panel opens", |vcx| {
-        bounds(vcx, "tab-Team").is_some()
+        bounds(vcx, "tab-Agents").is_some()
     });
     let mut o = Open {
         run,

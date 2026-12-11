@@ -1,97 +1,116 @@
 use crate::zoom::px;
 use gpui::{
     AnyElement, Context, FontWeight, SharedString, StyleRefinement, Window, div, prelude::*,
+    relative,
 };
 use x100_client::thread_view::{
     self as tv, Group, Item, Part, Separator, SubState, call_input, call_line, call_output,
     first_line,
 };
 
-use super::{OPEN_CHARS, RawState, ThreadPane};
+use super::{Host, OPEN_CHARS, PaneEvent, RawState, ThreadPane};
 use crate::{select, theme, widgets};
 
 impl ThreadPane {
-    fn host(&self) -> &'static str {
-        if self.chat.is_some() { "chat" } else { "agent" }
+    fn place(&self) -> &'static str {
+        match self.host {
+            Host::Chat => "chat",
+            Host::Side => "side",
+            Host::Agents => "agent",
+        }
+    }
+
+    fn on_ref(&self, cx: &mut Context<Self>) -> crate::markdown::OnRef {
+        let pane = cx.entity().downgrade();
+        std::rc::Rc::new(move |found, _, cx: &mut gpui::App| {
+            let _ = pane.update(cx, |_, cx| cx.emit(PaneEvent::OpenRef(found)));
+        })
     }
 
     fn title(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let key = self.shown_key(cx)?;
         let info = self.controller.info(&key)?;
-        let (header, current) = self.session.read(cx).project(self.project, |p, d| {
-            let current = p
-                .current_task(self.controller.agent())
-                .map(|t| t.task.title.clone());
-            (tv::header(p, d, info), current)
-        })?;
-        let title = (self.chat.is_some() || current.as_ref() != Some(&header.title))
-            .then_some(header.title);
+        let header = self
+            .session
+            .read(cx)
+            .project(self.project, |p, d| tv::header(p, d, info))?;
+        let raw = self.host != Host::Chat && !key.is_child() && self.has_terminal(cx);
+        let place = self.place();
+        let raw_on = self.raw_on;
+        let part = |text: String| {
+            div()
+                .flex_none()
+                .text_color(theme::muted())
+                .child(select::label(text))
+        };
         Some(
             div()
                 .debug_selector(|| "thread-header".into())
                 .flex_none()
                 .w_full()
                 .flex()
-                .flex_col()
-                .gap(px(1.))
+                .items_center()
+                .gap(px(8.))
                 .px(px(16.))
-                .pt(px(10.))
-                .pb(px(4.))
-                .children(title.map(|title| {
-                    div()
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .text_size(px(theme::TEXT))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme::text())
-                        .child(select::label(title))
-                }))
+                .py(px(8.))
+                .border_b_1()
+                .border_color(theme::line())
+                .text_size(px(theme::SMALL))
+                .whitespace_nowrap()
                 .child(
                     div()
+                        .debug_selector(|| "thread-title".into())
+                        .flex_none()
+                        .max_w(relative(0.6))
                         .overflow_hidden()
-                        .whitespace_nowrap()
                         .text_ellipsis()
-                        .text_size(px(theme::TINY))
-                        .text_color(theme::muted())
-                        .child(select::label(header.meta)),
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme::text())
+                        .child(select::label(header.title)),
                 )
+                .children(header.task.map(|(task, code)| {
+                    widgets::clickable("thread-task")
+                        .debug_selector(move || format!("thread-task-{place}"))
+                        .flex_none()
+                        .text_color(theme::link())
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            cx.emit(PaneEvent::OpenTask(task));
+                        }))
+                        .child(code)
+                }))
+                .when(!header.model.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .debug_selector(|| "thread-model".into())
+                            .flex_initial()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .text_color(theme::muted())
+                            .child(select::label(header.model)),
+                    )
+                })
+                .child(part(header.status.to_owned()).debug_selector(|| "thread-status".into()))
+                .child(div().flex_1())
+                .when(raw, |d| {
+                    d.child(
+                        widgets::clickable_active("raw-terminal", raw_on)
+                            .debug_selector(|| "raw-terminal".into())
+                            .flex_none()
+                            .px(px(9.))
+                            .py(px(3.))
+                            .rounded_full()
+                            .text_size(px(theme::TINY))
+                            .when(raw_on, |d| d.bg(theme::selected()))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let on = !this.raw_on;
+                                this.set_raw(on, cx);
+                            }))
+                            .child("Raw terminal"),
+                    )
+                })
                 .into_any_element(),
         )
-    }
-
-    fn bar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let has_terminal = self.has_terminal(cx);
-        let raw_on = self.raw_on;
-        div()
-            .debug_selector(|| "thread-bar".into())
-            .flex_none()
-            .w_full()
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .px(px(12.))
-            .py(px(6.))
-            .border_b_1()
-            .border_color(theme::line())
-            .text_size(px(theme::TINY))
-            .child(div().flex_1())
-            .child(
-                widgets::clickable_active("raw-terminal", raw_on)
-                    .debug_selector(|| "raw-terminal".into())
-                    .flex_none()
-                    .px(px(9.))
-                    .py(px(4.))
-                    .rounded_full()
-                    .when(raw_on, |d| d.bg(theme::selected()))
-                    .when(!has_terminal, |d| d.opacity(0.3))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let on = !this.raw_on;
-                        this.set_raw(on, cx);
-                    }))
-                    .child("Raw terminal"),
-            )
-            .into_any_element()
     }
 
     fn crumbs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -242,16 +261,12 @@ impl ThreadPane {
             .is_some_and(tv::live);
         let open = self.controller.is_open(&shown.key);
         let key = shown.key.clone();
-        let place = format!("{}-{i}", self.host());
+        let place = format!("{}-{i}", self.place());
         let body = match shown.item {
             Item::Posted(post) => {
                 let id: SharedString = key.clone().into();
                 let parsed = crate::refs::parse(&self.session, self.project, &post.text, cx);
-                let md = if let Some((_, main)) = &self.chat {
-                    parsed.render_with_refs(&id, crate::refs::on_ref(main.clone()))
-                } else {
-                    parsed.render(&id)
-                };
+                let md = parsed.render_with_refs(&id, self.on_ref(cx));
                 let previews = post
                     .files
                     .iter()
@@ -284,7 +299,7 @@ impl ThreadPane {
                     }))
                     .when_some(
                         post.question.zip(self.chat.as_ref()),
-                        |d, (id, (composer, _))| {
+                        |d, (id, composer)| {
                             let composer = composer.clone();
                             let button: SharedString = format!("answer-{key}").into();
                             d.child(
@@ -315,7 +330,8 @@ impl ThreadPane {
             }
             Item::Message { at, text } => {
                 let id: SharedString = format!("message-{key}").into();
-                let md = self.markdown(&key, &text).render(&id);
+                let on_ref = self.on_ref(cx);
+                let md = self.markdown(&key, &text, cx).render_with_refs(&id, on_ref);
                 let hover = crate::thread::Hover {
                     id: format!("{i}").into(),
                     at,
@@ -346,7 +362,7 @@ impl ThreadPane {
                     .into_any_element()
             }
             Item::Group(group) => self.group(i, &key, &group, open, cx),
-            Item::Delegated(t) => div()
+            Item::Delegated(t, None) => div()
                 .w_full()
                 .child(
                     row(format!("delegated-{i}").into(), open)
@@ -361,6 +377,37 @@ impl ThreadPane {
                         })),
                 )
                 .into_any_element(),
+            Item::Delegated(t, Some(run)) => {
+                let named = self
+                    .session
+                    .read(cx)
+                    .project(self.project, |p, _| {
+                        x100_client::team_view::run_label(p, run.run)
+                    })
+                    .flatten()
+                    .unwrap_or_else(|| call_line(&t));
+                div()
+                    .w_full()
+                    .child(
+                        row(format!("delegated-{i}").into(), false)
+                            .debug_selector({
+                                let at = place.clone();
+                                move || format!("delegated-{at}")
+                            })
+                            .child(glyph("\u{2197}"))
+                            .child(line(format!("Delegated {named}")))
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .text_color(theme::link())
+                                    .child("\u{203a}"),
+                            )
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                cx.emit(PaneEvent::Open(run.clone()));
+                            })),
+                    )
+                    .into_any_element()
+            }
             Item::Subagent(sub) => {
                 let state = tv::sub_state(&sub, live);
                 let dot = match state {
@@ -662,7 +709,7 @@ impl ThreadPane {
                     .min_h_0()
                     .w_full()
                     .child(crate::thread::thread_list(
-                        self.host(),
+                        self.place(),
                         self.list.clone(),
                         cx.processor(Self::item),
                     )),
@@ -860,7 +907,6 @@ impl Render for ThreadPane {
             .bg(theme::bg())
             .overflow_hidden()
             .children(self.title(cx))
-            .when(self.chat.is_none(), |d| d.child(self.bar(cx)))
             .children(
                 self.controller
                     .history_error()

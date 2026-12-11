@@ -129,7 +129,7 @@ shot needs
 # projects in the order `x100 projects` prints them, a row every 39 pixels.
 row=$(x100 projects | cut -f1 | grep -n "$gamma" | cut -d: -f1)
 drive click 85 $((110 + 39 * (row - 1))) sleep 1.5
-drive click 741 23 sleep 1.5
+drive click 752 23 sleep 1.5
 shot needs-stopped
 echo "beta $beta gamma $gamma"
 x100 waiting

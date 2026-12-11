@@ -38,7 +38,7 @@ pub enum Item {
         text: String,
     },
     Group(Group),
-    Delegated(Tool),
+    Delegated(Tool, Option<ThreadKey>),
     Subagent(Subagent),
     Action(ActionBlock),
     RunBoundary {
@@ -143,7 +143,7 @@ impl Item {
             Self::Input { at, .. } | Self::Message { at, .. } | Self::Pack(at, _) => Some(*at),
             Self::Posted(msg) => Some(msg.at),
             Self::Group(g) => g.parts.first().map(Part::at),
-            Self::Delegated(t) => Some(t.at),
+            Self::Delegated(t, _) => Some(t.at),
             Self::Subagent(s) => Some(s.at),
             Self::Action(a) => Some(a.at),
             Self::Separator(at, _) => Some(at.at),
@@ -360,10 +360,14 @@ pub fn items(view: &View) -> Vec<Shown> {
                 if view.subagent_of(&t.call).is_none() {
                     out.push(Shown {
                         key: format!("delegated:{}", t.call),
-                        item: Item::Delegated(t.clone()),
+                        item: Item::Delegated(t.clone(), None),
                     });
                 }
             }
+            Block::Tool(t) if delegated_run(t).is_some() => out.push(Shown {
+                key: format!("delegated:{}", t.call),
+                item: Item::Delegated(t.clone(), delegated_run(t)),
+            }),
             Block::Tool(t) => work(
                 &mut out,
                 Part::Call {
@@ -594,6 +598,19 @@ fn separator(at: &Stamp, what: Separator, n: usize) -> Shown {
         key: format!("separator:{n}"),
         item: Item::Separator(at.clone(), what),
     }
+}
+
+pub fn delegated_run(tool: &Tool) -> Option<ThreadKey> {
+    if tool.name.rsplit("__").next() != Some("delegate") {
+        return None;
+    }
+    let (output, false) = tool.result.as_ref()? else {
+        return None;
+    };
+    let reply: serde_json::Value = serde_json::from_str(output).ok()?;
+    let agent = reply.get("agent")?.as_str()?.parse().ok()?;
+    let run = reply.get("run")?.as_str()?.parse().ok()?;
+    Some(ThreadKey::run(agent, run))
 }
 
 #[cfg(test)]

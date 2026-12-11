@@ -641,11 +641,15 @@ pub fn selected_composer(
     })
 }
 
-pub fn pump_until_drawn_scrolling_up(vcx: &mut VisualTestContext, selector: &'static str) {
+pub fn pump_until_drawn_scrolling_up(
+    vcx: &mut VisualTestContext,
+    list: &'static str,
+    selector: &'static str,
+) {
     pump_until(vcx, selector, |vcx| {
         let list = vcx
-            .debug_bounds("thread-list")
-            .expect("the thread list is drawn");
+            .debug_bounds(list)
+            .unwrap_or_else(|| panic!("{list} is drawn"));
         if vcx
             .debug_bounds(selector)
             .is_some_and(|b| list.contains(&b.center()))

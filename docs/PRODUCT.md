@@ -13,7 +13,7 @@ x100.dev. Changed with the owner's decisions since.
 - [Words](#words)
 - [Rules of the organisation](#rules-of-the-organisation)
 - [Features](#features)
-  - The window and its tabs: [The app window](#the-app-window), [Chat](#chat), [Team](#team),
+  - The window and its tabs: [The app window](#the-app-window), [Chat](#chat), [Agents](#agents),
     [Waiting and scheduled jobs](#waiting-and-scheduled-jobs), [Specs](#specs), [Tasks](#tasks),
     [Files](#files), [Budget](#budget), [Log](#log), [Preview](#preview), [Infra](#infra),
     [Settings](#settings-per-project), [Settings for every project](#settings-for-every-project)
@@ -59,7 +59,7 @@ Every client is a view onto the same daemon, so each shows the same projects, ch
 | Project | One body of work with one project lead. Projects are separate from each other. |
 | Agent | An id and a name. The project lead is one; every other agent is minted fresh by `delegate` for one task, with the name its delegator gives it (owner's plan of record, 2026-12-05, section 15). It keeps its sandbox and work while its runs' connections come and go. Stored logs keep the wire id `agt_` and field name `agent`. |
 | Project lead | The agent a builder talks to in main chat. It owns the outcome, keeps the project's spec files, curates tasks, and delegates work. Not "CEO". |
-| Lineage | Where an agent sits: the run that delegated its task is its parent run, back to the project lead. The Team tab and the MCP `team` tool show it. **Decided by the owner, 2026-12-05:** the top agent is the project lead; the standing team leads it formed went in K5b1, when any agent became able to delegate (owner's plan of record, 2026-12-05, section 15). |
+| Lineage | Where an agent sits: the run that delegated its task is its parent run, back to the project lead. The Agents tab and the MCP `team` tool show it. **Decided by the owner, 2026-12-05:** the top agent is the project lead; the standing team leads it formed went in K5b1, when any agent became able to delegate (owner's plan of record, 2026-12-05, section 15). |
 | Run | A durable piece of an agent's work: one for each task it holds, and one for the project lead's whole conversation. Its thread carries on across its leases. Its wire id is `run_`. |
 | Lease | One start of a run, numbered by generation (`run_<ulid>/N`). A takeover, a handoff, a wake or a restart starts the run's next generation, and a call from an older one is refused. |
 | Connection | The swappable harness and model runtime behind a lease, on a local or remote environment: the harness process and its provider conversation. Not pinned 1:1 to a worker: when a connection fails or hands off, the run's next lease takes over on another. |
@@ -194,7 +194,7 @@ Each item is tagged:
   by its name (`@agt_…` as `@` and the name), a task by its number and title, and a comment, message, file
   or evidence item by a short label. An id the project does not know stays as written. The stored text keeps
   the ids, so agents and the builder's MCP server read them unchanged.
-- **v1** The main panel has tabs, in this order: Team, Specs, Tasks, Budget, Log, Preview, Infra,
+- **v1** The main panel has tabs, in this order: Agents, Specs, Tasks, Budget, Log, Preview, Infra,
   Settings. The Infra tab is hidden while the project has no Homebox link or non-local environments, and the
   Specs tab while the project's `specs` setting is off. Evidence and
   attachments live inline inside task comment threads rather than a separate Files tab. A tab shows a dot when
@@ -294,14 +294,26 @@ Each item is tagged:
     shows yet. An agent asks for read-only where it only needs to look. A request waits for the builder at every
     "Ask me about" level.
 
-### Team
+### Agents
 
 - **v1** **decided (owner, 2026-11-28; changed by the owner's plan of record, 2026-12-05, section 15)** The project lead names each
   agent it delegates to for the work it does; there is no list of roles to choose from.
-- **v1 (owner, 2026-12-03; changed by the owner's plan of record, 2026-12-05, section 15)** The Team tab lists the lineage of runs,
-  one row per run, indented under the run that delegated it, and named by its task's title (the project's name
-  for the project lead's own run). It opens on the open runs and their ancestors; the rest are behind a fold.
-  Opening a row shows its agent's header and full-height thread. Its current task stays linked above the thread.
+- **v1** **decided (owner, 2026-12-05; plan of record section 19.2; owner, 2026-12-10)** The Agents tab is
+  execution and the Tasks tab is planning. The Agents tab is the lineage of runs as a tree that starts at the
+  project lead, expanded at first. Each node is a run, under the run that delegated it, named by its task's title
+  ("Review of T-4" for a review run; **proposed (K6b)** "Lead" for the project lead's own run) with its state as a word and a dot.
+  There are no faces or shapes. A node with runs under it folds and unfolds, and stays as it was left until the
+  window closes. Selecting a node opens that run's thread beside the tree, under a single line that names the run,
+  links its task, and gives its model and state. There are no Skills or Events panes. The run's raw terminal is
+  offered only for a run that has one. The Tasks tab is unchanged, and a task's row still opens its run's thread.
+- **v1** **decided (owner, 2026-12-10)** Opening a run from the lead's chat (a subagent's row, a delegation's row
+  or a link) shows it in a side panel beside the chat, which another opening replaces. The panel goes back
+  through the runs and tasks it showed, closes, and moves its run into the Agents tab. In the terminal interface
+  the same opening replaces the whole view with the run's thread, and Esc goes back through what was opened, to
+  where it started. There is no split screen in the terminal.
+- **v1** Any run or agent id written in a thread is a link that opens that run's thread (an agent's latest run),
+  and a task's id opens the task. **proposed (K6b)** In the terminal interface, Enter on a message opens the first
+  run or agent it names.
 - **v1** The project lead chat, agent pages and task discussions share thread primitives. Messages can have
   attachments. Tool calls, thinking and linked subagent threads appear in agent conversations. Between two
   pieces of text, the agent's tool calls, thinking and x100's routine outcomes for its actions form one work
@@ -323,10 +335,9 @@ Each item is tagged:
   message's header line, and Ctrl-Y
   in the chat (`y` in a task or agent thread) copies the selected message through the terminal's
   clipboard (OSC 52) where the terminal takes it, and says so where it does not.
-- **v1** Skills and Events open beside the thread. Events shows the
-  outcomes recorded about the agent's work. The terminal keys are `k` and `g`.
-- **v1** A worker's composer addresses the agent by default. The builder can instead post on its current task.
-  In the terminal, `i` writes to the agent, `t` opens its task and `T` writes to the task.
+- **v1** A worker's composer addresses the agent by default. The builder can instead post on its run's task.
+  In the terminal, `i` writes to the agent, `t` opens its task, `T` writes to the task and `w` shows what it
+  waits on and the jobs it scheduled.
 - **v1** **decided (owner, 2026-12-03; one thread per run across its leases by the owner's plan of record,
   2026-12-05, and the project lead's one run by the owner's answer of 2026-12-07)** Every run of an agent, and
   every subagent it starts, has a **thread**, which carries on across the run's leases:
@@ -337,11 +348,11 @@ Each item is tagged:
   what a run did. A thread whose capture is partial says so, and says how: a subagent whose call could not be told,
   a gap, or a harness that gives only a summary. Two runs of one agent on two tasks are two threads, and a run's thread carries on across its leases. **Built:**
   the builder's MCP server reads threads (`thread`, and the threads of a task at the end of `task`), the protocol
-  carries them (`threads.list`, `threads.read`, `threads.subscribe`), the Team view of the app and of the terminal
+  carries them (`threads.list`, `threads.read`, `threads.subscribe`), the Agents view of the app and of the terminal
   interface shows them as above, and a task's discussion lists the runs that acted for it, each a link that opens
-  that run's thread on its agent's page.
-- **v1** An agent's page shows the skills available to the project (from the machine-wide library, project overrides and shipped defaults), with each skill's origin, revision, shadowing and any read-only assets. The builder can read and write skills in the app, the terminal interface (`x100 skills`) and the builder's MCP server (`skills`, `read_skill`, `write_skill`).
-- **v1** The Team tab can list connections instead of agents: every live and warm connection in the project, with its
+  that run's thread in the Agents tab.
+- **v1** The skills available to the project (from the machine-wide library, project overrides and shipped defaults) are listed with each skill's origin, revision, shadowing and any read-only assets. The builder reads and writes them with `x100 skills` and the builder's MCP server (`skills`, `read_skill`, `write_skill`).
+- **v1** The Agents tab can list connections instead of runs: every live and warm connection in the project, with its
   agent, harness, model, effort, machine, state, how full its context is, and what it has cost.
 - **later** Richer per-agent views: a live browser view for an agent driving a browser, an editor view with the
   file and line being changed.
@@ -883,8 +894,8 @@ say whether its teams climb better than a lone agent or a team that never change
 ### Bring your own tools, agents, stack, O/S
 
 - **v1** x100 runs the agent harnesses the builder already has, each as a connection, on the builder's existing logins,
-  subscriptions included. Each such connection runs in a terminal of its own, which the builder sees by opening the
-  agent in the Team tab. First targets are Claude Code, Codex and Antigravity. Others, including a custom harness around any
+  subscriptions included. Each such connection runs in a terminal of its own, which the builder sees by opening its
+  run in the Agents tab. First targets are Claude Code, Codex and Antigravity. Others, including a custom harness around any
   LLM, plug in through one harness interface.
 - **v1** Agents use the builder's own tools and accounts: git hosting, cloud, databases.
 - **v1** Runs on the builder's operating system. `ARCHITECTURE.md` says which come first.
@@ -1030,7 +1041,7 @@ say whether its teams climb better than a lone agent or a team that never change
   what another trigger would have reflected on waits for the next reflection. Reflect now says the project is
   paused.
 - **v1** The builder stops a task or agent via the terminal interface (S) or CLI (`x100 stop`); in the desktop app,
-  Stop buttons are omitted from the Team and Tasks views. Every connection working under a stopped target ends at
+  Stop buttons are omitted from the Agents and Tasks views. Every connection working under a stopped target ends at
   once, its work stays on its branch and in its worktree, its delegator is told, and it waits until the builder
   starts it again, which the same agents do. Stop everything, at the top of the list, pauses every project and
   ends every connection at once; resuming a project starts it again.
@@ -1142,7 +1153,7 @@ these by number.
    unless the builder turns on "The project lead reshapes the team".
 
 Questions 1 (which roles exist), 3 (sharing skills across projects) and 4 (the category's name) were decided by
-the owner on 2026-11-28 and are stated where they apply: [Team](#team), [Automatic reflection and
+the owner on 2026-11-28 and are stated where they apply: [Agents](#agents), [Automatic reflection and
 evolution](#automatic-reflection-and-evolution) and [What x100 is](#what-x100-is).
 
 The builder can enter and edit tasks directly, including while a project is paused. A new task can begin with just a title. Work assigned to the builder stays with that person until the builder changes it. A completed builder assignment records its evidence on main. The project lead sees each edit in its inbox at its next turn. A new task the builder creates for the project lead, not assigned to the builder, starts the project lead's turn when it is idle, or its next turn when it is at work; one created while the project lead waits on its team is given to it when the wait ends (owner, 2026-12-09).

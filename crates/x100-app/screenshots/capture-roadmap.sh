@@ -111,7 +111,7 @@ pick() {
 
 # The shop's Tasks tab: work in progress and planned, finished work folded away.
 pick "$shop"
-drive click 741 23
+drive click 752 23
 settled
 shot roadmap
 # The finished work, in place.
@@ -135,14 +135,14 @@ shot roadmap-thread
 
 # The todo page's task, with the recording its worker made: its first frame shows at once.
 pick "$todo"
-drive click 741 23 sleep 1 click 1356 68 sleep 1 click 800 255 sleep 0.6
+drive click 752 23 sleep 1 click 1356 68 sleep 1 click 800 255 sleep 0.6
 shot thread-first-frame
 drive click 1175 871 type "Can the button say Add todo?" sleep 0.3 click 1344 876
 x100 log --project "$todo" --all -f --until "the button will say Add todo" --timeout 120 >/dev/null
 sleep 4
 shot thread-recording
 # The recording's comments, from its card in Files, and the worker's answer.
-drive click 792 23 sleep 2 click 647 417 sleep 1
+drive click 803 23 sleep 2 click 647 417 sleep 1
 drive click 1185 871 type "Is this the final copy?" sleep 0.3 click 1344 876
 x100 log --project "$todo" --all -f --until "Yes: the recording shows the page" --timeout 120 >/dev/null
 sleep 4

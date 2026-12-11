@@ -5,6 +5,51 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **K6b: the Agents tab, the side panel and run links (2026-12-10).** On `t3/048fef21` after cc234ef7, by brief
+  K6b. The Team tab is now the Agents tab in the app and the terminal interface (owner, 2026-12-05 and
+  2026-12-10; plan of record section 19.2).
+  - The tab is the lineage of runs as a tree from the project lead, expanded at first, built by
+    `x100-client::team_view::tree` from the fold's run rows (the rows `runs.list` returns). Each node is named by
+    its task's title, "Review of T-n" for a review run and "Lead" for the lead's own run (**proposed (K6b)**), with
+    its state as a word and a dot, and no faces. A node folds and stays folded for the session, across tabs.
+    Selecting a node opens that run's thread (`ThreadController::for_run`), under one header line: title, task link,
+    model, status. The agent header, its Skills and Events buttons and the reflection pane are gone
+    (`x100-app/src/team/row.rs`, `reflection.rs`, and in the terminal `views/agent.rs` and `agent_edits.rs`).
+    Skills stay readable and writable with `x100 skills` and the MCP server. The raw terminal is offered only for a
+    run that has one. The Tasks tab is unchanged; a task's run still opens its thread, now in the Agents tab.
+  - App: a delegation's row in a thread (`thread_view::Item::Delegated` now carries the run the `delegate` call
+    started), a subagent's row or a run link in the lead's chat opens the run in `side::SidePanel` beside the chat,
+    with back, close and "Open in Agents" (promote). Another opening replaces it; a task link in the panel goes on
+    its stack. `markdown::Ref::Run` makes a `run_` id a link; an `agt_` or `run_` id in any thread opens the run.
+  - Terminal: the same openings, and Enter on a message that names a run or agent, replace the view with the run's
+    thread on a stack of run views; Esc goes back through it to the tab and place it started from. `w` on a run
+    still shows its agent's waits and jobs.
+  - Tests, each failing on cc234ef7, where `Tab::Agents`, `side`, `team_view::tree`, `ThreadPane::run`,
+    `ProjectUi::runs`, the terminal's `App::open_run`, `Ref::Run` and `delegated_runs` do not exist. App
+    (`tests/agent_pages.rs`): the tab is the lineage from the lead named by task and a folded node stays folded
+    after a change of tab; a delegated row in the lead's chat opens its run beside the chat, with back, close and
+    promote; a run or agent reference opens that run. App (`agent_terminal.rs`): a run opens on its own thread
+    with none of its agent's other runs; the raw terminal is offered only for a run with a terminal. App
+    (`output.rs`, `window.rs`): no Skills or Events buttons. Terminal (`tests/agent.rs`): the same tree and fold;
+    a delegated row in the chat replaces the view and Esc returns; a run named in a message opens it, and a run
+    with no terminal offers none; a task's run opens and Esc returns to the task's thread. Terminal
+    (`threads.rs`): each run of an agent opens on its own thread and its subagent opens over it.
+  - Removed with the panes: the app's `tests/reflection.rs` and the terminal's skills page tests in `shelf.rs`
+    (its CLI skills test stays).
+  - Screenshots in `crates/x100-app/screenshots/`: `agents-tab.png`, `agents-run.png`, `agents-folded.png` and
+    `side-panel.png` from `capture-agent-pages.sh` (rewritten for the new layout; it reads the binaries from
+    `$CARGO_TARGET_DIR`), and `tui-agents.png`, `tui-agent-thread.png` and `tui-thread-subagent.png`, the terminal
+    screens the pty and threads tests write under `X100_SCREENS`, drawn as text with ffmpeg (no colour). The
+    delegated row's place in the lead's chat moves by one row between runs, as the delegation's x100 outcome lands
+    before or after it; the script clicks where it lands on most runs. The wider "Agents" label moves the tabs to
+    its right by 11 px: the scripts that click tabs by position were moved by that much and not run again, and
+    `capture-reflection.sh` no longer opens the removed pane. With the side panel open at 1,400 pixels the main
+    panel is narrow, and the Agents tab's thread column beside the tree is cramped.
+  - Checked on Linux under WSL2, not verified on macOS: `cargo build --workspace`, clippy with `-D warnings`,
+    `cargo fmt --check`, and the tests of x100-client (130), x100-app (151, one ignored real-provider test not
+    run), x100-tui (84), x100-mcp (33) and x100d's `threads` (11, the only x100d test that reads what changed), one
+    crate at a time, none skipped for a missing prerequisite. The full `scripts/test.sh` is the orchestrator's.
+
 - **K6a: one thread controller in `x100-client`, and the client files split (2026-12-10).** On `t3/a0fb817e` after
   7dc3ca80, by brief K6a (S3b and the K6 split). A refactor with no visible change: no new UI, no protocol change,
   no stored-shape change.

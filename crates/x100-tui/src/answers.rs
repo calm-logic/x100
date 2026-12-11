@@ -295,7 +295,6 @@ impl App {
                 client.connect_decision_model(provider, text).await?;
                 Ok("Connected the decision model".into())
             }),
-            Then::Agent(asked) => self.agent_answered(project, asked, text),
             Then::Daemon(asked) => self.daemon_answered(asked, text),
             Then::Integration(asked) => self.integration_answered(asked, text, yes),
             Then::LineComment { task, at } if !text.is_empty() => self.spawn(async move {

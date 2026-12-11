@@ -79,7 +79,7 @@ sleep 1
 
 # Open the project's Log, then include housekeeping and every audit event, and return to Compact.
 drive click 85 110 sleep 1
-drive click 875 23 sleep 2
+drive click 886 23 sleep 2
 shot log-compact
 drive click 670 62 sleep 1
 shot log-housekeeping

@@ -7,10 +7,10 @@ use gpui::{
     Entity, ExternalPaths, FileDropEvent, Modifiers, MouseButton, VisualTestContext, WindowHandle,
     point, px,
 };
+use x100_app::agents::AgentsView;
 use x100_app::platform::FileDialog;
 use x100_app::shell::Shell;
 use x100_app::tabs::{MainPanel, Tab};
-use x100_app::team::TeamView;
 use x100_client::Client;
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, ProjectId};
@@ -40,13 +40,13 @@ fn main_panel(
     })
 }
 
-fn team(
+fn agents(
     window: WindowHandle<Shell>,
     vcx: &VisualTestContext,
     project: ProjectId,
-) -> Entity<TeamView> {
+) -> Entity<AgentsView> {
     let main = main_panel(window, vcx, project);
-    vcx.read(|cx| main.read(cx).team().clone())
+    vcx.read(|cx| main.read(cx).agents().clone())
 }
 
 fn state(client: &Client, project: ProjectId) -> ProjectState {
@@ -63,29 +63,26 @@ fn role(p: &ProjectState, name: &str) -> AgentId {
 }
 
 fn table_rows(vcx: &mut VisualTestContext, project: &ProjectState) -> Vec<String> {
-    let (rows, _) = x100_client::team_view::hierarchy(project, false);
-    rows.into_iter()
-        .map(|row| {
-            let role = project.agent(row.agent).unwrap().name.clone();
-            let selector = Box::leak(format!("agent-{role}").into_boxed_str());
+    x100_client::team_view::tree(project, &Default::default())
+        .into_iter()
+        .map(|node| {
+            let selector = leak(format!("run-{}", node.run));
             assert!(
                 bounds(vcx, selector).is_some(),
-                "{role} missing from the project lead table"
+                "{} missing from the Agents tree",
+                node.label
             );
-            role
+            node.label
         })
         .collect()
 }
 
-fn open_agent(vcx: &mut VisualTestContext, row: &'static str) {
-    if bounds(vcx, row).is_none() && bounds(vcx, "idle-agents").is_some() {
-        click(vcx, "idle-agents");
-    }
-    click(vcx, row);
+fn latest(p: &ProjectState, name: &str) -> x100_core::id::RunId {
+    p.latest_run(role(p, name)).expect("a run").run.id
 }
 
 #[test]
-fn the_first_message_starts_work_and_the_team_tab_follows_the_organisation() {
+fn the_first_message_starts_work_and_the_agents_tab_follows_the_lineage() {
     let mut run = Run::start();
     let client = run.client();
     run.long_waits(&client);
@@ -212,7 +209,7 @@ fn the_first_message_starts_work_and_the_team_tab_follows_the_organisation() {
         "the project lead's start pack names the files by their ids, {line:?}: {packs:#?}"
     );
     pump_until(&mut vcx, "the main panel opens", |vcx| {
-        bounds(vcx, "tab-Team").is_some()
+        bounds(vcx, "tab-Agents").is_some()
     });
 
     let chat_before = bounds(&mut vcx, "chat-panel").expect("chat panel");
@@ -255,7 +252,7 @@ fn the_first_message_starts_work_and_the_team_tab_follows_the_organisation() {
         "double-click should reset chat width: {chat_before:?} vs {chat_reset:?}"
     );
 
-    let team = team(window, &vcx, project);
+    let agents = agents(window, &vcx, project);
     let p = state(&client, project);
     assert!(table_rows(&mut vcx, &p).len() > 1);
 
@@ -265,7 +262,7 @@ fn the_first_message_starts_work_and_the_team_tab_follows_the_organisation() {
         unseen.contains(&Tab::Budget) && unseen.contains(&Tab::Tasks),
         "{unseen:?}"
     );
-    assert!(!unseen.contains(&Tab::Team));
+    assert!(!unseen.contains(&Tab::Agents));
     click(&mut vcx, "tab-Budget");
     let (open, unseen) = vcx.read(|cx| (main.read(cx).open_tab(), main.read(cx).unseen().clone()));
     assert_eq!(open, Tab::Budget);
@@ -273,7 +270,7 @@ fn the_first_message_starts_work_and_the_team_tab_follows_the_organisation() {
         !unseen.contains(&Tab::Budget) && unseen.contains(&Tab::Tasks),
         "{unseen:?}"
     );
-    click(&mut vcx, "tab-Team");
+    click(&mut vcx, "tab-Agents");
 
     let initial_sidebar = vcx.read(|cx| window.read(cx).unwrap().sidebar_width());
     let handle = bounds(&mut vcx, "sidebar-resize-handle").expect("sidebar resize handle");
@@ -323,77 +320,47 @@ fn the_first_message_starts_work_and_the_team_tab_follows_the_organisation() {
         .block_on(client.send_chat(project, "Forest greens.", vec![], Some(question)))
         .expect("the answer reached the daemon");
     run.settle(&client, project);
+    let p = state(&client, project);
+    let marketing = leak(format!("run-{}", latest(&p, "Marketing")));
     pump_until(
         &mut vcx,
-        "the newly minted agent's run is in the table",
-        |vcx| bounds(vcx, "agent-Marketing").is_some() || bounds(vcx, "idle-agents").is_some(),
+        "the newly minted agent's run is in the tree",
+        |vcx| bounds(vcx, marketing).is_some(),
     );
-    if bounds(&mut vcx, "agent-Marketing").is_none() {
-        click(&mut vcx, "idle-agents");
+    assert!(vcx.read(|cx| agents.read(cx).pane()).is_none());
+    assert!(bounds(&mut vcx, "agents-hint").is_some());
+    assert!(bounds(&mut vcx, "drill-name").is_none());
+    for name in ["Tech", "Backend", "Migrations"] {
+        click(&mut vcx, leak(format!("run-{}", latest(&p, name))));
+        assert_eq!(
+            vcx.read(|cx| agents.read(cx).focus(cx)),
+            Some(role(&p, name))
+        );
+        assert_run_fills_the_view(&mut vcx);
+        assert!(bounds(&mut vcx, "stop-agent").is_none(), "no stop button");
     }
-    assert!(bounds(&mut vcx, "agent-Marketing").is_some());
-
-    assert!(!vcx.read(|cx| team.read(cx).drilled()));
-    assert!(bounds(&mut vcx, "drill-head").is_none());
-
-    let p = state(&client, project);
-    open_agent(&mut vcx, "agent-Tech");
-    assert_eq!(vcx.read(|cx| team.read(cx).focus()), Some(role(&p, "Tech")));
-
-    assert_eq!(corner_name(&vcx, &team), "Tech");
-    assert!(bounds(&mut vcx, "crumb-0").is_some() && bounds(&mut vcx, "crumb-1").is_none());
-    assert!(
-        bounds(&mut vcx, "stop-agent").is_none(),
-        "Stop button was removed from the Team view"
-    );
-    let crumb = bounds(&mut vcx, "crumb-0").expect("Project lead breadcrumb at top");
-    let head = bounds(&mut vcx, "drill-name").expect("focused agent centered below breadcrumbs");
-    assert!(crumb.bottom() <= head.top() + gpui::px(4.));
-    assert!(bounds(&mut vcx, "thread-strip").is_none());
-    assert!(bounds(&mut vcx, "thread-input").is_some());
-    click(&mut vcx, "crumb-0");
-    open_agent(&mut vcx, "agent-Backend");
-
     assert_eq!(
         p.trail(role(&p, "Backend")),
         [role(&p, "Lead"), role(&p, "Tech"), role(&p, "Backend")]
     );
-    assert!(bounds(&mut vcx, "crumb-1").is_some() && bounds(&mut vcx, "crumb-2").is_none());
-    click(&mut vcx, "crumb-0");
-    open_agent(&mut vcx, "agent-Migrations");
-    assert_eq!(
-        vcx.read(|cx| team.read(cx).threads().map(|o| o.read(cx).agent())),
-        Some(role(&p, "Migrations"))
-    );
-    assert_eq!(corner_name(&vcx, &team), "Migrations");
-    assert!(bounds(&mut vcx, "crumb-2").is_some());
-    assert_drilldown_fills_the_view(&mut vcx);
-    click(&mut vcx, "crumb-1");
-    assert_eq!(vcx.read(|cx| team.read(cx).focus()), Some(role(&p, "Tech")));
-    click(&mut vcx, "crumb-0");
-    assert_eq!(vcx.read(|cx| team.read(cx).focus()), None);
 }
 
-fn corner_name(vcx: &VisualTestContext, team: &Entity<TeamView>) -> String {
-    vcx.read(|cx| {
-        let header = team.read(cx).header().expect("the agent opened");
-        header.read(cx).shown().expect("its model").name.clone()
-    })
-}
-
-fn assert_drilldown_fills_the_view(vcx: &mut VisualTestContext) {
-    let crumb = bounds(vcx, "crumb-0").expect("breadcrumbs at top");
-    let name = bounds(vcx, "drill-name").expect("the agent's name under the breadcrumbs");
+fn assert_run_fills_the_view(vcx: &mut VisualTestContext) {
+    pump_until(vcx, "the run's thread is drawn", |vcx| {
+        bounds(vcx, "thread-list-agent").is_some() && bounds(vcx, "thread-header").is_some()
+    });
+    let head = bounds(vcx, "thread-header").expect("the header line");
     let output = bounds(vcx, "thread-list").expect("the thread list");
     let composer = bounds(vcx, "thread-input").expect("the worker composer");
-    assert!(bounds(vcx, "stop-agent").is_none(), "no stop button");
+    let tree = bounds(vcx, "agents-tree").expect("the tree beside it");
+    assert!(head.size.height < gpui::px(40.), "one line: {head:?}");
     assert!(
-        crumb.bottom() <= name.top() + gpui::px(4.),
-        "{crumb:?} {name:?}"
+        tree.right() <= head.left() + gpui::px(1.),
+        "{tree:?} {head:?}"
     );
     assert!(
-        name.bottom() <= output.top() + gpui::px(4.),
-        "{name:?} {output:?}"
+        head.bottom() <= output.top() + gpui::px(4.),
+        "{head:?} {output:?}"
     );
     let window = vcx.update(|window, _| window.viewport_size());
     assert!(
@@ -418,8 +385,8 @@ fn a_new_client_shows_the_same_project() {
         .expect("the first message is sent");
     run.settle(&client, project);
     let (window, mut vcx) = run.open(client.clone());
-    pump_until(&mut vcx, "the team is drawn", |vcx| {
-        bounds(vcx, "team-table").is_some()
+    pump_until(&mut vcx, "the tree is drawn", |vcx| {
+        bounds(vcx, "agents-tree").is_some()
     });
     let seen = table_rows(&mut vcx, &state(&client, project));
     let sidebar = |window: WindowHandle<Shell>, vcx: &VisualTestContext| {
@@ -440,11 +407,14 @@ fn a_new_client_shows_the_same_project() {
         vcx.read(|cx| window.read(cx).unwrap().session().read(cx).selected()) == Some(project)
     });
     assert_eq!(sidebar(window, &vcx), listed);
-    pump_until(&mut vcx, "the team is drawn", |vcx| {
-        bounds(vcx, "team-table").is_some()
+    pump_until(&mut vcx, "the tree is drawn", |vcx| {
+        bounds(vcx, "agents-tree").is_some()
     });
     assert_eq!(table_rows(&mut vcx, &state(&client, project)), seen);
-    assert!(bounds(&mut vcx, "tab-Team").is_some(), "past the first run");
+    assert!(
+        bounds(&mut vcx, "tab-Agents").is_some(),
+        "past the first run"
+    );
 }
 
 fn listed(window: WindowHandle<Shell>, vcx: &VisualTestContext) -> (Vec<String>, String) {
@@ -586,14 +556,13 @@ fn a_project_keeps_its_chosen_name_and_another_waits_for_its_first_message() {
     );
 
     pump_until(&mut vcx, "the main panel opens", |vcx| {
-        bounds(vcx, "tab-Team").is_some()
+        bounds(vcx, "tab-Agents").is_some()
     });
-    let team = team(window, &vcx, project);
-    pump_until(&mut vcx, "the project lead table is drawn", |vcx| {
-        bounds(vcx, "team-table").is_some()
+    let agents = agents(window, &vcx, project);
+    pump_until(&mut vcx, "the Agents tree is drawn", |vcx| {
+        bounds(vcx, "agents-tree").is_some()
     });
-    assert_eq!(vcx.read(|cx| team.read(cx).focus()), None);
-    assert_eq!(corner_name(&vcx, &team), "Lead");
+    assert_eq!(vcx.read(|cx| agents.read(cx).focus(cx)), None);
     assert!(bounds(&mut vcx, "crumb-0").is_none());
     assert!(bounds(&mut vcx, "stop-agent").is_none());
 
@@ -607,13 +576,9 @@ fn a_project_keeps_its_chosen_name_and_another_waits_for_its_first_message() {
         |vcx| listed(window, vcx) == (vec!["Fernleaf".into()], "x100 \u{b7} Fernleaf".into()),
     );
 
-    click(&mut vcx, "pane-Skills");
-    pump_until(
-        &mut vcx,
-        "the project lead's skills pane is visible",
-        |vcx| bounds(vcx, "agent-pane").is_some(),
-    );
-    assert!(bounds(&mut vcx, "team-table").is_some());
+    assert!(bounds(&mut vcx, "pane-Skills").is_none());
+    assert!(bounds(&mut vcx, "pane-Events").is_none());
+    assert!(bounds(&mut vcx, "agents-tree").is_some());
     click(&mut vcx, "new-project");
     pump_until(
         &mut vcx,

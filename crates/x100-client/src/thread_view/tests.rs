@@ -184,7 +184,44 @@ fn a_spawning_call_is_the_subagent_card_and_a_call_with_no_child_is_a_delegated_
     let shown = items(&v);
     assert_eq!(shown.len(), 2, "{shown:#?}");
     assert!(matches!(&shown[0].item, Item::Subagent(s) if s.call == "toolu_a"));
-    assert!(matches!(&shown[1].item, Item::Delegated(t) if t.call == "toolu_b"));
+    assert!(matches!(&shown[1].item, Item::Delegated(t, None) if t.call == "toolu_b"));
+}
+
+#[test]
+fn an_x100_delegation_is_a_delegated_row_naming_the_run_it_started() {
+    let agent = x100_core::id::AgentId::from_u128(41);
+    let run = x100_core::id::RunId::from_u128(42);
+    let reply = serde_json::json!({"task": "tsk_01M74XBRM0S38X4K9FAXSEZCHC", "agent": agent, "run": run, "pending": true});
+    let v = view(vec![
+        call(
+            "call-1",
+            "mcp__x100__delegate",
+            serde_json::json!({"title": "Copy"}),
+        ),
+        ItemBody::ToolResult {
+            call: "call-1".into(),
+            output: reply.to_string(),
+            is_error: false,
+        },
+        call(
+            "call-2",
+            "delegate",
+            serde_json::json!({"title": "Refused"}),
+        ),
+        ItemBody::ToolResult {
+            call: "call-2".into(),
+            output: reply.to_string(),
+            is_error: true,
+        },
+    ]);
+    let shown = items(&v);
+    assert_eq!(shown.len(), 2, "{shown:#?}");
+    let want = ThreadKey::run(agent, run);
+    assert!(
+        matches!(&shown[0].item, Item::Delegated(t, Some(k)) if t.call == "call-1" && *k == want),
+        "{shown:#?}"
+    );
+    assert!(matches!(&shown[1].item, Item::Group(_)), "{shown:#?}");
 }
 
 #[test]

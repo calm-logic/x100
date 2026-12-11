@@ -109,7 +109,7 @@ shot() {
 settled
 
 # The Tasks tab, and the Status column's popover: the statuses not finished are on.
-drive click 741 23
+drive click 752 23
 settled
 drive click 1281 113
 settled

@@ -3,7 +3,7 @@ use std::future::Future;
 use std::time::Duration;
 
 use x100_core::fold::ProjectState;
-use x100_core::id::{AgentId, ProjectId};
+use x100_core::id::{AgentId, ProjectId, RunId};
 use x100_core::thread::{ItemBody, Pos, ThreadAddress, ThreadInfo, ThreadItem, ThreadKey, View};
 
 use crate::thread_view::{self as tv, Runs};
@@ -36,6 +36,7 @@ pub struct Synced {
 
 pub struct ThreadController<H> {
     agent: AgentId,
+    only: Option<RunId>,
     infos: Vec<ThreadInfo>,
     listed: bool,
     listing: Option<bool>,
@@ -56,6 +57,7 @@ impl<H> ThreadController<H> {
     pub fn new(agent: AgentId) -> Self {
         Self {
             agent,
+            only: None,
             infos: Vec::new(),
             listed: false,
             listing: None,
@@ -73,8 +75,22 @@ impl<H> ThreadController<H> {
         }
     }
 
+    pub fn for_run(key: ThreadKey) -> Self {
+        let mut controller = Self::new(key.agent);
+        controller.only = Some(key.run);
+        controller.run = Some(key.parent());
+        if key.is_child() {
+            controller.path.push(key);
+        }
+        controller
+    }
+
     pub fn agent(&self) -> AgentId {
         self.agent
+    }
+
+    pub fn only(&self) -> Option<RunId> {
+        self.only
     }
 
     pub fn relist(&mut self, io: &mut impl Adapter<Handle = H>) {
@@ -93,7 +109,8 @@ impl<H> ThreadController<H> {
     ) -> bool {
         let again = self.listing.take().unwrap_or(false);
         let fresh = threads.is_some();
-        if let Some(threads) = threads {
+        if let Some(mut threads) = threads {
+            threads.retain(|i| self.only.is_none_or(|run| i.key.run == run));
             self.listed = true;
             self.history.retain(|key, _| {
                 let old = self.infos.iter().find(|i| &i.key == key);
@@ -121,7 +138,7 @@ impl<H> ThreadController<H> {
         let work: Vec<ThreadInfo> = self
             .infos
             .iter()
-            .filter(|i| tv::is_work(p, &i.key))
+            .filter(|i| self.only.is_some() || tv::is_work(p, &i.key))
             .cloned()
             .collect();
         tv::runs(&work)
@@ -332,23 +349,25 @@ impl<H> ThreadController<H> {
     }
 
     pub fn follow_newest(&mut self) -> bool {
-        self.path.is_empty() && self.run.take().is_some()
+        self.path.is_empty() && self.only.is_none() && self.run.take().is_some()
     }
 
-    pub fn open_child(&mut self, row: &str, call: &str, runs: &Runs) -> bool {
+    pub fn child_key(&self, row: &str, call: &str, runs: &Runs) -> Option<ThreadKey> {
         let owner = self
             .infos
             .iter()
             .find(|i| !i.key.is_child() && row.starts_with(&format!("{}:subagent:", i.key)))
             .map(|i| i.key.clone());
-        let Some(parent) = owner.or_else(|| self.shown_key(runs)) else {
+        let parent = owner.or_else(|| self.shown_key(runs))?;
+        (!parent.is_child()).then(|| parent.child(call.to_owned()))
+    }
+
+    pub fn open_child(&mut self, row: &str, call: &str, runs: &Runs) -> bool {
+        let Some(child) = self.child_key(row, call, runs) else {
             return false;
         };
-        if parent.is_child() {
-            return false;
-        }
-        self.path.push(parent.child(call.to_owned()));
-        self.run = Some(parent);
+        self.run = Some(child.parent());
+        self.path.push(child);
         true
     }
 
@@ -362,7 +381,7 @@ impl<H> ThreadController<H> {
 
     pub fn go_to(&mut self, depth: usize) {
         self.path.truncate(depth);
-        if self.path.is_empty() {
+        if self.path.is_empty() && self.only.is_none() {
             self.run = None;
         }
     }

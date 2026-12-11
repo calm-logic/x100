@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# The Team tab's pages in the real window, on an X display the caller names and owns, such as a
-# private Xvfb: x100d on the fake clock playing the Fernleaf script of x100-orch's tests, and
-# x100-app, captured with xwd. The builder starts the project with the brief "Launch Fernleaf";
+# The Agents tab and the side panel in the real window, on an X display the caller names and owns,
+# such as a private Xvfb: x100d on the fake clock playing the Fernleaf script of x100-orch's tests,
+# and x100-app, captured with xwd. The builder starts the project with the brief "Launch Fernleaf";
 # the project lead forms three leads and they start workers. The shots:
-#   team-project-lead      the project lead's page, a headerless table of the agents working, one grey idle row
-#   agent-worker    a lead's page: its header, its whole thread, a link to its current task
-#   agent-skills, agent-events
-#                   the icon buttons of that header, each opening its pane beside the thread
-# Builds nothing: run `cargo build -p x100d -p x100-app -p x100-tui --bins` first.
+#   agents-tab      the Agents tab: the tree of runs from the project lead, each named by its task
+#   agents-run      a run opened from the tree: its one-line header over its whole thread
+#   agents-folded   the same tree with a node folded
+#   side-panel      a delegation's row in the lead's chat opened: the run's thread beside the chat
+# Builds nothing: run `cargo build -p x100d -p x100-app -p x100-tui --bins` first. The binaries are
+# read from $CARGO_TARGET_DIR/debug, or target/debug when it is not set.
 # Coordinates assume the app's 1400x900 window at the screen's top left, with no window manager.
 # Where llvmpipe's Vulkan draws nothing on Xvfb, set VK_ICD_FILENAMES=/nonexistent.json so the
 # app draws with OpenGL instead.
@@ -21,7 +22,7 @@ root=$(cd "$here/../../.." && pwd)
 [[ ${1:-} == :* ]] || { echo "usage: capture-agent-pages.sh DISPLAY [OUT_DIR]" >&2; exit 2; }
 export DISPLAY=$1
 out=${2:-$here}
-bin=$root/target/debug
+bin=${CARGO_TARGET_DIR:-$root/target}/debug
 work=$(mktemp -d /tmp/x100-pages.XXXXXX)
 daemon= app=
 
@@ -70,15 +71,15 @@ shot() {
 # The builder sends the brief; the script runs to its end and the agents wait.
 x100 send --project "$project" "Launch Fernleaf" >/dev/null
 sleep "${PAGES_SETTLE:-25}"
-shot team-project-lead
-# Product holds a task: its page is its header over its thread, with the task linked above it.
-# It is given time to read the thread in before the shot, so the shot has the thread in it.
-drive move 720 131 sleep 0.4 click 720 131 sleep "${PAGES_THREAD_SETTLE:-6}"
-shot agent-worker
-# The icon buttons on its header row each open a pane beside the thread, and the same click closes it.
-for pane in "skills 1359" "events 1387"; do
-  set -- $pane
-  drive move "$2" 195 sleep 0.3 click "$2" 195 sleep 1.5
-  shot "agent-$1"
-  drive click "$2" 195 sleep 0.6
-done
+shot agents-tab
+# Build the API, Tech's run: its header line over its thread, beside the tree.
+drive move 720 127 sleep 0.4 click 720 127 sleep "${PAGES_THREAD_SETTLE:-6}"
+shot agents-run
+# Its chevron folds the two runs under it.
+drive move 643 127 sleep 0.4 click 643 127 sleep 1
+shot agents-folded
+# The lead's "Delegated Build the site" row opens that run in the side panel beside the chat. The chat
+# is scrolled to its top first. Where the group of the delegation's x100 outcome lands after the row
+# rather than before it, the row is one higher and this click opens that group instead.
+drive move 380 300 scroll 380 300 -60 sleep 2 move 300 387 sleep 0.4 click 300 387 sleep "${PAGES_THREAD_SETTLE:-6}"
+shot side-panel

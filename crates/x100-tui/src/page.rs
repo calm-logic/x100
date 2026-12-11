@@ -1,6 +1,6 @@
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use x100_core::id::{AgentId, CredentialRef, TaskId};
+use x100_core::id::{CredentialRef, TaskId};
 use x100_core::run::Lease;
 
 pub const DIM: Style = Style::new().fg(Color::DarkGray);
@@ -12,8 +12,6 @@ pub const BAD: Style = Style::new().fg(Color::Red);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
-    IdleAgents,
-    Agent(AgentId),
     Lease(Lease),
     Task(TaskId),
     SpecFile(String),
@@ -22,7 +20,6 @@ pub enum Target {
     DaemonSetting(x100_client::daemon_settings::Field),
     Credential(CredentialRef),
     Grant(std::path::PathBuf),
-    Skill(x100_core::skill::SkillScope, x100_core::skill::SkillName),
     Fold(String),
     Message(String),
     Run(x100_core::thread::ThreadKey),

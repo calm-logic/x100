@@ -5,9 +5,10 @@ use ratatui::crossterm::event::KeyCode;
 use x100_core::fold::ProjectState;
 use x100_core::id::AgentId;
 use x100_core::run::{EndReason, Lease, LeaseState, RetireReason};
+use x100_core::thread::ThreadKey;
 use x100_core::time::Timestamp;
 use x100_proto::SetClock;
-use x100_tui::app::{AgentMode, Tab};
+use x100_tui::app::Tab;
 use x100_tui::page::Target;
 use x100_tui::remember::Remember;
 
@@ -24,7 +25,7 @@ fn started() -> Open {
     let project = run.fernleaf_project();
     let mut screen = run.tui(Remember::none());
     screen.tui.app.open_project(project);
-    screen.tui.app.set_tab(Tab::Team);
+    screen.tui.app.set_tab(Tab::Agents);
     run.rt
         .block_on(run.client.send_chat(project, BRIEF, vec![], None))
         .expect("the first message is sent");
@@ -54,7 +55,7 @@ impl Open {
             self.screen.text();
             if let Some(id) = self.agent(role) {
                 let listed = (0..30).find_map(|_| {
-                    if self.screen.tui.app.selected() == Some(Target::Agent(id)) {
+                    if matches!(self.screen.tui.app.selected(), Some(Target::Run(k)) if k.agent == id) {
                         return Some(());
                     }
                     self.screen.press(KeyCode::Down);
@@ -74,6 +75,15 @@ impl Open {
     fn output(&mut self) -> String {
         self.screen.text()
     }
+
+    fn shown(&self) -> Option<ThreadKey> {
+        let ui = self.screen.tui.app.project_ui()?;
+        ui.run().map(|r| r.key.clone())
+    }
+
+    fn label(&self, key: &ThreadKey) -> String {
+        x100_client::team_view::run_label(&self.state(), key.run).expect("a named run")
+    }
 }
 
 fn in_order(log: &str, parts: &[&str]) {
@@ -91,9 +101,8 @@ fn an_agent_three_levels_down_shows_its_thread_as_it_arrives() {
     let mut o = started();
     o.open("Migrations");
     let migrations = o.agent("Migrations").unwrap();
-    let ui = o.screen.tui.app.project_ui().unwrap();
-    assert_eq!(ui.agent.as_ref().unwrap().id, migrations);
-    assert_eq!(ui.agent.as_ref().unwrap().mode, AgentMode::Thread);
+    let key = o.shown().expect("a run is open");
+    assert_eq!(key.agent, migrations);
 
     let mut seen: Vec<String> = Vec::new();
     let text = o.wait("Migrations' turn is shown", |s| {
@@ -103,7 +112,13 @@ fn an_agent_three_levels_down_shows_its_thread_as_it_arrives() {
         turn_shown(s) && s.contains("Used ")
     });
     assert!(seen.len() > 1, "the thread arrived in one piece: {seen:#?}");
-    shows_trail(&text, &["Lead", "Tech", "Backend", "Migrations"]);
+    let header = o.screen.tui.app.header(200);
+    assert_eq!(header.len(), 1, "{header:?}");
+    let line: String = header[0].spans.iter().map(|s| s.content.as_ref()).collect();
+    assert!(
+        line.starts_with("Write the schema migrations · T-"),
+        "{line}"
+    );
     in_order(
         &text,
         &["Write the schema migrations", "↳ Input", "Used 2 tools"],
@@ -136,11 +151,6 @@ fn work_key(o: &mut Open) -> String {
 
 fn turn_shown(s: &str) -> bool {
     s.contains("Waiting for its next turn") || s.contains("Ended · ")
-}
-
-fn shows_trail(text: &str, roles: &[&str]) {
-    let trail = roles.join(" > ");
-    assert!(text.contains(&trail), "{trail:?} is not on\n{text}");
 }
 
 #[test]
@@ -179,20 +189,11 @@ fn an_agent_that_runs_agents_opens_on_its_own_thread() {
     o.run.settle(o.project);
     o.open("Product");
     let tech = o.agent("Product").unwrap();
-    let text = o.output();
-    assert_eq!(
-        o.screen
-            .tui
-            .app
-            .project_ui()
-            .unwrap()
-            .agent
-            .as_ref()
-            .unwrap()
-            .mode,
-        AgentMode::Thread
-    );
-    shows_trail(&text, &["Lead", "Product"]);
+    let key = o.shown().expect("its run is open");
+    assert_eq!(key.agent, tech);
+    let label = o.label(&key);
+    let text = o.wait("its header", |s| s.contains(&label));
+    assert!(text.contains(&label), "{text}");
     let text = o.wait("Product's own thread", |s| {
         s.contains("↳ Input") && turn_shown(s)
     });
@@ -221,7 +222,9 @@ fn an_agent_that_runs_agents_opens_on_its_own_thread() {
         "{text}"
     );
     o.screen.press(KeyCode::Esc);
-    assert!(o.screen.tui.app.project_ui().unwrap().agent.is_none());
+    assert!(o.screen.tui.app.project_ui().unwrap().runs.is_empty());
+    let text = o.output();
+    assert!(text.contains("Enter opens its thread."), "{text}");
 }
 
 #[test]
@@ -290,53 +293,31 @@ fn a_crashed_connections_work_is_taken_over_by_its_runs_next_lease() {
 }
 
 #[test]
-fn the_skills_and_events_panes_open_by_key_and_no_memory_pane_exists() {
+fn a_run_has_no_skills_events_or_memory_pane_and_reflect_is_asked_from_settings() {
     let mut o = started();
     o.run.settle(o.project);
     o.open("Product");
-    let before = o
-        .screen
-        .tui
-        .app
-        .project_ui()
-        .unwrap()
-        .agent
-        .as_ref()
-        .unwrap()
-        .mode;
-    o.screen.press(KeyCode::Char('m'));
-    assert_eq!(
-        o.screen
-            .tui
-            .app
-            .project_ui()
-            .unwrap()
-            .agent
-            .as_ref()
-            .unwrap()
-            .mode,
-        before
-    );
+    o.wait("Product's thread", |s| {
+        s.contains("↳ Input") && turn_shown(s)
+    });
+    let before = o.shown();
+    for key in ['k', 'g', 'm'] {
+        o.screen.press(KeyCode::Char(key));
+        assert_eq!(o.shown(), before);
+        assert!(
+            o.screen
+                .tui
+                .app
+                .project_ui()
+                .unwrap()
+                .run()
+                .is_some_and(|r| !r.waits)
+        );
+    }
     let text = o.screen.text();
-    assert!(!text.contains("m memory"), "{text}");
-
-    o.screen.press(KeyCode::Char('k'));
-    let text = o.wait("the skills are read", |s| !s.contains("Reading skills"));
-    assert!(text.contains("LIBRARY SKILLS"), "{text}");
-
-    o.screen.press(KeyCode::Char('g'));
-    assert_eq!(
-        o.screen
-            .tui
-            .app
-            .project_ui()
-            .unwrap()
-            .agent
-            .as_ref()
-            .unwrap()
-            .mode,
-        AgentMode::Events
-    );
+    for gone in ["skills", "events", "memory", "LIBRARY SKILLS"] {
+        assert!(!text.contains(gone), "{gone} on\n{text}");
+    }
     o.screen.press(KeyCode::Esc);
     o.screen.tui.app.set_tab(Tab::Settings);
     let reflect = (0..40).find_map(|_| {
@@ -398,30 +379,38 @@ fn a_tasks_thread_lists_its_runs_and_enter_opens_one_on_its_agents_page() {
     });
     assert!(found, "the run is a row that can be selected");
     o.screen.press(KeyCode::Enter);
-    let shown = o.wait("the thread is shown on the agent's page", |s| {
-        s.contains("Lead > Tech > Backend > Migrations") && s.contains("↳ Input")
+    let shown = o.wait("the run's thread replaces the task's", |s| {
+        s.contains("↳ Input")
     });
     assert!(shown.contains("Write the schema migrations"), "{shown}");
     assert!(!shown.contains("Runs "), "{shown}");
     let ui = o.screen.tui.app.project_ui().unwrap();
-    assert_eq!(ui.tab, Tab::Team);
-    assert_eq!(ui.agent.as_ref().unwrap().mode, AgentMode::Thread);
+    assert_eq!(ui.tab, Tab::Agents);
+    assert_eq!(ui.runs.len(), 1);
+    o.screen.press(KeyCode::Esc);
+    let back = o.wait("Esc returns to the task's thread", |s| s.contains("RUNS"));
+    assert!(back.contains("Run 1 · Migrations · "), "{back}");
+    let ui = o.screen.tui.app.project_ui().unwrap();
+    assert_eq!(ui.tab, Tab::Tasks);
+    assert_eq!(
+        ui.open_thread(),
+        Some(x100_core::comment::Target::Task(task))
+    );
+    assert!(ui.runs.is_empty());
 }
 
-fn lead_rows(o: &Open) -> Vec<(AgentId, usize, bool)> {
+fn tree_rows(o: &Open) -> Vec<(ThreadKey, usize, String)> {
     let page = o.screen.tui.app.page(120).expect("a page");
     page.items
         .iter()
-        .filter_map(|item| match item.target {
-            Some(Target::Agent(id)) => {
+        .filter_map(|item| match &item.target {
+            Some(Target::Run(key)) => {
                 let text: String = item.line.spans.iter().map(|s| s.content.as_ref()).collect();
-                let indent = text.len() - text.trim_start().len();
-                let grey = item
-                    .line
-                    .spans
-                    .iter()
-                    .all(|s| s.style == x100_tui::page::DIM);
-                Some((id, indent, grey))
+                let dot = text
+                    .chars()
+                    .take_while(|c| !['●', '○', '◐'].contains(c))
+                    .count();
+                Some((key.clone(), dot, text))
             }
             _ => None,
         })
@@ -429,51 +418,158 @@ fn lead_rows(o: &Open) -> Vec<(AgentId, usize, bool)> {
 }
 
 #[test]
-fn the_leads_page_is_a_table_of_open_runs_by_lineage_that_expands_to_every_run() {
+fn the_agents_tab_is_the_lineage_from_the_lead_named_by_task_and_a_collapsed_node_stays_collapsed()
+{
     let mut o = started();
     o.run.settle(o.project);
+    o.screen.text();
     let p = o.state();
-    let project_lead = p.project().unwrap().lead;
-    o.screen.tui.app.open_agent(project_lead);
-
-    let (short, more) = x100_client::team_view::hierarchy(&p, false);
-    assert!(more, "the script leaves more than one idle agent");
-    let drawn = lead_rows(&o);
+    let lead = p.project().unwrap().lead;
+    let tree = x100_client::team_view::tree(&p, &Default::default());
+    let drawn = tree_rows(&o);
     assert_eq!(
-        drawn.iter().map(|r| r.0).collect::<Vec<_>>(),
-        short.iter().map(|r| r.agent).collect::<Vec<_>>()
+        drawn.iter().map(|r| r.0.run).collect::<Vec<_>>(),
+        tree.iter().map(|n| n.run).collect::<Vec<_>>()
     );
-    for ((_, indent, grey), row) in drawn.iter().zip(&short) {
-        assert_eq!(*indent, row.depth * 2, "{row:?}");
-        assert_eq!(*grey, row.idle);
+    assert_eq!(drawn[0].0.agent, lead, "the tree starts at the lead");
+    assert_eq!(drawn[0].1, 2, "the lead's chevron is before its dot");
+    for ((_, dot, text), node) in drawn.iter().zip(&tree) {
+        assert_eq!(*dot, 2 + node.depth * 2, "{node:?}");
+        assert!(text.contains(&node.label), "{text:?} names {node:?}");
+        if let Some(task) = node.task.and_then(|t| p.task(t)) {
+            let review = p.run(node.run).unwrap().run.purpose == x100_core::run::RunPurpose::Review;
+            if !review {
+                assert_eq!(node.label, task.task.title);
+            }
+        }
     }
-    for (i, row) in short.iter().enumerate().filter(|(_, r)| r.idle) {
-        let open = p.run(row.run).unwrap().is_open();
-        let below = short[i + 1..]
-            .iter()
-            .take_while(|r| r.depth > row.depth)
-            .any(|r| p.run(r.run).unwrap().is_open());
+    let tech = o.agent("Tech").unwrap();
+    let (parent, _, _) = drawn
+        .iter()
+        .find(|r| r.0.agent == tech)
+        .cloned()
+        .expect("Tech's run is listed");
+    let below = tree
+        .iter()
+        .skip_while(|n| n.run != parent.run)
+        .skip(1)
+        .take_while(|n| n.depth > tree.iter().find(|m| m.run == parent.run).unwrap().depth)
+        .count();
+    assert!(below > 0, "Tech delegated");
+
+    assert!(o.screen.select(&Target::Run(parent.clone())));
+    o.screen.press(KeyCode::Left);
+    assert_eq!(tree_rows(&o).len(), drawn.len() - below);
+    o.screen.tui.app.set_tab(Tab::Chat);
+    o.screen.text();
+    o.screen.tui.app.set_tab(Tab::Agents);
+    assert_eq!(
+        tree_rows(&o).len(),
+        drawn.len() - below,
+        "the node stays collapsed after a change of tab"
+    );
+    assert!(o.screen.text().contains("▸ "));
+    assert!(o.screen.select(&Target::Run(parent.clone())));
+    o.screen.press(KeyCode::Right);
+    assert_eq!(tree_rows(&o).len(), drawn.len());
+
+    assert!(o.screen.select(&Target::Run(parent.clone())));
+    o.screen.press(KeyCode::Enter);
+    assert_eq!(o.shown(), Some(parent.clone()));
+    let label = o.label(&parent);
+    o.wait("the run's header", |s| s.contains(&label));
+    let header = o.screen.tui.app.header(200);
+    assert_eq!(header.len(), 1, "{header:?}");
+}
+
+fn chat_targets(o: &Open) -> Vec<Target> {
+    o.screen
+        .tui
+        .app
+        .page(120)
+        .expect("a page")
+        .targets()
+        .into_iter()
+        .map(|(_, t)| t.clone())
+        .collect()
+}
+
+#[test]
+fn a_delegated_row_in_the_chat_replaces_the_view_with_its_run_and_esc_returns() {
+    let mut o = started();
+    o.run.settle(o.project);
+    o.screen.tui.app.set_tab(Tab::Chat);
+    let chat = o.wait("the chat", |s| s.contains("Forest greens or ocean blues?"));
+    let mut delegated = None;
+    let until = std::time::Instant::now() + WAIT;
+    while delegated.is_none() {
+        o.screen.text();
+        delegated = chat_targets(&o).into_iter().find_map(|t| match t {
+            Target::Run(k) => Some(k),
+            _ => None,
+        });
         assert!(
-            open || below,
-            "an ended row stays only above an open run: {row:?}"
+            std::time::Instant::now() < until,
+            "no delegated row in\n{chat}"
         );
     }
-    assert!(
-        drawn.iter().any(|r| r.1 > 0),
-        "someone is under the project lead: {drawn:?}"
-    );
-    assert_eq!(o.screen.tui.app.header(120).len(), 1);
-
-    assert!(o.screen.select(&Target::IdleAgents));
+    let key = delegated.unwrap();
+    let label = o.label(&key);
+    let row = o.screen.text();
+    assert!(o.screen.select(&Target::Run(key.clone())), "{row}");
+    let row = o.screen.text();
+    assert!(row.contains(&format!("↗ Delegated {label}")), "{row}");
     o.screen.press(KeyCode::Enter);
-    let (all, _) = x100_client::team_view::hierarchy(&p, true);
-    let drawn = lead_rows(&o);
+    assert_eq!(o.shown(), Some(key.clone()));
+    let ui = o.screen.tui.app.project_ui().unwrap();
+    assert_eq!(ui.tab, Tab::Agents);
+    let text = o.wait("its thread replaces the chat", |s| {
+        s.contains(&label) && s.contains("↳ Input")
+    });
+    assert!(!text.contains("Forest greens or ocean blues?"), "{text}");
+    o.screen.press(KeyCode::Esc);
+    let ui = o.screen.tui.app.project_ui().unwrap();
+    assert_eq!(ui.tab, Tab::Chat);
+    assert!(ui.runs.is_empty());
+    o.wait("the chat is back", |s| {
+        s.contains("Forest greens or ocean blues?")
+    });
+    assert_eq!(o.screen.tui.app.selected(), Some(Target::Run(key)));
+}
+
+#[test]
+fn a_run_or_agent_named_in_a_message_opens_that_runs_thread_and_a_run_with_no_terminal_offers_none()
+{
+    let mut o = started();
+    o.run.settle(o.project);
+    let migrations = o.agent("Migrations").unwrap();
+    let run = o.state().latest_run(migrations).unwrap().run.id;
+    let body = format!("Why did {run} write two files?");
+    o.run
+        .rt
+        .block_on(
+            o.run
+                .client
+                .send_chat(o.project, body.clone(), vec![], None),
+        )
+        .expect("the message is sent");
+    o.screen.tui.app.set_tab(Tab::Chat);
+    o.wait("the message is in the chat", |s| {
+        s.contains("write two files")
+    });
+    assert!(o.screen.select(&Target::Message(body)));
+    o.screen.press(KeyCode::Enter);
+    let key = o.shown().expect("the named run is open");
+    assert_eq!((key.agent, key.run), (migrations, run));
+    let text = o.wait("its thread", |s| s.contains("↳ Input") && turn_shown(s));
+    assert!(!text.contains("raw terminal"), "{text}");
+    o.screen.press(KeyCode::Char('R'));
+    let ui = o.screen.tui.app.project_ui().unwrap();
+    assert!(!ui.run().unwrap().thread.raw_on);
     assert_eq!(
-        drawn.iter().map(|r| r.0).collect::<Vec<_>>(),
-        all.iter().map(|r| r.agent).collect::<Vec<_>>()
+        o.screen.tui.app.notice.as_ref().map(|n| n.text.as_str()),
+        Some("This run has no terminal")
     );
-    assert!(drawn.iter().filter(|r| r.2).count() >= 2);
-    for ((_, indent, _), row) in drawn.iter().zip(&all) {
-        assert_eq!(*indent, row.depth * 2);
-    }
+    o.screen.press(KeyCode::Esc);
+    assert_eq!(o.screen.tui.app.project_ui().unwrap().tab, Tab::Chat);
 }

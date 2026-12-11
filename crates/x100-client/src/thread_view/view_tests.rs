@@ -98,7 +98,7 @@ fn rows(shown: &[Shown]) -> Vec<String> {
             Item::Message { text, .. } => format!("message: {text}"),
             Item::Action(a) => format!("action: {}", action_line(a)),
             Item::Subagent(s) => format!("subagent: {}", sub_title(s)),
-            Item::Delegated(t) => format!("delegated: {}", call_line(t)),
+            Item::Delegated(t, _) => format!("delegated: {}", call_line(t)),
             Item::Separator(at, what) => format!("separator: {}", what.words(at.turn)),
             Item::RunBoundary { .. } => "run".into(),
             other => format!("{other:?}"),

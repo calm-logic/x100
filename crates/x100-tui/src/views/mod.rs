@@ -1,4 +1,4 @@
-pub mod agent;
+pub mod agents;
 pub mod budget;
 pub mod chat;
 pub mod integrations;
@@ -8,7 +8,6 @@ pub mod review;
 pub mod settings;
 pub mod specs;
 pub mod tasks;
-pub mod team;
 pub mod thread;
 
 use x100_core::fold::{DaemonState, ProjectState};

@@ -64,11 +64,11 @@ in the chat until you answer it.
 
 ### A real organisation, live
 
-The project lead forms a team of leads, and each lead runs its own workers. The Team tab shows the tree. Open any
-agent to see its own agents, or what it is doing right now: every turn, tool call and wait, as it happens.
+The project lead forms a team of leads, and each lead runs its own workers. The Agents tab shows the tree of runs,
+each named by its task. Open any run to see what it is doing right now: every turn, tool call and wait, as it happens.
 When a connection hands its work to another, the run's thread and the log show one continuous story.
 
-<p align="center"><img src="docs/media/team.gif" alt="The Team tab: the project lead and three leads, then Tech's workers, Tech's live output, and a research agent's work handed from one connection to the next" width="860"></p>
+<p align="center"><img src="docs/media/team.gif" alt="The agents tree: the project lead and three leads, then Tech's workers, Tech's live output, and a research agent's work handed from one connection to the next" width="860"></p>
 
 ### Everything in one window
 

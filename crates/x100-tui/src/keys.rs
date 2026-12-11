@@ -1,7 +1,7 @@
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use x100_core::id::AgentId;
+use x100_core::thread::ThreadKey;
 
-use crate::app::{AgentMode, AgentUi, App, Prompt, TABS, Tab, Then, Where};
+use crate::app::{App, Prompt, RunUi, TABS, Tab, Then, Where};
 use crate::input::Input;
 use crate::msg::Msg;
 use crate::page::Target;
@@ -190,11 +190,11 @@ impl App {
                 let paused = self.client.project(id).is_some_and(|p| p.is_paused());
                 return self.pause(id, !paused);
             }
-            KeyCode::Char('S') if !chat && matches!(ui.tab, Tab::Tasks | Tab::Team) => {
+            KeyCode::Char('S') if !chat && matches!(ui.tab, Tab::Tasks | Tab::Agents) => {
                 let id = ui.id;
                 let target = match self.selected() {
                     Some(Target::Task(t)) => x100_core::control::StopTarget::Task(t),
-                    Some(Target::Agent(a)) => x100_core::control::StopTarget::Agent(a),
+                    Some(Target::Run(k)) => x100_core::control::StopTarget::Agent(k.agent),
                     _ => {
                         return self
                             .fail("Select a task or an agent: S stops it or starts it again");
@@ -216,7 +216,7 @@ impl App {
                     return;
                 }
                 match tab {
-                    Tab::Team => self.key_team(key),
+                    Tab::Agents => self.key_agents(key),
                     Tab::Specs => self.key_specs(key),
                     Tab::Tasks => self.key_tasks(key),
                     Tab::Budget => self.key_budget(key),
@@ -270,15 +270,7 @@ impl App {
         if delta < 0 {
             self.read_older_run();
         }
-        if key.code == KeyCode::End
-            && self.project_ui().is_some_and(|ui| {
-                ui.tab == Tab::Team
-                    && ui
-                        .agent
-                        .as_ref()
-                        .is_some_and(|a| a.mode == AgentMode::Thread)
-            })
-        {
+        if key.code == KeyCode::End && self.project_ui().is_some_and(follows_end) {
             self.thread_act(|t, p, d| t.follow_newest(p, d));
         }
         let width = self.body.0 as usize;
@@ -310,13 +302,7 @@ impl App {
             }
             return;
         }
-        if self.project_ui().is_some_and(|ui| {
-            ui.tab == Tab::Team
-                && ui
-                    .agent
-                    .as_ref()
-                    .is_some_and(|a| a.mode == AgentMode::Thread)
-        }) {
+        if self.project_ui().is_some_and(follows_end) {
             self.thread_act(|thread, project, _| thread.read_older(project));
         }
     }
@@ -351,17 +337,6 @@ impl App {
             KeyCode::Enter if !key.modifiers.contains(KeyModifiers::ALT) => self.send_chat(),
             KeyCode::Char('a') if ctrl => self.ask("File to attach (a path)", Then::AttachPath),
             KeyCode::Char('y') if ctrl => self.copy_selected(),
-            KeyCode::Esc
-                if ui
-                    .lead_thread
-                    .as_ref()
-                    .is_some_and(|t| !t.path().is_empty())
-                    && ui.input.is_empty() =>
-            {
-                self.thread_act(|t, p, d| {
-                    t.back(p, d);
-                })
-            }
             KeyCode::Esc => {
                 ui.input.clear();
                 ui.attachments.clear();
@@ -518,9 +493,8 @@ impl App {
             KeyCode::Char('c') => self.ask_comment(on),
             KeyCode::Char('y') => self.copy_selected(),
             KeyCode::Enter => match self.selected() {
-                Some(Target::Run(key)) => self.open_run(key),
                 Some(Target::SpecLink(link)) => self.open_spec_link(&link),
-                _ => {}
+                _ => self.open_thread_row(),
             },
             KeyCode::Char('r') => match on {
                 x100_core::comment::Target::Task(task)
@@ -583,15 +557,42 @@ impl App {
         });
     }
 
-    fn open_run(&mut self, key: x100_core::thread::ThreadKey) {
-        self.set_tab(crate::app::Tab::Team);
-        if let Some(ui) = self.project_ui_mut() {
-            ui.agent = None;
-            ui.back.clear();
+    pub fn open_run(&mut self, key: ThreadKey) {
+        let Some(ui) = self.project_ui() else { return };
+        let (project, from) = (ui.id, ui.tab);
+        let below = (
+            ui.sel.get(&from).copied().unwrap_or(0),
+            ui.off.get(&from).copied().unwrap_or(0),
+        );
+        let thread = ThreadUi::run(self.linked(project), key.clone());
+        let Some(ui) = self.project_ui_mut() else {
+            return;
+        };
+        if ui.runs.is_empty() {
+            ui.off.insert(Tab::Agents, 0);
         }
-        self.open_agent(key.agent);
-        self.set_mode(AgentMode::Thread);
-        self.thread_act(move |t, p, d| t.pick_run(key, p, d));
+        ui.runs.push(RunUi {
+            key,
+            from,
+            below,
+            waits: false,
+            thread,
+        });
+        ui.sel.insert(Tab::Agents, crate::app::ON_THE_NEWEST);
+        self.set_tab(Tab::Agents);
+    }
+
+    fn close_run(&mut self) {
+        let Some(ui) = self.project_ui_mut() else {
+            return;
+        };
+        let Some(closed) = ui.runs.pop() else { return };
+        let (from, (sel, off)) = (closed.from, closed.below);
+        ui.sel.insert(from, sel);
+        if from != Tab::Agents || ui.runs.is_empty() {
+            ui.off.insert(from, off);
+        }
+        self.set_tab(from);
     }
 
     fn ask_comment(&mut self, on: x100_core::comment::Target) {
@@ -610,79 +611,94 @@ impl App {
         }
     }
 
-    fn key_team(&mut self, key: KeyEvent) {
+    fn key_agents(&mut self, key: KeyEvent) {
         let Some(ui) = self.project_ui() else { return };
-        match (&ui.agent, key.code) {
-            (None, KeyCode::Char('d')) => {
-                let ui = self.project_ui_mut().expect("a project is open");
-                ui.leases = !ui.leases;
-                ui.sel.insert(Tab::Team, 0);
-            }
-            (None, KeyCode::Enter) if !ui.leases => {
-                if let Some(Target::Agent(id)) = self.selected() {
-                    self.open_agent(id);
+        let Some(run) = ui.run() else {
+            return self.key_tree(key);
+        };
+        let (shown, waits) = (run.key.clone(), run.waits);
+        match key.code {
+            KeyCode::Esc => self.close_run(),
+            KeyCode::Char('w') => {
+                let Some(ui) = self.project_ui_mut() else {
+                    return;
+                };
+                if let Some(r) = ui.runs.last_mut() {
+                    r.waits = !r.waits;
                 }
+                ui.sel.insert(
+                    Tab::Agents,
+                    if waits { crate::app::ON_THE_NEWEST } else { 0 },
+                );
+                ui.off.insert(Tab::Agents, 0);
             }
-            (Some(a), KeyCode::Esc)
-                if a.mode == AgentMode::Thread && !a.thread.path().is_empty() =>
-            {
-                self.thread_act(|t, p, d| {
-                    t.back(p, d);
-                });
-            }
-            (Some(_), KeyCode::Esc) => self.close_agent(),
-            (Some(a), KeyCode::Enter) if a.mode == AgentMode::Thread => self.open_thread_row(),
-            (Some(a), KeyCode::Char('y')) if a.mode == AgentMode::Thread => self.copy_selected(),
-            (Some(a), KeyCode::Char('R')) if a.mode == AgentMode::Thread => {
-                self.thread_act(|t, p, d| t.toggle_raw(p, d));
-            }
-            (Some(a), KeyCode::Enter) if a.mode == AgentMode::Children => match self.selected() {
-                Some(Target::Agent(id)) => self.open_agent(id),
-                Some(Target::IdleAgents) => {
-                    if let Some(a) = self.project_ui_mut().and_then(|u| u.agent.as_mut()) {
-                        a.idle_expanded = !a.idle_expanded;
-                    }
-                }
-                _ => {}
-            },
-            (Some(a), KeyCode::Char('i')) if a.mode == AgentMode::Thread => {
-                self.ask("Message this agent", Then::Steer(a.id))
-            }
-            (Some(a), KeyCode::Char(key @ ('t' | 'T'))) if a.mode == AgentMode::Thread => {
-                if let Some(task) = self
+            _ if waits => {}
+            KeyCode::Enter => self.open_thread_row(),
+            KeyCode::Char('y') => self.copy_selected(),
+            KeyCode::Char('R') => self.toggle_raw(),
+            KeyCode::Char('i') => self.ask("Message this agent", Then::Steer(shown.agent)),
+            KeyCode::Char(key @ ('t' | 'T')) => {
+                let Some(task) = self
                     .client
                     .project(ui.id)
-                    .and_then(|p| p.current_task(a.id).map(|t| t.task.id))
-                {
-                    let on = x100_core::comment::Target::Task(task);
-                    if key == 'T' {
-                        self.ask_comment(on);
-                    } else {
-                        self.set_tab(Tab::Tasks);
-                        self.open_thread(on);
-                    }
-                }
-            }
-            (Some(a), KeyCode::Char('n')) if a.mode == AgentMode::Skills => {
-                let agent = a.id;
-                self.ask_new_skill(agent);
-            }
-            (Some(a), KeyCode::Char('e')) if a.mode == AgentMode::Skills => {
-                let agent = a.id;
-                if let Some(Target::Skill(scope, name)) = self.selected() {
-                    self.ask_edit_skill(agent, scope, name);
-                }
-            }
-            (Some(_), KeyCode::Char(c)) => {
-                let mode = match c {
-                    'c' => AgentMode::Children,
-                    'h' => AgentMode::Thread,
-                    'w' => AgentMode::Waits,
-                    'k' => AgentMode::Skills,
-                    'g' => AgentMode::Events,
-                    _ => return,
+                    .and_then(|p| p.run(shown.run).and_then(|r| r.run.task))
+                else {
+                    return self.fail("This run has no task");
                 };
-                self.set_mode(mode);
+                let on = x100_core::comment::Target::Task(task);
+                if key == 'T' {
+                    self.ask_comment(on);
+                } else {
+                    self.set_tab(Tab::Tasks);
+                    self.open_thread(on);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn toggle_raw(&mut self) {
+        let Some(ui) = self.project_ui() else { return };
+        let Some(run) = ui.run() else { return };
+        let terminal = self
+            .client
+            .project(ui.id)
+            .is_some_and(|p| run.thread.raw_on || run.thread.has_terminal(&run.thread.runs(&p)));
+        if !terminal {
+            return self.fail("This run has no terminal");
+        }
+        self.thread_act(|t, p, d| t.toggle_raw(p, d));
+    }
+
+    fn key_tree(&mut self, key: KeyEvent) {
+        let Some(ui) = self.project_ui_mut() else {
+            return;
+        };
+        if key.code == KeyCode::Char('d') {
+            ui.leases = !ui.leases;
+            ui.sel.insert(Tab::Agents, 0);
+            return;
+        }
+        if ui.leases {
+            return;
+        }
+        let project = ui.id;
+        let Some(Target::Run(shown)) = self.selected() else {
+            return;
+        };
+        if key.code == KeyCode::Enter {
+            return self.open_run(shown);
+        }
+        let collapsed = self.collapsed.entry(project).or_default();
+        match key.code {
+            KeyCode::Left => {
+                collapsed.insert(shown.run);
+            }
+            KeyCode::Right => {
+                collapsed.remove(&shown.run);
+            }
+            KeyCode::Char(' ') if !collapsed.remove(&shown.run) => {
+                collapsed.insert(shown.run);
             }
             _ => {}
         }
@@ -691,15 +707,38 @@ impl App {
     fn open_thread_row(&mut self) {
         match self.selected() {
             Some(Target::Subagent(row)) => {
-                let Some(call) = x100_client::thread_view::subagent_call(&row) else {
-                    return;
-                };
-                let call = call.to_owned();
-                self.thread_act(|t, p, d| t.open_child(&row, &call, p, d))
+                if let Some(key) = self.child_of(&row) {
+                    self.open_run(key);
+                }
+            }
+            Some(Target::Run(key)) => self.open_run(key),
+            Some(Target::Message(text)) => {
+                let named = self
+                    .project_ui()
+                    .and_then(|ui| self.client.project(ui.id))
+                    .and_then(|p| {
+                        x100_client::team_view::runs_named(&p, &text)
+                            .into_iter()
+                            .next()
+                    });
+                if let Some(key) = named {
+                    self.open_run(key);
+                }
             }
             Some(Target::Fold(key)) => self.thread_act(|t, _, _| t.toggle(&key)),
             _ => {}
         }
+    }
+
+    fn child_of(&self, row: &str) -> Option<ThreadKey> {
+        let call = x100_client::thread_view::subagent_call(row)?;
+        let ui = self.project_ui()?;
+        let thread = match ui.tab {
+            Tab::Chat => ui.lead_thread.as_ref(),
+            _ => ui.run().map(|r| &r.thread),
+        }?;
+        let p = self.client.project(ui.id)?;
+        thread.child_key(row, call, &p)
     }
 
     fn thread_act(
@@ -711,10 +750,10 @@ impl App {
             return;
         };
         let id = ui.id;
-        let thread = if ui.tab == Tab::Chat {
-            ui.lead_thread.as_mut()
-        } else {
-            ui.agent.as_mut().map(|a| &mut a.thread)
+        let thread = match ui.tab {
+            Tab::Chat => ui.lead_thread.as_mut(),
+            Tab::Agents => ui.runs.last_mut().map(|r| &mut r.thread),
+            _ => None,
         };
         let Some(thread) = thread else { return };
         client.with_state(|s| {
@@ -722,77 +761,5 @@ impl App {
                 f(thread, p, &s.daemon);
             }
         });
-    }
-
-    pub fn open_agent(&mut self, id: AgentId) {
-        let token = self.fresh_token();
-        let (client, tx, handle) = (self.client.clone(), self.tx.clone(), self.handle.clone());
-        let Some(ui) = self.project_ui_mut() else {
-            return;
-        };
-        let project = ui.id;
-        if let Some(prev) = ui.agent.as_ref().map(|a| a.id) {
-            ui.back.push(prev);
-        }
-        let runs = client
-            .project(project)
-            .is_some_and(|p| p.project().is_some_and(|project| project.lead != id));
-        ui.agent = Some(AgentUi {
-            id,
-            chosen: false,
-            idle_expanded: false,
-            mode: if runs {
-                AgentMode::Thread
-            } else {
-                AgentMode::Children
-            },
-            thread: ThreadUi::open(client, project, id, token, tx, handle),
-            skills: None,
-        });
-        ui.sel
-            .insert(Tab::Team, if runs { crate::app::ON_THE_NEWEST } else { 0 });
-        ui.off.insert(Tab::Team, 0);
-    }
-
-    fn close_agent(&mut self) {
-        let Some(ui) = self.project_ui_mut() else {
-            return;
-        };
-        ui.agent = None;
-        match ui.back.pop() {
-            Some(prev) => {
-                self.open_agent(prev);
-            }
-            None => {
-                ui.sel.insert(Tab::Team, 0);
-            }
-        }
-    }
-
-    fn set_mode(&mut self, mode: AgentMode) {
-        let (client, tx, handle) = (self.client.clone(), self.tx.clone(), self.handle.clone());
-        let Some(ui) = self.project_ui_mut() else {
-            return;
-        };
-        let project = ui.id;
-        let Some(a) = &mut ui.agent else { return };
-        a.mode = mode;
-        a.chosen = true;
-        let agent = a.id;
-        ui.sel.insert(
-            Tab::Team,
-            if mode == AgentMode::Thread {
-                crate::app::ON_THE_NEWEST
-            } else {
-                0
-            },
-        );
-        ui.off.insert(Tab::Team, 0);
-        if mode == AgentMode::Skills {
-            handle.spawn(async move {
-                let result = client.list_skills(Some(project), None).await;
-                let _ = tx.send(Msg::Skills { agent, result });
-            });
-        }
     }
 }

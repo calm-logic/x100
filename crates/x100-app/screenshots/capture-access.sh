@@ -95,5 +95,5 @@ shot access-request
 drive click 90 31 sleep 1.5
 shot access-needs
 # Approved, the project lead says the folder is in its sandbox; Settings lists both grants.
-drive click 239 158 sleep 4 click 56 110 sleep 1.5 click 1073 22 sleep 1.5 scroll 1000 600 30 sleep 1.5
+drive click 239 158 sleep 4 click 56 110 sleep 1.5 click 1084 22 sleep 1.5 scroll 1000 600 30 sleep 1.5
 shot access-grants

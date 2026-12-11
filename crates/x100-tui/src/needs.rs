@@ -259,7 +259,7 @@ impl App {
             WaitingKind::Stopped {
                 target: StopTarget::Task(_),
             } => Tab::Tasks,
-            WaitingKind::Stuck { .. } | WaitingKind::Stopped { .. } => Tab::Team,
+            WaitingKind::Stuck { .. } | WaitingKind::Stopped { .. } => Tab::Agents,
             WaitingKind::Paused | WaitingKind::Harness { .. } => Tab::Chat,
             WaitingKind::AfterMerge { .. } => Tab::Settings,
         };
@@ -270,8 +270,13 @@ impl App {
         ) {
             self.show_in_stack(item.waiting.key());
         }
-        if let (Tab::Team, Some(agent)) = (tab, item.waiting.agent()) {
-            self.open_agent(agent);
+        let latest = item.waiting.agent().and_then(|agent| {
+            let p = self.client.project(project)?;
+            let run = p.latest_run(agent)?.run.id;
+            Some(x100_core::thread::ThreadKey::run(agent, run))
+        });
+        if let (Tab::Agents, Some(key)) = (tab, latest) {
+            self.open_run(key);
         }
     }
 

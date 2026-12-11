@@ -99,7 +99,7 @@ settled
 
 # Settings: merges into main wait for the builder, and a check given a second, which runs before
 # the merge into main only until the builder chooses every merge beside it.
-drive click 1073 22 sleep 1
+drive click 1084 22 sleep 1
 settled
 drive click 1256 392 sleep 1 click 1200 528 sleep 0.3 \
   type 'echo compiling 3 crates; echo running the slow suite; sleep 3; echo test result: ok. 3 passed' \
@@ -113,7 +113,7 @@ drive click 85 31 sleep 1
 settled
 shot review-timeout
 # The limit raised to thirty minutes, with the team's rows above it now.
-drive click 85 110 sleep 1 click 1073 22 sleep 1
+drive click 85 110 sleep 1 click 1084 22 sleep 1
 settled
 drive scroll 1000 600 5 sleep 1
 settled

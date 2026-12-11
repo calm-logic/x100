@@ -190,7 +190,7 @@ impl NeedsView {
             ),
             (Act::Answer, _) => self.go(project, None, None, cx),
             (Act::RaiseBudget, _) => self.go(project, Some(Tab::Budget), None, cx),
-            (Act::LookAtAgent, _) => self.go(project, Some(Tab::Team), item.waiting.agent(), cx),
+            (Act::LookAtAgent, _) => self.go(project, Some(Tab::Agents), item.waiting.agent(), cx),
             _ => {}
         }
     }

@@ -5,7 +5,8 @@ use std::collections::BTreeSet;
 use common::*;
 use ratatui::crossterm::event::KeyCode;
 use x100_core::id::{AgentId, ProjectId};
-use x100_tui::app::{AgentMode, Tab};
+use x100_core::thread::ThreadKey;
+use x100_tui::app::Tab;
 use x100_tui::page::Target;
 use x100_tui::remember::Remember;
 
@@ -98,7 +99,7 @@ fn started() -> Open {
     run.rt.block_on(seed_request(&run.client, project));
     let mut screen = run.tui(Remember::none());
     screen.tui.app.open_project(project);
-    screen.tui.app.set_tab(Tab::Team);
+    screen.tui.app.set_tab(Tab::Agents);
     run.rt
         .block_on(
             run.client
@@ -153,180 +154,114 @@ fn started() -> Open {
 }
 
 impl Open {
-    fn open_down_to(&mut self, roles: &[&str]) {
-        for role in roles {
-            let until = std::time::Instant::now() + WAIT;
-            loop {
-                self.screen.text();
-                let id = self
-                    .run
-                    .caught_up(self.project)
-                    .agents()
-                    .find(|a| a.name == *role)
-                    .map(|a| a.id);
-                if let Some(id) = id
-                    && self.screen.select(&Target::Agent(id))
-                {
-                    self.screen.press(KeyCode::Enter);
-                    break;
-                }
-                assert!(std::time::Instant::now() < until, "{role} was never listed");
-                std::thread::sleep(std::time::Duration::from_millis(5));
-            }
-        }
-    }
-
-    fn path(&self) -> usize {
-        self.screen
-            .tui
-            .app
-            .project_ui()
-            .and_then(|u| u.agent.as_ref())
-            .map_or(0, |a| a.thread.path().len())
-    }
-
-    fn wait_for_runs_of(&mut self, calls: &[&str]) {
+    fn node(&mut self, title: &str) -> ThreadKey {
         let until = std::time::Instant::now() + WAIT;
         loop {
             self.screen.text();
-            let ui = self.screen.tui.app.project_ui().unwrap();
-            let infos = ui.agent.as_ref().unwrap().thread.infos();
-            if calls.iter().all(|call| {
-                infos
-                    .iter()
-                    .any(|i| i.key.call.as_ref().is_some_and(|c| c == call))
-            }) {
-                return;
+            let p = self.run.caught_up(self.project);
+            let found = x100_client::team_view::tree(&p, &Default::default())
+                .into_iter()
+                .find(|n| n.label == title);
+            if let Some(n) = found {
+                return n.key();
             }
             assert!(
                 std::time::Instant::now() < until,
-                "the runs of {calls:?} did not arrive"
+                "{title} was never listed"
             );
-            std::thread::sleep(std::time::Duration::from_millis(10));
+            std::thread::sleep(std::time::Duration::from_millis(5));
         }
     }
 
-    fn load_history(&mut self) {
-        self.screen.wait_for("the newest run is drawn", |s| {
-            s.contains("Strategy B is under way.")
-        });
-        self.screen.press(KeyCode::PageUp);
-        self.screen.wait_for("the older run is loaded", |s| {
-            s.contains("Strategy A") || s.contains("Strategy B")
-        });
-        let until = std::time::Instant::now() + WAIT;
-        loop {
-            self.screen.text();
-            let ui = self.screen.tui.app.project_ui().unwrap();
-            if ui.agent.as_ref().unwrap().thread.infos().iter().any(|i| {
-                ui.agent
-                    .as_ref()
-                    .unwrap()
-                    .thread
-                    .prior_view(&i.key)
-                    .is_some_and(|v| !v.blocks.is_empty())
-            }) {
-                break;
-            }
-            assert!(
-                std::time::Instant::now() < until,
-                "the earlier run did not arrive"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
+    fn open_node(&mut self, title: &str) -> ThreadKey {
+        let key = self.node(title);
+        assert!(self.screen.select(&Target::Run(key.clone())), "{title}");
+        self.screen.press(KeyCode::Enter);
+        assert_eq!(self.shown(), Some(key.clone()));
+        key
+    }
+
+    fn shown(&self) -> Option<ThreadKey> {
+        let ui = self.screen.tui.app.project_ui()?;
+        ui.run().map(|r| r.key.clone())
+    }
+
+    fn depth(&self) -> usize {
+        self.screen.tui.app.project_ui().map_or(0, |u| u.runs.len())
     }
 }
 
 #[test]
-fn two_runs_share_one_thread_and_an_earlier_card_opens_its_own_child() {
+fn each_run_of_an_agent_opens_on_its_own_thread_and_its_subagent_opens_over_it() {
     let mut o = started();
-    o.open_down_to(&["Optimizer"]);
-    o.load_history();
-    o.wait_for_runs_of(&["toolu_a", "toolu_b"]);
-    let agent = &o
-        .screen
-        .tui
-        .app
-        .project_ui()
-        .unwrap()
-        .agent
-        .as_ref()
-        .unwrap();
-    assert_eq!(agent.id, o.optimizer);
-    assert_eq!(agent.mode, AgentMode::Thread);
-    let project = o.run.caught_up(o.project);
-    let page = o.screen.tui.app.page(120).unwrap().plain();
-    let a = page.find("Strategy A is under way.").expect(&page);
-    let b = page.find("Strategy B is under way.").expect(&page);
-    let infos = agent.thread.infos();
-    let a_key = infos
-        .iter()
-        .find(|i| i.key.call.as_ref().is_some_and(|call| call == "toolu_a"))
-        .unwrap()
-        .key
-        .parent();
-    let b_key = infos
-        .iter()
-        .find(|i| i.key.call.as_ref().is_some_and(|call| call == "toolu_b"))
-        .unwrap()
-        .key
-        .parent();
-    assert_eq!(
-        a < b,
-        infos.iter().position(|i| i.key == a_key) < infos.iter().position(|i| i.key == b_key)
-    );
-    assert!(!o.screen.text().contains("Runs "));
-    capture("agent-thread", &o.screen.text());
-    assert_eq!(o.path(), 0);
+    let a = o.node("Strategy A");
+    let b = o.node("Strategy B");
+    assert_eq!((a.agent, b.agent), (o.optimizer, o.optimizer));
+    assert_ne!(a.run, b.run);
+    let tree = o.screen.text();
+    assert!(tree.contains(&format!("continues {}", a.run)), "{tree}");
+    capture("agents-two-runs", &tree);
+
+    o.open_node("Strategy B");
+    let text = o.screen.wait_for("Strategy B's run", |s| {
+        s.contains("Strategy B is under way.")
+    });
+    assert!(!text.contains("Strategy A is under way."), "{text}");
+    assert!(!text.contains("Runs "), "{text}");
+    capture("agent-thread", &text);
     assert!(
         o.screen
-            .select(&Target::Subagent(format!("{a_key}:subagent:toolu_a")))
+            .select(&Target::Subagent(format!("{b}:subagent:toolu_b")))
     );
     o.screen.press(KeyCode::Enter);
-    let child = o.screen.wait_for("the selected subagent opens", |s| {
-        s.contains("The index is on the id column.")
+    let child = o.screen.wait_for("the subagent opens over the run", |s| {
+        s.contains("The hash is on the email column.")
     });
     capture("thread-subagent", &child);
-    assert_eq!(o.path(), 1);
+    assert_eq!(o.depth(), 2);
+    assert_eq!(o.shown(), Some(b.child("toolu_b")));
     o.screen.press(KeyCode::Esc);
-    assert_eq!(o.path(), 0);
+    assert_eq!(o.shown(), Some(b.clone()));
+    o.screen
+        .wait_for("the run again", |s| s.contains("Strategy B is under way."));
+    o.screen.press(KeyCode::Esc);
+    assert_eq!(o.depth(), 0);
+
+    o.open_node("Strategy A");
+    let text = o.screen.wait_for("Strategy A's run", |s| {
+        s.contains("Strategy A is under way.")
+    });
+    assert!(!text.contains("Strategy B is under way."), "{text}");
     assert!(
         o.screen
-            .tui
-            .app
-            .project_ui()
-            .unwrap()
-            .agent
-            .as_ref()
-            .unwrap()
-            .thread
-            .pinned_run()
-            .is_none()
+            .select(&Target::Subagent(format!("{a}:subagent:toolu_a")))
     );
-    for (key, name, marker) in [
-        ('k', "agent-skills", "LIBRARY SKILLS"),
-        ('g', "agent-events", "events"),
-    ] {
+    o.screen.press(KeyCode::Enter);
+    o.screen.wait_for("its own subagent opens", |s| {
+        s.contains("The index is on the id column.")
+    });
+    o.screen.press(KeyCode::Esc);
+    for key in ['k', 'g'] {
         o.screen.press(KeyCode::Char(key));
-        let text = o.screen.wait_for(name, |s| s.contains(marker));
-        capture(name, &text);
+        assert_eq!(o.shown(), Some(a.clone()));
     }
-    o.screen.press(KeyCode::Char('h'));
     o.screen.press(KeyCode::Char('T'));
     o.screen.type_text("Review the current strategy");
     o.screen.press(KeyCode::Enter);
     o.screen.press(KeyCode::Char('t'));
     o.screen
-        .wait_for("the current task received its comment", |s| {
-            s.contains("Review the current strategy")
+        .wait_for("the run's task received its comment", |s| {
+            s.contains("Review the current strategy") && s.contains("Strategy A")
         });
-    o.screen.tui.app.set_tab(Tab::Team);
-    o.screen.tui.app.open_agent(o.optimizer);
+    o.screen.tui.app.set_tab(Tab::Agents);
+    assert_eq!(o.shown(), Some(a.clone()));
+    o.screen.press(KeyCode::Esc);
+    o.open_node("Strategy B");
     o.screen.press(KeyCode::Char('i'));
     o.screen.type_text("Prioritize the index scan");
     o.screen.press(KeyCode::Enter);
     o.screen
-        .wait_for("the agent thread received the steering message", |s| {
+        .wait_for("the run received the steering message", |s| {
             s.contains("Input · A message from the builder.")
         });
     let delivered = o
@@ -345,10 +280,4 @@ fn two_runs_share_one_thread_and_an_earlier_card_opens_its_own_child() {
                     && text.contains("Prioritize the index scan"))),
         "{delivered:#?}"
     );
-    let project_lead = project.project().unwrap().lead;
-    o.screen.tui.app.open_agent(project_lead);
-    let table = o
-        .screen
-        .wait_for("project lead table", |s| s.contains("Optimizer"));
-    capture("agent-chief", &table);
 }

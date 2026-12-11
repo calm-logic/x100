@@ -330,7 +330,7 @@ fn there_is_no_held_tab_and_a_and_d_type_letters_in_the_chat() {
     let text = screen.wait_for("the first approval", |t| t.contains("Approval · 1 of 3"));
     let tabs = text
         .lines()
-        .find(|l| l.contains("Chat") && l.contains("Team"))
+        .find(|l| l.contains("Chat") && l.contains("Agents"))
         .expect("the tab bar");
     assert!(!tabs.contains("Held"), "{tabs}");
     assert_eq!(Tab::from_name("Held"), None);

@@ -7,7 +7,7 @@ use gpui::{
     StrikethroughStyle, UnderlineStyle, Window, div, prelude::*,
 };
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
-use x100_core::id::{AgentId, CommentId, EvidenceId, FileId, MessageId, TaskId};
+use x100_core::id::{AgentId, CommentId, EvidenceId, FileId, MessageId, RunId, TaskId};
 
 use crate::{select, theme};
 
@@ -26,6 +26,7 @@ pub enum Ref {
     Message(MessageId),
     File(FileId),
     Evidence(EvidenceId),
+    Run(RunId),
 }
 
 impl Ref {
@@ -43,18 +44,21 @@ impl Ref {
             Ref::File(token.parse().ok()?)
         } else if prefix == EvidenceId::PREFIX {
             Ref::Evidence(token.parse().ok()?)
+        } else if prefix == RunId::PREFIX {
+            Ref::Run(token.parse().ok()?)
         } else {
             return None;
         })
     }
 
-    const PREFIXES: [&str; 6] = [
+    const PREFIXES: [&str; 7] = [
         TaskId::PREFIX,
         AgentId::PREFIX,
         CommentId::PREFIX,
         MessageId::PREFIX,
         FileId::PREFIX,
         EvidenceId::PREFIX,
+        RunId::PREFIX,
     ];
 }
 
@@ -678,6 +682,7 @@ mod tests {
                 Ref::Message(_) => "the project lead's message",
                 Ref::File(_) => "sketch.png",
                 Ref::Evidence(_) => "Screenshot evidence",
+                Ref::Run(_) => "Build the waitlist",
             };
             Some(Named {
                 name: name.into(),
@@ -734,6 +739,26 @@ mod tests {
                 .iter()
                 .any(|(r, h)| r.start == code && h.background_color.is_some()),
             "an id among other code is drawn as code"
+        );
+    }
+
+    #[test]
+    fn a_run_id_is_put_by_its_name_as_a_link_to_that_run() {
+        let run = "run_01JC6Q4ZB0Q1V7XK4N5W1D8M3H";
+        let name = |r: Ref| -> Option<Named> {
+            matches!(r, Ref::Run(_)).then(|| Named {
+                name: "Build the waitlist".into(),
+                color: theme::link().into(),
+            })
+        };
+        let md = Markdown::parse_naming(&format!("See {run} for it."), &name);
+        let Block::Paragraph(p) = &md.blocks()[0] else {
+            panic!("a paragraph")
+        };
+        assert_eq!(p.text, "See Build the waitlist for it.");
+        assert_eq!(
+            p.links,
+            [(4..22, Link::Ref(Ref::Run(run.parse().unwrap())))]
         );
     }
 

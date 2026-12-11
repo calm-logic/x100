@@ -24,7 +24,10 @@ pub fn header(c: &Ctx, t: &ThreadUi) -> Vec<Line<'static>> {
     }
     if let Some(info) = root.as_ref().and_then(|r| t.info(r)) {
         let h = tv::header(c.p, c.d, info);
-        out.push(spans(vec![span(clip(&h.meta, c.width), DIM)]));
+        out.push(spans(vec![span(
+            clip(&h.line(), c.width),
+            crate::page::BOLD,
+        )]));
     }
     if !t.path().is_empty() {
         let mut trail = vec![span("Thread ", DIM)];
@@ -204,7 +207,19 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
             }
         }
         Item::Group(g) => group(page, t, &shown.key, g, w),
-        Item::Delegated(call) => {
+        Item::Delegated(_, Some(run)) => {
+            let name = x100_client::team_view::run_label(c.p, run.run)
+                .unwrap_or_else(|| run.run.to_string());
+            page.row(
+                spans(vec![
+                    span("↗ Delegated ", DIM),
+                    span(clip(&name, w.saturating_sub(16)), crate::page::BOLD),
+                    span(" ›", DIM),
+                ]),
+                Target::Run(run.clone()),
+            );
+        }
+        Item::Delegated(call, None) => {
             let mut text = format!("↗ Delegated {}", call_line(call));
             if call.result.is_some() {
                 text.push_str(" · summary only");

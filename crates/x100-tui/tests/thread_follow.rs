@@ -10,7 +10,6 @@ use ratatui::crossterm::event::KeyCode;
 use scripted::{Plan, text, world};
 use x100_core::testing::FERNLEAF;
 use x100_core::thread::{Capture, ItemBody as Item, SubEnd, ThreadInfo, ThreadKey, ThreadState};
-use x100_tui::app::Tab;
 use x100_tui::page::Target;
 use x100_tui::remember::Remember;
 
@@ -28,8 +27,14 @@ fn open(world: scripted::World, width: u16, height: u16) -> Open {
     let client = scripted::start(&rt, &dir, &world);
     let mut screen = screen_on(&client, rt.handle(), Remember::none(), width, height);
     screen.tui.app.open_project(FERNLEAF);
-    screen.tui.app.set_tab(Tab::Team);
-    screen.tui.app.open_agent(world.agent);
+    let run = world
+        .infos
+        .iter()
+        .find(|i| !i.key.is_child())
+        .expect("a run")
+        .key
+        .clone();
+    screen.tui.app.open_run(run);
     Open {
         rt,
         _dir: dir,
@@ -43,8 +48,8 @@ fn arrived(o: &Open) -> usize {
         .tui
         .app
         .project_ui()
-        .and_then(|u| u.agent.as_ref())
-        .and_then(|a| a.thread.view())
+        .and_then(|u| u.run())
+        .and_then(|r| r.thread.view())
         .map_or(0, |v| v.blocks.len())
 }
 

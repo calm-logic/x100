@@ -629,7 +629,7 @@ its Gemini API key harness and its local Google login harness.
 
 **decided (owner, 2026-11-12)** x100 runs the builder's local agents on their own subscriptions, the way Orca,
 herdr and T3 Code do. Such a connection is the harness's own terminal interface, run in a terminal of its own. The
-builder reaches that terminal from the Team tab by opening the agent.
+builder reaches that terminal from the Agents tab by opening the run.
 
 **proposed** So each harness can be run in two ways, and the router treats them as two harnesses with their own
 models and prices. The terminal way is the default where a local login exists.
@@ -3279,7 +3279,7 @@ daemon watches what each agent's builds leave, in three steps.
 - **Measured after every turn.** When an agent's turn ends the project loop walks its build output off the
   project's writer lock, on the blocking pool, and records the result as `BuildOutputMeasured` when it changed.
   It is a fact folded into the agent's record (`AgentRecord::build_output`): its cargo target directories with
-  the disk each takes, largest first. The Team view's row, the app's agent row and the builder MCP's `team` say
+  the disk each takes, largest first. The terminal's connections list and the builder MCP's `team` say
   `builds 12.3 GB`, and `over the 30.0 GB cap` past the cap. The walk covers the agent's worktrees
   (`.x100/worktrees/<a>` and one for each task it ran at once) and each of its sandboxes' home and `/tmp`,
   to six levels, reading at most 4 million entries; past that the figure says `at least`. A cargo target is a
@@ -4354,10 +4354,10 @@ the model picker and chat thought headers, sidebar items, tab bar items, left-dr
 secondary actions) use `widgets::clickable` / `widgets::clickable_active`, resting at
 `theme::INTERACTIVE_IDLE_OPACITY` and brightening to full white on hover. The sidebar is resizable by dragging
 between it and the chat panel, shows each project's agent count as a number beside an agent icon, and opens
-Settings for every project from a gear icon in its bottom-left corner. The Team tab reads its rows from `x100_client::team_view`: the lineage of runs from the project lead, one indented row per run, named by its task's title (the project's name for a run that holds none). A row, and the `…` that shows the closed runs, act when pressed rather than on release: the list moves as runs open and close, and gpui drops a click whose element moved between press and release. Worker and project lead
+Settings for every project from a gear icon in its bottom-left corner. The Agents tab reads its tree from `x100_client::team_view::tree`: the lineage of runs from the project lead, one node per run, named by `team_view::label`. A node acts when pressed rather than on release: the tree moves as runs open and close, and gpui drops a click whose element moved between press and release. Worker and project lead
 conversations assemble run blocks and project messages with `x100_client::thread_view`. Task
-discussions use the same message block and scrolling list in the app. The worker header opens Skills
-and Events beside the thread, keeping the reader's place. A task link stays above the scrolling area.
+discussions use the same message block and scrolling list in the app. A run's header is one line,
+`thread_view::header(..).line()`, with its task a link.
 `agents.steer` records the builder's message and its inbox delivery in one append under the project writer. For the project lead it is a message in the project's chat, with its history, `@` paths and question tracking.
 The recipient's next turn reads the message and its attachment references through its usual inbox path.
 GPUI has no radial gradient, blur or rounded clip, so the glass's inside
@@ -4462,17 +4462,14 @@ Neither interface holds logic of its own beyond drawing and input.
   and `LogLines::raw_iter` exposes every row for audit. `x100 log` folds the history it reads at once; with
   `-f` it folds within each read, since a printed line cannot change. `x100 log --raw` prints every event, one
   line each, none folded or hidden, for audit.
-- Tabs: Chat, Team, Specs, Tasks, Budget, Log, Preview, Settings (plus Infra when linked). An agent opens to any depth, with
-  its agents, output, waits and jobs, and skills. A terminal connection's screen is drawn through
+- Tabs: Chat, Agents, Specs, Tasks, Budget, Log, Preview, Settings (plus Infra when linked). Any run opens from the
+  tree, with its thread, and its agent's waits and jobs under `w`. A terminal connection's screen is drawn through
   `vt100`, without its program's input box. A secret is typed masked and never drawn.
 - The last project and tab are kept in `x100-tui.state` beside the daemon's socket, and on Windows in
   `%LOCALAPPDATA%\x100`.
 - Single commands print one tab-separated record per line: `projects`, `new`, `send`, `chat`, `log`, `actions`,
   `approve`, `deny`. `chat` and `log` follow with `-f` and stop at `--until TEXT`. Exit codes: 0 done, 1 refused
   or failed, 2 usage, 3 no daemon, 4 timed out, 5 the daemon is another build.
-- The Team tree shows each agent's outline as a one-column glyph in its colour: 24-bit when `COLORTERM` says so,
-  the nearest of the 16 named colours otherwise, none with `NO_COLOR`. `l` on an agent's page changes the look.
-- `n` and `e` on an agent's skills page write a skill.
 - **As built (R6b).** `x100-client::roadmap` holds the Tasks tab's rows (`Roadmap`, from the fold and the
   builder's `Folding`) and a task's or a file's thread (`Thread`) for both interfaces, so neither works out
   which tasks show or what a thread says. See [The roadmap](#the-roadmap).
@@ -4492,11 +4489,27 @@ Neither interface holds logic of its own beyond drawing and input.
   30 s. The interfaces keep drawing, input mapping, invalidation and the raw terminal, and each adds one guard
   before an older page: the app reads none after a failed read until the reader scrolls to the top again, the
   terminal none while the raw terminal is shown.
+- **As built (K6b, 2026-12-10).** The Agents tab replaces the Team tab in both clients. `x100-client::team_view`
+  builds the tree (`tree`, with the set of folded runs the client keeps for the session) from the fold's run rows,
+  the same rows `runs.list` returns, and names each run (`label`, `run_label`). `ThreadController::for_run` scopes
+  a controller to one run: its listing keeps only that run's threads and it never moves to another run, so a
+  node, a side panel and a terminal view each show exactly the run they opened. `thread_view::Item::Delegated`
+  carries the run an x100 `delegate` call started (`delegated_run`, read from the call's result), so the row
+  links to it. In the app, `ThreadPane` has three hosts: the lead's chat (agent-scoped, following the lead), the
+  side panel and the Agents tab (run-scoped). It emits `PaneEvent`s (open a run, a task or a reference) that its
+  host routes: the chat to the side panel, the side panel to its own stack, the Agents tab in place.
+  `side::SidePanel` holds a stack of at most eight runs and tasks, drawn between the chat and the main panel at
+  32% of the width, with back, close and "Open in Agents". `markdown::Ref::Run` makes a `run_` id a link like an
+  `agt_` id; both open the run's thread. The terminal keeps a stack of `RunUi`, each a `ThreadUi` for one run and
+  the tab and place it was opened from: Enter on a subagent, a delegation, a run in a task's thread or a message
+  naming a run pushes one, and Esc pops it. Folded nodes are kept per project in `App::collapsed`.
+  **proposed (K6b)** The panel's depth of eight and share of 32%, and opening a subagent in the terminal as a new
+  view on the stack rather than in place.
 - **The clients' modules (K6a).** No source file of `x100-client`, `x100-app` or `x100-tui` is over 1,000 lines.
   `x100-client::thread_view` keeps the rows of a thread and has `group` (work groups and their call lines) and
   `runs` (the run listing, headers, foots and subagent states); `wording` has `actions`, `leases`, `project`
   (settings, project setup and jobs) and `tasks`. In the app, `settings` has `connect` (the harness connect form)
-  and `draw`; `tasks`, `chat/model_picker` and `team/threads` each have a `draw`; `select` has `text` (selectable
+  and `draw`; `tasks`, `chat/model_picker` and `agents/threads` each have a `draw`; `select` has `text` (selectable
   text) and `input` has `field` (the text field element).
 - Settings has Integrations, the project's Homebox link and Deploy now. The Homebox key is typed masked. GitHub's
   sign-in by code is offered where the daemon offers it and is untested.

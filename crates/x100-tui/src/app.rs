@@ -7,7 +7,6 @@ use x100_core::file::FileRef;
 use x100_core::fold::ProjectPart;
 use x100_core::id::{AgentId, CredentialRef, ProjectId};
 use x100_core::spec::{SpecList, SpecText};
-use x100_proto::Skills;
 
 use crate::input::Input;
 use crate::logfeed::{CATCH_UP, LogFeed, PAGE, Read};
@@ -18,7 +17,7 @@ use crate::thread::ThreadUi;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Tab {
     Chat,
-    Team,
+    Agents,
     Specs,
     Tasks,
     Budget,
@@ -29,7 +28,7 @@ pub enum Tab {
 
 pub const TABS: [Tab; 8] = [
     Tab::Chat,
-    Tab::Team,
+    Tab::Agents,
     Tab::Specs,
     Tab::Tasks,
     Tab::Budget,
@@ -42,7 +41,7 @@ impl Tab {
     pub fn name(self) -> &'static str {
         match self {
             Tab::Chat => "Chat",
-            Tab::Team => "Team",
+            Tab::Agents => "Agents",
             Tab::Specs => "Specs",
             Tab::Tasks => "Tasks",
             Tab::Budget => "Budget",
@@ -60,7 +59,7 @@ impl Tab {
         matches!(
             (self, part),
             (Tab::Chat, ProjectPart::Chat | ProjectPart::HeldActions)
-                | (Tab::Team, ProjectPart::Team)
+                | (Tab::Agents, ProjectPart::Team)
                 | (Tab::Specs, ProjectPart::Specs)
                 | (Tab::Tasks, ProjectPart::Tasks | ProjectPart::Files)
                 | (Tab::Budget, ProjectPart::Budget)
@@ -106,7 +105,6 @@ pub enum Then {
     TakeBack(std::path::PathBuf),
     DecisionProvider,
     DecisionKey(x100_core::decision::DecisionProvider),
-    Agent(crate::agent_edits::SkillAsked),
     Integration(crate::integrations::Asked),
     LineComment {
         task: x100_core::id::TaskId,
@@ -151,22 +149,12 @@ pub struct ReviewUi {
 
 pub const ON_THE_NEWEST: usize = usize::MAX / 4;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AgentMode {
-    Children,
-    Thread,
-    Waits,
-    Skills,
-    Events,
-}
-
-pub struct AgentUi {
-    pub id: AgentId,
-    pub mode: AgentMode,
-    pub chosen: bool,
-    pub idle_expanded: bool,
+pub struct RunUi {
+    pub key: x100_core::thread::ThreadKey,
+    pub from: Tab,
+    pub below: (usize, usize),
+    pub waits: bool,
     pub thread: ThreadUi,
-    pub skills: Option<Result<Skills, String>>,
 }
 
 #[derive(Debug, Default)]
@@ -187,9 +175,8 @@ pub struct ProjectUi {
     pub attachments: Vec<FileRef>,
     pub specs: SpecsUi,
     pub leases: bool,
-    pub agent: Option<AgentUi>,
+    pub runs: Vec<RunUi>,
     pub lead_thread: Option<ThreadUi>,
-    pub back: Vec<AgentId>,
     pub log: LogFeed,
     pub wants_older: bool,
     pub task_runs: Vec<x100_core::thread::ThreadInfo>,
@@ -215,9 +202,8 @@ impl ProjectUi {
             attachments: Vec::new(),
             specs: SpecsUi::default(),
             leases: false,
-            agent: None,
+            runs: Vec::new(),
             lead_thread: None,
-            back: Vec::new(),
             log: LogFeed::default(),
             wants_older: false,
             reveal: false,
@@ -230,6 +216,16 @@ impl ProjectUi {
             review: None,
             stack: StackUi::default(),
         }
+    }
+
+    pub fn threads_mut(&mut self) -> impl Iterator<Item = &mut ThreadUi> {
+        self.lead_thread
+            .iter_mut()
+            .chain(self.runs.iter_mut().map(|r| &mut r.thread))
+    }
+
+    pub fn run(&self) -> Option<&RunUi> {
+        self.runs.last().filter(|_| self.tab == Tab::Agents)
     }
 
     pub fn open_thread(&self) -> Option<x100_core::comment::Target> {
@@ -272,6 +268,7 @@ pub struct App {
     pub room: Option<x100_proto::MachineRoom>,
     pub needs: crate::needs::Needs,
     pub roadmaps: HashMap<ProjectId, x100_client::roadmap::Folding>,
+    pub collapsed: HashMap<ProjectId, BTreeSet<x100_core::id::RunId>>,
     pub copies: Vec<String>,
     pub clock: std::sync::Arc<dyn x100_core::time::Clock>,
 }
@@ -299,6 +296,7 @@ impl App {
             room: None,
             needs: Default::default(),
             roadmaps: HashMap::new(),
+            collapsed: HashMap::new(),
             copies: Vec::new(),
             clock: std::sync::Arc::new(crate::clock::WallClock),
         };
@@ -353,17 +351,19 @@ impl App {
         else {
             return;
         };
-        let token = self.fresh_token();
-        let mut thread = ThreadUi::open(
-            self.client.clone(),
-            id,
-            project_lead,
-            token,
-            self.tx.clone(),
-            self.handle.clone(),
-        );
+        let mut thread = ThreadUi::open(self.linked(id), project_lead);
         thread.follow_lead();
         self.project_ui_mut().unwrap().lead_thread = Some(thread);
+    }
+
+    pub(crate) fn linked(&mut self, project: ProjectId) -> crate::thread::Linked {
+        crate::thread::Linked {
+            client: self.client.clone(),
+            project,
+            token: self.fresh_token(),
+            tx: self.tx.clone(),
+            handle: self.handle.clone(),
+        }
     }
 
     pub fn project_ui(&self) -> Option<&ProjectUi> {
@@ -517,11 +517,6 @@ impl App {
             } => self.diff_arrived(project, task, page, result),
             Msg::Specs { project, result } => self.specs_arrived(project, result),
             Msg::SpecText { project, result } => self.spec_text_arrived(project, result),
-            Msg::Skills { agent, result } => {
-                if let Some(a) = self.agent_ui_mut(agent) {
-                    a.skills = Some(result.map_err(|e| e.to_string()));
-                }
-            }
             Msg::Threads { token, result } => {
                 let client = self.client.clone();
                 if let Some((t, project)) = self.thread_mut(token) {
@@ -600,39 +595,23 @@ impl App {
         }
     }
 
-    fn agent_ui_mut(&mut self, agent: AgentId) -> Option<&mut AgentUi> {
-        self.project_ui_mut()?
-            .agent
-            .as_mut()
-            .filter(|a| a.id == agent)
-    }
-
     fn thread_mut(&mut self, token: u64) -> Option<(&mut ThreadUi, ProjectId)> {
         let ui = self.project_ui_mut()?;
         let id = ui.id;
-        if ui.lead_thread.as_ref().is_some_and(|t| t.token() == token) {
-            return ui.lead_thread.as_mut().map(|t| (t, id));
-        }
-        ui.agent
-            .as_mut()
-            .map(|a| &mut a.thread)
-            .filter(|o| o.token() == token)
-            .map(|o| (o, id))
+        ui.threads_mut()
+            .find(|t| t.token() == token)
+            .map(|t| (t, id))
     }
 
     pub fn on_change(&mut self, change: &Change) {
         self.refresh_needs();
         self.ensure_lead();
         self.review_stale();
-        let client = self.client.clone();
         match change {
             Change::Reset => {
                 self.sync_homebox_projects();
-                if let Some(a) = self.project_ui_mut().and_then(|u| u.agent.as_mut()) {
-                    a.thread.relist();
-                }
                 if let Some(ui) = self.project_ui_mut() {
-                    if let Some(t) = &mut ui.lead_thread {
+                    for t in ui.threads_mut() {
                         t.relist();
                     }
                     ui.log.reset();
@@ -655,26 +634,10 @@ impl App {
                     }
                 }
                 let id = ui.id;
-                if changes.parts.contains(&x100_core::fold::ProjectPart::Team)
-                    && let Some(t) = &mut ui.lead_thread
-                {
-                    t.relist();
-                }
-                if let Some(a) = &mut ui.agent {
-                    if changes.parts.contains(&x100_core::fold::ProjectPart::Team) {
-                        a.thread.relist();
+                if changes.parts.contains(&x100_core::fold::ProjectPart::Team) {
+                    for t in ui.threads_mut() {
+                        t.relist();
                     }
-                    client.with_state(|s| {
-                        if let Some(p) = s.projects.get(&id)
-                            && !a.chosen
-                        {
-                            a.mode = if p.project().is_some_and(|project| project.lead != a.id) {
-                                AgentMode::Thread
-                            } else {
-                                AgentMode::Children
-                            };
-                        }
-                    });
                 }
                 self.sync_log_for(id);
             }

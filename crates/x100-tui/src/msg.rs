@@ -1,11 +1,10 @@
 use x100_client::ClientError;
 use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::file::FileRef;
-use x100_core::id::{AgentId, ProjectId};
+use x100_core::id::ProjectId;
 use x100_core::run::Lease;
 use x100_core::terminal::Chunk;
 use x100_core::thread::{ThreadInfo, ThreadItem, ThreadKey};
-use x100_proto::Skills;
 
 use crate::logfeed::Read;
 
@@ -76,10 +75,6 @@ pub enum Msg {
     SpecText {
         project: ProjectId,
         result: Result<x100_core::spec::SpecText, ClientError>,
-    },
-    Skills {
-        agent: AgentId,
-        result: Result<Skills, ClientError>,
     },
     Started(Result<ProjectId, ClientError>),
     Uploaded(FileRef),

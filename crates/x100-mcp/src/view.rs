@@ -775,7 +775,7 @@ pub fn inbox(s: &Snapshot) -> String {
 }
 
 pub fn team(p: &ProjectState, d: &DaemonState) -> String {
-    let (rows, _) = x100_client::team_view::hierarchy(p, true);
+    let rows = x100_client::team_view::tree(p, &Default::default());
     if rows.is_empty() {
         return "No team yet.".into();
     }
@@ -803,7 +803,7 @@ pub fn team(p: &ProjectState, d: &DaemonState) -> String {
             out,
             "{}{} · {} {} · run {} · {}{lease}{builds}",
             "  ".repeat(row.depth),
-            row.title,
+            row.label,
             row.name,
             row.agent,
             row.run,

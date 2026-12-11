@@ -6,7 +6,7 @@ use x100_client::thread_controller::{self as tc, Adapter, Delivery, Synced, Thre
 use x100_client::thread_view::{self as tv, Item, Part, Shown, call_input, call_line, call_output};
 use x100_client::{Change, Client};
 use x100_core::fold::ProjectPart;
-use x100_core::id::{AgentId, ProjectId};
+use x100_core::id::{AgentId, ProjectId, TaskId};
 use x100_core::thread::{ThreadAddress, ThreadInfo, ThreadItem, ThreadKey};
 use x100_proto::ListThreads;
 
@@ -18,6 +18,20 @@ use crate::session::{Session, SessionEvent};
 use crate::term::{Sizing, TerminalView};
 
 const OPEN_CHARS: usize = 6_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Host {
+    Chat,
+    Side,
+    Agents,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PaneEvent {
+    Open(ThreadKey),
+    OpenTask(TaskId),
+    OpenRef(crate::markdown::Ref),
+}
 
 struct Io<'a, 'b> {
     client: Client,
@@ -104,10 +118,8 @@ pub struct ThreadPane {
     project: ProjectId,
     controller: ThreadController<Task<()>>,
     dirty: bool,
-    chat: Option<(
-        Entity<crate::chat::Composer>,
-        gpui::WeakEntity<crate::tabs::MainPanel>,
-    )>,
+    host: Host,
+    chat: Option<Entity<crate::chat::Composer>>,
     drawn: Vec<Drawn>,
     markdown: HashMap<String, (String, Markdown)>,
     list: ListState,
@@ -119,11 +131,44 @@ pub struct ThreadPane {
     _subscriptions: [Subscription; 2],
 }
 
+impl gpui::EventEmitter<PaneEvent> for ThreadPane {}
+
 impl ThreadPane {
-    pub fn new(
+    pub fn lead(
         session: Entity<Session>,
         project: ProjectId,
         agent: AgentId,
+        composer: Entity<crate::chat::Composer>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut pane = Self::with(
+            session,
+            project,
+            ThreadController::new(agent),
+            Host::Chat,
+            cx,
+        );
+        pane.chat = Some(composer);
+        let mut io = pane.io(cx);
+        pane.controller.follow_lead(&mut io);
+        pane
+    }
+
+    pub fn run(
+        session: Entity<Session>,
+        project: ProjectId,
+        key: ThreadKey,
+        host: Host,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::with(session, project, ThreadController::for_run(key), host, cx)
+    }
+
+    fn with(
+        session: Entity<Session>,
+        project: ProjectId,
+        controller: ThreadController<Task<()>>,
+        host: Host,
         cx: &mut Context<Self>,
     ) -> Self {
         let subscription = cx.subscribe(&session, move |this, _, event, cx| {
@@ -162,7 +207,8 @@ impl ThreadPane {
         let mut pane = Self {
             session,
             project,
-            controller: ThreadController::new(agent),
+            controller,
+            host,
             chat: None,
             dirty: true,
             drawn: Vec::new(),
@@ -181,6 +227,21 @@ impl ThreadPane {
 
     pub fn agent(&self) -> AgentId {
         self.controller.agent()
+    }
+
+    pub fn host(&self) -> Host {
+        self.host
+    }
+
+    pub fn opened(&self) -> Option<ThreadKey> {
+        let run = self.controller.only()?;
+        Some(
+            self.controller
+                .path()
+                .last()
+                .cloned()
+                .unwrap_or_else(|| ThreadKey::run(self.agent(), run)),
+        )
     }
 
     pub fn renders(&self) -> usize {
@@ -299,6 +360,12 @@ impl ThreadPane {
             .map(|d| d.shown.key.clone())
             .unwrap_or_default();
         let runs = self.runs(cx);
+        if self.host != Host::Agents {
+            if let Some(child) = self.controller.child_key(&row, call, &runs) {
+                cx.emit(PaneEvent::Open(child));
+            }
+            return;
+        }
         if self.controller.open_child(&row, call, &runs) {
             self.sync(cx);
             cx.notify();
@@ -451,18 +518,6 @@ impl ThreadPane {
         });
     }
 
-    pub fn for_chat(
-        &mut self,
-        composer: Entity<crate::chat::Composer>,
-        main: gpui::WeakEntity<crate::tabs::MainPanel>,
-        cx: &mut Context<Self>,
-    ) {
-        self.chat = Some((composer, main));
-        self.dirty = true;
-        let mut io = self.io(cx);
-        self.controller.follow_lead(&mut io);
-    }
-
     fn rebuild(&mut self, cx: &gpui::App) {
         if !std::mem::take(&mut self.dirty) {
             return;
@@ -558,13 +613,19 @@ impl ThreadPane {
         self.drawn = next;
     }
 
-    fn markdown(&mut self, key: &str, text: &str) -> &Markdown {
-        let entry = self
-            .markdown
-            .entry(key.to_owned())
-            .or_insert_with(|| (text.to_owned(), Markdown::parse(text)));
+    fn markdown(&mut self, key: &str, text: &str, cx: &gpui::App) -> &Markdown {
+        let (session, project) = (&self.session, self.project);
+        let entry = self.markdown.entry(key.to_owned()).or_insert_with(|| {
+            (
+                text.to_owned(),
+                crate::refs::parse(session, project, text, cx),
+            )
+        });
         if entry.0 != text {
-            *entry = (text.to_owned(), Markdown::parse(text));
+            *entry = (
+                text.to_owned(),
+                crate::refs::parse(session, project, text, cx),
+            );
         }
         &entry.1
     }
@@ -612,7 +673,7 @@ impl ThreadPane {
                             vec![]
                         },
                     },
-                    Item::Delegated(t) => ItemShown {
+                    Item::Delegated(t, _) => ItemShown {
                         kind: "delegated",
                         text: format!("Delegated {}", call_line(t)),
                         open: vec![],
@@ -698,8 +759,19 @@ impl ThreadPane {
         let key = self.shown_key(cx)?;
         let info = self.controller.info(&key)?;
         self.session.read(cx).project(self.project, |p, d| {
-            x100_client::thread_view::header(p, d, info).title
+            x100_client::thread_view::header(p, d, info).line()
         })
+    }
+
+    pub fn delegated_runs(&self) -> Vec<(usize, ThreadKey)> {
+        self.drawn
+            .iter()
+            .enumerate()
+            .filter_map(|(i, d)| match &d.shown.item {
+                Item::Delegated(_, Some(run)) => Some((i, run.clone())),
+                _ => None,
+            })
+            .collect()
     }
 
     pub fn item_keys(&self) -> Vec<String> {

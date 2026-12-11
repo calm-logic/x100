@@ -1,7 +1,7 @@
 use ratatui::text::Line;
 
-use crate::app::{AgentMode, App, ProjectUi, Tab};
-use crate::page::{DIM, Page};
+use crate::app::{App, ProjectUi, Tab};
+use crate::page::Page;
 use crate::views::{self, Ctx};
 
 pub fn follows_end(ui: &ProjectUi) -> bool {
@@ -9,7 +9,7 @@ pub fn follows_end(ui: &ProjectUi) -> bool {
         Tab::Chat => true,
         Tab::Tasks if ui.review.is_some() => false,
         Tab::Tasks | Tab::Specs => ui.open_thread().is_some(),
-        Tab::Team => matches!(&ui.agent, Some(a) if a.mode == AgentMode::Thread),
+        Tab::Agents => ui.run().is_some_and(|r| !r.waits),
         _ => false,
     }
 }
@@ -19,7 +19,7 @@ impl App {
         let Some(ui) = self.project_ui() else {
             return Vec::new();
         };
-        let (Tab::Team, Some(agent)) = (ui.tab, &ui.agent) else {
+        let Some(run) = ui.run() else {
             return Vec::new();
         };
         self.client.with_state(|s| {
@@ -31,41 +31,7 @@ impl App {
                 d: &s.daemon,
                 width,
             };
-            let mut lines = if agent.mode == AgentMode::Children {
-                Vec::new()
-            } else {
-                views::team::header(&c, agent.id)
-            };
-            let modes = [
-                (AgentMode::Children, "c agents"),
-                (AgentMode::Thread, "h thread"),
-                (AgentMode::Waits, "w waits and jobs"),
-                (AgentMode::Skills, "k skills"),
-                (AgentMode::Events, "g events"),
-            ];
-            let bar = modes
-                .iter()
-                .map(|(m, name)| {
-                    if *m == agent.mode {
-                        format!("[{name}]")
-                    } else {
-                        format!(" {name} ")
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join(" ");
-            lines.push(Line::styled(bar, DIM));
-            if agent.mode == AgentMode::Thread {
-                lines.push(Line::styled("i message agent", DIM));
-                if let Some(task) = c.p.current_task(agent.id) {
-                    lines.push(Line::styled(
-                        format!("t open task · T message task · {}", task.task.title),
-                        DIM,
-                    ));
-                }
-                lines.extend(views::thread::header(&c, &agent.thread));
-            }
-            lines
+            views::thread::header(&c, &run.thread)
         })
     }
 
@@ -82,16 +48,14 @@ impl App {
             };
             match ui.tab {
                 Tab::Chat => views::chat::page(&c, ui.lead_thread.as_ref()),
-                Tab::Team => match &ui.agent {
-                    None if ui.leases => views::team::leases(&c),
-                    None => views::team::page(&c),
-                    Some(a) => match a.mode {
-                        AgentMode::Children => views::team::children(&c, a.id, a.idle_expanded),
-                        AgentMode::Thread => views::thread::page(&c, &a.thread),
-                        AgentMode::Waits => views::team::waits(&c, a.id),
-                        AgentMode::Skills => views::agent::skills(&c, &a.skills),
-                        AgentMode::Events => views::agent::events(&c, a.id),
-                    },
+                Tab::Agents => match ui.run() {
+                    None if ui.leases => views::agents::leases(&c),
+                    None => views::agents::page(
+                        &c,
+                        &self.collapsed.get(&ui.id).cloned().unwrap_or_default(),
+                    ),
+                    Some(r) if r.waits => views::agents::waits(&c, r.key.agent),
+                    Some(r) => views::thread::page(&c, &r.thread),
                 },
                 Tab::Tasks if ui.review.is_some() => {
                     views::review::page(&c, ui.review.as_ref().expect("open"))

@@ -6,7 +6,7 @@ use tokio::net::UnixListener;
 use tokio::sync::{broadcast, mpsc};
 use x100_client::{Client, Options};
 use x100_core::fold::{DaemonState, ProjectState};
-use x100_core::id::{AgentId, RunId};
+use x100_core::id::RunId;
 use x100_core::testing::{FERNLEAF, START, daemon_log, fernleaf};
 use x100_core::thread::{
     Capture, ItemBody as Item, Pos, ThreadInfo, ThreadItem as Row, ThreadKey, ThreadKind,
@@ -28,7 +28,6 @@ pub enum Plan {
 
 pub struct World {
     pub snapshot: Snapshot,
-    pub agent: AgentId,
     pub infos: Vec<ThreadInfo>,
     pub rows: HashMap<ThreadKey, Vec<Row>>,
     pub plans: Mutex<HashMap<ThreadKey, VecDeque<Plan>>>,
@@ -95,7 +94,6 @@ pub fn world(runs: usize) -> (World, Vec<ThreadKey>) {
                 daemon,
                 projects: BTreeMap::from([(FERNLEAF, project)]),
             },
-            agent: f.research,
             infos,
             rows: HashMap::new(),
             plans: Mutex::new(HashMap::new()),

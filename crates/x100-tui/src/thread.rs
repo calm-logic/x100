@@ -147,6 +147,14 @@ impl Adapter for Link {
 
 pub type Controller = ThreadController<AbortOnDropHandle<()>>;
 
+pub struct Linked {
+    pub client: Client,
+    pub project: ProjectId,
+    pub token: u64,
+    pub tx: UnboundedSender<Msg>,
+    pub handle: tokio::runtime::Handle,
+}
+
 pub struct ThreadUi {
     controller: Controller,
     link: Link,
@@ -165,16 +173,24 @@ impl std::ops::Deref for ThreadUi {
 }
 
 impl ThreadUi {
-    pub fn open(
-        client: Client,
-        project: ProjectId,
-        agent: AgentId,
-        token: u64,
-        tx: UnboundedSender<Msg>,
-        handle: tokio::runtime::Handle,
-    ) -> ThreadUi {
+    pub fn open(link: Linked, agent: AgentId) -> ThreadUi {
+        ThreadUi::with(link, ThreadController::new(agent))
+    }
+
+    pub fn run(link: Linked, key: ThreadKey) -> ThreadUi {
+        ThreadUi::with(link, ThreadController::for_run(key))
+    }
+
+    fn with(link: Linked, controller: Controller) -> ThreadUi {
+        let Linked {
+            client,
+            project,
+            token,
+            tx,
+            handle,
+        } = link;
         let mut ui = ThreadUi {
-            controller: ThreadController::new(agent),
+            controller,
             link: Link {
                 client,
                 tx,
@@ -259,19 +275,9 @@ impl ThreadUi {
             .older_arrived(key, result.map_err(|e| e.to_string()));
     }
 
-    pub fn open_child(&mut self, row: &str, call: &str, p: &ProjectState, d: &DaemonState) {
-        let runs = self.controller.runs(p);
-        if self.controller.open_child(row, call, &runs) {
-            self.sync(p, d);
-        }
-    }
-
-    pub fn back(&mut self, p: &ProjectState, d: &DaemonState) -> bool {
-        if !self.controller.back() {
-            return false;
-        }
-        self.sync(p, d);
-        true
+    pub fn child_key(&self, row: &str, call: &str, p: &ProjectState) -> Option<ThreadKey> {
+        self.controller
+            .child_key(row, call, &self.controller.runs(p))
     }
 
     pub fn toggle(&mut self, key: &str) {

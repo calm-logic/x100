@@ -55,7 +55,7 @@ fn send(run: &Run, project: ProjectId, body: &str) {
 }
 
 #[test]
-fn the_team_tab_marks_a_reused_run_with_the_run_it_continues() {
+fn the_agents_tab_marks_a_reused_run_with_the_run_it_continues() {
     let run = Run::scripted(SCRIPT, &[]);
     let project = fernleaf(&run);
     send(&run, project, "Please.\nWRITE THE DOCS");
@@ -71,7 +71,7 @@ fn the_team_tab_marks_a_reused_run_with_the_run_it_continues() {
 
     let mut screen = run.tui_sized(Remember::none(), 160, 40);
     screen.tui.app.open_project(project);
-    screen.tui.app.set_tab(Tab::Team);
+    screen.tui.app.set_tab(Tab::Agents);
     let text = screen.wait_for("the reused run is marked", |s| {
         s.contains(&format!("continues {first}"))
     });
@@ -82,7 +82,7 @@ fn the_team_tab_marks_a_reused_run_with_the_run_it_continues() {
     assert!(line.contains("Document the new route"), "{text}");
     assert!(line.contains("Docs"), "{text}");
     assert_eq!(text.matches("continues").count(), 1, "{text}");
-    capture("team-reuse", &text);
+    capture("agents-reuse", &text);
 }
 
 #[test]

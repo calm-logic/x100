@@ -23,7 +23,7 @@ use x100_proto::{
     Bytes, Call, ErrorCode, Id, Message, Notice, Response, RpcError, Snapshot, SubscriptionId,
     TerminalNotice, ThreadList, ThreadNotice, ThreadSubscribed,
 };
-use x100_tui::app::{AgentMode, Tab};
+use x100_tui::app::Tab;
 use x100_tui::remember::Remember;
 
 const CLAUDE: &[u8] = include_bytes!("../../x100-app/tests/data/claude.raw");
@@ -218,7 +218,7 @@ async fn serve(listener: UnixListener, w: Arc<World>) {
 fn a_prompt_only_the_terminal_shows_is_reached_with_r() {
     let rt = common::test_runtime::runtime();
     let dir = tempfile::tempdir().unwrap();
-    let (w, research, _) = world();
+    let (w, research, lease) = world();
     let w = Arc::new(w);
     let socket = dir.path().join("x100d.sock");
     let client: Client = rt.block_on(async {
@@ -230,20 +230,11 @@ fn a_prompt_only_the_terminal_shows_is_reached_with_r() {
     });
     let mut screen = screen_on(&client, rt.handle(), Remember::none(), 160, 50);
     screen.tui.app.open_project(FERNLEAF);
-    screen.tui.app.set_tab(Tab::Team);
-    screen.tui.app.open_agent(research);
-    assert_eq!(
-        screen
-            .tui
-            .app
-            .project_ui()
-            .unwrap()
-            .agent
-            .as_ref()
-            .unwrap()
-            .mode,
-        AgentMode::Thread
-    );
+    screen
+        .tui
+        .app
+        .open_run(x100_core::thread::ThreadKey::run(research, lease.run));
+    assert_eq!(screen.tui.app.project_ui().unwrap().tab, Tab::Agents);
 
     let prompt = "Resume this session with:";
     let thread = screen.wait_for("the thread is shown", |s| {

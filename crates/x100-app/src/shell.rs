@@ -17,6 +17,7 @@ use crate::needs::NeedsView;
 use crate::select;
 use crate::session::{Aside, Link, Session, SessionEvent};
 use crate::settings::DaemonSettingsView;
+use crate::side::SidePanel;
 use crate::sidebar::Sidebar;
 use crate::tabs::MainPanel;
 use crate::theme;
@@ -24,6 +25,8 @@ use crate::theme;
 pub struct ProjectViews {
     pub chat: Entity<ChatView>,
     pub main: Entity<MainPanel>,
+    pub side: Entity<SidePanel>,
+    _side: Subscription,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -289,15 +292,19 @@ impl Render for Shell {
             let views = self.projects.entry(project).or_insert_with(|| {
                 let main = cx.new(|cx| MainPanel::new(session.clone(), project, cx));
                 let shown = main.downgrade();
+                let side = cx.new(|_| SidePanel::new(session.clone(), project, shown.clone()));
+                let beside = side.downgrade();
                 ProjectViews {
-                    chat: cx.new(|cx| ChatView::new(session, project, shown, window, cx)),
+                    chat: cx.new(|cx| ChatView::new(session, project, shown, beside, window, cx)),
                     main,
+                    _side: cx.observe(&side, |_, _, cx| cx.notify()),
+                    side,
                 }
             });
-            (views.chat.clone(), views.main.clone())
+            (views.chat.clone(), views.main.clone(), views.side.clone())
         });
         if let (
-            Some((_, main)),
+            Some((_, main, _)),
             Some(Pending {
                 project: p,
                 tab,
@@ -312,8 +319,8 @@ impl Render for Shell {
                 if let Some(tab) = tab {
                     m.open(tab, cx);
                 }
-                if agent.is_some() {
-                    m.team().update(cx, |t, cx| t.open(agent, cx));
+                if let Some(agent) = agent {
+                    m.agents().update(cx, |a, cx| a.open_agent(agent, cx));
                 }
                 if let Some(task) = review {
                     m.review(task, cx);
@@ -359,17 +366,24 @@ impl Render for Shell {
                     .get_or_insert_with(|| cx.new(|cx| NeedsView::new(session, shell.clone(), cx)));
                 body.child(needs.clone())
             }
-            Some((_, main))
+            Some((_, main, _))
                 if choosing_project && main.read(cx).open_tab() == crate::tabs::Tab::Preview =>
             {
                 body
             }
             None => body,
-            Some((chat, _)) if !self.started => {
+            Some((chat, _, _)) if !self.started => {
                 body.child(chat.cached(StyleRefinement::default().size_full()))
             }
-            Some((chat, main)) => {
+            Some((chat, main, side)) => {
                 let share = self.chat_share;
+                let beside = side.read(cx).is_open().then(|| {
+                    div()
+                        .h_full()
+                        .w(relative(crate::side::SHARE))
+                        .flex_none()
+                        .child(side.clone())
+                });
                 body.child(
                     div()
                         .debug_selector(|| "chat-panel".into())
@@ -378,6 +392,7 @@ impl Render for Shell {
                         .flex_none()
                         .child(chat.cached(StyleRefinement::default().size_full())),
                 )
+                .children(beside)
                 .child(
                     div()
                         .debug_selector(|| "main-panel".into())

@@ -245,7 +245,7 @@ fn the_page_shows_in_the_panel_follows_it_and_stops_with_the_window() {
     pump(&mut o.vcx);
     assert_eq!(o.commands(), want, "Back does nothing on the first page");
 
-    click(&mut o.vcx, "tab-Team");
+    click(&mut o.vcx, "tab-Agents");
     want.push(Command::Hide);
     o.wait_for_commands("another tab hides the page", &want);
     click(&mut o.vcx, "tab-Preview");

@@ -97,16 +97,15 @@ fn hints(app: &App) -> String {
                 Tab::Chat => {
                     "Enter sends · Ctrl-A attaches · Ctrl-Y copies a message · PgUp/PgDn scroll"
                 }
-                Tab::Team => match &ui.agent {
-                    Some(a) if a.mode == crate::app::AgentMode::Skills => {
-                        "Esc back · n new skill · e rewrite it · c h w m k g switch"
+                Tab::Agents => match ui.run() {
+                    Some(r) if r.waits => "Esc back · w the thread",
+                    Some(_) => {
+                        "Esc back · Enter opens a row, a subagent or a run · y copy · i message agent · t its task · T comment on it · w waits and jobs"
                     }
-                    Some(a) if a.mode == crate::app::AgentMode::Thread => {
-                        "Esc back · Enter opens a row or a subagent · y copy · i message agent · t its task · T comment on it · R raw terminal · c h w m k g switch"
-                    }
-                    Some(_) => "Esc back · c h w m k g switch what is shown",
                     None if ui.leases => "d agents",
-                    None => "Enter opens · d connections · S stop or start again · P pause",
+                    None => {
+                        "Enter opens a run · ←/→ fold · d connections · S stop or start again · P pause"
+                    }
                 },
                 Tab::Specs if ui.open_thread().is_some() => {
                     "c comment · y copy · ↑/↓ PgUp/PgDn scroll · Esc back"
@@ -388,15 +387,14 @@ impl App {
             .collect();
         frame.render_widget(Paragraph::new(lines), area);
 
-        let agent_thread = matches!(&ui.agent, Some(a) if a.mode == crate::app::AgentMode::Thread);
-        if ui.tab == Tab::Team && agent_thread {
+        if ui.run().is_some() {
             let id = ui.id;
             let client = self.client.clone();
-            if let (Some(a), Some(p)) = (
-                self.project_ui_mut().and_then(|u| u.agent.as_mut()),
+            if let (Some(r), Some(p)) = (
+                self.project_ui_mut().and_then(|u| u.runs.last_mut()),
                 client.project(id),
             ) {
-                a.thread.resize(&p, area.width, area.height);
+                r.thread.resize(&p, area.width, area.height);
             }
         }
     }
