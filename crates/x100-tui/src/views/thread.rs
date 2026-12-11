@@ -92,7 +92,7 @@ pub(super) fn timeline(c: &Ctx, t: &ThreadUi, lead_chat: bool) -> Page {
     let info = t.info(&key);
     let live = info.is_some_and(tv::live);
     if key.is_child() {
-        for shown in tv::items(view) {
+        for shown in tv::folded(tv::items(view), |k| t.is_open(k)) {
             item(&mut page, c, t, &shown, live);
         }
     } else {
@@ -117,7 +117,7 @@ pub(super) fn timeline(c: &Ctx, t: &ThreadUi, lead_chat: bool) -> Page {
         } else {
             rows
         };
-        for shown in shown_rows {
+        for shown in tv::folded(shown_rows, |k| t.is_open(k)) {
             item(&mut page, c, t, &shown, live);
         }
     }
@@ -201,6 +201,18 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
             }
         }
         Item::Group(g) => group(page, t, &shown.key, g, w),
+        Item::Fold(f) => open_row(
+            page,
+            w,
+            OpenRow {
+                key: &shown.key,
+                open: f.open,
+                indent: 0,
+                glyph: "≡",
+                text: &f.summary,
+                style: DIM,
+            },
+        ),
         Item::Delegated(_, Some(run)) => {
             let name = x100_client::team_view::run_label(c.p, run.run)
                 .unwrap_or_else(|| run.run.to_string());

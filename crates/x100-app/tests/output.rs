@@ -54,7 +54,8 @@ fn pane(vcx: &VisualTestContext, team: &Entity<AgentsView>) -> Entity<ThreadPane
         .expect("the agent's thread is shown")
 }
 
-fn items(vcx: &VisualTestContext, pane: &Entity<ThreadPane>) -> Vec<ItemShown> {
+fn items(vcx: &mut VisualTestContext, pane: &Entity<ThreadPane>) -> Vec<ItemShown> {
+    open_folds(vcx, pane);
     vcx.read(|cx| pane.read(cx).items_shown(cx))
 }
 
@@ -120,7 +121,7 @@ fn an_agent_three_levels_down_shows_its_thread_as_it_works() {
     let p = state(&client, project);
     let migrations = role(&p, "Migrations");
     assert_eq!(vcx.read(|cx| pane.read(cx).agent()), migrations);
-    let shown = items(&vcx, &pane);
+    let shown = items(&mut vcx, &pane);
     let kinds: Vec<&str> = shown.iter().map(|i| i.kind).collect();
     let order = ["input", "work"];
     let mut at = 0;
@@ -150,7 +151,7 @@ fn an_agent_three_levels_down_shows_its_thread_as_it_works() {
     team.update(&mut vcx, |_, cx| {
         pane.update(cx, |t, cx| t.toggle(&key, cx));
     });
-    let opened = items(&vcx, &pane);
+    let opened = items(&mut vcx, &pane);
     assert!(
         opened[work]
             .open
@@ -221,7 +222,7 @@ fn research_carries_on_in_the_same_run_after_a_change_of_connection() {
         let worked = shown.iter().rposition(|i| i.kind == "work");
         took_over.is_some() && worked > took_over && turn_done(vcx, &pane)
     });
-    let work = items(&vcx, &pane)
+    let work = items(&mut vcx, &pane)
         .iter()
         .rposition(|i| i.kind == "work")
         .unwrap();
@@ -230,16 +231,16 @@ fn research_carries_on_in_the_same_run_after_a_change_of_connection() {
         pane.update(cx, |t, cx| t.toggle(&key, cx));
     });
     assert!(
-        items(&vcx, &pane)[work]
+        items(&mut vcx, &pane)[work]
             .open
             .iter()
             .any(|l| l.contains("Two of three price per seat.")),
         "{:#?}",
-        items(&vcx, &pane)
+        items(&mut vcx, &pane)
     );
     let second = vcx.read(|cx| pane.read(cx).shown_key(cx)).unwrap();
     assert_eq!(first, second, "the run's thread goes on across its leases");
-    let shown = items(&vcx, &pane);
+    let shown = items(&mut vcx, &pane);
     assert!(
         shown
             .iter()
@@ -284,7 +285,7 @@ fn a_run_boundary_keeps_its_rules_and_its_whole_text_in_the_chat_column_at_150_p
             .thread()
             .expect("the lead's chat is drawn")
     });
-    let took_over = |vcx: &VisualTestContext| {
+    let took_over = |vcx: &mut VisualTestContext| {
         items(vcx, &chat)
             .iter()
             .position(|i| i.text.starts_with("A new connection took over"))
@@ -292,7 +293,7 @@ fn a_run_boundary_keeps_its_rules_and_its_whole_text_in_the_chat_column_at_150_p
     pump_until(&mut vcx, "the lead's takeover is listed", |vcx| {
         took_over(vcx).is_some()
     });
-    let took_over = took_over(&vcx).unwrap();
+    let took_over = took_over(&mut vcx).unwrap();
     pump_until(&mut vcx, "the takeover is scrolled into view", |vcx| {
         let drawn = bounds(vcx, leak(format!("separator-text-chat-{took_over}"))).is_some();
         if !drawn {
@@ -302,7 +303,7 @@ fn a_run_boundary_keeps_its_rules_and_its_whole_text_in_the_chat_column_at_150_p
     });
 
     let list = bounds(&mut vcx, "thread-list-chat").expect("the chat's list");
-    let shown = items(&vcx, &chat);
+    let shown = items(&mut vcx, &chat);
     let mut checked = Vec::new();
     for (at, item) in shown.iter().enumerate() {
         if !matches!(item.kind, "separator" | "pack" | "divider") {

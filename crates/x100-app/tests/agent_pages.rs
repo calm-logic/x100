@@ -526,6 +526,7 @@ fn a_workers_page_is_its_header_over_its_thread_with_its_task_linked_and_sends_t
         &mut o.vcx,
         "the thread shows the delivered message",
         |vcx| {
+            open_folds(vcx, &pane);
             vcx.read(|cx| {
                 pane.read(cx)
                     .items_shown(cx)

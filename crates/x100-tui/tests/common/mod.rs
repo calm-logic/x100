@@ -547,6 +547,23 @@ impl Screen {
         false
     }
 
+    #[allow(dead_code)]
+    pub fn wait_open(&mut self, what: &str, mut done: impl FnMut(&str) -> bool) -> String {
+        let until = Instant::now() + WAIT;
+        loop {
+            std::thread::sleep(Duration::from_millis(5));
+            open_folds(self);
+            let text = self.text();
+            if done(&text) {
+                return text;
+            }
+            assert!(
+                Instant::now() < until,
+                "timed out waiting until {what} with every fold open; the screen shows\n{text}"
+            );
+        }
+    }
+
     pub fn wait_for(&mut self, what: &str, mut done: impl FnMut(&str) -> bool) -> String {
         let until = Instant::now() + WAIT;
         loop {
@@ -565,6 +582,37 @@ impl Screen {
 
 pub fn footer(text: &str) -> &str {
     text.lines().last().unwrap_or_default()
+}
+
+#[allow(dead_code)]
+pub fn open_folds(screen: &mut Screen) {
+    use x100_tui::page::Target;
+    for _ in 0..50 {
+        screen.text();
+        let width = screen.tui.app.body.0 as usize;
+        let page = screen.tui.app.page(width).expect("a project is open");
+        let closed = page.targets().into_iter().find_map(|(i, t)| match t {
+            Target::Fold(k)
+                if k.starts_with("fold:")
+                    && page.items[i]
+                        .line
+                        .spans
+                        .last()
+                        .is_some_and(|s| s.content.ends_with('▾')) =>
+            {
+                Some(t.clone())
+            }
+            _ => None,
+        });
+        let Some(Target::Fold(key)) = closed else {
+            return;
+        };
+        let ui = screen.tui.app.project_ui_mut().expect("a project is open");
+        for thread in ui.threads_mut() {
+            thread.toggle(&key);
+        }
+    }
+    panic!("the thread's folds did not open");
 }
 
 pub fn select_card(screen: &mut Screen, label: &str) -> x100_core::fold::Waiting {

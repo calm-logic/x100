@@ -326,6 +326,16 @@ impl ThreadPane {
                     .into_any_element()
             }
             Item::Group(group) => self.group(i, &key, &group, open, cx),
+            Item::Fold(fold) => {
+                let k = key.clone();
+                row(format!("fold-{i}").into(), fold.open)
+                    .debug_selector(move || format!("fold-{i}"))
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle(&k, cx)))
+                    .child(glyph("\u{2261}"))
+                    .child(line(fold.summary))
+                    .child(chevron(fold.open))
+                    .into_any_element()
+            }
             Item::Delegated(t, None) => div()
                 .w_full()
                 .child(

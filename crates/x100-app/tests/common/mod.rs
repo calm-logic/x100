@@ -699,6 +699,25 @@ pub fn pump_until_drawn_scrolling_up(
 }
 
 #[allow(dead_code)]
+pub fn open_folds(vcx: &mut VisualTestContext, pane: &gpui::Entity<x100_app::agents::ThreadPane>) {
+    pump(vcx);
+    for _ in 0..50 {
+        let closed = vcx.read(|cx| {
+            let t = pane.read(cx);
+            t.items_shown(cx)
+                .into_iter()
+                .zip(t.item_keys())
+                .find(|(s, _)| s.kind == "fold" && s.open.is_empty())
+                .map(|(_, key)| key)
+        });
+        let Some(key) = closed else { return };
+        vcx.update(|_, cx| pane.update(cx, |t, cx| t.toggle(&key, cx)));
+        pump(vcx);
+    }
+    panic!("the thread's folds did not open");
+}
+
+#[allow(dead_code)]
 pub fn icon_with_tip(vcx: &mut VisualTestContext, selector: &'static str, tip: &str) {
     let icon = bounds(vcx, selector).unwrap_or_else(|| panic!("nothing drawn as {selector}"));
     assert_eq!(icon.size.width, icon.size.height, "{selector} is square");

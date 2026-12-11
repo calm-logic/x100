@@ -8,8 +8,11 @@ use x100_core::time::Timestamp;
 
 use crate::words;
 
+mod fold;
 mod group;
 mod runs;
+
+pub use fold::{Fold, folded, stands_alone, summary};
 
 pub use group::{
     Group, Kind, Part, call_input, call_line, call_output, clip_chars, first_line, kind, notable,
@@ -49,6 +52,7 @@ pub enum Item {
     Need(x100_core::need::Need),
     Separator(Stamp, Separator),
     Pack(Timestamp, usize),
+    Fold(Fold),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -154,6 +158,7 @@ impl Item {
             Self::Action(a) => Some(a.at),
             Self::Separator(at, _) => Some(at.at),
             Self::RunBoundary { at, .. } => *at,
+            Self::Fold(f) => f.at,
         }
     }
 }
@@ -633,3 +638,6 @@ mod view_tests;
 
 #[cfg(test)]
 mod post_order_tests;
+
+#[cfg(test)]
+mod fold_tests;

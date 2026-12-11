@@ -30,9 +30,6 @@ impl SpecFiles {
         if now == self.asked {
             return None;
         }
-        if now.is_none() {
-            self.any = false;
-        }
         self.asked = now.clone();
         now
     }

@@ -46,7 +46,7 @@ impl Open {
     }
 
     fn wait(&mut self, what: &str, done: impl FnMut(&str) -> bool) -> String {
-        self.screen.wait_for(what, done)
+        self.screen.wait_open(what, done)
     }
 
     fn open(&mut self, role: &str) {
@@ -531,7 +531,7 @@ fn a_delegated_row_in_the_chat_replaces_the_view_with_its_run_and_esc_returns() 
     let ui = o.screen.tui.app.project_ui().unwrap();
     assert_eq!(ui.tab, Tab::Chat);
     assert!(ui.runs.is_empty());
-    o.wait("the chat is back", |s| {
+    o.screen.wait_for("the chat is back", |s| {
         s.contains("Forest greens or ocean blues?")
     });
     assert_eq!(o.screen.tui.app.selected(), Some(Target::Run(key)));

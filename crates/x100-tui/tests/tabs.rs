@@ -38,6 +38,9 @@ fn script() -> Open {
     run.settle(project);
     let mut screen = run.tui(Remember::none());
     screen.tui.app.open_project(project);
+    screen.wait_for("main's spec file shows the Specs tab", |s| {
+        s.contains("3 Specs")
+    });
     Open {
         run,
         project,

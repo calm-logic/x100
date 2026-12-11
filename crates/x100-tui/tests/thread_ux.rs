@@ -91,7 +91,7 @@ fn holds_stay_outside_the_closed_group_through_approval_and_denial() {
             .block_on(h.run.client.decide_action(h.project, id, decision))
             .expect("decided");
     }
-    let text = h.screen.wait_for("the decisions show", |s| {
+    let text = h.screen.wait_open("the decisions show", |s| {
         s.contains("◆ x100 · tool task · denied")
             && s.contains("◆ x100 · tool post · ")
             && !s.contains("held for you")

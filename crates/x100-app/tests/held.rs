@@ -962,7 +962,7 @@ fn shows(
 ) {
     let until = std::time::Instant::now() + WAIT;
     loop {
-        pump(vcx);
+        open_folds(vcx, pane);
         let shown = items(vcx, pane);
         if done(&shown) {
             return;

@@ -541,7 +541,7 @@ impl ThreadPane {
                     (self.controller.loaded_key(), self.controller.view())
                     && key.is_child()
                 {
-                    return tv::items(view);
+                    return tv::folded(tv::items(view), |k| self.controller.is_open(k));
                 }
                 let mut older_unread = false;
                 let items = self
@@ -557,7 +557,7 @@ impl ThreadPane {
                     })
                     .flatten()
                     .collect();
-                if self.chat.is_some() {
+                let rows = if self.chat.is_some() {
                     tv::interleave_lead_chat(
                         items,
                         self.controller.lead_view(),
@@ -566,7 +566,8 @@ impl ThreadPane {
                     )
                 } else {
                     items
-                }
+                };
+                tv::folded(rows, |k| self.controller.is_open(k))
             })
             .unwrap_or_default();
         self.relayout(rows);
@@ -726,6 +727,15 @@ impl ThreadPane {
                         kind: "card",
                         text: x100_client::waiting::label(&need.waiting).to_owned(),
                         open: vec![],
+                    },
+                    Item::Fold(f) => ItemShown {
+                        kind: "fold",
+                        text: f.summary.clone(),
+                        open: if f.open {
+                            vec![format!("{} rows", f.rows)]
+                        } else {
+                            vec![]
+                        },
                     },
                     Item::Pack(_, chars) => ItemShown {
                         kind: "pack",

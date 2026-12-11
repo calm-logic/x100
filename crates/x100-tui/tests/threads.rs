@@ -261,7 +261,7 @@ fn each_run_of_an_agent_opens_on_its_own_thread_and_its_subagent_opens_over_it()
     o.screen.type_text("Prioritize the index scan");
     o.screen.press(KeyCode::Enter);
     o.screen
-        .wait_for("the run received the steering message", |s| {
+        .wait_open("the run received the steering message", |s| {
             s.contains("Input · A message from the builder.")
         });
     let delivered = o
