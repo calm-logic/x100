@@ -40,6 +40,12 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     `cargo fmt --check`, and the tests of x100-client (129), x100-app (157, one ignored real-provider test not run),
     x100-tui (86), x100-mcp (33), x100-harness (150), x100-orch (465) and x100d (183, ignored real-provider tests
     not run), one crate at a time, none skipped for a missing prerequisite.
+  - The orchestrator's run, 2026-12-10. On 979b6499 before the repair: `scripts/test.sh` 1,916 of 1,917, doc
+    tests, clippy and fmt pass; the one failure was the other-build window above (it passed 30 of 30 alone). On
+    d6792057 after it: `scripts/test.sh` 1,925 of 1,925 (40 skipped, none for a missing prerequisite), doc tests,
+    clippy and fmt pass, under the load guard, which never paused. An independent review read the diff before the
+    repair; the batch answers its findings. Open: `crates/x100-app/tests/agent_terminal.rs` is 1,434 lines and
+    should be split. Not verified on macOS.
 
 - **K6b: the Agents tab, the side panel and run links (2026-12-10).** On `t3/048fef21` after cc234ef7, by brief
   K6b. The Team tab is now the Agents tab in the app and the terminal interface (owner, 2026-12-05 and
