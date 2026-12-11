@@ -104,7 +104,7 @@ pub(crate) fn stop(
         events.push(crate::route::notice(
             clock,
             "You stopped the project lead and the work under it. It reads nothing you write and starts no \
-             turn until you start it again, from the list of what needs you; what you write waits \
+             turn until you start it again, from its card in this chat; what you write waits \
              in its inbox until then."
                 .into(),
         ));

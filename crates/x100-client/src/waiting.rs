@@ -408,7 +408,8 @@ pub fn settled(project: &ProjectState, daemon: &DaemonState, s: &Settled) -> Str
         Actor::Agent(a) => n.agent(a),
         Actor::Daemon => "x100".to_owned(),
     };
-    format!("{how} by {by} {}", words::moment(s.at))
+    let when = words::when(s.at, words::now(), &words::local_zone());
+    format!("{how} by {by} · {when}")
 }
 
 #[cfg(test)]

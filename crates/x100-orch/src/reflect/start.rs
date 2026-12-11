@@ -115,8 +115,8 @@ fn opening(
         let task = open.reflection.task;
         return Err(Refused::WrongState(if s.stop_covering(task).is_some() {
             format!(
-                "the project lead's reflection, {task}, is stopped: start it again from the list of \
-                 what needs you, and the next reflection starts once it reports"
+                "the project lead's reflection, {task}, is stopped: start it again from its card in \
+                 the project's chat, and the next reflection starts once it reports"
             )
         } else {
             format!(

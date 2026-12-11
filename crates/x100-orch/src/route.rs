@@ -328,8 +328,8 @@ pub(crate) fn deadline_passed(
         clock,
         format!(
             "The project lead has waited for a connection past its deadline: {}. Nothing is given up: it \
-             goes on waiting, and starts by itself once a connection can be found. The list of what \
-             needs you says what would help.",
+             goes on waiting, and starts by itself once a connection can be found. Its card in this chat \
+             says what would help.",
             reasons(daemon, why)
         ),
     )]
