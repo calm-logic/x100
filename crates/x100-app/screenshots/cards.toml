@@ -1,11 +1,10 @@
-# What needs the builder, for the fake harness: three projects, each started by the builder's first
-# message. Alpha's project lead spends past the project's budget and asks the builder a question. Beta's
-# project lead hands a task to a lead whose connections crash three times, so the daemon gives it up. Gamma's
-# project lead hands a task to a lead, which starts a worker that writes a file and runs a long command,
-# for the builder to stop. Read by capture-needs.sh.
+# Cards in the lead chat, for the fake harness: three projects, each started by the builder's first message.
+# Orchard's project lead hands a task to Site, whose turn writes a file and runs a long command for the
+# builder to stop. Meadow's project lead asks the builder a question, which waits in the dock. Grove's
+# project lead answers. Read by capture-cards.sh.
 
 [harness]
-name = "fake-needs"
+name = "fake-cards"
 
 [[model]]
 model = "fake-one"
@@ -15,54 +14,18 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { input_contains = "\nSTART ALPHA" }
+when = { input_contains = "\nSTART ORCHARD" }
 steps = [
-  { call = { task = { raise = { title = "Alpha, a plant shop", ask = "Alpha, a plant shop.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
-  { usage = { input = 10, output = 5, cost_micros = 60000000 } },
-  { call = { post = { to = "lead", text = "Forest greens or ocean blues for the shop?", attachments = [] } }, save = "question" },
-  { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on the palette.", done = 10 } } } },
-]
-
-[[turn]]
-when = { input_contains = "\nSTART BETA" }
-steps = [
-  { call = { task = { raise = { title = "Beta, a newsletter", ask = "Beta, a newsletter.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
-  { call = { delegate = { name = "Mail", task = { new = { title = "Send the first issue", ask = "Send it.", attachments = [] } }, effort = "low" } }, save = "issue" },
-  { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on Mail.", done = 10 } } } },
-]
-
-[[turn]]
-when = { input_contains = "A task for you: Send the first issue" }
-repeat = true
-steps = [{ text = "sending" }, { crash = 4 }]
-
-[[turn]]
-when = { input_contains = "Reviewed: " }
-repeat = true
-steps = [
-  { call = { schedule = { when = { once = { at = 1795000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Look again." } } } }, save = "later" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Mail gave up; waiting.", done = 10 } } } },
-]
-
-[[turn]]
-when = { input_contains = "\nSTART GAMMA" }
-steps = [
-  { call = { task = { raise = { title = "Gamma, a booking site", ask = "Gamma, a booking site.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
-  { call = { delegate = { name = "Site", task = { new = { title = "Build the booking form", ask = "The form.", attachments = [] } }, effort = "low" } }, save = "form" },
+  { call = { task = { raise = { title = "Orchard, a plant shop", ask = "Orchard, a plant shop.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
+  { call = { delegate = { name = "Site", task = { new = { title = "Build the shop page", ask = "The page.", attachments = [] } }, effort = "low" } }, save = "page" },
+  { call = { post = { to = "lead", text = "Site is building the shop page now.", attachments = [] } } },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on Site.", done = 10 } } } },
 ]
 
 [[turn]]
-when = { input_contains = "A task for you: Build the booking form" }
+when = { input_contains = "A task for you: Build the shop page" }
 steps = [
-  { call = { delegate = { name = "Form", task = { new = { title = "Write the form", ask = "Write it.", attachments = [] } }, effort = "low" } }, save = "write" },
-  { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting on Form.", done = 20 } } } },
-]
-
-[[turn]]
-when = { input_contains = "A task for you: Write the form" }
-steps = [
-  { write = "form.html", content = "<form>half done</form>" },
+  { write = "shop.html", content = "<main>half done</main>" },
   { run = "sleep 600" },
 ]
 
@@ -70,9 +33,15 @@ steps = [
 when = { input_contains = "The builder stopped a task you delegated" }
 repeat = true
 steps = [
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The form is stopped.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The page is stopped.", done = 10 } } } },
+]
+
+[[turn]]
+when = { input_contains = "\nASK" }
+steps = [
+  { call = { post = { to = "lead", text = "Forest greens or ocean blues for the shop?", question = { header = "Palette", options = [ { label = "Forest", description = "Greens", recommended = true }, { label = "Ocean", description = "Blues" } ] }, attachments = [] } } },
 ]
 
 [[turn]]
 repeat = true
-steps = [{ text = "noted" }]
+steps = [{ call = { post = { to = "lead", text = "Noted.", attachments = [] } } }]

@@ -1,66 +1,84 @@
 #!/usr/bin/env bash
-# What needs the builder, in the real window, on an X display the caller names and owns, such as
-# a private Xvfb: x100d on the fake clock with needs.toml, beside this script, and x100-app,
-# driven through that X server (xtest.py) and captured with xwd. Three projects leave a question,
-# a budget reached, a task the daemon gave up, a stopped task and a paused project waiting; the
-# shots are the list across projects, the stopped project's Tasks tab, and the whole screen just
-# after a notification. Notifications go to a D-Bus session bus of this script's own on that
-# display (lib.sh's private_bus), never the desktop's. Each step waits on the daemon, read through
-# the terminal interface's commands. Builds nothing: run
-# `cargo build -p x100d -p x100-app -p x100-tui --bins` first. Coordinates assume the app's 1400x900 window at the screen's top left, with no window
-# manager.
+# Needs as cards in the lead chat, in the real window, on an X display the caller names and owns, such as a
+# private Xvfb: x100d on the fake clock with cards.toml, beside this script, and x100-app, driven through
+# that X server (xtest.py) and grabbed with xwd. Orchard's lead chat holds a pause the builder resumed (a
+# settled card), a stopped task and a pause (two open cards); Meadow's question waits in the dock and Grove
+# is paused. The shots are Orchard's lead chat (cards.png) and, after a click on Meadow's number in the
+# sidebar, every project's count with Meadow's chat showing its question in the dock (sidebar-count.png).
+# Each step waits on the daemon, read through the terminal interface's commands, and each shot on a
+# settled screen.
+# Builds nothing: run `cargo build -p x100d -p x100-app -p x100-tui --bins` first. Coordinates assume the
+# app's 1400x900 window at the screen's top left, with no window manager.
 #
-# Usage: capture-needs.sh DISPLAY [OUT_DIR]   (e.g. :93; OUT_DIR defaults to this directory)
+# Usage: capture-cards.sh DISPLAY [OUT_DIR]   (e.g. :93; OUT_DIR defaults to this directory)
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 root=$(cd "$here/../../.." && pwd)
-[[ ${1:-} == :* ]] || { echo "usage: capture-needs.sh DISPLAY [OUT_DIR]" >&2; exit 2; }
+[[ ${1:-} == :* ]] || { echo "usage: capture-cards.sh DISPLAY [OUT_DIR]" >&2; exit 2; }
 export DISPLAY=$1
 out=${2:-$here}
-bin=$root/target/debug
-# Short, so the daemon's socket path stays well under the 108 characters a socket may have.
-work=$(mktemp -d /tmp/x100-needs.XXXXXX)
+bin=${CARGO_TARGET_DIR:-$root/target}/debug
+work=$(mktemp -d /tmp/x100-cards.XXXXXX)
 daemon= app=
 
 stop() {
-  # Only the processes this script started, and what its own bus started for it.
+  # Only the processes this script started.
   [[ -n $app ]] && kill "$app" 2>/dev/null || true
   [[ -n $daemon ]] && kill "$daemon" 2>/dev/null || true
-  stop_private_bus
   wait 2>/dev/null || true
 }
 trap stop EXIT
 
-# A session bus of its own on this display, so a notification shows there and nowhere else.
-private_bus
+within() {
+  local limit=$1 what=$2
+  shift 2
+  for _ in $(seq "$limit"); do
+    "$@" && return
+    sleep 0.25
+  done
+  echo "capture-cards: $what never happened" >&2
+  exit 1
+}
 
 mkdir -p "$work/scripts"
-cp "$here/needs.toml" "$work/scripts/fake.toml"
+cp "$here/cards.toml" "$work/scripts/fake.toml"
 "$bin/x100d" --data-dir "$work/data" --projects-root "$work/projects" --scripts-dir "$work/scripts" \
   --fake-harness "$bin/x100d-fake-harness" --fake-clock 1794387600000 >"$work/daemon.log" 2>&1 &
 daemon=$!
-until [[ -S $work/data/x100d.sock ]]; do sleep 0.2; done
-x100() { "$bin/x100" --socket "$work/data/x100d.sock" "$@"; }
-fail() { echo "capture-needs: $*" >&2; exit 1; }
-waiting() { x100 waiting | cut -f3 | sort | tr '\n' ' '; }
-until_waiting() {
-  for _ in $(seq 240); do
-    [[ $(waiting) == *"$1"* ]] && return 0
-    sleep 0.5
-  done
-  fail "nothing waits as $1: $(waiting)"
-}
+sock=$work/data/x100d.sock
+within 120 "the daemon's socket" test -S "$sock"
+x100() { "$bin/x100" --socket "$sock" "$@"; }
+# Where no sandbox can be made, no connection would start without this.
+python3 -I "$here/run-uncontained.py" "$sock"
 
-# Alpha first, so the window opens on it.
-alpha=$(x100 new --name "Alpha")
-request_spec "$work/projects/alpha"
-x100 send --project "$alpha" "START ALPHA" >/dev/null
-until_waiting "Question"
+waits() { [[ $(x100 waiting | awk -F'\t' -v p="$1" '$1 == p { print $3 }' | sort | tr '\n' ' ') == "$2" ]]; }
+page_runs() { [[ $(x100 tasks --project "$orchard" | awk -F'\t' '$4 == "Build the shop page" { print $2 }') == in_progress ]]; }
+answered() { x100 chat --project "$1" | grep -q "$2"; }
 
-RUST_LOG=info "$bin/x100-app" --socket "$work/data/x100d.sock" >"$work/app.log" 2>&1 &
-app=$!
+orchard=$(x100 new --name "Orchard")
+request_spec "$work/projects/orchard"
+x100 send --project "$orchard" "START ORCHARD" >/dev/null
+within 480 "Site's task under way" page_runs
+x100 pause --project "$orchard" >/dev/null
+within 120 "Orchard's pause" waits "$orchard" "Paused "
+x100 resume --project "$orchard" >/dev/null
+within 120 "Orchard's resume" waits "$orchard" ""
+page=$(x100 tasks --project "$orchard" | awk -F'\t' '$4 == "Build the shop page" { print $1 }')
+x100 stop task "$page" --project "$orchard" >/dev/null
+within 120 "the stopped task" waits "$orchard" "Stopped "
+x100 pause --project "$orchard" >/dev/null
+within 120 "Orchard's second pause" waits "$orchard" "Paused Stopped "
+
+meadow=$(x100 new --name "Meadow")
+x100 send --project "$meadow" "ASK" >/dev/null
+within 240 "Meadow's question" waits "$meadow" "Question "
+grove=$(x100 new --name "Grove")
+x100 send --project "$grove" "Hello." >/dev/null
+within 240 "Grove's answer" answered "$grove" "Noted."
+x100 pause --project "$grove" >/dev/null
+within 120 "Grove's pause" waits "$grove" "Paused "
 
 window() {
   for w in $(xwininfo -root -tree | grep '"x100' | awk '{print $1}'); do
@@ -71,67 +89,43 @@ window() {
     fi
   done
 }
-until [[ -n $(window) ]]; do sleep 0.2; done
+shown() { [[ -n $(window) ]]; }
+grab() { xwd -root -silent -out "$work/$1.xwd"; }
+caret=400
+same() {
+  grab settle
+  local changed=$caret
+  [[ -f $work/before.xwd ]] && changed=$(cmp -l "$work/before.xwd" "$work/settle.xwd" | wc -l)
+  mv "$work/settle.xwd" "$work/before.xwd"
+  ((changed < caret))
+}
+settled() {
+  rm -f "$work/before.xwd"
+  within 480 "a settled screen" same
+}
+RUST_LOG=info "$bin/x100-app" --socket "$sock" >>"$work/app.log" 2>&1 &
+app=$!
+within 240 "the app's window" shown
+settled
 id=$(window)
 drive() { python3 -I "$here/xtest.py" "$id" "$@"; }
-picture() {
-  xwd -id "$id" -silent -out "$work/still.xwd" 2>/dev/null &&
-    ffmpeg -loglevel error -i "$work/still.xwd" -f rawvideo -pix_fmt rgb24 - | md5sum
-}
-still=
-for _ in $(seq 120); do
-  a=$(picture) || a=
-  sleep 1
-  b=$(picture) || b=
-  [[ -n $a && $a == "$b" ]] && still=1 && break
-done
-[[ -n $still ]] || fail "the window never held still"
 shot() {
-  xwd -id "$id" -silent -out "$work/$1.xwd"
+  settled
+  grab "$1"
   ffmpeg -loglevel error -y -i "$work/$1.xwd" "$out/$1.png"
   echo "captured $out/$1.png"
 }
+click() {
+  drive move "$1" "$2"
+  settled
+  drive click "$1" "$2"
+}
 
-# Beta's lead gives its task up after three crashes; Gamma's worker is mid-command.
-beta=$(x100 new --name "Beta")
-request_spec "$work/projects/beta"
-x100 send --project "$beta" "START BETA" >/dev/null
-until_waiting "Stuck"
-gamma=$(x100 new --name "Gamma")
-request_spec "$work/projects/gamma"
-x100 send --project "$gamma" "START GAMMA" >/dev/null
-for _ in $(seq 240); do
-  form=$(x100 tasks --project "$gamma" | awk -F'\t' '$4 == "Build the booking form" && $2 == "InProgress" { print $1 }')
-  written=$(x100 tasks --project "$gamma" | awk -F'\t' '$4 == "Write the form" { print $1 }')
-  [[ -n $form && -n $written ]] && break
-  sleep 0.5
-done
-[[ -n $form && -n $written ]] || fail "Gamma's worker never had its task"
-# Its turn writes the file, then runs a command that does not end.
-sleep 3
-
-# The builder stops the lead's task with its worker under it, then pauses Gamma.
-x100 stop task "$form" --project "$gamma" >/dev/null
-until_waiting "Stopped"
-x100 pause --project "$gamma" >/dev/null
-until_waiting "Paused"
-sleep 1.5
-# The whole screen, while the last notifications are up.
-xwd -root -silent -out "$work/screen.xwd"
-ffmpeg -loglevel error -y -i "$work/screen.xwd" "$out/needs-notified.png"
-echo "captured $out/needs-notified.png"
-
-# The list across projects, from the sidebar's first row, once the notifications have gone.
-sleep 12
-drive click 85 31 sleep 1.5
-shot needs
-# Gamma's Tasks tab: the stopped tasks, and the pause in the tab bar. The sidebar lists the
-# projects in the order `x100 projects` prints them, a row every 39 pixels.
-row=$(x100 projects | cut -f1 | grep -n "$gamma" | cut -d: -f1)
-drive click 85 $((110 + 39 * (row - 1))) sleep 1.5
-drive click 752 23 sleep 1.5
-shot needs-stopped
-echo "beta $beta gamma $gamma"
+# The sidebar lists the projects in the order `x100 projects` prints them, a row every 41 pixels. A
+# project's number sits at the row's right, before its count of agents.
+row() { x100 projects | cut -f1 | grep -n "$1" | cut -d: -f1; }
+click 50 $((66 + 41 * ($(row "$orchard") - 1)))
+shot cards
+click 115 $((66 + 41 * ($(row "$meadow") - 1)))
+shot sidebar-count
 x100 waiting
-echo "notifications the app logged as failed:"
-grep -c "desktop notification could not be shown" "$work/app.log" || true
