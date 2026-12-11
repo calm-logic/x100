@@ -10,7 +10,7 @@ use x100_core::fold::ProjectPart;
 use x100_core::id::ProjectId;
 
 use crate::select;
-use crate::session::{Aside, Session, SessionEvent};
+use crate::session::{Session, SessionEvent};
 use crate::{theme, widgets, words};
 
 struct IconTooltip(SharedString);
@@ -152,6 +152,7 @@ pub struct ProjectLine {
     pub agents: usize,
     pub paused: bool,
     pub archived: bool,
+    pub open: usize,
 }
 
 pub struct Sidebar {
@@ -168,8 +169,11 @@ impl Sidebar {
                     changes.parts.contains(&ProjectPart::Sidebar)
                         || changes.parts.contains(&ProjectPart::Team)
                 }
-                SessionEvent::Changed(_) | SessionEvent::Selected | SessionEvent::Needs => true,
-                SessionEvent::Preview | SessionEvent::Waiting | SessionEvent::Stack(..) => false,
+                SessionEvent::Changed(_) | SessionEvent::Selected | SessionEvent::Open => true,
+                SessionEvent::Preview
+                | SessionEvent::Waiting
+                | SessionEvent::Stack(..)
+                | SessionEvent::Reveal(_) => false,
             };
             if ours {
                 cx.notify();
@@ -183,7 +187,8 @@ impl Sidebar {
     }
 
     pub fn lines(&self, cx: &gpui::App) -> Vec<ProjectLine> {
-        self.session.read(cx).client().with_state(|s| {
+        let session = self.session.read(cx);
+        session.client().with_state(|s| {
             s.daemon
                 .projects()
                 .map(|(id, entry)| {
@@ -195,6 +200,7 @@ impl Sidebar {
                         agents: p.map_or(0, |p| p.agent_count()),
                         paused: p.is_some_and(|p| p.is_paused()),
                         archived: entry.archived,
+                        open: session.open_count(id),
                     }
                 })
                 .collect()
@@ -220,18 +226,44 @@ impl Sidebar {
     }
 }
 
+fn open_count(line: &ProjectLine, cx: &Context<Sidebar>) -> Option<gpui::Stateful<gpui::Div>> {
+    if line.open == 0 {
+        return None;
+    }
+    let (id, name) = (line.id, line.name.clone());
+    Some(
+        widgets::clickable(SharedString::from(format!("open-{id}")))
+            .debug_selector(move || format!("project-open-{name}"))
+            .flex_none()
+            .min_w(px(18.))
+            .px(px(6.))
+            .py(px(1.))
+            .rounded_full()
+            .bg(theme::ask())
+            .text_size(px(theme::TINY))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(theme::bg())
+            .flex()
+            .justify_center()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.session.update(cx, |s, cx| s.reveal(id, cx));
+            }))
+            .child(line.open.to_string()),
+    )
+}
+
 impl Render for Sidebar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let session = self.session.read(cx);
-        let (waiting, unseen, aside) = (session.needs().len(), session.unseen(), session.aside());
-        let needs_open = aside == Some(Aside::Needs);
-        let selected = session.selected().filter(|_| aside.is_none());
+        let selected = session.selected();
         let lines = self.lines(cx);
         let (archived_lines, active_lines): (Vec<_>, Vec<_>) =
             lines.into_iter().partition(|l| l.archived);
         let rows = active_lines.into_iter().map(|line| {
             let on = Some(line.id) == selected;
             let id = line.id;
+            let count = open_count(&line, cx);
             widgets::clickable_active(SharedString::from(id.to_string()), on)
                 .debug_selector({
                     let name = line.name.clone();
@@ -263,6 +295,7 @@ impl Render for Sidebar {
                         .text_ellipsis()
                         .child(select::label(line.name)),
                 )
+                .children(count)
                 .child(if line.paused {
                     div()
                         .flex_none()
@@ -343,45 +376,7 @@ impl Render for Sidebar {
         } else {
             Vec::new()
         };
-        let needs = widgets::clickable_active("needs-you", needs_open || waiting > 0)
-            .debug_selector(|| "needs-you".into())
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .p(px(8.))
-            .mb(px(8.))
-            .rounded(px(8.))
-            .when(needs_open, |d| d.bg(theme::selected()))
-            .on_click(
-                cx.listener(|this, _, _, cx| this.session.update(cx, |s, cx| s.open_needs(cx))),
-            )
-            .child(widgets::dot(
-                7.,
-                if unseen > 0 {
-                    theme::error()
-                } else if waiting > 0 {
-                    theme::ask()
-                } else {
-                    gpui::rgb(0x3a3a3d)
-                },
-            ))
-            .child(div().flex_1().child("Needs you"))
-            .child(
-                div()
-                    .flex_none()
-                    .text_size(px(theme::TINY))
-                    .text_color(if unseen > 0 {
-                        theme::error()
-                    } else {
-                        theme::body()
-                    })
-                    .child(if unseen > 0 {
-                        format!("{waiting} · {unseen} new")
-                    } else {
-                        waiting.to_string()
-                    }),
-            );
-        let new_active = selected.is_none() && aside.is_none();
+        let new_active = selected.is_none();
         let settings_open = session.settings_open();
         div()
             .size_full()
@@ -391,7 +386,6 @@ impl Render for Sidebar {
             .px(px(10.))
             .py(px(14.))
             .text_size(px(theme::TEXT))
-            .child(needs)
             .child(
                 div()
                     .px(px(8.))

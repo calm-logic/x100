@@ -10,7 +10,10 @@ use x100_core::id::{AgentId, ProjectId, TaskId};
 use x100_core::thread::{ThreadAddress, ThreadInfo, ThreadItem, ThreadKey};
 use x100_proto::ListThreads;
 
+mod card;
 mod draw;
+
+pub use card::CardShown;
 
 use super::raw::{self, Raw, RawShown, RawState};
 use crate::markdown::Markdown;
@@ -128,6 +131,7 @@ pub struct ThreadPane {
     raw_scroll: gpui::ScrollHandle,
     renders: usize,
     copied: Entity<crate::thread::Copied>,
+    pressing: HashMap<String, crate::notice::Outcome>,
     _subscriptions: [Subscription; 2],
 }
 
@@ -172,8 +176,12 @@ impl ThreadPane {
         cx: &mut Context<Self>,
     ) -> Self {
         let subscription = cx.subscribe(&session, move |this, _, event, cx| {
-            let SessionEvent::Changed(change) = event else {
-                return;
+            let change = match event {
+                SessionEvent::Changed(change) => change,
+                SessionEvent::Reveal(project) if *project == this.project => {
+                    return cx.notify();
+                }
+                _ => return,
             };
             let parts = match change {
                 Change::Reset => None,
@@ -219,6 +227,7 @@ impl ThreadPane {
             raw_scroll: gpui::ScrollHandle::new(),
             renders: 0,
             copied,
+            pressing: HashMap::new(),
             _subscriptions: [subscription, copies],
         };
         pane.relist(cx);
@@ -558,6 +567,25 @@ impl ThreadPane {
         self.relayout(rows);
     }
 
+    fn reveal(&mut self, cx: &mut Context<Self>) {
+        if self.chat.is_none() || self.session.read(cx).revealing() != Some(self.project) {
+            return;
+        }
+        let oldest_open = self
+            .drawn
+            .iter()
+            .position(|d| matches!(&d.shown.item, Item::Need(need) if need.is_open()));
+        let Some(at) = oldest_open else {
+            return;
+        };
+        self.list.set_follow_mode(FollowMode::Normal);
+        self.list.scroll_to(gpui::ListOffset {
+            item_ix: at,
+            offset_in_item: gpui::px(0.),
+        });
+        self.session.update(cx, |s, _| s.revealed());
+    }
+
     fn relayout(&mut self, rows: Vec<Shown>) {
         let open_in = |s: &Shown| -> Vec<String> {
             let mut keys: Vec<String> = Vec::new();
@@ -687,6 +715,11 @@ impl ThreadPane {
                     Item::Separator(at, what) => ItemShown {
                         kind: "separator",
                         text: what.words(at.turn),
+                        open: vec![],
+                    },
+                    Item::Need(need) => ItemShown {
+                        kind: "card",
+                        text: x100_client::waiting::label(&need.waiting).to_owned(),
                         open: vec![],
                     },
                     Item::Pack(_, chars) => ItemShown {

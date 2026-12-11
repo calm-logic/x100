@@ -399,8 +399,8 @@ impl Render for ReviewPart {
                 "Review before merge",
                 Some(SharedString::from(
                     "A check that fails sends work back to its assignee with the end of its \
-                     output. One that times out or cannot start waits in Needs you. Checks run in \
-                     their own sandbox with no credentials.",
+                     output. One that times out or cannot start waits as a card in the project's \
+                     chat. Checks run in their own sandbox with no credentials.",
                 )),
                 None,
             ))

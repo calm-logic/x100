@@ -540,6 +540,7 @@ impl ThreadPane {
                     )
                     .into_any_element()
             }
+            Item::Need(need) => self.card(&key, &need, cx),
             Item::RunBoundary { title: text, .. } => separator(place, text, theme::dim()),
             Item::Separator(at, what) => {
                 let colour = match &what {
@@ -900,6 +901,7 @@ impl Render for ThreadPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
         self.rebuild(cx);
+        self.reveal(cx);
         let body = if self.raw_on {
             self.raw_body(window, cx)
         } else {

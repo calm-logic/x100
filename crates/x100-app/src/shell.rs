@@ -13,9 +13,8 @@ use x100_core::fold::ProjectPart;
 use x100_core::id::ProjectId;
 
 use crate::chat::{self, ChatView, StartView};
-use crate::needs::NeedsView;
 use crate::select;
-use crate::session::{Aside, Link, Session, SessionEvent};
+use crate::session::{Link, Session, SessionEvent};
 use crate::settings::DaemonSettingsView;
 use crate::side::SidePanel;
 use crate::sidebar::Sidebar;
@@ -48,7 +47,6 @@ pub struct Shell {
     sidebar: Entity<Sidebar>,
     projects: HashMap<ProjectId, ProjectViews>,
     start: Option<Entity<StartView>>,
-    needs: Option<Entity<NeedsView>>,
     settings: Option<Entity<DaemonSettingsView>>,
     pending: Option<Pending>,
     started: bool,
@@ -71,7 +69,7 @@ impl Shell {
                 this.start = None;
                 cx.notify();
             }
-            SessionEvent::Needs | SessionEvent::Waiting => cx.notify(),
+            SessionEvent::Waiting => cx.notify(),
             SessionEvent::Changed(Change::Project { project, changes })
                 if changes.parts.contains(&ProjectPart::Chat)
                     && Some(*project) == this.session.read(cx).selected() =>
@@ -97,7 +95,6 @@ impl Shell {
             sidebar,
             projects: HashMap::new(),
             start: None,
-            needs: None,
             settings: None,
             pending: None,
             started: false,
@@ -207,10 +204,6 @@ impl Shell {
         self.start.as_ref()
     }
 
-    pub fn needs(&self) -> Option<&Entity<NeedsView>> {
-        self.needs.as_ref()
-    }
-
     pub fn daemon_settings(&self) -> Option<&Entity<DaemonSettingsView>> {
         self.settings.as_ref()
     }
@@ -275,7 +268,6 @@ impl Render for Shell {
         let active = window.is_window_active();
         self.session.update(cx, |s, _| s.set_active(active));
         let session = self.session.read(cx);
-        let aside = session.aside();
         let settings_open = session.settings_open();
         let selected = session.selected();
         let choosing_project = session.choosing_project && self.says(cx).is_none();
@@ -335,8 +327,7 @@ impl Render for Shell {
             });
         }
 
-        let drawn = selected
-            .filter(|_| self.started && aside.is_none() && !settings_open && !choosing_project);
+        let drawn = selected.filter(|_| self.started && !settings_open && !choosing_project);
         if drawn != self.drawn {
             if let Some(views) = self.drawn.and_then(|p| self.projects.get(&p)) {
                 views.main.update(cx, |m, cx| m.hidden(cx));
@@ -366,13 +357,6 @@ impl Render for Shell {
                     .text_color(theme::muted())
                     .child(div().max_w(px(560.)).child(select::text(text))),
             ),
-            _ if aside == Some(Aside::Needs) => {
-                let session = self.session.clone();
-                let needs = self
-                    .needs
-                    .get_or_insert_with(|| cx.new(|cx| NeedsView::new(session, shell.clone(), cx)));
-                body.child(needs.clone())
-            }
             Some((_, main, _))
                 if choosing_project && main.read(cx).open_tab() == crate::tabs::Tab::Preview =>
             {

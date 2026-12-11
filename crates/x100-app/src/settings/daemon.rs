@@ -10,7 +10,7 @@ use gpui::{
 use x100_client::Change;
 use x100_client::daemon_settings::{self, Field, Group, Kind, Row};
 use x100_core::settings::DaemonSetting;
-use x100_proto::SetDaemonSetting;
+use x100_proto::{SetDaemonSetting, StopEverything};
 
 use crate::input::{InputEvent, TextInput};
 use crate::notice::{self, Outcome};
@@ -33,7 +33,15 @@ pub struct DaemonSettingsView {
     debounces: HashMap<Field, Task<()>>,
     outcomes: HashMap<Field, Outcome>,
     asking: Option<Field>,
+    stopping: Stopping,
     _subscriptions: Vec<Subscription>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Stopping {
+    Idle,
+    Confirming,
+    Sent(Outcome),
 }
 
 impl Focusable for DaemonSettingsView {
@@ -88,6 +96,7 @@ impl DaemonSettingsView {
             debounces: HashMap::new(),
             outcomes: HashMap::new(),
             asking: None,
+            stopping: Stopping::Idle,
             _subscriptions: subscriptions,
         }
     }
@@ -344,6 +353,64 @@ impl DaemonSettingsView {
         );
     }
 
+    pub fn stopping(&self) -> &Stopping {
+        &self.stopping
+    }
+
+    pub fn stop_everything(&mut self, cx: &mut Context<Self>) {
+        if self.stopping != Stopping::Confirming {
+            self.stopping = Stopping::Confirming;
+            cx.notify();
+            return;
+        }
+        self.stopping = Stopping::Sent(Outcome::Working);
+        cx.notify();
+        let client = self.session.read(cx).client().clone();
+        notice::run(
+            cx,
+            async move { client.request(StopEverything {}).await },
+            |this, result, cx| {
+                this.stopping = match result {
+                    Ok(_) => Stopping::Idle,
+                    Err(outcome) => Stopping::Sent(outcome),
+                };
+                cx.notify();
+            },
+        );
+    }
+
+    fn stop_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let label = match self.stopping {
+            Stopping::Confirming => "Click again to stop every project",
+            _ => "Stop everything",
+        };
+        let outcome = match &self.stopping {
+            Stopping::Sent(o) => Some(div().max_w(px(220.)).child(notice::line(o))),
+            _ => None,
+        };
+        ui::row(
+            "daemon-stop-everything",
+            "Stop everything",
+            Some(SharedString::from(
+                "Pauses every project and ends every connection at once. Resuming a project \
+                 starts its work again.",
+            )),
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .children(outcome)
+                .child(
+                    ui::button("stop-everything", label)
+                        .debug_selector(|| "stop-everything".into())
+                        .text_color(theme::error())
+                        .on_click(cx.listener(|this, _, _, cx| this.stop_everything(cx))),
+                ),
+        )
+        .into_any_element()
+    }
+
     pub fn open_connections(&mut self, cx: &mut Context<Self>) {
         let Some(project) = connections_project(&self.session, cx) else {
             return;
@@ -529,6 +596,9 @@ impl DaemonSettingsView {
 
     fn group_section(&self, group: Group, rows: &[&Row], cx: &mut Context<Self>) -> AnyElement {
         let mut items: Vec<AnyElement> = rows.iter().map(|row| self.setting_row(row, cx)).collect();
+        if group == Group::Agents {
+            items.push(self.stop_row(cx));
+        }
         if group == Group::Decision {
             let project = connections_project(&self.session, cx);
             items.push(

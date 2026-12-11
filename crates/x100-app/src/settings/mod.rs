@@ -29,7 +29,7 @@ use x100_core::project::SettingChange;
 
 pub use access::{AccessPart, GrantLine};
 pub use credentials::{CredentialModel, Credentials};
-pub use daemon::DaemonSettingsView;
+pub use daemon::{DaemonSettingsView, Stopping};
 pub use decision::{DecisionPart, DecisionPartModel};
 pub use homebox::{HomeboxModel, HomeboxPart};
 pub use integrations::{IntegrationsModel, IntegrationsPart};

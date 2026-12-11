@@ -35,16 +35,9 @@ fn three_cards_fold_and_answer_by_number_click_and_free_form_in_order() {
     });
     let session = vcx.read(|cx| window.read(cx).unwrap().session().clone());
     assert_eq!(
-        vcx.read(|cx| session
-            .read(cx)
-            .needs()
-            .iter()
-            .filter(|i| matches!(
-                i.waiting.kind,
-                x100_core::fold::WaitingKind::Question { .. }
-            ))
-            .count()),
-        3
+        vcx.read(|cx| session.read(cx).open_count(project)),
+        3,
+        "the three questions are counted as open on the project's row"
     );
     click(&mut vcx, "dock-fold");
     assert!(

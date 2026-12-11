@@ -247,3 +247,64 @@ fn running_without_a_sandbox_asks_before_it_turns_on_from_the_modal() {
     assert_eq!(answer(&mut vcx, &view, field), None);
     assert!(!uncontained());
 }
+
+#[test]
+fn stop_everything_asks_once_then_pauses_every_project_and_notifications_switch_off() {
+    use x100_app::settings::Stopping;
+
+    let mut run = Run::start();
+    let client = run.client();
+    let projects: Vec<_> = ["Orchard", "Meadow"]
+        .into_iter()
+        .map(|name| {
+            run.rt
+                .block_on(client.request(x100_proto::CreateProject {
+                    source: x100_proto::ProjectSource::New { name: name.into() },
+                    settings: None,
+                }))
+                .expect("a project")
+                .project
+        })
+        .collect();
+    let paused = |client: &Client| {
+        client.with_state(|s| {
+            projects
+                .iter()
+                .filter(|p| s.projects.get(p).is_some_and(|p| p.is_paused()))
+                .count()
+        })
+    };
+    let (window, mut vcx) = run.open(client.clone());
+    pump_until(&mut vcx, "the sidebar is drawn", |vcx| {
+        bounds(vcx, "daemon-settings-open").is_some()
+    });
+    vcx.simulate_keystrokes("escape");
+    pump(&mut vcx);
+    click(&mut vcx, "daemon-settings-open");
+    let view = vcx
+        .read(|cx| window.read(cx).unwrap().daemon_settings().cloned())
+        .expect("the modal is open");
+
+    let field = Field::DesktopNotifications;
+    assert!(settings(&client).desktop_notifications);
+    click(&mut vcx, category_selector(field.group()));
+    click(&mut vcx, part(field, "switch"));
+    assert_eq!(answer(&mut vcx, &view, field), None);
+    assert!(!settings(&client).desktop_notifications);
+
+    click(&mut vcx, category_selector(Group::Agents));
+    click(&mut vcx, "stop-everything");
+    assert_eq!(
+        vcx.read(|cx| view.read(cx).stopping().clone()),
+        Stopping::Confirming
+    );
+    pump(&mut vcx);
+    assert_eq!(paused(&client), 0, "one click stops nothing");
+    click(&mut vcx, "stop-everything");
+    pump_until(&mut vcx, "every project is paused", |_| {
+        paused(&client) == projects.len()
+    });
+    pump_until(&mut vcx, "the request has an answer", |vcx| {
+        vcx.read(|cx| view.read(cx).stopping().clone()) == Stopping::Idle
+    });
+}

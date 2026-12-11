@@ -14,7 +14,7 @@ use x100_core::id::{AgentId, ProjectId, RunId, TaskId};
 use x100_core::thread::ThreadKey;
 
 pub use raw::{RawShown, RawState};
-pub use threads::{Host, ItemShown, PaneEvent, ThreadPane};
+pub use threads::{CardShown, Host, ItemShown, PaneEvent, ThreadPane};
 
 use crate::markdown::Ref;
 use crate::select;

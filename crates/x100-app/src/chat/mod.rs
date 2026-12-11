@@ -10,16 +10,18 @@ use crate::agents::{PaneEvent, ThreadPane};
 use crate::dock::Dock;
 use crate::session::{Session, SessionEvent};
 use crate::side::SidePanel;
-use crate::tabs::MainPanel;
+use crate::tabs::{MainPanel, Tab};
 use crate::zoom::px;
 pub use composer::Composer;
 use gpui::{AnyElement, Context, Entity, Subscription, WeakEntity, Window, div, prelude::*};
 pub use model_picker::{ModelCatalog, ModelOption, ModelPicker, ModelSelection, ProviderGroup};
 pub use pick::{PickEvent, PickFrom, Picker};
 pub use start::StartView;
+use x100_client::waiting::Go;
 use x100_core::fold::{ChatItem, ProjectState};
-use x100_core::id::ProjectId;
+use x100_core::id::{AgentId, ProjectId};
 use x100_core::message::Route;
+use x100_core::thread::ThreadKey;
 
 pub fn started(p: &ProjectState) -> bool {
     p.chat().iter().any(|c| match c.item {
@@ -38,7 +40,7 @@ pub struct ChatView {
     composer: Entity<Composer>,
     dock: Entity<Dock>,
     thread: Option<Entity<ThreadPane>>,
-    _thread: Option<Subscription>,
+    _thread: Vec<Subscription>,
     _subscription: Subscription,
 }
 
@@ -69,7 +71,7 @@ impl ChatView {
             composer,
             dock,
             thread: None,
-            _thread: None,
+            _thread: Vec::new(),
             _subscription: subscription,
         }
     }
@@ -102,6 +104,34 @@ impl ChatView {
         }
     }
 
+    fn go(&mut self, go: &Go, window: &mut Window, cx: &mut Context<Self>) {
+        match *go {
+            Go::Review(task) => self.in_main(cx, move |main, cx| main.review(task, cx)),
+            Go::Chat => self.composer.update(cx, |c, cx| c.focus(window, cx)),
+            Go::Budget => self.in_main(cx, |main, cx| main.open(Tab::Budget, cx)),
+            Go::Agent(agent) => self.look_at(agent, cx),
+        }
+    }
+
+    fn look_at(&mut self, agent: Option<AgentId>, cx: &mut Context<Self>) {
+        let latest = agent.and_then(|agent| {
+            let run = self
+                .session
+                .read(cx)
+                .project(self.project, |p, _| p.latest_run(agent).map(|r| r.run.id))??;
+            Some(ThreadKey::run(agent, run))
+        });
+        if let (Some(key), Some(side)) = (latest, self.side.upgrade()) {
+            return side.update(cx, |side, cx| side.open(key, cx));
+        }
+        self.in_main(cx, move |main, cx| {
+            main.open(Tab::Agents, cx);
+            if let Some(agent) = agent {
+                main.agents().update(cx, |a, cx| a.open_agent(agent, cx));
+            }
+        });
+    }
+
     fn in_main(
         &self,
         cx: &mut Context<Self>,
@@ -114,7 +144,7 @@ impl ChatView {
 }
 
 impl Render for ChatView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let dock = self.dock.clone();
         let project_lead = self
             .session
@@ -130,9 +160,14 @@ impl Render for ChatView {
             let (session, project, composer) =
                 (self.session.clone(), self.project, self.composer.clone());
             let pane = cx.new(|cx| ThreadPane::lead(session, project, project_lead, composer, cx));
-            self._thread = Some(cx.subscribe(&pane, |this, _, event: &PaneEvent, cx| {
-                this.pane_event(event, cx)
-            }));
+            self._thread = vec![
+                cx.subscribe(&pane, |this, _, event: &PaneEvent, cx| {
+                    this.pane_event(event, cx)
+                }),
+                cx.subscribe_in(&pane, window, |this, _, go: &Go, window, cx| {
+                    this.go(go, window, cx)
+                }),
+            ];
             self.thread = Some(pane);
         }
         let thread = self.thread.as_ref().expect("the lead's thread");

@@ -4,7 +4,7 @@ use std::sync::Arc;
 use gpui::{Context, EventEmitter, Image, ImageFormat, RenderImage, SharedString, Task};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::oneshot;
-use x100_client::waiting::{self, Across, Item, Watch};
+use x100_client::waiting;
 use x100_client::{Change, Client, ClientError};
 use x100_core::fold::{DaemonState, ProjectPart, ProjectState};
 use x100_core::id::{FileId, ProjectId};
@@ -13,9 +13,10 @@ pub enum SessionEvent {
     Changed(Change),
     Selected,
     Preview,
-    Needs,
+    Open,
     Waiting,
     Stack(ProjectId, x100_core::fold::Key),
+    Reveal(ProjectId),
 }
 
 pub const SAY_WHY_AFTER: std::time::Duration = std::time::Duration::from_secs(3);
@@ -78,11 +79,6 @@ impl Link {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Aside {
-    Needs,
-}
-
 pub struct Session {
     client: Client,
     selected: Option<ProjectId>,
@@ -90,11 +86,9 @@ pub struct Session {
     link: Link,
     previews: HashMap<FileId, Preview>,
     file_names: HashMap<FileId, String>,
-    across: Across,
-    watch: Watch,
-    needs: Vec<Item>,
-    unseen: usize,
-    aside: Option<Aside>,
+    open: waiting::Open,
+    counts: Vec<(ProjectId, usize)>,
+    revealing: Option<ProjectId>,
     settings_open: bool,
     active: bool,
     notifier: Notifier,
@@ -173,14 +167,14 @@ impl Session {
         self.link = Link::Up;
         self.learn_file_names();
         self.select_first();
-        self.update_needs();
+        self.update_open();
         true
     }
 
     fn held(&mut self, cx: &mut Context<Self>) {
         cx.emit(SessionEvent::Changed(Change::Reset));
         cx.emit(SessionEvent::Selected);
-        cx.emit(SessionEvent::Needs);
+        cx.emit(SessionEvent::Open);
     }
 
     pub fn waiting_for(&self) -> Option<x100_client::words::Connecting> {
@@ -214,11 +208,9 @@ impl Session {
             link,
             previews: HashMap::new(),
             file_names: HashMap::new(),
-            across: Across::default(),
-            watch: Watch::default(),
-            needs: Vec::new(),
-            unseen: 0,
-            aside: None,
+            open: waiting::Open::default(),
+            counts: Vec::new(),
+            revealing: None,
             settings_open: false,
             active: true,
             notifier,
@@ -255,17 +247,42 @@ impl Session {
     }
 
     pub fn select(&mut self, project: ProjectId, cx: &mut Context<Self>) {
-        if self.choosing_project
-            || self.selected != Some(project)
-            || self.aside.is_some()
-            || self.settings_open
-        {
+        self.revealing = None;
+        if self.choosing_project || self.selected != Some(project) || self.settings_open {
             self.choosing_project = false;
             self.selected = Some(project);
-            self.aside = None;
             self.settings_open = false;
             cx.emit(SessionEvent::Selected);
         }
+    }
+
+    pub fn reveal(&mut self, project: ProjectId, cx: &mut Context<Self>) {
+        self.select(project, cx);
+        let shown = self.project(project, |p, d| {
+            let cards = waiting::open(p, d)
+                .iter()
+                .any(|w| x100_core::need::is_card(&w.kind));
+            (
+                cards,
+                x100_client::stack::items(p, d).first().map(|i| i.key),
+            )
+        });
+        match shown {
+            Some((true, _)) => {
+                self.revealing = Some(project);
+                cx.emit(SessionEvent::Reveal(project));
+            }
+            Some((false, Some(key))) => cx.emit(SessionEvent::Stack(project, key)),
+            _ => {}
+        }
+    }
+
+    pub fn revealing(&self) -> Option<ProjectId> {
+        self.revealing
+    }
+
+    pub fn revealed(&mut self) {
+        self.revealing = None;
     }
 
     pub fn start_new(&mut self, cx: &mut Context<Self>) {
@@ -318,45 +335,41 @@ impl Session {
         if selection_changed {
             cx.emit(SessionEvent::Selected);
         }
-        if self.update_needs() {
-            cx.emit(SessionEvent::Needs);
+        if self.update_open() {
+            cx.emit(SessionEvent::Open);
         }
     }
 
-    fn update_needs(&mut self) -> bool {
+    fn update_open(&mut self) -> bool {
         if self.link == Link::Connecting {
             return false;
         }
-        let items = self
-            .client
-            .with_state(|s| self.across.update(&s.projects, &s.daemon));
-        let added: Vec<Item> = self.watch.added(&items).into_iter().cloned().collect();
-        let on = self
-            .client
-            .with_state(|s| s.daemon.settings().desktop_notifications);
-        for item in &added {
-            let looking = self.active
-                && item.project.is_some()
-                && self.selected == item.project
-                && self.aside.is_none();
-            if looking {
+        let open = &mut self.open;
+        let (added, counts, on) = self.client.with_state(|s| {
+            let added = open.update(&s.projects, &s.daemon);
+            let counts: Vec<_> = s.projects.keys().map(|p| (*p, open.count(*p))).collect();
+            (added, counts, s.daemon.settings().desktop_notifications)
+        });
+        for (project, w) in added.iter().filter(|_| on) {
+            if self.active && self.selected == Some(*project) {
                 continue;
             }
-            if self.aside != Some(Aside::Needs) {
-                self.unseen += 1;
-            }
-            if on {
-                let (title, body) = self.client.with_state(|s| {
-                    let p = item.project.and_then(|p| s.projects.get(&p));
-                    waiting::notification(p, &s.daemon, item)
-                });
+            let said = self.client.with_state(|s| {
+                let p = s.projects.get(project)?;
+                Some(waiting::notification(p, &s.daemon, w))
+            });
+            if let Some((title, body)) = said {
                 (self.notifier)(title.clone(), body.clone());
                 self.sent.push((title, body));
             }
         }
-        let changed = items != self.needs;
-        self.needs = items;
+        let changed = counts != self.counts;
+        self.counts = counts;
         changed
+    }
+
+    pub fn open_count(&self, project: ProjectId) -> usize {
+        self.open.count(project)
     }
 
     pub fn show_in_stack(
@@ -368,35 +381,12 @@ impl Session {
         cx.emit(SessionEvent::Stack(project, key));
     }
 
-    pub fn needs(&self) -> &[Item] {
-        &self.needs
-    }
-
-    pub fn unseen(&self) -> usize {
-        self.unseen
-    }
-
-    pub fn aside(&self) -> Option<Aside> {
-        self.aside
-    }
-
-    pub fn needs_open(&self) -> bool {
-        self.aside == Some(Aside::Needs)
-    }
-
     pub fn settings_open(&self) -> bool {
         self.settings_open
     }
 
     pub fn sent(&self) -> &[(String, String)] {
         &self.sent
-    }
-
-    pub fn open_needs(&mut self, cx: &mut Context<Self>) {
-        self.aside = Some(Aside::Needs);
-        self.settings_open = false;
-        self.unseen = 0;
-        cx.emit(SessionEvent::Needs);
     }
 
     pub fn open_settings(&mut self, cx: &mut Context<Self>) {
