@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 use common::*;
 use ratatui::crossterm::event::KeyCode;
 use x100_client::waiting;
-use x100_core::fold::{Waiting, WaitingKind};
+use x100_core::fold::WaitingKind;
 use x100_proto::{CreateProject, PauseProject};
 use x100_tui::app::{Tab, Where};
 use x100_tui::page::Target;
@@ -51,39 +51,6 @@ fn row<'a>(text: &'a str, name: &str) -> &'a str {
     text.lines()
         .find(|l| l.contains(name))
         .unwrap_or_else(|| panic!("no row for {name}:\n{text}"))
-}
-
-fn footer(text: &str) -> &str {
-    text.lines().last().unwrap_or_default()
-}
-
-fn select_card(screen: &mut Screen, label: &str) -> Waiting {
-    let is = |t: &Target| matches!(t, Target::Card(w) if waiting::label(w) == label);
-    let until = std::time::Instant::now() + WAIT;
-    loop {
-        screen.text();
-        let selected = screen.tui.app.selected();
-        if let Some(Target::Card(w)) = selected.as_ref().filter(|t| is(t)) {
-            return *w.clone();
-        }
-        let width = screen.tui.app.body.0 as usize;
-        let page = screen.tui.app.page(width).expect("a project is open");
-        let targets: Vec<&Target> = page.targets().into_iter().map(|(_, t)| t).collect();
-        let want = targets.iter().position(|t| is(t));
-        let at = targets.iter().position(|t| Some(*t) == selected.as_ref());
-        assert!(
-            std::time::Instant::now() < until && want.is_some(),
-            "no open {label} card to select:\n{}",
-            page.plain()
-        );
-        let (want, at) = (want.unwrap(), at.unwrap_or(0));
-        for _ in at..want {
-            screen.press(KeyCode::Down);
-        }
-        for _ in want..at {
-            screen.press(KeyCode::Up);
-        }
-    }
 }
 
 fn no_needs_you(text: &str) {

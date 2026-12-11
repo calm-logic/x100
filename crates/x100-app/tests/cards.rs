@@ -78,42 +78,6 @@ fn resume(run: &Run, client: &Client, project: ProjectId) {
         .expect("resumed");
 }
 
-fn cards(
-    window: WindowHandle<Shell>,
-    vcx: &mut VisualTestContext,
-    project: ProjectId,
-) -> Vec<CardShown> {
-    vcx.read(|cx| {
-        let shell = window.read(cx).unwrap();
-        let Some(views) = shell.project(project) else {
-            return Vec::new();
-        };
-        views
-            .chat
-            .read(cx)
-            .thread()
-            .map(|pane| pane.read(cx).cards(cx))
-            .unwrap_or_default()
-    })
-}
-
-fn drawn_card(
-    window: WindowHandle<Shell>,
-    vcx: &mut VisualTestContext,
-    project: ProjectId,
-    what: &str,
-    is: impl Fn(&CardShown) -> bool,
-) -> CardShown {
-    let mut found = None;
-    pump_until(vcx, what, |vcx| {
-        found = cards(window, vcx, project)
-            .into_iter()
-            .find(|c| is(c) && bounds(vcx, leak(c.selector())).is_some());
-        found.is_some()
-    });
-    found.unwrap()
-}
-
 fn open(card: &CardShown, label: &str) -> bool {
     card.label == label && card.settled.is_none()
 }
@@ -483,6 +447,31 @@ fn raise_the_budget_on_a_budget_card_opens_the_budget_tab_and_raising_it_settles
     assert!(bounds(&mut vcx, leak(card.button(Act::RaiseBudget))).is_none());
 }
 
+fn long_notes(run: &Run, client: &Client, project: ProjectId) {
+    let lines = (1..=12)
+        .map(|n| format!("Line {n} of a long message."))
+        .collect::<Vec<_>>()
+        .join("\n");
+    for n in 1..=8 {
+        run.rt
+            .block_on(client.send_chat(project, &format!("Note {n}.\n{lines}"), vec![], None))
+            .unwrap();
+    }
+}
+
+fn last_note_drawn(
+    window: WindowHandle<Shell>,
+    vcx: &mut VisualTestContext,
+    project: ProjectId,
+) -> bool {
+    let notes = vcx.read(|cx| {
+        let shell = window.read(cx).unwrap();
+        let pane = shell.project(project)?.chat.read(cx).thread()?;
+        Some(pane.read(cx).items_shown(cx))
+    });
+    notes.is_some_and(|items| items.iter().any(|i| i.text.starts_with("Note 8.")))
+}
+
 #[test]
 fn a_rows_number_scrolls_the_lead_chat_to_the_oldest_open_card_or_shows_the_dock() {
     let mut run = Run::scripted(SCRIPT);
@@ -491,15 +480,7 @@ fn a_rows_number_scrolls_the_lead_chat_to_the_oldest_open_card_or_shows_the_dock
     pause(&run, &client, orchard);
     resume(&run, &client, orchard);
     pause(&run, &client, orchard);
-    let lines = (1..=12)
-        .map(|n| format!("Line {n} of a long message."))
-        .collect::<Vec<_>>()
-        .join("\n");
-    for n in 1..=8 {
-        run.rt
-            .block_on(client.send_chat(orchard, &format!("Note {n}.\n{lines}"), vec![], None))
-            .unwrap();
-    }
+    long_notes(&run, &client, orchard);
     let meadow = run
         .rt
         .block_on(client.request(CreateProject {
@@ -528,12 +509,7 @@ fn a_rows_number_scrolls_the_lead_chat_to_the_oldest_open_card_or_shows_the_dock
     let session = vcx.read(|cx| window.read(cx).unwrap().session().clone());
     session.update(&mut vcx, |s, cx| s.select(orchard, cx));
     pump_until(&mut vcx, "the last note is drawn", |vcx| {
-        let notes = vcx.read(|cx| {
-            let shell = window.read(cx).unwrap();
-            let pane = shell.project(orchard)?.chat.read(cx).thread()?;
-            Some(pane.read(cx).items_shown(cx))
-        });
-        notes.is_some_and(|items| items.iter().any(|i| i.text.starts_with("Note 8.")))
+        last_note_drawn(window, vcx, orchard)
             && cards(window, vcx, orchard).len() == 2
             && count(window, vcx, "Orchard") == 1
     });
@@ -579,6 +555,165 @@ fn a_rows_number_scrolls_the_lead_chat_to_the_oldest_open_card_or_shows_the_dock
     assert!(
         cards(window, &mut vcx, meadow).is_empty(),
         "no card in Meadow"
+    );
+}
+
+fn earlier_lead_run(lead: x100_core::id::AgentId) -> x100_core::thread::NewThreadItem {
+    use x100_core::thread::{ItemBody, NewThreadItem, ThreadKey};
+    let key = ThreadKey::run(lead, x100_core::id::RunId::from_u128(0xea41));
+    let lease = x100_core::run::Lease {
+        run: key.run,
+        generation: 1,
+    };
+    NewThreadItem::for_run(
+        &key,
+        lease,
+        key.run,
+        "earlier-1",
+        START + std::time::Duration::from_secs(30),
+        ItemBody::Text {
+            text: "An earlier run of the project lead.".into(),
+        },
+    )
+}
+
+fn lead_runs(
+    window: WindowHandle<Shell>,
+    vcx: &mut VisualTestContext,
+    project: ProjectId,
+) -> usize {
+    vcx.read(|cx| {
+        let shell = window.read(cx).unwrap();
+        shell
+            .project(project)
+            .and_then(|v| v.chat.read(cx).thread())
+            .map_or(0, |pane| pane.read(cx).run_keys(cx).len())
+    })
+}
+
+#[test]
+fn an_open_card_older_than_every_row_the_lead_chat_read_stays_and_the_count_reveals_it() {
+    let mut run = Run::scripted(SCRIPT);
+    let client = run.client();
+    let orchard = run
+        .rt
+        .block_on(client.request(CreateProject {
+            source: x100_proto::ProjectSource::New {
+                name: "Orchard".into(),
+            },
+            settings: None,
+        }))
+        .unwrap()
+        .project;
+    run.rt
+        .block_on(client.wait_for(WAIT, |s| s.projects.get(&orchard)?.project().map(|_| ())))
+        .unwrap();
+    run.rt
+        .block_on(card_kinds::failing_after_merge(&client, orchard));
+    let since = run
+        .rt
+        .block_on(client.wait_for(WAIT, |s| {
+            let p = s.projects.get(&orchard)?;
+            x100_client::waiting::open(p, &s.daemon)
+                .into_iter()
+                .find(|w| matches!(w.kind, WaitingKind::AfterMerge { .. }))
+                .map(|w| w.since)
+        }))
+        .expect("the after-merge command failed and waits for the builder");
+    let later = START + std::time::Duration::from_secs(60);
+    run.at(&client, later);
+    long_notes(&run, &client, orchard);
+    run.settle(&client, orchard);
+    let meadow = project(&run, &client, "Meadow");
+    let lead = client.project(orchard).unwrap().project().unwrap().lead;
+
+    let (window, mut vcx) = run.open(client.clone());
+    let session = vcx.read(|cx| window.read(cx).unwrap().session().clone());
+    session.update(&mut vcx, |s, cx| s.select(orchard, cx));
+    let is_card = |c: &CardShown| open(c, "After-merge command");
+    pump_until(&mut vcx, "the lead chat follows its last note", |vcx| {
+        last_note_drawn(window, vcx, orchard) && cards(window, vcx, orchard).iter().any(is_card)
+    });
+    let card = cards(window, &mut vcx, orchard)
+        .into_iter()
+        .find(is_card)
+        .unwrap();
+    assert_eq!(card.waiting.since, since);
+    let selector = leak(card.selector());
+    assert!(
+        bounds(&mut vcx, selector).is_none(),
+        "the card is above the notes, out of sight"
+    );
+
+    run.seed_thread(orchard, later, vec![earlier_lead_run(lead)]);
+    run.rt
+        .block_on(client.wait_for(WAIT, |s| s.projects.get(&orchard).map(|_| ())))
+        .unwrap();
+    let mut sent = false;
+    pump_until(&mut vcx, "the daemon takes a message again", |_| {
+        sent = sent
+            || run
+                .rt
+                .block_on(client.send_chat(orchard, "One more note.", vec![], None))
+                .is_ok();
+        sent
+    });
+    pump_until(&mut vcx, "the lead chat lists the earlier run", |vcx| {
+        lead_runs(window, vcx, orchard) == 2
+    });
+    let listed = run
+        .rt
+        .block_on(client.request(x100_proto::ListThreads {
+            project: orchard,
+            agent: Some(lead),
+            task: None,
+        }))
+        .unwrap()
+        .threads;
+    assert!(
+        listed
+            .iter()
+            .all(|t| t.key.is_child() || t.started.is_some_and(|at| at > since)),
+        "the card is older than every run of the project lead: {listed:?}"
+    );
+    pump_until(&mut vcx, "the chat draws the new note", |vcx| {
+        vcx.read(|cx| {
+            let shell = window.read(cx).unwrap();
+            let Some(pane) = shell
+                .project(orchard)
+                .and_then(|v| v.chat.read(cx).thread())
+            else {
+                return false;
+            };
+            pane.read(cx)
+                .items_shown(cx)
+                .iter()
+                .any(|i| i.text == "One more note.")
+        })
+    });
+    assert!(
+        cards(window, &mut vcx, orchard).iter().any(is_card),
+        "the open card stays in the chat though the earlier run is not read"
+    );
+    assert!(bounds(&mut vcx, selector).is_none(), "still out of sight");
+
+    session.update(&mut vcx, |s, cx| s.select(meadow, cx));
+    pump_until(&mut vcx, "Orchard's row counts its card", |vcx| {
+        count(window, vcx, "Orchard") == 1 && bounds(vcx, badge("Orchard")).is_some()
+    });
+    click(&mut vcx, badge("Orchard"));
+    pump_until(&mut vcx, "the card is in sight in the lead chat", |vcx| {
+        let chat = bounds(vcx, "chat-thread");
+        bounds(vcx, selector).is_some_and(|b| chat.is_some_and(|c| c.contains(&b.origin)))
+    });
+    assert_eq!(
+        vcx.read(|cx| window.read(cx).unwrap().session().read(cx).selected()),
+        Some(orchard)
+    );
+    assert_eq!(
+        vcx.read(|cx| window.read(cx).unwrap().session().read(cx).revealing()),
+        None,
+        "the count's click found its card"
     );
 }
 

@@ -20,6 +20,8 @@ pub use commit::{FERNLEAF_SPEC, code_dir, commit_files, seed_request};
 mod dump;
 #[allow(unused_imports)]
 pub use dump::dump;
+#[path = "../../../x100-client/tests/common/card_kinds.rs"]
+pub mod card_kinds;
 #[path = "../../../x100-client/tests/common/held_command.rs"]
 mod held_command;
 #[path = "../../../x100d/tests/common/until.rs"]
@@ -228,9 +230,28 @@ steps = [{ text = "Noted." }]
         at: Timestamp,
         events: Vec<(x100_core::party::Actor, x100_core::event::ProjectEvent)>,
     ) {
+        self.while_stopped(at, |data| held_command::append(data, project, at, events));
+    }
+
+    pub fn seed_thread(
+        &mut self,
+        project: ProjectId,
+        at: Timestamp,
+        items: Vec<x100_core::thread::NewThreadItem>,
+    ) {
+        self.while_stopped(at, |data| {
+            let dir = x100_store::project_dir(data, project);
+            let clock = std::sync::Arc::new(x100_core::time::FakeClock::new(at));
+            let store = x100_store::ProjectStore::open(&dir, clock).expect("the project store");
+            for item in items {
+                store.threads.upsert(item).expect("the row is stored");
+            }
+        });
+    }
+
+    fn while_stopped(&mut self, at: Timestamp, write: impl FnOnce(&Path)) {
         self.daemon.stop();
-        let data = self.daemon.dir.path().join("data");
-        held_command::append(&data, project, at, events);
+        write(&self.daemon.dir.path().join("data"));
         self.daemon.restart(at);
     }
 
@@ -704,4 +725,40 @@ pub fn fake_base(provider: &x100_harness::testing::FakeProvider) -> String {
         .unwrap_or_default()
         .to_owned();
     format!("http://provider.x100.test:{port}")
+}
+
+pub fn cards(
+    window: WindowHandle<Shell>,
+    vcx: &mut VisualTestContext,
+    project: ProjectId,
+) -> Vec<x100_app::agents::CardShown> {
+    vcx.read(|cx| {
+        let shell = window.read(cx).unwrap();
+        let Some(views) = shell.project(project) else {
+            return Vec::new();
+        };
+        views
+            .chat
+            .read(cx)
+            .thread()
+            .map(|pane| pane.read(cx).cards(cx))
+            .unwrap_or_default()
+    })
+}
+
+pub fn drawn_card(
+    window: WindowHandle<Shell>,
+    vcx: &mut VisualTestContext,
+    project: ProjectId,
+    what: &str,
+    is: impl Fn(&x100_app::agents::CardShown) -> bool,
+) -> x100_app::agents::CardShown {
+    let mut found = None;
+    pump_until(vcx, what, |vcx| {
+        found = cards(window, vcx, project)
+            .into_iter()
+            .find(|c| is(c) && bounds(vcx, leak(c.selector())).is_some());
+        found.is_some()
+    });
+    found.unwrap()
 }

@@ -43,6 +43,8 @@ pub use binary_helper::binary;
 mod commit;
 #[allow(unused_imports)]
 pub use commit::{FERNLEAF_SPEC, code_dir, commit_files, seed_request};
+#[path = "../../../x100-client/tests/common/card_kinds.rs"]
+pub mod card_kinds;
 #[path = "../../../x100d/tests/common/dump.rs"]
 mod dump;
 #[path = "../../../x100-client/tests/common/held_command.rs"]
@@ -557,6 +559,40 @@ impl Screen {
                 Instant::now() < until,
                 "timed out waiting until {what}; the screen shows\n{text}"
             );
+        }
+    }
+}
+
+pub fn footer(text: &str) -> &str {
+    text.lines().last().unwrap_or_default()
+}
+
+pub fn select_card(screen: &mut Screen, label: &str) -> x100_core::fold::Waiting {
+    let is = |t: &x100_tui::page::Target| matches!(t, x100_tui::page::Target::Card(w) if x100_client::waiting::label(w) == label);
+    let until = std::time::Instant::now() + WAIT;
+    loop {
+        screen.text();
+        let selected = screen.tui.app.selected();
+        if let Some(x100_tui::page::Target::Card(w)) = selected.as_ref().filter(|t| is(t)) {
+            return *w.clone();
+        }
+        let width = screen.tui.app.body.0 as usize;
+        let page = screen.tui.app.page(width).expect("a project is open");
+        let targets: Vec<&x100_tui::page::Target> =
+            page.targets().into_iter().map(|(_, t)| t).collect();
+        let want = targets.iter().position(|t| is(t));
+        let at = targets.iter().position(|t| Some(*t) == selected.as_ref());
+        assert!(
+            std::time::Instant::now() < until && want.is_some(),
+            "no open {label} card to select:\n{}",
+            page.plain()
+        );
+        let (want, at) = (want.unwrap(), at.unwrap_or(0));
+        for _ in at..want {
+            screen.press(ratatui::crossterm::event::KeyCode::Down);
+        }
+        for _ in want..at {
+            screen.press(ratatui::crossterm::event::KeyCode::Up);
         }
     }
 }
