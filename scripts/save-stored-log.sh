@@ -30,6 +30,7 @@ scenarios="
 fernleaf       fernleaf      fernleaf_runs_through_the_daemon
 held           gate          a_held_action_survives_a_restart_and_can_be_decided
 terminal       threads       what_a_terminal_connection_showed_only_on_its_screen_is_not_in_the_thread_but_is_in_its_terminal
+needs          waiting       each_need_is_one_card_in_its_projects_lead_thread_and_settles_in_place
 "
 
 mkdir -p "$root/target/tmp"
