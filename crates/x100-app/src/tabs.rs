@@ -7,6 +7,7 @@ use gpui::{
     Window, canvas, div, point, prelude::*,
 };
 use x100_client::Change;
+use x100_client::spec_files::SpecFiles;
 use x100_core::fold::ProjectPart;
 use x100_core::id::ProjectId;
 
@@ -145,6 +146,8 @@ pub struct MainPanel {
     others: HashMap<Tab, AnyView>,
     tab_subs: HashMap<Tab, Subscription>,
     pausing: Option<crate::notice::Outcome>,
+    spec_files: SpecFiles,
+    _spec_read: Option<gpui::Task<()>>,
     _subscription: Subscription,
 }
 
@@ -160,7 +163,7 @@ impl MainPanel {
             AgentsEvent::OpenTask(task) => this.open_task(*task, cx),
             AgentsEvent::OpenRef(found) => this.open_ref(*found, cx),
         });
-        Self {
+        let mut panel = Self {
             session,
             project,
             open: Tab::Agents,
@@ -169,8 +172,31 @@ impl MainPanel {
             others: HashMap::new(),
             tab_subs: HashMap::from([(Tab::Agents, agents_sub)]),
             pausing: None,
+            spec_files: SpecFiles::default(),
+            _spec_read: None,
             _subscription: subscription,
-        }
+        };
+        panel.read_spec_files(cx);
+        panel
+    }
+
+    fn read_spec_files(&mut self, cx: &mut Context<Self>) {
+        let due = self
+            .session
+            .read(cx)
+            .project(self.project, |p, _| self.spec_files.due(p));
+        let Some(Some(at)) = due else {
+            return;
+        };
+        let client = self.session.read(cx).client().clone();
+        let project = self.project;
+        self._spec_read = Some(cx.spawn(async move |this, cx| {
+            let result = client.request(x100_proto::ListSpecs { project }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.spec_files.arrived(&at, result.as_ref());
+                cx.notify();
+            });
+        }));
     }
 
     pub fn agents(&self) -> &Entity<AgentsView> {
@@ -186,7 +212,7 @@ impl MainPanel {
     }
 
     pub fn visible_tabs(&self, cx: &gpui::App) -> Vec<Tab> {
-        let (show_infra, show_specs) = self
+        let (show_infra, specs_on) = self
             .session
             .read(cx)
             .project(self.project, |p, _| {
@@ -196,6 +222,7 @@ impl MainPanel {
                 )
             })
             .unwrap_or_default();
+        let show_specs = specs_on && self.spec_files.shown();
         Tab::ALL
             .into_iter()
             .filter(|t| *t != Tab::Infra || show_infra)
@@ -341,6 +368,8 @@ impl MainPanel {
 
     fn changed(&mut self, change: &Change, cx: &mut Context<Self>) {
         if matches!(change, Change::Reset) {
+            self.spec_files.forget();
+            self.read_spec_files(cx);
             cx.notify();
             return;
         }
@@ -350,6 +379,7 @@ impl MainPanel {
         if *project != self.project {
             return;
         }
+        self.read_spec_files(cx);
         let before = self.unseen.len();
         let open = self.open;
         self.unseen.extend(

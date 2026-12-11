@@ -47,12 +47,6 @@ fn listed(page: &mut Page, c: &Ctx, list: &SpecList) {
         DIM,
     );
     page.blank();
-    if list.files.is_empty() {
-        page.text(format!(
-            "No Markdown files under {}/ on main yet.",
-            list.dir
-        ));
-    }
     let numbers = roadmap::task_numbers(c.p);
     let code = |t: &x100_core::id::TaskId| roadmap::task_code(numbers.get(t).copied().unwrap_or(0));
     for f in &list.files {

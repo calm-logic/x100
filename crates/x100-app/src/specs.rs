@@ -182,17 +182,6 @@ impl SpecsView {
                         "The project lead keeps these files. Edits land through its work like any file.",
                     )),
             );
-        if list.files.is_empty() {
-            column = column.child(
-                div()
-                    .text_size(px(theme::SMALL))
-                    .text_color(theme::dim())
-                    .child(select::text(format!(
-                        "No Markdown files under {}/ on main yet.",
-                        list.dir
-                    ))),
-            );
-        }
         for (fi, f) in list.files.iter().enumerate() {
             let path = f.path.clone();
             let selected = self.open.as_deref() == Some(f.path.as_str());

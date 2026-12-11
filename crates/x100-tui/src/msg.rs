@@ -72,6 +72,11 @@ pub enum Msg {
         project: ProjectId,
         result: Result<x100_core::spec::SpecList, ClientError>,
     },
+    SpecFiles {
+        project: ProjectId,
+        at: x100_client::spec_files::MainAt,
+        result: Result<x100_core::spec::SpecList, ClientError>,
+    },
     SpecText {
         project: ProjectId,
         result: Result<x100_core::spec::SpecText, ClientError>,

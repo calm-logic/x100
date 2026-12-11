@@ -163,6 +163,7 @@ pub struct SpecsUi {
     pub open: Option<String>,
     pub at: Option<String>,
     pub text: Option<Result<SpecText, String>>,
+    pub files: x100_client::spec_files::SpecFiles,
 }
 
 pub struct ProjectUi {
@@ -337,6 +338,7 @@ impl App {
         self.ensure_lead();
         self.saved();
         self.sync_log_for(id);
+        self.read_spec_files();
     }
 
     fn ensure_lead(&mut self) {
@@ -389,7 +391,10 @@ impl App {
     }
 
     pub fn shown(&self, tab: Tab) -> bool {
-        tab != Tab::Specs || self.project_ui().is_none_or(|ui| self.specs_on(ui.id))
+        tab != Tab::Specs
+            || self
+                .project_ui()
+                .is_none_or(|ui| self.specs_on(ui.id) && ui.specs.files.shown())
     }
 
     pub fn set_tab(&mut self, tab: Tab) {
@@ -517,6 +522,11 @@ impl App {
                 result,
             } => self.diff_arrived(project, task, page, result),
             Msg::Specs { project, result } => self.specs_arrived(project, result),
+            Msg::SpecFiles {
+                project,
+                at,
+                result,
+            } => self.spec_files_arrived(project, &at, result),
             Msg::SpecText { project, result } => self.spec_text_arrived(project, result),
             Msg::Threads { token, result } => {
                 let client = self.client.clone();
@@ -613,6 +623,10 @@ impl App {
         self.refresh_open();
         self.ensure_lead();
         self.review_stale();
+        if let (Change::Reset, Some(ui)) = (change, self.project_ui_mut()) {
+            ui.specs.files.forget();
+        }
+        self.read_spec_files();
         match change {
             Change::Reset => {
                 self.sync_homebox_projects();

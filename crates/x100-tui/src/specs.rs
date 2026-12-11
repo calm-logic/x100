@@ -1,3 +1,4 @@
+use x100_client::spec_files::MainAt;
 use x100_core::fold::ProjectPart;
 use x100_core::id::ProjectId;
 use x100_core::spec::{self, SpecLink, SpecList, SpecText};
@@ -22,6 +23,42 @@ impl App {
             let result = client.request(x100_proto::ListSpecs { project }).await;
             let _ = tx.send(Msg::Specs { project, result });
         });
+    }
+
+    pub(crate) fn read_spec_files(&mut self) {
+        let (client, tx) = (self.client.clone(), self.tx.clone());
+        let Some(ui) = self.project_ui_mut() else {
+            return;
+        };
+        let project = ui.id;
+        let Some(at) =
+            client.with_state(|s| s.projects.get(&project).and_then(|p| ui.specs.files.due(p)))
+        else {
+            return;
+        };
+        self.handle.spawn(async move {
+            let result = client.request(x100_proto::ListSpecs { project }).await;
+            let _ = tx.send(Msg::SpecFiles {
+                project,
+                at,
+                result,
+            });
+        });
+    }
+
+    pub(crate) fn spec_files_arrived(
+        &mut self,
+        project: ProjectId,
+        at: &MainAt,
+        result: Result<SpecList, x100_client::ClientError>,
+    ) {
+        let Some(ui) = self.project_ui_mut().filter(|u| u.id == project) else {
+            return;
+        };
+        ui.specs.files.arrived(at, result.as_ref());
+        if ui.tab == Tab::Specs && !self.shown(Tab::Specs) {
+            self.set_tab(Tab::Agents);
+        }
     }
 
     fn load_spec_file(&self, project: ProjectId, path: String) {
@@ -87,8 +124,8 @@ impl App {
         if ui.id != project {
             return;
         }
-        if ui.tab == Tab::Specs && !self.specs_on(project) {
-            return self.set_tab(Tab::Chat);
+        if ui.tab == Tab::Specs && !self.shown(Tab::Specs) {
+            return self.set_tab(Tab::Agents);
         }
         let touched = parts
             .iter()
