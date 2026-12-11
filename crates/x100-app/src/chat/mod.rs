@@ -32,6 +32,12 @@ pub fn started(p: &ProjectState) -> bool {
     })
 }
 
+pub(crate) fn has_card(p: &ProjectState, d: &x100_core::fold::DaemonState) -> bool {
+    x100_client::waiting::open(p, d)
+        .iter()
+        .any(|w| x100_core::need::is_card(&w.kind))
+}
+
 pub struct ChatView {
     session: Entity<Session>,
     project: ProjectId,
@@ -149,8 +155,10 @@ impl Render for ChatView {
         let project_lead = self
             .session
             .read(cx)
-            .project(self.project, |p, _| {
-                started(p).then(|| p.project().map(|p| p.lead)).flatten()
+            .project(self.project, |p, d| {
+                (started(p) || has_card(p, d))
+                    .then(|| p.project().map(|p| p.lead))
+                    .flatten()
             })
             .flatten();
         let Some(project_lead) = project_lead else {

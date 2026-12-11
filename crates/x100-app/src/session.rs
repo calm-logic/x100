@@ -259,11 +259,8 @@ impl Session {
     pub fn reveal(&mut self, project: ProjectId, cx: &mut Context<Self>) {
         self.select(project, cx);
         let shown = self.project(project, |p, d| {
-            let cards = waiting::open(p, d)
-                .iter()
-                .any(|w| x100_core::need::is_card(&w.kind));
             (
-                cards,
+                crate::chat::has_card(p, d),
                 x100_client::stack::items(p, d).first().map(|i| i.key),
             )
         });

@@ -858,3 +858,31 @@ fn a_refused_key_that_lasts_is_a_card_with_nothing_to_press_and_is_notified_once
         1
     );
 }
+
+#[test]
+fn a_card_in_a_project_the_builder_has_not_written_to_is_drawn_in_its_chat() {
+    let mut run = Run::scripted(SCRIPT);
+    let client = run.client();
+    let fresh = run
+        .rt
+        .block_on(client.request(CreateProject {
+            source: x100_proto::ProjectSource::New {
+                name: "Fresh".into(),
+            },
+            settings: None,
+        }))
+        .unwrap()
+        .project;
+    pause(&run, &client, fresh);
+    let (window, mut vcx) = run.open(client.clone());
+    let session = vcx.read(|cx| window.read(cx).unwrap().session().clone());
+    session.update(&mut vcx, |s, cx| s.select(fresh, cx));
+    drawn_card(
+        window,
+        &mut vcx,
+        fresh,
+        "the pause card in a chat not yet begun",
+        |c| open(c, "Paused"),
+    );
+    assert_eq!(count(window, &mut vcx, "Fresh"), 1);
+}
