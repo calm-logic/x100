@@ -46,6 +46,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     `lead:subagent:toolu_c`); and `subagent_call` reads back what `items` keys.
     Checked again on Linux under WSL2: x100-client 126, x100-tui 87 and x100-app 149 (one ignored test not run)
     passed, one crate at a time; workspace clippy with `-D warnings` and `cargo fmt --check` clean.
+  - The orchestrator's run, 2026-12-10. On b53a3262 before the review fixes: `scripts/test.sh` 1,911 of 1,911, doc
+    tests, clippy and fmt pass. On 0238cdc8 after them: `scripts/test.sh` 1,914 of 1,914 (40 skipped, none for a
+    missing prerequisite), doc tests, clippy and fmt pass, under the load guard, which never paused. Not verified on
+    macOS.
 
 - **The builder's answer to a Review run that cannot see the work, repaired after review (2026-12-10).** On
   `t3/e7057827` after 61ea1ad0, by the five fixes an independent review of 61ea1ad0 required.
