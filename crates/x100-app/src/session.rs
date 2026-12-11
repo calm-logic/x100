@@ -64,6 +64,20 @@ pub enum Link {
     Failed(SharedString),
 }
 
+impl Link {
+    fn after(&self, change: &Change) -> Option<Link> {
+        match (change, self) {
+            (_, Link::Failed(_)) => None,
+            (Change::Reset, _) => Some(Link::Up),
+            (Change::Connection { .. }, Link::Connecting) => None,
+            (Change::Connection { connected }, _) => {
+                Some(if *connected { Link::Up } else { Link::Down })
+            }
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Aside {
     Needs,
@@ -275,14 +289,8 @@ impl Session {
 
     fn apply(&mut self, change: Change, cx: &mut Context<Self>) {
         let first_snapshot = change == Change::Reset && self.hold();
-        match (&change, &self.link) {
-            (_, Link::Failed(_)) => {}
-            (Change::Reset, _) => self.link = Link::Up,
-            (Change::Connection { connected: true }, Link::Connecting) => {}
-            (Change::Connection { connected }, _) => {
-                self.link = if *connected { Link::Up } else { Link::Down };
-            }
-            _ => {}
+        if let Some(link) = self.link.after(&change) {
+            self.link = link;
         }
         let files_changed = match &change {
             Change::Reset => true,
@@ -515,4 +523,22 @@ pub fn image_format(media_type: &str) -> Option<ImageFormat> {
         "image/bmp" => ImageFormat::Bmp,
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_link_never_up_stays_connecting_when_the_daemon_closes_before_it_answers() {
+        let lost = Change::Connection { connected: false };
+        assert_eq!(Link::Connecting.after(&lost), None);
+        assert_eq!(Link::Up.after(&lost), Some(Link::Down));
+        assert_eq!(Link::Failed("old".into()).after(&lost), None);
+        assert_eq!(Link::Connecting.after(&Change::Reset), Some(Link::Up));
+        assert_eq!(
+            Link::Down.after(&Change::Connection { connected: true }),
+            Some(Link::Up)
+        );
+    }
 }
