@@ -315,6 +315,12 @@ pub async fn read_run(
     }
 }
 
+const SUBAGENT: &str = "subagent:";
+
+pub fn subagent_call(row: &str) -> Option<&str> {
+    row.split_once(SUBAGENT).map(|(_, call)| call)
+}
+
 pub fn run_items(project: &ProjectState, info: &ThreadInfo, view: &View) -> Vec<Shown> {
     let mut title = match project
         .lease(Lease::first(info.key.run))
@@ -407,7 +413,7 @@ pub fn items(view: &View) -> Vec<Shown> {
                 },
             }),
             Block::Subagent(s) => out.push(Shown {
-                key: format!("subagent:{}", s.call),
+                key: format!("{SUBAGENT}{}", s.call),
                 item: Item::Subagent(s.clone()),
             }),
             Block::Compaction(at, detail) => {

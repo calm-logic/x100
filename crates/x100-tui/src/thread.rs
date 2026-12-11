@@ -259,9 +259,9 @@ impl ThreadUi {
             .older_arrived(key, result.map_err(|e| e.to_string()));
     }
 
-    pub fn open_child(&mut self, call: &str, p: &ProjectState, d: &DaemonState) {
+    pub fn open_child(&mut self, row: &str, call: &str, p: &ProjectState, d: &DaemonState) {
         let runs = self.controller.runs(p);
-        if self.controller.open_child(call, &runs) {
+        if self.controller.open_child(row, call, &runs) {
             self.sync(p, d);
         }
     }

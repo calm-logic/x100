@@ -335,7 +335,7 @@ impl<H> ThreadController<H> {
         self.path.is_empty() && self.run.take().is_some()
     }
 
-    pub fn open_child(&mut self, row: &str, runs: &Runs) -> bool {
+    pub fn open_child(&mut self, row: &str, call: &str, runs: &Runs) -> bool {
         let owner = self
             .infos
             .iter()
@@ -347,9 +347,6 @@ impl<H> ThreadController<H> {
         if parent.is_child() {
             return false;
         }
-        let call = row
-            .strip_prefix(&format!("{parent}:subagent:"))
-            .unwrap_or(row);
         self.path.push(parent.child(call.to_owned()));
         self.run = Some(parent);
         true

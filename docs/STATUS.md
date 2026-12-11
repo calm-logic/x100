@@ -9,15 +9,17 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   7dc3ca80, by brief K6a (S3b and the K6 split). A refactor with no visible change: no new UI, no protocol change,
   no stored-shape change.
   - `x100-client::thread_controller::ThreadController` holds what the app's `team/threads` pane and the terminal's
-    `thread.rs` each did: the run listing, the shown and pinned run (now selected by its `ThreadKey`), the trail
-    into a subagent and back, fold keys, older pages, follows and the lead stream. Each client implements its
-    `Adapter` and keeps drawing, input, invalidation and the raw terminal (the app's `team/threads/mod.rs` went
-    from 976 to 735 lines, the terminal's `thread.rs` from 764 to 481). One follow loop replaces the four
-    copies, with the back-off both had (0.5 s doubling to 30 s, from the last row). The terminal's tasks are now
-    `tokio_util::task::AbortOnDropHandle`s, so dropping a follow stops it as the hand-written aborts did.
+    `thread.rs` each did: the run listing, the shown and pinned run (selected by its `ThreadKey`), the trail into a
+    subagent and back, fold keys, older pages, follows and the lead stream. The app's pane is still opened for an
+    agent; keying it by run, so the Agents tab can open a run directly, is left to K6b, which does it. Each client
+    implements its `Adapter` and keeps drawing, input, invalidation and the raw terminal (the app's
+    `team/threads/mod.rs` went from 976 to 735 lines, the terminal's `thread.rs` from 764 to 481). One follow
+    loop replaces the four copies, with the back-off both had (0.5 s doubling to 30 s, from the last row). The
+    terminal's tasks are now `tokio_util::task::AbortOnDropHandle`s, so dropping a follow stops it as the
+    hand-written aborts did.
   - Where the two differed, each keeps its own rule as a guard in its adapter: the app reads no older page after
     a failed read until scrolled to the top, the terminal none while the raw terminal is shown. Opening a subagent
-    pins its run in both (the app kept a pin it already had, which was always the same run).
+    pins the run that owns it in both (the app set that pin in its pane before the controller's `get_or_insert`).
   - Controller tests in `x100-client` (`thread_controller/tests.rs`, 11) include the four parity cases: returning
     from a child, switching pinned runs, retrying a follow (the loop on a scripted opener: delays, the cursor it
     resumes from, the notices), and an older page arriving after a switch.
@@ -34,6 +36,16 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     the three client crates, `cargo fmt --check`, and the tests of x100-client (123), x100-tui (87), x100-app (149,
     one ignored real-provider test not run), x100-mcp (33) and x100d (183, seven ignored tests not run), one crate
     at a time, none skipped for a missing prerequisite. The full `scripts/test.sh` is the orchestrator's.
+  - Fixed after an independent review of b53a3262 (accepted with fixes). Opening a subagent takes its call apart
+    from the row's key: the app passes the subagent's own call, the terminal reads it back from the row key with
+    `thread_view::subagent_call`, beside where that key is made, so a row without its run's prefix no longer opens
+    a child keyed by the whole row. `tokio-util` is pinned to 0.7.11, the first with `AbortOnDropHandle`. New
+    tests: a child of a run beside the shown one pins that run, with and without another run pinned (it fails with
+    the pin kept as `get_or_insert`, the app's old controller-level rule, when run 2 was pinned); a row without its
+    run's prefix opens the call it names (it fails with the call derived from the row, which gave
+    `lead:subagent:toolu_c`); and `subagent_call` reads back what `items` keys.
+    Checked again on Linux under WSL2: x100-client 126, x100-tui 87 and x100-app 149 (one ignored test not run)
+    passed, one crate at a time; workspace clippy with `-D warnings` and `cargo fmt --check` clean.
 
 - **The builder's answer to a Review run that cannot see the work, repaired after review (2026-12-10).** On
   `t3/e7057827` after 61ea1ad0, by the five fixes an independent review of 61ea1ad0 required.

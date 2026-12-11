@@ -286,3 +286,26 @@ fn the_foot_says_what_a_live_thread_waits_on_and_counts_the_agents_in_it() {
     assert_eq!(sub_state(sub, true), SubState::Working);
     assert_eq!(sub_state(sub, false), SubState::Unfinished);
 }
+
+#[test]
+fn a_subagent_rows_call_is_read_back_from_its_key() {
+    let v = view(vec![ItemBody::SubagentStart {
+        call: "toolu_a".into(),
+        child_run: None,
+        kind: None,
+        description: None,
+        model: None,
+        agent: None,
+    }]);
+    let key = items(&v)
+        .into_iter()
+        .find(|s| matches!(s.item, Item::Subagent(_)))
+        .expect("a subagent row")
+        .key;
+    assert_eq!(subagent_call(&key), Some("toolu_a"));
+    assert_eq!(
+        subagent_call(&format!("agt_1/run_1:{key}")),
+        Some("toolu_a")
+    );
+    assert_eq!(subagent_call("boundary"), None);
+}

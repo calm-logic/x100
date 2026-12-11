@@ -111,7 +111,7 @@ fn returning_from_a_child_shows_the_run_again_with_its_own_folds() {
     assert!(c.toggle("run-fold"));
 
     let runs = tv::runs(c.infos());
-    assert!(c.open_child(&format!("{run}:subagent:toolu_a"), &runs));
+    assert!(c.open_child(&format!("{run}:subagent:toolu_a"), "toolu_a", &runs));
     let child = run.child("toolu_a");
     assert_eq!(c.path(), std::slice::from_ref(&child));
     assert_eq!(c.pinned_run(), Some(&run));
@@ -122,7 +122,7 @@ fn returning_from_a_child_shows_the_run_again_with_its_own_folds() {
     assert_eq!(c.prior_view(&run).map(|v| v.blocks.len()), Some(1));
     assert!(!c.is_open("run-fold"));
     assert!(c.toggle("child-fold"));
-    assert!(!c.open_child("subagent:toolu_b", &runs));
+    assert!(!c.open_child("subagent:toolu_b", "toolu_b", &runs));
 
     assert!(c.back());
     assert!(c.path().is_empty());
@@ -134,6 +134,52 @@ fn returning_from_a_child_shows_the_run_again_with_its_own_folds() {
     assert!(c.is_open("run-fold"));
     assert!(!c.is_open("child-fold"));
     assert!(!c.back());
+}
+
+#[test]
+fn a_child_of_a_run_beside_the_shown_one_pins_its_own_run() {
+    for pinned in [None, Some(key(2))] {
+        let mut io = Io::default();
+        let mut c = listed(
+            vec![
+                info(1, ThreadState::Ended, 10),
+                info(2, ThreadState::Ended, 20),
+            ],
+            &mut io,
+        );
+        if let Some(run) = pinned.clone() {
+            c.select_run(run);
+            sync(&mut c, &mut io);
+        }
+        assert_eq!(c.loaded_key(), Some(&key(2)));
+        let runs = tv::runs(c.infos());
+        let row = format!("{}:subagent:x", key(1));
+        assert!(c.open_child(&row, "x", &runs), "{pinned:?}");
+        let child = key(1).child("x");
+        assert_eq!(c.pinned_run(), Some(&key(1)), "{pinned:?}");
+        assert_eq!(c.trail(&runs), [key(1), child.clone()], "{pinned:?}");
+        sync(&mut c, &mut io);
+        assert_eq!(c.loaded_key(), Some(&child), "{pinned:?}");
+    }
+}
+
+#[test]
+fn a_row_without_its_runs_prefix_opens_the_call_it_names() {
+    let mut io = Io::default();
+    let mut c = listed(
+        vec![
+            info(1, ThreadState::Ended, 10),
+            info(2, ThreadState::Ended, 20),
+        ],
+        &mut io,
+    );
+    let runs = tv::runs(c.infos());
+    assert!(c.open_child("lead:subagent:toolu_c", "toolu_c", &runs));
+    let child = key(2).child("toolu_c");
+    assert_eq!(c.path(), std::slice::from_ref(&child));
+    assert_eq!(c.pinned_run(), Some(&key(2)));
+    sync(&mut c, &mut io);
+    assert_eq!(c.loaded_key(), Some(&child));
 }
 
 #[test]

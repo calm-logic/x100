@@ -296,10 +296,10 @@ impl ThreadPane {
         let row = self
             .drawn
             .get(index)
-            .map_or(call, |d| d.shown.key.as_str())
-            .to_owned();
+            .map(|d| d.shown.key.clone())
+            .unwrap_or_default();
         let runs = self.runs(cx);
-        if self.controller.open_child(&row, &runs) {
+        if self.controller.open_child(&row, call, &runs) {
             self.sync(cx);
             cx.notify();
         }

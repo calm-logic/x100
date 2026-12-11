@@ -690,7 +690,13 @@ impl App {
 
     fn open_thread_row(&mut self) {
         match self.selected() {
-            Some(Target::Subagent(call)) => self.thread_act(|t, p, d| t.open_child(&call, p, d)),
+            Some(Target::Subagent(row)) => {
+                let Some(call) = x100_client::thread_view::subagent_call(&row) else {
+                    return;
+                };
+                let call = call.to_owned();
+                self.thread_act(|t, p, d| t.open_child(&row, &call, p, d))
+            }
             Some(Target::Fold(key)) => self.thread_act(|t, _, _| t.toggle(&key)),
             _ => {}
         }
