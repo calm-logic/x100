@@ -925,6 +925,10 @@ steps = [
             .any(|i| i.key() == Key::WaitedTooLong(dev(&s))),
         "no longer listed"
     );
-    w.settled_card(&card, Some(x100_core::party::Actor::Daemon), x100_core::need::How::Cleared);
+    w.settled_card(
+        &card,
+        Some(x100_core::party::Actor::Daemon),
+        x100_core::need::How::Cleared,
+    );
     w.finish().await;
 }

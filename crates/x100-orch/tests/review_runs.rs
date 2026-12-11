@@ -968,7 +968,11 @@ async fn a_review_run_that_cannot_see_the_work_waits_on_the_builder_and_looks_ag
         .look_again(w.project, part, "The dev server runs again.".into())
         .await
         .expect("the builder answers");
-    w.settled_card(&card, Some(Actor::Builder), x100_core::need::How::LookedAgain);
+    w.settled_card(
+        &card,
+        Some(Actor::Builder),
+        x100_core::need::How::LookedAgain,
+    );
     w.until("the hidden part is merged", |s| {
         s.task(part).is_some_and(|t| t.merged.is_some())
     })

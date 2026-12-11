@@ -1366,12 +1366,19 @@ async fn inbox_lists_an_open_card_and_not_once_it_is_settled() {
 
     call(&mcp, "resume", json!({})).await;
     let resumed = call(&mcp, "inbox", json!({})).await;
-    assert!(cards(&resumed).is_empty(), "a settled card is not listed: {resumed}");
+    assert!(
+        cards(&resumed).is_empty(),
+        "a settled card is not listed: {resumed}"
+    );
     assert!(
         resumed.contains("The project lead asks: Blue or green?"),
         "the question still waits in the dock: {resumed}"
     );
-    assert_eq!(terminal_waiting(&daemon), mcp_waiting(&resumed), "{resumed}");
+    assert_eq!(
+        terminal_waiting(&daemon),
+        mcp_waiting(&resumed),
+        "{resumed}"
+    );
     mcp.cancel().await.unwrap();
     let _ = server.wait().await;
 }

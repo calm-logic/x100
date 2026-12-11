@@ -13,6 +13,7 @@ use x100_core::evidence::EvidenceKind;
 use x100_core::fold::{DaemonState, FoldError, ProjectState, Waiting, WaitingKind};
 use x100_core::id::{AgentId, RunId, TaskId};
 use x100_core::message::Route;
+use x100_core::need::{How, Settled};
 use x100_core::party::{Actor, Party};
 use x100_core::run::{Lease, LeaseEvent, RunEvent};
 use x100_core::task::{Outcome, Report, TaskEvent, TaskFailure};
@@ -20,7 +21,6 @@ use x100_core::thread::{
     ActionBrief, ActionStep, ItemBody, NewThreadItem, Step, ThreadItem, ThreadKey, Visibility,
     steer_item_id,
 };
-use x100_core::need::{How, Settled};
 use x100_core::time::{Clock, Timestamp};
 
 use crate::db::{self, Durability, Lock};

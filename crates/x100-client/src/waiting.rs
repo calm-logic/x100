@@ -376,11 +376,7 @@ pub fn place(project: Option<&ProjectState>) -> String {
     }
 }
 
-pub fn notification(
-    project: &ProjectState,
-    daemon: &DaemonState,
-    w: &Waiting,
-) -> (String, String) {
+pub fn notification(project: &ProjectState, daemon: &DaemonState, w: &Waiting) -> (String, String) {
     (
         format!("{} \u{b7} {}", place(Some(project)), label(w)),
         title(Some(project), daemon, w),

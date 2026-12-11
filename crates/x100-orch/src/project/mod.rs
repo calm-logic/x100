@@ -161,7 +161,10 @@ pub(crate) fn spawn(
         kept: Arc::default(),
         after_merges: JoinSet::new(),
     };
-    (ctl_tx, tokio::spawn(lp.run(events, daemon, ctl_rx, msgs_rx)))
+    (
+        ctl_tx,
+        tokio::spawn(lp.run(events, daemon, ctl_rx, msgs_rx)),
+    )
 }
 
 impl Loop {

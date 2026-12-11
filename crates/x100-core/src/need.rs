@@ -79,11 +79,7 @@ pub fn is_card(kind: &WaitingKind) -> bool {
     )
 }
 
-pub fn settled(
-    kind: &WaitingKind,
-    envelopes: &[Envelope<ProjectEvent>],
-    at: Timestamp,
-) -> Settled {
+pub fn settled(kind: &WaitingKind, envelopes: &[Envelope<ProjectEvent>], at: Timestamp) -> Settled {
     envelopes
         .iter()
         .find_map(|e| how(kind, &e.event).map(|how| Settled { at, by: e.by, how }))

@@ -879,6 +879,5 @@ pub struct ThreadInfo {
     pub terminal: bool,
 }
 
-
 mod view;
 pub use view::*;

@@ -352,10 +352,9 @@ impl View {
                     what,
                 },
             ),
-            ItemBody::Need { need } => self.upsert_block(
-                key.clone(),
-                Block::Need { item: key, need },
-            ),
+            ItemBody::Need { need } => {
+                self.upsert_block(key.clone(), Block::Need { item: key, need })
+            }
             ItemBody::Post {
                 comment,
                 text,

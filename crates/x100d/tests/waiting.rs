@@ -280,7 +280,11 @@ async fn each_need_is_one_card_in_its_projects_lead_thread_and_settles_in_place(
             agent,
         } if agent == lead
     ));
-    written_after(&stuck, &lead_rows(&rig.client, alpha).await, "Anything new?");
+    written_after(
+        &stuck,
+        &lead_rows(&rig.client, alpha).await,
+        "Anything new?",
+    );
     for harness in allowed {
         set(
             &rig,

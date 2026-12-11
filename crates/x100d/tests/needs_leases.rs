@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use common::WAIT;
 use common::cards::{cards, need, until_card, until_settled};
-use x100_core::need::How;
 use rig::*;
 use x100_client::waiting::{self, Open};
 use x100_core::agent::{AgentState, Waiting};
@@ -16,6 +15,7 @@ use x100_core::harness::KEY_REFUSED_LIMIT;
 use x100_core::harness::{Blocked, HarnessKind};
 use x100_core::id::HarnessId;
 use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
+use x100_core::need::How;
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
 use x100_core::run::{Failure, Incompatible};
@@ -282,7 +282,10 @@ async fn a_key_refused_once_is_tried_again_and_cleared_with_no_one_and_the_lead_
     assert_eq!(told(&rig, cheap).await, (1, 0, vec![Actor::Daemon]));
     let items = rig.client.with_state(list);
     assert!(items.is_empty(), "{items:#?}");
-    assert!(added(&rig, &mut watch).is_empty(), "nothing was ever notified");
+    assert!(
+        added(&rig, &mut watch).is_empty(),
+        "nothing was ever notified"
+    );
     assert!(
         rig.client
             .with_state(|s| s.daemon.is_blocked(dear).is_some())
@@ -389,7 +392,11 @@ async fn a_refusal_that_persists_reaches_the_builder_after_the_limit_and_clears_
             .filter(|n| n.is_open())
             .map(|n| n.key())
             .collect();
-        assert_eq!(open, [Key::Harness(dear)], "the other stays open in {project}");
+        assert_eq!(
+            open,
+            [Key::Harness(dear)],
+            "the other stays open in {project}"
+        );
     }
     assert!(
         rig.client
@@ -465,7 +472,10 @@ async fn a_login_refused_for_payment_is_passed_over_by_the_next_agent_and_told_t
     assert_eq!(told(&rig, cheap).await, (1, 0, vec![]));
     let items = rig.client.with_state(list);
     assert_eq!(
-        items.iter().map(|(p, _)| *p).collect::<std::collections::BTreeSet<_>>(),
+        items
+            .iter()
+            .map(|(p, _)| *p)
+            .collect::<std::collections::BTreeSet<_>>(),
         [rig.project, second].into(),
         "one item in each project: {items:#?}"
     );
