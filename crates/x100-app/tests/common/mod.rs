@@ -497,7 +497,19 @@ impl Run {
 const REVIEW_SCRIPT: &str = include_str!("../../screenshots/review.toml");
 
 pub fn held_merge() -> (Run, Client, ProjectId, x100_core::id::TaskId) {
-    let run = Run::scripted(REVIEW_SCRIPT);
+    held_merge_with(REVIEW_SCRIPT)
+}
+
+#[allow(dead_code)]
+pub fn held_merge_of_two_pages() -> (Run, Client, ProjectId, x100_core::id::TaskId) {
+    held_merge_with(&REVIEW_SCRIPT.replace(
+        "{ run = \"printf",
+        "{ run = \"seq 1 1900 > zy-numbers.txt; seq 1 1900 > zz-numbers.txt\" },\n  { run = \"printf",
+    ))
+}
+
+fn held_merge_with(script: &str) -> (Run, Client, ProjectId, x100_core::id::TaskId) {
+    let run = Run::scripted(script);
     let client = run.client();
     run.long_waits(&client);
     let (project, task) = run.rt.block_on(async {
@@ -684,6 +696,30 @@ pub fn pump_until_drawn_scrolling_up(
         });
         false
     });
+}
+
+#[allow(dead_code)]
+pub fn icon_with_tip(vcx: &mut VisualTestContext, selector: &'static str, tip: &str) {
+    let icon = bounds(vcx, selector).unwrap_or_else(|| panic!("nothing drawn as {selector}"));
+    assert_eq!(icon.size.width, icon.size.height, "{selector} is square");
+    assert!(
+        icon.size.width <= gpui::px(28.),
+        "{selector} is small: {icon:?}"
+    );
+    vcx.simulate_mouse_move(icon.center(), None, Modifiers::none());
+    vcx.executor().advance_clock(Duration::from_millis(400));
+    pump(vcx);
+    let shown = leak(format!("hover-tip: {tip}"));
+    assert!(
+        bounds(vcx, shown).is_some(),
+        "hovering {selector} shows {tip:?}"
+    );
+    vcx.simulate_mouse_move(
+        gpui::point(gpui::px(1.), gpui::px(1.)),
+        None,
+        Modifiers::none(),
+    );
+    pump(vcx);
 }
 
 pub fn click(vcx: &mut VisualTestContext, selector: &'static str) {

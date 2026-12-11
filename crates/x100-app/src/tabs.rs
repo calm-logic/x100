@@ -1,10 +1,9 @@
 use std::collections::{BTreeSet, HashMap};
-use std::time::Duration;
 
 use crate::zoom::px;
 use gpui::{
-    AnyView, Bounds, BoxShadow, Context, Entity, PathBuilder, Pixels, SharedString, Subscription,
-    Window, canvas, div, point, prelude::*,
+    AnyView, Bounds, Context, Entity, PathBuilder, Pixels, SharedString, Subscription, Window,
+    canvas, div, point, prelude::*,
 };
 use x100_client::Change;
 use x100_client::spec_files::SpecFiles;
@@ -73,28 +72,6 @@ impl Tab {
             | ProjectPart::Sidebar
             | ProjectPart::Looks => return None,
         })
-    }
-}
-
-struct PauseTooltip(SharedString);
-
-impl Render for PauseTooltip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .px(px(9.))
-            .py(px(5.))
-            .rounded(px(7.))
-            .bg(theme::raised())
-            .shadow(vec![BoxShadow {
-                color: gpui::hsla(0., 0., 0., 0.55),
-                offset: point(px(0.), px(4.)),
-                blur_radius: px(14.),
-                spread_radius: px(0.),
-                inset: false,
-            }])
-            .text_size(px(theme::TINY))
-            .text_color(theme::body())
-            .child(self.0.clone())
     }
 }
 
@@ -465,17 +442,9 @@ impl Render for MainPanel {
                         )
                     })
                     .child(
-                        widgets::clickable_active("pause", paused)
+                        widgets::icon_button("pause", tip, paused)
                             .debug_selector(|| "pause".into())
-                            .flex_none()
                             .size(px(28.))
-                            .rounded(px(7.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .when(paused, |d| d.bg(theme::selected()))
-                            .tooltip_show_delay(Duration::from_millis(180))
-                            .tooltip(move |_, cx| cx.new(|_| PauseTooltip(tip.clone())).into())
                             .on_click(cx.listener(|this, _, _, cx| this.toggle_pause(cx)))
                             .child(pause_icon(paused)),
                     ),

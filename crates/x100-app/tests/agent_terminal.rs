@@ -1002,6 +1002,16 @@ fn a_prompt_only_the_terminal_shows_is_reached_through_the_raw_terminal() {
         assert!(!text.contains(prompt), "{kind}: {text}");
     }
 
+    let raw = bounds(&mut p.vcx, "raw-terminal").expect("the raw terminal is offered");
+    assert_eq!(raw.size.width, raw.size.height, "an icon: {raw:?}");
+    p.vcx
+        .simulate_mouse_move(raw.center(), None, gpui::Modifiers::none());
+    p.vcx.executor().advance_clock(Duration::from_millis(400));
+    p.vcx.run_until_parked();
+    assert!(
+        bounds(&mut p.vcx, "hover-tip: Raw terminal").is_some(),
+        "its old words are its tooltip"
+    );
     click(&mut p.vcx, "raw-terminal");
     p.until("the screen shows the prompt", |p| {
         p.raw()

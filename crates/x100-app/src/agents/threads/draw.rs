@@ -11,6 +11,8 @@ use x100_client::thread_view::{
 use super::{Host, OPEN_CHARS, PaneEvent, RawState, ThreadPane};
 use crate::{select, theme, widgets};
 
+const TERMINAL: &str = r#"<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M7 9.5l3 2.5-3 2.5M12.5 15h4.5"/>"#;
+
 impl ThreadPane {
     fn place(&self) -> &'static str {
         match self.host {
@@ -94,19 +96,13 @@ impl ThreadPane {
                 .child(div().flex_1())
                 .when(raw, |d| {
                     d.child(
-                        widgets::clickable_active("raw-terminal", raw_on)
+                        widgets::icon_button("raw-terminal", "Raw terminal", raw_on)
                             .debug_selector(|| "raw-terminal".into())
-                            .flex_none()
-                            .px(px(9.))
-                            .py(px(3.))
-                            .rounded_full()
-                            .text_size(px(theme::TINY))
-                            .when(raw_on, |d| d.bg(theme::selected()))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let on = !this.raw_on;
                                 this.set_raw(on, cx);
                             }))
-                            .child("Raw terminal"),
+                            .child(crate::chat::icons::drawn(TERMINAL, 15.)),
                     )
                 })
                 .into_any_element(),

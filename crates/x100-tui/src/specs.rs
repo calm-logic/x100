@@ -56,7 +56,12 @@ impl App {
             return;
         };
         ui.specs.files.arrived(at, result.as_ref());
-        if ui.tab == Tab::Specs && !self.shown(Tab::Specs) {
+        if ui.tab != Tab::Specs {
+            return;
+        }
+        if self.shown(Tab::Specs) {
+            self.set_tab(Tab::Specs);
+        } else {
             self.set_tab(Tab::Agents);
         }
     }

@@ -928,24 +928,22 @@ pub(crate) fn hovered(
                 .child(when),
         )
         .child(
-            widgets::clickable_active(SharedString::from(format!("hover-copy-{id}")), done)
-                .debug_selector({
-                    let id = id.clone();
-                    move || format!("hover-copy-{id}")
-                })
-                .size(px(18.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .tooltip(move |_, cx| {
-                    cx.new(|_| widgets::HoverTip(if done { "Copied" } else { "Copy" }.into()))
-                        .into()
-                })
-                .on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(source.clone()));
-                    copied.update(cx, |c, cx| c.mark(id.clone(), cx));
-                })
-                .child(icons::drawn(if done { CHECK } else { COPY }, 12.)),
+            widgets::icon_button(
+                SharedString::from(format!("hover-copy-{id}")),
+                if done { "Copied" } else { "Copy" },
+                false,
+            )
+            .debug_selector({
+                let id = id.clone();
+                move || format!("hover-copy-{id}")
+            })
+            .size(px(18.))
+            .when(done, |d| d.opacity(1.0))
+            .on_click(move |_, _, cx| {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(source.clone()));
+                copied.update(cx, |c, cx| c.mark(id.clone(), cx));
+            })
+            .child(icons::drawn(if done { CHECK } else { COPY }, 12.)),
         );
     div()
         .w_full()

@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use crate::zoom::px;
 use gpui::{
     BoxShadow, Context, Div, ElementId, Rgba, SharedString, Stateful, Window, div, point,
@@ -95,6 +97,24 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> State
         .child(label.into())
 }
 
+pub fn icon_button(
+    id: impl Into<ElementId>,
+    tip: impl Into<SharedString>,
+    on: bool,
+) -> Stateful<Div> {
+    let tip: SharedString = tip.into();
+    clickable_active(id, on)
+        .flex_none()
+        .size(px(24.))
+        .rounded(px(7.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .when(on, |d| d.bg(theme::selected()))
+        .tooltip_show_delay(Duration::from_millis(160))
+        .tooltip(move |_, cx| cx.new(|_| HoverTip(tip.clone())).into())
+}
+
 pub fn round_button(id: impl Into<ElementId>, symbol: &'static str) -> Stateful<Div> {
     clickable(id)
         .flex_none()
@@ -153,6 +173,10 @@ impl Render for HoverTip {
             }])
             .text_size(px(theme::TINY))
             .text_color(theme::body())
+            .debug_selector({
+                let text = self.0.clone();
+                move || format!("hover-tip: {text}")
+            })
             .child(self.0.clone())
     }
 }

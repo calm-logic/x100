@@ -1,29 +1,14 @@
-use std::time::Duration;
-
 use gpui::{
-    AnyElement, BoxShadow, Context, Div, ElementId, FontWeight, KeyDownEvent, Stateful,
-    StyleRefinement, div, point, prelude::*, uniform_list,
+    AnyElement, BoxShadow, Context, Div, FontWeight, KeyDownEvent, StyleRefinement, div, point,
+    prelude::*, uniform_list,
 };
 use x100_client::task_view::{Column, Field, Form, Value};
 use x100_core::task_search::TaskFilter;
 
 use super::{Menu, ROW_HEIGHT, TasksView, columns, filter_icon, status_hue};
 use crate::chat::icons::drawn;
-use crate::widgets::HoverTip;
 use crate::zoom::px;
 use crate::{theme, widgets};
-
-fn icon_button(id: impl Into<ElementId>, selector: &'static str, on: bool) -> Stateful<Div> {
-    widgets::clickable_active(id, on)
-        .debug_selector(move || selector.into())
-        .flex_none()
-        .size(px(26.))
-        .rounded(px(7.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .when(on, |d| d.bg(theme::selected()))
-}
 
 const SEARCH: &str = r#"<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5.5 5.5"/>"#;
 const CLOSE: &str = r#"<path d="M6 6l12 12M18 6L6 18"/>"#;
@@ -163,15 +148,15 @@ impl TasksView {
                 )
                 .into_any_element()
         } else {
-            icon_button("tasks-search", "tasks-search", false)
-                .tooltip_show_delay(Duration::from_millis(160))
-                .tooltip(|_, cx| {
-                    cx.new(|_| HoverTip("Search titles, descriptions and comments".into()))
-                        .into()
-                })
-                .on_click(cx.listener(|this, _, window, cx| this.open_search(window, cx)))
-                .child(drawn(SEARCH, 16.))
-                .into_any_element()
+            widgets::icon_button(
+                "tasks-search",
+                "Search titles, descriptions and comments",
+                false,
+            )
+            .debug_selector(|| "tasks-search".into())
+            .on_click(cx.listener(|this, _, window, cx| this.open_search(window, cx)))
+            .child(drawn(SEARCH, 16.))
+            .into_any_element()
         };
         let filters = (self.form != Form::Table).then(|| {
             let set: Vec<Field> = Field::EVERY
@@ -197,9 +182,8 @@ impl TasksView {
                         .relative()
                         .flex_none()
                         .child(
-                            icon_button("tasks-filter", "tasks-filter", listing)
-                                .tooltip_show_delay(Duration::from_millis(160))
-                                .tooltip(|_, cx| cx.new(|_| HoverTip("Filter".into())).into())
+                            widgets::icon_button("tasks-filter", "Filter", listing)
+                                .debug_selector(|| "tasks-filter".into())
                                 .on_click(
                                     cx.listener(|this, _, _, cx| this.open_menu(Menu::Fields, cx)),
                                 )
@@ -374,7 +358,8 @@ impl TasksView {
             .gap(px(4.))
             .when(back, |d| {
                 d.child(
-                    icon_button("tasks-field-back", "tasks-field-back", false)
+                    widgets::icon_button("tasks-field-back", "Back to the fields", false)
+                        .debug_selector(|| "tasks-field-back".into())
                         .size(px(20.))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.menu = Some(Menu::Fields);

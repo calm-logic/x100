@@ -89,6 +89,7 @@ fn hovering_a_message_shows_its_time_and_a_copy_icon_without_moving_anything() {
 
     let button = bounds(&mut vcx, copy).expect("the copy button");
     assert_eq!(button.size.width, button.size.height, "{button:?}");
+    icon_with_tip(&mut vcx, copy, "Copy");
     click(&mut vcx, copy);
     assert_eq!(
         vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),

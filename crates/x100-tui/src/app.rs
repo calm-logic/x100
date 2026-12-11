@@ -305,6 +305,7 @@ impl App {
         app.refresh_open();
         app.at = app.opening();
         app.ensure_lead();
+        app.read_spec_files();
         if let Where::Project(ui) = &app.at {
             let tab = ui.tab;
             app.set_tab(tab);

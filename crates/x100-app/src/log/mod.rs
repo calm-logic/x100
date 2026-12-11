@@ -15,6 +15,7 @@ use x100_core::id::{FileId, ProjectId};
 
 pub use wording::{Names, kind, line, request, request_details};
 
+use crate::chat::icons::drawn;
 use crate::notice::{self, Outcome};
 use crate::select;
 use crate::session::{Session, SessionEvent};
@@ -331,36 +332,51 @@ impl Render for LogView {
                 d.child(div().px(px(16.)).py(px(8.)).child(notice::line(e)))
             })
             .child(
-                crate::widgets::clickable("log-housekeeping")
-                    .debug_selector(|| "log-housekeeping".into())
-                    .px(px(16.))
-                    .py(px(8.))
-                    .child(if self.housekeeping {
-                        "Hide housekeeping"
-                    } else {
-                        "Show housekeeping"
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.housekeeping = !this.housekeeping;
-                        this.fill_empty(cx);
-                        cx.notify();
-                    })),
-            )
-            .child(
-                crate::widgets::clickable("log-audit")
-                    .debug_selector(|| "log-audit".into())
-                    .px(px(16.))
-                    .py(px(8.))
-                    .child(if self.audit {
-                        "Audit: every event · Show compact outcomes"
-                    } else {
-                        "Compact outcomes · Show audit"
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| this.set_audit(!this.audit, cx))),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .px(px(12.))
+                    .py(px(6.))
+                    .child(
+                        crate::widgets::icon_button(
+                            "log-housekeeping",
+                            if self.housekeeping {
+                                "Hide housekeeping"
+                            } else {
+                                "Show housekeeping"
+                            },
+                            self.housekeeping,
+                        )
+                        .debug_selector(|| "log-housekeeping".into())
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.housekeeping = !this.housekeeping;
+                            this.fill_empty(cx);
+                            cx.notify();
+                        }))
+                        .child(drawn(EYE, 15.)),
+                    )
+                    .child(
+                        crate::widgets::icon_button(
+                            "log-audit",
+                            if self.audit {
+                                "Audit: every event · Show compact outcomes"
+                            } else {
+                                "Compact outcomes · Show audit"
+                            },
+                            self.audit,
+                        )
+                        .debug_selector(|| "log-audit".into())
+                        .on_click(cx.listener(|this, _, _, cx| this.set_audit(!this.audit, cx)))
+                        .child(drawn(LIST, 15.)),
+                    ),
             )
             .child(div().flex_1().min_h_0().child(body))
     }
 }
+
+const EYE: &str = r#"<path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>"#;
+const LIST: &str = r#"<path d="M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01"/>"#;
 
 fn selected_mode(audit: bool, housekeeping: bool) -> View {
     if audit {

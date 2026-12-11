@@ -72,7 +72,12 @@ fn the_specs_tab_is_hidden_until_a_spec_file_lands_and_no_key_reaches_it_before(
     let mut screen = run.tui(Remember::in_dir(Some(remember.path().into())));
     let text = screen.wait_for(
         "an empty spec folder sends the remembered Specs tab to Agents",
-        |s| s.contains("4 Tasks") && !s.contains("Specs"),
+        |s| {
+            s.contains("4 Tasks")
+                && !s.contains("Specs")
+                && !s.contains("Reading the specs")
+                && !s.contains("Spec files under")
+        },
     );
     assert_eq!(tab(&mut screen), Tab::Agents, "{text}");
     screen.press(KeyCode::Char('3'));

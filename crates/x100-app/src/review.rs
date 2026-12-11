@@ -13,6 +13,7 @@ use x100_core::fold::{ProjectPart, Record};
 use x100_core::id::{ProjectId, TaskId};
 use x100_core::review::{LineKind, MergeDiff};
 
+use crate::chat::icons::drawn;
 use crate::input::{InputEvent, TextInput};
 use crate::notice::{self, Outcome};
 use crate::select;
@@ -454,17 +455,19 @@ impl ReviewView {
                     .flex_col()
                     .child(line)
                     .child(
-                        widgets::clickable(("review-show-all", i))
+                        div().w_full().pl(px(LINE_INSET)).bg(bg).child(
+                            widgets::icon_button(
+                                ("review-show-all", i),
+                                format!("Show all: {hidden} more characters"),
+                                false,
+                            )
                             .debug_selector(move || more_selector.clone())
-                            .w_full()
-                            .pl(px(LINE_INSET))
-                            .py(px(2.))
-                            .bg(bg)
-                            .text_size(px(theme::TINY))
-                            .child(format!("Show all: {hidden} more characters"))
+                            .size(px(20.))
                             .on_click(
                                 cx.listener(move |this, _, _, cx| this.show_all(key.clone(), cx)),
-                            ),
+                            )
+                            .child(drawn(MORE, 14.)),
+                        ),
                     )
                     .into_any_element()
             }
@@ -505,6 +508,10 @@ impl ReviewView {
         }
     }
 }
+
+const MORE: &str = r#"<circle cx="5.5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18.5" cy="12" r="1.2"/>"#;
+const PREVIOUS: &str = r#"<path d="M14.5 6l-6 6 6 6"/>"#;
+const NEXT: &str = r#"<path d="M9.5 6l6 6-6 6"/>"#;
 
 const LINE_INSET: f32 = 14. * 2. + 42. * 2. + 14.;
 
@@ -622,45 +629,54 @@ impl Render for ReviewView {
                     )
                 })
         });
-        let page_bar =
-            match &self.diff {
-                Some(Ok(d)) => {
-                    let (page, pages) = (d.page, d.pages);
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .text_size(px(theme::SMALL))
-                        .text_color(theme::muted())
-                        .child(
-                            div()
-                                .debug_selector(|| "review-summary".into())
-                                .flex_1()
-                                .child(summary(d)),
+        let page_bar = match &self.diff {
+            Some(Ok(d)) => {
+                let (page, pages) = (d.page, d.pages);
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .text_size(px(theme::SMALL))
+                    .text_color(theme::muted())
+                    .child(
+                        div()
+                            .debug_selector(|| "review-summary".into())
+                            .flex_1()
+                            .child(summary(d)),
+                    )
+                    .when(page > 0, |b| {
+                        b.child(
+                            widgets::icon_button("review-prev", "Previous page", false)
+                                .debug_selector(|| "review-prev".into())
+                                .on_click(
+                                    cx.listener(move |this, _, _, cx| this.load(page - 1, cx)),
+                                )
+                                .child(drawn(PREVIOUS, 14.)),
                         )
-                        .when(page > 0, |b| {
-                            b.child(widgets::button("review-prev", "Previous page").on_click(
-                                cx.listener(move |this, _, _, cx| this.load(page - 1, cx)),
-                            ))
-                        })
-                        .when(page + 1 < pages, |b| {
-                            b.child(widgets::button("review-next", "Next page").on_click(
-                                cx.listener(move |this, _, _, cx| this.load(page + 1, cx)),
-                            ))
-                        })
-                        .into_any_element()
-                }
-                Some(Err(why)) => div()
-                    .text_size(px(theme::SMALL))
-                    .text_color(theme::dim())
-                    .child(why.clone())
-                    .into_any_element(),
-                None => div()
-                    .text_size(px(theme::SMALL))
-                    .text_color(theme::dim())
-                    .child("Reading the diff\u{2026}")
-                    .into_any_element(),
-            };
+                    })
+                    .when(page + 1 < pages, |b| {
+                        b.child(
+                            widgets::icon_button("review-next", "Next page", false)
+                                .debug_selector(|| "review-next".into())
+                                .on_click(
+                                    cx.listener(move |this, _, _, cx| this.load(page + 1, cx)),
+                                )
+                                .child(drawn(NEXT, 14.)),
+                        )
+                    })
+                    .into_any_element()
+            }
+            Some(Err(why)) => div()
+                .text_size(px(theme::SMALL))
+                .text_color(theme::dim())
+                .child(why.clone())
+                .into_any_element(),
+            None => div()
+                .text_size(px(theme::SMALL))
+                .text_color(theme::dim())
+                .child("Reading the diff\u{2026}")
+                .into_any_element(),
+        };
         let picked: Option<SharedString> = self.line.as_ref().map(|(f, n, removed)| {
             if *removed {
                 format!("On {f}, removed line {n}: it goes to the agent that removed it")

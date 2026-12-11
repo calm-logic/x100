@@ -22,8 +22,13 @@ pub fn keys(m: Option<&Review>, ui: &ReviewUi) -> String {
     if m.can_check_again {
         keys.push("g check again");
     }
-    if matches!(&ui.diff, Some(Ok(d)) if d.pages > 1) {
-        keys.push("[ ] page");
+    if let Some(Ok(d)) = &ui.diff {
+        if d.page > 0 {
+            keys.push("[ previous");
+        }
+        if d.page + 1 < d.pages {
+            keys.push("] next");
+        }
     }
     keys.join(" · ")
 }
@@ -153,10 +158,7 @@ pub fn page(c: &Ctx, ui: &ReviewUi) -> Page {
                 if hidden > 0 {
                     let more = spans(vec![
                         span(" ".repeat(11), DIM),
-                        span(
-                            format!("… {hidden} more characters: Enter shows all"),
-                            ACCENT,
-                        ),
+                        span(format!("… {hidden} more characters · Enter"), ACCENT),
                     ]);
                     match at {
                         Some(n) => page.row(

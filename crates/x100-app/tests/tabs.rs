@@ -354,13 +354,21 @@ fn the_log_lists_the_newest_events_first_and_lays_out_only_what_is_in_view(o: &m
             .collect::<Vec<_>>()
     });
     let compact = o.vcx.read(|cx| log.read(cx).visible().len());
+    icon_with_tip(&mut o.vcx, "log-housekeeping", "Show housekeeping");
+    icon_with_tip(&mut o.vcx, "log-audit", "Compact outcomes · Show audit");
     click(&mut o.vcx, "log-housekeeping");
+    icon_with_tip(&mut o.vcx, "log-housekeeping", "Hide housekeeping");
     let housekeeping = o.vcx.read(|cx| log.read(cx).visible().len());
     assert!(
         housekeeping > compact,
         "the same loaded history includes housekeeping"
     );
     click(&mut o.vcx, "log-audit");
+    icon_with_tip(
+        &mut o.vcx,
+        "log-audit",
+        "Audit: every event · Show compact outcomes",
+    );
     o.vcx.read(|cx| {
         let view = log.read(cx);
         assert!(view.audit());

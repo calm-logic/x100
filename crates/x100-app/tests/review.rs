@@ -41,6 +41,13 @@ fn review(
     view
 }
 
+fn page(view: &Entity<ReviewView>, vcx: &VisualTestContext) -> (usize, usize) {
+    vcx.read(|cx| match view.read(cx).diff() {
+        Some(Ok(d)) => (d.page, d.pages),
+        other => panic!("the diff is not read: {other:?}"),
+    })
+}
+
 fn line(view: &Entity<ReviewView>, vcx: &VisualTestContext, path: &str, n: u32) -> String {
     vcx.read(|cx| {
         view.read(cx)
@@ -81,6 +88,13 @@ fn a_long_line_wraps_inside_the_pane_and_a_line_of_thousands_shows_all_on_reques
     let (window, mut vcx) = run.open(client.clone());
     let view = review(window, &mut vcx, project, task);
     let pane = bounds(&mut vcx, "review-diff-pane").expect("the diff's pane");
+    assert_eq!(page(&view, &vcx), (0, 1));
+    for paging in ["review-prev", "review-next"] {
+        assert!(
+            bounds(&mut vcx, paging).is_none(),
+            "one page offers no {paging}"
+        );
+    }
 
     let text = line(&view, &vcx, "site.html", 10);
     assert!(text.ends_with("by the river.</p>"), "{text}");
@@ -110,6 +124,11 @@ fn a_long_line_wraps_inside_the_pane_and_a_line_of_thousands_shows_all_on_reques
             leak(format!("review-line-vendor.js-1-row-{LINE_ROWS}"))
         )
         .is_none()
+    );
+    icon_with_tip(
+        &mut vcx,
+        "review-show-all-vendor.js-1",
+        &format!("Show all: {hidden} more characters"),
     );
     click(&mut vcx, "review-show-all-vendor.js-1");
     let (rows, hidden) = vcx.read(|cx| view.read(cx).drawn(&bundle, &key));
@@ -153,4 +172,31 @@ fn each_check_names_the_file_with_the_whole_of_its_output() {
         let line = bounds(&mut vcx, leak(format!("review-check-log-{i}")));
         assert_eq!(line.is_some(), name.is_some(), "check {i}: {name:?}");
     }
+}
+
+#[test]
+fn a_diff_of_two_pages_offers_next_then_previous_as_icons() {
+    let (mut run, client, project, task) = held_merge_of_two_pages();
+    let (window, mut vcx) = run.open(client.clone());
+    let view = review(window, &mut vcx, project, task);
+    assert_eq!(page(&view, &vcx), (0, 2));
+    assert!(
+        bounds(&mut vcx, "review-prev").is_none(),
+        "nothing comes before"
+    );
+    icon_with_tip(&mut vcx, "review-next", "Next page");
+    click(&mut vcx, "review-next");
+    pump_until(&mut vcx, "the second page is read", |vcx| {
+        vcx.read(|cx| matches!(view.read(cx).diff(), Some(Ok(d)) if d.page == 1))
+    });
+    assert!(
+        bounds(&mut vcx, "review-next").is_none(),
+        "nothing comes after"
+    );
+    icon_with_tip(&mut vcx, "review-prev", "Previous page");
+    click(&mut vcx, "review-prev");
+    pump_until(&mut vcx, "the first page is read again", |vcx| {
+        vcx.read(|cx| matches!(view.read(cx).diff(), Some(Ok(d)) if d.page == 0))
+    });
+    assert!(bounds(&mut vcx, "review-prev").is_none());
 }
