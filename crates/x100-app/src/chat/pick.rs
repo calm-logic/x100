@@ -174,6 +174,7 @@ impl Render for Picker {
                     .when(more > 0, |d| {
                         d.child(
                             div()
+                                .debug_selector(|| "pick-more".into())
                                 .px(px(8.))
                                 .text_size(px(theme::TINY))
                                 .text_color(theme::dim())

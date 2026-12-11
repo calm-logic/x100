@@ -4,7 +4,7 @@
 # captured with xwd. The builder starts a project from the app; the project lead thinks, starts a
 # subagent, runs a command, writes a file and reports. The Agents tab then shows the project lead's
 # run beside its chat: work folded into summary rows, among them the thinking, and the subagent as a
-# card. The shots: the run's thread (threads-thread), its first summary row opened to the thinking
+# card. The shots: the run's thread (threads-thread), its first fold and summary row opened to the thinking
 # (threads-thinking), the subagent's own thread opened from its card, with the way back
 # (threads-subagent), and, back on the run, the work row opened to its command and file
 # (threads-work). Each step waits on the daemon, read through the terminal interface's commands, and
@@ -60,12 +60,13 @@ drive type "Compare the two lookups." key Return
 x100 log --project "$project" --all -f --until "Reported on" --timeout 150 >/dev/null
 click 655 68
 shot threads-thread
-click 990 489
-click 1140 489
+click 990 532
+click 990 532
+click 1140 532
 shot threads-thinking
-click 990 375
-click 1036 610
+click 990 418
+click 1036 653
 shot threads-subagent
 click 903 106
-click 940 677
+click 940 720
 shot threads-work

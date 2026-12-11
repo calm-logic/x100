@@ -5,6 +5,42 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **UI1 (2026-12-11).** On `t3/c84cb907` after c823343d, by `brief-ui1.md` and the owner's two additions.
+  - The Specs tab shows only while main holds a Markdown file under the spec folder, in both clients
+    (**proposed (UI1)**). `x100-client::spec_files::SpecFiles` keeps one `specs.list` read, asked again when the
+    project opens, when main's last merge or the spec folder changes, when specs is turned on and after a
+    reconnect. A commit made to main by hand shows at the next of these, not at once. An open Specs tab that hides
+    gives way to Agents. The empty text "No Markdown files under specs/ on main yet." is gone.
+  - Inline toggles are icon buttons through `widgets::icon_button`, their words the tooltip
+    (**proposed (UI1)**): the Log's Show housekeeping and Audit, Raw terminal, a message's Copy, a review's Show
+    all and its previous and next page, the pause button and the Tasks tab's search, filter and back. Buttons with
+    consequences keep their words. A review shows previous only past the first page and next only before the
+    last, in the app and the terminal; the terminal's hints are "[ previous", "] next" and "… N more characters ·
+    Enter".
+  - The thread foot is gone in both clients (owner). The header says running, waiting, ended or failed; a partial
+    capture is a line under it. The foot's "Waiting on N subagents", "Working" and the active count are not shown
+    anywhere now.
+  - Each run of two or more top-level rows between messages folds into one collapsed group with a summary line,
+    in both clients, lead chat and run threads (owner). Messages, posted messages and questions, need cards,
+    delegations that opened a run, subagents and held actions stand alone (**proposed (UI1)**). x100 actions in
+    and out of a work group count once in the summary. `agent_terminal.rs` is split so its fixtures live in
+    `agent_terminal_world/mod.rs`.
+  - Tests that failed on the base and pass: app `specs_tab`, `review` (two pages, Show all's icon), `hover`
+    (Copy's tooltip), `tabs` (the Log's icons), `agent_terminal` (raw terminal icon, no foot, the fold opened by
+    a click); terminal `specs_tab`, `review` (two pages), `pty` (the fold, closed then opened, a row inside it
+    opened, no foot); x100-client's `spec_files` and `fold_tests`. The folder picker's "and N more" in both
+    clients was already shown only past what it lists; `access` tests now check it both ways.
+  - Screenshots in `crates/x100-app/screenshots/`, each looked at: `icons-log.png`, `icons-review-next.png` and
+    `icons-review-previous.png` from the new `capture-icons.sh`; `cards.png` (Specs shown) and `sidebar-count.png`
+    (no spec file, no Specs tab); those of `capture.sh`, `capture-agent-pages.sh`, `capture-threads.sh` and
+    `capture-review.sh`, whose clicks moved with the new layout; and the terminal's `tui-agent-thread.png`,
+    `tui-agent-thread-open.png`, `tui-agents.png`, `tui-thread-subagent.png`, `tui-cards.png` and
+    `tui-projects-count.png`, drawn from the screens the tests write under `X100_SCREENS`. The other scripts' shots
+    still show the old foot and unfolded rows.
+  - Checked on Linux under WSL2, not verified on macOS: `cargo build --workspace`, clippy with `-D warnings`,
+    `cargo fmt --check`, and each changed crate's tests alone: x100-client 139, x100-tui 94, x100-app 172 (one
+    ignored real-provider test not run).
+
 - **K6c repair batch (2026-12-11).** On `t3/9889e09b` after 6d435ebd, by `repair-k6c.md`, as new commits.
   - A restart no longer settles open harness cards and writes new ones: `needs::load` seeds the daemon-wide needs
     from the stored open harness cards. x100d `a_harness_card_stays_open_across_a_restart_and_settles_once` and

@@ -1,5 +1,5 @@
-x100 · Fernleaf · 8 agents · Needs you 1 (Ctrl-W)
- 1 Chat(1)  2 Team  3 Specs  4 Tasks  5 Budget  6 Log•  7 Preview  8 Settings
+x100 · Fernleaf · 8 agents
+ 1 Chat(1)  2 Agents  3 Specs  4 Tasks  5 Budget  6 Log•  7 Preview  8 Settings
 Launch Fernleaf
 Epic · T-001 · In progress
   Spec specs/brief.md#launch  main has no such heading
@@ -11,8 +11,8 @@ RUNS · Enter opens its thread
 Lead asked · Nov 11, 3:00am
   Build a waitlist page for Fernleaf.
 
-
-
+Lead commented · Nov 11, 3:00am
+  The brief is linked.
 
 
 

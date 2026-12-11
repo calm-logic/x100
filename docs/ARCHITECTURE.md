@@ -1957,6 +1957,11 @@ symlink under `spec_dir` is not a spec. The tab, every task's links and the `Spe
 `specs` is off (`ProjectState::shown_specs`); the links stay stored and show again when it is on. The builder's MCP has one read-only `specs` tool over the two
 methods.
 
+**proposed (UI1)** Whether the Specs tab shows is one `specs.list` read, kept by
+`x100_client::spec_files::SpecFiles`. Each client asks again when it opens the project, when main's last merge
+(`after_merge.merged`) or the spec folder changes, when `specs` is turned on, and after a reconnect, and drops an
+answer for a main that has since moved. A commit made to main outside x100 shows at the next of these.
+
 **A recording's first frame.** GPUI decodes every frame of a GIF before it draws any: 3.7 s for the 138
 frames of a 960 by 617 recording in a debug build, where its first frame alone takes 90 ms
 (`x100-app/tests/first_frame.rs`). So the app decodes the first frame itself, from the bytes it reads to show
@@ -2267,7 +2272,7 @@ name, or one the root `.gitattributes` marks `linguist-generated` or `-diff`. A 
   list's last layout and the monospace font.
 - In the terminal interface `r` in a task's thread, or Enter on the item in Ctrl-W's list, opens the same page;
   each line the merge would leave is a row to select, `c` comments on it, `a` approves, `b` sends back with a
-  note, `g` checks again, `[` and `]` turn pages, Esc goes back. The page and the footer name only the keys that
+  note, `g` checks again, `[` and `]` turn pages (each named only where there is a page that way), Esc goes back. The page and the footer name only the keys that
   do something on this merge, Esc first, so a terminal of 80 columns keeps the way back in sight.
 - Settings has a section of its own, "Review before merge": the switch of which merges wait (As Ask me about
   says, off, on), what waits now, and the check command's fields with Set, Change and
@@ -4576,7 +4581,7 @@ Neither interface holds logic of its own beyond drawing and input.
   opening a subagent in the terminal as a new view on the stack rather than in place.
 - **The clients' modules (K6a).** No source file of `x100-client`, `x100-app` or `x100-tui` is over 1,000 lines.
   `x100-client::thread_view` keeps the rows of a thread and has `group` (work groups and their call lines) and
-  `runs` (the run listing, headers, foots and subagent states); `wording` has `actions`, `leases`, `project`
+  `runs` (the run listing, headers and subagent states) and `fold` (the groups of events between messages); `wording` has `actions`, `leases`, `project`
   (settings, project setup and jobs) and `tasks`. In the app, `settings` has `connect` (the harness connect form)
   and `draw`; `tasks`, `chat/model_picker` and `agents/threads` each have a `draw`; `select` has `text` (selectable
   text) and `input` has `field` (the text field element).

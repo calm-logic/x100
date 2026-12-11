@@ -1,6 +1,6 @@
-x100 · Fernleaf · 8 agents · Needs you 1 * (Ctrl-W)
- 1 Chat(1)  2 Team  3 Specs  4 Tasks•  5 Budget•  6 Log•  7 Preview  8 Settings•
-Spec files under specs/ on main at c2ab8e28
+x100 · Fernleaf · 8 agents
+ 1 Chat(1)  2 Agents  3 Specs  4 Tasks•  5 Budget•  6 Log•  7 Preview  8 Settings•
+Spec files under specs/ on main at 671d2f63
 The project lead keeps them; edits land through its work like any file.
 
 specs/brief.md

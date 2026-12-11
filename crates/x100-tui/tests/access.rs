@@ -40,6 +40,11 @@ fn paths_completed_after_at_are_granted_listed_in_settings_and_taken_back_with_x
     std::fs::create_dir_all(album.join("inner")).unwrap();
     std::fs::write(album.join("inside.txt"), "in the album\n").unwrap();
     let album = album.canonicalize().unwrap();
+    let crowd = outside.path().join("crowd");
+    std::fs::create_dir_all(&crowd).unwrap();
+    for n in 1..=14 {
+        std::fs::write(crowd.join(format!("note-{n:02}.txt")), "").unwrap();
+    }
     let home = outside.path().join("home");
     std::fs::create_dir_all(home.join(".ssh")).unwrap();
     let run = Run::scripted(
@@ -74,12 +79,22 @@ fn paths_completed_after_at_are_granted_listed_in_settings_and_taken_back_with_x
             .unwrap()
     };
 
+    screen.type_text(&format!("@{}/", crowd.canonicalize().unwrap().display()));
+    screen.press(KeyCode::Tab);
+    let text = screen.text();
+    assert!(text.contains("note-12.txt and 2 more"), "{text}");
+    screen.tui.app.project_ui_mut().unwrap().input.clear();
+
     let at = album.display().to_string();
     screen.type_text(&format!("@{at}/in"));
     screen.press(KeyCode::Tab);
     assert_eq!(typed(&mut screen), format!("@{at}/in"));
     let text = screen.text();
     assert!(text.contains("inner/  inside.txt"), "{text}");
+    assert!(
+        !text.contains(" more"),
+        "two candidates say nothing of more: {text}"
+    );
     screen.type_text("s");
     screen.press(KeyCode::Tab);
     assert_eq!(typed(&mut screen), format!("@{at}/inside.txt"));

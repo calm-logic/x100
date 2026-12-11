@@ -215,9 +215,15 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
         !text.contains("agents active"),
         "the thread has no foot: {text}"
     );
+    capture("agent-thread", &text);
     x.send("\r");
     let text = x.wait_for("Enter opens the fold", |s| s.contains("↳ Input"));
-    capture("agent-thread", &text);
+    capture("agent-thread-open", &text);
+    x.send(&"\x1b[B".repeat(3));
+    x.send("\r");
+    x.wait_for("a row inside the fold opens", |s| {
+        s.contains("Used 2 tools ▴")
+    });
     x.send("w");
     let text = x.wait_for("its waits", |s| s.lines().any(|l| l.trim() == "WAITING"));
     capture("agent-waits", &text);

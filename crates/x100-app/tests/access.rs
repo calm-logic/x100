@@ -47,6 +47,9 @@ fn a_folder_picked_with_at_is_the_leads_in_its_first_turn_and_taken_back_from_se
     let album = outside.path().join("album");
     std::fs::create_dir_all(album.join("inner")).unwrap();
     std::fs::write(album.join("inside.txt"), "in the album\n").unwrap();
+    for n in 1..=15 {
+        std::fs::write(outside.path().join(format!("note-{n:02}.txt")), "").unwrap();
+    }
     let album = album.canonicalize().unwrap();
     let mut run = Run::scripted(&SCRIPT.replace("%ALBUM%", &album.display().to_string()));
     let client = run.client();
@@ -111,10 +114,18 @@ fn a_folder_picked_with_at_is_the_leads_in_its_first_turn_and_taken_back_from_se
         vcx.read(|cx| picker.read(cx).dir().to_path_buf()),
         outside.path()
     );
+    assert!(
+        bounds(&mut vcx, "pick-more").is_some(),
+        "sixteen entries show fourteen and say how many more"
+    );
     click(&mut vcx, "pick-entry-0");
     pump_until(&mut vcx, "the album opens", |vcx| {
         vcx.read(|cx| picker.read(cx).dir() == album.as_path())
     });
+    assert!(
+        bounds(&mut vcx, "pick-more").is_none(),
+        "two entries say nothing of more"
+    );
     let names: Vec<String> = vcx.read(|cx| {
         picker
             .read(cx)

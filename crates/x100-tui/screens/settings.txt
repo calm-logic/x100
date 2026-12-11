@@ -1,5 +1,5 @@
-x100 · Fernleaf · 8 agents · Needs you 1 * (Ctrl-W)
- 1 Chat(1)  2 Team  3 Specs  4 Tasks  5 Budget  6 Log  7 Preview  8 Settings
+x100 · Fernleaf · 8 agents
+ 1 Chat(1)  2 Agents  3 Specs  4 Tasks  5 Budget  6 Log  7 Preview  8 Settings
 Enter changes the selected setting. c adds a credential, v replaces its value, x removes it.
 x100's own settings, the same for every project, are a page of their own: Ctrl-G.
 

@@ -1,7 +1,7 @@
 use x100_core::thread::Step;
 use x100_core::time::Timestamp;
 
-use super::{Group, Item, Separator, Shown};
+use super::{Group, Item, Part, Separator, Shown};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fold {
@@ -94,7 +94,7 @@ pub fn summary(rows: &[Shown]) -> String {
             Item::Input { .. } => before.add("1 input", "{n} inputs"),
             Item::Group(g) => work.parts.extend(g.parts.iter().cloned()),
             Item::Delegated(..) => after.add("1 delegation", "{n} delegations"),
-            Item::Action(_) => after.add("1 x100 action", "{n} x100 actions"),
+            Item::Action(a) => work.parts.push(Part::Outcome(a.clone())),
             Item::Separator(_, Separator::TurnFailed(_)) => {
                 after.add("a turn failed", "{n} turns failed")
             }

@@ -86,7 +86,7 @@ drive key End key BackSpace key BackSpace type 30m key Return
 within 240 "the limit of thirty minutes" logged_times 3 "Set the check command"
 shot review-settings
 # Check again on the card: it passes, and the merge waits in the dock.
-click 328 711
+click 328 754
 within 480 "the merge to review" listed 'Merge to review'
 shot review-card
 # Its review: the checks, the report, and the diff, with the README's removed line.

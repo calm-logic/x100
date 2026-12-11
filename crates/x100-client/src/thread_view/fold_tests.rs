@@ -284,4 +284,17 @@ fn the_summary_says_what_the_fold_holds_in_short_plain_words() {
         ]),
         "A new connection, a start pack"
     );
+    let outcome = match action("done", vec![Step::Approved]).item {
+        Item::Action(a) => Part::Outcome(a),
+        _ => unreachable!(),
+    };
+    assert_eq!(
+        summary(&[
+            input("in-1"),
+            work("work-1", vec![call("a", "Custom"), outcome]),
+            action("done", vec![Step::Approved]),
+        ]),
+        "1 input, used 1 tool and took 2 x100 actions",
+        "x100's actions in and out of a work group are counted once, together"
+    );
 }

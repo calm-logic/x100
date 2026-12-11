@@ -1,10 +1,10 @@
-x100 · Fernleaf · 8 agents · Needs you 1 * (Ctrl-W)
- 1 Chat(1)  2 Team  3 Specs  4 Tasks  5 Budget•  6 Log•  7 Preview  8 Settings•
+x100 · Fernleaf · 8 agents
+ 1 Chat(1)  2 Agents  3 Specs  4 Tasks  5 Budget•  6 Log•  7 Preview  8 Settings•
 In progress and planned. 5 finished tasks: f shows them.
 Enter thread · c comment · Space ← → fold · f finished
 TASK                                                                                                            STATUS
 ▾   Launch Fernleaf                                                                                             In progress
-    Needs you · T-001 · Epic · by Lead · 5 of 7 done · specs/brief.md#launch
+    Open for you · T-001 · Epic · by Lead · 5 of 7 done · 1 comment · specs/brief.md#launch
   ▾   Write the PRD                                                                                             In progress
       T-003 · Story · by Lead · 0 of 1 done · 2 comments
         Research competitors                                                                                    In progress

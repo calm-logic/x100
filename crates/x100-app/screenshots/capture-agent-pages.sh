@@ -51,5 +51,5 @@ click 643 127
 shot agents-folded
 drive move 380 300 scroll 380 300 -60
 settled
-click 300 358
+click 300 420
 shot side-panel

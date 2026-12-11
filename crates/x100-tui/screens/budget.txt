@@ -1,14 +1,14 @@
-x100 · Fernleaf · 8 agents · Needs you 1 * (Ctrl-W)
- 1 Chat(1)  2 Team  3 Specs  4 Tasks  5 Budget  6 Log•  7 Preview  8 Settings•
+x100 · Fernleaf · 8 agents
+ 1 Chat(1)  2 Agents  3 Specs  4 Tasks  5 Budget  6 Log•  7 Preview  8 Settings•
 $0.19 spent of this project's $100.00 budget
 [░░░░░░░░░░░░░░░░░░░░]
 b sets the project budget.
 25.9k tokens so far: 21.1k in, 4.8k out, 0 read from cache, 0 written to cache.
 
 PROMPT CACHE
-  0% cache hit · 5 of 14 turns warm · 9 cold, 0 resumed starts
+  0% cache hit · 5 of 19 turns warm · 14 cold, 0 resumed starts
   Project lead  [░░░░░░░░░░░░░░░░░░░░] 0% · 1/3 turns warm · 2 connections
-  Other agents  [░░░░░░░░░░░░░░░░░░░░] 0% · 4/11 turns warm · 7 connections
+  Other agents  [░░░░░░░░░░░░░░░░░░░░] 0% · 4/16 turns warm · 12 connections
 
 USAGE WINDOWS
   fake-fernleaf account
@@ -17,20 +17,20 @@ USAGE WINDOWS
 QUEUED
   Nothing is waiting for capacity.
 
-MACHINE
-  local: 3 of 16 connections live
-  Memory        [███░░░░░░░░░░░░░░░░░] 26.5 GB free of 31.2 GB, floor 2.0 GB
-  Disk          [███████████████░░░░░] 241.5 GB free of 1006.9 GB, floor 50.0 GB
-
 SPEND PER AGENT
-  Lead          $0.05
-  Backend       $0.02
-  Frontend      $0.01
-  Frontend      $0.02
-  Migrations    <$0.01
-  Product       $0.02
-  Research      <$0.01
-  Tech          $0.07
+  Lead             $0.05
+  Backend          $0.02
+  Frontend         $0.02
+  Frontend         $0.01
+  Migrations       <$0.01
+  Product          $0.02
+  Research         <$0.01
+  Review of T-002  $0.00
+  Review of T-004  $0.00
+  Review of T-005  $0.00
+  Review of T-007  $0.00
+  Review of T-008  $0.00
+  Tech             $0.07
 
 
 
