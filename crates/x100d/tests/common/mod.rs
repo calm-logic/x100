@@ -9,6 +9,7 @@ pub mod available;
 #[path = "../../../x100-sandbox/tests/common/program.rs"]
 pub mod program;
 
+pub mod cards;
 mod commit;
 mod dump;
 mod until;

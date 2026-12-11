@@ -736,6 +736,7 @@ async fn a_check_that_times_out_or_cannot_start_is_the_builders_and_runs_again_o
         .into_iter()
         .find(|i| matches!(i.kind, WaitingKind::Check { task: t, .. } if t == task))
         .expect("the builder hears of it in the list");
+    let card = w.open_card(x100_core::fold::Key::Check(task));
     assert!(matches!(
         item.kind,
         WaitingKind::Check {
@@ -763,6 +764,8 @@ async fn a_check_that_times_out_or_cannot_start_is_the_builders_and_runs_again_o
         runs == 2 && stage(s, task) == Some(MergeStage::CheckStuck)
     })
     .await;
+    w.settled_card(&card, None, x100_core::need::How::CheckedAgain);
+    let card = w.open_card(x100_core::fold::Key::Check(task));
 
     set(
         &w,
@@ -774,6 +777,8 @@ async fn a_check_that_times_out_or_cannot_start_is_the_builders_and_runs_again_o
             .is_some_and(|r| matches!(&r.outcome, CheckOutcome::CouldNotRun { .. }))
     })
     .await;
+    w.settled_card(&card, Some(Actor::Builder), x100_core::need::How::Cleared);
+    let card = w.open_card(x100_core::fold::Key::Check(task));
     let s = w.state();
     assert_eq!(stage(&s, task), Some(MergeStage::CheckStuck));
     let outcome = s
@@ -808,6 +813,8 @@ async fn a_check_that_times_out_or_cannot_start_is_the_builders_and_runs_again_o
             .all(|i| !matches!(i.kind, WaitingKind::Check { .. })),
         "the item left the list"
     );
+    w.no_open_card(x100_core::fold::Key::Check(task));
+    w.settled_card(&card, Some(Actor::Builder), x100_core::need::How::Cleared);
     w.settle().await;
     w.finish().await;
 }

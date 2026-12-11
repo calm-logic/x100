@@ -636,6 +636,10 @@ impl DaemonState {
             .filter_map(|p| p.project.as_ref())
             .flat_map(|p| p.settings.allowed.iter().copied())
             .collect();
+        self.waiting_on(&allowed)
+    }
+
+    pub fn waiting_on(&self, allowed: &std::collections::BTreeSet<HarnessId>) -> Vec<Waiting> {
         let mut listed = std::collections::BTreeSet::new();
         self.blocked()
             .filter(|(h, b)| allowed.contains(h) && (b.why != Blocked::KeyRefused || b.told))

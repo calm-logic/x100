@@ -2,12 +2,12 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use x100_client::roadmap::{self, Folding, Roadmap, Thread, What};
-use x100_client::waiting::{self, Across};
+use x100_client::waiting;
 use x100_client::wording::Names;
 use x100_client::{daemon_settings, output_log, review, words};
 use x100_core::comment::Target;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
-use x100_core::fold::{ChatItem, DaemonState, ProjectState, Stuck, WaitingKind};
+use x100_core::fold::{ChatItem, DaemonState, Key, ProjectState, Stuck, Waiting, WaitingKind};
 use x100_core::id::{FileId, ProjectId, TaskId};
 use x100_core::message::Route;
 use x100_core::party::Party;
@@ -75,7 +75,6 @@ pub fn projects(s: &Snapshot) -> String {
     if s.projects.is_empty() {
         return "No projects yet. Start one with `new_project`.".into();
     }
-    let waiting = Across::default().update(&s.projects, &s.daemon);
     let mut out = String::new();
     for (id, p) in &s.projects {
         let folder = p
@@ -89,7 +88,7 @@ pub fn projects(s: &Snapshot) -> String {
         } else {
             "idle"
         };
-        let needs = waiting.iter().filter(|i| i.project == Some(*id)).count();
+        let needs = waiting::open(p, &s.daemon).len();
         let _ = writeln!(
             out,
             "{id}  {}  · folder {folder} · {} · {state} · {needs} waiting for you",
@@ -718,60 +717,53 @@ fn settle(w: &WaitingKind, project: Option<ProjectId>) -> String {
     }
 }
 
-pub(crate) fn inbox_lines(s: &Snapshot, only: Option<ProjectId>) -> Vec<String> {
-    new_inbox_lines(s, only, None, &Default::default())
+fn inbox_line(s: &Snapshot, project: ProjectId, w: &Waiting) -> String {
+    let p = s.projects.get(&project);
+    let card = match &w.kind {
+        WaitingKind::Question { message } => p
+            .and_then(|p| p.message(*message))
+            .map(|m| format!("\n{}", x100_client::questions::display(&m.message)))
+            .unwrap_or_default(),
+        _ => String::new(),
+    };
+    format!(
+        "{} · {} · since {} · {}\n    settle with {}{}",
+        waiting::place(p),
+        waiting::label(w),
+        words::moment(w.since),
+        waiting::title(p, &s.daemon, w),
+        settle(&w.kind, Some(project)),
+        card,
+    )
 }
 
 pub(crate) fn new_inbox_lines(
     s: &Snapshot,
-    only: Option<ProjectId>,
-    before: Option<&ProjectState>,
-    global_before: &std::collections::BTreeSet<x100_core::fold::Key>,
+    project: ProjectId,
+    before: &ProjectState,
+    daemon_before: &std::collections::BTreeSet<Key>,
 ) -> Vec<String> {
-    Across::default()
-        .update(&s.projects, &s.daemon)
+    let Some(p) = s.projects.get(&project) else {
+        return Vec::new();
+    };
+    let old = before.waiting();
+    waiting::open(p, &s.daemon)
         .iter()
-        .filter(|i| only.is_none() || i.project == only || i.project.is_none())
-        .filter(|i| {
-            if i.project.is_none() {
-                !global_before.contains(&i.waiting.key())
-            } else {
-                before.is_none_or(|p| {
-                    !p.waiting()
-                        .iter()
-                        .any(|old| old.key() == i.waiting.key() && old.since == i.waiting.since)
-                })
-            }
+        .filter(|w| match w.kind {
+            WaitingKind::Harness { .. } => !daemon_before.contains(&w.key()),
+            _ => !old.iter().any(|o| o.key() == w.key() && o.since == w.since),
         })
-        .map(|i| {
-            let p = i.project.and_then(|p| s.projects.get(&p));
-            let card = match &i.waiting.kind {
-                WaitingKind::Question { message } => p
-                    .and_then(|p| p.message(*message))
-                    .map(|m| format!("\n{}", x100_client::questions::display(&m.message)))
-                    .unwrap_or_default(),
-                _ => String::new(),
-            };
-            format!(
-                "{} · {} · since {} · {}\n    settle with {}{}",
-                waiting::place(p),
-                waiting::label(&i.waiting),
-                words::moment(i.waiting.since),
-                waiting::title(p, &s.daemon, &i.waiting),
-                settle(&i.waiting.kind, i.project),
-                card,
-            )
-        })
+        .map(|w| inbox_line(s, project, w))
         .collect()
 }
 
-pub fn inbox(s: &Snapshot) -> String {
-    let lines = inbox_lines(s, None);
-    if lines.is_empty() {
-        "Nothing waits for you.".into()
-    } else {
-        lines.join("\n") + "\n"
+pub fn inbox(s: &Snapshot, open: &[(ProjectId, Waiting)]) -> String {
+    if open.is_empty() {
+        return "Nothing waits for you.".into();
     }
+    open.iter()
+        .map(|(id, w)| inbox_line(s, *id, w) + "\n")
+        .collect()
 }
 
 pub fn team(p: &ProjectState, d: &DaemonState) -> String {
@@ -1165,14 +1157,13 @@ mod inbox_delta_tests {
         let id = ProjectId::from_u128(99);
         let mut snapshot = Snapshot::default();
         snapshot.projects.insert(id, current.clone());
-        let added = new_inbox_lines(&snapshot, Some(id), Some(&before), &Default::default());
+        let added = new_inbox_lines(&snapshot, id, &before, &Default::default());
         assert_eq!(added.len(), 1, "{added:?}");
         assert!(added[0].to_lowercase().contains("paused"));
+        assert!(new_inbox_lines(&snapshot, id, &current, &Default::default()).is_empty());
+        let open: Vec<_> = current.waiting().into_iter().map(|w| (id, w)).collect();
         assert!(
-            new_inbox_lines(&snapshot, Some(id), Some(&current), &Default::default()).is_empty()
-        );
-        assert!(
-            !inbox_lines(&snapshot, Some(id)).is_empty(),
+            inbox(&snapshot, &open).to_lowercase().contains("paused"),
             "full inbox still contains it"
         );
     }

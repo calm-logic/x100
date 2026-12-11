@@ -252,6 +252,15 @@ pub fn page(
                     clip(what, 800)
                 );
             }
+            Block::Need { need, .. } => {
+                let state = if need.is_open() { "open" } else { "settled" };
+                let _ = writeln!(
+                    out,
+                    "{} needs the builder ({state}): {}",
+                    words::moment(need.waiting.since),
+                    crate::waiting::label(&need.waiting)
+                );
+            }
             Block::Post {
                 at, author, text, ..
             } => {

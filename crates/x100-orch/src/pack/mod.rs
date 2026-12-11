@@ -1020,6 +1020,7 @@ fn entry_line(entry: &ThreadItem) -> Option<String> {
         | ItemBody::LeadMessage { .. }
         | ItemBody::LeadReport { .. }
         | ItemBody::CannotSee { .. }
+        | ItemBody::Need { .. }
         | ItemBody::TaskOpened { .. }
         | ItemBody::Report { .. }
         | ItemBody::Review { .. }

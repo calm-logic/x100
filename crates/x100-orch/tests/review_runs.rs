@@ -633,7 +633,7 @@ async fn the_delegator_hears_each_verdict_never_the_report_and_cannot_review() {
     assert!(
         w.store
             .threads
-            .read_thread_kind("lead", "cannot_see")
+            .read_thread_kind("lead", "need")
             .expect("the lead thread")
             .is_empty()
     );
@@ -905,15 +905,22 @@ async fn a_review_run_that_cannot_see_the_work_waits_on_the_builder_and_looks_ag
     let cards = w
         .store
         .threads
-        .read_thread_kind("lead", "cannot_see")
+        .read_thread_kind("lead", "need")
         .expect("the lead thread");
     assert_eq!(cards.len(), 1, "one card in the lead thread");
+    let ItemBody::Need { need } = &cards[0].body else {
+        panic!("a need card: {:?}", cards[0].body);
+    };
+    assert!(need.is_open());
     assert_eq!(
-        cards[0].body,
-        ItemBody::CannotSee {
-            task: part,
-            run,
-            what: what.into(),
+        need.waiting.kind,
+        WaitingKind::Stuck {
+            agent: reviewer,
+            why: Stuck::CannotSee {
+                task: part,
+                run,
+                what: what.into(),
+            },
         }
     );
 
@@ -955,11 +962,13 @@ async fn a_review_run_that_cannot_see_the_work_waits_on_the_builder_and_looks_ag
         "the delegator gets no stuck-review notice past stuck_review_after"
     );
     assert!(waits_on_the_builder(&s), "the item still waits");
+    let card = w.open_card(x100_core::fold::Key::CannotSee(run));
 
     w.orch
         .look_again(w.project, part, "The dev server runs again.".into())
         .await
         .expect("the builder answers");
+    w.settled_card(&card, Some(Actor::Builder), x100_core::need::How::LookedAgain);
     w.until("the hidden part is merged", |s| {
         s.task(part).is_some_and(|t| t.merged.is_some())
     })
@@ -1004,10 +1013,12 @@ async fn the_builder_reviews_a_task_whose_review_run_cannot_see_the_work_itself(
     assert_eq!(lease_endings(&s, run), [waits_on_the_builder_ended()]);
     assert!(!retired(&s, reviewer));
     let tech = w.agent("Tech");
+    let card = w.open_card(x100_core::fold::Key::CannotSee(run));
     w.orch
         .review(w.project, part, x100_orch::BuilderVerdict::Approve)
         .await
         .expect("the builder accepts through tasks.review");
+    w.settled_card(&card, Some(Actor::Builder), x100_core::need::How::Approved);
     w.until("the kept part is merged", |s| {
         s.task(part).is_some_and(|t| t.merged.is_some())
     })
@@ -1080,6 +1091,7 @@ async fn the_builder_cancels_a_task_whose_review_run_cannot_see_the_work() {
         1,
         "the coder's branch is active while it waits"
     );
+    let card = w.open_card(x100_core::fold::Key::CannotSee(run));
     w.orch
         .review(
             w.project,
@@ -1090,6 +1102,7 @@ async fn the_builder_cancels_a_task_whose_review_run_cannot_see_the_work() {
         )
         .await
         .expect("the builder cancels through tasks.review");
+    w.settled_card(&card, Some(Actor::Builder), x100_core::need::How::Cancelled);
     let s = w.state();
     let discard = Verdict::Discard {
         reason: "Not needed now.".into(),

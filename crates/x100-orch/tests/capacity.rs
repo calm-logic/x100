@@ -882,6 +882,7 @@ steps = [
             if why.iter().any(|i| matches!(i, Incompatible::MachineFull { .. }))),
         "listed with its reasons: {listed:?}"
     );
+    let card = w.open_card(Key::WaitedTooLong(dev(&s)));
     assert!(
         matches!(
             &s.agent(dev(&s)).unwrap().state,
@@ -924,5 +925,6 @@ steps = [
             .any(|i| i.key() == Key::WaitedTooLong(dev(&s))),
         "no longer listed"
     );
+    w.settled_card(&card, Some(x100_core::party::Actor::Daemon), x100_core::need::How::Cleared);
     w.finish().await;
 }

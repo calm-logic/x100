@@ -388,19 +388,17 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
                 .try_for_each(|r| out(r))
         }
         Command::Waiting => {
+            let open = x100_client::waiting::inbox(&client).await?;
             let rows = client.with_state(|s| {
-                x100_client::waiting::Across::default()
-                    .update(&s.projects, &s.daemon)
-                    .iter()
-                    .map(|i| {
-                        let p = i.project.and_then(|p| s.projects.get(&p));
+                open.iter()
+                    .map(|(id, w)| {
+                        let p = s.projects.get(id);
                         format!(
-                            "{}\t{}\t{}\t{}\t{}",
-                            i.project.map_or_else(|| "-".to_owned(), |p| p.to_string()),
+                            "{id}\t{}\t{}\t{}\t{}",
                             field(&x100_client::waiting::place(p)),
-                            x100_client::waiting::label(&i.waiting),
-                            words::moment(i.waiting.since),
-                            field(&x100_client::waiting::title(p, &s.daemon, &i.waiting)),
+                            x100_client::waiting::label(w),
+                            words::moment(w.since),
+                            field(&x100_client::waiting::title(p, &s.daemon, w)),
                         )
                     })
                     .collect::<Vec<_>>()

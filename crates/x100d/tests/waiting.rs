@@ -2,14 +2,17 @@ mod common;
 #[path = "handoff/rig.rs"]
 mod rig;
 
+use common::cards::{cards, lead_rows, need, until_card, until_settled};
 use common::{WAIT, create_project};
 use rig::*;
-use x100_client::waiting::{Across, Item};
 use x100_core::action::{AskMeAbout, Decision};
-use x100_core::fold::{Key, Stuck, WaitingKind};
+use x100_core::fold::{Key, Stuck, Waiting, WaitingKind};
 use x100_core::id::{ActionId, ProjectId};
 use x100_core::money::Money;
+use x100_core::need::How;
+use x100_core::party::Actor;
 use x100_core::project::SettingChange;
+use x100_core::thread::{ItemBody, ThreadItem};
 use x100_proto::{ChangeProjectSetting, DecideAction, PauseProject, ResumeProject};
 
 const TURNS: &str = r##"
@@ -74,35 +77,38 @@ steps = [
 ]
 "##;
 
-fn across(rig: &Rig) -> Vec<Item> {
+fn open(rig: &Rig, project: ProjectId) -> Vec<Waiting> {
     rig.client
-        .with_state(|s| Across::default().update(&s.projects, &s.daemon))
+        .with_state(|s| x100_client::waiting::open(&s.projects[&project], &s.daemon))
 }
 
-async fn until_listed<T>(rig: &Rig, what: &str, f: impl Fn(&[Item]) -> Option<T>) -> T {
+async fn until_open<T>(
+    rig: &Rig,
+    what: &str,
+    project: ProjectId,
+    f: impl Fn(&WaitingKind) -> Option<T>,
+) -> T {
     rig.client
         .wait_for(WAIT, |s| {
-            f(&Across::default().update(&s.projects, &s.daemon))
+            x100_client::waiting::open(s.projects.get(&project)?, &s.daemon)
+                .iter()
+                .find_map(|w| f(&w.kind))
         })
         .await
-        .unwrap_or_else(|_| panic!("timed out until {what}: {:#?}", across(rig)))
-}
-
-fn find(items: &[Item], project: ProjectId, f: impl Fn(&WaitingKind) -> bool) -> Option<Item> {
-    items
-        .iter()
-        .find(|i| i.project == Some(project) && f(&i.waiting.kind))
-        .cloned()
+        .unwrap_or_else(|_| panic!("timed out until {what}: {:#?}", open(rig, project)))
 }
 
 async fn gone(rig: &Rig, what: &str, project: ProjectId, key: Key) {
-    until_listed(rig, what, |items| {
-        (!items
-            .iter()
-            .any(|i| i.project == Some(project) && i.waiting.key() == key))
-        .then_some(())
-    })
-    .await
+    rig.client
+        .wait_for(WAIT, |s| {
+            let p = s.projects.get(&project)?;
+            (!x100_client::waiting::open(p, &s.daemon)
+                .iter()
+                .any(|w| w.key() == key))
+            .then_some(())
+        })
+        .await
+        .unwrap_or_else(|_| panic!("timed out until {what}: {:#?}", open(rig, project)));
 }
 
 async fn set(rig: &Rig, project: ProjectId, change: SettingChange) {
@@ -123,8 +129,40 @@ async fn approve(rig: &Rig, project: ProjectId, action: ActionId) {
         .expect("approved");
 }
 
+async fn no_card_for(rig: &Rig, project: ProjectId, key: Key) {
+    assert!(
+        !cards(&rig.client, project)
+            .await
+            .iter()
+            .filter_map(need)
+            .any(|n| n.key() == key),
+        "{key:?} waits in the dock, not as a card"
+    );
+}
+
+async fn only_card(rig: &Rig, project: ProjectId, key: Key) -> ThreadItem {
+    let rows = cards(&rig.client, project).await;
+    let of: Vec<_> = rows
+        .iter()
+        .filter(|r| need(r).is_some_and(|n| n.key() == key))
+        .collect();
+    assert_eq!(of.len(), 1, "one card for {key:?}: {rows:#?}");
+    of[0].clone()
+}
+
+fn written_after(card: &ThreadItem, rows: &[ThreadItem], text: &str) {
+    let said = rows
+        .iter()
+        .find(|r| matches!(&r.body, ItemBody::LeadMessage { text: t, .. } if t == text))
+        .unwrap_or_else(|| panic!("{text:?} is in the lead thread"));
+    assert!(
+        card.position > said.position,
+        "the card comes after {text:?}, in time order"
+    );
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_handled() {
+async fn each_need_is_one_card_in_its_projects_lead_thread_and_settles_in_place() {
     let rig = Rig::start("alpha", TURNS).await;
     let alpha = rig.project;
     let beta = create_project(&rig.client, &rig.env, "beta").await;
@@ -139,38 +177,23 @@ async fn each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_ha
         .send_chat(beta, "SCENARIO BETA", vec![], None)
         .await
         .unwrap();
-    let merge = until_listed(&rig, "beta's merge is held", |items| {
-        find(items, beta, |k| matches!(k, WaitingKind::Merge { .. }))
+    let merge_action = until_open(&rig, "beta's merge is held", beta, |k| match k {
+        WaitingKind::Merge { action, .. } => Some(*action),
+        _ => None,
     })
     .await;
-    let WaitingKind::Merge {
-        action: merge_action,
-        ..
-    } = merge.waiting.kind
-    else {
-        unreachable!()
-    };
+    no_card_for(&rig, beta, Key::Action(merge_action)).await;
 
     rig.client
         .send_chat(alpha, "SCENARIO ALPHA", vec![], None)
         .await
         .unwrap();
-    let question = until_listed(&rig, "alpha's question is listed", |items| {
-        find(items, alpha, |k| matches!(k, WaitingKind::Question { .. }))
+    let message = until_open(&rig, "alpha's question waits", alpha, |k| match k {
+        WaitingKind::Question { message } => Some(*message),
+        _ => None,
     })
     .await;
-    let WaitingKind::Question { message } = question.waiting.kind else {
-        unreachable!()
-    };
-    assert!(
-        find(&across(&rig), beta, |k| matches!(
-            k,
-            WaitingKind::Merge { .. }
-        ))
-        .is_some(),
-        "one list holds both projects' items"
-    );
-
+    no_card_for(&rig, alpha, Key::Question(message)).await;
     rig.client
         .send_chat(alpha, "Ocean blues.", vec![], Some(message))
         .await
@@ -182,7 +205,6 @@ async fn each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_ha
         Key::Question(message),
     )
     .await;
-
     approve(&rig, beta, merge_action).await;
     gone(
         &rig,
@@ -196,16 +218,28 @@ async fn each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_ha
         .send_chat(alpha, "SPEND", vec![], None)
         .await
         .unwrap();
-    let budget = until_listed(&rig, "alpha's budget is reached", |items| {
-        find(items, alpha, |k| matches!(k, WaitingKind::Budget { .. }))
+    let budget = until_card(&rig.client, alpha, "alpha's budget card", |n| {
+        n.is_open() && n.key() == Key::Budget
     })
     .await;
-    let WaitingKind::Budget { spent, limit } = budget.waiting.kind else {
+    let WaitingKind::Budget { spent, limit } = need(&budget).unwrap().waiting.kind else {
         unreachable!()
     };
     assert!(spent >= limit && limit == Money::from_dollars(100));
+    written_after(&budget, &lead_rows(&rig.client, alpha).await, "SPEND");
+    rig.client
+        .send_chat(alpha, "SPEND", vec![], None)
+        .await
+        .unwrap();
+    assert_eq!(
+        only_card(&rig, alpha, Key::Budget).await.item_id,
+        budget.item_id,
+        "no second card while one is open"
+    );
     set(&rig, alpha, SettingChange::Budget(Money::from_dollars(500))).await;
-    gone(&rig, "the budget is raised", alpha, Key::Budget).await;
+    let settled = until_settled(&rig.client, alpha, &budget).await;
+    let how = need(&settled).unwrap().settled.unwrap();
+    assert_eq!((how.by, how.how), (Actor::Builder, How::BudgetRaised));
 
     let allowed: Vec<_> = rig
         .client
@@ -235,19 +269,18 @@ async fn each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_ha
         .await
         .unwrap();
     let lead = rig.lead;
-    let stuck = until_listed(&rig, "alpha's project lead is stuck", |items| {
-        find(items, alpha, |k| {
-            matches!(
-                k,
-                WaitingKind::Stuck {
-                    why: Stuck::NoRoom(_),
-                    ..
-                }
-            )
-        })
+    let stuck = until_card(&rig.client, alpha, "alpha's project lead is stuck", |n| {
+        n.is_open() && n.key() == Key::NoRoom(lead)
     })
     .await;
-    assert_eq!(stuck.waiting.agent(), Some(lead));
+    assert!(matches!(
+        need(&stuck).unwrap().waiting.kind,
+        WaitingKind::Stuck {
+            why: Stuck::NoRoom(_),
+            agent,
+        } if agent == lead
+    ));
+    written_after(&stuck, &lead_rows(&rig.client, alpha).await, "Anything new?");
     for harness in allowed {
         set(
             &rig,
@@ -259,13 +292,9 @@ async fn each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_ha
         )
         .await;
     }
-    gone(
-        &rig,
-        "the project lead finds a connection",
-        alpha,
-        Key::NoRoom(lead),
-    )
-    .await;
+    let settled = until_settled(&rig.client, alpha, &stuck).await;
+    assert_eq!(need(&settled).unwrap().settled.unwrap().how, How::Cleared);
+    only_card(&rig, alpha, Key::NoRoom(lead)).await;
 
     set(
         &rig,
@@ -277,13 +306,12 @@ async fn each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_ha
         .send_chat(beta, "WRITE", vec![], None)
         .await
         .unwrap();
-    let held = until_listed(&rig, "beta's write is held", |items| {
-        find(items, beta, |k| matches!(k, WaitingKind::Held { .. }))
+    let action = until_open(&rig, "beta's write is held", beta, |k| match k {
+        WaitingKind::Held { action, .. } => Some(*action),
+        _ => None,
     })
     .await;
-    let WaitingKind::Held { action, .. } = held.waiting.kind else {
-        unreachable!()
-    };
+    no_card_for(&rig, beta, Key::Action(action)).await;
     approve(&rig, beta, action).await;
     gone(&rig, "the write is approved", beta, Key::Action(action)).await;
 
@@ -291,15 +319,24 @@ async fn each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_ha
         .request(PauseProject { project: beta })
         .await
         .unwrap();
-    until_listed(&rig, "beta is paused", |items| {
-        find(items, beta, |k| *k == WaitingKind::Paused)
+    let paused = until_card(&rig.client, beta, "beta's pause card", |n| {
+        n.is_open() && n.key() == Key::Paused
     })
     .await;
     rig.client
         .request(ResumeProject { project: beta })
         .await
         .unwrap();
-    gone(&rig, "beta is resumed", beta, Key::Paused).await;
+    let settled = until_settled(&rig.client, beta, &paused).await;
+    let how = need(&settled).unwrap().settled.unwrap();
+    assert_eq!((how.by, how.how), (Actor::Builder, How::Resumed));
+    assert!(
+        cards(&rig.client, alpha)
+            .await
+            .iter()
+            .all(|r| need(r).is_some_and(|n| n.key() != Key::Paused)),
+        "a project's card is in its own lead thread only"
+    );
 
     rig.client
         .request(x100_proto::SetDaemonSetting {

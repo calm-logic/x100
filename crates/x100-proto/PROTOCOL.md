@@ -646,6 +646,53 @@ Errors: not_found
 }
 ```
 
+### `needs.open`
+
+Lists a project's open needs, oldest first: the cards in its lead thread that wait for the builder and are not settled, each the stored row with the ids its buttons act on. Held actions, held merges and questions wait in the dock and are not among them.
+
+Params type `OpenNeeds`, result type `NeedList`.
+
+Errors: not_found
+
+```json params
+{
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{
+  "needs": [
+    {
+      "agent_id": "agt_01M74XBRM00000000000000002",
+      "at": 1794387630000,
+      "author": "x100",
+      "body": {
+        "need": {
+          "waiting": {
+            "kind": {
+              "stopped": {
+                "target": {
+                  "agent": "agt_01M74XBRM00000000000000002"
+                }
+              }
+            },
+            "since": 1794387630000
+          }
+        },
+        "type": "need"
+      },
+      "item_id": "need:3",
+      "position": 57,
+      "streaming": true,
+      "thread": "lead",
+      "thread_kind": "lead",
+      "visibility": "shared"
+    }
+  ]
+}
+```
+
 ### `threads.subscribe`
 
 Follows a thread: the rows after `after` are notified first, then new or updated rows as `thread_items` gains them, with none missed or repeated.

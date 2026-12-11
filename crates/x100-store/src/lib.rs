@@ -5,6 +5,7 @@ mod files;
 mod follow_tests;
 pub mod git;
 mod log;
+mod needs;
 mod project;
 pub mod terminal;
 pub mod thread_search;

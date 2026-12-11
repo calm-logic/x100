@@ -5,8 +5,10 @@ mod rig;
 use std::time::Duration;
 
 use common::WAIT;
+use common::cards::{cards, need, until_card, until_settled};
+use x100_core::need::How;
 use rig::*;
-use x100_client::waiting::{Across, Item, Watch};
+use x100_client::waiting::{self, Open};
 use x100_core::agent::{AgentState, Waiting};
 use x100_core::event::{DaemonEvent, Envelope};
 use x100_core::fold::{Key, ProjectState, Stuck, WaitingKind};
@@ -77,8 +79,18 @@ async fn disallow(rig: &Rig, provider: &str) {
         .unwrap();
 }
 
+type Item = (x100_core::id::ProjectId, x100_core::fold::Waiting);
+
 fn list(s: &x100_proto::Snapshot) -> Vec<Item> {
-    Across::default().update(&s.projects, &s.daemon)
+    s.projects
+        .iter()
+        .flat_map(|(id, p)| waiting::open(p, &s.daemon).into_iter().map(|w| (*id, w)))
+        .collect()
+}
+
+fn added(rig: &Rig, watch: &mut Open) -> Vec<Item> {
+    rig.client
+        .with_state(|s| watch.update(&s.projects, &s.daemon))
 }
 
 async fn listed_while(
@@ -110,7 +122,7 @@ async fn until_listed<T>(rig: &Rig, what: &str, f: impl Fn(&[Item]) -> Option<T>
 
 async fn gone(rig: &Rig, what: &str, key: Key) {
     until_listed(rig, what, |items| {
-        (!items.iter().any(|i| i.waiting.key() == key)).then_some(())
+        (!items.iter().any(|i| i.1.key() == key)).then_some(())
     })
     .await
 }
@@ -123,8 +135,8 @@ fn has(why: &[Incompatible], f: impl Fn(&Incompatible) -> bool) -> bool {
 async fn work_that_clears_by_itself_is_not_listed_though_a_harness_is_disallowed() {
     let rig = Rig::start_on("queued", &fail("rate_limited"), ANSWER, args).await;
     disallow(&rig, DEAR).await;
-    let mut watch = Watch::default();
-    watch.added(&rig.client.with_state(list));
+    let mut watch = Open::default();
+    added(&rig, &mut watch);
 
     rig.client
         .send_chat(rig.project, "Hello.", vec![], None)
@@ -136,7 +148,7 @@ async fn work_that_clears_by_itself_is_not_listed_though_a_harness_is_disallowed
     .await;
     assert!(has(&why, |w| *w == Incompatible::NothingAllowed), "{why:?}");
     assert!(items.is_empty(), "a cool-off clears by itself: {items:#?}");
-    assert!(watch.added(&items).is_empty(), "nothing to notify");
+    assert!(added(&rig, &mut watch).is_empty(), "nothing to notify");
 
     write_turns(
         &rig.env,
@@ -166,7 +178,7 @@ steps = [
     .await;
     assert!(has(&why, |w| *w == Incompatible::NothingAllowed), "{why:?}");
     assert!(items.is_empty(), "a window resets by itself: {items:#?}");
-    assert!(watch.added(&items).is_empty(), "nothing to notify");
+    assert!(added(&rig, &mut watch).is_empty(), "nothing to notify");
     rig.finish().await;
 }
 
@@ -233,8 +245,8 @@ async fn a_key_refused_once_is_tried_again_and_cleared_with_no_one_and_the_lead_
     let refused = fail("key_refused");
     let rig = Rig::start_on("refused-once", &refused, &refused, args).await;
     let (cheap, dear) = (harness_of(&rig, CHEAP), harness_of(&rig, DEAR));
-    let mut watch = Watch::default();
-    watch.added(&rig.client.with_state(list));
+    let mut watch = Open::default();
+    added(&rig, &mut watch);
     rig.client
         .send_chat(rig.project, "Hello.", vec![], None)
         .await
@@ -251,7 +263,7 @@ async fn a_key_refused_once_is_tried_again_and_cleared_with_no_one_and_the_lead_
         items.is_empty(),
         "a refused key needs no one yet: {items:#?}"
     );
-    assert!(watch.added(&items).is_empty(), "nothing to notify");
+    assert!(added(&rig, &mut watch).is_empty(), "nothing to notify");
     assert_eq!(rig.leases_of(rig.lead).len(), 2, "each refused once");
 
     write_turns(&rig.env, CHEAP, ANSWER);
@@ -270,7 +282,7 @@ async fn a_key_refused_once_is_tried_again_and_cleared_with_no_one_and_the_lead_
     assert_eq!(told(&rig, cheap).await, (1, 0, vec![Actor::Daemon]));
     let items = rig.client.with_state(list);
     assert!(items.is_empty(), "{items:#?}");
-    assert!(watch.added(&items).is_empty(), "nothing was ever notified");
+    assert!(added(&rig, &mut watch).is_empty(), "nothing was ever notified");
     assert!(
         rig.client
             .with_state(|s| s.daemon.is_blocked(dear).is_some())
@@ -283,8 +295,8 @@ async fn a_refusal_that_persists_reaches_the_builder_after_the_limit_and_clears_
     let refused = fail("key_refused");
     let rig = Rig::start_on("refused", &refused, &refused, args).await;
     let (cheap, dear) = (harness_of(&rig, CHEAP), harness_of(&rig, DEAR));
-    let mut watch = Watch::default();
-    watch.added(&rig.client.with_state(list));
+    let mut watch = Open::default();
+    added(&rig, &mut watch);
     rig.client
         .send_chat(rig.project, "Hello.", vec![], None)
         .await
@@ -311,29 +323,46 @@ async fn a_refusal_that_persists_reaches_the_builder_after_the_limit_and_clears_
         (items.len() == 2).then(|| items.to_vec())
     })
     .await;
-    let added = watch.added(&items);
+    let added = added(&rig, &mut watch);
     assert_eq!(added.len(), 2, "each is notified: {added:#?}");
     for harness in [cheap, dear] {
         let item = items
             .iter()
-            .find(|i| i.waiting.key() == Key::Harness(harness))
+            .find(|i| i.1.key() == Key::Harness(harness))
             .expect("listed");
-        assert_eq!(item.project, None);
         assert_eq!(
-            item.waiting.kind,
+            item.1.kind,
             WaitingKind::Harness {
                 harness,
                 why: Blocked::KeyRefused
             }
         );
-        assert!(item.waiting.acts().is_empty(), "nothing to press");
+        assert!(item.1.acts().is_empty(), "nothing to press");
     }
     let said = rig
         .client
-        .with_state(|s| x100_client::waiting::notification(None, &s.daemon, &items[0]));
+        .with_state(|s| waiting::notification(&s.projects[&items[0].0], &s.daemon, &items[0].1));
     assert!(said.1.contains("still refuses its key"), "{said:?}");
     assert!(said.1.contains("The daemon keeps trying it"), "{said:?}");
     assert_eq!(told(&rig, cheap).await, (1, 1, vec![]));
+
+    let other = common::create_project(&rig.client, &rig.env, "refused-too").await;
+    let mut opened = Vec::new();
+    for project in [rig.project, other] {
+        for harness in [cheap, dear] {
+            let card = until_card(&rig.client, project, "the harness's card", |n| {
+                n.is_open() && n.key() == Key::Harness(harness)
+            })
+            .await;
+            assert_eq!(card.at, since, "it shows since when the harness is blocked");
+            opened.push((project, harness, card));
+        }
+        assert_eq!(
+            cards(&rig.client, project).await.len(),
+            2,
+            "one card a harness in each project that allows it"
+        );
+    }
 
     write_turns(&rig.env, CHEAP, ANSWER);
     rig.clock_to(since + KEY_REFUSED_LIMIT + Duration::from_secs(5 * 60))
@@ -344,11 +373,29 @@ async fn a_refusal_that_persists_reaches_the_builder_after_the_limit_and_clears_
     .await;
     gone(&rig, "the mended harness leaves", Key::Harness(cheap)).await;
     assert_eq!(told(&rig, cheap).await, (1, 1, vec![Actor::Daemon]));
+    for (project, harness, card) in &opened {
+        if *harness != cheap {
+            continue;
+        }
+        let row = until_settled(&rig.client, *project, card).await;
+        let settled = need(&row).and_then(|n| n.settled).expect("settled");
+        assert_eq!((settled.by, settled.how), (Actor::Daemon, How::Cleared));
+    }
+    for project in [rig.project, other] {
+        let open: Vec<_> = cards(&rig.client, project)
+            .await
+            .iter()
+            .filter_map(need)
+            .filter(|n| n.is_open())
+            .map(|n| n.key())
+            .collect();
+        assert_eq!(open, [Key::Harness(dear)], "the other stays open in {project}");
+    }
     assert!(
         rig.client
             .with_state(list)
             .iter()
-            .any(|i| i.waiting.key() == Key::Harness(dear)),
+            .any(|i| i.1.key() == Key::Harness(dear)),
         "the other is still refused, and still listed"
     );
     rig.finish().await;
@@ -359,8 +406,8 @@ async fn a_login_refused_for_payment_is_passed_over_by_the_next_agent_and_told_t
 {
     let rig = Rig::start_on("unpaid", &fail("payment_refused"), ANSWER, args).await;
     let (cheap, dear) = (harness_of(&rig, CHEAP), harness_of(&rig, DEAR));
-    let mut watch = Watch::default();
-    watch.added(&rig.client.with_state(list));
+    let mut watch = Open::default();
+    added(&rig, &mut watch);
     rig.client
         .send_chat(rig.project, "Hello.", vec![], None)
         .await
@@ -383,16 +430,16 @@ async fn a_login_refused_for_payment_is_passed_over_by_the_next_agent_and_told_t
     .await;
     assert_eq!(items.len(), 1, "{items:#?}");
     assert_eq!(
-        items[0].waiting.kind,
+        items[0].1.kind,
         WaitingKind::Harness {
             harness: cheap,
             why: Blocked::PaymentRefused
         }
     );
-    assert_eq!(watch.added(&items).len(), 1, "notified at once");
+    assert_eq!(added(&rig, &mut watch).len(), 1, "notified at once");
     let said = rig
         .client
-        .with_state(|s| x100_client::waiting::notification(None, &s.daemon, &items[0]));
+        .with_state(|s| waiting::notification(&s.projects[&items[0].0], &s.daemon, &items[0].1));
     assert!(said.1.contains("was refused for payment"), "{said:?}");
     assert!(said.1.contains("tries it again every 1h"), "{said:?}");
 
@@ -416,7 +463,20 @@ async fn a_login_refused_for_payment_is_passed_over_by_the_next_agent_and_told_t
         .expect("the second project's lead answers");
     assert_eq!(on(leases), [dear], "no second refused launch");
     assert_eq!(told(&rig, cheap).await, (1, 0, vec![]));
-    assert_eq!(rig.client.with_state(list).len(), 1, "still one item");
+    let items = rig.client.with_state(list);
+    assert_eq!(
+        items.iter().map(|(p, _)| *p).collect::<std::collections::BTreeSet<_>>(),
+        [rig.project, second].into(),
+        "one item in each project: {items:#?}"
+    );
+    for project in [rig.project, second] {
+        let card = until_card(&rig.client, project, "the refused login's card", |n| {
+            n.key() == Key::Harness(cheap)
+        })
+        .await;
+        assert!(need(&card).unwrap().is_open());
+        assert_eq!(cards(&rig.client, project).await.len(), 1, "no duplicate");
+    }
     rig.finish().await;
 }
 
@@ -520,7 +580,7 @@ steps = [{ crash = 3 }]
             items
                 .iter()
                 .find(|i| {
-                    matches!(&i.waiting.kind, WaitingKind::Stuck {
+                    matches!(&i.1.kind, WaitingKind::Stuck {
                     agent,
                     why: Stuck::ConnectionsFailed { retry_at: Some(_), .. },
                 } if *agent == rig.lead)
@@ -542,7 +602,7 @@ steps = [{ crash = 3 }]
         })
         .await;
     assert_eq!(
-        item.waiting.kind,
+        item.1.kind,
         WaitingKind::Stuck {
             agent: rig.lead,
             why: Stuck::ConnectionsFailed {

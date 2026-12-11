@@ -284,6 +284,21 @@ pub fn samples() -> Vec<Sample> {
             },
         ),
         s(
+            OpenNeeds { project: prj },
+            NeedList {
+                needs: vec![
+                    x100_core::need::Need::open(x100_core::fold::Waiting {
+                        kind: x100_core::fold::WaitingKind::Stopped {
+                            target: x100_core::control::StopTarget::Agent(agt),
+                        },
+                        since: at(30),
+                    })
+                    .item("need:3".into())
+                    .into_stored(Pos(57)),
+                ],
+            },
+        ),
+        s(
             SubscribeThread {
                 project: prj,
                 thread: x100_core::thread::ThreadAddress::Run(

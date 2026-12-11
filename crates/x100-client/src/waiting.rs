@@ -5,7 +5,13 @@ use x100_core::event::Seq;
 use x100_core::fold::{Act, DaemonState, Key, ProjectState, Stuck, Waiting, WaitingKind};
 use x100_core::harness::{Blocked, HarnessKind};
 use x100_core::id::ProjectId;
+use x100_core::need::{How, Settled};
+use x100_core::party::Actor;
 use x100_core::task::TaskFailure;
+
+mod press;
+
+pub use press::{Go, go, press};
 
 use crate::wording::{self, Names};
 use crate::words;
@@ -21,30 +27,51 @@ pub fn question_answered(
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Item {
-    pub project: Option<ProjectId>,
-    pub waiting: Waiting,
+pub fn open(project: &ProjectState, daemon: &DaemonState) -> Vec<Waiting> {
+    let mut open = project.waiting();
+    open.extend(daemon.waiting([project]));
+    open.sort_by_key(|w| (w.since, w.key()));
+    open
 }
 
-impl Item {
-    pub fn key(&self) -> (Option<ProjectId>, Key) {
-        (self.project, self.waiting.key())
+pub async fn inbox(
+    client: &crate::Client,
+) -> Result<Vec<(ProjectId, Waiting)>, crate::ClientError> {
+    let projects: Vec<ProjectId> = client.with_state(|s| s.projects.keys().copied().collect());
+    let mut open = Vec::new();
+    for project in projects {
+        let stored = client.request(x100_proto::OpenNeeds { project }).await?;
+        open.extend(stored.needs.into_iter().filter_map(|row| match row.body {
+            x100_core::thread::ItemBody::Need { need } => Some((project, need.waiting)),
+            _ => None,
+        }));
+        let dock = client.with_state(|s| s.projects.get(&project).map(ProjectState::waiting));
+        open.extend(
+            dock.into_iter()
+                .flatten()
+                .filter(|w| !x100_core::need::is_card(&w.kind))
+                .map(|w| (project, w)),
+        );
     }
+    open.sort_by_key(|(p, w)| (w.since, *p, w.key()));
+    Ok(open)
 }
 
 #[derive(Debug, Default)]
-pub struct Across {
+pub struct Open {
     per_project: BTreeMap<ProjectId, (Option<Seq>, Vec<Waiting>)>,
+    counts: BTreeMap<ProjectId, usize>,
+    seen: Option<BTreeSet<(ProjectId, Key)>>,
 }
 
-impl Across {
+impl Open {
     pub fn update(
         &mut self,
         projects: &BTreeMap<ProjectId, ProjectState>,
         daemon: &DaemonState,
-    ) -> Vec<Item> {
+    ) -> Vec<(ProjectId, Waiting)> {
         self.per_project.retain(|id, _| projects.contains_key(id));
+        let mut now = Vec::new();
         for (id, state) in projects {
             let fresh = self
                 .per_project
@@ -53,40 +80,28 @@ impl Across {
             if !fresh {
                 self.per_project.insert(*id, (state.seq(), state.waiting()));
             }
+            let own = &self.per_project[id].1;
+            let daemon_wide = daemon.waiting([state]);
+            now.extend(own.iter().chain(&daemon_wide).map(|w| (*id, w.clone())));
         }
-        let mut items: Vec<Item> = self
-            .per_project
-            .iter()
-            .flat_map(|(project, (_, list))| {
-                list.iter().map(|w| Item {
-                    project: Some(*project),
-                    waiting: w.clone(),
-                })
-            })
-            .chain(daemon.waiting(projects.values()).into_iter().map(|w| Item {
-                project: None,
-                waiting: w,
-            }))
+        self.counts = projects
+            .keys()
+            .map(|id| (*id, now.iter().filter(|(p, _)| p == id).count()))
             .collect();
-        items.sort_by_key(|i| (i.waiting.since, i.key()));
-        items
-    }
-}
-
-#[derive(Debug, Default)]
-pub struct Watch {
-    seen: Option<BTreeSet<(Option<ProjectId>, Key)>>,
-}
-
-impl Watch {
-    pub fn added<'a>(&mut self, items: &'a [Item]) -> Vec<&'a Item> {
-        let now: BTreeSet<_> = items.iter().map(Item::key).collect();
+        let keys: BTreeSet<_> = now.iter().map(|(p, w)| (*p, w.key())).collect();
         let added = match &self.seen {
             None => Vec::new(),
-            Some(seen) => items.iter().filter(|i| !seen.contains(&i.key())).collect(),
+            Some(seen) => now
+                .into_iter()
+                .filter(|(p, w)| !seen.contains(&(*p, w.key())))
+                .collect(),
         };
-        self.seen = Some(now);
+        self.seen = Some(keys);
         added
+    }
+
+    pub fn count(&self, project: ProjectId) -> usize {
+        self.counts.get(&project).copied().unwrap_or(0)
     }
 }
 
@@ -362,14 +377,42 @@ pub fn place(project: Option<&ProjectState>) -> String {
 }
 
 pub fn notification(
-    project: Option<&ProjectState>,
+    project: &ProjectState,
     daemon: &DaemonState,
-    item: &Item,
+    w: &Waiting,
 ) -> (String, String) {
     (
-        format!("{} \u{b7} {}", place(project), label(&item.waiting)),
-        title(project, daemon, &item.waiting),
+        format!("{} \u{b7} {}", place(Some(project)), label(w)),
+        title(Some(project), daemon, w),
     )
+}
+
+pub fn settled(project: &ProjectState, daemon: &DaemonState, s: &Settled) -> String {
+    let how = match s.how {
+        How::Approved => "Approved",
+        How::Cancelled => "Cancelled",
+        How::SentBack => "Sent back",
+        How::CheckedAgain => "Checked again",
+        How::LookedAgain => "Looked at again",
+        How::StartedAgain => "Started again",
+        How::Resumed => "Resumed",
+        How::RanAgain => "Run again",
+        How::BudgetRaised => "Budget raised",
+        How::Answered => "Answered",
+        How::Cleared => "Cleared",
+    };
+    let files = HashMap::new();
+    let n = Names {
+        project,
+        daemon,
+        files: &files,
+    };
+    let by = match s.by {
+        Actor::Builder => "you".to_owned(),
+        Actor::Agent(a) => n.agent(a),
+        Actor::Daemon => "x100".to_owned(),
+    };
+    format!("{how} by {by} {}", words::moment(s.at))
 }
 
 #[cfg(test)]

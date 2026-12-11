@@ -244,14 +244,13 @@ impl ThreadStore {
     }
 
     pub fn read_thread_kind(&self, thread: &str, kind: &str) -> Result<Vec<ThreadItem>> {
-        let conn = self.log.reader();
-        let sql = format!(
-            "SELECT {SELECT_COLS} FROM thread_items \
-             WHERE thread = ?1 AND kind = ?2 ORDER BY position ASC"
-        );
-        let mut stmt = conn.prepare_cached(&sql)?;
-        let rows = stmt.query_map(params![thread, kind], decode_row)?;
-        collect_items(rows)
+        read_kind(&self.log.reader(), thread, kind)
+    }
+
+    pub fn open_needs(&self) -> Result<Vec<ThreadItem>> {
+        let mut rows = self.read_thread_kind("lead", crate::needs::KIND)?;
+        rows.retain(|row| row.streaming);
+        Ok(rows)
     }
 
     pub fn read_agent(
@@ -623,6 +622,16 @@ fn clean_search_text(raw: &str, redactor: Option<&Redactor>) -> String {
         Some(f) => f(raw),
         None => raw.to_owned(),
     }
+}
+
+pub(crate) fn read_kind(conn: &Connection, thread: &str, kind: &str) -> Result<Vec<ThreadItem>> {
+    let sql = format!(
+        "SELECT {SELECT_COLS} FROM thread_items \
+         WHERE thread = ?1 AND kind = ?2 ORDER BY position ASC"
+    );
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let rows = stmt.query_map(params![thread, kind], decode_row)?;
+    collect_items(rows)
 }
 
 pub(crate) fn mark_read_in_tx(

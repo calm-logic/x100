@@ -1337,6 +1337,45 @@ async fn the_terminal_and_mcp_list_the_same_waiting_items() {
     let _ = server.wait().await;
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn inbox_lists_an_open_card_and_not_once_it_is_settled() {
+    let Session {
+        daemon,
+        mut server,
+        mcp,
+    } = session(SCRIPT).await;
+    call(
+        &mcp,
+        "new_project",
+        json!({ "kind":"new", "name":"Fernleaf", "message": "Build the MCP demo" }),
+    )
+    .await;
+    wait_for(&mcp, "inbox", "The project lead asks: Blue or green?").await;
+    call(&mcp, "pause", json!({})).await;
+    let paused = call(&mcp, "inbox", json!({})).await;
+    let cards = |inbox: &str| -> Vec<String> {
+        mcp_waiting(inbox)
+            .into_iter()
+            .filter(|(kind, _)| kind == "Paused")
+            .map(|(_, what)| what)
+            .collect()
+    };
+    assert_eq!(cards(&paused), ["You paused this project"], "{paused}");
+    assert!(paused.contains("settle with `resume`"), "{paused}");
+    assert_eq!(terminal_waiting(&daemon), mcp_waiting(&paused), "{paused}");
+
+    call(&mcp, "resume", json!({})).await;
+    let resumed = call(&mcp, "inbox", json!({})).await;
+    assert!(cards(&resumed).is_empty(), "a settled card is not listed: {resumed}");
+    assert!(
+        resumed.contains("The project lead asks: Blue or green?"),
+        "the question still waits in the dock: {resumed}"
+    );
+    assert_eq!(terminal_waiting(&daemon), mcp_waiting(&resumed), "{resumed}");
+    mcp.cancel().await.unwrap();
+    let _ = server.wait().await;
+}
+
 const THREE: &str = r##"
 [harness]
 name = "fake-mcp-three"

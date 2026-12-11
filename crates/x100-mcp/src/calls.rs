@@ -178,7 +178,7 @@ pub async fn call(
             Ok(view::files(p, task))
         }),
         Tool::ReadFile => read_file(c, a).await,
-        Tool::Inbox => Ok(c.with_state(view::inbox)),
+        Tool::Inbox => inbox(c).await,
         Tool::Decide => {
             let id = project(c, a)?;
             let action: ActionId = parse(a.needed("action"))?;
@@ -1332,6 +1332,11 @@ fn quiet(p: &ProjectState) -> bool {
     !busy && p.agents().all(|a| !a.inbox.has_waking_item())
 }
 
+async fn inbox(c: &Client) -> Result<String, String> {
+    let open = x100_client::waiting::inbox(c).await.map_err(failed)?;
+    Ok(c.with_state(|s| view::inbox(s, &open)))
+}
+
 fn waiting_keys(p: &ProjectState) -> BTreeSet<x100_core::fold::Key> {
     p.waiting().iter().map(|w| w.key()).collect()
 }
@@ -1362,11 +1367,11 @@ async fn wait(c: &Client, a: &Args) -> Result<String, String> {
         ProjectState::fold(&prior).map_err(|e| e.to_string())?
     };
     let waited_before = waiting_keys(&before);
-    let global_before = x100_client::waiting::Across::default()
-        .update(&invocation.projects, &invocation.daemon)
+    let daemon_before = invocation
+        .daemon
+        .waiting([&before])
         .iter()
-        .filter(|i| i.project.is_none())
-        .map(|i| i.waiting.key())
+        .map(|w| w.key())
         .collect();
     let found = c
         .wait_for(Duration::from_secs(secs), |s| {
@@ -1423,7 +1428,7 @@ async fn wait(c: &Client, a: &Args) -> Result<String, String> {
             prior.extend(delta);
             prior
         };
-        let waiting = view::new_inbox_lines(&snapshot, Some(id), Some(&before), &global_before);
+        let waiting = view::new_inbox_lines(&snapshot, id, &before, &daemon_before);
         let at_cursor = if use_snapshot {
             snapshot
                 .projects

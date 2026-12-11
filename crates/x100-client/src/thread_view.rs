@@ -46,6 +46,7 @@ pub enum Item {
         title: String,
     },
     Posted(Posted),
+    Need(x100_core::need::Need),
     Separator(Stamp, Separator),
     Pack(Timestamp, usize),
 }
@@ -142,6 +143,7 @@ impl Item {
         match self {
             Self::Input { at, .. } | Self::Message { at, .. } | Self::Pack(at, _) => Some(*at),
             Self::Posted(msg) => Some(msg.at),
+            Self::Need(need) => Some(need.waiting.since),
             Self::Group(g) => g.parts.first().map(Part::at),
             Self::Delegated(t, _) => Some(t.at),
             Self::Subagent(s) => Some(s.at),
@@ -522,6 +524,10 @@ pub fn items(view: &View) -> Vec<Shown> {
                     question: None,
                     answered: None,
                 }),
+            }),
+            Block::Need { item, need } => out.push(Shown {
+                key: item.clone(),
+                item: Item::Need(need.clone()),
             }),
             Block::Post {
                 at,

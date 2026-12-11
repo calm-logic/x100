@@ -134,6 +134,11 @@ methods! {
     /// whether the thread held more than the page.
     ReadThread, "threads.read", ReadThread => ThreadPage, [NotFound];
 
+    /// Lists a project's open needs, oldest first: the cards in its lead thread that wait for
+    /// the builder and are not settled, each the stored row with the ids its buttons act on.
+    /// Held actions, held merges and questions wait in the dock and are not among them.
+    OpenNeeds, "needs.open", OpenNeeds => NeedList, [NotFound];
+
     /// Follows a thread: the rows after `after` are notified first, then new or updated rows as
     /// `thread_items` gains them, with none missed or repeated.
     SubscribeThread, "threads.subscribe", SubscribeThread => ThreadSubscribed, [NotFound];

@@ -894,12 +894,18 @@ async fn a_stopped_reflection_ends_its_connection_holds_the_next_and_carries_on_
                 .any(|i| i.key() == x100_core::fold::Key::Stopped(target)),
             "the stop is listed"
         );
+        let card = w.open_card(x100_core::fold::Key::Stopped(target));
         let refused = w.orch.reflect(w.project).await.unwrap_err().to_string();
         assert!(
             refused.contains("is stopped") && refused.contains("start it again"),
             "{refused}"
         );
         w.orch.start_again(w.project, target).await.unwrap();
+        w.settled_card(
+            &card,
+            Some(x100_core::party::Actor::Builder),
+            x100_core::need::How::StartedAgain,
+        );
         w.until(
             "the project lead carries on and reports the reflection",
             |s| reported(s, task).is_some() && quiet(s),
@@ -1063,6 +1069,7 @@ async fn a_lead_waiting_in_its_only_reflection_is_listed_once_its_reminders_ran_
         "{:?}",
         item.kind
     );
+    w.open_card(Key::Unanswered(lead));
     w.finish().await;
 }
 

@@ -23,6 +23,16 @@ pub struct RunList {
     pub runs: Vec<x100_core::fold::RunRow>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenNeeds {
+    pub project: ProjectId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NeedList {
+    pub needs: Vec<ThreadItem>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThreadList {
     pub threads: Vec<ThreadInfo>,

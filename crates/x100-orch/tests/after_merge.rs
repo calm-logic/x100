@@ -428,6 +428,7 @@ async fn a_run_that_fails_waits_for_the_builder_until_one_passes() {
         }),
         "{waiting:?}"
     );
+    let card = w.open_card(x100_core::fold::Key::AfterMerge);
 
     set(&w, Some(on_host("true".into())));
     assert!(
@@ -436,6 +437,10 @@ async fn a_run_that_fails_waits_for_the_builder_until_one_passes() {
             .iter()
             .any(|i| matches!(i.kind, WaitingKind::AfterMerge { .. })),
         "a new command alone does not clear it"
+    );
+    assert_eq!(
+        w.open_card(x100_core::fold::Key::AfterMerge).item_id,
+        card.item_id
     );
     let ran = w.orch.run_after_merge(w.project).await.expect("it runs");
     assert_eq!(ran, commit);
@@ -450,6 +455,7 @@ async fn a_run_that_fails_waits_for_the_builder_until_one_passes() {
         "{:?}",
         w.state().waiting()
     );
+    w.settled_card(&card, None, x100_core::need::How::RanAgain);
     w.finish().await;
 }
 

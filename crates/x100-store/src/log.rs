@@ -10,7 +10,7 @@ use x100_core::action::{Action, Request};
 use x100_core::comment::Target;
 use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq};
 use x100_core::evidence::EvidenceKind;
-use x100_core::fold::{DaemonState, FoldError, ProjectState};
+use x100_core::fold::{DaemonState, FoldError, ProjectState, Waiting, WaitingKind};
 use x100_core::id::{AgentId, RunId, TaskId};
 use x100_core::message::Route;
 use x100_core::party::{Actor, Party};
@@ -20,10 +20,12 @@ use x100_core::thread::{
     ActionBrief, ActionStep, ItemBody, NewThreadItem, Step, ThreadItem, ThreadKey, Visibility,
     steer_item_id,
 };
-use x100_core::time::Clock;
+use x100_core::need::{How, Settled};
+use x100_core::time::{Clock, Timestamp};
 
 use crate::db::{self, Durability, Lock};
 use crate::error::{Error, Result};
+use crate::needs::{self, Cards};
 use crate::threads::{self, UpsertOutcome};
 
 const SCHEMA: &str = "
@@ -46,6 +48,23 @@ pub trait Folded: Default + Clone + Send + 'static {
 
     fn read_mark(&self, _event: &Self::Event) -> Option<(String, String)> {
         None
+    }
+
+    fn needs(&self) -> Vec<Waiting> {
+        Vec::new()
+    }
+
+    fn settled(
+        &self,
+        _kind: &WaitingKind,
+        _envelopes: &[Envelope<Self::Event>],
+        at: Timestamp,
+    ) -> Settled {
+        Settled {
+            at,
+            by: Actor::Daemon,
+            how: How::Cleared,
+        }
     }
 }
 
@@ -189,31 +208,22 @@ fn cannot_see(
     envelope: &Envelope<ProjectEvent>,
     run: RunId,
     what: &str,
-) -> Vec<NewThreadItem> {
-    let Some((agent, task)) = state
+) -> Option<NewThreadItem> {
+    let (agent, task) = state
         .run(run)
-        .and_then(|r| Some((r.run.agent, r.run.task?)))
-    else {
-        return Vec::new();
-    };
-    let id = format!("cannot_see:{run}:seq:{}", envelope.seq.0);
-    let body = || ItemBody::CannotSee {
+        .and_then(|r| Some((r.run.agent, r.run.task?)))?;
+    Some(NewThreadItem::for_task(
         task,
-        run,
-        what: what.to_owned(),
-    };
-    let author = agent.to_string();
-    vec![
-        NewThreadItem::for_task(
+        format!("cannot_see:{run}:seq:{}", envelope.seq.0),
+        Some(agent),
+        agent.to_string(),
+        envelope.at,
+        ItemBody::CannotSee {
             task,
-            id.clone(),
-            Some(agent),
-            author.clone(),
-            envelope.at,
-            body(),
-        ),
-        NewThreadItem::for_lead(id, Some(agent), Some(task), author, envelope.at, body()),
-    ]
+            run,
+            what: what.to_owned(),
+        },
+    ))
 }
 
 fn lead_report(
@@ -400,6 +410,19 @@ impl Folded for ProjectState {
         let thread = ThreadKey::run(agent, lease.run).to_string();
         Some((thread, steer_item_id(*lease, *items.first()?)))
     }
+
+    fn needs(&self) -> Vec<Waiting> {
+        self.waiting()
+    }
+
+    fn settled(
+        &self,
+        kind: &WaitingKind,
+        envelopes: &[Envelope<ProjectEvent>],
+        at: Timestamp,
+    ) -> Settled {
+        x100_core::need::settled(kind, envelopes, at)
+    }
 }
 
 impl Folded for DaemonState {
@@ -448,6 +471,7 @@ pub(crate) struct Shared<S: Folded> {
     #[cfg(feature = "testing")]
     pub(crate) fault_between_item_and_event: bool,
     pub(crate) has_threads: bool,
+    needs: Option<Cards>,
 }
 
 pub type Committed<E> = (Vec<Envelope<E>>, Vec<(UpsertOutcome, ThreadItem)>);
@@ -483,6 +507,7 @@ impl<S: Folded> EventLog<S> {
                     #[cfg(feature = "testing")]
                     fault_between_item_and_event: false,
                     has_threads: with_threads,
+                    needs: None,
                 }),
                 reader: Mutex::new(reader),
                 _lock: lock,
@@ -550,18 +575,60 @@ impl<S: Folded> EventLog<S> {
             }
         }
         let items: Vec<NewThreadItem> = items.into_iter().chain(projected).collect();
+        let sync = !envelopes.is_empty();
+        let written = self.write(&mut sh, &envelopes, items, sync)?;
+        Ok((envelopes, written))
+    }
+
+    pub fn set_outside_needs(&self, outside: Vec<Waiting>) -> Result<()> {
+        let mut sh = self.shared();
+        if !sh.has_threads {
+            return Ok(());
+        }
+        let Shared { conn, needs, .. } = &mut *sh;
+        let cards = match needs {
+            Some(cards) => cards,
+            None => needs.insert(needs::load(conn)?),
+        };
+        if cards.outside == outside {
+            return Ok(());
+        }
+        cards.outside = outside;
+        self.write(&mut sh, &[], Vec::new(), true)?;
+        Ok(())
+    }
+
+    fn write(
+        &self,
+        sh: &mut Shared<S>,
+        envelopes: &[Envelope<S::Event>],
+        mut items: Vec<NewThreadItem>,
+        sync: bool,
+    ) -> Result<Vec<(UpsertOutcome, ThreadItem)>> {
+        if sync && sh.has_threads {
+            let at = envelopes.last().map_or_else(|| self.now(), |e| e.at);
+            let Shared {
+                conn, state, needs, ..
+            } = &mut *sh;
+            let cards = match needs {
+                Some(cards) => cards,
+                None => needs.insert(needs::load(conn)?),
+            };
+            items.extend(needs::sync(cards, state, envelopes, at));
+        }
         let mut local_next = HashMap::new();
-        let written = match write_commit(&mut sh, &envelopes, items, &mut local_next) {
+        let written = match write_commit(sh, envelopes, items, &mut local_next) {
             Ok(written) => written,
             Err(e) => {
                 sh.state = fold_stored(&sh.conn)?;
+                sh.needs = None;
                 return Err(e);
             }
         };
         for (thread, next) in local_next {
             sh.next_pos.insert(thread, next);
         }
-        for envelope in &envelopes {
+        for envelope in envelopes {
             sh.followers.retain(|f| f.send(envelope.clone()).is_ok());
         }
         for (outcome, item) in &written {
@@ -569,7 +636,7 @@ impl<S: Folded> EventLog<S> {
                 sh.notify_item(item);
             }
         }
-        Ok((envelopes, written))
+        Ok(written)
     }
 
     pub fn last(&self) -> Option<Seq> {

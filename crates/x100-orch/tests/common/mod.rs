@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 
+pub mod cards;
 pub mod mcp;
 
 use std::collections::HashMap;

@@ -164,6 +164,17 @@ pub async fn list_threads(hub: &Hub, p: ListThreads) -> Result<ThreadList, RpcEr
     Ok(ThreadList { threads })
 }
 
+pub async fn open_needs(
+    hub: &Hub,
+    p: x100_proto::OpenNeeds,
+) -> Result<x100_proto::NeedList, RpcError> {
+    let store = project(hub, p.project)?;
+    let needs = blocking(move || store.threads.open_needs())
+        .await
+        .map_err(|e| store_error(&e))?;
+    Ok(x100_proto::NeedList { needs })
+}
+
 pub async fn list_runs(
     hub: &Hub,
     p: x100_proto::ListRuns,

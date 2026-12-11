@@ -333,6 +333,7 @@ async fn a_worker_whose_connections_keep_crashing_is_held_with_its_task_and_trie
         })
         .collect();
     assert_eq!(told, vec![crashed.clone(); 3]);
+    let card = w.open_card(x100_core::fold::Key::ConnectionsFailed(worker));
     let ops = agent(&s, "Ops");
     assert!(
         delivered(&w, ops).iter().all(|(_, what)| !matches!(
@@ -373,6 +374,7 @@ async fn a_worker_whose_connections_keep_crashing_is_held_with_its_task_and_trie
         "{:?}",
         s.waiting()
     );
+    w.settled_card(&card, None, x100_core::need::How::Cleared);
     w.finish().await;
 }
 

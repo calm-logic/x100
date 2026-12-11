@@ -129,6 +129,7 @@ pub(crate) fn spawn(
     ctx: Arc<ProjectCtx>,
 ) -> (mpsc::UnboundedSender<Ctl>, JoinHandle<()>) {
     let (_, events) = ctx.store.log.snapshot_and_follow();
+    let (_, daemon) = shared.daemon.snapshot_and_follow();
     let (ctl_tx, ctl_rx) = mpsc::unbounded_channel();
     let (msgs, msgs_rx) = mpsc::unbounded_channel();
     let changes = shared.fleet.watch();
@@ -160,13 +161,14 @@ pub(crate) fn spawn(
         kept: Arc::default(),
         after_merges: JoinSet::new(),
     };
-    (ctl_tx, tokio::spawn(lp.run(events, ctl_rx, msgs_rx)))
+    (ctl_tx, tokio::spawn(lp.run(events, daemon, ctl_rx, msgs_rx)))
 }
 
 impl Loop {
     async fn run(
         mut self,
         mut events: x100_store::Follow<ProjectEvent>,
+        mut daemon: x100_store::Follow<x100_core::event::DaemonEvent>,
         mut ctl: mpsc::UnboundedReceiver<Ctl>,
         mut msgs: mpsc::UnboundedReceiver<Msg>,
     ) {
@@ -186,6 +188,7 @@ impl Loop {
             events
         })
         .await;
+        self.daemon_needs().await;
         self.adopt().await;
         self.sweep().await;
         self.merges();
@@ -202,6 +205,9 @@ impl Loop {
             tokio::select! {
                 event = events.recv() => {
                     let Some(event) = event else { return };
+                    if matches!(&event.event, ProjectEvent::SettingChanged(SettingChange::Allow { .. })) {
+                        self.daemon_needs().await;
+                    }
                     match &event.event {
                         ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what, .. } } => {
                             self.no_room.remove(agent);
@@ -260,6 +266,7 @@ impl Loop {
                     }
                 }
                 Ok(()) = self.changes.changed() => self.no_room.clear(),
+                Some(_) = daemon.recv() => self.daemon_needs().await,
                 Some(msg) = msgs.recv() => match msg {
                     Msg::Session { agent, lease, task, session, dir } => {
                         if let Some(l) = self.pool.live.get_mut(&(agent, task)).filter(|l| l.lease == lease) {
@@ -370,6 +377,22 @@ impl Loop {
             self.tidy().await;
             self.evaluate().await;
             self.publish_busy();
+        }
+    }
+
+    async fn daemon_needs(&self) {
+        let allowed = self.ctx.store.log.with_state(|s| {
+            s.project()
+                .map(|p| p.settings.allowed.clone())
+                .unwrap_or_default()
+        });
+        let needs = self.shared.daemon.with_state(|d| d.waiting_on(&allowed));
+        let ctx = Arc::clone(&self.ctx);
+        if let Err(e) = blocking(move || ctx.store.log.set_outside_needs(needs)).await {
+            eprintln!(
+                "x100: project {} could not record what the daemon needs of the builder: {e}",
+                self.ctx.id
+            );
         }
     }
 
