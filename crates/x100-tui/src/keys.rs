@@ -1,4 +1,5 @@
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use x100_client::team_view::RUN_STACK_DEPTH;
 use x100_core::thread::ThreadKey;
 
 use crate::app::{App, Prompt, RunUi, TABS, Tab, Then, Where};
@@ -174,7 +175,7 @@ impl App {
                 } else {
                     c as usize - '1' as usize
                 };
-                return self.set_tab(TABS[i]);
+                return self.pick_tab(TABS[i]);
             }
             KeyCode::Char('q') if !chat => {
                 self.quit = true;
@@ -234,7 +235,33 @@ impl App {
             .map(|n| TABS[(i + by * n) % TABS.len()])
             .find(|t| self.shown(*t))
             .unwrap_or(Tab::Chat);
-        self.set_tab(next);
+        self.pick_tab(next);
+    }
+
+    fn pick_tab(&mut self, tab: Tab) {
+        if self.shown(tab) {
+            self.clear_runs();
+        }
+        self.set_tab(tab);
+    }
+
+    fn clear_runs(&mut self) {
+        let Some(ui) = self.project_ui_mut() else {
+            return;
+        };
+        if ui.runs.is_empty() {
+            return;
+        }
+        let bottom = ui.runs.remove(0);
+        ui.runs.clear();
+        let (sel, off) = bottom.below;
+        if bottom.from == Tab::Agents {
+            ui.sel.insert(Tab::Agents, sel);
+            ui.off.insert(Tab::Agents, off);
+        } else {
+            ui.sel.remove(&Tab::Agents);
+            ui.off.remove(&Tab::Agents);
+        }
     }
 
     pub fn ask(&mut self, title: &str, then: Then) {
@@ -578,6 +605,11 @@ impl App {
             waits: false,
             thread,
         });
+        if ui.runs.len() > RUN_STACK_DEPTH {
+            let gone = ui.runs.remove(0);
+            ui.runs[0].from = gone.from;
+            ui.runs[0].below = gone.below;
+        }
         ui.sel.insert(Tab::Agents, crate::app::ON_THE_NEWEST);
         self.set_tab(Tab::Agents);
     }

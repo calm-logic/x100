@@ -26,6 +26,7 @@ pub struct ProjectViews {
     pub chat: Entity<ChatView>,
     pub main: Entity<MainPanel>,
     pub side: Entity<SidePanel>,
+    _main: Subscription,
     _side: Subscription,
 }
 
@@ -40,7 +41,7 @@ struct Pending {
 const MIN_SIDEBAR_WIDTH: f32 = 120.;
 const MAX_SIDEBAR_WIDTH: f32 = 360.;
 const MIN_CHAT_WIDTH: f32 = 220.;
-const MIN_MAIN_WIDTH: f32 = 320.;
+pub const MIN_MAIN_WIDTH: f32 = 320.;
 
 pub struct Shell {
     session: Entity<Session>,
@@ -294,8 +295,14 @@ impl Render for Shell {
                 let shown = main.downgrade();
                 let side = cx.new(|_| SidePanel::new(session.clone(), project, shown.clone()));
                 let beside = side.downgrade();
+                let closing = side.downgrade();
                 ProjectViews {
                     chat: cx.new(|cx| ChatView::new(session, project, shown, beside, window, cx)),
+                    _main: cx.subscribe(&main, move |_, _, _: &crate::tabs::Opened, cx| {
+                        if let Some(side) = closing.upgrade() {
+                            side.update(cx, |s, cx| s.close(cx));
+                        }
+                    }),
                     main,
                     _side: cx.observe(&side, |_, _, cx| cx.notify()),
                     side,
@@ -377,13 +384,21 @@ impl Render for Shell {
             }
             Some((chat, main, side)) => {
                 let share = self.chat_share;
-                let beside = side.read(cx).is_open().then(|| {
+                let slot = if side.read(cx).is_open() {
                     div()
+                        .debug_selector(|| "side-slot".into())
+                        .flex_1()
+                        .min_w_0()
                         .h_full()
-                        .w(relative(crate::side::SHARE))
-                        .flex_none()
                         .child(side.clone())
-                });
+                } else {
+                    div()
+                        .debug_selector(|| "main-panel".into())
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .child(main.clone())
+                };
                 body.child(
                     div()
                         .debug_selector(|| "chat-panel".into())
@@ -392,15 +407,7 @@ impl Render for Shell {
                         .flex_none()
                         .child(chat.cached(StyleRefinement::default().size_full())),
                 )
-                .children(beside)
-                .child(
-                    div()
-                        .debug_selector(|| "main-panel".into())
-                        .flex_1()
-                        .min_w_0()
-                        .h_full()
-                        .child(main),
-                )
+                .child(slot)
                 .child(
                     canvas(
                         |_, _, _| (),

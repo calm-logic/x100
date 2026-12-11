@@ -93,18 +93,8 @@ impl ChatView {
             }
             PaneEvent::OpenRef(found) => {
                 let found = *found;
-                let place = self
-                    .session
-                    .read(cx)
-                    .project(self.project, |p, _| crate::refs::place(p, found))
-                    .flatten();
-                match place {
-                    Some(crate::refs::Place::Run(key)) => Some(key),
-                    _ => {
-                        self.in_main(cx, move |main, cx| main.open_ref(found, cx));
-                        None
-                    }
-                }
+                self.in_main(cx, move |main, cx| main.open_ref(found, cx));
+                None
             }
         };
         if let (Some(key), Some(side)) = (opened, self.side.upgrade()) {

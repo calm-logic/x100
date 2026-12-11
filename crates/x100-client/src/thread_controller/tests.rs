@@ -138,29 +138,26 @@ fn returning_from_a_child_shows_the_run_again_with_its_own_folds() {
 
 #[test]
 fn a_child_of_a_run_beside_the_shown_one_pins_its_own_run() {
-    for pinned in [None, Some(key(2))] {
-        let mut io = Io::default();
-        let mut c = listed(
-            vec![
-                info(1, ThreadState::Ended, 10),
-                info(2, ThreadState::Ended, 20),
-            ],
-            &mut io,
-        );
-        if let Some(run) = pinned.clone() {
-            c.select_run(run);
-            sync(&mut c, &mut io);
-        }
-        assert_eq!(c.loaded_key(), Some(&key(2)));
-        let runs = tv::runs(c.infos());
-        let row = format!("{}:subagent:x", key(1));
-        assert!(c.open_child(&row, "x", &runs), "{pinned:?}");
-        let child = key(1).child("x");
-        assert_eq!(c.pinned_run(), Some(&key(1)), "{pinned:?}");
-        assert_eq!(c.trail(&runs), [key(1), child.clone()], "{pinned:?}");
-        sync(&mut c, &mut io);
-        assert_eq!(c.loaded_key(), Some(&child), "{pinned:?}");
-    }
+    let mut io = Io::default();
+    let mut c = listed(
+        vec![
+            info(1, ThreadState::Ended, 10),
+            info(2, ThreadState::Ended, 20),
+        ],
+        &mut io,
+    );
+    assert_eq!(c.loaded_key(), Some(&key(2)));
+    let runs = tv::runs(c.infos());
+    assert!(pin(&mut c, 1, &runs));
+    let child = key(1).child("x");
+    assert_eq!(c.pinned_run(), Some(&key(1)));
+    assert_eq!(c.trail(&runs), [key(1), child.clone()]);
+    sync(&mut c, &mut io);
+    assert_eq!(c.loaded_key(), Some(&child));
+}
+
+fn pin(c: &mut Controller, run: u128, runs: &Runs) -> bool {
+    c.open_child(&format!("{}:subagent:x", key(run)), "x", runs)
 }
 
 #[test]
@@ -183,46 +180,6 @@ fn a_row_without_its_runs_prefix_opens_the_call_it_names() {
 }
 
 #[test]
-fn switching_pinned_runs_follows_the_picked_run_and_reads_the_others() {
-    let mut io = Io::default();
-    let mut c = listed(
-        vec![
-            info(1, ThreadState::Ended, 10),
-            info(2, ThreadState::Ended, 20),
-            info(3, ThreadState::Ended, 30),
-        ],
-        &mut io,
-    );
-    assert_eq!(c.loaded_key(), Some(&key(3)));
-
-    c.select_run(key(1));
-    assert_eq!(c.revealing(), Some(&key(1)));
-    assert!(sync(&mut c, &mut io).switched);
-    assert_eq!(c.loaded_key(), Some(&key(1)));
-    assert_eq!(stopped(&io), [key(3)]);
-    read_older(&mut c, &mut io);
-    assert_eq!(io.reads, [key(3)]);
-    c.older_arrived(key(3), Ok(view(&["Done"])));
-
-    c.select_run(key(2));
-    assert_eq!(c.pinned_run(), Some(&key(2)));
-    assert_eq!(c.revealing(), Some(&key(2)));
-    assert!(sync(&mut c, &mut io).switched);
-    assert_eq!(c.loaded_key(), Some(&key(2)));
-    assert_eq!(stopped(&io), [key(3), key(1)]);
-    read_older(&mut c, &mut io);
-    assert_eq!(io.reads, [key(3), key(1)]);
-
-    c.revealed();
-    assert_eq!(c.revealing(), None);
-    assert!(c.follow_newest());
-    assert!(!c.follow_newest());
-    assert!(sync(&mut c, &mut io).switched);
-    assert_eq!(c.loaded_key(), Some(&key(3)));
-    assert_eq!(io.follows, [key(3), key(1), key(2), key(3)]);
-}
-
-#[test]
 fn a_pinned_run_the_listing_no_longer_has_is_let_go() {
     let mut io = Io::default();
     let mut c = listed(
@@ -232,8 +189,10 @@ fn a_pinned_run_the_listing_no_longer_has_is_let_go() {
         ],
         &mut io,
     );
-    c.select_run(key(1));
+    let runs = tv::runs(c.infos());
+    assert!(pin(&mut c, 1, &runs));
     sync(&mut c, &mut io);
+    assert_eq!(c.pinned_run(), Some(&key(1)));
     c.relist(&mut io);
     assert!(c.listed(Some(vec![info(2, ThreadState::Ended, 20)]), &mut io));
     assert!(sync(&mut c, &mut io).switched);
@@ -343,19 +302,24 @@ fn an_older_page_arriving_after_a_switch_is_kept_for_its_own_run() {
     read_older(&mut c, &mut io);
     assert_eq!(io.reads, [key(2)]);
 
-    c.select_run(key(1));
+    let runs = tv::runs(c.infos());
+    assert!(pin(&mut c, 1, &runs));
     sync(&mut c, &mut io);
+    let child = key(1).child("x");
     c.older_arrived(key(2), Ok(view(&["Earlier"])));
-    assert_eq!(c.loaded_key(), Some(&key(1)));
+    assert_eq!(c.loaded_key(), Some(&child));
     assert_eq!(c.view_of(&key(2)).map(|v| v.blocks.len()), Some(1));
     assert_eq!(c.history_error(), None);
 
+    assert!(c.back());
+    sync(&mut c, &mut io);
+    assert_eq!(c.loaded_key(), Some(&key(3)));
     read_older(&mut c, &mut io);
-    assert_eq!(io.reads, [key(2), key(3)]);
-    c.older_arrived(key(3), Err("refused".into()));
+    assert_eq!(io.reads, [key(2), key(1)]);
+    c.older_arrived(key(1), Err("refused".into()));
     assert_eq!(c.history_error(), Some("refused"));
-    assert_eq!(c.view_of(&key(3)), None);
-    assert_eq!(c.loaded_key(), Some(&key(1)));
+    assert_eq!(c.view_of(&key(1)), None);
+    assert_eq!(c.loaded_key(), Some(&key(3)));
     c.clear_history_error();
     assert_eq!(c.history_error(), None);
 }

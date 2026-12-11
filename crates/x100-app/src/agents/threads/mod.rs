@@ -172,20 +172,23 @@ impl ThreadPane {
         cx: &mut Context<Self>,
     ) -> Self {
         let subscription = cx.subscribe(&session, move |this, _, event, cx| {
-            let team = match event {
-                SessionEvent::Changed(Change::Project {
-                    project: p,
-                    changes,
-                }) => *p == this.project && changes.parts.contains(&ProjectPart::Team),
-                SessionEvent::Changed(Change::Reset) => true,
-                _ => false,
+            let SessionEvent::Changed(change) = event else {
+                return;
             };
-            if matches!(event, SessionEvent::Changed(Change::Reset))
-                || matches!(event,SessionEvent::Changed(Change::Project{project,..}) if *project == this.project) {
-                this.dirty = true;
-                cx.notify();
+            let parts = match change {
+                Change::Reset => None,
+                Change::Project { project, changes } if *project == this.project => {
+                    Some(&changes.parts)
+                }
+                _ => return,
+            };
+            let has = |part| parts.is_none_or(|p| p.contains(&part));
+            if has(ProjectPart::Team) || has(ProjectPart::Tasks) {
+                this.markdown.clear();
             }
-            if team {
+            this.dirty = true;
+            cx.notify();
+            if has(ProjectPart::Team) {
                 this.relist(cx);
             }
         });
@@ -197,10 +200,7 @@ impl ThreadPane {
                 this.controller.clear_history_error();
                 this.read_older(cx);
             }
-            if e.is_following_tail
-                && this.controller.revealing().is_none()
-                && this.controller.pinned_run().is_some()
-            {
+            if e.is_following_tail && this.controller.pinned_run().is_some() {
                 this.follow_newest(cx);
             }
         }));
@@ -227,6 +227,16 @@ impl ThreadPane {
 
     pub fn agent(&self) -> AgentId {
         self.controller.agent()
+    }
+
+    pub fn follow_ref(&mut self, found: crate::markdown::Ref, cx: &mut Context<Self>) {
+        cx.emit(
+            match crate::refs::resolve(&self.session, self.project, found, cx) {
+                Some(crate::refs::Place::Run(key)) => PaneEvent::Open(key),
+                Some(crate::refs::Place::Task(task)) => PaneEvent::OpenTask(task),
+                _ => PaneEvent::OpenRef(found),
+            },
+        );
     }
 
     pub fn host(&self) -> Host {
@@ -333,14 +343,6 @@ impl ThreadPane {
 
     fn lead_rows(&mut self, rows: Vec<ThreadItem>, cx: &mut Context<Self>) {
         self.controller.lead_rows(rows);
-        self.dirty = true;
-        cx.notify();
-    }
-
-    pub fn pick_run(&mut self, key: ThreadKey, cx: &mut Context<Self>) {
-        self.controller.select_run(key);
-        self.sync(cx);
-        self.read_older(cx);
         self.dirty = true;
         cx.notify();
     }
@@ -554,21 +556,6 @@ impl ThreadPane {
             })
             .unwrap_or_default();
         self.relayout(rows);
-        if let Some(key) = self.controller.revealing().cloned() {
-            let prefix = format!("{key}:");
-            if let Some(ix) = self
-                .drawn
-                .iter()
-                .position(|d| d.shown.key.starts_with(&prefix))
-            {
-                self.list.set_follow_mode(FollowMode::Normal);
-                self.list.scroll_to(gpui::ListOffset {
-                    item_ix: ix,
-                    offset_in_item: gpui::px(0.),
-                });
-                self.controller.revealed();
-            }
-        }
     }
 
     fn relayout(&mut self, rows: Vec<Shown>) {

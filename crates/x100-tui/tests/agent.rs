@@ -538,6 +538,54 @@ fn a_delegated_row_in_the_chat_replaces_the_view_with_its_run_and_esc_returns() 
 }
 
 #[test]
+fn runs_opened_one_from_another_are_capped_and_a_tab_key_closes_them() {
+    let mut o = started();
+    o.run.settle(o.project);
+    const TREE: &str = "Each run is named by its task";
+    o.wait("the tree", |s| s.contains(TREE));
+    let keys: Vec<ThreadKey> = x100_client::team_view::tree(&o.state(), &Default::default())
+        .iter()
+        .map(|n| n.key())
+        .collect();
+    assert!(keys.len() >= 2, "{keys:?}");
+    let depth = x100_client::team_view::RUN_STACK_DEPTH;
+    let opened: Vec<ThreadKey> = keys.iter().cycle().take(depth + 2).cloned().collect();
+    for key in &opened {
+        o.screen.tui.app.open_run(key.clone());
+    }
+    let ui = o.screen.tui.app.project_ui().unwrap();
+    assert_eq!(ui.runs.len(), depth);
+    assert_eq!(ui.runs[0].from, Tab::Agents, "the way home is kept");
+    let kept: Vec<ThreadKey> = ui.runs.iter().map(|r| r.key.clone()).collect();
+    assert_eq!(kept, opened[2..]);
+
+    o.screen.press(KeyCode::Char('2'));
+    let ui = o.screen.tui.app.project_ui().unwrap();
+    assert_eq!(ui.tab, Tab::Agents);
+    assert!(ui.runs.is_empty());
+    o.wait("the Agents key shows the tree", |s| s.contains(TREE));
+
+    o.screen.tui.app.set_tab(Tab::Chat);
+    o.screen.tui.app.open_run(keys[1].clone());
+    assert_eq!(o.shown(), Some(keys[1].clone()));
+    o.screen.press(KeyCode::Char('3'));
+    o.screen.press(KeyCode::Char('2'));
+    let ui = o.screen.tui.app.project_ui().unwrap();
+    assert_eq!(ui.tab, Tab::Agents);
+    assert!(ui.runs.is_empty());
+    o.wait("the tree, not the run", |s| s.contains(TREE));
+    o.screen.press(KeyCode::Esc);
+    let ui = o.screen.tui.app.project_ui().unwrap();
+    assert_eq!(ui.tab, Tab::Agents, "Esc stays on the tab");
+
+    o.screen.tui.app.open_run(keys[0].clone());
+    o.screen.press(KeyCode::Tab);
+    let ui = o.screen.tui.app.project_ui().unwrap();
+    assert_ne!(ui.tab, Tab::Agents);
+    assert!(ui.runs.is_empty());
+}
+
+#[test]
 fn a_run_or_agent_named_in_a_message_opens_that_runs_thread_and_a_run_with_no_terminal_offers_none()
 {
     let mut o = started();

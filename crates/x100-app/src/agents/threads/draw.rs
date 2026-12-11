@@ -23,7 +23,7 @@ impl ThreadPane {
     fn on_ref(&self, cx: &mut Context<Self>) -> crate::markdown::OnRef {
         let pane = cx.entity().downgrade();
         std::rc::Rc::new(move |found, _, cx: &mut gpui::App| {
-            let _ = pane.update(cx, |_, cx| cx.emit(PaneEvent::OpenRef(found)));
+            let _ = pane.update(cx, |this, cx| this.follow_ref(found, cx));
         })
     }
 
@@ -288,7 +288,14 @@ impl ThreadPane {
                             })
                             .child(label.to_owned())
                     }))
-                    .child(md)
+                    .child(
+                        div()
+                            .debug_selector({
+                                let key = key.clone();
+                                move || format!("post-{key}")
+                            })
+                            .child(md),
+                    )
                     .children(previews)
                     .children(post.answered.clone().map(|label| {
                         div()

@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use common::*;
 use gpui::{Entity, VisualTestContext, WindowHandle};
-use x100_app::agents::{AgentsView, INDENT, PaneEvent, ThreadPane};
+use x100_app::agents::{AgentsView, INDENT, ThreadPane};
 use x100_app::markdown::Ref;
 use x100_app::shell::Shell;
 use x100_app::side::{Entry, SidePanel};
@@ -223,6 +223,67 @@ fn the_agents_tab_is_the_lineage_from_the_lead_named_by_task_and_a_collapsed_nod
     }
 }
 
+#[test]
+fn a_run_whose_agent_has_build_output_names_it_at_the_end_of_its_tree_row() {
+    let mut o = settled();
+    let p = o.state();
+    let worker = tree(&p, &BTreeSet::new())
+        .into_iter()
+        .find(|n| n.depth > 0)
+        .expect("a worker's run");
+    let output = x100_core::sandbox::BuildOutput {
+        at: START,
+        dirs: vec![x100_core::sandbox::BuildDir {
+            path: "/builds/target".into(),
+            bytes: x100_core::capacity::ByteCount::gib(45),
+        }],
+        partial: false,
+    };
+    o.vcx.update(|window, _| window.remove_window());
+    o.run.seed_events(
+        o.project,
+        START + std::time::Duration::from_secs(3 * 3600),
+        vec![(
+            x100_core::party::Actor::Builder,
+            x100_core::event::ProjectEvent::BuildOutputMeasured {
+                agent: worker.agent,
+                output,
+            },
+        )],
+    );
+    o.client = o.run.client();
+    (o.window, o.vcx) = o.run.open(o.client.clone());
+    pump_until(&mut o.vcx, "the tree is drawn", |vcx| {
+        bounds(vcx, "agents-tree").is_some()
+    });
+    let p = o.state();
+    let cap = o
+        .client
+        .with_state(|s| s.daemon.settings().build_output_cap);
+    let nodes = tree(&p, &BTreeSet::new());
+    for node in &nodes {
+        let builds = x100_client::team_view::builds(&p, cap, node);
+        assert_eq!(
+            builds.is_some(),
+            node.agent == worker.agent,
+            "{}",
+            node.label
+        );
+        let drawn = bounds(&mut o.vcx, leak(format!("node-builds-{}", node.run)));
+        assert_eq!(drawn.is_some(), builds.is_some(), "{}", node.label);
+        let Some(drawn) = drawn else { continue };
+        let state = bounds(&mut o.vcx, leak(format!("node-state-{}", node.run))).unwrap();
+        let line = bounds(&mut o.vcx, row(node)).unwrap();
+        assert!(drawn.left() >= state.right(), "{}", node.label);
+        assert!(drawn.right() <= line.right(), "{}", node.label);
+        assert!(drawn.size.width > gpui::px(0.), "{}", node.label);
+    }
+    assert_eq!(
+        x100_client::team_view::builds(&p, cap, &worker).as_deref(),
+        Some(format!("builds 45.0 GB (over the {cap} cap)").as_str())
+    );
+}
+
 fn delegated_rows(o: &mut Open) -> Vec<(usize, ThreadKey)> {
     let pane = o.chat_pane();
     pump_until(&mut o.vcx, "the lead's delegations are drawn", |vcx| {
@@ -246,25 +307,37 @@ fn a_delegated_row_in_the_lead_chat_opens_its_run_beside_the_chat_with_back_clos
     });
     let chat = bounds(&mut o.vcx, "chat-panel").unwrap();
     let side = bounds(&mut o.vcx, "side-panel").unwrap();
-    let main = bounds(&mut o.vcx, "main-panel").unwrap();
     assert!(
         chat.right() <= side.left() + gpui::px(1.),
         "{chat:?} {side:?}"
     );
     assert!(
-        side.right() <= main.left() + gpui::px(1.),
-        "{side:?} {main:?}"
+        bounds(&mut o.vcx, "main-panel").is_none(),
+        "the side panel takes the main panel's place"
+    );
+    let thread = bounds(&mut o.vcx, "thread-list-side").unwrap();
+    let least = gpui::px(x100_app::shell::MIN_MAIN_WIDTH * x100_app::zoom::level());
+    assert!(
+        thread.size.width >= least,
+        "{thread:?} is narrower than {least:?}"
     );
     assert!(bounds(&mut o.vcx, "side-back").is_none());
 
     pump_until(&mut o.vcx, "its header names its task", |vcx| {
         bounds(vcx, "thread-task-side").is_some()
     });
+    let before = o.side().read_with(&o.vcx, |s, _| s.pane()).unwrap();
     click(&mut o.vcx, "thread-task-side");
     let task = o.state().run(run.run).unwrap().run.task.unwrap();
     assert_eq!(o.stack(), [Entry::Run(run.clone()), Entry::Task(task)]);
     click(&mut o.vcx, "side-back");
     assert_eq!(o.stack(), [Entry::Run(run.clone())]);
+    let after = o.side().read_with(&o.vcx, |s, _| s.pane()).unwrap();
+    assert_eq!(
+        before.entity_id(),
+        after.entity_id(),
+        "Back shows the same pane, scrolled where it was"
+    );
     assert!(bounds(&mut o.vcx, "side-back").is_none());
 
     let (second, other) = rows[1].clone();
@@ -280,6 +353,10 @@ fn a_delegated_row_in_the_lead_chat_opens_its_run_beside_the_chat_with_back_clos
     click(&mut o.vcx, "side-promote");
     assert!(o.stack().is_empty());
     assert!(bounds(&mut o.vcx, "side-panel").is_none());
+    assert!(
+        bounds(&mut o.vcx, "main-panel").is_some(),
+        "promote brings it back"
+    );
     let main = o.main();
     assert_eq!(o.vcx.read(|cx| main.read(cx).open_tab()), Tab::Agents);
     let agents = o.agents();
@@ -292,6 +369,10 @@ fn a_delegated_row_in_the_lead_chat_opens_its_run_beside_the_chat_with_back_clos
     click(&mut o.vcx, "side-close");
     assert!(o.stack().is_empty());
     assert!(bounds(&mut o.vcx, "side-panel").is_none());
+    assert!(
+        bounds(&mut o.vcx, "main-panel").is_some(),
+        "close brings it back"
+    );
 }
 
 #[test]
@@ -304,39 +385,77 @@ fn a_run_or_agent_reference_in_a_thread_opens_that_runs_thread() {
         .into_iter()
         .find(|r| r.run.agent != product && !p.is_lead(r.run.agent))
         .unwrap();
+    let run = ThreadKey::run(row.run.agent, row.run.id);
     let pane = o.chat_pane();
-    pane.update(&mut o.vcx, |_, cx| {
-        cx.emit(PaneEvent::OpenRef(Ref::Run(row.run.id)))
+    pane.update(&mut o.vcx, |t, cx| t.follow_ref(Ref::Run(row.run.id), cx));
+    pump(&mut o.vcx);
+    assert_eq!(o.stack(), [Entry::Run(run.clone())]);
+    let latest = p.latest_run(product).unwrap().run.id;
+    let side = o.side().read_with(&o.vcx, |s, _| s.pane()).unwrap();
+    side.update(&mut o.vcx, |t, cx| t.follow_ref(Ref::Agent(product), cx));
+    pump(&mut o.vcx);
+    assert_eq!(
+        o.stack(),
+        [
+            Entry::Run(run.clone()),
+            Entry::Run(ThreadKey::run(product, latest))
+        ]
+    );
+    click(&mut o.vcx, "side-close");
+    o.open_agent(product);
+    let agents = o.agents();
+    let opened = o.vcx.read(|cx| agents.read(cx).pane()).unwrap();
+    opened.update(&mut o.vcx, |t, cx| t.follow_ref(Ref::Run(row.run.id), cx));
+    pump(&mut o.vcx);
+    assert_eq!(o.vcx.read(|cx| agents.read(cx).opened(cx)), Some(run));
+}
+
+#[test]
+fn a_run_link_drawn_in_a_lead_message_opens_its_run_beside_the_chat() {
+    let mut o = settled();
+    let p = o.state();
+    let row = p
+        .run_rows()
+        .into_iter()
+        .find(|r| !p.is_lead(r.run.agent))
+        .unwrap();
+    let message = x100_core::id::MessageId::from_u128(0x11c);
+    o.vcx.update(|window, _| window.remove_window());
+    o.run.seed_events(
+        o.project,
+        START + std::time::Duration::from_secs(3 * 3600),
+        vec![(
+            x100_core::party::Actor::Agent(p.project().unwrap().lead),
+            x100_core::event::ProjectEvent::MessageSent(x100_core::message::Message {
+                id: message,
+                route: Route::LeadToBuilder,
+                body: row.run.id.to_string(),
+                attachments: vec![],
+                in_reply_to: None,
+                question: None,
+            }),
+        )],
+    );
+    o.client = o.run.client();
+    (o.window, o.vcx) = o.run.open(o.client.clone());
+    let post = leak(format!("post-message:{message}"));
+    pump_until(&mut o.vcx, "the message is drawn", |vcx| {
+        bounds(vcx, post).is_some()
     });
+    assert!(o.stack().is_empty());
+    let at = bounds(&mut o.vcx, post).unwrap();
+    o.vcx.simulate_click(
+        gpui::point(at.left() + gpui::px(4.), at.top() + gpui::px(8.)),
+        gpui::Modifiers::none(),
+    );
     pump(&mut o.vcx);
     assert_eq!(
         o.stack(),
         [Entry::Run(ThreadKey::run(row.run.agent, row.run.id))]
     );
-    let latest = p.latest_run(product).unwrap().run.id;
-    let side = o.side().read_with(&o.vcx, |s, _| s.pane()).unwrap();
-    side.update(&mut o.vcx, |_, cx| {
-        cx.emit(PaneEvent::OpenRef(Ref::Agent(product)))
+    pump_until(&mut o.vcx, "the run is drawn beside the chat", |vcx| {
+        bounds(vcx, "thread-list-side").is_some()
     });
-    pump(&mut o.vcx);
-    assert_eq!(
-        o.stack(),
-        [
-            Entry::Run(ThreadKey::run(row.run.agent, row.run.id)),
-            Entry::Run(ThreadKey::run(product, latest))
-        ]
-    );
-    o.open_agent(product);
-    let agents = o.agents();
-    let opened = o.vcx.read(|cx| agents.read(cx).pane()).unwrap();
-    opened.update(&mut o.vcx, |_, cx| {
-        cx.emit(PaneEvent::OpenRef(Ref::Run(row.run.id)))
-    });
-    pump(&mut o.vcx);
-    assert_eq!(
-        o.vcx.read(|cx| agents.read(cx).opened(cx)),
-        Some(ThreadKey::run(row.run.agent, row.run.id))
-    );
 }
 
 fn product(o: &Open) -> (AgentId, x100_core::id::TaskId) {

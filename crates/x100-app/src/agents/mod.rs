@@ -73,11 +73,6 @@ impl AgentsView {
         self.session.read(cx).project(self.project, |p, _| f(p))
     }
 
-    pub fn nodes(&self, cx: &gpui::App) -> Vec<RunNode> {
-        self.state(cx, |p| team_view::tree(p, &self.collapsed))
-            .unwrap_or_default()
-    }
-
     pub fn is_collapsed(&self, run: RunId) -> bool {
         self.collapsed.contains(&run)
     }
@@ -149,13 +144,7 @@ impl AgentsView {
         match event {
             PaneEvent::Open(key) => self.open_run(key.clone(), cx),
             PaneEvent::OpenTask(task) => cx.emit(AgentsEvent::OpenTask(*task)),
-            PaneEvent::OpenRef(found) => {
-                let place = self.state(cx, |p| crate::refs::place(p, *found)).flatten();
-                match place {
-                    Some(crate::refs::Place::Run(key)) => self.open_run(key, cx),
-                    _ => cx.emit(AgentsEvent::OpenRef(*found)),
-                }
-            }
+            PaneEvent::OpenRef(found) => cx.emit(AgentsEvent::OpenRef(*found)),
         }
     }
 
@@ -183,7 +172,17 @@ impl AgentsView {
 
     fn tree(&self, cx: &mut Context<Self>) -> AnyElement {
         let opened = self.opened(cx).map(|k| k.run);
-        let nodes = self.nodes(cx);
+        let nodes = self
+            .session
+            .read(cx)
+            .project(self.project, |p, d| {
+                let cap = d.settings().build_output_cap;
+                team_view::tree(p, &self.collapsed)
+                    .into_iter()
+                    .map(|node| (team_view::builds(p, cap, &node), node))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
         div()
             .id("agents-tree")
             .debug_selector(|| "agents-tree".into())
@@ -194,11 +193,21 @@ impl AgentsView {
             .border_r_1()
             .border_color(theme::line())
             .overflow_y_scroll()
-            .children(nodes.into_iter().map(|node| self.node(node, opened, cx)))
+            .children(
+                nodes
+                    .into_iter()
+                    .map(|(builds, node)| self.node(node, builds, opened, cx)),
+            )
             .into_any_element()
     }
 
-    fn node(&self, node: RunNode, opened: Option<RunId>, cx: &mut Context<Self>) -> AnyElement {
+    fn node(
+        &self,
+        node: RunNode,
+        builds: Option<String>,
+        opened: Option<RunId>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let run = node.run;
         let key = node.key();
         let colour = match node.phase {
@@ -260,6 +269,18 @@ impl AgentsView {
                     .text_color(theme::dim())
                     .child(team_view::phase_word(node.phase)),
             )
+            .children(builds.map(|builds| {
+                div()
+                    .debug_selector(move || format!("node-builds-{run}"))
+                    .flex_shrink(1.)
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_size(px(theme::TINY))
+                    .text_color(theme::dim())
+                    .child(builds)
+            }))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| this.open_run(key.clone(), cx)),

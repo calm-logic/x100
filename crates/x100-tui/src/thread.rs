@@ -250,12 +250,6 @@ impl ThreadUi {
         self.controller.rows(key, [row], &mut self.link);
     }
 
-    pub fn pick_run(&mut self, key: ThreadKey, p: &ProjectState, d: &DaemonState) {
-        self.controller.select_run(key);
-        self.sync(p, d);
-        self.read_older(p);
-    }
-
     pub fn follow_newest(&mut self, p: &ProjectState, d: &DaemonState) {
         if self.controller.follow_newest() {
             self.sync(p, d);

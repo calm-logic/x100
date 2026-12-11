@@ -5,12 +5,13 @@ use x100_core::id::{AgentId, RunId, TaskId};
 use x100_core::run::{Run, RunPurpose};
 use x100_core::thread::ThreadKey;
 
+pub const RUN_STACK_DEPTH: usize = 8;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunNode {
     pub agent: AgentId,
     pub run: RunId,
     pub name: String,
-    pub title: String,
     pub label: String,
     pub task: Option<TaskId>,
     pub phase: RunPhase,
@@ -55,7 +56,6 @@ fn node(project: &ProjectState, r: &RunRow, depth: usize, children: usize, shut:
         agent: r.run.agent,
         run: r.run.id,
         name: r.name.clone(),
-        title: r.title.clone(),
         label: label(project, &r.run, &r.title),
         task: r.run.task,
         phase: r.phase,
@@ -90,6 +90,14 @@ pub fn run_label(project: &ProjectState, run: RunId) -> Option<String> {
         .into_iter()
         .find(|r| r.run.id == run)
         .map(|r| label(project, &r.run, &r.title))
+}
+
+pub fn builds(
+    project: &ProjectState,
+    cap: x100_core::capacity::ByteCount,
+    node: &RunNode,
+) -> Option<String> {
+    crate::words::builds(project.agent(node.agent)?.build_output.as_ref(), cap)
 }
 
 pub fn phase_word(phase: RunPhase) -> &'static str {

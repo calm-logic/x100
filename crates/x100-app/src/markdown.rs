@@ -66,6 +66,7 @@ impl Ref {
 pub struct Named {
     pub name: String,
     pub color: Hsla,
+    pub link: bool,
 }
 
 pub type OnRef = Rc<dyn Fn(Ref, &mut Window, &mut App)>;
@@ -191,13 +192,15 @@ impl Builder<'_> {
                     let s = self.cur.text.len();
                     self.cur.text.push_str(&named.name);
                     let end = self.cur.text.len();
-                    self.cur.links.push((s..end, Link::Ref(found)));
+                    if named.link {
+                        self.cur.links.push((s..end, Link::Ref(found)));
+                    }
                     self.cur.highlights.push((
                         s..end,
                         HighlightStyle {
                             color: Some(named.color),
                             font_weight: Some(FontWeight::MEDIUM),
-                            underline: Some(UnderlineStyle {
+                            underline: named.link.then(|| UnderlineStyle {
                                 thickness: px(1.),
                                 color: Some(named.color.opacity(0.45)),
                                 wavy: false,
@@ -634,6 +637,7 @@ mod tests {
             Some(Named {
                 name: name.into(),
                 color: theme::link().into(),
+                link: true,
             })
         };
         let md = Markdown::parse_naming(
@@ -687,6 +691,7 @@ mod tests {
             Some(Named {
                 name: name.into(),
                 color: theme::link().into(),
+                link: true,
             })
         };
         let unknown = id("tsk", 'Z');
@@ -749,6 +754,7 @@ mod tests {
             matches!(r, Ref::Run(_)).then(|| Named {
                 name: "Build the waitlist".into(),
                 color: theme::link().into(),
+                link: true,
             })
         };
         let md = Markdown::parse_naming(&format!("See {run} for it."), &name);
@@ -760,6 +766,24 @@ mod tests {
             p.links,
             [(4..22, Link::Ref(Ref::Run(run.parse().unwrap())))]
         );
+    }
+
+    #[test]
+    fn a_name_that_is_no_link_is_named_without_a_link() {
+        let agent = "agt_01JC6Q4ZB0Q1V7XK4N5W1D8M3F";
+        let name = |_: Ref| -> Option<Named> {
+            Some(Named {
+                name: "Tech".into(),
+                color: theme::text().into(),
+                link: false,
+            })
+        };
+        let md = Markdown::parse_naming(&format!("Ask {agent} first."), &name);
+        let Block::Paragraph(p) = &md.blocks()[0] else {
+            panic!("a paragraph")
+        };
+        assert_eq!(p.text, "Ask Tech first.");
+        assert!(p.links.is_empty());
     }
 
     #[test]

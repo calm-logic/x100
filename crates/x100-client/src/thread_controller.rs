@@ -48,7 +48,6 @@ pub struct ThreadController<H> {
     reading: Option<H>,
     history_error: Option<String>,
     expanded: HashMap<Option<ThreadKey>, HashSet<String>>,
-    reveal: Option<ThreadKey>,
     lead: View,
     lead_follow: Option<H>,
 }
@@ -69,7 +68,6 @@ impl<H> ThreadController<H> {
             reading: None,
             history_error: None,
             expanded: HashMap::new(),
-            reveal: None,
             lead: View::default(),
             lead_follow: None,
         }
@@ -334,20 +332,6 @@ impl<H> ThreadController<H> {
         true
     }
 
-    pub fn select_run(&mut self, key: ThreadKey) {
-        self.run = Some(key.clone());
-        self.path.clear();
-        self.reveal = Some(key);
-    }
-
-    pub fn revealing(&self) -> Option<&ThreadKey> {
-        self.reveal.as_ref()
-    }
-
-    pub fn revealed(&mut self) {
-        self.reveal = None;
-    }
-
     pub fn follow_newest(&mut self) -> bool {
         self.path.is_empty() && self.only.is_none() && self.run.take().is_some()
     }
@@ -400,13 +384,7 @@ impl<H> ThreadController<H> {
                     && !self.history.contains_key(&info.key)
                     && !self.concurrent.contains_key(&info.key)
             })
-            .max_by_key(|info| {
-                (
-                    self.reveal.as_ref() == Some(&info.key),
-                    info.started,
-                    info.key.run,
-                )
-            });
+            .max_by_key(|info| (info.started, info.key.run));
         let Some(info) = next else { return };
         self.reading = Some(io.read_older(info.key.clone()));
     }

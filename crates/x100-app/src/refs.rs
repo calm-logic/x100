@@ -1,13 +1,11 @@
-use std::rc::Rc;
-
-use gpui::{App, Entity, WeakEntity, Window};
+use gpui::{App, Entity};
 use x100_core::comment::{Comment, Said, Target};
 use x100_core::fold::ProjectState;
 use x100_core::id::CommentId;
 use x100_core::message::Route;
 use x100_core::party::Party;
 
-use crate::markdown::{Markdown, Named, OnRef, Ref};
+use crate::markdown::{Markdown, Named, Ref};
 use crate::session::Session;
 use crate::tabs::MainPanel;
 use crate::theme;
@@ -32,8 +30,14 @@ pub fn named(p: &ProjectState, found: Ref) -> Option<Named> {
     let link = |name: String| Named {
         name,
         color: theme::link().into(),
+        link: true,
     };
     match found {
+        Ref::Agent(agent) if p.latest_run(agent).is_none() => p.agent(agent).map(|a| Named {
+            name: a.name.clone(),
+            color: theme::text().into(),
+            link: false,
+        }),
         Ref::Agent(agent) => p.agent(agent).map(|a| link(a.name.clone())),
         Ref::Run(run) => x100_client::team_view::run_label(p, run).map(link),
         Ref::Task(task) => {
@@ -67,12 +71,16 @@ pub fn named(p: &ProjectState, found: Ref) -> Option<Named> {
     }
 }
 
-pub fn on_ref(main: WeakEntity<MainPanel>) -> OnRef {
-    Rc::new(move |found, _: &mut Window, cx: &mut App| {
-        if let Some(main) = main.upgrade() {
-            main.update(cx, |main, cx| main.open_ref(found, cx));
-        }
-    })
+pub fn resolve(
+    session: &Entity<Session>,
+    project: x100_core::id::ProjectId,
+    found: Ref,
+    cx: &App,
+) -> Option<Place> {
+    session
+        .read(cx)
+        .project(project, |p, _| place(p, found))
+        .flatten()
 }
 
 pub enum Place {

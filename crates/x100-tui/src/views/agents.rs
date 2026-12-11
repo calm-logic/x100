@@ -42,6 +42,9 @@ fn node_line(c: &Ctx, node: &RunNode) -> Line<'static> {
     if let Some(from) = node.continues {
         line.push(span(format!("continues {from}"), DIM));
     }
+    if let Some(builds) = team_view::builds(c.p, c.d.settings().build_output_cap, node) {
+        line.push(span(format!("  {builds}"), DIM));
+    }
     let mut line = spans(line);
     if node.idle {
         for span in &mut line.spans {
@@ -163,4 +166,64 @@ pub fn waits(c: &Ctx, agent: AgentId) -> Page {
         page.text(format!("  {} {}", name.0, clip(&pr.command, c.width)));
     }
     page
+}
+
+#[cfg(test)]
+mod tests {
+    use x100_core::capacity::ByteCount;
+    use x100_core::event::{Envelope, ProjectEvent, Seq};
+    use x100_core::fold::{DaemonState, ProjectState};
+    use x100_core::sandbox::{BuildDir, BuildOutput};
+    use x100_core::testing::fernleaf;
+
+    use super::*;
+
+    #[test]
+    fn a_run_whose_agent_has_build_output_names_it_at_the_end_of_its_tree_line() {
+        let log = fernleaf().log;
+        let mut p = ProjectState::fold(&log).expect("the scenario folds");
+        let last = log.last().unwrap();
+        let nodes = team_view::tree(&p, &BTreeSet::new());
+        let worker = nodes.iter().find(|n| n.depth > 0).expect("a worker's run");
+        let output = BuildOutput {
+            at: last.at,
+            dirs: vec![BuildDir {
+                path: "/builds/target".into(),
+                bytes: ByteCount::gib(45),
+            }],
+            partial: false,
+        };
+        p.apply(&Envelope {
+            seq: Seq(last.seq.0 + 1),
+            at: last.at,
+            by: last.by,
+            event: ProjectEvent::BuildOutputMeasured {
+                agent: worker.agent,
+                output,
+            },
+        })
+        .expect("the measure folds");
+        let d = DaemonState::default();
+        let c = Ctx {
+            p: &p,
+            d: &d,
+            width: 100,
+        };
+        let text = page(&c, &BTreeSet::new()).plain();
+        let builds = format!(
+            "builds 45.0 GB (over the {} cap)",
+            d.settings().build_output_cap
+        );
+        for node in team_view::tree(&p, &BTreeSet::new()) {
+            let line = text
+                .lines()
+                .find(|l| l.contains(&node.label) && l.contains(&node.name))
+                .unwrap_or_else(|| panic!("{} in\n{text}", node.label));
+            assert_eq!(
+                line.trim_end().ends_with(&builds),
+                node.agent == worker.agent,
+                "{line}"
+            );
+        }
+    }
 }

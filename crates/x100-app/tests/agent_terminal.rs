@@ -16,12 +16,12 @@ use x100_app::agents::{Host, RawState, ThreadPane};
 use x100_app::session::Session;
 use x100_app::term::{FONT, SETTLE, Size, screen_text};
 use x100_client::{Client, Options};
-use x100_core::event::{DaemonEvent, ProjectEvent};
+use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::harness::HarnessKind;
 use x100_core::id::{AgentId, RunId};
 use x100_core::party::{Actor, Party};
-use x100_core::run::{Lease, LeaseEvent, RunPurpose, StopReason, View};
+use x100_core::run::{Lease, LeaseEvent, Run, RunPurpose, StopReason, View};
 use x100_core::terminal::{Chunk, ChunkKind, TermPos};
 use x100_core::testing::{FERNLEAF, Fernleaf, LogBuilder, START, daemon_log, fernleaf};
 use x100_core::thread::{
@@ -30,8 +30,8 @@ use x100_core::thread::{
 };
 use x100_core::time::Timestamp;
 use x100_proto::{
-    Bytes, Call, ErrorCode, Id, Message, Notice, Response, RpcError, Snapshot, SubscriptionId,
-    TerminalNotice, ThreadList, ThreadNotice, ThreadSubscribed,
+    Bytes, Call, ErrorCode, EventNotice, Id, Message, Notice, Response, RpcError, Snapshot,
+    SubscriptionId, TerminalNotice, ThreadList, ThreadNotice, ThreadSubscribed,
 };
 
 const CLAUDE: &[u8] = include_bytes!("data/claude.raw");
@@ -47,6 +47,23 @@ struct World {
     infos: Vec<ThreadInfo>,
     rows: HashMap<ThreadKey, Vec<Row>>,
     plans: Mutex<HashMap<ThreadKey, VecDeque<Plan>>>,
+    subscribed: Mutex<Vec<mpsc::WeakUnboundedSender<String>>>,
+}
+
+impl World {
+    fn push(&self, envelope: Envelope<ProjectEvent>) {
+        let line = Message::Notice(Notice::Event(EventNotice::Project {
+            subscription: SubscriptionId(1),
+            project: FERNLEAF,
+            envelope,
+        }))
+        .to_line();
+        for out in self.subscribed.lock().unwrap().iter() {
+            if let Some(out) = out.upgrade() {
+                out.send(line.clone()).unwrap();
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -367,6 +384,7 @@ fn world() -> World {
         infos,
         rows,
         plans: Mutex::new(HashMap::new()),
+        subscribed: Mutex::new(Vec::new()),
     }
 }
 
@@ -453,10 +471,13 @@ async fn serve(listener: UnixListener, w: Arc<World>, asked: Asked) {
                     id,
                     serde_json::to_value(x100_proto::handshake::welcome()).unwrap(),
                 )),
-                Call::Subscribe(_) => send(ok(
-                    id,
-                    serde_json::json!({"subscription": 1, "snapshot": w.snapshot}),
-                )),
+                Call::Subscribe(_) => {
+                    send(ok(
+                        id,
+                        serde_json::json!({"subscription": 1, "snapshot": w.snapshot}),
+                    ));
+                    w.subscribed.lock().unwrap().push(out.downgrade());
+                }
                 Call::ListThreads(l) => {
                     let threads: Vec<ThreadInfo> = w
                         .infos
@@ -1232,4 +1253,182 @@ fn followed(s: &x100_proto::SubscribeTerminal) -> Lease {
         run: s.run,
         generation: s.generation.expect("the app follows one generation"),
     }
+}
+
+fn paragraphs(p: &Pane) -> Vec<String> {
+    p.pane.read_with(&p.vcx, |t, _| {
+        t.item_keys()
+            .iter()
+            .filter_map(|k| t.markdown_of(k))
+            .flat_map(|m| {
+                m.blocks()
+                    .iter()
+                    .filter_map(|b| match b {
+                        x100_app::markdown::Block::Paragraph(i) => Some(i.text.clone()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    })
+}
+
+#[test]
+fn a_run_named_before_the_client_knows_it_is_named_by_its_label_once_it_does() {
+    let mut cx = TestAppContext::single();
+    let mut w = world();
+    let run1 = key(&w, 0);
+    let project = &w.snapshot.projects[&FERNLEAF];
+    let later = RunId::from_u128(0x5eed);
+    let envelope = Envelope {
+        seq: Seq(project.seq().unwrap().0 + 1),
+        at: at(5_000),
+        by: Actor::Daemon,
+        event: ProjectEvent::RunOpened(Run {
+            continues: None,
+            id: later,
+            agent: w.research,
+            purpose: RunPurpose::Work,
+            task: None,
+            parent: None,
+        }),
+    };
+    let mut known = project.clone();
+    known.apply(&envelope).expect("the run opens");
+    let label = x100_client::team_view::run_label(&known, later).expect("the run is named");
+    assert!(x100_client::team_view::run_label(project, later).is_none());
+    w.rows.insert(
+        run1.clone(),
+        vec![row(
+            1,
+            5,
+            Item::Text {
+                text: format!("Handed to {later}."),
+            },
+        )],
+    );
+    let w = Arc::new(w);
+    let mut p = open(&mut cx, &w, run1);
+    let raw = format!("Handed to {later}.");
+    p.until("the id is drawn as written", |p| {
+        paragraphs(p).contains(&raw)
+    });
+    w.push(envelope);
+    let named = format!("Handed to {label}.");
+    p.until("the id is drawn as the run's name", |p| {
+        paragraphs(p).contains(&named)
+    });
+}
+
+#[test]
+fn a_native_subagent_in_the_lead_chat_opens_in_the_side_panel() {
+    let cx = TestAppContext::single();
+    cx.update(x100_app::init);
+    let mut w = world();
+    let project = w.snapshot.projects[&FERNLEAF].clone();
+    let lead = project.project().unwrap().lead;
+    let lead_run = ThreadKey::run(lead, project.latest_run(lead).unwrap().run.id);
+    let child = lead_run.child("toolu_l");
+    w.infos.push(info(
+        lead_run.clone(),
+        0,
+        ThreadState::Ended,
+        false,
+        &project,
+    ));
+    let mut helper = info(child.clone(), 2, ThreadState::Ended, false, &project);
+    helper.kind = Some("Explore".into());
+    helper.description = Some("check the brief".into());
+    w.infos.push(helper);
+    let mut rows = second_run("toolu_l");
+    for r in &mut rows {
+        if let Item::SubagentStart { description, .. } = &mut r.body {
+            *description = Some("check the brief".into());
+        }
+        if let Item::ToolCall { input, .. } = &mut r.body {
+            *input = serde_json::json!({"description": "check the brief"});
+        }
+    }
+    w.rows.insert(lead_run, rows);
+    w.rows.insert(
+        child.clone(),
+        vec![row(
+            1,
+            22,
+            Item::Text {
+                text: "The brief asks for a waitlist.".into(),
+            },
+        )],
+    );
+    let w = Arc::new(w);
+    let rt = test_runtime::runtime();
+    let asked = Asked::default();
+    let dir = tempfile::tempdir().unwrap();
+    let client = connect(&rt, &dir, &w, &asked);
+    let window = cx
+        .update(|cx| x100_app::open_window_with(cx, client, Arc::new(|_, _| {})))
+        .expect("a window");
+    let mut vcx = VisualTestContext::from_window(window.into(), &cx);
+    vcx.simulate_resize(gpui::size(gpui::px(1400.), gpui::px(900.)));
+    let views = |vcx: &VisualTestContext| {
+        vcx.read(|cx| {
+            window
+                .read(cx)
+                .unwrap()
+                .project(FERNLEAF)
+                .map(|v| (v.main.clone(), v.side.clone(), v.chat.read(cx).thread()))
+        })
+    };
+    let until = Instant::now() + WAIT;
+    let (main, side, chat) = loop {
+        vcx.run_until_parked();
+        if let Some((main, side, Some(chat))) = views(&vcx) {
+            break (main, side, chat);
+        }
+        assert!(Instant::now() < until, "the lead's chat never opened");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    main.update(&mut vcx, |m, cx| m.open(x100_app::tabs::Tab::Tasks, cx));
+    let card = |vcx: &VisualTestContext| {
+        chat.read_with(vcx, |t, cx| {
+            t.items_shown(cx)
+                .iter()
+                .position(|i| i.kind == "subagent" && i.text.contains("check the brief"))
+        })
+    };
+    let until = Instant::now() + WAIT;
+    let i = loop {
+        vcx.run_until_parked();
+        if let Some(i) = card(&vcx) {
+            let selector = leak(format!("subagent-{i}"));
+            if bounds(&mut vcx, selector).is_some() {
+                break selector;
+            }
+        }
+        assert!(Instant::now() < until, "the subagent's card is never drawn");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    click(&mut vcx, i);
+    assert_eq!(
+        side.read_with(&vcx, |s, _| s.stack()),
+        [x100_app::side::Entry::Run(child)]
+    );
+    let pane = side
+        .read_with(&vcx, |s, _| s.pane())
+        .expect("the side panel's pane");
+    let until = Instant::now() + WAIT;
+    while !pane.read_with(&vcx, |t, cx| {
+        t.items_shown(cx)
+            .iter()
+            .any(|i| i.text.contains("The brief asks for a waitlist."))
+    }) {
+        vcx.run_until_parked();
+        assert!(
+            Instant::now() < until,
+            "the subagent's thread is never shown"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(bounds(&mut vcx, "thread-list-side").is_some());
+    assert!(bounds(&mut vcx, "main-panel").is_none());
 }

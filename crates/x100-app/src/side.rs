@@ -1,5 +1,6 @@
 use crate::zoom::px;
 use gpui::{AnyElement, Context, Entity, Subscription, WeakEntity, Window, div, prelude::*};
+use x100_client::team_view::RUN_STACK_DEPTH;
 use x100_core::comment::Target;
 use x100_core::id::{ProjectId, TaskId};
 use x100_core::thread::ThreadKey;
@@ -12,9 +13,6 @@ use crate::tabs::MainPanel;
 use crate::thread::{ThreadEvent, ThreadView};
 use crate::{theme, widgets};
 
-pub const SHARE: f32 = 0.32;
-pub const DEPTH: usize = 8;
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Entry {
     Run(ThreadKey),
@@ -26,13 +24,17 @@ enum Shown {
     Task(Entity<ThreadView>),
 }
 
+struct Opened {
+    entry: Entry,
+    shown: Shown,
+    _subscriptions: Vec<Subscription>,
+}
+
 pub struct SidePanel {
     session: Entity<Session>,
     project: ProjectId,
     main: WeakEntity<MainPanel>,
-    stack: Vec<Entry>,
-    shown: Option<Shown>,
-    _shown: Vec<Subscription>,
+    stack: Vec<Opened>,
 }
 
 impl SidePanel {
@@ -42,8 +44,6 @@ impl SidePanel {
             project,
             main,
             stack: Vec::new(),
-            shown: None,
-            _shown: Vec::new(),
         }
     }
 
@@ -51,12 +51,12 @@ impl SidePanel {
         !self.stack.is_empty()
     }
 
-    pub fn stack(&self) -> &[Entry] {
-        &self.stack
+    pub fn stack(&self) -> Vec<Entry> {
+        self.stack.iter().map(|o| o.entry.clone()).collect()
     }
 
     pub fn pane(&self) -> Option<Entity<ThreadPane>> {
-        match &self.shown {
+        match self.stack.last().map(|o| &o.shown) {
             Some(Shown::Run(pane)) => Some(pane.clone()),
             _ => None,
         }
@@ -68,14 +68,15 @@ impl SidePanel {
     }
 
     pub fn push(&mut self, entry: Entry, cx: &mut Context<Self>) {
-        if self.stack.last() == Some(&entry) {
+        if self.stack.last().is_some_and(|o| o.entry == entry) {
             return;
         }
-        self.stack.push(entry);
-        if self.stack.len() > DEPTH {
+        let opened = self.opened(entry, cx);
+        self.stack.push(opened);
+        if self.stack.len() > RUN_STACK_DEPTH {
             self.stack.remove(0);
         }
-        self.show(cx);
+        cx.notify();
     }
 
     pub fn back(&mut self, cx: &mut Context<Self>) -> bool {
@@ -83,17 +84,17 @@ impl SidePanel {
             return false;
         }
         self.stack.pop();
-        self.show(cx);
+        cx.notify();
         true
     }
 
     pub fn close(&mut self, cx: &mut Context<Self>) {
         self.stack.clear();
-        self.show(cx);
+        cx.notify();
     }
 
     pub fn promote(&mut self, cx: &mut Context<Self>) {
-        let Some(entry) = self.stack.last().cloned() else {
+        let Some(entry) = self.stack.last().map(|o| o.entry.clone()) else {
             return;
         };
         if let Some(main) = self.main.upgrade() {
@@ -105,14 +106,13 @@ impl SidePanel {
         self.close(cx);
     }
 
-    fn show(&mut self, cx: &mut Context<Self>) {
+    fn opened(&self, entry: Entry, cx: &mut Context<Self>) -> Opened {
         let (session, project) = (self.session.clone(), self.project);
-        self._shown.clear();
-        self.shown = match self.stack.last().cloned() {
-            None => None,
-            Some(Entry::Run(key)) => {
+        let (shown, subscriptions) = match &entry {
+            Entry::Run(key) => {
+                let key = key.clone();
                 let pane = cx.new(|cx| ThreadPane::run(session, project, key, Host::Side, cx));
-                self._shown = vec![
+                let subscriptions = vec![
                     cx.observe(&pane, |_, _, cx| cx.notify()),
                     cx.subscribe(&pane, |this, _, event: &PaneEvent, cx| match event {
                         PaneEvent::Open(key) => this.push(Entry::Run(key.clone()), cx),
@@ -120,29 +120,29 @@ impl SidePanel {
                         PaneEvent::OpenRef(found) => this.open_ref(*found, cx),
                     }),
                 ];
-                Some(Shown::Run(pane))
+                (Shown::Run(pane), subscriptions)
             }
-            Some(Entry::Task(task)) => {
+            Entry::Task(task) => {
+                let task = *task;
                 let view = cx.new(|cx| ThreadView::new(session, project, Target::Task(task), cx));
-                self._shown = vec![
+                let subscriptions = vec![
                     cx.observe(&view, |_, _, cx| cx.notify()),
                     cx.subscribe(&view, |this, _, event: &ThreadEvent, cx| {
                         this.thread_event(event, cx)
                     }),
                 ];
-                Some(Shown::Task(view))
+                (Shown::Task(view), subscriptions)
             }
         };
-        cx.notify();
+        Opened {
+            entry,
+            shown,
+            _subscriptions: subscriptions,
+        }
     }
 
     pub fn open_ref(&mut self, found: Ref, cx: &mut Context<Self>) {
-        let place = self
-            .session
-            .read(cx)
-            .project(self.project, |p, _| crate::refs::place(p, found))
-            .flatten();
-        match place {
+        match crate::refs::resolve(&self.session, self.project, found, cx) {
             Some(Place::Run(key)) => self.push(Entry::Run(key), cx),
             Some(Place::Task(task)) => self.push(Entry::Task(task), cx),
             _ => self.in_main(cx, |main, cx| main.open_ref(found, cx)),
@@ -228,7 +228,7 @@ impl SidePanel {
 
 impl Render for SidePanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let body = match &self.shown {
+        let body = match self.stack.last().map(|o| &o.shown) {
             Some(Shown::Run(pane)) => pane.clone().into_any_element(),
             Some(Shown::Task(view)) => view.clone().into_any_element(),
             None => div().into_any_element(),

@@ -132,6 +132,10 @@ fn pause_icon(paused: bool) -> impl IntoElement {
     )
 }
 
+pub struct Opened;
+
+impl gpui::EventEmitter<Opened> for MainPanel {}
+
 pub struct MainPanel {
     session: Entity<Session>,
     project: ProjectId,
@@ -205,6 +209,7 @@ impl MainPanel {
         }
         self.open = tab;
         self.unseen.remove(&tab);
+        cx.emit(Opened);
         cx.notify();
     }
 
@@ -225,12 +230,7 @@ impl MainPanel {
     }
 
     pub fn open_ref(&mut self, found: crate::markdown::Ref, cx: &mut Context<Self>) {
-        let place = self
-            .session
-            .read(cx)
-            .project(self.project, |p, _| crate::refs::place(p, found))
-            .flatten();
-        if let Some(place) = place {
+        if let Some(place) = crate::refs::resolve(&self.session, self.project, found, cx) {
             crate::refs::open(self, place, cx);
         }
     }
