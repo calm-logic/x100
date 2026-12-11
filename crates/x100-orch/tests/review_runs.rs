@@ -9,12 +9,12 @@ use x100_core::fold::{Key, Stuck, WaitingKind};
 use x100_core::fold::{ProjectState, RunRecord};
 use x100_core::id::{AgentId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
+use x100_core::need::How;
 use x100_core::party::{Actor, Party};
 use x100_core::run::RunEvent;
 use x100_core::run::RunPurpose;
 use x100_core::stuck::StuckWork;
 use x100_core::task::{ReviewState, TaskEvent, TaskState, Verdict};
-use x100_core::thread::ItemBody;
 use x100_core::thread::ThreadKey;
 use x100_core::thread_search::Query;
 use x100_store::thread_search::Reader;
@@ -630,13 +630,7 @@ async fn the_delegator_hears_each_verdict_never_the_report_and_cannot_review() {
         );
     }
     assert!(!waits_on_the_builder(&s));
-    assert!(
-        w.store
-            .threads
-            .read_thread_kind("lead", "need")
-            .expect("the lead thread")
-            .is_empty()
-    );
+    assert!(w.cards().is_empty(), "no card in the lead thread");
     assert_ne!(reviews[0].run.id, reviews[1].run.id);
     assert_ne!(reviews[0].run.agent, reviews[1].run.agent);
     for r in &reviews {
@@ -884,14 +878,10 @@ async fn a_review_run_that_cannot_see_the_work_waits_on_the_builder_and_looks_ag
         "one event, in the reviewer's words"
     );
 
-    let items: Vec<_> = s
-        .waiting()
-        .into_iter()
-        .filter(|i| i.key() == Key::CannotSee(run))
-        .collect();
-    assert_eq!(items.len(), 1, "{:?}", s.waiting());
+    assert_eq!(w.cards().len(), 1, "one card in the lead thread");
+    let card = w.open_card(Key::CannotSee(run));
     assert_eq!(
-        items[0].kind,
+        cards::need_of(&card).waiting.kind,
         WaitingKind::Stuck {
             agent: reviewer,
             why: Stuck::CannotSee {
@@ -900,28 +890,7 @@ async fn a_review_run_that_cannot_see_the_work_waits_on_the_builder_and_looks_ag
                 what: what.into(),
             },
         },
-        "the builder's item names the task, the Review run and its words"
-    );
-    let cards = w
-        .store
-        .threads
-        .read_thread_kind("lead", "need")
-        .expect("the lead thread");
-    assert_eq!(cards.len(), 1, "one card in the lead thread");
-    let ItemBody::Need { need } = &cards[0].body else {
-        panic!("a need card: {:?}", cards[0].body);
-    };
-    assert!(need.is_open());
-    assert_eq!(
-        need.waiting.kind,
-        WaitingKind::Stuck {
-            agent: reviewer,
-            why: Stuck::CannotSee {
-                task: part,
-                run,
-                what: what.into(),
-            },
-        }
+        "the card names the task, the Review run and its words"
     );
 
     assert!(
@@ -962,17 +931,12 @@ async fn a_review_run_that_cannot_see_the_work_waits_on_the_builder_and_looks_ag
         "the delegator gets no stuck-review notice past stuck_review_after"
     );
     assert!(waits_on_the_builder(&s), "the item still waits");
-    let card = w.open_card(x100_core::fold::Key::CannotSee(run));
 
     w.orch
         .look_again(w.project, part, "The dev server runs again.".into())
         .await
         .expect("the builder answers");
-    w.settled_card(
-        &card,
-        Some(Actor::Builder),
-        x100_core::need::How::LookedAgain,
-    );
+    w.settled_card(&card, Some(Actor::Builder), How::LookedAgain);
     w.until("the hidden part is merged", |s| {
         s.task(part).is_some_and(|t| t.merged.is_some())
     })
@@ -1017,12 +981,12 @@ async fn the_builder_reviews_a_task_whose_review_run_cannot_see_the_work_itself(
     assert_eq!(lease_endings(&s, run), [waits_on_the_builder_ended()]);
     assert!(!retired(&s, reviewer));
     let tech = w.agent("Tech");
-    let card = w.open_card(x100_core::fold::Key::CannotSee(run));
+    let card = w.open_card(Key::CannotSee(run));
     w.orch
         .review(w.project, part, x100_orch::BuilderVerdict::Approve)
         .await
         .expect("the builder accepts through tasks.review");
-    w.settled_card(&card, Some(Actor::Builder), x100_core::need::How::Approved);
+    w.settled_card(&card, Some(Actor::Builder), How::Approved);
     w.until("the kept part is merged", |s| {
         s.task(part).is_some_and(|t| t.merged.is_some())
     })
@@ -1095,7 +1059,7 @@ async fn the_builder_cancels_a_task_whose_review_run_cannot_see_the_work() {
         1,
         "the coder's branch is active while it waits"
     );
-    let card = w.open_card(x100_core::fold::Key::CannotSee(run));
+    let card = w.open_card(Key::CannotSee(run));
     w.orch
         .review(
             w.project,
@@ -1106,7 +1070,7 @@ async fn the_builder_cancels_a_task_whose_review_run_cannot_see_the_work() {
         )
         .await
         .expect("the builder cancels through tasks.review");
-    w.settled_card(&card, Some(Actor::Builder), x100_core::need::How::Cancelled);
+    w.settled_card(&card, Some(Actor::Builder), How::Cancelled);
     let s = w.state();
     let discard = Verdict::Discard {
         reason: "Not needed now.".into(),

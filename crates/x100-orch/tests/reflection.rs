@@ -6,6 +6,7 @@ use common::*;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::job::{JobEvent, JobState, ProjectJob, ProjectRoutine};
+use x100_core::need::How;
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
 use x100_core::signal::{ReflectEvery, ReflectionSettings, SignalKind, Trigger};
@@ -888,12 +889,6 @@ async fn a_stopped_reflection_ends_its_connection_holds_the_next_and_carries_on_
             Some(task),
             "the reflection stays open with what it was given"
         );
-        assert!(
-            s.waiting()
-                .iter()
-                .any(|i| i.key() == x100_core::fold::Key::Stopped(target)),
-            "the stop is listed"
-        );
         let card = w.open_card(x100_core::fold::Key::Stopped(target));
         let refused = w.orch.reflect(w.project).await.unwrap_err().to_string();
         assert!(
@@ -901,11 +896,7 @@ async fn a_stopped_reflection_ends_its_connection_holds_the_next_and_carries_on_
             "{refused}"
         );
         w.orch.start_again(w.project, target).await.unwrap();
-        w.settled_card(
-            &card,
-            Some(x100_core::party::Actor::Builder),
-            x100_core::need::How::StartedAgain,
-        );
+        w.settled_card(&card, Some(Actor::Builder), How::StartedAgain);
         w.until(
             "the project lead carries on and reports the reflection",
             |s| reported(s, task).is_some() && quiet(s),
@@ -1057,11 +1048,8 @@ async fn a_lead_waiting_in_its_only_reflection_is_listed_once_its_reminders_ran_
         "it holds only the reflection"
     );
     assert!(s.open_reflection().is_some());
-    let item = s
-        .waiting()
-        .into_iter()
-        .find(|i| i.key() == Key::Unanswered(lead))
-        .unwrap();
+    let card = w.open_card(Key::Unanswered(lead));
+    let item = &cards::need_of(&card).waiting;
     assert!(
         matches!(&item.kind, x100_core::fold::WaitingKind::Stuck {
             why: x100_core::fold::Stuck::Unanswered { messages }, ..
@@ -1069,7 +1057,6 @@ async fn a_lead_waiting_in_its_only_reflection_is_listed_once_its_reminders_ran_
         "{:?}",
         item.kind
     );
-    w.open_card(Key::Unanswered(lead));
     w.finish().await;
 }
 

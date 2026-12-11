@@ -2,17 +2,19 @@
 
 pub mod cards;
 pub mod mcp;
+mod recording;
+
+pub use recording::Recording;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use async_trait::async_trait;
 use x100_core::effort::EffortRange;
 use x100_core::event::{DaemonEvent, Envelope, ProjectEvent};
 use x100_core::fold::{DaemonState, ProjectState};
-use x100_core::harness::{HarnessKind, Machine, ModelOffer, Support};
+use x100_core::harness::Machine;
 use x100_core::id::{AgentId, FileId, HarnessId, MachineId, MessageId, ProjectId, TaskId};
 use x100_core::money::Money;
 use x100_core::party::Actor;
@@ -22,7 +24,7 @@ use x100_core::settings::{DaemonSetting, DaemonSettings};
 use x100_core::thread::{InputKind, ItemBody};
 use x100_core::time::{Clock, FakeClock, Timestamp};
 use x100_harness::fake::{DaemonTools, FakeHarness};
-use x100_harness::{ConnectionHandle, ConnectionSpec, Harness, StartError, ToolEndpoint};
+use x100_harness::{Harness, ToolEndpoint};
 use x100_jobs::Scheduler;
 use x100_orch::{Config, Containment, Desk, Orchestrator, ProcessRegistry, ToolServer};
 use x100_store::{DaemonLog, ProjectStore};
@@ -1001,38 +1003,6 @@ pub fn uncontained(dir: &Path) -> Containment {
         proxy: None,
         private: x100_orch::Private::default(),
         data_dir: dir.to_path_buf(),
-    }
-}
-
-pub struct Recording {
-    pub inner: Arc<dyn Harness>,
-    pub endpoints: Endpoints,
-    pub starts: Starts,
-}
-
-#[async_trait]
-impl Harness for Recording {
-    fn kind(&self) -> HarnessKind {
-        self.inner.kind()
-    }
-
-    fn models(&self) -> Vec<ModelOffer> {
-        self.inner.models()
-    }
-
-    fn supports(&self) -> Support {
-        self.inner.supports()
-    }
-
-    async fn start(&self, spec: ConnectionSpec) -> Result<ConnectionHandle, StartError> {
-        self.starts.lock().expect("starts lock").push(spec.lease);
-        if let Some(endpoint) = &spec.tools {
-            self.endpoints
-                .lock()
-                .expect("endpoints lock")
-                .insert(spec.lease, endpoint.clone());
-        }
-        self.inner.start(spec).await
     }
 }
 

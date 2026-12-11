@@ -5,6 +5,13 @@ use x100_core::thread::{ItemBody, ThreadItem};
 
 use super::World;
 
+pub fn need_of(row: &ThreadItem) -> &Need {
+    match &row.body {
+        ItemBody::Need { need } => need,
+        other => panic!("a need row holds a need: {other:?}"),
+    }
+}
+
 impl World {
     pub fn cards(&self) -> Vec<(ThreadItem, Need)> {
         self.store
@@ -12,12 +19,9 @@ impl World {
             .read_thread_kind("lead", "need")
             .expect("the lead thread")
             .into_iter()
-            .map(|row| match &row.body {
-                ItemBody::Need { need } => {
-                    let need = need.clone();
-                    (row, need)
-                }
-                other => panic!("a need row holds a need: {other:?}"),
+            .map(|row| {
+                let need = need_of(&row).clone();
+                (row, need)
             })
             .collect()
     }

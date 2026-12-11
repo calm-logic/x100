@@ -5,6 +5,47 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **K6c, needs as cards in the lead thread (2026-12-10).** On `t3/9889e09b` from 305209f3, by `brief-k6c.md`
+  and the owner's decisions of 2026-12-10.
+  - What waits for the builder and is not in the dock is a card the daemon writes into the project's lead thread
+    (`ItemBody::Need`, `x100_core::need`), in the commit that raised the need, and writes again in place when it
+    ends, with how, by whom and when (`x100-store` `needs.rs`, `EventLog::commit_with_items`). An open card is
+    never written twice. A blocked harness's card is written in every project that allows the harness and
+    settles in all of them (`EventLog::set_outside_needs`, fed by each project loop from the daemon's log).
+  - The Needs you list is gone from the app, the terminal interface, `x100_client::waiting` (`Across`, `Watch`)
+    and the docs. Both clients draw cards with the list's actions (`waiting::press`, `waiting::go`); a settled
+    card has none. The sidebar and the terminal's projects list show each project's open count, cards plus dock
+    (`waiting::Open`); a click scrolls to the oldest open card or opens the dock. Stop everything moved to the
+    daemon settings page in the app and to X twice on the terminal's projects list. All marked
+    **proposed (K6c)** where the brief left the choice.
+  - `needs.open` returns a project's open cards. The MCP's `inbox` and `x100 waiting` read them through
+    `waiting::inbox`, with the dock's items from the fold.
+  - **Not done, needs the owner:** `merge_lead_view` stays. It holds no needs; it puts the project lead's own
+    run rows between the lead thread's posts, and the lead thread does not store them, so deleting it would take
+    the lead's words, tool calls and K6b's delegated rows out of the chat (ARCHITECTURE, "Accepted exception").
+  - An admission refusal has no waiting kind, so it has no card. A merge held by the review setting stays in the
+    dock as a merge.
+  - Tests. New or rewritten, each reading types the base does not have, so they do not build on it: x100d
+    `each_need_is_one_card_in_its_projects_lead_thread_and_settles_in_place` (a card per kind at its time, in
+    place, no duplicate, `needs.open`), the two `needs_leases` tests (a harness card in two projects, settled in
+    both), card assertions in x100-orch's after_merge, capacity, failures, merge_review, reflection and
+    review_runs tests, x100-mcp `inbox_lists_an_open_card_and_not_once_it_is_settled`, the terminal's
+    `tests/cards.rs` (4) and the app's `tests/cards.rs` (5) and stop-everything test. Stored-log fixtures
+    regenerated as `570b3aa2` with a `needs` scenario; the round trip passes.
+  - Screenshots from this build: `cards.png`, `sidebar-count.png`, `tui-cards.png`, `tui-projects-count.png`,
+    and those of `capture.sh`, `capture-agent-pages.sh` and the three terminal agent pages. `needs.png`,
+    `needs-notified.png` and `needs-stopped.png` are deleted. Not drawn again, and still showing the old row:
+    the review, access, activity, chat-pick, daemon-settings, files-comments, fix-subagents, questions,
+    reflection, roadmap, stale, tasks-view and threads shots; `capture-review.sh` and `capture-access.sh` click
+    the removed row at fixed places and need new coordinates.
+  - No file over 1,000 lines grew. Split out to make room: `x100-core` `thread/view.rs`, `x100-orch`
+    `pack/tail.rs`, `x100-mcp` `calls/wait.rs`, and in tests x100d `methods.rs`, x100-mcp `builder/inbox.rs`,
+    x100-orch `common/recording.rs` and x100-proto `samples/parts.rs`. The orch tests that checked a need in the
+    old list now check its card instead.
+  - Checked on Linux under WSL2, not verified on macOS: `cargo build --workspace`, clippy with `-D warnings`,
+    `cargo fmt --check`, and each crate's tests alone: x100-core 280, x100-store 94, x100-orch 465, x100d 183,
+    x100-client 129, x100-mcp 34, x100-proto 25, x100-router 44, x100-tui 87, x100-app 161, all passed. Not run
+    here: the ignored tests (real providers, the store's lock helper) and the full `scripts/test.sh`.
 - **K6b repair batch (2026-12-10).** On `t3/048fef21` after 979b6499, by `repair-k6b.md`, as new commits.
   - A window that opens on a daemon of another build named it every time: the old daemon's close reached the
     session as a lost connection before the handshake failed, which set the link Down. A link that was never up
