@@ -13,7 +13,7 @@ use x100_core::need::How;
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
 use x100_core::thread::{ItemBody, ThreadItem};
-use x100_proto::{ChangeProjectSetting, DecideAction, PauseProject, ResumeProject};
+use x100_proto::{ChangeProjectSetting, DecideAction, OpenNeeds, PauseProject, ResumeProject};
 
 const TURNS: &str = r##"
 [[turn]]
@@ -148,6 +148,11 @@ async fn only_card(rig: &Rig, project: ProjectId, key: Key) -> ThreadItem {
         .collect();
     assert_eq!(of.len(), 1, "one card for {key:?}: {rows:#?}");
     of[0].clone()
+}
+
+async fn open_needs(rig: &Rig, project: ProjectId) -> Vec<String> {
+    let list = rig.client.request(OpenNeeds { project }).await.unwrap();
+    list.needs.into_iter().map(|r| r.item_id).collect()
 }
 
 fn written_after(card: &ThreadItem, rows: &[ThreadItem], text: &str) {
@@ -327,11 +332,13 @@ async fn each_need_is_one_card_in_its_projects_lead_thread_and_settles_in_place(
         n.is_open() && n.key() == Key::Paused
     })
     .await;
+    assert_eq!(open_needs(&rig, beta).await, vec![paused.item_id.clone()]);
     rig.client
         .request(ResumeProject { project: beta })
         .await
         .unwrap();
     let settled = until_settled(&rig.client, beta, &paused).await;
+    assert_eq!(open_needs(&rig, beta).await, Vec::<String>::new());
     let how = need(&settled).unwrap().settled.unwrap();
     assert_eq!((how.by, how.how), (Actor::Builder, How::Resumed));
     assert!(

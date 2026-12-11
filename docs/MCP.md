@@ -77,7 +77,7 @@ the server's own build answers again, the calls answer from it.
 | `review_merge` | Approves a merge, sends it back with a note, or runs its check again. |
 | `files` | Lists the project's files and evidence. |
 | `read_file` | Returns a text file inline, and saves a binary one on this machine and gives its path. |
-| `inbox` | Lists what waits for the builder across projects: every question of the project lead's not yet answered, one line each, with the `in_reply_to` that answers it, and the rest of the list `x100 waiting` and the app show. |
+| `inbox` | Lists what waits for the builder across projects: every question of the project lead's not yet answered, one line each, with the `in_reply_to` that answers it, what else waits in each project's dock, and the open cards of each project's chat, read with `needs.open` from the lead thread the cards are stored in. The same items `x100 waiting` lists and the sidebar counts. A settled card is not listed. |
 | `decide` | Approves or denies a held action. |
 | `team` | Reads the team tree with each agent's state, task and connection, and what its builds take on the disk once measured (`builds 12.3 GB`, and past the daemon's `build_output_cap`, `over the 30.0 GB cap`). |
 | `skills` | Lists skills in the machine-wide library and, when `project` is given, that project's overrides, showing each skill's origin, revision, shadowing and read-only assets path. |

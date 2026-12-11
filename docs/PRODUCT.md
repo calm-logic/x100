@@ -593,7 +593,7 @@ Each item is tagged:
   of the diff goes back to the worker that wrote the line, which answers it. Approve lands the merge exactly as
   it was reviewed; Send back, with a note, sends the work back down to whoever wrote the lines commented on, and
   it comes up again as a new merge to review. A merge waiting for review opens from its task's thread and from
-  the list of what needs the builder.
+  the dock.
   - **decided (owner, 2026-11-28; R7)** The review shows a page of the diff at a time; a binary file, a
     generated one (a lockfile, a minified bundle, or one `.gitattributes` marks generated) and one with more than
     2,000 changed lines are named with their counts, not shown. The writer of a line is found from the branches'
@@ -609,7 +609,7 @@ Each item is tagged:
     moves while a merge waits, by a hand commit or another merge landing first, the approved merge is made again
     on it: when it carries the same change, the lines it brings and the three around each unchanged wherever they
     now sit, it lands on the approval given, and its task's thread says main had moved and by how many commits;
-    when it carries another change, it lands nothing and waits for review again, in the list, the review and the
+    when it carries another change, it lands nothing and waits for review again, in the dock, the review and the
     chat's card ("waits for your review again: main moved"), with its new diff.
   - **decided (owner, 2026-11-28; R7 round 4)** A line longer than the pane wraps under itself, in the
     app and the terminal interface, so its end can be read and any of its rows comments on it. A line past twelve
@@ -777,7 +777,7 @@ unknown outcome and the builder checks what happened upstream before another wri
     alone decides. The check runs on the files the merge would make, in a sandbox of its own with no credentials,
     thirty minutes unless the builder sets another limit. One that fails sends the work back to its assignee, the
     worker itself for a worker's merge, with the end of its output; one that runs past its limit or cannot start
-    waits for the builder in the list, with the end of what it printed and Check again.
+    waits for the builder as a card in the project's chat, with the end of what it printed and Check again.
   - **decided (owner, 2026-11-18)** The check runs before the merge into main, unless the builder chooses "every
     merge" beside the command. **Decided by the owner, 2026-12-01:** every task now lands on main, so the check
     runs before every task's landing, one run of the suite per landing, and the worker whose landing fails it is
@@ -863,7 +863,7 @@ unknown outcome and the builder checks what happened upstream before another wri
   - **proposed** Connecting a decision model, Homebox or GitHub takes a key or a sign-in, so each stays a part of a
     project's Settings tab, which the page names and opens. In the app those parts and the Sandbox part are headed
     "for every project", since what they change is the daemon's. The decision model's threshold, running without
-    a sandbox and desktop notifications also have a control there or in Needs you; both read and change the one
+    a sandbox and desktop notifications have a control there too; both read and change the one
     setting.
   - **proposed (builder, 2026-11-28, PRD-80)** The builder's MCP server reads them all with `daemon_settings`, in
     the same words, with the decision models connected and whether each is on, and changes one with
@@ -930,12 +930,12 @@ say whether its teams climb better than a lone agent or a team that never change
 - **v1 (T-210, owner, 2026-12-01)** A connection failing never fails the work. The agent whose turn failed is told
   how, in the daemon's own words, and which items it is redoing. A connection that could not start at all (a broken
   worktree, a full disk, a program that would not run) is told to the agent's delegator at once, since the agent
-  cannot mend it. After three failures in a row the agent is held, keeps its task, and shows in the list of what
-  needs the builder with the last error; it is tried again when something new reaches it, and by itself after a
+  cannot mend it. After three failures in a row the agent is held, keeps its task, and has a card in the project's
+  chat with the last error; it is tried again when something new reaches it, and by itself after a
   wait that starts at the cool-off and doubles up to an hour.
 - **v1 (owner, 2026-12-01)** Infrastructure never fails a task. An agent that waits for room for a connection past its
   deadline (a day past when it was expected to start, by default) keeps its tasks and goes on waiting: it
-  starts by itself once capacity returns, and the list of what needs the builder shows it with the reasons
+  starts by itself once capacity returns, and a card in the project's chat shows it with the reasons
   until then. A worker queued behind a weekly usage limit loses nothing.
 - **v1 (T-211, 2026-12-01)** Nothing sits stuck silently. A watchdog looks over each project when something
   could have become stuck and tells the delegator who can act (`parent_of`, else the project lead), in one inbox item, most urgent first: a report it
@@ -1009,32 +1009,45 @@ say whether its teams climb better than a lone agent or a team that never change
       own lines, and says "Answered: <the option or the text>" once it is answered.
     - Not part of this: always allowing an action, a note with a denial, and the project thread's own record rows
       for other agents' holds. Approve and Deny are the only decisions.
-- **v1** One list, across every project, shows everything that waits for the builder (the owner's decision of
-  2026-11-17): held actions, every question the project lead asked that the builder has not answered, merges to review,
-  budgets reached, agents stuck (an agent nothing allowed can run, a task reported failed that its delegator has
-  not reviewed, an agent that has waited too long for room, whose work is never given up for it, an agent
-  whose connections kept failing, named with the
-  last error and when it is tried again, a project lead that
-  stopped without answering), a harness that needs the
-  builder (no login, its program gone, a key or login still refused after a quarter of an hour of the
-  daemon's tries, which says to sign in again, as `/login` in Claude Code, or a login refused for payment, listed
-  at once and named, as "its login at ~/.codex was refused for payment (402 Payment Required, or out of credit)"),
-  work the builder stopped, paused
-  projects, and a merge whose check could not run. Each says its project, what it
-  concerns and since when, and carries what the builder can do: Approve or Deny, Review, Send back, Check again,
-  Answer, Raise the budget, Look at the agent, Start again, Resume. A harness item has nothing to press: the
-  daemon tries a blocked harness again by itself, and the first try that works clears it, so signing in again
-  is all the builder does (the owner's decision of 2026-12-02). A block that belongs to a login (a refused key or
-  payment, or no login) holds every harness on that login, so every agent passes it over at once and the list
-  shows one item for it; a login refused for payment is tried again each hour, or at once when its login files
-  change. An item leaves the list when it is handled. Work that clears by itself is not in it, though a harness
-  the builder turned off is among its reasons: work queued for a usage window, the machine's room or a cool-off;
-  the Budget tab shows it.
-- **v1** In the desktop app the list is the sidebar's first row, "Needs you", with how many items wait and how
-  many came since the list was last open. The desktop shows a notification for each item added while the app is
-  open, except for the project the builder is looking at; a switch at the top of the list turns notifications
-  off. The terminal interface shows the count and a mark in its title line, opens the list with Ctrl-W, and has
-  `x100 waiting`.
+- **v1 (owner, 2026-12-10; K6c)** What waits for the builder and is not in the dock is a card in the project's
+  chat, which the daemon writes into the lead thread when the need arises, in time order with the rest of the
+  chat. The dock keeps held actions, merges to review and questions. A card is written for: budgets reached,
+  agents stuck (an agent nothing allowed can run, a task reported failed that its delegator has not reviewed, an
+  agent that has waited too long for room, whose work is never given up for it, an agent whose connections kept
+  failing, named with the last error and when it is tried again, a project lead that stopped without answering,
+  a review that cannot see what it reviews), a harness that needs the builder (no login, its program gone, a key
+  or login still refused after a quarter of an hour of the daemon's tries, which says to sign in again, as
+  `/login` in Claude Code, or a login refused for payment, written at once and named, as "its login at ~/.codex
+  was refused for payment (402 Payment Required, or out of credit)"), work the builder stopped, a paused
+  project, a run after merge that failed, and a merge whose check could not run.
+  - Each card says what it concerns and since when, and carries what the builder can do: Review, Send back,
+    Check again, Look again, Cancel, Raise the budget, Look at the agent, Start again, Resume, Run it again. A
+    harness card has nothing to press: the daemon tries a blocked harness again by itself, and the first try
+    that works settles it, so signing in again is all the builder does (the owner's decision of 2026-12-02). A
+    block that belongs to a login (a refused key or payment, or no login) holds every harness on that login, so
+    every agent passes it over at once and there is one card for it; a login refused for payment is tried again
+    each hour, or at once when its login files change. A harness card is written in every project it holds up
+    and settles in all of them together.
+  - When the need ends, by a button, by the MCP, by the other client or by the daemon itself, the same card
+    changes in place: it loses its buttons and says how it was settled, by whom and when, such as "Resumed by
+    you · 14:02" or "Cleared by x100 · 14:10". A card that is open is never written twice. **proposed (K6c)**
+    How a card says it was settled follows from what settled it: starting work again, resuming, raising the
+    budget, running after merge again, answering the project lead, looking again, checking again, or a review
+    of its task that accepts, sends back or discards it. Anything else, such as a setting changed or a need
+    that ended by itself, reads "Cleared".
+  - A review verdict stays a one-line progress row in the chat, not a card.
+  - Work that clears by itself has no card, though a harness the builder turned off is among its reasons: work
+    queued for a usage window, the machine's room or a cool-off; the Budget tab shows it.
+- **v1 (owner, 2026-12-10; K6c)** The sidebar shows, next to each project, how many things are open there: its
+  open cards and what waits in its dock. **proposed (K6c)** Clicking the count scrolls the chat to the oldest open
+  card, or opens the dock when only the dock has something. The terminal interface's projects list shows the
+  same count ("2 open"), and `x100 waiting` lists the same items across projects. The desktop shows a
+  notification for each card or dock item added while the app is open, except for the project the builder is
+  looking at; desktop notifications are turned off on the daemon settings page.
+  - **proposed (K6c)** In the terminal interface a card is a row of the chat: Enter on it does its first action
+    that opens something (Review, Look at the agent, Raise the budget), and Alt with a letter presses a button:
+    Alt+A approve, Alt+X cancel, Alt+B send back, Alt+L look again, Alt+G check again, Alt+S start again, Alt+R
+    resume, Alt+M run it again. The card's row names its keys.
 - **v1** The builder pauses and resumes a project, from the pause/resume icon button at the top right of its tab bar
   (P in the terminal interface, `x100 pause` and `x100 resume`). While paused, no turn starts and nothing that
   would start one fires; a turn already running ends by itself. The builder can still read, comment and answer,
@@ -1045,9 +1058,10 @@ say whether its teams climb better than a lone agent or a team that never change
 - **v1** The builder stops a task or agent via the terminal interface (S) or CLI (`x100 stop`); in the desktop app,
   Stop buttons are omitted from the Agents and Tasks views. Every connection working under a stopped target ends at
   once, its work stays on its branch and in its worktree, its delegator is told, and it waits until the builder
-  starts it again, which the same agents do. Stop everything, at the top of the list, pauses every project and
-  ends every connection at once; resuming a project starts it again.
-- **v1** **decided (owner, 2026-11-28)** Pause, stop and the list of what needs the builder stand as built in R8: a
+  starts it again, which the same agents do. **proposed (K6c)** Stop everything, on the daemon settings page (X twice on the
+  terminal interface's projects list), pauses every project and ends every connection at once; resuming a
+  project starts it again.
+- **v1** **decided (owner, 2026-11-28)** Pause, stop and what needs the builder stand as built in R8: a
   running turn is let end on pause, a stop leaves the work uncommitted in the agent's worktree, and the other
   choices in `ARCHITECTURE.md`'s sections on them.
 

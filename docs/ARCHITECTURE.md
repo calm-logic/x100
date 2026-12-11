@@ -730,6 +730,7 @@ was decided. Agents keep it current with `task` `update`, and `wait` cannot be c
   - Since K5d every report on a task an agent delegated is reviewed in a `Review` run x100 opens for it (see [Review runs](#review-runs)), so reviewer isolation holds end to end: the delegator's own `Work` or `Lead` run reads its child's run but no longer reviews.
 - **Protocol and views.** `threads.read` and `threads.subscribe` take a `ThreadAddress` (`Run(ThreadKey)` or `Named("lead" | "tsk_...")`) and stream rows straight from `thread_items`. A run's thread can be followed from the moment its lease is granted, before its first row. The app's `ThreadPane` (`x100-app/src/team/threads/mod.rs`) and the terminal's `ThreadUi` (`x100-tui/src/thread.rs`) follow `ThreadAddress::lead()` alongside the project lead's runs and enrich live question and report state from `ProjectState`.
 - **Accepted exception: the lead chat's merge.** The lead chat keeps its current look until K6, which interleaves the lead stream with the project lead's run rows by time. Each client does that interleave in `x100_client::thread_view::merge_lead_view`. Serving it from the daemon would need a cursor across two threads that K6 replaces, so the one client-side merge stays until K6.
+  - **K6c kept it, and that needs the owner.** The K6c brief asked to delete `merge_lead_view` so the clients read the lead thread as stored. The merge holds no needs: it puts the project lead's own run rows (its words, its tool calls, and K6b's delegated rows that open the side panel) between the lead thread's posts by time. The lead thread does not store those rows, so deleting the merge would take the project lead's own run out of its chat, against K6b's decided chat. The need cards are lead-thread items the clients read as stored, and the merge passes them through as it passes every post. Removing the merge needs the run rows written into the lead thread too, or the owner's word that the lead chat drops them.
 
 **proposed** Every fresh connection starts from a **start pack** the daemon builds from those records, split into
 two parts so the provider's prompt cache stays hot across agents and restarts (R17):
@@ -1878,7 +1879,7 @@ and only then is it folded away:
 | Closed with a failed report its delegator accepted | Failed | folded; the roll-up counts it as failed |
 | Its report discarded at review | Discarded | folded; the roll-up leaves it out |
 | Done, with a follow-up or other open work under it | Done | shown, with that work under it |
-| Waiting for the builder: a held action, a held merge, a question, a stop, a task given up | as its status, with "Needs you" | as its status says |
+| Waiting for the builder: a held action, a held merge, a question, a stop, a task given up | as its status, with its dock item or its card in the chat | as its status says |
 | A reflection (R2) | as its status | like any other task: at the top while it runs, folded once it is finished. Its thread is where the builder steers it |
 | From a log an earlier build wrote | as its status | at the top of the tree, naming no spec, as R6a folds it |
 
@@ -2252,9 +2253,9 @@ file with more than 2,000 changed lines ("too large"), and a generated one: a lo
 name, or one the root `.gitattributes` marks `linguist-generated` or `-diff`. A page holds whole files up to about
 3,000 changed lines. `x100_client::review` makes the rows both interfaces draw.
 
-- In the app a task's thread says when its merge waits for the builder, with "Review the change", and the item
-  in the list of what needs you has Review, Approve and Send back (Check again and Send back for a check that
-  could not run). The review takes the Tasks tab's place: on the left the checks with the end of a failing one's
+- In the app a task's thread says when its merge waits for the builder, with "Review the change", the dock's
+  merge item has Review, Approve and Send back, and the chat's card for a check that could not run has Review,
+  Check again and Send back. The review takes the Tasks tab's place: on the left the checks with the end of a failing one's
   output, the evidence under the task, the report the merge carries, and the box for a note to Send back; on the
   right the diff a page at a time. A click on a line the merge would leave opens a box to comment on it.
 - A line longer than the pane wraps under itself, its numbers and its added or removed colour on its first row,
@@ -2406,6 +2407,11 @@ builder can pause and resume a project, and stop an agent, a task or everything,
 The rest of this section is the design as built in R8, **decided (owner, 2026-11-28)**: the owner kept R8's
 choices for pause, stop and the list as built.
 
+**decided (owner, 2026-12-10; K6c)** The one view is gone. What waits and is not a held action, a merge to review
+or a question (which the dock settles) is a card the daemon writes into the project's lead thread, in time order,
+and settles in place. The dock is unchanged. The sidebar shows each project's count of what is open. Stored shapes
+changed with no migration.
+
 **One derived list.** `ProjectState::waiting()` in `x100-core` gives what waits in one project, oldest first,
 worked out from the folded state alone. Nothing about the list is stored, so a log an earlier build wrote shows its
 waiting items too. Each item has a kind, the record it concerns, since when, and what the builder can do about it
@@ -2439,12 +2445,50 @@ turns (`budgets_reached`), and since when each agent has waited for room (`room_
 taken when the line first stops after a charge or a setting, so a log from before R8 gets it from its `Charged`
 events.
 
-What is not in the list, and why: work queued for a usage window, the machine's room, a login's cap or a cool-off
+What is not listed, and why: work queued for a usage window, the machine's room, a login's cap or a cool-off
 starts by itself when that clears and needs no decision; the Budget tab shows it.
 
 A failed report on a task an agent delegated is listed too (T-210): it waits for its Review run's verdict, and a
 review that never comes no longer hides it. The delegator's start pack lists it under open business,
 with the reason and that its Review run decides it.
+
+**Cards in the lead thread (K6c).** `waiting()` still says what waits; the store makes the cards from it. A
+kind is a card when `x100_core::need::is_card` says so: every kind but `Held`, `Merge` and `Question`, which stay
+in the dock. A card is a lead-thread item of kind `need` (`ItemBody::Need`), author `x100`, whose `Need` holds the
+`Waiting` it shows (its kind, its key, its since and the acts its buttons offer) and, once settled, `Settled`:
+when, by whom (`Actor`) and how (`How`). The item's time is the need's `since`, its agent and task ids are the
+need's, and its id is `need:<n>`, numbered in the order the cards were written.
+
+- *Written in the same commit as what raised it.* `EventLog::commit_with_items` applies the events, asks the fold
+  for `Folded::needs` (a project's `waiting()`), and compares the card kinds with the open cards it keeps
+  (`x100-store` `needs.rs`, `Cards`, loaded from the lead thread's open `need` rows the first time). A need with
+  no open card gets one; an open card whose need changed (a count, an error, a time to try again) is written
+  again under the same id; an open card whose need is gone is written settled. All of it goes in the transaction
+  that appends the events, so a card is never ahead of or behind the log, and a crash loses neither.
+- *In place.* An open card is stored with `streaming` set, which lets the same row be written again; a settled one
+  without it, so a settled card is final and its position never moves. A need is open while its key is open, so
+  one key has one open card, and a second commit of the same need writes no duplicate.
+- *How it was settled.* **proposed (K6c)** `need::settled` reads the events of the commit that ended it, in
+  order, and takes the first that answers the need: `StartedAgain` for a stop (Started again), `Resumed` for a
+  pause, a budget setting for a budget (Budget raised), `AfterMergeFinished` (Ran again), a message from the
+  project lead to the builder for "unanswered" (Answered), `LookAgain` delivered for "cannot see" (Looked again),
+  `Checked` or a new `MergePrepared` for a check (Checked again), and for a need tied to a task, a review of it
+  (Approved, Sent back or Cancelled) or its merge or cancel. Anything else is Cleared. By is the actor of that
+  event, or of the commit's first event, or the daemon when the need ended in a commit of the daemon's own.
+- *A daemon-wide need.* A blocked harness is the daemon's, in no one project's `waiting()`. Each project's loop
+  in `x100-orch` follows the daemon's log and, at start, on each daemon event and on a change of what the project
+  allows, sets the project's outside needs with `EventLog::set_outside_needs` from `DaemonState::waiting_on`
+  (the harnesses that project allows). The store syncs them with the project's own, so the harness card is
+  written in each project it holds up, and when a try works it settles in all of them, by the daemon, as Cleared.
+- *Read by the clients as stored.* A card reaches the chat like any post, `Block::Need` in `thread::View` and
+  `thread_view::Item::Need` in the clients, who draw it with its buttons, or with how it was settled and none.
+  A button does what the old list did (`x100_client::waiting::press`): Review, Look at the agent and Raise the
+  budget open the place (`waiting::go`); the others call the method that settles the need. The terminal
+  interface reaches them from the card's row, Enter for the first that opens a place and Alt with a letter for
+  the rest (**proposed (K6c)**). `needs.open` (`OpenNeeds`) returns a project's open cards, for the MCP's
+  `inbox` and `x100 waiting`.
+- The start pack does not carry cards (`pack::entry_line` skips them): the project lead hears of each need by its
+  own notices, as before.
 
 **A wait for room needs the builder only when nothing would clear it by itself** (proposed R8, round 2). The
 router gives one reason per candidate, so a harness the builder disallowed, an ordinary setting, puts
@@ -2578,14 +2622,14 @@ and why the builder is not needed or which item says so:
 item opens its review: the diff, the checks and the evidence ([Review before merge](#review-before-merge)). A check
 that could not run is an item of its own.
 
-**Across projects.** The daemon keeps no list of its own. The one events subscription already carries every
-project's log to each client, for the sidebar, so the client library makes the list from the states it holds
-(`x100_client::waiting::Across`). It keeps each project's part by the sequence number it was worked out at, so a
-project whose log did not move costs nothing when another one does; with many projects, most of them idle, the
-cost is the subscription's, which the sidebar already pays: every project's snapshot once, then its events. The
-work per event is one project's `waiting()`, a pass over its actions, chat, agents and tasks. Neither interface
-opens a project to show its items. `x100_client::waiting::Watch` says which items are new since it last looked,
-none on its first look.
+**Across projects.** **proposed (K6c)** The count by each project in the sidebar is its open cards plus what
+waits in its dock. The client library works it out from the states the events subscription already holds
+(`x100_client::waiting::open`, which takes a project's `waiting()` and the daemon's harness needs that project
+allows; `waiting::Open` keeps the counts and says which items are new since it last looked, none on its first).
+The cards are the store's; the count is the same needs, so the two agree without a second read. Clicking the
+count scrolls the chat to the oldest open card, or opens the dock when only the dock has something.
+`waiting::inbox` lists every project's open items for the MCP's `inbox` and `x100 waiting`: the open cards
+from `needs.open` and the dock's items from the fold, oldest first.
 
 **The notification.** The desktop app uses `notify-rust` 4.19, which GPUI's tree already holds: D-Bus's
 `org.freedesktop.Notifications` on Linux and the notification centre on macOS (built there by hosted CI only;
@@ -2593,13 +2637,13 @@ not verified on macOS). The app sends one notification for each item added while
 own since the call is a D-Bus round trip. None is sent for an item that waited when the window opened, for one in
 the project the builder is looking at in a window that has the focus, or with notifications off. Off is a daemon
 setting, `DesktopNotifications(bool)`, on by default, kept in the daemon's log with the rest so every window reads
-one value; the list's header turns it on and off. A process started with `X100_DESKTOP_NOTIFICATIONS=off` sends
+one value; the daemon settings page turns it on and off. A process started with `X100_DESKTOP_NOTIFICATIONS=off` sends
 none at all, whatever the setting: every script that starts the app for a capture sources `screenshots/lib.sh`,
 which sets it, so a capture never reaches the session bus it inherits, the builder's own desktop; a script that
 shows notifications asks lib.sh for a bus of its own. A test reads the scripts and fails on one that starts the
 app without lib.sh. Tests in-process give the window a notifier of their own. Where no notification service answers, nothing is shown and the
-app logs why; the sidebar's row stands by itself: it counts the items and marks those that came since the list
-was last open. The terminal interface shows the count and a mark in its title line, and no system notification.
+app logs why; the sidebar's count stands by itself. The terminal interface shows the count on its projects list, and no
+system notification.
 
 **Pause.** `ProjectEvent::Paused` and `Resumed`, the builder's alone. While a project is paused:
 
@@ -2627,7 +2671,7 @@ worked out when it was asked, every task in progress it covers and every agent i
 every task in progress in its branch, and their assignees. For an agent: the agent, every task it holds with their
 branches, and their assignees. In the same append, the delegator of each task named, if it is an agent outside the
 stop, gets `InboxItem::Stopped`, which wakes it; a builder's task needs no message, since the builder did it and
-the list shows it. The stop is in the log before anything ends, then:
+its card shows it. The stop is in the log before anything ends, then:
 
 - Every live lease of a held agent ends at once, a turn in progress with it, recorded as
   `Stopped(StopReason::StoppedByBuilder)`. A process that ignores the polite end is sent SIGTERM and then SIGKILL
@@ -2648,7 +2692,7 @@ the list shows it. The stop is in the log before anything ends, then:
   lifted by its own start again, and work either holds stays held.
 - Stopping the project lead is allowed and holds it and everything under the builder's tasks it holds. It reads
   nothing the builder writes until it is started again: the messages wait in its inbox. The same append puts a
-  notice in the chat saying so and how to go on, besides the item in the list (proposed R8, round 2).
+  notice in the chat saying so and how to go on, besides its card (proposed R8, round 2).
 
 `ProjectEvent::StartedAgain { target }` lifts the stop: the same agents carry on with the same tasks, each run on
 its next lease, which takes its work over with the cause "stopped by the builder". To hand the work to someone
@@ -2657,7 +2701,8 @@ changes who holds a task. A daemon killed after the stop was recorded and before
 again with the stop in force; its connections died with it and their leases are recorded as failed by the
 restart, and nothing starts for the held agents.
 
-**Stop everything** (`daemon.stop_everything`) pauses every project not yet paused and ends every connection of every
+**Stop everything** (`daemon.stop_everything`; **proposed (K6c)** on the daemon settings page, and X twice on the
+terminal interface's projects list) pauses every project not yet paused and ends every connection of every
 project at once, turns in progress included. Every project's halt is sent before any is waited on, so connections end
 side by side. To start again the builder resumes each project; each interrupted agent takes its work over on its
 run's next lease.
@@ -2671,8 +2716,8 @@ given to the next reflection, by the next trigger or Reflect now. Reflect now wh
 builder is told the project is paused and to resume it first. A reflection is a task of the project lead's, so stopping
 it holds the project lead, as stopping any task holds its assignee, and stopping the project lead or everything ends its connection
 like any other; the reflection stays open with its signals, and starting it again, or resuming, has the project lead take
-it over on a new lease and carry on. While a stopped reflection is open no other starts: the list shows the stop
-with "Start again", and Reflect now is refused naming the stopped reflection and saying to start it again, which is
+it over on a new lease and carry on. While a stopped reflection is open no other starts: the stop's card has
+"Start again", and Reflect now is refused naming the stopped reflection and saying to start it again, which is
 the way out.
 
 **The project lead's first turn under pause and stop.** A first message written in a pause is held like any turn
@@ -2697,7 +2742,8 @@ is cleared by its first try that works. `ProviderFailure::PaymentRefused` and `B
 did. "Waited too long" and "connections failed" are derived from events every build wrote (a
 deadline job's firing, the failures), so an earlier log shows them too. `Project.paused` in the folded state defaults to not paused, and
 `DaemonSettings.desktop_notifications` to on. The fold's two maps keyed by an enum are written as lists of pairs
-in a snapshot, since JSON keys are strings.
+in a snapshot, since JSON keys are strings. K6c adds the thread item kind `need` (`ItemBody::Need`), with no
+migration (the owner's rule of 2026-12-05).
 
 ## Scheduled jobs
 
@@ -4703,6 +4749,7 @@ last 2,000, naming how many are left out. The app draws it as `Dock` (`x100-app`
 thread and its composer, and the terminal as a row of its own between the chat and the input. Each keeps the item
 selected by key, the time it came on screen, the fold per item and, in the app, the decisions in flight. Alt+Y and
 Alt+N are ignored for one second after an item comes on screen, on the clock the tests control: the executor's in
-the app, an injected `Clock` in the terminal. Nothing else reads the stack: the Needs you list is unchanged.
+the app, an injected `Clock` in the terminal. Nothing else reads the stack. What waits and is not in the stack is a card in the lead thread
+(see [What needs the builder](#what-needs-the-builder-pause-and-stop)).
 
 **Decided (owner, 2026-12-03; spec revisions replaced by spec files, plan of record, 2026-12-05, section 19.2; builder's new task for the project lead wakes it (owner, 2026-12-09)).** Builder task edits use issue fields. The project writer applies each patch to the latest folded record under its write lock and checks an optional expected revision there. A builder creation records its client request id for replay and retries. The builder edits the project's spec files in the repository like any other file; x100 keeps no spec record of its own. Person assignments prevent agent delegation. Edit notices enter the agent inbox without starting a turn or ending a wait. The one exception is a new task the builder creates for the project lead and does not assign to the builder: while the project lead is planned, idle or at work, its notice is delivered as a waking item (`builder_issues::create`), so it starts a turn, or the next turn after the one running. While the project lead holds a wait, the notice joins the inbox without ending the wait, and the end of the wait gives it with the items that ended it. The daemon writes the edit summary to the thread. Reflection counts direct builder comments as steering and excludes these automatic summaries. A passive edit can join a running worker turn or a turn started by another item. It cannot wake a held wait.
