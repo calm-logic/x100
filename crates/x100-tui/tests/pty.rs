@@ -204,9 +204,12 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     x.wait_for("the Agents tab", |s| s.contains("Enter opens its thread."));
     open_row(&mut x, "Migrations");
     let text = x.wait_for("Migrations' thread", |s| {
-        s.contains("Ended · 0/1 agents active") && s.contains("↳ Input")
+        s.contains(" · ended") && s.contains("↳ Input")
     });
-    assert!(text.contains("↳ Input"), "{text}");
+    assert!(
+        !text.contains("agents active"),
+        "the thread has no foot: {text}"
+    );
     capture("agent-thread", &text);
     x.send("w");
     let text = x.wait_for("its waits", |s| s.lines().any(|l| l.trim() == "WAITING"));

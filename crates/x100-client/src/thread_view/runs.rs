@@ -4,8 +4,7 @@ use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::id::{RunId, TaskId};
 use x100_core::run::{Lease, LeaseStart, RunPurpose};
 use x100_core::thread::{
-    ActionBlock, Block, Capture, Partial, Step, SubEnd, Subagent, ThreadInfo, ThreadKey,
-    ThreadState, View,
+    ActionBlock, Capture, Partial, Step, SubEnd, Subagent, ThreadInfo, ThreadKey, ThreadState,
 };
 use x100_core::time::Timestamp;
 
@@ -189,6 +188,7 @@ pub struct Header {
     pub task: Option<(TaskId, String)>,
     pub model: String,
     pub status: &'static str,
+    pub partial: Option<String>,
 }
 
 impl Header {
@@ -208,6 +208,12 @@ impl Header {
 
 pub fn header(p: &ProjectState, d: &DaemonState, info: &ThreadInfo) -> Header {
     let status = run_state(info);
+    let partial = match &info.capture {
+        Capture::Partial { why } => {
+            Some(format!("This capture is partial: {}.", partial_words(why)))
+        }
+        Capture::Whole => None,
+    };
     if info.key.is_child() {
         return Header {
             title: info
@@ -223,6 +229,7 @@ pub fn header(p: &ProjectState, d: &DaemonState, info: &ThreadInfo) -> Header {
                 .collect::<Vec<_>>()
                 .join(" \u{b7} "),
             status,
+            partial,
         };
     }
     let fallback = run_title(p, info);
@@ -244,57 +251,6 @@ pub fn header(p: &ProjectState, d: &DaemonState, info: &ThreadInfo) -> Header {
         task,
         model: model_line(info, info.harness.map(|h| words::harness(d, h))),
         status,
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Foot {
-    pub waiting: Option<String>,
-    pub active: usize,
-    pub total: usize,
-    pub partial: Option<String>,
-}
-
-impl Foot {
-    pub fn count(&self) -> String {
-        format!("{}/{}", self.active, self.total)
-    }
-}
-
-pub fn foot(info: &ThreadInfo, view: &View) -> Foot {
-    let live = live(info);
-    let subs: Vec<&Subagent> = view
-        .blocks
-        .iter()
-        .filter_map(|b| match b {
-            Block::Subagent(s) => Some(s),
-            _ => None,
-        })
-        .collect();
-    let going = subs
-        .iter()
-        .filter(|s| sub_state(s, live) == SubState::Working)
-        .count();
-    let waiting = match (info.state, info.key.is_child()) {
-        (ThreadState::Running | ThreadState::Idle, _) if going == 1 => {
-            Some("Waiting on a subagent".to_owned())
-        }
-        (ThreadState::Running | ThreadState::Idle, _) if going > 1 => {
-            Some(format!("Waiting on {going} subagents"))
-        }
-        (ThreadState::Running, _) => Some("Working".to_owned()),
-        (ThreadState::Idle, _) => Some("Waiting for its next turn".to_owned()),
-        (ThreadState::Failed, _) => Some("Failed".to_owned()),
-        (ThreadState::Ended | ThreadState::Unknown, _) => Some("Ended".to_owned()),
-    };
-    let partial = match &info.capture {
-        Capture::Partial { why } => Some(partial_words(why)),
-        Capture::Whole => None,
-    };
-    Foot {
-        waiting,
-        active: usize::from(live) + going,
-        total: 1 + subs.len(),
         partial,
     }
 }

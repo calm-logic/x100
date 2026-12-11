@@ -1,6 +1,7 @@
 use super::*;
 use crate::fixtures::{info, run_item};
 use serde_json::Value;
+use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::thread::{ItemBody, Pos, SubEnd, ThreadItem, ThreadKind, ThreadState, Visibility};
 use x100_core::time::Timestamp;
 
@@ -290,7 +291,7 @@ fn the_runs_going_come_first_in_the_order_they_started_and_the_newest_going_is_c
 }
 
 #[test]
-fn the_foot_says_what_a_live_thread_waits_on_and_counts_the_agents_in_it() {
+fn a_subagent_works_while_its_parent_lives_and_is_unfinished_after() {
     let v = view(vec![
         ItemBody::SubagentStart {
             call: "a".into(),
@@ -313,15 +314,27 @@ fn the_foot_says_what_a_live_thread_waits_on_and_counts_the_agents_in_it() {
             how: SubEnd::Completed { summary: None },
         },
     ]);
-    let live = foot(&info(1, ThreadState::Running, 0), &v);
-    assert_eq!(live.waiting.as_deref(), Some("Waiting on a subagent"));
-    assert_eq!(live.count(), "2/3");
-    let over = foot(&info(1, ThreadState::Ended, 0), &v);
-    assert_eq!(over.waiting.as_deref(), Some("Ended"));
-    assert_eq!(over.count(), "0/3");
     let sub = v.subagent_of("a").unwrap();
     assert_eq!(sub_state(sub, true), SubState::Working);
     assert_eq!(sub_state(sub, false), SubState::Unfinished);
+}
+
+#[test]
+fn a_partial_capture_is_said_in_the_header_and_a_whole_one_says_nothing() {
+    let (p, d) = (ProjectState::default(), DaemonState::default());
+    let mut whole = info(1, ThreadState::Ended, 0);
+    assert_eq!(header(&p, &d, &whole).partial, None);
+    whole.capture = x100_core::thread::Capture::Partial {
+        why: vec![x100_core::thread::Partial::SummaryOnly],
+    };
+    assert_eq!(
+        header(&p, &d, &whole).partial.as_deref(),
+        Some("This capture is partial: only its summary was captured.")
+    );
+    assert!(
+        !header(&p, &d, &whole).line().contains("partial"),
+        "the header's one line stays short"
+    );
 }
 
 #[test]

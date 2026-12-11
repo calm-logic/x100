@@ -28,6 +28,9 @@ pub fn header(c: &Ctx, t: &ThreadUi) -> Vec<Line<'static>> {
             clip(&h.line(), c.width),
             crate::page::BOLD,
         )]));
+        if let Some(why) = &h.partial {
+            out.push(spans(vec![span(clip(why, c.width), WARN)]));
+        }
     }
     if !t.path().is_empty() {
         let mut trail = vec![span("Thread ", DIM)];
@@ -118,18 +121,9 @@ pub(super) fn timeline(c: &Ctx, t: &ThreadUi, lead_chat: bool) -> Page {
             item(&mut page, c, t, &shown, live);
         }
     }
-    if let Some(info) = info {
-        let foot = tv::foot(info, view);
+    if info.is_some() && t.has_terminal(&runs) && !key.is_child() {
         page.blank();
-        if let Some(why) = &foot.partial {
-            page.styled(format!("This capture is partial: {why}."), WARN);
-        }
-        if let Some(waiting) = &foot.waiting {
-            page.styled(format!("{waiting} · {} agents active", foot.count()), DIM);
-        }
-        if t.has_terminal(&runs) && !key.is_child() {
-            page.styled("R shows the raw terminal", DIM);
-        }
+        page.styled("R shows the raw terminal", DIM);
     }
     page
 }

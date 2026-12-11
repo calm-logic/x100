@@ -816,12 +816,6 @@ impl ThreadPane {
             .collect()
     }
 
-    pub fn foot(&self, cx: &gpui::App) -> Option<tv::Foot> {
-        let info = self.controller.info(self.controller.loaded_key()?)?;
-        let _ = cx;
-        Some(tv::foot(info, self.controller.view()?))
-    }
-
     pub fn raw_terminal(&self) -> Option<Entity<TerminalView>> {
         self.raw.as_ref().map(|r| r.view.clone())
     }

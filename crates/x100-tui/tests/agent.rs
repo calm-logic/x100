@@ -150,7 +150,7 @@ fn work_key(o: &mut Open) -> String {
 }
 
 fn turn_shown(s: &str) -> bool {
-    s.contains("Waiting for its next turn") || s.contains("Ended · ")
+    s.contains(" · waiting") || s.contains(" · ended")
 }
 
 #[test]

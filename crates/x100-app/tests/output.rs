@@ -31,13 +31,9 @@ fn team(
 }
 
 fn turn_done(vcx: &mut VisualTestContext, pane: &Entity<ThreadPane>) -> bool {
-    let waiting = vcx.read(|cx| pane.read(cx).foot(cx).and_then(|f| f.waiting));
+    let title = vcx.read(|cx| pane.read(cx).title_text(cx));
     let worked = items(vcx, pane).iter().any(|i| i.kind == "work");
-    worked
-        && matches!(
-            waiting.as_deref(),
-            Some("Waiting for its next turn" | "Ended")
-        )
+    worked && title.is_some_and(|t| t.ends_with(" · waiting") || t.ends_with(" · ended"))
 }
 
 fn state(client: &Client, project: ProjectId) -> ProjectState {

@@ -17,8 +17,8 @@ pub use group::{
 };
 pub(crate) use runs::run_title;
 pub use runs::{
-    Foot, Header, Runs, SubState, action_line, foot, header, is_work, live, number, partial_words,
-    run_state, runs, step_words, sub_elapsed, sub_state, sub_title,
+    Header, Runs, SubState, action_line, header, is_work, live, number, partial_words, run_state,
+    runs, step_words, sub_elapsed, sub_state, sub_title,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]

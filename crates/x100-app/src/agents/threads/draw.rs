@@ -45,66 +45,82 @@ impl ThreadPane {
                 .text_color(theme::muted())
                 .child(select::label(text))
         };
+        let partial = header.partial.clone();
+        let row = div()
+            .debug_selector(|| "thread-header".into())
+            .flex_none()
+            .w_full()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .px(px(16.))
+            .py(px(8.))
+            .border_b_1()
+            .border_color(theme::line())
+            .text_size(px(theme::SMALL))
+            .whitespace_nowrap()
+            .child(
+                div()
+                    .debug_selector(|| "thread-title".into())
+                    .flex_none()
+                    .max_w(relative(0.6))
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme::text())
+                    .child(select::label(header.title)),
+            )
+            .children(header.task.map(|(task, code)| {
+                widgets::clickable("thread-task")
+                    .debug_selector(move || format!("thread-task-{place}"))
+                    .flex_none()
+                    .text_color(theme::link())
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(PaneEvent::OpenTask(task));
+                    }))
+                    .child(code)
+            }))
+            .when(!header.model.is_empty(), |d| {
+                d.child(
+                    div()
+                        .debug_selector(|| "thread-model".into())
+                        .flex_initial()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .text_color(theme::muted())
+                        .child(select::label(header.model)),
+                )
+            })
+            .child(part(header.status.to_owned()).debug_selector(|| "thread-status".into()))
+            .child(div().flex_1())
+            .when(raw, |d| {
+                d.child(
+                    widgets::icon_button("raw-terminal", "Raw terminal", raw_on)
+                        .debug_selector(|| "raw-terminal".into())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let on = !this.raw_on;
+                            this.set_raw(on, cx);
+                        }))
+                        .child(crate::chat::icons::drawn(TERMINAL, 15.)),
+                )
+            });
         Some(
             div()
-                .debug_selector(|| "thread-header".into())
                 .flex_none()
                 .w_full()
                 .flex()
-                .items_center()
-                .gap(px(8.))
-                .px(px(16.))
-                .py(px(8.))
-                .border_b_1()
-                .border_color(theme::line())
-                .text_size(px(theme::SMALL))
-                .whitespace_nowrap()
-                .child(
+                .flex_col()
+                .child(row)
+                .children(partial.map(|why| {
                     div()
-                        .debug_selector(|| "thread-title".into())
-                        .flex_none()
-                        .max_w(relative(0.6))
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme::text())
-                        .child(select::label(header.title)),
-                )
-                .children(header.task.map(|(task, code)| {
-                    widgets::clickable("thread-task")
-                        .debug_selector(move || format!("thread-task-{place}"))
-                        .flex_none()
-                        .text_color(theme::link())
-                        .on_click(cx.listener(move |_, _, _, cx| {
-                            cx.emit(PaneEvent::OpenTask(task));
-                        }))
-                        .child(code)
+                        .debug_selector(|| "thread-partial".into())
+                        .px(px(16.))
+                        .py(px(4.))
+                        .text_size(px(theme::TINY))
+                        .text_color(theme::ask())
+                        .child(select::label(why))
                 }))
-                .when(!header.model.is_empty(), |d| {
-                    d.child(
-                        div()
-                            .debug_selector(|| "thread-model".into())
-                            .flex_initial()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .text_color(theme::muted())
-                            .child(select::label(header.model)),
-                    )
-                })
-                .child(part(header.status.to_owned()).debug_selector(|| "thread-status".into()))
-                .child(div().flex_1())
-                .when(raw, |d| {
-                    d.child(
-                        widgets::icon_button("raw-terminal", "Raw terminal", raw_on)
-                            .debug_selector(|| "raw-terminal".into())
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let on = !this.raw_on;
-                                this.set_raw(on, cx);
-                            }))
-                            .child(crate::chat::icons::drawn(TERMINAL, 15.)),
-                    )
-                })
                 .into_any_element(),
         )
     }
@@ -183,61 +199,6 @@ impl ThreadPane {
                             .into_any_element()
                     };
                     sep.into_iter().chain(Some(crumb))
-                }))
-                .into_any_element(),
-        )
-    }
-
-    fn foot_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let foot = self.foot(cx)?;
-        let waiting = foot.waiting.clone()?;
-        Some(
-            div()
-                .debug_selector(|| "thread-foot".into())
-                .flex_none()
-                .w_full()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(px(6.))
-                .px(px(16.))
-                .py(px(8.))
-                .text_size(px(theme::SMALL))
-                .text_color(theme::muted())
-                .child(
-                    div()
-                        .w_full()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .child(
-                            div()
-                                .debug_selector(|| "thread-waiting".into())
-                                .child(select::label(waiting)),
-                        )
-                        .child(div().flex_1())
-                        .child(
-                            div()
-                                .debug_selector(|| "thread-count".into())
-                                .flex()
-                                .items_center()
-                                .gap(px(5.))
-                                .px(px(10.))
-                                .py(px(3.))
-                                .rounded_full()
-                                .bg(theme::raised())
-                                .text_color(theme::body())
-                                .child("\u{263a}")
-                                .child(foot.count()),
-                        ),
-                )
-                .children(foot.partial.map(|why| {
-                    div()
-                        .debug_selector(|| "thread-partial".into())
-                        .w_full()
-                        .text_size(px(theme::TINY))
-                        .text_color(theme::ask())
-                        .child(select::label(format!("This capture is partial: {why}.")))
                 }))
                 .into_any_element(),
         )
@@ -919,6 +880,5 @@ impl Render for ThreadPane {
             )
             .children(self.crumbs(cx))
             .child(body)
-            .children(if self.raw_on { None } else { self.foot_row(cx) })
     }
 }
