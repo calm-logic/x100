@@ -29,17 +29,6 @@ stop() {
 }
 trap stop EXIT
 
-within() {
-  local limit=$1 what=$2
-  shift 2
-  for _ in $(seq "$limit"); do
-    "$@" && return
-    sleep 0.25
-  done
-  echo "capture-cards: $what never happened" >&2
-  exit 1
-}
-
 mkdir -p "$work/scripts"
 cp "$here/cards.toml" "$work/scripts/fake.toml"
 "$bin/x100d" --data-dir "$work/data" --projects-root "$work/projects" --scripts-dir "$work/scripts" \
@@ -78,52 +67,15 @@ within 240 "Grove's answer" answered "$grove" "Noted."
 x100 pause --project "$grove" >/dev/null
 within 120 "Grove's pause" waits "$grove" "Paused "
 
-window() {
-  for w in $(xwininfo -root -tree | grep '"x100' | awk '{print $1}'); do
-    if [[ $(xprop -id "$w" _NET_WM_PID | awk '{print $3}') == "$app" ]] &&
-      xwininfo -id "$w" | grep -q IsViewable; then
-      echo "$w"
-      return
-    fi
-  done
-}
-shown() { [[ -n $(window) ]]; }
-grab() { xwd -root -silent -out "$work/$1.xwd"; }
-caret=400
-same() {
-  grab settle
-  local changed=$caret
-  [[ -f $work/before.xwd ]] && changed=$(cmp -l "$work/before.xwd" "$work/settle.xwd" | wc -l)
-  mv "$work/settle.xwd" "$work/before.xwd"
-  ((changed < caret))
-}
-settled() {
-  rm -f "$work/before.xwd"
-  within 480 "a settled screen" same
-}
 RUST_LOG=info "$bin/x100-app" --socket "$sock" >>"$work/app.log" 2>&1 &
 app=$!
-within 240 "the app's window" shown
-settled
-id=$(window)
-drive() { python3 -I "$here/xtest.py" "$id" "$@"; }
-shot() {
-  settled
-  grab "$1"
-  ffmpeg -loglevel error -y -i "$work/$1.xwd" "$out/$1.png"
-  echo "captured $out/$1.png"
-}
-click() {
-  drive move "$1" "$2"
-  settled
-  drive click "$1" "$2"
-}
+app_shown
 
 # The sidebar lists the projects in the order `x100 projects` prints them, a row every 41 pixels. A
-# project's number sits at the row's right, before its count of agents.
+# project's open count sits at the row's right end.
 row() { x100 projects | cut -f1 | grep -n "$1" | cut -d: -f1; }
 click 50 $((66 + 41 * ($(row "$orchard") - 1)))
 shot cards
-click 115 $((66 + 41 * ($(row "$meadow") - 1)))
+click 145 $((66 + 41 * ($(row "$meadow") - 1)))
 shot sidebar-count
 x100 waiting

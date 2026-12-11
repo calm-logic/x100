@@ -20,12 +20,7 @@ start_fake_app() {
   python3 -I "$here/run-uncontained.py" "$work/data/x100d.sock"
   RUST_LOG=info "$bin/x100-app" --socket "$work/data/x100d.sock" >"$work/app.log" 2>&1 &
   app=$!
-  until [[ -n $(app_window) ]]; do
-    kill -0 "$app" || exit 1
-    sleep 0.2
-  done
-  sleep 6
-  id=$(app_window)
+  app_shown
 }
 
 stop_fake_app() {
@@ -35,23 +30,4 @@ stop_fake_app() {
   rm -rf "$work"
 }
 
-app_window() {
-  local w
-  for w in $(xwininfo -root -tree | grep '"x100' | awk '{print $1}'); do
-    if [[ $(xprop -id "$w" _NET_WM_PID | awk '{print $3}') == "$app" ]] &&
-      xwininfo -id "$w" | grep -q IsViewable; then
-      echo "$w"
-      return
-    fi
-  done
-}
-
-drive() { python3 -I "$here/xtest.py" "$id" "$@"; }
-
-shot() {
-  xwd -id "$id" -silent -out "$work/$1.xwd"
-  ffmpeg -loglevel error -y -i "$work/$1.xwd" "$out/$1.png"
-  echo "captured $out/$1.png"
-}
-
-tab() { drive move "$1" 24 sleep 0.4 click "$1" 24 sleep "${2:-1.5}"; }
+tab() { click "$1" 24; }

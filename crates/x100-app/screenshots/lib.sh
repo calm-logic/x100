@@ -54,3 +54,67 @@ request_spec() {
 brief_spec() {
   spec_file "$1" specs/brief.md $'# Brief\n\n## Launch\nA waitlist page for Fernleaf, a plant shop.\n'
 }
+
+# Drives the app's window and waits on it, each wait on a condition: within retries a check, and a
+# screen is settled once two grabs differ by no more than a caret. They read $app, the app's pid,
+# $id, its window (app_shown sets it), $work, the script's own folder, and $out, where PNGs go.
+within() {
+  local limit=$1 what=$2
+  shift 2
+  for _ in $(seq "$limit"); do
+    "$@" && return
+    sleep 0.25
+  done
+  echo "$(basename "$0"): $what never happened" >&2
+  exit 1
+}
+
+window() {
+  local w
+  for w in $(xwininfo -root -tree | grep '"x100' | awk '{print $1}'); do
+    if [[ $(xprop -id "$w" _NET_WM_PID | awk '{print $3}') == "$app" ]] &&
+      xwininfo -id "$w" | grep -q IsViewable; then
+      echo "$w"
+      return
+    fi
+  done
+}
+
+shown() { [[ -n $(window) ]]; }
+
+app_shown() {
+  within 240 "the app's window" shown
+  settled
+  id=$(window)
+}
+
+grab() { xwd -root -silent -out "$work/$1.xwd"; }
+
+caret=400
+same() {
+  grab settle
+  local changed=$caret
+  [[ -f $work/before.xwd ]] && changed=$(cmp -l "$work/before.xwd" "$work/settle.xwd" | wc -l)
+  mv "$work/settle.xwd" "$work/before.xwd"
+  ((changed < caret))
+}
+
+settled() {
+  rm -f "$work/before.xwd"
+  within 480 "a settled screen" same
+}
+
+drive() { python3 -I "$here/xtest.py" "$id" "$@"; }
+
+shot() {
+  settled
+  grab "$1"
+  ffmpeg -loglevel error -y -i "$work/$1.xwd" "$out/$1.png"
+  echo "captured $out/$1.png"
+}
+
+click() {
+  drive move "$1" "$2"
+  settled
+  drive click "$1" "$2"
+}

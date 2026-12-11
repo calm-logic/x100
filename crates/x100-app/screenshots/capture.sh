@@ -26,7 +26,7 @@ shot agent
 drive click 230 586 sleep 0.5 click 380 820 type "Forest greens." key Return sleep 8
 shot answered
 
-tab 710 3
+tab 710
 shot specs
 tab 773
 shot tasks
