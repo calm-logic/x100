@@ -1,7 +1,7 @@
 x100 · Fernleaf · 8 agents
  1 Chat(1)  2 Agents  3 Specs  4 Tasks  5 Budget  6 Log  7 Preview  8 Settings
 Write the schema migrations · T-007 · fake-fernleaf · fake-brief · medium · ended
-≡ A new run, a start pack, a new connection, 2 inputs, used 2 tools and took 1 x100 action ▾
+≡ A new run, a start pack, a new connection, 2 inputs, used 2 tools ▾
 
 
 

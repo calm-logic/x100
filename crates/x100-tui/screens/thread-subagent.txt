@@ -1,6 +1,6 @@
 x100 · strategies · 3 agents
  1 Chat•  2 Agents  3 Specs  4 Tasks•  5 Budget  6 Log•  7 Preview  8 Settings
-Strategy B · T-004 · fake-two-runs · fake-small · low · running
+Strategy B · T-004 · fake-two-runs · fake-small · low · waiting
 Thread Run 2 › Subagent · look at the hash   Esc goes back
 
 Nov 11, 3:00am

@@ -17,11 +17,16 @@ USAGE WINDOWS
 QUEUED
   Nothing is waiting for capacity.
 
+MACHINE
+  local: 3 of 16 connections live
+  Memory        [███░░░░░░░░░░░░░░░░░] 25.3 GB free of 31.2 GB, floor 2.0 GB
+  Disk          [██████████████████░░] 80.9 GB free of 1006.9 GB, floor 50.0 GB
+
 SPEND PER AGENT
   Lead             $0.05
   Backend          $0.02
-  Frontend         $0.02
   Frontend         $0.01
+  Frontend         $0.02
   Migrations       <$0.01
   Product          $0.02
   Research         <$0.01
@@ -31,10 +36,5 @@ SPEND PER AGENT
   Review of T-007  $0.00
   Review of T-008  $0.00
   Tech             $0.07
-
-
-
-
-
 
 b project budget · e lead budget  ·  Tab next · p projects · q quits

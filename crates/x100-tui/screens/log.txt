@@ -16,7 +16,7 @@ h: show housekeeping
 11 Nov 09:00:00  x100             Cancelled the deadline of Lead's wait
 11 Nov 09:00:00  x100             Lead's wait on its inbox ended: something reached it
 11 Nov 09:00:00  x100             Lead was given the verdict on “Build the site”
-11 Nov 09:00:00  x100             Merged branch x100/agt_01M74XBRM02143B1D9748J772R-run_01M74XBRM0SBEN4HCYW26RHVTY
+11 Nov 09:00:00  x100             Merged branch x100/agt_01M74XBRM0D7TETR6BPZACK1JR-run_01M74XBRM0Y98SD4AM9QHPBBBJ
 11 Nov 09:00:00  x100             Merged the work on “Build the site”
 11 Nov 09:00:00  Lead             Completed: merge the work on “Build the site” (low risk, by rule [merge.branch]). Lands one ac…
 11 Nov 09:00:00  Review of T-002  Approved the work on “Build the site”

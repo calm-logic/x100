@@ -8,16 +8,16 @@ Nov 11, 3:00am
 
 Nov 11, 3:00am
   Reading the brief, then a team.
-↗ Delegated Build the site ›
-›_ Took 1 x100 action ▾
-↗ Delegated Write the PRD ›
-≡ A start pack, a new connection, 3 inputs, used 5 tools and took 1 x100 action ▾
+≡ 2 delegations, used 5 tools and took 2 x100 actions, a start pack, a new connection, 3 inputs ▾
 
 Nov 11, 3:00am
   Fernleaf it is: a waitlist page for a plant shop.
 
 Nov 11, 3:00am  (asks you)
   Forest greens or ocean blues?
+
+
+
 
 
 
