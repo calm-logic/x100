@@ -30,9 +30,15 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     The picker's long first line had pushed its close button out of the picker, where a click only closed it as a
     click outside; it wraps now.
   - The pty test waits for every string it asserts and for "3 Specs" before pressing 3.
-  - x100d's `expose` and `terminal` failures pass alone on 2b33ef5f and on the branch; `needs_leases
-    a_refusal_that_persists…` failed alone once on 2b33ef5f and passed alone on c823343d and on the branch, with the
-    same x100d code (x100d's sources do not use x100-client): a timing failure in the key-refused retry, not traced.
+  - x100d's `expose` and `terminal` failures pass alone on 2b33ef5f and on the branch. `needs_leases
+    a_refusal_that_persists…` assumed the next try comes within five minutes of the limit. A failed try's next one is
+    due a backoff after the try ended (`retry::Schedule::ended`), and the fake clock stands still until the test moves
+    it: when the two tries made at the limit had not ended before the test moved the clock five minutes on, they
+    ended then, and the next try was due 160 s after that. Moving the clock while they run fails three times in
+    three. The test now waits for those tries to end while the clock is at the limit, then moves to the limit plus
+    the real wait after a fourth failed try, 160 s; at 159 s it fails. UI1 changed only the test's own pace through
+    the client, not the daemon. `a_harness_card_stays_open_across_a_restart_and_settles_once` also moves five minutes
+    on after the limit, across a restart whose tries it does not count; it has not failed and is left as it was.
   - Screenshots retaken and looked at: capture.sh, agent pages, cards, threads, review, icons, questions, access,
     chat-pick, roadmap, stale, reuse, reflection, daemon-settings, fix-subagents, tasks-view and activity, whose
     clicks moved with the new layout; the terminal's screens and `tui-*.png`. capacity's and dogfood's shots are not

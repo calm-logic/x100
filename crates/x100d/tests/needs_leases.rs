@@ -295,6 +295,7 @@ async fn a_key_refused_once_is_tried_again_and_cleared_with_no_one_and_the_lead_
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_refusal_that_persists_reaches_the_builder_after_the_limit_and_clears_by_itself() {
+    const AFTER_THE_FOURTH_FAILED_TRY: Duration = Duration::from_secs(160);
     let refused = fail("key_refused");
     let rig = Rig::start_on("refused", &refused, &refused, args).await;
     let (cheap, dear) = (harness_of(&rig, CHEAP), harness_of(&rig, DEAR));
@@ -322,6 +323,8 @@ async fn a_refusal_that_persists_reaches_the_builder_after_the_limit_and_clears_
     assert_eq!(told(&rig, cheap).await, (1, 0, vec![]), "no line per try");
 
     rig.clock_to(since + KEY_REFUSED_LIMIT).await;
+    n += 2;
+    tried(&rig, n).await;
     let items = until_listed(&rig, "both harnesses are listed", |items| {
         (items.len() == 2).then(|| items.to_vec())
     })
@@ -368,7 +371,7 @@ async fn a_refusal_that_persists_reaches_the_builder_after_the_limit_and_clears_
     }
 
     write_turns(&rig.env, CHEAP, ANSWER);
-    rig.clock_to(since + KEY_REFUSED_LIMIT + Duration::from_secs(5 * 60))
+    rig.clock_to(since + KEY_REFUSED_LIMIT + AFTER_THE_FOURTH_FAILED_TRY)
         .await;
     rig.until("the project lead reads the message and answers", |p| {
         chat_says_any(p, "Heard.").then_some(())
