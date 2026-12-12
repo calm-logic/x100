@@ -204,8 +204,11 @@ impl Render for Picker {
                     .flex()
                     .items_center()
                     .justify_between()
+                    .gap(px(8.))
                     .child(
                         div()
+                            .flex_1()
+                            .min_w_0()
                             .text_size(px(theme::TINY))
                             .text_color(theme::muted())
                             .child(

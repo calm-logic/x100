@@ -286,9 +286,14 @@ fn a_run_whose_agent_has_build_output_names_it_at_the_end_of_its_tree_row() {
 
 fn delegated_rows(o: &mut Open) -> Vec<(usize, ThreadKey)> {
     let pane = o.chat_pane();
-    pump_until(&mut o.vcx, "the lead's delegations are drawn", |vcx| {
-        vcx.read(|cx| pane.read(cx).delegated_runs().len() >= 2)
-    });
+    pump_until(
+        &mut o.vcx,
+        "the lead's delegations are drawn in its opened folds",
+        |vcx| {
+            open_folds(vcx, &pane);
+            vcx.read(|cx| pane.read(cx).delegated_runs().len() >= 2)
+        },
+    );
     o.vcx.read(|cx| pane.read(cx).delegated_runs())
 }
 

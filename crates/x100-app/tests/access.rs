@@ -88,6 +88,13 @@ fn a_folder_picked_with_at_is_the_leads_in_its_first_turn_and_taken_back_from_se
         input_before, input_after,
         "opening the picker does not displace the composer input"
     );
+    let picker = bounds(&mut vcx, "picker").expect("the picker");
+    let close = bounds(&mut vcx, "picker-close").expect("its close");
+    assert!(
+        picker.contains(&close.origin) && picker.contains(&close.bottom_right()),
+        "the close button is inside the picker, not pushed out by its long first line: \
+         {close:?} in {picker:?}"
+    );
     icon_with_tip(&mut vcx, "picker-close", "Close");
     click(&mut vcx, "picker-close");
     pump_until(&mut vcx, "the picker closes", |vcx| {
