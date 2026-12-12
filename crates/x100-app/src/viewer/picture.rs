@@ -25,6 +25,39 @@ impl Picture {
     }
 }
 
+pub async fn load(
+    client: x100_client::Client,
+    target: crate::found::FileTarget,
+    background: gpui::BackgroundExecutor,
+) -> Result<Picture, String> {
+    use crate::found::FileTarget;
+    let (name, media_type, bytes) = match target {
+        FileTarget::Repo { project, found, .. } => {
+            let read = client
+                .request(x100_proto::ReadPath {
+                    project,
+                    path: found.path,
+                    from: found.from,
+                    offset: 0,
+                })
+                .await
+                .map_err(|e| super::refusal(&e))?;
+            (read.path, read.media_type, read.data.0)
+        }
+        FileTarget::Upload { project, file } => {
+            let (file, bytes) = client
+                .read_file(project, file)
+                .await
+                .map_err(|e| super::refusal(&e))?;
+            let sniffed = x100_core::repo_file::sniff(&file.name, &bytes);
+            (file.name, sniffed.media_type.to_owned(), bytes)
+        }
+    };
+    background
+        .spawn(async move { decode(&name, &media_type, &bytes) })
+        .await
+}
+
 const SVG_SCALE: f32 = 2.;
 const LARGEST: u32 = 8192;
 

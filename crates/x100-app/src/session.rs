@@ -98,6 +98,8 @@ pub struct Session {
     made: std::time::Instant,
     found: std::cell::RefCell<crate::found::Found>,
     lightbox: Option<Entity<crate::lightbox::Lightbox>>,
+    pictures:
+        HashMap<crate::found::FileTarget, Option<Result<crate::viewer::picture::Picture, String>>>,
     _pump: Task<()>,
     _finder: Task<()>,
 }
@@ -237,6 +239,7 @@ impl Session {
             made: std::time::Instant::now(),
             found: std::cell::RefCell::new(found),
             lightbox: None,
+            pictures: HashMap::new(),
             _pump: pump,
             _finder: finder,
         }
@@ -508,6 +511,34 @@ impl Session {
     pub fn upload_ref(&self, project: ProjectId, file: FileId) -> crate::markdown::Ref {
         let target = crate::found::FileTarget::Upload { project, file };
         crate::markdown::Ref::Path(self.found.borrow_mut().intern(target))
+    }
+
+    pub fn picture(
+        &mut self,
+        target: &crate::found::FileTarget,
+        cx: &mut Context<Self>,
+    ) -> Option<crate::viewer::picture::Picture> {
+        match self.pictures.get(target) {
+            Some(Some(Ok(picture))) => return Some(picture.clone()),
+            Some(_) => return None,
+            None => {}
+        }
+        self.pictures.insert(target.clone(), None);
+        let (client, target) = (self.client.clone(), target.clone());
+        cx.spawn(async move |this, cx| {
+            let loaded = crate::viewer::picture::load(
+                client,
+                target.clone(),
+                cx.background_executor().clone(),
+            )
+            .await;
+            let _ = this.update(cx, |s, cx| {
+                s.pictures.insert(target, Some(loaded));
+                cx.emit(SessionEvent::Preview);
+            });
+        })
+        .detach();
+        None
     }
 
     pub fn lightbox(&self) -> Option<Entity<crate::lightbox::Lightbox>> {

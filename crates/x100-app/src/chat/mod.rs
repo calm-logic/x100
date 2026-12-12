@@ -5,6 +5,7 @@ pub mod model_picker;
 pub mod opening;
 mod pick;
 mod start;
+pub(crate) mod thumbs;
 
 use crate::agents::{PaneEvent, ThreadPane};
 use crate::dock::Dock;

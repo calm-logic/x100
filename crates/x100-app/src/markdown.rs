@@ -453,6 +453,30 @@ impl Markdown {
         &self.blocks
     }
 
+    pub fn path_refs(&self) -> Vec<u32> {
+        let mut found = Vec::new();
+        let mut add = |inline: &Inline| {
+            for (_, link) in &inline.links {
+                if let Link::Ref(Ref::Path(id)) = link
+                    && !found.contains(id)
+                {
+                    found.push(*id);
+                }
+            }
+        };
+        for block in &self.blocks {
+            match block {
+                Block::Heading(_, i) | Block::Paragraph(i) | Block::Quote(i) => add(i),
+                Block::Item { body, .. } => add(body),
+                Block::Table { head, rows } => {
+                    head.iter().chain(rows.iter().flatten()).for_each(&mut add)
+                }
+                Block::Code(_) | Block::Rule => {}
+            }
+        }
+        found
+    }
+
     pub fn render(&self, id: &SharedString) -> AnyElement {
         self.draw(id, None, list_item)
     }

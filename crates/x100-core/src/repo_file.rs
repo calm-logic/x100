@@ -113,6 +113,10 @@ pub fn sniff(name: &str, head: &[u8]) -> Sniffed {
     }
 }
 
+pub fn named_image(name: &str) -> bool {
+    ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp"].contains(&extension(name).as_str())
+}
+
 fn extension(name: &str) -> String {
     let base = name.rsplit('/').next().unwrap_or(name);
     base.rsplit_once('.')
@@ -254,6 +258,8 @@ mod tests {
         );
         assert_eq!(FileKind::Other.cap(), 0);
         assert!(FileKind::Csv.paged() && !FileKind::Pdf.paged());
+        assert!(named_image("docs/Shot.PNG") && named_image("a/logo.svg"));
+        assert!(!named_image("main.rs") && !named_image(".png"));
     }
 
     #[test]

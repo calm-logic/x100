@@ -185,6 +185,7 @@ impl ThreadPane {
                     this.markdown.clear();
                     return cx.notify();
                 }
+                SessionEvent::Preview => return cx.notify(),
                 _ => return,
             };
             let parts = match change {

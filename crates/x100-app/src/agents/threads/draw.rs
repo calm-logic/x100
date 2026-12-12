@@ -224,16 +224,16 @@ impl ThreadPane {
                 let from = crate::refs::from_key(self.shown_key(cx).as_ref());
                 let parsed = crate::refs::parse(&self.session, self.project, from, &post.text, cx);
                 let md = parsed.render_with_refs(&id, self.on_ref(cx));
-                let previews = post
-                    .files
-                    .iter()
-                    .map(|file| {
-                        let image = self.session.update(cx, |s, cx| {
-                            s.image(self.project, file.id, &file.media_type, cx)
-                        });
-                        crate::chat::attach::preview(file, image)
-                    })
-                    .collect::<Vec<_>>();
+                let on_ref = self.on_ref(cx);
+                let previews = crate::chat::thumbs::strip(
+                    &self.session,
+                    self.project,
+                    &key,
+                    &parsed,
+                    &post.files,
+                    on_ref,
+                    cx,
+                );
                 let (session, project) = (self.session.clone(), self.project);
                 let block = crate::thread::message_block(post.builder())
                     .children(post.label().map(|label| {
@@ -295,7 +295,17 @@ impl ThreadPane {
             Item::Message { at, text } => {
                 let id: SharedString = format!("message-{key}").into();
                 let on_ref = self.on_ref(cx);
-                let md = self.markdown(&key, &text, cx).render_with_refs(&id, on_ref);
+                let parsed = self.markdown(&key, &text, cx).clone();
+                let md = parsed.render_with_refs(&id, on_ref.clone());
+                let thumbs = crate::chat::thumbs::strip(
+                    &self.session,
+                    self.project,
+                    &key,
+                    &parsed,
+                    &[],
+                    on_ref,
+                    cx,
+                );
                 let hover = crate::thread::Hover {
                     id: format!("{i}").into(),
                     at,
@@ -303,7 +313,9 @@ impl ThreadPane {
                     builder: false,
                 };
                 crate::thread::hovered(
-                    crate::thread::message_block(false).child(md),
+                    crate::thread::message_block(false)
+                        .child(md)
+                        .children(thumbs),
                     hover,
                     &self.copied,
                     cx,
