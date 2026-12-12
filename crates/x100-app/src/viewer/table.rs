@@ -156,7 +156,7 @@ mod tests {
     #[test]
     fn a_column_is_as_wide_as_what_it_holds_within_limits() {
         let t = parse(
-            b"name,count\nAda Lovelace of the long name that goes on and on and on,3\n",
+            b"name,n\nAda Lovelace of the long name that goes on and on and on,3\n",
             false,
             true,
         )

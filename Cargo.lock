@@ -9357,7 +9357,6 @@ name = "x100-app"
 version = "0.1.0-dev"
 dependencies = [
  "alacritty_terminal",
- "csv",
  "dirs",
  "env_logger",
  "gpui",
@@ -9411,6 +9410,7 @@ dependencies = [
 name = "x100-client"
 version = "0.1.0-dev"
 dependencies = [
+ "csv",
  "jiff",
  "serde_json",
  "strip-ansi-escapes",
