@@ -1,124 +1,56 @@
-use std::io::{Read, Write};
-use std::process::Stdio;
+use std::collections::HashMap;
 
-use super::{Git, command, name_ok};
-use crate::error::io;
-use crate::{Error, Result};
+use super::{Git, name_ok, run, run_raw};
+use crate::Result;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Blob {
-    Found { size: u64, data: Vec<u8> },
-    OutsideLink,
-    Missing,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Entry {
+    File { size: u64 },
+    Link,
+    Dir,
 }
 
 impl Git {
-    pub fn blob(&self, rev: &str, path: &str) -> Result<Blob> {
-        Ok(self
-            .cat(rev, std::slice::from_ref(&path.to_owned()), true)?
-            .pop()
-            .unwrap_or(Blob::Missing))
-    }
-
-    pub fn blobs_exist(&self, rev: &str, paths: &[String]) -> Result<Vec<Blob>> {
-        self.cat(rev, paths, false)
-    }
-
-    fn cat(&self, rev: &str, paths: &[String], with_data: bool) -> Result<Vec<Blob>> {
+    pub fn entries(&self, rev: &str, paths: &[String]) -> Result<HashMap<String, Entry>> {
         self.sync_in();
         name_ok(rev)?;
-        let asked: Vec<&String> = paths.iter().filter(|p| sendable(p)).collect();
-        let mode = if with_data {
-            "--batch"
-        } else {
-            "--batch-check"
-        };
-        let mut c = command(
-            &self.project,
-            ["cat-file", mode, "--follow-symlinks"],
-            &[],
-        );
-        c.stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        let mut child = c.spawn().map_err(io(&self.project))?;
-        let mut stdin = child.stdin.take().expect("piped");
-        let input: String = asked.iter().map(|p| format!("{rev}:{p}\n")).collect();
-        let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
-        let mut out = Vec::new();
-        child
-            .stdout
-            .take()
-            .expect("piped")
-            .read_to_end(&mut out)
-            .map_err(io(&self.project))?;
-        let _ = writer.join();
-        child.wait().map_err(io(&self.project))?;
-        let mut answers = parse(&out, asked.len(), with_data)?.into_iter();
-        Ok(paths
+        let asked: Vec<&String> = paths
             .iter()
-            .map(|p| {
-                if sendable(p) {
-                    answers.next().unwrap_or(Blob::Missing)
-                } else {
-                    Blob::Missing
-                }
+            .filter(|p| !p.is_empty() && !p.starts_with('-') && !p.contains('\0'))
+            .collect();
+        if asked.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let mut args = vec!["ls-tree", "-z", "-l", "--full-tree", rev, "--"];
+        args.extend(asked.iter().map(|p| p.as_str()));
+        let o = run(&self.project, &args, &[])?;
+        Ok(o.stdout
+            .split(|b| *b == 0)
+            .filter_map(|line| {
+                let line = std::str::from_utf8(line).ok()?;
+                let (meta, path) = line.split_once('\t')?;
+                let mut words = meta.split_whitespace();
+                let (mode, _, _, size) =
+                    (words.next()?, words.next()?, words.next()?, words.next()?);
+                let entry = match mode {
+                    "120000" => Entry::Link,
+                    "040000" => Entry::Dir,
+                    "100644" | "100755" => Entry::File {
+                        size: size.parse().ok()?,
+                    },
+                    _ => return None,
+                };
+                Some((path.to_owned(), entry))
             })
             .collect())
     }
-}
 
-fn sendable(path: &str) -> bool {
-    !path.is_empty() && !path.contains(['\n', '\0'])
-}
-
-fn parse(out: &[u8], count: usize, with_data: bool) -> Result<Vec<Blob>> {
-    let mut found = Vec::with_capacity(count);
-    let mut at = 0;
-    let bad = || Error::Git {
-        args: "cat-file --follow-symlinks".into(),
-        said: "an answer git does not give".into(),
-    };
-    let line = |at: &mut usize| -> Option<String> {
-        let end = out[*at..].iter().position(|b| *b == b'\n')? + *at;
-        let text = String::from_utf8_lossy(&out[*at..end]).into_owned();
-        *at = end + 1;
-        Some(text)
-    };
-    while found.len() < count {
-        let head = line(&mut at).ok_or_else(bad)?;
-        let words: Vec<&str> = head.split(' ').collect();
-        let size = |w: &str| w.parse::<u64>().map_err(|_| bad());
-        let blob = match words.as_slice() {
-            [_, "missing"] | [_, "ambiguous"] => Blob::Missing,
-            ["symlink" | "dangling" | "loop" | "notdir", n] => {
-                let n = size(n)? as usize;
-                at += n + 1;
-                if words[0] == "symlink" {
-                    Blob::OutsideLink
-                } else {
-                    Blob::Missing
-                }
-            }
-            [_, kind, n] => {
-                let n = size(n)?;
-                let data = if with_data {
-                    let end = at + n as usize;
-                    let data = out.get(at..end).ok_or_else(bad)?.to_vec();
-                    at = end + 1;
-                    data
-                } else {
-                    Vec::new()
-                };
-                if *kind == "blob" {
-                    Blob::Found { size: n, data }
-                } else {
-                    Blob::Missing
-                }
-            }
-            _ => return Err(bad()),
-        };
-        found.push(blob);
+    pub fn blob(&self, rev: &str, path: &str) -> Result<Option<Vec<u8>>> {
+        self.sync_in();
+        name_ok(rev)?;
+        name_ok(path)?;
+        let spec = format!("{rev}:{path}");
+        let o = run_raw(&self.project, ["cat-file", "blob", &spec], &[])?;
+        Ok(o.status.success().then_some(o.stdout))
     }
-    Ok(found)
 }

@@ -16,7 +16,7 @@ use x100_core::project::{Added, Opened};
 
 use crate::error::{Error, Result, io};
 
-pub use blob::Blob;
+pub use blob::Entry;
 pub use branch::MergeOutcome;
 pub use private::{Private, Synced};
 pub use review::{DiffPage, Landed, Prepared};

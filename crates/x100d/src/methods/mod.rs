@@ -7,6 +7,7 @@ mod decision;
 mod files;
 mod harnesses;
 mod integrations;
+mod paths;
 mod projects;
 mod shelf;
 mod steer;
@@ -109,6 +110,8 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::ReadTaskTimes(p) => out(daemon::task_times(hub, p).await),
         Call::UploadFile(p) => out(files::upload(hub, p).await),
         Call::ReadFile(p) => out(files::read(hub, p).await),
+        Call::ReadPath(p) => out(paths::read(hub, p).await),
+        Call::FindPaths(p) => out(paths::find(hub, p).await),
         Call::RemoveFile(p) => out(files::remove(hub, p).await),
         Call::CancelJob(p) => out(agents::cancel_job(hub, p).await),
         Call::DecideAction(p) => out(agents::decide(hub, p).await),

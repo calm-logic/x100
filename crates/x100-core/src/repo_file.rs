@@ -24,9 +24,11 @@ pub enum FileKind {
 impl FileKind {
     pub fn cap(self) -> u64 {
         match self {
-            FileKind::Text | FileKind::Markdown | FileKind::Csv | FileKind::Tsv | FileKind::Html => {
-                TEXT_PAGE
-            }
+            FileKind::Text
+            | FileKind::Markdown
+            | FileKind::Csv
+            | FileKind::Tsv
+            | FileKind::Html => TEXT_PAGE,
             FileKind::Image => IMAGE_CAP,
             FileKind::Pdf => PDF_CAP,
             FileKind::Other => 0,
@@ -210,6 +212,24 @@ pub fn relative(path: &str) -> Result<String, PathRefused> {
     Ok(joined)
 }
 
+pub fn follow(link: &str, target: &str) -> Result<String, PathRefused> {
+    if target.starts_with('/') {
+        return Err(PathRefused::Outside);
+    }
+    let mut parts: Vec<&str> = link.split('/').collect();
+    parts.pop();
+    for part in target.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop().ok_or(PathRefused::Outside)?;
+            }
+            name => parts.push(name),
+        }
+    }
+    relative(&parts.join("/"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -275,6 +295,21 @@ mod tests {
         ] {
             assert_eq!(relative(path).as_deref(), Ok(path), "{path}");
         }
+    }
+
+    #[test]
+    fn a_link_is_followed_inside_the_tree_and_refused_out_of_it_or_onto_credentials() {
+        assert_eq!(
+            follow("docs/readme", "../README.md").as_deref(),
+            Ok("README.md")
+        );
+        assert_eq!(follow("a/b/link", "c.txt").as_deref(), Ok("a/b/c.txt"));
+        assert_eq!(follow("link", "../secret"), Err(PathRefused::Outside));
+        assert_eq!(follow("link", "/etc/passwd"), Err(PathRefused::Outside));
+        assert!(matches!(
+            follow("notes.txt", ".env"),
+            Err(PathRefused::Credentials(_))
+        ));
     }
 
     #[test]

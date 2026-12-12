@@ -2572,6 +2572,78 @@ Errors: not_found
 }
 ```
 
+### `files.read_path`
+
+Reads a file of the project's repository by path: at main's head (`from` is `main`), or in an agent's worktree as it is now (`worktree` with the agent), the one of its latest run when that run has one. The path is relative to the repository or the worktree; `..`, a link that leaves it, and a path that is or sits in a credential location (`.env` files, private keys, `.git`, and the credential paths the sandbox hides) are `rejected`, the last saying "x100 does not show credential files". The answer has the size, a kind and media type sniffed from the bytes and the name, and the bytes from `offset` up to the kind's cap: 2 MB a page for text, Markdown, CSV, TSV and HTML, cut at a line's end, 25 MB for an image, 50 MB for a PDF, none for any other kind; `cut` says more follows. Uploaded files are read by id with `files.read`.
+
+Params type `ReadPath`, result type `PathContent`.
+
+Errors: not_found, rejected
+
+```json params
+{
+  "from": {
+    "agent": "agt_01M74XBRM00000000000000002",
+    "at": "worktree"
+  },
+  "offset": 0,
+  "path": "src/main.rs",
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{
+  "absolute": "/home/ada/fernleaf/.x100/worktrees/7xk4n5w1/src/main.rs",
+  "cut": false,
+  "data": "Zm4gbWFpbigpIHt9Cg==",
+  "kind": "text",
+  "media_type": "text/plain",
+  "offset": 0,
+  "path": "src/main.rs",
+  "read_from": {
+    "agent": "agt_01M74XBRM00000000000000002",
+    "at": "worktree"
+  },
+  "size": 13
+}
+```
+
+### `files.find`
+
+Which of some paths named in text are files of the project, in one call: each a path relative to the repository or absolute inside the project's folder or one of its worktrees. A relative path is looked for in `from`'s worktree first and at main's head next. Each answer is the path relative to where it was found, or null. Nothing is read.
+
+Params type `FindPaths`, result type `FoundPaths`.
+
+Errors: not_found
+
+```json params
+{
+  "from": {
+    "at": "main"
+  },
+  "paths": [
+    "src/main.rs",
+    "src/gone.rs"
+  ],
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{
+  "found": [
+    {
+      "from": {
+        "at": "main"
+      },
+      "path": "src/main.rs"
+    },
+    null
+  ]
+}
+```
+
 ### `files.remove`
 
 Removes a file to save space. The removal is logged.

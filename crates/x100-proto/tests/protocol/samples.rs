@@ -31,6 +31,7 @@ use x100_core::time::Timestamp;
 use x100_core::wait::Wait;
 use x100_proto::*;
 
+mod files;
 mod parts;
 use parts::{merge_diff, run_rows, thread_info};
 
@@ -175,7 +176,7 @@ pub fn samples() -> Vec<Sample> {
         deadline_job: job,
     };
 
-    vec![
+    let mut all = vec![
         s(
             Hello {
                 client: "x100-app".into(),
@@ -922,32 +923,6 @@ pub fn samples() -> Vec<Sample> {
                 }
             },
         ),
-        s(
-            UploadFile {
-                project: prj,
-                name: "sketch.png".into(),
-                media_type: "image/png".into(),
-                data: Bytes(b"\x89PNG not really".to_vec()),
-            },
-            FileUploaded { file: file_ref() },
-        ),
-        s(
-            ReadFile {
-                project: prj,
-                file: fil,
-            },
-            FileContent {
-                file: file_ref(),
-                data: Bytes(b"\x89PNG not really".to_vec()),
-            },
-        ),
-        s(
-            RemoveFile {
-                project: prj,
-                file: fil,
-            },
-            Done {},
-        ),
         s(CancelJob { project: prj, job }, Done {}),
         s(
             DecideAction {
@@ -1044,7 +1019,10 @@ pub fn samples() -> Vec<Sample> {
                 commit: CommitId("4b825dc642cb6eb9a060e54bf8d69288fbee4904".into()),
             },
         ),
-    ]
+    ];
+    let at = all.iter().position(|s| s.name == "jobs.cancel").unwrap();
+    all.splice(at..at, files::samples(prj, agt, fil));
+    all
 }
 
 pub fn sample_item(
