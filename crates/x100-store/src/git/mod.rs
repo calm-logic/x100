@@ -1,3 +1,4 @@
+mod blob;
 mod branch;
 mod private;
 mod private_ref;
@@ -15,6 +16,7 @@ use x100_core::project::{Added, Opened};
 
 use crate::error::{Error, Result, io};
 
+pub use blob::Blob;
 pub use branch::MergeOutcome;
 pub use private::{Private, Synced};
 pub use review::{DiffPage, Landed, Prepared};
