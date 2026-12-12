@@ -21,6 +21,7 @@ pub enum Target {
     Credential(CredentialRef),
     Grant(std::path::PathBuf),
     Fold(String),
+    Toggle(Vec<String>),
     Message(String),
     Run(x100_core::thread::ThreadKey),
     Subagent(String),

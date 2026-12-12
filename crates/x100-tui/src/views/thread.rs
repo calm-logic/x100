@@ -23,7 +23,7 @@ pub fn header(c: &Ctx, t: &ThreadUi) -> Vec<Line<'static>> {
         )]));
     }
     if let Some(info) = root.as_ref().and_then(|r| t.info(r)) {
-        let h = tv::header(c.p, c.d, info);
+        let h = tv::header(c.p, c.d, info, root.as_ref().and_then(|r| t.view_of(r)));
         out.push(spans(vec![span(
             clip(&h.line(), c.width),
             crate::page::BOLD,
@@ -92,7 +92,7 @@ pub(super) fn timeline(c: &Ctx, t: &ThreadUi, lead_chat: bool) -> Page {
     let info = t.info(&key);
     let live = info.is_some_and(tv::live);
     if key.is_child() {
-        for shown in tv::folded(tv::items(view), |k| t.is_open(k)) {
+        for shown in tv::folded(tv::items(view), live, |k| t.is_open(k)) {
             item(&mut page, c, t, &shown, live);
         }
     } else {
@@ -117,7 +117,7 @@ pub(super) fn timeline(c: &Ctx, t: &ThreadUi, lead_chat: bool) -> Page {
         } else {
             rows
         };
-        for shown in tv::folded(shown_rows, |k| t.is_open(k)) {
+        for shown in tv::folded(shown_rows, live, |k| t.is_open(k)) {
             item(&mut page, c, t, &shown, live);
         }
     }
@@ -143,7 +143,7 @@ fn raw(page: &mut Page, t: &ThreadUi) {
 }
 
 struct OpenRow<'a> {
-    key: &'a str,
+    target: Target,
     open: bool,
     indent: usize,
     glyph: &'a str,
@@ -161,7 +161,7 @@ fn open_row(page: &mut Page, width: usize, row: OpenRow) {
             span(clip(row.text, room), row.style),
             span(format!(" {chevron}"), DIM),
         ]),
-        Target::Fold(row.key.to_owned()),
+        row.target,
     );
 }
 
@@ -188,7 +188,7 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
                 page,
                 w,
                 OpenRow {
-                    key: &shown.key,
+                    target: Target::Fold(shown.key.clone()),
                     open,
                     indent: 0,
                     glyph: "↳",
@@ -205,12 +205,12 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
             page,
             w,
             OpenRow {
-                key: &shown.key,
+                target: Target::Toggle(f.flip.clone()),
                 open: f.open,
                 indent: 0,
                 glyph: "≡",
                 text: &f.summary,
-                style: DIM,
+                style: if f.failed { BAD } else { DIM },
             },
         ),
         Item::Delegated(_, Some(run)) => {
@@ -325,7 +325,7 @@ fn group(page: &mut Page, t: &ThreadUi, key: &str, g: &Group, w: usize) {
         page,
         w,
         OpenRow {
-            key,
+            target: Target::Fold(key.to_owned()),
             open,
             indent: 0,
             glyph: if g.changes() { "✎" } else { "›_" },
@@ -346,7 +346,7 @@ fn group(page: &mut Page, t: &ThreadUi, key: &str, g: &Group, w: usize) {
                     page,
                     w,
                     OpenRow {
-                        key: &part_key,
+                        target: Target::Fold(part_key.clone()),
                         open: part_open,
                         indent: 2,
                         glyph: "◌",
@@ -363,7 +363,7 @@ fn group(page: &mut Page, t: &ThreadUi, key: &str, g: &Group, w: usize) {
                     page,
                     w,
                     OpenRow {
-                        key: &part_key,
+                        target: Target::Fold(part_key.clone()),
                         open: part_open,
                         indent: 2,
                         glyph: "•",

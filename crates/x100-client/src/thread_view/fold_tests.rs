@@ -38,8 +38,31 @@ fn woke(key: &str) -> Shown {
         Item::RunBoundary {
             at: Some(at(1)),
             title: "Woken by its inbox · 10:04".into(),
+            start: RunStart::Woken,
         },
     )
+}
+
+fn started(key: &str, start: RunStart) -> Shown {
+    row(
+        key,
+        Item::RunBoundary {
+            at: Some(at(1)),
+            title: key.into(),
+            start,
+        },
+    )
+}
+
+fn stamp() -> x100_core::thread::Stamp {
+    x100_core::thread::Stamp {
+        at: at(1),
+        turn: None,
+    }
+}
+
+fn separator(key: &str, sep: Separator) -> Shown {
+    row(key, Item::Separator(stamp(), sep))
 }
 
 fn tool(call: &str, name: &str) -> Tool {
@@ -133,6 +156,36 @@ fn shape(rows: &[Shown]) -> Vec<String> {
         .collect()
 }
 
+fn fold_of(rows: &[Shown]) -> &Fold {
+    rows.iter()
+        .find_map(|r| match &r.item {
+            Item::Fold(f) => Some(f),
+            _ => None,
+        })
+        .expect("a fold")
+}
+
+#[derive(Default)]
+struct Open(std::collections::HashSet<String>);
+
+impl Open {
+    fn with(keys: &[&str]) -> Self {
+        Open(keys.iter().map(|k| (*k).to_owned()).collect())
+    }
+
+    fn has(&self) -> impl Fn(&str) -> bool + '_ {
+        |k| self.0.contains(k)
+    }
+
+    fn flip(&mut self, fold: &Fold) {
+        for k in &fold.flip {
+            if !self.0.remove(k) {
+                self.0.insert(k.clone());
+            }
+        }
+    }
+}
+
 #[test]
 fn each_run_of_events_between_messages_is_one_fold_and_folds_are_never_adjacent() {
     let rows = vec![
@@ -146,7 +199,7 @@ fn each_run_of_events_between_messages_is_one_fold_and_folds_are_never_adjacent(
         message("said-3"),
         work("work-3", vec![call("b", "Bash")]),
     ];
-    let shown = folded(rows, |_| false);
+    let shown = folded(rows, false, |_| false);
     assert_eq!(
         shape(&shown),
         [
@@ -172,21 +225,28 @@ fn each_run_of_events_between_messages_is_one_fold_and_folds_are_never_adjacent(
 }
 
 #[test]
-fn a_fold_is_collapsed_until_its_key_is_open_and_then_shows_its_rows_as_they_were() {
+fn a_fold_is_collapsed_until_opened_and_then_shows_its_rows_as_they_were() {
     let rows = vec![woke("woke"), input("in-1"), message("said")];
-    let closed = folded(rows.clone(), |_| false);
+    let mut open = Open::default();
+    let closed = folded(rows.clone(), false, open.has());
     assert_eq!(shape(&closed), ["fold of 2", "said"]);
-    let open = folded(rows, |k| k == "fold:woke");
-    assert_eq!(shape(&open), ["fold of 2", "woke", "in-1", "said"]);
-    assert!(matches!(&open[0].item, Item::Fold(f) if f.open));
+    open.flip(fold_of(&closed));
+    let shown = folded(rows.clone(), false, open.has());
+    assert_eq!(shape(&shown), ["fold of 2", "woke", "in-1", "said"]);
+    assert!(fold_of(&shown).open);
+    open.flip(fold_of(&shown));
+    assert_eq!(
+        shape(&folded(rows, false, open.has())),
+        ["fold of 2", "said"]
+    );
 }
 
-fn action(key: &str, steps: Vec<Step>) -> Shown {
+fn action_numbered(key: &str, id: u128, steps: Vec<Step>) -> Shown {
     row(
         key,
         Item::Action(ActionBlock {
             at: at(6),
-            action: x100_core::id::ActionId::from_u128(7),
+            action: x100_core::id::ActionId::from_u128(id),
             brief: x100_core::thread::ActionBrief {
                 kind: "tool".into(),
                 text: "post to lead".into(),
@@ -196,16 +256,25 @@ fn action(key: &str, steps: Vec<Step>) -> Shown {
     )
 }
 
+fn action(key: &str, steps: Vec<Step>) -> Shown {
+    action_numbered(key, 7, steps)
+}
+
 #[test]
 fn a_held_action_stays_outside_until_it_is_settled_and_then_folds_with_its_neighbours() {
     let around = |held: Shown| vec![input("in-1"), input("in-2"), held, input("in-3")];
     assert_eq!(
-        shape(&folded(around(action("held", vec![Step::Held])), |_| false)),
+        shape(&folded(
+            around(action("held", vec![Step::Held])),
+            false,
+            |_| false
+        )),
         ["fold of 2", "held", "in-3"]
     );
     assert_eq!(
         shape(&folded(
             around(action("held", vec![Step::Held, Step::Approved])),
+            false,
             |_| false
         )),
         ["fold of 4"]
@@ -213,7 +282,7 @@ fn a_held_action_stays_outside_until_it_is_settled_and_then_folds_with_its_neigh
 }
 
 #[test]
-fn cards_questions_delegated_runs_and_subagents_stay_outside_any_fold() {
+fn cards_questions_and_unsettled_holds_stay_outside_while_delegations_and_subagents_fold() {
     let rows = vec![
         input("in-1"),
         input("in-2"),
@@ -222,32 +291,29 @@ fn cards_questions_delegated_runs_and_subagents_stay_outside_any_fold() {
         input("in-4"),
         question("asks"),
         input("in-5"),
-        input("in-6"),
         delegated("delegated"),
-        input("in-7"),
-        input("in-8"),
+        input("in-6"),
         subagent("subagent"),
-        input("in-9"),
-        input("in-10"),
+        input("in-7"),
+        action("held", vec![Step::Held]),
+        input("in-8"),
     ];
     assert_eq!(
-        shape(&folded(rows, |_| false)),
+        shape(&folded(rows, false, |_| false)),
         [
             "fold of 2",
             "card",
             "fold of 2",
             "asks",
-            "fold of 2",
-            "delegated",
-            "fold of 2",
-            "subagent",
-            "fold of 2"
+            "fold of 5",
+            "held",
+            "in-8"
         ]
     );
 }
 
 #[test]
-fn the_summary_says_what_the_fold_holds_in_short_plain_words() {
+fn the_summary_says_what_the_fold_holds_in_the_order_it_came() {
     let rows = vec![
         woke("woke"),
         input("in-1"),
@@ -262,39 +328,357 @@ fn the_summary_says_what_the_fold_holds_in_short_plain_words() {
         ),
     ];
     assert_eq!(
-        summary(&rows),
+        summary(&rows, false),
         "Woke, 2 inputs, ran 2 commands, used 3 tools and thought once"
     );
     assert_eq!(
-        summary(&[
-            row(
-                "sep",
-                Item::Separator(
-                    x100_core::thread::Stamp {
-                        at: at(1),
-                        turn: None
-                    },
+        summary(
+            &[
+                separator(
+                    "sep",
                     Separator::ConnectionStarted {
                         first: true,
                         model: "fake-one".into()
                     }
-                )
-            ),
-            row("pack", Item::Pack(at(1), 1200)),
-        ]),
+                ),
+                row("pack", Item::Pack(at(1), 1200)),
+            ],
+            false
+        ),
         "A new connection, a start pack"
     );
-    let outcome = match action("done", vec![Step::Approved]).item {
+    assert_eq!(
+        summary(
+            &[
+                started("handoff", RunStart::Handoff),
+                started("resumed", RunStart::Resumed),
+                input("in-1"),
+                started("new", RunStart::New),
+            ],
+            false
+        ),
+        "A connection handoff, resumed its session, an input, a new run",
+        "a handoff and a resumed session are named as what they are, in the order they came"
+    );
+    assert_eq!(
+        summary(
+            &[work("work", vec![call("a", "Custom")]), input("in")],
+            false
+        ),
+        "Used 1 tool, an input",
+        "the work came first, so it is named first"
+    );
+}
+
+#[test]
+fn delegations_and_subagents_are_counted_and_a_working_subagent_is_said() {
+    let rows = [delegated("delegated"), subagent("subagent"), input("in")];
+    assert_eq!(
+        summary(&rows, true),
+        "A delegation, a subagent, an input \u{b7} 1 subagent working"
+    );
+    assert_eq!(
+        summary(&rows, false),
+        "A delegation, a subagent, an input",
+        "once its parent has ended a subagent is not working"
+    );
+}
+
+#[test]
+fn x100_actions_in_a_work_group_and_beside_it_count_together() {
+    let inside = match action_numbered("inside", 7, vec![Step::Approved]).item {
         Item::Action(a) => Part::Outcome(a),
         _ => unreachable!(),
     };
     assert_eq!(
-        summary(&[
-            input("in-1"),
-            work("work-1", vec![call("a", "Custom"), outcome]),
-            action("done", vec![Step::Approved]),
-        ]),
-        "1 input, used 1 tool and took 2 x100 actions",
-        "x100's actions in and out of a work group are counted once, together"
+        summary(
+            &[
+                input("in-1"),
+                work("work-1", vec![call("a", "Custom"), inside]),
+                action_numbered("beside", 8, vec![Step::Approved]),
+            ],
+            false
+        ),
+        "An input, used 1 tool and took 2 x100 actions"
     );
+}
+
+#[test]
+fn failures_errors_denials_and_running_work_show_on_a_closed_fold() {
+    let mut failing = tool("bad", "Bash");
+    failing.result = Some(("exit 1".into(), true));
+    let rows = vec![
+        work(
+            "work",
+            vec![Part::Call {
+                tool: failing,
+                outcome: None,
+            }],
+        ),
+        input("in"),
+    ];
+    let shown = folded(rows, false, |_| false);
+    assert_eq!(
+        fold_of(&shown).summary,
+        "Ran 1 command, an input \u{b7} 1 failed"
+    );
+    assert!(fold_of(&shown).failed, "drawn in the failure colour");
+
+    for (key, sep) in [
+        ("turn", Separator::TurnFailed("crashed".into())),
+        ("error", Separator::Error("no route".into())),
+    ] {
+        let shown = folded(vec![input("in"), separator(key, sep)], false, |_| false);
+        assert!(fold_of(&shown).failed, "{key} marks the fold as failed");
+    }
+    let calm = folded(vec![input("a"), input("b")], false, |_| false);
+    assert!(!fold_of(&calm).failed);
+
+    assert_eq!(
+        summary(
+            &[
+                input("in"),
+                action_numbered("denied", 9, vec![Step::Held, Step::Denied]),
+            ],
+            false
+        ),
+        "An input \u{b7} 1 denied",
+        "a denied action is not counted as taken"
+    );
+
+    let mut going = tool("going", "Bash");
+    going.result = None;
+    assert_eq!(
+        summary(
+            &[
+                input("in"),
+                work(
+                    "work",
+                    vec![Part::Call {
+                        tool: going,
+                        outcome: None
+                    }]
+                )
+            ],
+            true
+        ),
+        "An input, ran 1 command \u{b7} running"
+    );
+}
+
+#[test]
+fn a_fold_opens_when_a_member_was_open_and_stays_shut_once_closed() {
+    let mut open = Open::with(&["work"]);
+    let lone = vec![work("work", vec![call("a", "Bash")])];
+    assert_eq!(shape(&folded(lone, false, open.has())), ["work"]);
+    let grown = vec![work("work", vec![call("a", "Bash")]), input("in")];
+    let shown = folded(grown.clone(), false, open.has());
+    assert!(
+        fold_of(&shown).open,
+        "the reader had the work open, so the fold it joins opens"
+    );
+    open.flip(fold_of(&shown));
+    let shown = folded(grown.clone(), false, open.has());
+    assert!(
+        !fold_of(&shown).open,
+        "closing it holds though the work stays open"
+    );
+    let more: Vec<Shown> = grown.into_iter().chain([input("in-2")]).collect();
+    assert!(
+        !fold_of(&folded(more, false, open.has())).open,
+        "a row arriving later does not reopen it"
+    );
+}
+
+#[test]
+fn two_folds_that_merge_open_when_either_was_open() {
+    let rows = |held: Shown| {
+        vec![
+            input("in-1"),
+            input("in-2"),
+            held,
+            input("in-3"),
+            input("in-4"),
+        ]
+    };
+    let mut open = Open::default();
+    let split = folded(rows(action("held", vec![Step::Held])), false, open.has());
+    assert_eq!(shape(&split), ["fold of 2", "held", "fold of 2"]);
+    let Item::Fold(second) = &split[2].item else {
+        unreachable!()
+    };
+    open.flip(second);
+    let merged = folded(
+        rows(action("held", vec![Step::Held, Step::Approved])),
+        false,
+        open.has(),
+    );
+    assert_eq!(shape(&merged)[0], "fold of 5");
+    assert!(
+        fold_of(&merged).open,
+        "the second half was open, so the merged fold is"
+    );
+}
+
+fn pack(key: &str, chars: usize) -> Shown {
+    row(key, Item::Pack(at(1), chars))
+}
+
+fn took_over(key: &str, model: &str) -> Shown {
+    separator(
+        key,
+        Separator::ConnectionStarted {
+            first: false,
+            model: model.into(),
+        },
+    )
+}
+
+fn outcome(id: u128) -> Part {
+    match action_numbered("o", id, vec![Step::Approved]).item {
+        Item::Action(a) => Part::Outcome(a),
+        _ => unreachable!(),
+    }
+}
+
+fn notice(key: &str) -> Shown {
+    row(
+        key,
+        Item::Posted(Posted {
+            by: By::X100,
+            at: at(5),
+            text: "The project has reached its budget.".into(),
+            files: vec![],
+            question: None,
+            answered: None,
+        }),
+    )
+}
+
+#[test]
+fn the_owners_run_of_dividers_inputs_warnings_errors_and_work_is_one_fold() {
+    let work_parts: Vec<Part> = [call("bash", "Bash")]
+        .into_iter()
+        .chain((0..15).map(|n| call(&format!("t{n}"), "Custom")))
+        .chain((0..7).map(|n| outcome(100 + n)))
+        .collect();
+    let rows = vec![
+        message("before"),
+        pack("pack-1", 25024),
+        took_over("luna", "gpt-5.6-luna"),
+        input("preview"),
+        input("builder"),
+        separator("warning", Separator::Warning("last stderr: ERROR".into())),
+        separator("error", Separator::Error("unexpected status 402".into())),
+        separator(
+            "failed",
+            Separator::TurnFailed("402 Payment Required".into()),
+        ),
+        pack("pack-2", 26014),
+        took_over("haiku", "claude-haiku-5-5"),
+        input("in-3"),
+        input("in-4"),
+        work("work", work_parts),
+        message("after"),
+    ];
+    let shown = folded(rows, false, |_| false);
+    assert_eq!(shape(&shown), ["before", "fold of 12", "after"]);
+    let fold = fold_of(&shown);
+    assert_eq!(
+        fold.summary,
+        "2 start packs, 2 new connections, 4 inputs, a warning, an error, a turn failed, \
+         ran 1 command, used 15 tools and took 7 x100 actions"
+    );
+    assert!(
+        fold.failed,
+        "it holds an error, so it is drawn in the failure colour"
+    );
+}
+
+#[test]
+fn x100s_own_notices_fold_while_the_agents_and_builders_words_stand_alone() {
+    let rows = vec![
+        input("in-1"),
+        notice("budget"),
+        input("in-2"),
+        question("asks"),
+    ];
+    let shown = folded(rows, false, |_| false);
+    assert_eq!(shape(&shown), ["fold of 3", "asks"]);
+    assert_eq!(
+        fold_of(&shown).summary,
+        "2 inputs, an x100 notice",
+        "counts gather in the place of their first appearance"
+    );
+}
+
+struct Dice(u64);
+
+impl Dice {
+    fn roll(&mut self, sides: u64) -> u64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (self.0 >> 33) % sides
+    }
+}
+
+fn any_row(dice: &mut Dice, n: usize) -> Shown {
+    let key = format!("row-{n}");
+    match dice.roll(17) {
+        0 => message(&key),
+        1 => question(&key),
+        2 => need(&key),
+        3 => action(&key, vec![Step::Held]),
+        4 => action(&key, vec![Step::Held, Step::Denied]),
+        5 => input(&key),
+        6 => woke(&key),
+        7 => started(&key, RunStart::Handoff),
+        8 => pack(&key, 100),
+        9 => took_over(&key, "fake"),
+        10 => separator(&key, Separator::Warning("w".into())),
+        11 => separator(&key, Separator::Error("e".into())),
+        12 => separator(&key, Separator::TurnFailed("f".into())),
+        13 => work(&key, vec![call(&key, "Bash")]),
+        14 => delegated(&key),
+        15 => subagent(&key),
+        _ => notice(&key),
+    }
+}
+
+fn stands_between(item: &Item) -> bool {
+    match item {
+        Item::Message { .. } | Item::Need(_) => true,
+        Item::Posted(p) => p.by != By::X100,
+        Item::Action(a) => matches!(a.standing(), Step::Held),
+        _ => false,
+    }
+}
+
+#[test]
+fn over_a_long_mixed_thread_no_two_event_blocks_are_ever_adjacent() {
+    for seed in 1..=40 {
+        let mut dice = Dice(seed);
+        let rows: Vec<Shown> = (0..400).map(|n| any_row(&mut dice, n)).collect();
+        let shown = folded(rows.clone(), seed % 2 == 0, |_| false);
+        let blocks: Vec<bool> = shown.iter().map(|r| !stands_between(&r.item)).collect();
+        assert!(
+            blocks.windows(2).all(|w| !(w[0] && w[1])),
+            "seed {seed}: two event blocks touch in {:?}",
+            shape(&shown)
+        );
+        let inside: usize = shown
+            .iter()
+            .map(|r| match &r.item {
+                Item::Fold(f) => f.rows,
+                _ => 1,
+            })
+            .sum();
+        assert_eq!(
+            inside,
+            rows.len(),
+            "seed {seed}: every row is shown or folded once"
+        );
+    }
 }

@@ -7,6 +7,7 @@ use x100_app::tabs::{MainPanel, Tab};
 use x100_client::Client;
 use x100_core::id::ProjectId;
 use x100_core::project::SettingChange;
+use x100_core::spec::SpecLink;
 use x100_proto::CreateProject;
 
 const REVIEW_SCRIPT: &str = include_str!("../screenshots/review.toml");
@@ -133,9 +134,28 @@ fn the_specs_tab_is_hidden_until_a_spec_file_lands_on_main_and_falls_back_to_age
     );
     let main = o.main();
     o.vcx
-        .update(|_, cx| main.update(cx, |m, cx| m.open(Tab::Specs, cx)));
+        .update(|_, cx| main.update(cx, |m, cx| m.open(Tab::Tasks, cx)));
     pump(&mut o.vcx);
-    assert_eq!(o.open_tab(), Tab::Agents, "nothing opens a hidden tab");
+    let link = SpecLink::parse("design/site.md#fernleaf").unwrap();
+    o.vcx
+        .update(|_, cx| main.update(cx, |m, cx| m.open_spec(&link, cx)));
+    pump(&mut o.vcx);
+    assert_eq!(
+        o.open_tab(),
+        Tab::Tasks,
+        "a spec link while main has no spec file leaves the reader where they were"
+    );
+    assert_eq!(
+        o.vcx.read(|cx| main.read(cx).spec_notice().cloned()),
+        Some(x100_app::notice::Outcome::Unavailable(
+            x100_client::spec_files::NO_SPECS.into()
+        )),
+        "and says why"
+    );
+    assert!(
+        bounds(&mut o.vcx, "spec-notice").is_some(),
+        "the notice is drawn"
+    );
 
     go_ahead(&o);
     pump_until(
@@ -149,8 +169,13 @@ fn the_specs_tab_is_hidden_until_a_spec_file_lands_on_main_and_falls_back_to_age
         "the file came by a merge"
     );
 
-    click(&mut o.vcx, "tab-Specs");
-    assert_eq!(o.open_tab(), Tab::Specs);
+    o.vcx
+        .update(|_, cx| main.update(cx, |m, cx| m.open(Tab::Tasks, cx)));
+    o.vcx
+        .update(|_, cx| main.update(cx, |m, cx| m.open_spec(&link, cx)));
+    pump(&mut o.vcx);
+    assert_eq!(o.open_tab(), Tab::Specs, "now the link opens the file");
+    assert!(bounds(&mut o.vcx, "spec-notice").is_none());
     o.set(SettingChange::SpecDir("empty".into()));
     pump_until(&mut o.vcx, "an empty spec folder hides the tab", |vcx| {
         bounds(vcx, "tab-Specs").is_none()

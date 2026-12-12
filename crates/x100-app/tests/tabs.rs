@@ -87,7 +87,24 @@ impl Open {
 
     fn open<V: 'static>(&mut self, tab: Tab) -> Entity<V> {
         let selector = leak(format!("tab-{}", tab.name()));
-        click(&mut self.vcx, selector);
+        let (window, project) = (self.window, self.project);
+        pump_until(
+            &mut self.vcx,
+            "the tab opens though the tab bar moved under the click",
+            |vcx| {
+                click(vcx, selector);
+                vcx.read(|cx| {
+                    let main = window
+                        .read(cx)
+                        .unwrap()
+                        .project(project)
+                        .unwrap()
+                        .main
+                        .clone();
+                    main.read(cx).open_tab() == tab
+                })
+            },
+        );
         let main = self.main();
         self.vcx
             .read(|cx| main.read(cx).tab_view::<V>(tab))

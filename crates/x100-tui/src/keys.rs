@@ -757,6 +757,11 @@ impl App {
                 }
             }
             Some(Target::Fold(key)) => self.thread_act(|t, _, _| t.toggle(&key)),
+            Some(Target::Toggle(keys)) => self.thread_act(|t, _, _| {
+                for key in &keys {
+                    t.toggle(key);
+                }
+            }),
             Some(Target::Card(w)) => self.go_card(&w),
             _ => {}
         }

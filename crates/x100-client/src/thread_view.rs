@@ -21,7 +21,7 @@ pub use group::{
 pub(crate) use runs::run_title;
 pub use runs::{
     Header, Runs, SubState, action_line, header, is_work, live, number, partial_words, run_state,
-    runs, step_words, sub_elapsed, sub_state, sub_title,
+    runs, step_words, sub_elapsed, sub_state, sub_title, waiting_on,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,12 +47,21 @@ pub enum Item {
     RunBoundary {
         at: Option<Timestamp>,
         title: String,
+        start: RunStart,
     },
     Posted(Posted),
     Need(x100_core::need::Need),
     Separator(Stamp, Separator),
     Pack(Timestamp, usize),
     Fold(Fold),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunStart {
+    New,
+    Woken,
+    Handoff,
+    Resumed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,6 +135,7 @@ pub struct Posted {
 pub enum By {
     Builder,
     Thread,
+    X100,
     Named(String),
 }
 
@@ -133,6 +143,7 @@ impl Posted {
     pub fn label(&self) -> Option<&str> {
         match &self.by {
             By::Named(name) => Some(name),
+            By::X100 => Some("x100"),
             By::Builder | By::Thread => None,
         }
     }
@@ -161,6 +172,10 @@ impl Item {
             Self::Fold(f) => f.at,
         }
     }
+}
+
+pub fn plain(text: &str) -> String {
+    strip_ansi_escapes::strip_str(text)
 }
 
 pub fn enrich_posted(project: &ProjectState, shown: &mut [Shown]) {
@@ -333,14 +348,20 @@ pub fn subagent_call(row: &str) -> Option<&str> {
 }
 
 pub fn run_items(project: &ProjectState, info: &ThreadInfo, view: &View) -> Vec<Shown> {
-    let mut title = match project
+    let start = match project
         .lease(Lease::first(info.key.run))
         .map(|d| &d.grant.why)
     {
-        Some(LeaseStart::Wake) => "Woken by its inbox".into(),
-        Some(LeaseStart::Handoff(_)) => "Connection handoff".into(),
-        Some(LeaseStart::Resumed { .. }) => "Session resumed".into(),
-        _ => run_title(project, info),
+        Some(LeaseStart::Wake) => RunStart::Woken,
+        Some(LeaseStart::Handoff(_)) => RunStart::Handoff,
+        Some(LeaseStart::Resumed { .. }) => RunStart::Resumed,
+        _ => RunStart::New,
+    };
+    let mut title = match start {
+        RunStart::Woken => "Woken by its inbox".into(),
+        RunStart::Handoff => "Connection handoff".into(),
+        RunStart::Resumed => "Session resumed".into(),
+        RunStart::New => run_title(project, info),
     };
     if let Some(at) = info.started {
         title.push_str(" · ");
@@ -351,6 +372,7 @@ pub fn run_items(project: &ProjectState, info: &ThreadInfo, view: &View) -> Vec<
         item: Item::RunBoundary {
             at: info.started,
             title,
+            start,
         },
     }];
     let mut own = items(view);
@@ -441,10 +463,10 @@ pub fn items(view: &View) -> Vec<Shown> {
                 ));
             }
             Block::Warning(at, text) => {
-                out.push(separator(at, Separator::Warning(text.clone()), out.len()));
+                out.push(separator(at, Separator::Warning(plain(text)), out.len()));
             }
             Block::Error(at, text) => {
-                out.push(separator(at, Separator::Error(text.clone()), out.len()));
+                out.push(separator(at, Separator::Error(plain(text)), out.len()));
             }
             Block::CaptureGap(at, why) => {
                 out.push(separator(at, Separator::CaptureGap(why.clone()), out.len()));
@@ -453,7 +475,7 @@ pub fn items(view: &View) -> Vec<Shown> {
             Block::TurnEnded(at, TurnEnd::Failed { detail }) => {
                 out.push(separator(
                     at,
-                    Separator::TurnFailed(detail.clone()),
+                    Separator::TurnFailed(plain(detail)),
                     out.len(),
                 ));
             }
@@ -487,7 +509,7 @@ pub fn items(view: &View) -> Vec<Shown> {
                     x100_core::message::Route::BuilderToLead
                     | x100_core::message::Route::BuilderToAgent { .. } => By::Builder,
                     x100_core::message::Route::LeadToBuilder => By::Thread,
-                    _ => By::Named("x100".into()),
+                    _ => By::X100,
                 };
                 out.push(Shown {
                     key: format!("message:{message}"),

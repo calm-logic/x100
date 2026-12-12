@@ -7,7 +7,7 @@ use x100_client::words;
 
 use crate::app::{App, Prompt, TABS, Tab, Where};
 use crate::input::Input;
-use crate::page::{ACCENT, BAD, BOLD, DIM, GOOD, WARN, clip, wrap};
+use crate::page::{ACCENT, BAD, BOLD, DIM, GOOD, Target, WARN, clip, wrap};
 use crate::pages::follows_end;
 
 fn layout(input: &Input, width: usize, masked: bool) -> (Vec<String>, (u16, u16)) {
@@ -314,12 +314,7 @@ impl App {
         let tail = follows_end(ui);
         let len = page.items.len();
         let targets = page.targets();
-        let want = ui
-            .sel
-            .get(&ui.tab)
-            .copied()
-            .unwrap_or(0)
-            .min(targets.len().saturating_sub(1));
+        let want = keep_place(ui, &targets);
         if ui
             .sel
             .get(&ui.tab)
@@ -498,5 +493,69 @@ mod tests {
         let (lines, cursor) = layout(&input, 20, true);
         assert_eq!(lines, ["•••••••"]);
         assert_eq!(cursor, (7, 0));
+    }
+}
+
+fn keep_place(ui: &mut crate::app::ProjectUi, targets: &[(usize, &Target)]) -> usize {
+    let tab = ui.tab;
+    let raw = ui.sel.get(&tab).copied().unwrap_or(0);
+    let want = raw.min(targets.len().saturating_sub(1));
+    if raw >= crate::app::ON_THE_NEWEST {
+        ui.held.remove(&tab);
+        return want;
+    }
+    let moved = match ui.held.get(&tab) {
+        Some((at, target)) if *at == raw && targets.get(raw).map(|(_, t)| *t) != Some(target) => {
+            targets.iter().position(|(_, t)| *t == target)
+        }
+        _ => None,
+    };
+    let want = moved.unwrap_or(want);
+    if moved.is_some() {
+        ui.sel.insert(tab, want);
+    }
+    match targets.get(want) {
+        Some((_, t)) => ui.held.insert(tab, (want, (*t).clone())),
+        None => ui.held.remove(&tab),
+    };
+    want
+}
+
+#[cfg(test)]
+mod place_tests {
+    use super::*;
+    use crate::app::{ProjectUi, Tab};
+
+    fn page(names: &[&str]) -> Vec<Target> {
+        names.iter().map(|n| Target::Message((*n).into())).collect()
+    }
+
+    fn draw(ui: &mut ProjectUi, page: &[Target]) -> usize {
+        let targets: Vec<(usize, &Target)> = page.iter().enumerate().collect();
+        keep_place(ui, &targets)
+    }
+
+    #[test]
+    fn a_selected_row_keeps_its_place_when_rows_above_it_fold() {
+        let mut ui = ProjectUi::new(x100_core::id::ProjectId::from_u128(1), Tab::Chat);
+        ui.sel.insert(Tab::Chat, 2);
+        assert_eq!(draw(&mut ui, &page(&["a", "b", "card"])), 2);
+        assert_eq!(
+            draw(&mut ui, &page(&["fold", "card"])),
+            1,
+            "the two rows above folded into one, and the selection follows the card"
+        );
+        assert_eq!(ui.sel[&Tab::Chat], 1);
+        assert_eq!(
+            draw(&mut ui, &page(&["fold", "x", "y", "card"])),
+            3,
+            "and rows arriving above it move it down"
+        );
+        ui.sel.insert(Tab::Chat, 1);
+        assert_eq!(
+            draw(&mut ui, &page(&["fold", "x", "y", "card"])),
+            1,
+            "a key that moved the selection is followed, not undone"
+        );
     }
 }

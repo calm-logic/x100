@@ -313,18 +313,20 @@ impl Dock {
             .px(px(12.))
             .py(px(8.))
             .child(
-                widgets::clickable("dock-fold")
-                    .debug_selector(|| "dock-fold".into())
-                    .flex_none()
-                    .w(px(16.))
-                    .child(if folded { "\u{25b8}" } else { "\u{25be}" })
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.focus_composer(window, cx);
-                        if !this.folded.remove(&key) {
-                            this.folded.insert(key);
-                        }
-                        cx.notify();
-                    })),
+                widgets::icon_button(
+                    "dock-fold",
+                    if folded { "Expand" } else { "Collapse" },
+                    false,
+                )
+                .debug_selector(|| "dock-fold".into())
+                .child(if folded { "\u{25b8}" } else { "\u{25be}" })
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.focus_composer(window, cx);
+                    if !this.folded.remove(&key) {
+                        this.folded.insert(key);
+                    }
+                    cx.notify();
+                })),
             )
             .child(
                 div()

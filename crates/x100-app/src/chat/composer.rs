@@ -780,25 +780,30 @@ impl Render for Composer {
                     .on_click(cx.listener(|this, _, window, cx| this.focus(window, cx)))
                     .child(self.input.clone())
                     .child(
-                        crate::widgets::clickable("composer-maximize")
-                            .debug_selector(|| "composer-maximize".into())
-                            .absolute()
-                            .top(px(-2.))
-                            .right(px(-2.))
-                            .size(px(20.))
-                            .rounded(px(5.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.toggle_maximized(cx)
-                            }))
-                            .child(if self.height.is_some() {
-                                super::icons::restore(13.).into_any_element()
+                        crate::widgets::icon_button(
+                            "composer-maximize",
+                            if self.height.is_some() {
+                                "Make the box small again"
                             } else {
-                                super::icons::maximize(13.).into_any_element()
-                            }),
+                                "Make the box taller"
+                            },
+                            false,
+                        )
+                        .debug_selector(|| "composer-maximize".into())
+                        .absolute()
+                        .top(px(-2.))
+                        .right(px(-2.))
+                        .size(px(20.))
+                        .rounded(px(5.))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.toggle_maximized(cx)
+                        }))
+                        .child(if self.height.is_some() {
+                            super::icons::restore(13.).into_any_element()
+                        } else {
+                            super::icons::maximize(13.).into_any_element()
+                        }),
                     )
                     .child({
                         let bounds = self.input_bounds.clone();

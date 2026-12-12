@@ -97,6 +97,11 @@ fn every_daemon_setting_is_shown_set_refused_and_reset_in_the_modal() {
     });
     vcx.simulate_keystrokes("escape");
     pump(&mut vcx);
+    icon_with_tip(
+        &mut vcx,
+        "daemon-settings-open",
+        "Settings for every project",
+    );
     click(&mut vcx, "daemon-settings-open");
     pump_until(&mut vcx, "the modal opens", |vcx| {
         bounds(vcx, "daemon-settings-modal").is_some()
@@ -127,6 +132,7 @@ fn every_daemon_setting_is_shown_set_refused_and_reset_in_the_modal() {
     pump(&mut vcx);
     assert!(bounds(&mut vcx, part(Field::DiskFloor, "now")).is_some());
     assert!(bounds(&mut vcx, part(Field::StallTimeout, "now")).is_none());
+    icon_with_tip(&mut vcx, "daemon-search-clear", "Clear the search");
     click(&mut vcx, "daemon-search-clear");
 
     assert_eq!(

@@ -140,9 +140,8 @@ impl TasksView {
                 .child(drawn(SEARCH, 14.))
                 .child(div().flex_1().min_w_0().child(self.search.clone()))
                 .child(
-                    widgets::clickable("tasks-search-close")
+                    widgets::icon_button("tasks-search-close", "Close the search", false)
                         .debug_selector(|| "tasks-search-close".into())
-                        .flex_none()
                         .on_click(cx.listener(|this, _, _, cx| this.close_search(cx)))
                         .child(drawn(CLOSE, 12.)),
                 )

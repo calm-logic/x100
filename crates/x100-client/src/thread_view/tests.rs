@@ -317,22 +317,32 @@ fn a_subagent_works_while_its_parent_lives_and_is_unfinished_after() {
     let sub = v.subagent_of("a").unwrap();
     assert_eq!(sub_state(sub, true), SubState::Working);
     assert_eq!(sub_state(sub, false), SubState::Unfinished);
+    let (p, d) = (ProjectState::default(), DaemonState::default());
+    let working = info(1, ThreadState::Running, 0);
+    assert_eq!(
+        header(&p, &d, &working, Some(&v)).status,
+        "waiting on a subagent",
+        "the header says what the foot did: one subagent still works"
+    );
+    assert_eq!(header(&p, &d, &working, None).status, "running");
+    let ended = info(1, ThreadState::Ended, 0);
+    assert_eq!(header(&p, &d, &ended, Some(&v)).status, "ended");
 }
 
 #[test]
 fn a_partial_capture_is_said_in_the_header_and_a_whole_one_says_nothing() {
     let (p, d) = (ProjectState::default(), DaemonState::default());
     let mut whole = info(1, ThreadState::Ended, 0);
-    assert_eq!(header(&p, &d, &whole).partial, None);
+    assert_eq!(header(&p, &d, &whole, None).partial, None);
     whole.capture = x100_core::thread::Capture::Partial {
         why: vec![x100_core::thread::Partial::SummaryOnly],
     };
     assert_eq!(
-        header(&p, &d, &whole).partial.as_deref(),
+        header(&p, &d, &whole, None).partial.as_deref(),
         Some("This capture is partial: only its summary was captured.")
     );
     assert!(
-        !header(&p, &d, &whole).line().contains("partial"),
+        !header(&p, &d, &whole, None).line().contains("partial"),
         "the header's one line stays short"
     );
 }
@@ -358,4 +368,41 @@ fn a_subagent_rows_call_is_read_back_from_its_key() {
         Some("toolu_a")
     );
     assert_eq!(subagent_call("boundary"), None);
+}
+
+#[test]
+fn warnings_errors_and_failed_turns_lose_their_terminal_colour_codes() {
+    let coloured = "last stderr: \u{1b}[2m2026-12-11\u{1b}[0m \u{1b}[31mERROR\u{1b}[0m no route";
+    let v = view(vec![
+        ItemBody::Warning {
+            text: coloured.into(),
+        },
+        ItemBody::Error {
+            detail: coloured.into(),
+        },
+        ItemBody::TurnEnded {
+            how: TurnEnd::Failed {
+                detail: coloured.into(),
+            },
+        },
+    ]);
+    let said: Vec<String> = items(&v)
+        .into_iter()
+        .filter_map(|r| match r.item {
+            Item::Separator(at, s) => Some(s.words(at.turn)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "Warning: last stderr: 2026-12-11 ERROR no route",
+            "Error: last stderr: 2026-12-11 ERROR no route",
+            "Turn 1 failed: last stderr: 2026-12-11 ERROR no route",
+        ]
+    );
+    assert!(
+        said.iter()
+            .all(|s| !s.contains('\u{1b}') && !s.contains("[0m"))
+    );
 }

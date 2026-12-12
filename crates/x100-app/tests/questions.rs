@@ -39,6 +39,7 @@ fn three_cards_fold_and_answer_by_number_click_and_free_form_in_order() {
         3,
         "the three questions are counted as open on the project's row"
     );
+    icon_with_tip(&mut vcx, "dock-fold", "Collapse");
     click(&mut vcx, "dock-fold");
     assert!(
         bounds(&mut vcx, "question-option-1").is_none(),

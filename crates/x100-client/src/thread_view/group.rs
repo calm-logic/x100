@@ -56,6 +56,10 @@ fn outcome_failed(a: &ActionBlock) -> bool {
     matches!(a.standing(), Step::Failed { .. })
 }
 
+fn outcome_denied(a: &ActionBlock) -> bool {
+    matches!(a.standing(), Step::Denied)
+}
+
 pub fn outcome_line(a: &ActionBlock) -> String {
     format!("x100 {}", step_words(a.standing()))
 }
@@ -122,7 +126,24 @@ impl Group {
         self.tools().any(|t| kind(&t.name) == Kind::Change)
     }
 
+    pub fn denied(&self) -> usize {
+        self.parts
+            .iter()
+            .filter(|p| match p {
+                Part::Call {
+                    outcome: Some(a), ..
+                }
+                | Part::Outcome(a) => outcome_denied(a),
+                _ => false,
+            })
+            .count()
+    }
+
     pub fn summary(&self) -> String {
+        join_and(&self.phrases()) + &tail(self.failures(), self.denied())
+    }
+
+    pub(super) fn phrases(&self) -> Vec<String> {
         let count = |k: Kind| self.tools().filter(|t| kind(&t.name) == k).count();
         let (files, commands, reads, searches, others) = (
             self.changed_files(),
@@ -134,7 +155,7 @@ impl Group {
         let outcomes = self
             .parts
             .iter()
-            .filter(|p| matches!(p, Part::Outcome(_)))
+            .filter(|p| matches!(p, Part::Outcome(a) if !outcome_denied(a)))
             .count();
         let thoughts = self
             .parts
@@ -152,7 +173,7 @@ impl Group {
             1 => "once".to_owned(),
             n => format!("{n} times"),
         };
-        let parts = parts_of(&[
+        parts_of(&[
             (files, "Changed", plural(files, "file", "files")),
             (commands, "ran", plural(commands, "command", "commands")),
             (reads, "read", plural(reads, "file", "files")),
@@ -164,13 +185,7 @@ impl Group {
                 plural(outcomes, "x100 action", "x100 actions"),
             ),
             (thoughts, "thought", thought),
-        ]);
-        let mut line = join_and(&parts);
-        match self.failures() {
-            0 => {}
-            n => line.push_str(&format!(" \u{b7} {n} failed")),
-        }
-        line
+        ])
     }
 
     fn changed_files(&self) -> usize {
@@ -263,7 +278,15 @@ fn parts_of(each: &[(usize, &str, String)]) -> Vec<String> {
     out
 }
 
-fn join_and(parts: &[String]) -> String {
+pub(super) fn tail(failed: usize, denied: usize) -> String {
+    [(failed, "failed"), (denied, "denied")]
+        .into_iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, word)| format!(" \u{b7} {n} {word}"))
+        .collect()
+}
+
+pub(super) fn join_and(parts: &[String]) -> String {
     match parts {
         [] => "Did nothing".into(),
         [one] => one.clone(),

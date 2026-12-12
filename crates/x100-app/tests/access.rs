@@ -88,6 +88,7 @@ fn a_folder_picked_with_at_is_the_leads_in_its_first_turn_and_taken_back_from_se
         input_before, input_after,
         "opening the picker does not displace the composer input"
     );
+    icon_with_tip(&mut vcx, "picker-close", "Close");
     click(&mut vcx, "picker-close");
     pump_until(&mut vcx, "the picker closes", |vcx| {
         bounds(vcx, "picker").is_none()

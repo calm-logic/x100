@@ -124,16 +124,21 @@ pub struct MainPanel {
     tab_subs: HashMap<Tab, Subscription>,
     pausing: Option<crate::notice::Outcome>,
     spec_files: SpecFiles,
+    spec_waiting: Option<x100_core::spec::SpecLink>,
+    spec_notice: Option<crate::notice::Outcome>,
     _spec_read: Option<gpui::Task<()>>,
     _subscription: Subscription,
 }
 
 impl MainPanel {
     pub fn new(session: Entity<Session>, project: ProjectId, cx: &mut Context<Self>) -> Self {
-        let subscription = cx.subscribe(&session, |this, _, event, cx| {
-            if let SessionEvent::Changed(change) = event {
-                this.changed(change, cx);
+        let subscription = cx.subscribe(&session, |this, session, event, cx| match event {
+            SessionEvent::Changed(change) => this.changed(change, cx),
+            SessionEvent::Selected if session.read(cx).selected() == Some(this.project) => {
+                this.spec_files.forget();
+                this.read_spec_files(cx);
             }
+            _ => {}
         });
         let agents = cx.new(|cx| AgentsView::new(session.clone(), project, cx));
         let agents_sub = cx.subscribe(&agents, |this, _, event: &AgentsEvent, cx| match event {
@@ -150,6 +155,8 @@ impl MainPanel {
             tab_subs: HashMap::from([(Tab::Agents, agents_sub)]),
             pausing: None,
             spec_files: SpecFiles::default(),
+            spec_waiting: None,
+            spec_notice: None,
             _spec_read: None,
             _subscription: subscription,
         };
@@ -171,6 +178,9 @@ impl MainPanel {
             let result = client.request(x100_proto::ListSpecs { project }).await;
             let _ = this.update(cx, |this, cx| {
                 this.spec_files.arrived(&at, result.as_ref());
+                if let Some(link) = this.spec_waiting.take() {
+                    this.open_spec_now(&link, cx);
+                }
                 cx.notify();
             });
         }));
@@ -212,6 +222,7 @@ impl MainPanel {
             self.hidden(cx);
         }
         self.open = tab;
+        self.spec_notice = None;
         self.unseen.remove(&tab);
         cx.emit(Opened);
         cx.notify();
@@ -259,6 +270,25 @@ impl MainPanel {
     }
 
     pub fn open_spec(&mut self, link: &x100_core::spec::SpecLink, cx: &mut Context<Self>) {
+        if self.spec_files.reading() && !self.visible_tabs(cx).contains(&Tab::Specs) {
+            self.spec_waiting = Some(link.clone());
+            return;
+        }
+        self.open_spec_now(link, cx);
+    }
+
+    pub fn spec_notice(&self) -> Option<&crate::notice::Outcome> {
+        self.spec_notice.as_ref()
+    }
+
+    fn open_spec_now(&mut self, link: &x100_core::spec::SpecLink, cx: &mut Context<Self>) {
+        if !self.visible_tabs(cx).contains(&Tab::Specs) {
+            self.spec_notice = Some(crate::notice::Outcome::Unavailable(
+                x100_client::spec_files::NO_SPECS.into(),
+            ));
+            cx.notify();
+            return;
+        }
         self.open(Tab::Specs, cx);
         let view = self.view(Tab::Specs, cx);
         if let Ok(view) = view.downcast::<SpecsView>() {
@@ -431,6 +461,11 @@ impl Render for MainPanel {
                     .items_center()
                     .children(tabs)
                     .child(div().flex_1())
+                    .children(
+                        self.spec_notice.as_ref().map(|n| {
+                            crate::notice::line(n).debug_selector(|| "spec-notice".into())
+                        }),
+                    )
                     .children(self.pausing.as_ref().map(crate::notice::line))
                     .when(paused, |d| {
                         d.child(

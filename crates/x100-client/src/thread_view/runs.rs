@@ -4,7 +4,8 @@ use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::id::{RunId, TaskId};
 use x100_core::run::{Lease, LeaseStart, RunPurpose};
 use x100_core::thread::{
-    ActionBlock, Capture, Partial, Step, SubEnd, Subagent, ThreadInfo, ThreadKey, ThreadState,
+    ActionBlock, Block, Capture, Partial, Step, SubEnd, Subagent, ThreadInfo, ThreadKey,
+    ThreadState, View,
 };
 use x100_core::time::Timestamp;
 
@@ -187,7 +188,7 @@ pub struct Header {
     pub title: String,
     pub task: Option<(TaskId, String)>,
     pub model: String,
-    pub status: &'static str,
+    pub status: String,
     pub partial: Option<String>,
 }
 
@@ -206,8 +207,25 @@ impl Header {
     }
 }
 
-pub fn header(p: &ProjectState, d: &DaemonState, info: &ThreadInfo) -> Header {
-    let status = run_state(info);
+pub fn waiting_on(info: &ThreadInfo, view: &View) -> usize {
+    view.blocks
+        .iter()
+        .filter(
+            |b| matches!(b, Block::Subagent(s) if sub_state(s, live(info)) == SubState::Working),
+        )
+        .count()
+}
+
+fn status(info: &ThreadInfo, view: Option<&View>) -> String {
+    match view.map_or(0, |v| waiting_on(info, v)) {
+        0 => run_state(info).to_owned(),
+        1 => "waiting on a subagent".to_owned(),
+        n => format!("waiting on {n} subagents"),
+    }
+}
+
+pub fn header(p: &ProjectState, d: &DaemonState, info: &ThreadInfo, view: Option<&View>) -> Header {
+    let status = status(info, view);
     let partial = match &info.capture {
         Capture::Partial { why } => {
             Some(format!("This capture is partial: {}.", partial_words(why)))

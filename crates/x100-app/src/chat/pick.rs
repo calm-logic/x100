@@ -214,7 +214,7 @@ impl Render for Picker {
                             ),
                     )
                     .child(
-                        widgets::clickable("picker-close")
+                        widgets::icon_button("picker-close", "Close", false)
                             .debug_selector(|| "picker-close".into())
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(PickEvent::Closed)))
                             .child("×"),

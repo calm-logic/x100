@@ -32,10 +32,9 @@ impl ThreadPane {
     fn title(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let key = self.shown_key(cx)?;
         let info = self.controller.info(&key)?;
-        let header = self
-            .session
-            .read(cx)
-            .project(self.project, |p, d| tv::header(p, d, info))?;
+        let header = self.session.read(cx).project(self.project, |p, d| {
+            tv::header(p, d, info, self.controller.view_of(&key))
+        })?;
         let raw = self.host != Host::Chat && !key.is_child() && self.has_terminal(cx);
         let place = self.place();
         let raw_on = self.raw_on;
@@ -327,10 +326,14 @@ impl ThreadPane {
             }
             Item::Group(group) => self.group(i, &key, &group, open, cx),
             Item::Fold(fold) => {
-                let k = key.clone();
+                let flip = fold.flip.clone();
                 row(format!("fold-{i}").into(), fold.open)
                     .debug_selector(move || format!("fold-{i}"))
-                    .on_click(cx.listener(move |this, _, _, cx| this.toggle(&k, cx)))
+                    .when(fold.failed, |d| {
+                        d.text_color(theme::error())
+                            .debug_selector(move || format!("fold-failed-{i}"))
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_all(&flip, cx)))
                     .child(glyph("\u{2261}"))
                     .child(line(fold.summary))
                     .child(chevron(fold.open))

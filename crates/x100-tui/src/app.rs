@@ -164,12 +164,14 @@ pub struct SpecsUi {
     pub at: Option<String>,
     pub text: Option<Result<SpecText, String>>,
     pub files: x100_client::spec_files::SpecFiles,
+    pub waiting: Option<x100_core::spec::SpecLink>,
 }
 
 pub struct ProjectUi {
     pub id: ProjectId,
     pub tab: Tab,
     pub sel: HashMap<Tab, usize>,
+    pub held: HashMap<Tab, (usize, crate::page::Target)>,
     pub off: HashMap<Tab, usize>,
     pub dots: BTreeSet<Tab>,
     pub input: Input,
@@ -192,11 +194,12 @@ pub struct ProjectUi {
 }
 
 impl ProjectUi {
-    fn new(id: ProjectId, tab: Tab) -> ProjectUi {
+    pub(crate) fn new(id: ProjectId, tab: Tab) -> ProjectUi {
         ProjectUi {
             id,
             tab,
             sel: HashMap::new(),
+            held: HashMap::new(),
             off: HashMap::new(),
             dots: BTreeSet::new(),
             input: Input::default(),

@@ -1958,9 +1958,14 @@ symlink under `spec_dir` is not a spec. The tab, every task's links and the `Spe
 methods.
 
 **proposed (UI1)** Whether the Specs tab shows is one `specs.list` read, kept by
-`x100_client::spec_files::SpecFiles`. Each client asks again when it opens the project, when main's last merge
-(`after_merge.merged`) or the spec folder changes, when `specs` is turned on, and after a reconnect, and drops an
-answer for a main that has since moved. A commit made to main outside x100 shows at the next of these.
+`x100_client::spec_files::SpecFiles`. `SpecFiles::due` says a read is due when what it last asked about (the spec
+folder and main's last merge, `after_merge.merged`, while `specs` is on) differs from now, or when the last read
+failed. The app's `MainPanel` reads when it is made, each time its project is selected again, on each change to
+its project when a read is due, and after a reconnect. The terminal reads when it opens a project (at start
+too), on each change to the open project when a read is due, and after a reconnect. An answer for a main that
+has since moved is dropped. A commit made to main outside x100 shows at the next of these reads. A spec link
+followed while the tab is hidden is held while a read is out (`SpecFiles::reading`) and opens once the read
+finds files; otherwise the client says `spec_files::NO_SPECS` and changes nothing.
 
 **A recording's first frame.** GPUI decodes every frame of a GIF before it draws any: 3.7 s for the 138
 frames of a 960 by 617 recording in a debug build, where its first frame alone takes 90 ms
@@ -4581,7 +4586,10 @@ Neither interface holds logic of its own beyond drawing and input.
   opening a subagent in the terminal as a new view on the stack rather than in place.
 - **The clients' modules (K6a).** No source file of `x100-client`, `x100-app` or `x100-tui` is over 1,000 lines.
   `x100-client::thread_view` keeps the rows of a thread and has `group` (work groups and their call lines) and
-  `runs` (the run listing, headers and subagent states) and `fold` (the groups of events between messages); `wording` has `actions`, `leases`, `project`
+  `runs` (the run listing, headers, the header's "waiting on N subagents" and subagent states) and `fold` (the
+  groups of events between messages: `stands_alone` is the rule, true only for a message, a post that is not `By::X100`, a need and a held action, and a `Fold` carries the marks a click flips,
+  `fold:` on a member to open it and `shut:` on every member once closed, so a fold's open state survives a
+  merge and a reader's close holds); `wording` has `actions`, `leases`, `project`
   (settings, project setup and jobs) and `tasks`. In the app, `settings` has `connect` (the harness connect form)
   and `draw`; `tasks`, `chat/model_picker` and `agents/threads` each have a `draw`; `select` has `text` (selectable
   text) and `input` has `field` (the text field element).

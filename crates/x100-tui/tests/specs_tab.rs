@@ -90,6 +90,19 @@ fn the_specs_tab_is_hidden_until_a_spec_file_lands_and_no_key_reaches_it_before(
     assert_eq!(tab(&mut screen), Tab::Tasks, "Tab steps over it");
     screen.press(KeyCode::BackTab);
     assert_eq!(tab(&mut screen), Tab::Agents, "and so does BackTab");
+    screen.tui.app.set_tab(Tab::Tasks);
+    let link = x100_core::spec::SpecLink::parse("design/site.md#fernleaf").unwrap();
+    screen.tui.app.open_spec_link(&link);
+    let text = screen.text();
+    assert_eq!(
+        tab(&mut screen),
+        Tab::Tasks,
+        "a spec link while main has no spec file leaves the reader where they were: {text}"
+    );
+    assert!(
+        text.contains(x100_client::spec_files::NO_SPECS),
+        "and says why: {text}"
+    );
 
     let client = run.client.clone();
     let question = client
@@ -122,6 +135,9 @@ fn the_specs_tab_is_hidden_until_a_spec_file_lands_and_no_key_reaches_it_before(
     screen.wait_for("the landed file is listed", |s| {
         s.contains("design/site.md")
     });
+    screen.tui.app.set_tab(Tab::Tasks);
+    screen.tui.app.open_spec_link(&link);
+    assert_eq!(tab(&mut screen), Tab::Specs, "now the link opens the file");
 
     run.rt
         .block_on(client.change_setting(project, SettingChange::SpecDir("empty".into())))

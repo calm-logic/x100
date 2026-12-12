@@ -592,24 +592,25 @@ pub fn open_folds(screen: &mut Screen) {
         let width = screen.tui.app.body.0 as usize;
         let page = screen.tui.app.page(width).expect("a project is open");
         let closed = page.targets().into_iter().find_map(|(i, t)| match t {
-            Target::Fold(k)
-                if k.starts_with("fold:")
-                    && page.items[i]
-                        .line
-                        .spans
-                        .last()
-                        .is_some_and(|s| s.content.ends_with('▾')) =>
+            Target::Toggle(keys)
+                if page.items[i]
+                    .line
+                    .spans
+                    .last()
+                    .is_some_and(|s| s.content.ends_with('▾')) =>
             {
-                Some(t.clone())
+                Some(keys.clone())
             }
             _ => None,
         });
-        let Some(Target::Fold(key)) = closed else {
+        let Some(keys) = closed else {
             return;
         };
         let ui = screen.tui.app.project_ui_mut().expect("a project is open");
         for thread in ui.threads_mut() {
-            thread.toggle(&key);
+            for key in &keys {
+                thread.toggle(key);
+            }
         }
     }
     panic!("the thread's folds did not open");

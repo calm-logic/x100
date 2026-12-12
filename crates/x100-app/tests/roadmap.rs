@@ -858,6 +858,7 @@ fn search_filters_the_rows_as_it_is_typed_and_escape_clears_it(o: &mut Open) {
     pump_until(&mut o.vcx, "the search field opens", |vcx| {
         bounds(vcx, "tasks-search-field").is_some()
     });
+    icon_with_tip(&mut o.vcx, "tasks-search-close", "Close the search");
     o.vcx.simulate_input("NEWSLETTER");
     pump_until(&mut o.vcx, "only the match and what it is under", |vcx| {
         titles(&rows(vcx, &tasks))

@@ -209,9 +209,11 @@ fn each_run_of_an_agent_opens_on_its_own_thread_and_its_subagent_opens_over_it()
     assert!(!text.contains("Strategy A is under way."), "{text}");
     assert!(!text.contains("Runs "), "{text}");
     capture("agent-thread", &text);
+    open_folds(&mut o.screen);
     assert!(
         o.screen
-            .select(&Target::Subagent(format!("{b}:subagent:toolu_b")))
+            .select(&Target::Subagent(format!("{b}:subagent:toolu_b"))),
+        "the subagent's row is inside the run's fold, opened"
     );
     o.screen.press(KeyCode::Enter);
     let child = o.screen.wait_for("the subagent opens over the run", |s| {
@@ -232,6 +234,7 @@ fn each_run_of_an_agent_opens_on_its_own_thread_and_its_subagent_opens_over_it()
         s.contains("Strategy A is under way.")
     });
     assert!(!text.contains("Strategy B is under way."), "{text}");
+    open_folds(&mut o.screen);
     assert!(
         o.screen
             .select(&Target::Subagent(format!("{a}:subagent:toolu_a")))

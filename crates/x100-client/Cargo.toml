@@ -13,6 +13,7 @@ x100-core = { path = "../x100-core" }
 x100-proto = { path = "../x100-proto" }
 jiff = "0.2"
 serde_json = "1"
+strip-ansi-escapes = "0.2"
 thiserror = "2"
 tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt", "rt-multi-thread", "sync", "time"] }
 

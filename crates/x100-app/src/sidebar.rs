@@ -2,8 +2,8 @@ use std::time::Duration;
 
 use crate::zoom::px;
 use gpui::{
-    Bounds, BoxShadow, Context, Entity, FontWeight, PathBuilder, Pixels, SharedString,
-    Subscription, Window, canvas, div, point, prelude::*,
+    Bounds, Context, Entity, FontWeight, PathBuilder, Pixels, SharedString, Subscription, Window,
+    canvas, div, point, prelude::*,
 };
 use x100_client::Change;
 use x100_core::fold::ProjectPart;
@@ -12,28 +12,6 @@ use x100_core::id::ProjectId;
 use crate::select;
 use crate::session::{Session, SessionEvent};
 use crate::{theme, widgets, words};
-
-struct IconTooltip(SharedString);
-
-impl Render for IconTooltip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .px(px(9.))
-            .py(px(5.))
-            .rounded(px(7.))
-            .bg(theme::raised())
-            .shadow(vec![BoxShadow {
-                color: gpui::hsla(0., 0., 0., 0.55),
-                offset: point(px(0.), px(4.)),
-                blur_radius: px(14.),
-                spread_radius: px(0.),
-                inset: false,
-            }])
-            .text_size(px(theme::TINY))
-            .text_color(theme::body())
-            .child(self.0.clone())
-    }
-}
 
 fn settings_icon() -> impl IntoElement {
     div().flex_none().size(px(16.)).child(
@@ -231,7 +209,7 @@ fn status_dot(line: &ProjectLine) -> gpui::Stateful<gpui::Div> {
         .id(SharedString::from(format!("dot-{}", line.id)))
         .debug_selector(move || selector.clone())
         .tooltip_show_delay(Duration::from_millis(180))
-        .tooltip(move |_, cx| cx.new(|_| IconTooltip(tip.clone())).into())
+        .tooltip(move |_, cx| cx.new(|_| widgets::HoverTip(tip.clone())).into())
 }
 
 impl Render for Sidebar {
@@ -390,24 +368,18 @@ impl Render for Sidebar {
             })
             .child(div().flex_1())
             .child(
-                widgets::clickable_active("daemon-settings-open", settings_open)
-                    .debug_selector(|| "daemon-settings-open".into())
-                    .self_start()
-                    .size(px(28.))
-                    .rounded(px(7.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .when(settings_open, |d| d.bg(theme::selected()))
-                    .tooltip_show_delay(Duration::from_millis(180))
-                    .tooltip(|_, cx| {
-                        cx.new(|_| IconTooltip("Settings for every project".into()))
-                            .into()
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.session.update(cx, |s, cx| s.open_settings(cx))
-                    }))
-                    .child(settings_icon()),
+                widgets::icon_button(
+                    "daemon-settings-open",
+                    "Settings for every project",
+                    settings_open,
+                )
+                .debug_selector(|| "daemon-settings-open".into())
+                .self_start()
+                .size(px(28.))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.session.update(cx, |s, cx| s.open_settings(cx))
+                }))
+                .child(settings_icon()),
             )
     }
 }

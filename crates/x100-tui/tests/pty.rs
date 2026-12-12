@@ -152,9 +152,10 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     commit_files(&dir, &[("specs/brief.md", FERNLEAF_SPEC)], "The brief");
     x.send("Launch Fernleaf\nA landing page for Fernleaf, a plant shop, with a waitlist.\r");
     let text = x.wait_for("the project lead's answer", |s| {
-        s.contains("x100 · Fernleaf") && s.contains("Fernleaf it is")
+        s.contains("x100 · Fernleaf")
+            && s.contains("Fernleaf it is")
+            && s.contains("      Launch Fernleaf")
     });
-    assert!(text.contains("      Launch Fernleaf"), "{text}");
     assert!(!text.contains("You "), "{text}");
     let project = *run
         .client
@@ -170,11 +171,16 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     capture("chat", &text);
 
     x.send("\t");
-    let text = x.wait_for("the Agents tab", |s| s.contains("Enter opens its thread."));
     let p = run.client.project(project).unwrap();
-    for a in p.agents() {
-        assert!(text.contains(&a.name), "{} is not on\n{text}", a.name);
-    }
+    let names: Vec<String> = p.agents().map(|a| a.name.clone()).collect();
+    let text = x.wait_for(
+        "the Agents tab with every agent and the Specs tab shown",
+        |s| {
+            s.contains("Enter opens its thread.")
+                && s.contains("3 Specs")
+                && names.iter().all(|n| s.contains(n.as_str()))
+        },
+    );
     capture("agents", &text);
     x.send("3");
     let text = x.wait_for("the Specs tab", |s| s.contains("#launch"));
@@ -196,20 +202,17 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     });
     capture("log", &text);
     x.send("8");
-    let text = x.wait_for("the Settings tab", |s| s.contains("Ask me about"));
+    let text = x.wait_for("the Settings tab", |s| {
+        s.contains("Ask me about") && s.contains("each agent's next lease")
+    });
     capture("settings", &text);
-    assert!(text.contains("each agent's next lease"), "{text}");
 
     x.send("2");
     x.wait_for("the Agents tab", |s| s.contains("Enter opens its thread."));
     open_row(&mut x, "Migrations");
-    let text = x.wait_for("Migrations' thread", |s| {
-        s.contains(" · ended") && s.contains("≡ A new run, a start pack")
+    let text = x.wait_for("Migrations' thread, its fold naming what it holds", |s| {
+        s.contains(" · ended") && s.contains("≡ A new run, a start pack") && s.contains("2 inputs")
     });
-    assert!(
-        text.contains("2 inputs"),
-        "the fold names what it holds: {text}"
-    );
     assert!(!text.contains("↳ Input"), "collapsed by default: {text}");
     assert!(
         !text.contains("agents active"),
@@ -230,8 +233,9 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
 
     x.send("\x1b\x1b\x1b");
     x.send("p");
-    let text = x.wait_for("the list", |s| s.contains("x100 · projects"));
-    assert!(text.contains("Fernleaf"), "{text}");
+    let text = x.wait_for("the list", |s| {
+        s.contains("x100 · projects") && s.contains("Fernleaf")
+    });
     capture("projects", &text);
     x.send("\r");
     x.wait_for("the project again", |s| s.contains("1 Chat"));

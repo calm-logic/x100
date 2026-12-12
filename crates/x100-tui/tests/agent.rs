@@ -503,7 +503,7 @@ fn a_delegated_row_in_the_chat_replaces_the_view_with_its_run_and_esc_returns() 
     let mut delegated = None;
     let until = std::time::Instant::now() + WAIT;
     while delegated.is_none() {
-        o.screen.text();
+        open_folds(&mut o.screen);
         delegated = chat_targets(&o).into_iter().find_map(|t| match t {
             Target::Run(k) => Some(k),
             _ => None,

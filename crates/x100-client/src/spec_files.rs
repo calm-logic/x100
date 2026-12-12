@@ -2,6 +2,8 @@ use x100_core::fold::ProjectState;
 use x100_core::git::CommitId;
 use x100_core::spec::SpecList;
 
+pub const NO_SPECS: &str = "Main has no spec files yet.";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MainAt {
     dir: String,
@@ -22,6 +24,7 @@ impl MainAt {
 pub struct SpecFiles {
     asked: Option<MainAt>,
     any: bool,
+    reading: bool,
 }
 
 impl SpecFiles {
@@ -31,24 +34,32 @@ impl SpecFiles {
             return None;
         }
         self.asked = now.clone();
+        self.reading = now.is_some();
         now
     }
 
     pub fn forget(&mut self) {
         self.asked = None;
+        self.reading = false;
     }
 
     pub fn arrived<E>(&mut self, at: &MainAt, list: Result<&SpecList, E>) {
         if self.asked.as_ref() != Some(at) {
             return;
         }
-        if let Ok(list) = list {
-            self.any = !list.files.is_empty();
+        self.reading = false;
+        match list {
+            Ok(list) => self.any = !list.files.is_empty(),
+            Err(_) => self.asked = None,
         }
     }
 
     pub fn shown(&self) -> bool {
-        self.asked.is_some() && self.any
+        self.any
+    }
+
+    pub fn reading(&self) -> bool {
+        self.reading
     }
 }
 
@@ -81,6 +92,7 @@ mod tests {
 
     fn asked(files: &mut SpecFiles, at: MainAt) {
         files.asked = Some(at);
+        files.reading = true;
     }
 
     #[test]
@@ -96,14 +108,27 @@ mod tests {
     }
 
     #[test]
-    fn a_read_of_an_older_main_is_ignored_and_a_failed_read_keeps_what_was_known() {
+    fn a_read_of_an_older_main_is_ignored_and_a_failed_read_keeps_what_was_known_and_asks_again() {
         let mut files = SpecFiles::default();
         asked(&mut files, at(Some("b")));
+        assert!(files.reading(), "a read is out");
         files.arrived::<()>(&at(Some("b")), Ok(&list(&["specs/brief.md"])));
+        assert!(!files.reading());
         files.arrived::<()>(&at(Some("a")), Ok(&list(&[])));
         assert!(files.shown(), "the read of the older main came late");
         files.arrived(&at(Some("b")), Err("the daemon went away"));
-        assert!(files.shown());
+        assert!(files.shown(), "a failed read keeps what was known");
+        assert!(files.asked.is_none(), "and the next change asks again");
+    }
+
+    #[test]
+    fn a_first_read_that_fails_is_not_known_and_is_due_again() {
+        let mut files = SpecFiles::default();
+        asked(&mut files, at(None));
+        files.arrived(&at(None), Err("the daemon went away"));
+        assert!(!files.reading(), "the read has answered, with an error");
+        assert!(!files.shown());
+        assert!(files.asked.is_none());
     }
 
     #[test]

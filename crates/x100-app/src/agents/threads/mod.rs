@@ -399,7 +399,15 @@ impl ThreadPane {
     }
 
     pub fn toggle(&mut self, key: &str, cx: &mut Context<Self>) {
-        if self.controller.toggle(key) {
+        self.toggle_all(std::slice::from_ref(&key.to_owned()), cx);
+    }
+
+    pub fn toggle_all(&mut self, keys: &[String], cx: &mut Context<Self>) {
+        let mut changed = false;
+        for key in keys {
+            changed |= self.controller.toggle(key);
+        }
+        if changed {
             self.dirty = true;
             cx.notify();
         }
@@ -537,11 +545,16 @@ impl ThreadPane {
             .session
             .read(cx)
             .project(self.project, |project, _| {
+                let live = self
+                    .controller
+                    .loaded_key()
+                    .and_then(|k| self.controller.info(k))
+                    .is_some_and(tv::live);
                 if let (Some(key), Some(view)) =
                     (self.controller.loaded_key(), self.controller.view())
                     && key.is_child()
                 {
-                    return tv::folded(tv::items(view), |k| self.controller.is_open(k));
+                    return tv::folded(tv::items(view), live, |k| self.controller.is_open(k));
                 }
                 let mut older_unread = false;
                 let items = self
@@ -567,7 +580,7 @@ impl ThreadPane {
                 } else {
                     items
                 };
-                tv::folded(rows, |k| self.controller.is_open(k))
+                tv::folded(rows, live, |k| self.controller.is_open(k))
             })
             .unwrap_or_default();
         self.relayout(rows);
@@ -794,7 +807,7 @@ impl ThreadPane {
         let key = self.shown_key(cx)?;
         let info = self.controller.info(&key)?;
         self.session.read(cx).project(self.project, |p, d| {
-            x100_client::thread_view::header(p, d, info).line()
+            x100_client::thread_view::header(p, d, info, self.controller.view_of(&key)).line()
         })
     }
 

@@ -201,13 +201,18 @@ Each item is tagged:
   something in it changed while it was not open.
 - **v1 proposed (UI1)** The Specs tab is also hidden while main holds no Markdown file under the spec folder, in
   the app and in the terminal interface. It appears once a spec file lands on main, with no restart. An open
-  Specs tab that hides gives way to Agents. In the terminal interface the number keys keep their numbers and a
-  hidden tab's key, and Tab and Shift+Tab, pass it by.
+  Specs tab that hides gives way to Agents. A spec link followed while it is hidden changes nothing and says
+  "Main has no spec files yet."; one followed while the first read of main is still out opens its file once
+  the read finds it, and says the same otherwise. In the terminal interface the number keys keep their numbers
+  and a hidden tab's key, and Tab and Shift+Tab, pass it by.
 - **v1 proposed (UI1)** An inline control that shows, hides, expands, collapses, pages or copies is a small icon
   button in the app, and its old words are its tooltip: Show housekeeping and Audit in the Log, Raw terminal in
-  a run's thread, Copy on a message, a review's Show all and its previous and next page, the pause button, and
-  the Tasks tab's search, filter and back. A button whose press changes something beyond the view (Approve, Send
-  back, Check again, a card's actions, Start preview, Open in Agents) keeps its words. A control that pages
+  a run's thread, Copy on a message, a review's Show all and its previous and next page, the pause button, the
+  Tasks tab's search, its close, filter and back, the dock's fold, the message box's size, the picker's close,
+  the clear of the search in Settings for every project, and the button that opens those settings. A button
+  whose press changes something beyond the view (Approve, Send back, Check again, a card's actions, Start
+  preview, Open in Agents) keeps its words. The sidebar's "Archived (N)" keeps its words on purpose: it is the
+  archived list's only label and its count, as the other disclosure headers keep theirs. A control that pages
   shows only when there is more: previous past the first page, next before the last, Show all on a cut line,
   and a picker's "and N more" past what it lists.
 - **v1** Multiple projects, listed in the sidebar with a status dot, live or paused, whose tooltip gives the agent count (**proposed (K6c)**: the count of open items is a row's only number, so the name keeps the room). Projects can be archived
@@ -340,13 +345,21 @@ Each item is tagged:
 - **v1 (owner, 2026-12-11)** At the top level of a thread, the lead's chat and a run's thread in both clients,
   every run of two or more rows between messages folds into one group, so a thread reads as events, then
   messages, then events, and never two groups in a row. A group is closed by default and says what it holds in
-  one line, such as "Woke, 2 inputs, ran 2 commands, used 3 tools and thought once". Open, it shows its rows as
-  before, each still opening on its own. The newest group of a run that is still working stays as it was left
-  and its line counts on as rows arrive. **proposed (UI1)** These stand outside every group: a message, a
-  posted message or question, a need card and its answer, a delegation that opened a run, a subagent, and a held
-  action until it is settled. A lone row between two messages stays a row.
+  one line that names what it holds in the order it came, such as "Woke, 2 inputs, ran 2 commands, used 3 tools
+  and thought once", then " · running" while its last work runs, " · N failed", " · N denied" and " · N
+  subagents working". A group that holds a failed turn, an error, a failed call or a failed subagent is drawn in
+  the failure colour while closed. Open, it shows its rows as before, each still opening on its own, a delegation
+  or a subagent opening its run. The newest group of a run that is still working stays as it was left and its
+  line counts on as rows arrive. **(owner, 2026-12-11)** Only three things stand outside every group: a
+  message (the agent's or the builder's words, a question's text, a report or a comment included), a need card,
+  and a held action until it is settled. Everything else is inside: dividers of every kind (a start pack, a new
+  connection, a woken or resumed run, a handoff), inputs, warnings, errors and failed turns, work, x100's own
+  notices, delegations and subagents. So two groups never touch. Warning, error and failed-turn text is shown
+  without the terminal's colour codes. A lone row between two messages stays a row. A group opens on its own when it forms around a row the reader had open,
+  or when two groups merge and either was open; once the reader closes it, it stays closed.
 - **v1 (owner, 2026-12-11)** A thread has no foot. Its header names the run's state (running, waiting, ended or
-  failed), and a partial capture is said on a line under the header.
+  failed), or "waiting on N subagents" while subagents it started still work, and a partial capture is said on a
+  line under the header.
 - **v1 (owner, 2026-12-08)** In an agent's own thread, the project lead's chat included, messages carry no
   author name: the builder's are set apart by their place and colour, and a report keeps its tag ("Project
   lead report on T-4"). Task discussions keep each author's name.

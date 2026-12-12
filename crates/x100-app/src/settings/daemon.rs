@@ -731,14 +731,18 @@ impl Render for DaemonSettingsView {
                     .child(div().flex_1().min_w_0().child(self.search.clone()))
                     .when(searching, |d| {
                         d.child(
-                            crate::widgets::clickable("daemon-search-clear")
-                                .debug_selector(|| "daemon-search-clear".into())
-                                .text_size(px(theme::SMALL))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.search.update(cx, |s, cx| s.set_text("", cx));
-                                    cx.notify();
-                                }))
-                                .child("\u{00d7}"),
+                            crate::widgets::icon_button(
+                                "daemon-search-clear",
+                                "Clear the search",
+                                false,
+                            )
+                            .debug_selector(|| "daemon-search-clear".into())
+                            .text_size(px(theme::SMALL))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.search.update(cx, |s, cx| s.set_text("", cx));
+                                cx.notify();
+                            }))
+                            .child("\u{00d7}"),
                         )
                     }),
             )

@@ -14,6 +14,7 @@ fn the_composer_maximizes_restores_and_follows_a_drag_of_its_top_edge() {
     };
     let fitted = height(&mut vcx);
 
+    icon_with_tip(&mut vcx, "composer-maximize", "Make the box taller");
     click(&mut vcx, "composer-maximize");
     let maximized = height(&mut vcx);
     assert!(
@@ -21,6 +22,7 @@ fn the_composer_maximizes_restores_and_follows_a_drag_of_its_top_edge() {
         "maximized is taller: {fitted} then {maximized}"
     );
 
+    icon_with_tip(&mut vcx, "composer-maximize", "Make the box small again");
     click(&mut vcx, "composer-maximize");
     assert_eq!(height(&mut vcx), fitted, "restored to the size of its text");
 

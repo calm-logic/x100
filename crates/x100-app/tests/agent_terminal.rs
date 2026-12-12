@@ -432,7 +432,7 @@ fn a_runs_events_between_messages_are_one_collapsed_fold_that_opens_on_a_click()
     let f = fold(&p).unwrap();
     let (_, summary) = p.texts()[f].clone();
     assert!(
-        summary.contains("1 input") && summary.contains("thought once"),
+        summary.to_lowercase().contains("an input") && summary.contains("thought once"),
         "{summary}"
     );
     assert!(

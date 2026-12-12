@@ -56,6 +56,9 @@ impl App {
             return;
         };
         ui.specs.files.arrived(at, result.as_ref());
+        if let Some(link) = ui.specs.waiting.take() {
+            return self.open_spec_link(&link);
+        }
         if ui.tab != Tab::Specs {
             return;
         }
@@ -103,12 +106,21 @@ impl App {
         ui.specs.text = Some(text);
     }
 
-    pub(crate) fn open_spec_link(&mut self, link: &SpecLink) {
+    pub fn open_spec_link(&mut self, link: &SpecLink) {
         let Some(project) = self.project_ui().map(|ui| ui.id) else {
             return;
         };
         if !self.specs_on(project) {
             return;
+        }
+        if !self.shown(Tab::Specs) {
+            if let Some(ui) = self.project_ui_mut()
+                && ui.specs.files.reading()
+            {
+                ui.specs.waiting = Some(link.clone());
+                return;
+            }
+            return self.info(x100_client::spec_files::NO_SPECS);
         }
         self.set_tab(Tab::Specs);
         if let Some(ui) = self.project_ui_mut() {
