@@ -39,6 +39,12 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     the real wait after a fourth failed try, 160 s; at 159 s it fails. UI1 changed only the test's own pace through
     the client, not the daemon. `a_harness_card_stays_open_across_a_restart_and_settles_once` also moves five minutes
     on after the limit, across a restart whose tries it does not count; it has not failed and is left as it was.
+  - The model probes (`x100-harness::catalog`, the daemon's discovery) ended only the program they started, so what
+    that program started outlived the probe: the installed codex's `git ls-remote` to GitHub was left running, and the
+    app's `real_e2e the_same_run_goes_through_on_the_fake_provider` found it when GitHub answered slower than its
+    check waits. Each probe now starts in its own process group, and one helper beside `process::signal_group` kills
+    the group and reaps the program. `x100-harness/tests/probe_children.rs` has a fake codex start a child of its
+    own; the child is gone after the probe, and it outlives the probe without the fix.
   - Screenshots retaken and looked at: capture.sh, agent pages, cards, threads, review, icons, questions, access,
     chat-pick, roadmap, stale, reuse, reflection, daemon-settings, fix-subagents, tasks-view and activity, whose
     clicks moved with the new layout; the terminal's screens and `tui-*.png`. capacity's and dogfood's shots are not

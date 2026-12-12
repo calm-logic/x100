@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{BufRead, BufReader, Write};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
@@ -308,6 +309,7 @@ fn probe(
     home: Option<&Path>,
 ) -> Option<Vec<DiscoveredModel>> {
     let mut command = Command::new(program);
+    command.process_group(0);
     if let Some(home) = home {
         std::fs::create_dir_all(home).ok()?;
         command
@@ -348,8 +350,7 @@ fn probe_claude(mut command: Command) -> Option<Vec<DiscoveredModel>> {
             .ok()
             .is_some_and(|v| v["type"].as_str() == Some("control_response"))
     });
-    let _ = child.kill();
-    let _ = child.wait();
+    crate::process::end_group(&mut child);
     let line = line?;
     let parsed = parse_claude_init(&line);
     (!parsed.is_empty()).then_some(parsed)
@@ -376,8 +377,7 @@ fn probe_codex(mut command: Command) -> Option<Vec<DiscoveredModel>> {
             .ok()
             .is_some_and(|v| v["id"].as_u64() == Some(2))
     });
-    let _ = child.kill();
-    let _ = child.wait();
+    crate::process::end_group(&mut child);
     let line = line?;
     let parsed = parse_codex_models(&line);
     (!parsed.is_empty()).then_some(parsed)
@@ -400,8 +400,7 @@ fn probe_antigravity(mut command: Command) -> Option<Vec<DiscoveredModel>> {
         let _ = tx.send(buf);
     });
     let output = rx.recv_timeout(PROBE_TIMEOUT).ok();
-    let _ = child.kill();
-    let _ = child.wait();
+    crate::process::end_group(&mut child);
     let text = output?;
     let parsed = parse_agy_models(&text);
     (!parsed.is_empty()).then_some(parsed)

@@ -33,6 +33,12 @@ pub(crate) fn signal_group(pgid: u32, signal: Signal) {
     }
 }
 
+pub(crate) fn end_group(child: &mut std::process::Child) {
+    signal_group(child.id(), Signal::SIGKILL);
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 pub fn group_is_empty(pgid: u32) -> bool {
     let Ok(pgid) = i32::try_from(pgid) else {
         return true;
