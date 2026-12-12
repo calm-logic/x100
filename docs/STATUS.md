@@ -5,6 +5,44 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **UI1 repair (2026-12-11/12).** On `t3/c84cb907` after 2b33ef5f, by `repair-ui1.md`, the owner's rule that no two
+  event blocks ever touch, and the orchestrator's run of 2b33ef5f, as new commits.
+  - Folds (owner, 2026-12-11): only a message (the agent's or builder's words, a question's text, a report or a
+    comment), a need card and an unsettled held action stand outside; dividers of every kind, inputs, warnings,
+    errors, failed turns, work, x100's own notices (`By::X100`), delegations and subagents are inside. The summary
+    names what a fold holds in the order it came ("an input", "2 inputs", "a connection handoff", "resumed its
+    session"), then " · running", " · N failed", " · N denied" and " · N subagents working"; a fold holding a failure
+    is drawn in the failure colour in both clients. Open state is marks on members (`fold:` and `shut:`), so a fold
+    that forms around an open row, or two that merge with either open, open, and a closed one stays closed. Warning,
+    error and failed-turn text loses terminal colour codes (`thread_view::plain`, `strip-ansi-escapes`).
+  - The header says "waiting on N subagents" while subagents it started still work, in both clients.
+  - A spec link while the Specs tab is hidden changes nothing and says "Main has no spec files yet."; one followed
+    while a read is out opens once the read finds files. A failed spec read is asked again at the next change; the
+    app reads again each time its project is selected. A reconnect asks again without hiding the tab: on 2b33ef5f it
+    hid the tab until the read answered, which moved the tab bar under a click by position, the cause of the run's
+    `x100-app::tabs fernleaf_tabs_show_and_change_the_daemons_state` failure under load.
+  - The terminal keeps a selection on its row when rows above it fold or merge between frames (`draw::keep_place`):
+    on 2b33ef5f a row arriving between selecting a card and the next frame could turn rows above it into a fold and
+    move the selection, the cause of the run's `card_kinds` and `cards` failures under load (both pass alone on
+    2b33ef5f).
+  - Icon buttons: the dock's fold, the message box's size, the Tasks search's close, Settings for every project's
+    search clear and open, and the picker's close; `IconTooltip` is gone. "Archived (N)" keeps its words on purpose.
+    The picker's long first line had pushed its close button out of the picker, where a click only closed it as a
+    click outside; it wraps now.
+  - The pty test waits for every string it asserts and for "3 Specs" before pressing 3.
+  - x100d's `expose` and `terminal` failures pass alone on 2b33ef5f and on the branch; `needs_leases
+    a_refusal_that_persists…` failed alone once on 2b33ef5f and passed alone on c823343d and on the branch, with the
+    same x100d code (x100d's sources do not use x100-client): a timing failure in the key-refused retry, not traced.
+  - Screenshots retaken and looked at: capture.sh, agent pages, cards, threads, review, icons, questions, access,
+    chat-pick, roadmap, stale, reuse, reflection, daemon-settings, fix-subagents, tasks-view and activity, whose
+    clicks moved with the new layout; the terminal's screens and `tui-*.png`. capacity's and dogfood's shots are not
+    committed; dogfood stops at "the project lead did not set the project up"; e2e runs on real logins and was not
+    run.
+  - Checked on Linux under WSL2, not verified on macOS: `cargo build --workspace`, clippy with `-D warnings`,
+    `cargo fmt --check`, and each crate that reads the change alone: x100-client 149, x100-tui 95, x100-app 172 (one
+    ignored real-provider test not run), x100-mcp 34, x100-bench 24, and x100d's thread_view, expose, terminal and
+    needs_leases tests (47).
+
 - **UI1 (2026-12-11).** On `t3/c84cb907` after c823343d, by `brief-ui1.md` and the owner's two additions.
   - The Specs tab shows only while main holds a Markdown file under the spec folder, in both clients
     (**proposed (UI1)**). `x100-client::spec_files::SpecFiles` keeps one `specs.list` read, asked again when the
