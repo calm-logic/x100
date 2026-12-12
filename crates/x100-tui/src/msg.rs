@@ -9,6 +9,18 @@ use x100_core::thread::{ThreadInfo, ThreadItem, ThreadKey};
 use crate::logfeed::Read;
 
 pub enum Msg {
+    FilesFound {
+        project: ProjectId,
+        from: x100_proto::FileFrom,
+        paths: Vec<String>,
+        found: Option<x100_proto::FoundPaths>,
+    },
+    FileRead {
+        project: ProjectId,
+        found: x100_proto::FoundPath,
+        offset: u64,
+        result: Result<x100_proto::PathContent, ClientError>,
+    },
     Unsent {
         project: ProjectId,
         body: String,

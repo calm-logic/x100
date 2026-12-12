@@ -39,9 +39,11 @@ gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "3e23a0c4
 # decoded alone. GPUI depends on it already, GIF decoding included.
 image = { version = "0.25", default-features = false, features = ["gif", "png", "jpeg", "webp", "bmp"] }
 pulldown-cmark = { version = "0.13", default-features = false }
+# A previewed file's code is highlighted (MIT), with its pure-Rust regex engine.
 syntect = { version = "5.3", default-features = false, features = ["default-syntaxes", "default-themes", "regex-fancy"] }
-csv = "1"
+# A previewed PDF's pages are drawn to pixels in pure Rust (Apache-2.0 OR MIT), with no native library.
 hayro = "0.10"
+# A previewed SVG is drawn to pixels (Apache-2.0 OR MIT). GPUI depends on it already.
 resvg = "0.46"
 # The terminal emulator behind an agent's live output (Apache-2.0), as spike S1 used it.
 alacritty_terminal = "0.26"

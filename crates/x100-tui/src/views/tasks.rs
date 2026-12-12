@@ -305,6 +305,7 @@ mod tests {
             p: &p,
             d: &d,
             width: 120,
+            files: &Default::default(),
         };
         let text = page(&c, &Folding::default()).plain();
         let at = |title: &str| {

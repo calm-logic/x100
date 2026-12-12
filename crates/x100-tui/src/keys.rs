@@ -208,6 +208,10 @@ impl App {
             KeyCode::PageDown => return self.scroll(self.body.1 as isize),
             _ => {}
         }
+        if self.key_file(key) {
+            return;
+        }
+        let Some(ui) = self.project_ui() else { return };
         match ui.tab {
             Tab::Chat => self.key_chat(key),
             tab => {
@@ -284,7 +288,7 @@ impl App {
         }
     }
 
-    fn navigate(&mut self, key: KeyEvent) -> bool {
+    pub(crate) fn navigate(&mut self, key: KeyEvent) -> bool {
         let delta: isize = match key.code {
             KeyCode::Up => -1,
             KeyCode::Down => 1,
@@ -317,6 +321,12 @@ impl App {
     }
 
     fn read_older_run(&mut self) {
+        if self
+            .project_ui()
+            .is_some_and(|ui| ui.shown_file().is_some())
+        {
+            return;
+        }
         if self.project_ui().is_some_and(|ui| ui.tab == Tab::Chat) {
             let client = self.client.clone();
             if let Some(ui) = self.project_ui_mut()
@@ -763,6 +773,7 @@ impl App {
                 }
             }),
             Some(Target::Card(w)) => self.go_card(&w),
+            Some(Target::File(at)) => self.open_file(at),
             _ => {}
         }
     }

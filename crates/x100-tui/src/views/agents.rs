@@ -208,6 +208,7 @@ mod tests {
             p: &p,
             d: &d,
             width: 100,
+            files: &Default::default(),
         };
         let text = page(&c, &BTreeSet::new()).plain();
         let builds = format!(

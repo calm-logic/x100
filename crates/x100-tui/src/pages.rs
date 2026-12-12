@@ -5,6 +5,9 @@ use crate::page::Page;
 use crate::views::{self, Ctx};
 
 pub fn follows_end(ui: &ProjectUi) -> bool {
+    if ui.shown_file().is_some() {
+        return false;
+    }
     match ui.tab {
         Tab::Chat => true,
         Tab::Tasks if ui.review.is_some() => false,
@@ -30,6 +33,7 @@ impl App {
                 p,
                 d: &s.daemon,
                 width,
+                files: &ui.files,
             };
             views::thread::header(&c, &run.thread)
         })
@@ -45,7 +49,11 @@ impl App {
                 p,
                 d: &s.daemon,
                 width,
+                files: &ui.files,
             };
+            if let Some(file) = ui.shown_file() {
+                return views::file::page(&c, file);
+            }
             match ui.tab {
                 Tab::Chat => views::chat::page(&c, ui.lead_thread.as_ref()),
                 Tab::Agents => match ui.run() {

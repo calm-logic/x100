@@ -5,6 +5,7 @@ use x100_client::thread_view::{
 };
 use x100_core::thread::ThreadKey;
 use x100_core::time::Timestamp;
+use x100_proto::FileFrom;
 
 use super::Ctx;
 use crate::page::{ACCENT, BAD, DIM, GOOD, Page, Target, WARN, clip, span, spans};
@@ -81,7 +82,7 @@ pub(super) fn timeline(c: &Ctx, t: &ThreadUi, lead_chat: bool) -> Page {
     let (Some(key), Some(view)) = (t.shown_key(&runs), t.view()) else {
         if lead_chat {
             for row in tv::interleave_lead_chat(vec![], t.lead_view(), c.p, false) {
-                item(&mut page, c, t, &row, false);
+                item(&mut page, c, t, &row, false, FileFrom::Main);
             }
         }
         if page.items.is_empty() && !lead_chat {
@@ -91,9 +92,14 @@ pub(super) fn timeline(c: &Ctx, t: &ThreadUi, lead_chat: bool) -> Page {
     };
     let info = t.info(&key);
     let live = info.is_some_and(tv::live);
+    let from = if lead_chat {
+        FileFrom::Main
+    } else {
+        FileFrom::Worktree { agent: key.agent }
+    };
     if key.is_child() {
         for shown in tv::folded(tv::items(view), live, |k| t.is_open(k)) {
-            item(&mut page, c, t, &shown, live);
+            item(&mut page, c, t, &shown, live, from);
         }
     } else {
         if let Some(reason) = t.history_error() {
@@ -118,7 +124,7 @@ pub(super) fn timeline(c: &Ctx, t: &ThreadUi, lead_chat: bool) -> Page {
             rows
         };
         for shown in tv::folded(shown_rows, live, |k| t.is_open(k)) {
-            item(&mut page, c, t, &shown, live);
+            item(&mut page, c, t, &shown, live, from);
         }
     }
     if info.is_some() && t.has_terminal(&runs) && !key.is_child() {
@@ -178,11 +184,22 @@ fn block(page: &mut Page, text: &str, indent: usize, width: usize, style: ratatu
     }
 }
 
-fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
+fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool, from: FileFrom) {
     let w = c.width;
     let open = t.is_open(&shown.key);
     match &shown.item {
-        Item::Message { at, text } => said(page, *at, None, false, "", text, w),
+        Item::Message { at, text } => said(
+            page,
+            c,
+            from,
+            Said {
+                at: *at,
+                label: None,
+                builder: false,
+                tag: "",
+            },
+            text,
+        ),
         Item::Input { text, .. } => {
             open_row(
                 page,
@@ -284,7 +301,18 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
             } else {
                 ""
             };
-            said(page, msg.at, msg.label(), msg.builder(), tag, &msg.text, w);
+            said(
+                page,
+                c,
+                from,
+                Said {
+                    at: msg.at,
+                    label: msg.label(),
+                    builder: msg.builder(),
+                    tag,
+                },
+                &msg.text,
+            );
             for file in &msg.files {
                 page.text(format!("[{}]", file.name));
             }
@@ -388,27 +416,28 @@ fn group(page: &mut Page, t: &ThreadUi, key: &str, g: &Group, w: usize) {
     }
 }
 
-fn said(
-    page: &mut Page,
+struct Said<'a> {
     at: Timestamp,
-    label: Option<&str>,
+    label: Option<&'a str>,
     builder: bool,
-    tag: &str,
-    body: &str,
-    width: usize,
-) {
+    tag: &'a str,
+}
+
+fn said(page: &mut Page, c: &Ctx, from: FileFrom, head: Said, body: &str) {
     page.blank();
     let when = x100_client::words::when(
-        at,
+        head.at,
         x100_client::words::now(),
         &x100_client::words::local_zone(),
     );
-    let text = match label {
+    let text = match head.label {
         Some(label) => format!("{label} · {when}"),
         None => when,
     };
-    message_header(page, text, if builder { GOOD } else { ACCENT }, tag, body);
-    page.paragraph(body, if builder { "      " } else { "  " }, width);
+    let style = if head.builder { GOOD } else { ACCENT };
+    message_header(page, text, style, head.tag, body);
+    let indent = if head.builder { "      " } else { "  " };
+    crate::files::paragraph(page, c.files, from, body, indent, c.width);
 }
 
 pub(super) fn message_header(

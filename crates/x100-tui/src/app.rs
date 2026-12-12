@@ -191,6 +191,8 @@ pub struct ProjectUi {
     pub thread: Option<(Tab, x100_core::comment::Target)>,
     pub review: Option<ReviewUi>,
     pub stack: StackUi,
+    pub files: crate::files::Found,
+    pub file: Option<crate::files::FileUi>,
 }
 
 impl ProjectUi {
@@ -219,6 +221,8 @@ impl ProjectUi {
             thread: None,
             review: None,
             stack: StackUi::default(),
+            files: Default::default(),
+            file: None,
         }
     }
 
@@ -230,6 +234,10 @@ impl ProjectUi {
 
     pub fn run(&self) -> Option<&RunUi> {
         self.runs.last().filter(|_| self.tab == Tab::Agents)
+    }
+
+    pub fn shown_file(&self) -> Option<&crate::files::FileUi> {
+        self.file.as_ref().filter(|f| f.tab == self.tab)
     }
 
     pub fn open_thread(&self) -> Option<x100_core::comment::Target> {
@@ -591,6 +599,18 @@ impl App {
             }
             Msg::Integration(arrived) => self.integration_arrived(arrived),
             Msg::DaemonSetting { field, result } => self.daemon_setting_answered(field, result),
+            Msg::FilesFound {
+                project,
+                from,
+                paths,
+                found,
+            } => self.files_found(project, from, paths, found),
+            Msg::FileRead {
+                project,
+                found,
+                offset,
+                result,
+            } => self.file_read(project, found, offset, result),
             Msg::Room(room) => {
                 self.room = room.ok();
                 if self.project_ui().is_some_and(|ui| ui.tab == Tab::Budget) {

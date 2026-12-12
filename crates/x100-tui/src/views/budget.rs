@@ -184,6 +184,7 @@ mod tests {
             p: &p,
             d: &d,
             width: 80,
+            files: &Default::default(),
         };
         let text = page(&c, None).plain();
         assert!(text.contains("PROMPT CACHE"), "{text}");

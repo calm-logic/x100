@@ -8,6 +8,7 @@ mod clock;
 mod control;
 pub mod daemon_settings;
 mod draw;
+pub mod files;
 pub mod input;
 pub mod integrations;
 mod keys;

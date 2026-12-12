@@ -1,5 +1,11 @@
 use std::ops::Range;
 
+use x100_core::fold::ProjectState;
+use x100_core::repo_file::CREDENTIAL_REFUSAL;
+use x100_proto::ReadFrom;
+
+use crate::ClientError;
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct FileLink {
     pub path: String,
@@ -90,6 +96,26 @@ pub fn bare(text: &str) -> Vec<(Range<usize>, FileLink)> {
         }
     }
     found
+}
+
+pub fn refusal(e: &ClientError) -> String {
+    match e {
+        ClientError::Rpc(e) if e.message.starts_with(CREDENTIAL_REFUSAL) => {
+            format!("{CREDENTIAL_REFUSAL}.")
+        }
+        ClientError::Rpc(e) => e.message.clone(),
+        other => other.to_string(),
+    }
+}
+
+pub fn origin(read_from: &ReadFrom, p: Option<&ProjectState>) -> String {
+    match read_from {
+        ReadFrom::Main { commit } => format!("main at {}", &commit.0[..commit.0.len().min(8)]),
+        ReadFrom::Worktree { agent } => {
+            let name = p.map_or_else(|| agent.to_string(), |p| p.name_of(*agent));
+            format!("{name}'s worktree, as it is now")
+        }
+    }
 }
 
 #[cfg(test)]

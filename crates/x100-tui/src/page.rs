@@ -36,6 +36,9 @@ pub enum Target {
         line: u32,
         removed: bool,
     },
+    File(crate::files::FileAt),
+    FileLine(u32),
+    FileMore,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -99,6 +99,9 @@ fn hints(app: &App) -> String {
                 .map(|w| crate::cards::hints(&w))
                 .filter(|keys| !keys.is_empty());
             let tab = match ui.tab {
+                _ if ui.shown_file().is_some() => {
+                    "Esc back · ↑/↓ lines · PgUp/PgDn scroll · o opens with the system's app · y copies the path"
+                }
                 Tab::Chat if let Some(keys) = &card => keys,
                 Tab::Chat => {
                     "Enter sends · Ctrl-A attaches · Ctrl-Y copies a message · PgUp/PgDn scroll"
@@ -307,6 +310,7 @@ impl App {
         let Some(page) = self.page(area.width as usize) else {
             return;
         };
+        self.ask_files();
         let h = area.height as usize;
         let Some(ui) = self.project_ui_mut() else {
             return;

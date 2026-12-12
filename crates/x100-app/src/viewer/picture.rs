@@ -41,14 +41,14 @@ pub async fn load(
                     offset: 0,
                 })
                 .await
-                .map_err(|e| super::refusal(&e))?;
+                .map_err(|e| x100_client::file_links::refusal(&e))?;
             (read.path, read.media_type, read.data.0)
         }
         FileTarget::Upload { project, file } => {
             let (file, bytes) = client
                 .read_file(project, file)
                 .await
-                .map_err(|e| super::refusal(&e))?;
+                .map_err(|e| x100_client::file_links::refusal(&e))?;
             let sniffed = x100_core::repo_file::sniff(&file.name, &bytes);
             (file.name, sniffed.media_type.to_owned(), bytes)
         }

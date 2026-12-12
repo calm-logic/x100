@@ -2,6 +2,7 @@ pub mod agents;
 pub mod budget;
 pub mod card;
 pub mod chat;
+pub mod file;
 pub mod integrations;
 pub mod log;
 pub mod preview;
@@ -17,6 +18,7 @@ pub struct Ctx<'a> {
     pub p: &'a ProjectState,
     pub d: &'a DaemonState,
     pub width: usize,
+    pub files: &'a crate::files::Found,
 }
 
 pub fn role(p: &ProjectState, id: x100_core::id::AgentId) -> String {

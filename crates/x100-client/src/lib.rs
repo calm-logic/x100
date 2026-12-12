@@ -19,6 +19,7 @@ pub mod review;
 pub mod roadmap;
 pub mod spec_files;
 pub mod stack;
+pub mod table;
 pub mod task_view;
 pub mod team_view;
 pub mod thread_controller;

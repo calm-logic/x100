@@ -9,9 +9,9 @@ use gpui::{
     AnyElement, ClipboardItem, Context, Entity, ObjectFit, SharedString, Task, Window, div, img,
     prelude::*,
 };
-use x100_client::ClientError;
+use x100_client::file_links::{self, origin};
 use x100_core::repo_file::{self, FileKind};
-use x100_proto::{ReadFrom, ReadPath};
+use x100_proto::ReadPath;
 
 use crate::found::FileTarget;
 use crate::markdown::Markdown;
@@ -55,28 +55,6 @@ pub struct FileView {
     state: State,
     source: bool,
     _load: Option<Task<()>>,
-}
-
-fn origin(read_from: &ReadFrom, session: &Session, project: x100_core::id::ProjectId) -> String {
-    match read_from {
-        ReadFrom::Main { commit } => format!("main at {}", &commit.0[..commit.0.len().min(8)]),
-        ReadFrom::Worktree { agent } => {
-            let name = session
-                .project(project, |p, _| p.name_of(*agent))
-                .unwrap_or_else(|| agent.to_string());
-            format!("{name}'s worktree, as it is now")
-        }
-    }
-}
-
-pub fn refusal(e: &ClientError) -> String {
-    match e {
-        ClientError::Rpc(e) if e.message.starts_with(repo_file::CREDENTIAL_REFUSAL) => {
-            format!("{}.", repo_file::CREDENTIAL_REFUSAL)
-        }
-        ClientError::Rpc(e) => e.message.clone(),
-        other => other.to_string(),
-    }
 }
 
 impl FileView {
@@ -143,7 +121,7 @@ impl FileView {
             let _ = this.update(cx, |v, cx| {
                 match read {
                     Ok(read) => v.ready(read, cx),
-                    Err(e) => v.state = State::Refused(refusal(&e)),
+                    Err(e) => v.state = State::Refused(file_links::refusal(&e)),
                 }
                 cx.notify();
             });
@@ -154,7 +132,11 @@ impl FileView {
         let project = self.target.project();
         let loaded = match read {
             Read::Path(c) => Loaded {
-                origin: origin(&c.read_from, self.session.read(cx), project),
+                origin: self
+                    .session
+                    .read(cx)
+                    .project(project, |p, _| origin(&c.read_from, Some(p)))
+                    .unwrap_or_else(|| origin(&c.read_from, None)),
                 path: c.path,
                 absolute: Some(c.absolute),
                 size: c.size,
