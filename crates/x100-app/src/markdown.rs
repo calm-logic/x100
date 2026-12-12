@@ -9,6 +9,8 @@ use gpui::{
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use x100_core::id::{AgentId, CommentId, EvidenceId, FileId, MessageId, RunId, TaskId};
 
+use x100_client::file_links::{self, FileLink};
+
 use crate::{select, theme};
 
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -27,6 +29,7 @@ pub enum Ref {
     File(FileId),
     Evidence(EvidenceId),
     Run(RunId),
+    Path(u32),
 }
 
 impl Ref {
@@ -71,6 +74,8 @@ pub struct Named {
 
 pub type OnRef = Rc<dyn Fn(Ref, &mut Window, &mut App)>;
 
+pub type FindFile<'a> = &'a dyn Fn(&FileLink) -> Option<Ref>;
+
 #[derive(Debug, Clone, PartialEq)]
 enum Link {
     Url(String),
@@ -109,6 +114,7 @@ enum Open {
 
 struct Builder<'a> {
     name: Option<&'a dyn Fn(Ref) -> Option<Named>>,
+    file: Option<FindFile<'a>>,
     blocks: Vec<Block>,
     cur: Inline,
     open: Vec<Open>,
@@ -155,7 +161,11 @@ impl Builder<'_> {
                 },
             ),
             Open::Link(s, url) => {
-                self.cur.links.push((s..end, Link::Url(url)));
+                let link = match self.file_ref(&url) {
+                    Some(found) => Link::Ref(found),
+                    None => Link::Url(url),
+                };
+                self.cur.links.push((s..end, link));
                 (
                     s,
                     HighlightStyle {
@@ -179,6 +189,45 @@ impl Builder<'_> {
         Some((found, name(found)?))
     }
 
+    fn file_ref(&self, target: &str) -> Option<Ref> {
+        let file = self.file?;
+        file(&file_links::target(target)?)
+    }
+
+    fn plain(&mut self, text: &str) {
+        let Some(file) = self.file else {
+            self.cur.text.push_str(text);
+            return;
+        };
+        let mut done = 0;
+        for (range, link) in file_links::bare(text) {
+            let Some(found) = file(&link) else { continue };
+            self.cur.text.push_str(&text[done..range.start]);
+            let s = self.cur.text.len();
+            self.cur.text.push_str(&text[range.clone()]);
+            self.path_link(s, found, None);
+            done = range.end;
+        }
+        self.cur.text.push_str(&text[done..]);
+    }
+
+    fn path_link(&mut self, s: usize, found: Ref, style: Option<HighlightStyle>) {
+        let end = self.cur.text.len();
+        self.cur.links.push((s..end, Link::Ref(found)));
+        let link = HighlightStyle {
+            color: Some(theme::link().into()),
+            underline: Some(UnderlineStyle {
+                thickness: px(1.),
+                color: Some(Hsla::from(theme::link()).opacity(0.45)),
+                wavy: false,
+            }),
+            ..Default::default()
+        };
+        self.cur
+            .highlights
+            .push((s..end, style.map_or(link, |s| s.highlight(link))));
+    }
+
     fn text(&mut self, text: &str) {
         if self.name.is_none() || self.open.iter().any(|o| matches!(o, Open::Link(..))) {
             self.cur.text.push_str(text);
@@ -186,7 +235,7 @@ impl Builder<'_> {
         }
         let mut rest = text;
         while let Some((before, token, after)) = next_id(rest) {
-            self.cur.text.push_str(before);
+            self.plain(before);
             match self.named(token) {
                 Some((found, named)) => {
                     let s = self.cur.text.len();
@@ -213,7 +262,7 @@ impl Builder<'_> {
             }
             rest = after;
         }
-        self.cur.text.push_str(rest);
+        self.plain(rest);
     }
 
     fn event(&mut self, event: Event) {
@@ -308,14 +357,16 @@ impl Builder<'_> {
             Event::Code(t) => {
                 let s = self.cur.text.len();
                 self.cur.text.push_str(&t);
-                self.cur.highlights.push((
-                    s..self.cur.text.len(),
-                    HighlightStyle {
-                        color: Some(theme::code().into()),
-                        background_color: Some(theme::raised().into()),
-                        ..Default::default()
-                    },
-                ));
+                let code = HighlightStyle {
+                    color: Some(theme::code().into()),
+                    background_color: Some(theme::raised().into()),
+                    ..Default::default()
+                };
+                let inside_link = self.open.iter().any(|o| matches!(o, Open::Link(..)));
+                match self.file_ref(&t).filter(|_| !inside_link) {
+                    Some(found) => self.path_link(s, found, Some(code)),
+                    None => self.cur.highlights.push((s..self.cur.text.len(), code)),
+                }
             }
             Event::Text(t) => self.text(&t),
             Event::SoftBreak => self.cur.text.push(' '),
@@ -353,16 +404,29 @@ fn next_id(text: &str) -> Option<(&str, &str, &str)> {
 
 impl Markdown {
     pub fn parse(source: &str) -> Self {
-        Self::build(source, None)
+        Self::build(source, None, None)
     }
 
     pub fn parse_naming(source: &str, name: &dyn Fn(Ref) -> Option<Named>) -> Self {
-        Self::build(source, Some(name))
+        Self::build(source, Some(name), None)
     }
 
-    fn build(source: &str, name: Option<&dyn Fn(Ref) -> Option<Named>>) -> Self {
+    pub fn parse_linking(
+        source: &str,
+        name: &dyn Fn(Ref) -> Option<Named>,
+        file: FindFile<'_>,
+    ) -> Self {
+        Self::build(source, Some(name), Some(file))
+    }
+
+    fn build(
+        source: &str,
+        name: Option<&dyn Fn(Ref) -> Option<Named>>,
+        file: Option<FindFile<'_>>,
+    ) -> Self {
         let mut b = Builder {
             name,
+            file,
             blocks: Vec::new(),
             cur: Inline::default(),
             open: Vec::new(),
@@ -625,6 +689,52 @@ mod tests {
     }
 
     #[test]
+    fn file_paths_that_resolve_become_links_with_their_line_and_others_stay_text() {
+        let asked = std::cell::RefCell::new(Vec::new());
+        let file = |link: &FileLink| -> Option<Ref> {
+            asked.borrow_mut().push((link.path.clone(), link.line));
+            match link.path.as_str() {
+                "src/main.rs" => Some(Ref::Path(link.line.unwrap_or(0))),
+                "docs/guide.md" => Some(Ref::Path(100)),
+                _ => None,
+            }
+        };
+        let md = Markdown::parse_linking(
+            "See [the guide](docs/guide.md#L4), src/main.rs:12 and `src/main.rs:3:9`; \
+             src/gone.rs is not there and [x100](https://x100.dev) is a site.",
+            &|_| None,
+            &file,
+        );
+        let Block::Paragraph(p) = &md.blocks()[0] else {
+            panic!("a paragraph")
+        };
+        let linked: Vec<_> = p
+            .links
+            .iter()
+            .map(|(r, l)| (&p.text[r.clone()], l.clone()))
+            .collect();
+        assert_eq!(
+            linked,
+            [
+                ("the guide", Link::Ref(Ref::Path(100))),
+                ("src/main.rs:12", Link::Ref(Ref::Path(12))),
+                ("src/main.rs:3:9", Link::Ref(Ref::Path(3))),
+                ("x100", Link::Url("https://x100.dev".into())),
+            ]
+        );
+        assert!(p.text.contains("src/gone.rs is not there"));
+        assert!(
+            asked.borrow().contains(&("src/gone.rs".into(), None)),
+            "a path that does not resolve was asked about and stays text"
+        );
+        let plain = Markdown::parse("src/main.rs:12");
+        let Block::Paragraph(p) = &plain.blocks()[0] else {
+            panic!("a paragraph")
+        };
+        assert!(p.links.is_empty(), "without a finder nothing is a link");
+    }
+
+    #[test]
     fn task_and_agent_ids_are_put_by_name_as_links() {
         let task: TaskId = "tsk_01JC6Q4ZB0Q1V7XK4N5W1D8M3E".parse().unwrap();
         let agent: AgentId = "agt_01JC6Q4ZB0Q1V7XK4N5W1D8M3F".parse().unwrap();
@@ -687,6 +797,7 @@ mod tests {
                 Ref::File(_) => "sketch.png",
                 Ref::Evidence(_) => "Screenshot evidence",
                 Ref::Run(_) => "Build the waitlist",
+                Ref::Path(_) => return None,
             };
             Some(Named {
                 name: name.into(),

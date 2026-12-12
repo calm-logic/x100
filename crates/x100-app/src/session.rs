@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use gpui::{Context, EventEmitter, Image, ImageFormat, RenderImage, SharedString, Task};
+use gpui::{Context, Entity, EventEmitter, Image, ImageFormat, RenderImage, SharedString, Task};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::oneshot;
 use x100_client::waiting;
@@ -17,6 +17,8 @@ pub enum SessionEvent {
     Waiting,
     Stack(ProjectId, x100_core::fold::Key),
     Reveal(ProjectId),
+    FilesFound,
+    Lightbox,
 }
 
 pub const SAY_WHY_AFTER: std::time::Duration = std::time::Duration::from_secs(3);
@@ -94,7 +96,10 @@ pub struct Session {
     notifier: Notifier,
     sent: Vec<(String, String)>,
     made: std::time::Instant,
+    found: std::cell::RefCell<crate::found::Found>,
+    lightbox: Option<Entity<crate::lightbox::Lightbox>>,
     _pump: Task<()>,
+    _finder: Task<()>,
 }
 
 impl EventEmitter<SessionEvent> for Session {}
@@ -201,6 +206,20 @@ impl Session {
                 }
             }
         });
+        let (found, asks) = crate::found::Found::new();
+        let finder = cx.spawn({
+            let client = client.clone();
+            async move |this, cx| {
+                crate::found::answer(client, asks, |learn| {
+                    this.update(cx, |s, cx| {
+                        learn(&mut s.found.borrow_mut());
+                        cx.emit(SessionEvent::FilesFound);
+                    })
+                    .is_ok()
+                })
+                .await
+            }
+        });
         Self {
             client,
             selected: None,
@@ -216,7 +235,10 @@ impl Session {
             notifier,
             sent: Vec::new(),
             made: std::time::Instant::now(),
+            found: std::cell::RefCell::new(found),
+            lightbox: None,
             _pump: pump,
+            _finder: finder,
         }
     }
 
@@ -469,6 +491,40 @@ impl Session {
         })
         .detach();
         None
+    }
+
+    pub fn file_ref(
+        &self,
+        project: ProjectId,
+        from: x100_proto::FileFrom,
+        link: &x100_client::file_links::FileLink,
+    ) -> Option<crate::markdown::Ref> {
+        self.found
+            .borrow_mut()
+            .link(project, from, link)
+            .map(crate::markdown::Ref::Path)
+    }
+
+    pub fn upload_ref(&self, project: ProjectId, file: FileId) -> crate::markdown::Ref {
+        let target = crate::found::FileTarget::Upload { project, file };
+        crate::markdown::Ref::Path(self.found.borrow_mut().intern(target))
+    }
+
+    pub fn lightbox(&self) -> Option<Entity<crate::lightbox::Lightbox>> {
+        self.lightbox.clone()
+    }
+
+    pub fn set_lightbox(
+        &mut self,
+        lightbox: Option<Entity<crate::lightbox::Lightbox>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.lightbox = lightbox;
+        cx.emit(SessionEvent::Lightbox);
+    }
+
+    pub fn file_target(&self, id: u32) -> Option<crate::found::FileTarget> {
+        self.found.borrow().target(id).cloned()
     }
 
     pub fn still(&self, file: FileId) -> Option<Arc<RenderImage>> {

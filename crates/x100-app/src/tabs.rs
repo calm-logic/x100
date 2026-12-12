@@ -114,6 +114,10 @@ pub struct Opened;
 
 impl gpui::EventEmitter<Opened> for MainPanel {}
 
+pub struct ShowFile(pub crate::found::FileTarget);
+
+impl gpui::EventEmitter<ShowFile> for MainPanel {}
+
 pub struct MainPanel {
     session: Entity<Session>,
     project: ProjectId,
@@ -248,6 +252,10 @@ impl MainPanel {
         if let Some(place) = crate::refs::resolve(&self.session, self.project, found, cx) {
             crate::refs::open(self, place, cx);
         }
+    }
+
+    pub fn show_file(&mut self, target: crate::found::FileTarget, cx: &mut Context<Self>) {
+        cx.emit(ShowFile(target));
     }
 
     pub fn open_run(&mut self, key: x100_core::thread::ThreadKey, cx: &mut Context<Self>) {

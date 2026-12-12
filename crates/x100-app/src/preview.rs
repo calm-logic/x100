@@ -44,7 +44,7 @@ const NOT_EMBEDDABLE: &str =
 const NO_HELPER: &str =
     "To show the page in this panel, install the preview helper, x100-preview, beside the app.";
 
-fn embedder(window: &Window, cx: &App) -> Result<(PathBuf, u64), &'static str> {
+pub(crate) fn embedder(window: &Window, cx: &App) -> Result<(PathBuf, u64), &'static str> {
     let helper = cx.try_global::<PageHelper>();
     let id = helper
         .and_then(|h| h.window)

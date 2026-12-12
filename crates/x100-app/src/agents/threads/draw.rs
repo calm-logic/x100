@@ -221,7 +221,8 @@ impl ThreadPane {
         let body = match shown.item {
             Item::Posted(post) => {
                 let id: SharedString = key.clone().into();
-                let parsed = crate::refs::parse(&self.session, self.project, &post.text, cx);
+                let from = crate::refs::from_key(self.shown_key(cx).as_ref());
+                let parsed = crate::refs::parse(&self.session, self.project, from, &post.text, cx);
                 let md = parsed.render_with_refs(&id, self.on_ref(cx));
                 let previews = post
                     .files

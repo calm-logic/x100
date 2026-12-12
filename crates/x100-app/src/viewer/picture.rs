@@ -1,0 +1,88 @@
+use std::sync::Arc;
+
+use gpui::RenderImage;
+
+#[derive(Clone)]
+pub struct Picture {
+    pub name: String,
+    pub image: Arc<RenderImage>,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl Picture {
+    pub fn from_rgba(name: String, width: u32, height: u32, mut rgba: Vec<u8>) -> Option<Self> {
+        for p in rgba.chunks_exact_mut(4) {
+            p.swap(0, 2);
+        }
+        let buffer = image::RgbaImage::from_raw(width, height, rgba)?;
+        Some(Self {
+            name,
+            image: Arc::new(RenderImage::new([image::Frame::new(buffer)])),
+            width,
+            height,
+        })
+    }
+}
+
+const SVG_SCALE: f32 = 2.;
+const LARGEST: u32 = 8192;
+
+pub fn decode(name: &str, media_type: &str, bytes: &[u8]) -> Result<Picture, String> {
+    if media_type == "image/svg+xml" {
+        return svg(name, bytes);
+    }
+    let decoded =
+        image::load_from_memory(bytes).map_err(|e| format!("could not decode {name}: {e}"))?;
+    let rgba = decoded.into_rgba8();
+    let (width, height) = rgba.dimensions();
+    Picture::from_rgba(name.to_owned(), width, height, rgba.into_raw())
+        .ok_or_else(|| format!("{name} has no pixels"))
+}
+
+fn svg(name: &str, bytes: &[u8]) -> Result<Picture, String> {
+    let tree = resvg::usvg::Tree::from_data(bytes, &resvg::usvg::Options::default())
+        .map_err(|e| format!("could not read {name}: {e}"))?;
+    let size = tree.size();
+    let scale = SVG_SCALE.min(LARGEST as f32 / size.width().max(size.height()).max(1.));
+    let (width, height) = (
+        ((size.width() * scale).ceil() as u32).max(1),
+        ((size.height() * scale).ceil() as u32).max(1),
+    );
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height)
+        .ok_or_else(|| format!("{name} is too large to draw"))?;
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::from_scale(scale, scale),
+        &mut pixmap.as_mut(),
+    );
+    let rgba = pixmap
+        .pixels()
+        .iter()
+        .flat_map(|p| {
+            let c = p.demultiply();
+            [c.red(), c.green(), c.blue(), c.alpha()]
+        })
+        .collect();
+    Picture::from_rgba(name.to_owned(), width, height, rgba)
+        .ok_or_else(|| format!("{name} has no pixels"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_png_and_an_svg_decode_to_their_sizes() {
+        let mut png = Vec::new();
+        image::RgbaImage::from_pixel(3, 2, image::Rgba([255, 0, 0, 255]))
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let p = decode("dot.png", "image/png", &png).unwrap();
+        assert_eq!((p.width, p.height), (3, 2));
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="5"><rect width="10" height="5" fill="blue"/></svg>"#;
+        let s = decode("box.svg", "image/svg+xml", svg).unwrap();
+        assert_eq!((s.width, s.height), (20, 10));
+        assert!(decode("bad.png", "image/png", b"nope").is_err());
+    }
+}

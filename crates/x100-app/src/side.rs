@@ -17,11 +17,13 @@ use crate::{theme, widgets};
 pub enum Entry {
     Run(ThreadKey),
     Task(TaskId),
+    File(crate::found::FileTarget),
 }
 
 enum Shown {
     Run(Entity<ThreadPane>),
     Task(Entity<ThreadView>),
+    File(Entity<crate::viewer::FileView>),
 }
 
 struct Opened {
@@ -53,6 +55,13 @@ impl SidePanel {
 
     pub fn stack(&self) -> Vec<Entry> {
         self.stack.iter().map(|o| o.entry.clone()).collect()
+    }
+
+    pub fn file(&self) -> Option<Entity<crate::viewer::FileView>> {
+        match self.stack.last().map(|o| &o.shown) {
+            Some(Shown::File(view)) => Some(view.clone()),
+            _ => None,
+        }
     }
 
     pub fn pane(&self) -> Option<Entity<ThreadPane>> {
@@ -101,6 +110,7 @@ impl SidePanel {
             main.update(cx, |main, cx| match entry {
                 Entry::Run(key) => main.open_run(key, cx),
                 Entry::Task(task) => main.open_task(task, cx),
+                Entry::File(_) => {}
             });
         }
         self.close(cx);
@@ -133,6 +143,12 @@ impl SidePanel {
                 ];
                 (Shown::Task(view), subscriptions)
             }
+            Entry::File(target) => {
+                let target = target.clone();
+                let view = cx.new(|cx| crate::viewer::FileView::new(session, target, cx));
+                let subscriptions = vec![cx.observe(&view, |_, _, cx| cx.notify())];
+                (Shown::File(view), subscriptions)
+            }
         };
         Opened {
             entry,
@@ -145,6 +161,7 @@ impl SidePanel {
         match crate::refs::resolve(&self.session, self.project, found, cx) {
             Some(Place::Run(key)) => self.push(Entry::Run(key), cx),
             Some(Place::Task(task)) => self.push(Entry::Task(task), cx),
+            Some(Place::File(target)) => self.push(Entry::File(target), cx),
             _ => self.in_main(cx, |main, cx| main.open_ref(found, cx)),
         }
     }
@@ -193,6 +210,7 @@ impl SidePanel {
                 .child(text)
         };
         let deep = self.stack.len();
+        let file = matches!(self.stack.last().map(|o| &o.shown), Some(Shown::File(_)));
         div()
             .debug_selector(|| "side-bar".into())
             .flex_none()
@@ -214,10 +232,12 @@ impl SidePanel {
                 )))
             })
             .child(div().flex_1())
-            .child(
-                button("side-promote", "Open in Agents")
-                    .on_click(cx.listener(|this, _, _, cx| this.promote(cx))),
-            )
+            .when(!file, |d| {
+                d.child(
+                    button("side-promote", "Open in Agents")
+                        .on_click(cx.listener(|this, _, _, cx| this.promote(cx))),
+                )
+            })
             .child(
                 button("side-close", "\u{2715}")
                     .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
@@ -231,6 +251,7 @@ impl Render for SidePanel {
         let body = match self.stack.last().map(|o| &o.shown) {
             Some(Shown::Run(pane)) => pane.clone().into_any_element(),
             Some(Shown::Task(view)) => view.clone().into_any_element(),
+            Some(Shown::File(view)) => view.clone().into_any_element(),
             None => div().into_any_element(),
         };
         div()

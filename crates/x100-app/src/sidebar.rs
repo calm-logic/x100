@@ -107,7 +107,9 @@ impl Sidebar {
                 SessionEvent::Preview
                 | SessionEvent::Waiting
                 | SessionEvent::Stack(..)
-                | SessionEvent::Reveal(_) => false,
+                | SessionEvent::Reveal(_)
+                | SessionEvent::FilesFound
+                | SessionEvent::Lightbox => false,
             };
             if ours {
                 cx.notify();

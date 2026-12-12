@@ -15,15 +15,23 @@ use x100_core::thread::ThreadKey;
 pub fn parse(
     session: &Entity<Session>,
     project: x100_core::id::ProjectId,
+    from: x100_proto::FileFrom,
     body: &str,
     cx: &App,
 ) -> Markdown {
-    session
-        .read(cx)
-        .project(project, |p, _| {
-            Markdown::parse_naming(body, &|r| named(p, r))
-        })
-        .unwrap_or_else(|| Markdown::parse(body))
+    let s = session.read(cx);
+    let file = |link: &x100_client::file_links::FileLink| s.file_ref(project, from, link);
+    s.project(project, |p, _| {
+        Markdown::parse_linking(body, &|r| named(p, r), &file)
+    })
+    .unwrap_or_else(|| Markdown::parse(body))
+}
+
+pub fn from_key(key: Option<&ThreadKey>) -> x100_proto::FileFrom {
+    match key {
+        Some(key) => x100_proto::FileFrom::Worktree { agent: key.agent },
+        None => x100_proto::FileFrom::Main,
+    }
 }
 
 pub fn named(p: &ProjectState, found: Ref) -> Option<Named> {
@@ -68,6 +76,7 @@ pub fn named(p: &ProjectState, found: Ref) -> Option<Named> {
             let (kind, _) = x100_client::roadmap::evidence_kind(&e.item.kind);
             Some(link(format!("{kind} evidence")))
         }
+        Ref::Path(_) => None,
     }
 }
 
@@ -77,16 +86,18 @@ pub fn resolve(
     found: Ref,
     cx: &App,
 ) -> Option<Place> {
-    session
-        .read(cx)
-        .project(project, |p, _| place(p, found))
-        .flatten()
+    let s = session.read(cx);
+    if let Ref::Path(id) = found {
+        return s.file_target(id).map(Place::File);
+    }
+    s.project(project, |p, _| place(p, found)).flatten()
 }
 
 pub enum Place {
     Task(x100_core::id::TaskId),
     Thread(Target),
     Run(ThreadKey),
+    File(crate::found::FileTarget),
     Chat,
 }
 
@@ -111,6 +122,7 @@ pub fn place(p: &ProjectState, found: Ref) -> Option<Place> {
         },
         Ref::File(id) => Place::Thread(Target::File(id)),
         Ref::Evidence(id) => Place::Task(p.evidence(id)?.item.task),
+        Ref::Path(_) => return None,
     })
 }
 
@@ -119,6 +131,7 @@ pub fn open(main: &mut MainPanel, place: Place, cx: &mut gpui::Context<MainPanel
         Place::Task(task) => main.open_task(task, cx),
         Place::Run(key) => main.open_run(key, cx),
         Place::Thread(on) => main.open_thread(on, cx),
+        Place::File(target) => main.show_file(target, cx),
         Place::Chat => {}
     }
 }

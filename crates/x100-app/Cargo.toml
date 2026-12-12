@@ -37,8 +37,12 @@ gpui = { git = "https://github.com/zed-industries/zed", rev = "3e23a0c48201a9cc3
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "3e23a0c48201a9cc34ad4a3a4225910247de41f4", features = ["wayland", "x11"] }
 # The pixels of a glass button's inside, handed to GPUI as an image, and a recording's first frame,
 # decoded alone. GPUI depends on it already, GIF decoding included.
-image = { version = "0.25", default-features = false, features = ["gif"] }
+image = { version = "0.25", default-features = false, features = ["gif", "png", "jpeg", "webp", "bmp"] }
 pulldown-cmark = { version = "0.13", default-features = false }
+syntect = { version = "5.3", default-features = false, features = ["default-syntaxes", "default-themes", "regex-fancy"] }
+csv = "1"
+hayro = "0.10"
+resvg = "0.46"
 # The terminal emulator behind an agent's live output (Apache-2.0), as spike S1 used it.
 alacritty_terminal = "0.26"
 serde_json = "1"

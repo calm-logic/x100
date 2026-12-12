@@ -92,6 +92,10 @@ impl ThreadView {
                     this.relist_runs(cx);
                 }
                 SessionEvent::Preview => cx.notify(),
+                SessionEvent::FilesFound => {
+                    this.parsed.clear();
+                    cx.notify();
+                }
                 _ => {}
             }),
             cx.subscribe(&input, |this, _, event, cx| {
@@ -284,7 +288,9 @@ impl ThreadView {
         let (session, project) = (&self.session, self.project);
         self.parsed
             .entry(i)
-            .or_insert_with(|| crate::refs::parse(session, project, body, cx))
+            .or_insert_with(|| {
+                crate::refs::parse(session, project, x100_proto::FileFrom::Main, body, cx)
+            })
             .render_with_refs(
                 &id,
                 std::rc::Rc::new(move |found, _, cx| {

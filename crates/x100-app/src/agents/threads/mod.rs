@@ -181,6 +181,10 @@ impl ThreadPane {
                 SessionEvent::Reveal(project) if *project == this.project => {
                     return cx.notify();
                 }
+                SessionEvent::FilesFound => {
+                    this.markdown.clear();
+                    return cx.notify();
+                }
                 _ => return,
             };
             let parts = match change {
@@ -648,17 +652,18 @@ impl ThreadPane {
     }
 
     fn markdown(&mut self, key: &str, text: &str, cx: &gpui::App) -> &Markdown {
+        let from = crate::refs::from_key(self.shown_key(cx).as_ref());
         let (session, project) = (&self.session, self.project);
         let entry = self.markdown.entry(key.to_owned()).or_insert_with(|| {
             (
                 text.to_owned(),
-                crate::refs::parse(session, project, text, cx),
+                crate::refs::parse(session, project, from, text, cx),
             )
         });
         if entry.0 != text {
             *entry = (
                 text.to_owned(),
-                crate::refs::parse(session, project, text, cx),
+                crate::refs::parse(session, project, from, text, cx),
             );
         }
         &entry.1

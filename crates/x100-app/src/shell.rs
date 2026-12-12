@@ -26,6 +26,7 @@ pub struct ProjectViews {
     pub main: Entity<MainPanel>,
     pub side: Entity<SidePanel>,
     _main: Subscription,
+    _files: Subscription,
     _side: Subscription,
 }
 
@@ -69,7 +70,7 @@ impl Shell {
                 this.start = None;
                 cx.notify();
             }
-            SessionEvent::Waiting => cx.notify(),
+            SessionEvent::Waiting | SessionEvent::Lightbox => cx.notify(),
             SessionEvent::Changed(Change::Project { project, changes })
                 if changes.parts.contains(&ProjectPart::Chat)
                     && Some(*project) == this.session.read(cx).selected() =>
@@ -288,11 +289,18 @@ impl Render for Shell {
                 let side = cx.new(|_| SidePanel::new(session.clone(), project, shown.clone()));
                 let beside = side.downgrade();
                 let closing = side.downgrade();
+                let showing = side.downgrade();
                 ProjectViews {
                     chat: cx.new(|cx| ChatView::new(session, project, shown, beside, window, cx)),
                     _main: cx.subscribe(&main, move |_, _, _: &crate::tabs::Opened, cx| {
                         if let Some(side) = closing.upgrade() {
                             side.update(cx, |s, cx| s.close(cx));
+                        }
+                    }),
+                    _files: cx.subscribe(&main, move |_, _, shown: &crate::tabs::ShowFile, cx| {
+                        if let Some(side) = showing.upgrade() {
+                            let entry = crate::side::Entry::File(shown.0.clone());
+                            side.update(cx, |s, cx| s.push(entry, cx));
                         }
                     }),
                     main,
@@ -577,7 +585,10 @@ impl Render for Shell {
                         ),
                 )
                 .when_some(modal, |d, modal| d.child(modal))
-                .when_some(picker, |d, picker| d.child(picker)),
+                .when_some(picker, |d, picker| d.child(picker))
+                .when_some(self.session.read(cx).lightbox(), |d, lightbox| {
+                    d.child(lightbox)
+                }),
         )
     }
 }
