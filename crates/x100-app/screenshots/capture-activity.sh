@@ -62,19 +62,21 @@ noted() { compgen -G "$work/projects/review/.x100/worktrees/*/notes/turn-$1.md" 
 within 240 "the first note" noted 1
 settled
 # The notes' row, the last above the composer, opens while they arrive and follows the newest.
-click 256 728
+click 256 770
 within 240 "the last note" noted 32
 shot activity-following
 # Scrolled up, it stays put and offers the way back to the foot.
 drive scroll 380 400 -15
 shot activity-scrolled-up
 # The row with the failed command opens, and its failed step says why.
-click 330 358
+click 330 195
 settled
-click 290 416
+drive move 400 253
+settled
+click 578 253
 shot activity-failed-open
 # The notes' row folds again from its own line.
-click 256 633
+click 256 470
 shot activity-folded
 
 kill -INT "$recorder"
