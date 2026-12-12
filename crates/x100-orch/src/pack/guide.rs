@@ -221,7 +221,8 @@ const COMMENTS: &str = "Posts. Posts live on task threads (evidence shares its t
      its delegator when the assignee posts on their own task) and any `@mentioned` agents, by id. `post` never changes task state. \
      When a post reaches your inbox, act on it and reply with `post` and `in_reply_to` if a \
      response or clarification is needed (no need to post an acknowledgment-only reply if nothing \
-     further is required). Your task's thread is in CURRENT TASK, and the recordings you make go in it.";
+     further is required). Your task's thread is in CURRENT TASK, and the recordings you make go in it. \
+     Link a file you name as `[name](path:line)`, its path from the repository's root, so the builder can open it.";
 
 const SERVERS: &str = "Servers and Preview. Your sandbox has a network of its own: nobody outside \
      it can reach its localhost. To run a server the builder will open, such as a dev server or a \
@@ -311,3 +312,16 @@ const SKILLS: &str = "Before starting, resuming or reviewing, use `thread` to se
 
 const IDS: &str = "Ids. Use only ids you were given: here, in a turn's input or in a tool's \
      result. Never make one up.";
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn every_agent_is_asked_to_link_the_files_it_names() {
+        for lead in [true, false] {
+            assert!(
+                super::guide(lead, false).contains("Link a file you name as `[name](path:line)`"),
+                "the guide (lead: {lead}) asks for file links"
+            );
+        }
+    }
+}
