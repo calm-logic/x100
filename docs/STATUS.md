@@ -54,6 +54,13 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     `cargo fmt --check`, and each crate that reads the change alone: x100-client 149, x100-tui 95, x100-app 172 (one
     ignored real-provider test not run), x100-mcp 34, x100-bench 24, and x100d's thread_view, expose, terminal and
     needs_leases tests (47).
+  - The orchestrator's runs, 2026-12-11, under the load guard, which never paused. On 2b33ef5f: `scripts/test.sh`
+    1,955 of 1,961; the six failures are the ones traced above, and the doc, clippy and fmt results were void
+    because the worktree was edited during the run. On ea35dc50: 1,971 of 1,972, the `needs_leases` failure; run
+    alone five times on each head it passed 5 of 5 on c823343d and 4 of 5 on ea35dc50. On 75b6868e: 1,971 of
+    1,972, the `real_e2e` probe leftover above. On e2e10a40: `scripts/test.sh` 1,973 of 1,973 (40 skipped, none
+    for a missing prerequisite), doc tests, clippy with `-D warnings` and `cargo fmt --check` pass. Not verified
+    on macOS.
 
 - **UI1 (2026-12-11).** On `t3/c84cb907` after c823343d, by `brief-ui1.md` and the owner's two additions.
   - The Specs tab shows only while main holds a Markdown file under the spec folder, in both clients
