@@ -132,10 +132,15 @@ mod tests {
     }
 
     #[test]
-    fn forgetting_asks_again_for_the_same_main() {
+    fn forgetting_asks_again_for_the_same_main_and_keeps_the_tab_meanwhile() {
         let mut files = SpecFiles::default();
         asked(&mut files, at(None));
+        files.arrived::<()>(&at(None), Ok(&list(&["specs/brief.md"])));
         files.forget();
         assert!(files.asked.is_none());
+        assert!(
+            files.shown(),
+            "a reconnect asks again without hiding the tab, so the tab bar does not move"
+        );
     }
 }
