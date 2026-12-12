@@ -60,11 +60,11 @@ drive type "Compare the two lookups." key Return
 x100 log --project "$project" --all -f --until "Reported on" --timeout 150 >/dev/null
 click 655 68
 shot threads-thread
-click 990 532
-click 990 532
-click 1140 532
+click 990 611
+click 990 720
+click 990 503
+click 1140 503
 shot threads-thinking
-click 990 418
 click 1036 653
 shot threads-subagent
 click 903 106
