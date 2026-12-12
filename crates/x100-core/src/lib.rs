@@ -30,6 +30,7 @@ pub mod need;
 pub mod party;
 pub mod process;
 pub mod project;
+pub mod repo_file;
 pub mod review;
 pub mod run;
 pub mod sandbox;
