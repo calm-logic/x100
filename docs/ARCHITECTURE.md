@@ -1942,6 +1942,37 @@ so comments about the recording live alongside it without opening a second threa
 **Files.** Each card says how many comments its thread has, and opens that thread beside the cards (the task's
 shared thread for evidence recordings, or the file's own thread for non-evidence files), with the same panel.
 
+**proposed (UI2)** Repository file reads, links and previews.
+
+- **Methods (`x100-proto`, `x100d/src/methods/paths.rs`, `x100-store/src/git/blob.rs`, `x100-core/src/repo_file.rs`).**
+  `files.read_path { project, path, from, offset }` reads a file at `main` (`HEAD` through git blobs, following
+  in-tree symlinks up to 8 hops) or in an agent's active run worktree as it stands on disk (`FileFrom::Worktree`).
+  `files.find { project, paths, from }` checks a batch of candidate paths from a message in one call (worktree
+  first when an agent is given, then main) so only paths that resolve become links, never on each frame.
+- **Confinement and caps.** Every path is checked by `repo_file::relative` and resolved inside the repository or
+  worktree root; `..`, absolute paths outside the project, and symlinks leaving the tree are refused with
+  `Rejected` and a reason. Any path matching the sandbox credential rules (`CREDENTIAL_PATHS`, `.env` files, key
+  material), directly or after symlink resolution, is refused with `"x100 does not show credential files"`. Types
+  are sniffed from magic bytes and extension (`repo_file::sniff`) into `FileKind`: text, Markdown, CSV, TSV and
+  HTML are read in 2 MiB pages (`TEXT_PAGE`, with `offset` and `next`); images up to 25 MiB (`IMAGE_CAP`); PDFs
+  up to 50 MiB (`PDF_CAP`); `Other` returns metadata with 0 bytes so binary files never dump bytes.
+- **Client links and preview modules.** `x100-client::file_links` finds Markdown file links, bare paths,
+  `path:line` and `path:line:col`, and `x100-client::table` parses CSV and TSV with `csv` 1 (Unlicense OR MIT) for
+  both clients. In the desktop app, `found.rs` batches `files.find`, `chat/thumbs.rs` renders inline thumbnails for
+  image links and attachments, `lightbox.rs` provides the full-window zoomable/pannable image lightbox, and one
+  `viewer::FileView` delegates to one module per type under `x100-app/src/viewer/` (`text.rs`, `picture.rs`,
+  `table.rs`, `pdf.rs`, `web.rs`, `reveal.rs`). In the terminal interface, `x100-tui/src/files.rs` and
+  `views/file.rs` handle link selection, text/Markdown/CSV previews and system-app opening.
+- **Chosen crates (all allowed by `deny.toml`, pure Rust, no prebuilt native libraries).**
+  `syntect` 5.3 (MIT, `default-features = false`, `regex-fancy` pure-Rust regex) for syntax highlighting;
+  `hayro` 0.10 (Apache-2.0 OR MIT) for pure-Rust PDF page rendering; `resvg` 0.46 (Apache-2.0 OR MIT, already in
+  GPUI's graph) for SVG rendering; `image` 0.25 (MIT OR Apache-2.0, `gif`, `png`, `jpeg`, `webp`, `bmp`) for raster
+  images; `csv` 1 (Unlicense OR MIT) for quoted/multiline CSV and TSV tables.
+- **Offline HTML preview.** `viewer/web.rs` injects a no-network Content-Security-Policy (`reveal::offline_html`),
+  writes the page to a temporary file, and loads its `file://` URL in the `x100-preview` web view helper with a
+  toggle to show source; where no web view helper is available (Linux without WebKitGTK), it shows the source and
+  "Open in your browser". Opening or revealing a file on Windows converts WSL paths to `\\wsl$` (`viewer/reveal.rs`).
+
 **Specs.** `specs.list { project }` returns the Markdown files under `spec_dir` at main's head (`SpecList`): each
 file's headings with their level, text and anchor and the tasks that link each, and the links no file at main has,
 under their task (`missing`). `specs.read { project, path }` returns one file's text and the commit it was read

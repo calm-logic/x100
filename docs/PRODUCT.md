@@ -310,6 +310,38 @@ Each item is tagged:
     shows yet. An agent asks for read-only where it only needs to look. A request waits for the builder at every
     "Ask me about" level.
 
+- **v1 proposed (UI2)** A file named in a thread is a link, as a Markdown link, a bare relative or absolute
+  path, `path:line` or `path:line:col`. Only a path that is there becomes one: the app asks the daemon about the
+  paths a message names once, in one call, never on each frame. A path in the project lead's messages and in the
+  lead chat is looked for at main; one in an agent's run is looked for in that agent's worktree first, then at
+  main. A message's attachments are links too. Each agent's guide asks it to link a file it names as
+  `[name](path:line)`.
+- **v1 proposed (UI2)** A click on a file link opens it beside the chat, scrolled to its line, in a preview made
+  for its kind. Its header names the path and where it was read from ("main at 1a2b3c4d", or "Product's
+  worktree, as it is now"), with icon buttons that copy the path, show the file in its folder and open it with
+  the system's app (on Windows through `\\wsl$`).
+  - Code and text are highlighted, with line numbers; a long file scrolls without lag, and a line link marks its
+    line. A large text file is read in parts, and "Show more" reads the next.
+  - Markdown is drawn as it reads, with a button that shows its source.
+  - An image is drawn in the panel, and a thumbnail of each image a message names or attaches is drawn under it.
+  - A CSV or TSV file is a table with its header fixed, columns as wide as what they hold within limits, cut
+    cells that show the whole text on hover, its row and column counts, and later rows read in parts.
+  - A PDF's pages are drawn as images, one under another, with the page count and zoom; a click on a page opens
+    it in the lightbox.
+  - An HTML page is drawn in the preview helper's web view with no network, with a button that shows its
+    source. Where there is no web view, its source is shown with "Open in your browser".
+  - Any other file is a card with its name, size and kind and the open buttons, never its bytes.
+- **v1 proposed (UI2)** A click on an image or a thumbnail opens it in a lightbox over the whole window, fitted to
+  it. The wheel, a pinch and `+` and `-` zoom around the pointer, within limits; dragging pans, and the image
+  never leaves the window entirely. `0` or a double-click switches between fitted and 100%. The arrow keys move
+  to the message's other images, and Escape or a click on the backdrop closes it.
+- **v1 proposed (UI2)** x100 never shows a credential file: a link to `.env`, a key or another credential path
+  opens "x100 does not show credential files", and so does a link inside the tree that leads to one. A path
+  that climbs out of the project with `..` or through a link is refused, and the refusal says why.
+- **v1 proposed (UI2)** In the terminal interface a file link is underlined and can be selected. Enter opens text,
+  Markdown (as its source) or a CSV (as a table) in place of the chat, at its line, and Esc goes back. An image,
+  a PDF or an HTML page shows its kind and size, and `o` opens it with the system's app.
+
 ### Agents
 
 - **v1** **decided (owner, 2026-11-28; changed by the owner's plan of record, 2026-12-05, section 15)** The project lead names each
