@@ -875,8 +875,8 @@ fn a_size_outside_one_to_five_is_refused_with_the_scale_and_the_schema_gives_the
     }
     let task_ops = schema(Tool::Task);
     let sized = [
-        ("size", task_ops["properties"]["size"]["anyOf"][0].clone()),
-        ("raise", task_ops["properties"]["raise"]["anyOf"][0].clone()),
+        ("size", task_ops["properties"]["size"].clone()),
+        ("raise", task_ops["properties"]["raise"].clone()),
         ("delegate", schema(Tool::Delegate)),
     ];
     for (name, schema) in &sized {
@@ -978,6 +978,23 @@ fn with_specs_off_no_schema_offers_a_specs_or_spec_field() {
 
 #[test]
 fn every_tool_declaration_fits_within_harness_size_limits() {
+    fn anyof_depth(v: &Value, depth: usize) -> usize {
+        match v {
+            Value::Object(map) => {
+                let next = depth + usize::from(map.contains_key("anyOf"));
+                map.values()
+                    .map(|child| anyof_depth(child, next))
+                    .max()
+                    .unwrap_or(next)
+            }
+            Value::Array(items) => items
+                .iter()
+                .map(|child| anyof_depth(child, depth))
+                .max()
+                .unwrap_or(depth),
+            _ => depth,
+        }
+    }
     for tool in Tool::ALL {
         let desc = tool.description();
         assert!(
@@ -986,15 +1003,22 @@ fn every_tool_declaration_fits_within_harness_size_limits() {
             tool.name(),
             desc.len()
         );
+        let s = schema(tool);
+        let depth = anyof_depth(&s, 0);
+        assert!(
+            depth <= 2,
+            "{} has anyOf nesting depth {depth} (max 2)",
+            tool.name()
+        );
         let wire = serde_json::to_string(&json!({
             "name": tool.name(),
             "description": desc,
-            "parameters": schema(tool),
+            "parameters": s,
         }))
         .unwrap();
         assert!(
-            wire.len() <= 9000,
-            "{} declaration is {} bytes (max 9000)",
+            wire.len() <= 8200,
+            "{} declaration is {} bytes (max 8200)",
             tool.name(),
             wire.len()
         );

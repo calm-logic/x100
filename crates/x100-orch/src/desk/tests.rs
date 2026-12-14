@@ -186,7 +186,7 @@ async fn with_specs_off_no_tool_offers_a_specs_field_and_turning_them_on_offers_
         .find(|(tool, _)| *tool == Tool::Task)
         .expect("the backend may update its task");
     assert!(
-        task.1["properties"]["update"]["anyOf"][0]["properties"]["specs"].is_object(),
+        task.1["properties"]["update"]["properties"]["specs"].is_object(),
         "{:#}",
         task.1
     );

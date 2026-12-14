@@ -590,7 +590,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
 }
 
 fn task_ops() -> Value {
-    object(
+    plain_object(
         &[],
         &[
             (
@@ -618,7 +618,7 @@ fn described(mut schema: Value, description: &str) -> Value {
 }
 
 fn task_raise() -> Value {
-    object(
+    plain_object(
         &[
             ("title", text("A short title.")),
             ("ask", text("What the task asks for.")),
@@ -628,15 +628,15 @@ fn task_raise() -> Value {
             ("size", size()),
             (
                 "part",
-                text("The part of the project it belongs to, if any."),
+                nullable(text("The part of the project it belongs to, if any.")),
             ),
             (
                 "parent",
-                id(
+                nullable(id(
                     TaskId::PREFIX,
                     "The task it belongs to, such as the epic or story a bug is in. Leave it \
                      out only for the project lead's new work at the top of the tree.",
-                ),
+                )),
             ),
             (
                 "specs",
@@ -664,7 +664,7 @@ fn task_read() -> Value {
 }
 
 fn task_search() -> Value {
-    object(
+    plain_object(
         &[],
         &[
             (
@@ -747,7 +747,7 @@ fn task_search() -> Value {
 }
 
 fn task_update() -> Value {
-    object(
+    plain_object(
         &[("task", id(TaskId::PREFIX, "A task you hold."))],
         &[
             ("progress", {
@@ -984,6 +984,19 @@ fn object(required: &[(&str, Value)], optional: &[(&str, Value)]) -> Value {
     }
     for (name, schema) in optional {
         properties.insert((*name).into(), nullable(schema.clone()));
+    }
+    json!({
+        "type": "object",
+        "properties": properties,
+        "required": required.iter().map(|(n, _)| *n).collect::<Vec<_>>(),
+        "additionalProperties": false,
+    })
+}
+
+fn plain_object(required: &[(&str, Value)], optional: &[(&str, Value)]) -> Value {
+    let mut properties = Map::new();
+    for (name, schema) in required.iter().chain(optional.iter()) {
+        properties.insert((*name).into(), schema.clone());
     }
     json!({
         "type": "object",
