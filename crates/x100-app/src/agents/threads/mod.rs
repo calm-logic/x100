@@ -652,8 +652,16 @@ impl ThreadPane {
         self.drawn = next;
     }
 
+    pub(super) fn file_from(&self, cx: &gpui::App) -> x100_proto::FileFrom {
+        if self.host == Host::Chat {
+            x100_proto::FileFrom::Main
+        } else {
+            crate::refs::from_key(self.shown_key(cx).as_ref())
+        }
+    }
+
     fn markdown(&mut self, key: &str, text: &str, cx: &gpui::App) -> &Markdown {
-        let from = crate::refs::from_key(self.shown_key(cx).as_ref());
+        let from = self.file_from(cx);
         let (session, project) = (&self.session, self.project);
         let entry = self.markdown.entry(key.to_owned()).or_insert_with(|| {
             (

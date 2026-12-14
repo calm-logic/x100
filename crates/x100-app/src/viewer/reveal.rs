@@ -51,8 +51,14 @@ fn local_path(absolute: &str) -> Result<PathBuf, String> {
     if !cfg!(windows) {
         return Ok(PathBuf::from(absolute));
     }
-    let out = std::process::Command::new("wsl.exe")
-        .args(["-e", "wslpath", "-w", absolute])
+    let mut command = std::process::Command::new("wsl.exe");
+    command.args(["-e", "wslpath", "-w", absolute]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    let out = command
         .output()
         .map_err(|e| format!("wsl.exe did not start: {e}"))?;
     if !out.status.success() {

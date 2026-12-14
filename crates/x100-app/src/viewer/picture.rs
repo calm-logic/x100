@@ -12,7 +12,7 @@ pub struct Picture {
 
 impl Picture {
     pub fn from_rgba(name: String, width: u32, height: u32, mut rgba: Vec<u8>) -> Option<Self> {
-        for p in rgba.chunks_exact_mut(4) {
+        for p in rgba.as_chunks_mut::<4>().0 {
             p.swap(0, 2);
         }
         let buffer = image::RgbaImage::from_raw(width, height, rgba)?;

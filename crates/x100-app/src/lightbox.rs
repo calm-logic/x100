@@ -175,7 +175,13 @@ impl Lightbox {
     }
 
     fn key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
-        let pointer = self.pointer;
+        let pointer = if self.pointer == point(0., 0.) {
+            self.frame.map_or(self.pointer, |f| {
+                point(f.viewport.width / 2., f.viewport.height / 2.)
+            })
+        } else {
+            self.pointer
+        };
         match event.keystroke.key.as_str() {
             "escape" => self.close(cx),
             "right" => self.go(1, cx),

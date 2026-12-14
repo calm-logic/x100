@@ -137,11 +137,8 @@ fn page(
     let len = if whole { cap.min(size - offset) } else { 0 };
     let mut data = read(offset, len)?;
     let cut = offset + (data.len() as u64) < size;
-    if cut
-        && sniffed.kind.paged()
-        && let Some(end) = data.iter().rposition(|b| *b == b'\n')
-    {
-        data.truncate(end + 1);
+    if cut && sniffed.kind.paged() {
+        trim_page_boundary(sniffed.kind, &mut data);
     }
     Ok(Paged {
         kind: sniffed.kind,
@@ -150,6 +147,65 @@ fn page(
         data: Bytes(data),
         cut,
     })
+}
+
+fn trim_page_boundary(kind: repo_file::FileKind, data: &mut Vec<u8>) {
+    let end = match kind {
+        repo_file::FileKind::Csv | repo_file::FileKind::Tsv => last_unquoted_newline(data),
+        _ => data.iter().rposition(|b| *b == b'\n'),
+    };
+    if let Some(end) = end {
+        data.truncate(end + 1);
+    } else {
+        trim_utf8_tail(data);
+    }
+}
+
+fn last_unquoted_newline(data: &[u8]) -> Option<usize> {
+    let mut in_quotes = false;
+    let mut last = None;
+    let mut i = 0;
+    while i < data.len() {
+        match data[i] {
+            b'"' => {
+                if in_quotes && i + 1 < data.len() && data[i + 1] == b'"' {
+                    i += 1;
+                } else {
+                    in_quotes = !in_quotes;
+                }
+            }
+            b'\n' if !in_quotes => last = Some(i),
+            _ => {}
+        }
+        i += 1;
+    }
+    last
+}
+
+fn trim_utf8_tail(data: &mut Vec<u8>) {
+    let mut back = 0;
+    while back < 4 && back < data.len() {
+        let byte = data[data.len() - 1 - back];
+        if byte < 0x80 {
+            return;
+        }
+        back += 1;
+        if (byte & 0xC0) != 0x80 {
+            let need = if byte >= 0xF0 {
+                4
+            } else if byte >= 0xE0 {
+                3
+            } else if byte >= 0xC0 {
+                2
+            } else {
+                return;
+            };
+            if back < need && data.len() > back {
+                data.truncate(data.len() - back);
+            }
+            return;
+        }
+    }
 }
 
 struct Paged {
@@ -229,10 +285,21 @@ fn in_worktree(dir: &Path, rel: &str, asked: &str) -> Result<(String, PathBuf), 
     let root = dir
         .canonicalize()
         .map_err(|_| not_found("the agent has no worktree now"))?;
-    let real = root
-        .join(rel)
-        .canonicalize()
-        .map_err(|_| not_found(format!("the worktree has no {asked}")))?;
+    let candidate = root.join(rel);
+    let real = candidate.canonicalize().map_err(|e| {
+        if e.kind() != std::io::ErrorKind::NotFound
+            && candidate
+                .symlink_metadata()
+                .is_ok_and(|m| m.file_type().is_symlink())
+        {
+            RpcError::new(
+                ErrorCode::Rejected,
+                format!("{asked} is a link loop, which is not followed"),
+            )
+        } else {
+            not_found(format!("the worktree has no {asked}"))
+        }
+    })?;
     let inside = real.strip_prefix(&root).map_err(|_| {
         RpcError::new(
             ErrorCode::Rejected,
@@ -348,4 +415,37 @@ fn absolute(place: &Place, path: &str) -> Option<FoundPath> {
             path: rel,
             from: FileFrom::Worktree { agent },
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_page_without_newline_backs_off_to_a_utf8_char_boundary() {
+        let full = "hello 🌍 world";
+        let cut_mid = "hello ".len() + 2;
+        let mut slice = full.as_bytes()[..cut_mid].to_vec();
+        trim_page_boundary(repo_file::FileKind::Text, &mut slice);
+        assert_eq!(std::str::from_utf8(&slice).unwrap(), "hello ");
+
+        let complete = "hello 🌍".as_bytes().to_vec();
+        let mut intact = complete.clone();
+        trim_page_boundary(repo_file::FileKind::Text, &mut intact);
+        assert_eq!(intact, complete);
+    }
+
+    #[test]
+    fn csv_page_backs_off_before_an_open_quoted_multiline_field() {
+        let csv = "a,b\n1,\"ok\"\n2,\"line one\nline two\"\n3,tail\n";
+        let inside_quote = csv.find("line two").unwrap();
+        let mut page1 = csv.as_bytes()[..inside_quote].to_vec();
+        trim_page_boundary(repo_file::FileKind::Csv, &mut page1);
+        assert_eq!(std::str::from_utf8(&page1).unwrap(), "a,b\n1,\"ok\"\n");
+        let page2 = &csv.as_bytes()[page1.len()..];
+        assert_eq!(
+            std::str::from_utf8(page2).unwrap(),
+            "2,\"line one\nline two\"\n3,tail\n"
+        );
+    }
 }

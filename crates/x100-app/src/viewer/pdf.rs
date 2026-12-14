@@ -200,7 +200,9 @@ mod tests {
         assert!(first.width > 100 && first.height > 100);
         let frame = first.image.as_bytes(0).unwrap();
         let ink = frame
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|p| p[0] < 200 || p[1] < 200 || p[2] < 200)
             .count();
         assert!(
@@ -208,7 +210,9 @@ mod tests {
             "text, a drawing and an image put ink on the page: {ink}"
         );
         let coloured = frame
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|p| p[0].abs_diff(p[2]) > 80)
             .count();
         assert!(

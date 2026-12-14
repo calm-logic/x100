@@ -321,7 +321,7 @@ Each item is tagged:
   worktree, as it is now"), with icon buttons that copy the path, show the file in its folder and open it with
   the system's app (on Windows through `\\wsl$`).
   - Code and text are highlighted, with line numbers; a long file scrolls without lag, and a line link marks its
-    line. A large text file is read in parts, and "Show more" reads the next.
+    line. A large text file is read in parts, and "Read the next part" reads the next.
   - Markdown is drawn as it reads, with a button that shows its source.
   - An image is drawn in the panel, and a thumbnail of each image a message names or attaches is drawn under it.
   - A CSV or TSV file is a table with its header fixed, columns as wide as what they hold within limits, cut

@@ -335,10 +335,13 @@ impl Render for Shell {
             });
         }
 
-        let drawn = selected.filter(|_| self.started && !settings_open && !choosing_project);
+        let lightbox_open = self.session.read(cx).lightbox().is_some();
+        let drawn = selected
+            .filter(|_| self.started && !settings_open && !choosing_project && !lightbox_open);
         if drawn != self.drawn {
             if let Some(views) = self.drawn.and_then(|p| self.projects.get(&p)) {
                 views.main.update(cx, |m, cx| m.hidden(cx));
+                views.side.update(cx, |s, cx| s.hidden(cx));
             }
             if drawn.is_none() {
                 self.resizing_chat.set(false);

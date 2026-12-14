@@ -38,10 +38,12 @@ impl WebPage {
     fn start(&mut self, window: &Window, cx: &mut Context<Self>) {
         let Ok((program, parent)) = crate::preview::embedder(window, cx) else {
             self.failed = true;
+            cx.notify();
             return;
         };
         let Some(url) = self.file_url() else {
             self.failed = true;
+            cx.notify();
             return;
         };
         match Helper::start(&program, parent, |_| {}) {
@@ -57,8 +59,16 @@ impl WebPage {
                     program.display()
                 );
                 self.failed = true;
+                cx.notify();
             }
         }
+    }
+
+    pub fn hide(&mut self) {
+        if let Some(helper) = &mut self.helper {
+            let _ = helper.send(&Command::Hide);
+        }
+        self.placed = None;
     }
 
     fn place(&mut self, rect: Rect) {

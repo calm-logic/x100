@@ -76,10 +76,19 @@ impl SidePanel {
         self.push(Entry::Run(key), cx);
     }
 
+    pub fn hidden(&mut self, cx: &mut Context<Self>) {
+        for opened in &self.stack {
+            if let Shown::File(view) = &opened.shown {
+                view.update(cx, |v, cx| v.hide(cx));
+            }
+        }
+    }
+
     pub fn push(&mut self, entry: Entry, cx: &mut Context<Self>) {
         if self.stack.last().is_some_and(|o| o.entry == entry) {
             return;
         }
+        self.hidden(cx);
         let opened = self.opened(entry, cx);
         self.stack.push(opened);
         if self.stack.len() > RUN_STACK_DEPTH {

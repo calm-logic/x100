@@ -180,8 +180,9 @@ impl FileView {
                 }
             }
             FileKind::Html => {
-                let page = web::WebPage::new(&loaded.path, &loaded.data);
-                Body::Html(cx.new(|_| page), source(cx, None))
+                let page = cx.new(|_| web::WebPage::new(&loaded.path, &loaded.data));
+                cx.observe(&page, |_, _, cx| cx.notify()).detach();
+                Body::Html(page, source(cx, None))
             }
             FileKind::Image if loaded.data.is_empty() => Body::Card,
             FileKind::Image => {
@@ -232,6 +233,12 @@ impl FileView {
         }));
     }
 
+    pub fn hide(&mut self, cx: &mut Context<Self>) {
+        if let State::Ready(_, Body::Html(page, _)) = &self.state {
+            page.update(cx, |p, _| p.hide());
+        }
+    }
+
     fn more(&mut self, c: x100_proto::PathContent, cx: &mut Context<Self>) {
         let State::Ready(loaded, body) = &mut self.state else {
             return;
@@ -252,6 +259,27 @@ impl FileView {
                     self.target.line(),
                 );
                 *body = Body::Text(cx.new(|cx| text::TextView::new(&name, &text, line, cx)));
+            }
+            Body::Markdown(..) => {
+                loaded.data.extend_from_slice(&c.data.0);
+                let (name, text) = (
+                    loaded.path.clone(),
+                    String::from_utf8_lossy(&loaded.data).into_owned(),
+                );
+                let source = cx.new(|cx| text::TextView::new(&name, &text, None, cx));
+                *body = Body::Markdown(Markdown::parse(&text), source);
+            }
+            Body::Html(old_page, _) => {
+                old_page.update(cx, |p, _| p.hide());
+                loaded.data.extend_from_slice(&c.data.0);
+                let (name, text) = (
+                    loaded.path.clone(),
+                    String::from_utf8_lossy(&loaded.data).into_owned(),
+                );
+                let page = cx.new(|_| web::WebPage::new(&name, &loaded.data));
+                cx.observe(&page, |_, _, cx| cx.notify()).detach();
+                let source = cx.new(|cx| text::TextView::new(&name, &text, None, cx));
+                *body = Body::Html(page, source);
             }
             _ => {}
         }
@@ -315,6 +343,9 @@ impl FileView {
                         .when(self.source, |b| b.bg(theme::selected()))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.source = !this.source;
+                            if this.source {
+                                this.hide(cx);
+                            }
                             cx.notify();
                         })),
                 )
@@ -470,7 +501,10 @@ fn note(text: &str, colour: gpui::Rgba) -> AnyElement {
 impl Render for FileView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let more = self.loaded().and_then(|l| l.next).is_some()
-            && matches!(self.body(), Some(Body::Text(_) | Body::Table(_)));
+            && matches!(
+                self.body(),
+                Some(Body::Text(_) | Body::Table(_) | Body::Markdown(..) | Body::Html(..))
+            );
         div()
             .debug_selector(|| "file-view".into())
             .size_full()

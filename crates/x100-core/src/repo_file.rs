@@ -143,12 +143,15 @@ fn looks_like_text(head: &[u8]) -> bool {
 
 pub fn credential_file(path: &str) -> Option<String> {
     let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
-    if parts.contains(&".git") {
+    let lower_parts: Vec<String> = parts.iter().map(|p| p.to_ascii_lowercase()).collect();
+    if lower_parts.iter().any(|p| p == ".git") {
         return Some(".git".into());
     }
     if let Some(found) = CREDENTIAL_PATHS.iter().find(|c| {
-        let wanted: Vec<&str> = c.split('/').collect();
-        parts.windows(wanted.len()).any(|w| w == wanted.as_slice())
+        let wanted: Vec<String> = c.split('/').map(str::to_ascii_lowercase).collect();
+        lower_parts
+            .windows(wanted.len())
+            .any(|w| w == wanted.as_slice())
     }) {
         return Some((*found).to_owned());
     }
@@ -278,9 +281,13 @@ mod tests {
             "certs/server.pem",
             "certs/tls.KEY",
             ".git/config",
+            ".GIT/config",
             "home/.ssh/config",
+            "home/.SSH/config",
             ".aws/credentials",
+            ".AWS/config",
             "ops/.docker/config.json",
+            "ops/.DOCKER/config.json",
             ".cargo/credentials.toml",
             "secrets/credentials.json",
         ] {
