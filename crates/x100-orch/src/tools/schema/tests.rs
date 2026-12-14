@@ -885,7 +885,8 @@ fn a_size_outside_one_to_five_is_refused_with_the_scale_and_the_schema_gives_the
         assert_eq!(size["type"], "integer", "{name}");
         assert_eq!(size["minimum"], 1, "{name}");
         assert_eq!(size["maximum"], 5, "{name}");
-        assert_eq!(size["description"], x100_core::size::guidance());
+        let desc = property["description"].as_str().expect("size description");
+        assert!(desc.contains('1') && desc.contains('5'), "{name}: {desc}");
     }
     for tool in [Tool::Task, Tool::Delegate] {
         assert!(
@@ -972,5 +973,30 @@ fn with_specs_off_no_schema_offers_a_specs_or_spec_field() {
             tool.name()
         );
         jsonschema::draft202012::new(&off).expect("the stripped schema is valid");
+    }
+}
+
+#[test]
+fn every_tool_declaration_fits_within_harness_size_limits() {
+    for tool in Tool::ALL {
+        let desc = tool.description();
+        assert!(
+            desc.len() <= 1900,
+            "{} description is {} bytes (max 1900)",
+            tool.name(),
+            desc.len()
+        );
+        let wire = serde_json::to_string(&json!({
+            "name": tool.name(),
+            "description": desc,
+            "parameters": schema(tool),
+        }))
+        .unwrap();
+        assert!(
+            wire.len() <= 9000,
+            "{} declaration is {} bytes (max 9000)",
+            tool.name(),
+            wire.len()
+        );
     }
 }

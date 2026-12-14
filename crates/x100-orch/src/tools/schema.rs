@@ -590,7 +590,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
 }
 
 fn task_ops() -> Value {
-    let mut ops = object(
+    object(
         &[],
         &[
             (
@@ -609,9 +609,7 @@ fn task_ops() -> Value {
             ),
             ("size", described(task_size(), "Change a task's size.")),
         ],
-    );
-    ops["minProperties"] = json!(1);
-    ops
+    )
 }
 
 fn described(mut schema: Value, description: &str) -> Value {
@@ -720,7 +718,7 @@ fn task_search() -> Value {
             (
                 "size",
                 array(
-                    size(),
+                    size_value(),
                     "Only tasks of one of these sizes. A task nobody sized never matches.",
                 ),
             ),
@@ -995,8 +993,8 @@ fn object(required: &[(&str, Value)], optional: &[(&str, Value)]) -> Value {
     })
 }
 
-fn nullable(schema: Value) -> Value {
-    let description = schema.get("description").cloned();
+fn nullable(mut schema: Value) -> Value {
+    let description = schema.as_object_mut().and_then(|m| m.remove("description"));
     let mut out = json!({ "anyOf": [schema, { "type": "null" }] });
     if let Some(d) = description {
         out["description"] = d;
@@ -1038,12 +1036,20 @@ fn text(description: &str) -> Value {
     json!({ "type": "string", "description": description })
 }
 
+fn size_value() -> Value {
+    json!({
+        "type": "integer",
+        "minimum": x100_core::size::SIZE_MIN,
+        "maximum": x100_core::size::SIZE_MAX,
+    })
+}
+
 fn size() -> Value {
     json!({
         "type": "integer",
         "minimum": x100_core::size::SIZE_MIN,
         "maximum": x100_core::size::SIZE_MAX,
-        "description": x100_core::size::guidance(),
+        "description": "Task size from 1 (Very simple) to 5 (Very complex); see the tool description for the scale.",
     })
 }
 
@@ -1059,10 +1065,7 @@ fn id(prefix: &str, description: &str) -> Value {
     json!({
         "type": "string",
         "pattern": format!("^{prefix}_[0-9A-HJKMNP-TV-Z]{{26}}$"),
-        "description": format!(
-            "{description} An id you were given, `{prefix}_` and 26 letters and digits; never \
-             make one up."
-        ),
+        "description": format!("{description} (`{prefix}_...`)."),
     })
 }
 
@@ -1194,9 +1197,7 @@ fn linked_specs(description: &str) -> Value {
         json!({
             "type": "string",
             "pattern": "^[^#/][^#]*\\.md#[^#\\s]+$",
-            "description": "`path#anchor`: a Markdown file in the spec folder, from the \
-                            repository's root, and GitHub's anchor of one of its headings, or \
-                            the code a heading starts with (`specs/product.md#prd-12`).",
+            "description": "`path#anchor` link to a heading in the spec folder (e.g. `specs/product.md#prd-12`).",
         }),
         description,
     )

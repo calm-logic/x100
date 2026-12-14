@@ -292,30 +292,15 @@ impl Tool {
     fn base_description(self) -> &'static str {
         match self {
             Tool::Delegate => {
-                "Give a task to a fresh agent: each call starts a new agent, with its own run under \
-                 yours, and the reply names the task, the agent and the run. Delegate each separate piece of \
-                 work to its own fresh agent; to follow up on work an agent finished, `post` on its task or \
-                 delegate a new task. Name the agent for what it does with `name` (two or three words, such as \
-                 Signup form or Billing tests); without one it is named from the task's title. No agent may take \
-                 the name Lead. Ask another agent for help with `message`, not with this. The task's effort is \
-                 clamped into the project's effort range. When the logins' usage or the machine runs short, work \
-                 is queued, and `priority` orders the queue: mark what the builder is waiting on urgent and \
-                 background work later. Give the task its `size` when you delegate it. Choose the models it runs \
-                 on with `models`: an ordered list of model and effort pairs, one per harness you want used, from \
-                 ALLOWED HARNESSES & MODELS; the task runs on the first that can and fails over down the list. \
-                 Without an eligible entry the daemon tries the tier below the one you run on, choosing by price \
-                 within it. Nothing pins an agent to a model; only the builder's pick in the chat pins the project \
-                 lead. Link a new task to the spec headings it serves with `specs`, each `path#anchor` of a \
-                 Markdown file in the spec folder, while specs are on. The task goes under the one you hold, as a \
-                 part of it; holding more than one, name it as `parent` (the refusal lists the tasks you hold, and \
-                 none is guessed). When the whole of a task you hold is one agent's job and you have put no tasks \
-                 under it, hand that task on instead with `task: { held }` rather than opening a single task under \
-                 it. Its report goes to a Review run, a fresh agent x100 starts that is neither its author \
-                 nor you, whose verdict is final; you hear it as Reviewed in your inbox, so `wait` for it \
-                 when you have nothing else to do. Once a held task's report is accepted, its merge makes \
-                 the task Done and no report of yours follows; if it is discarded, the task is back with \
-                 you to do and `report` to whoever gave it to you. Naming as `raised` a task you hold \
-                 hands it on the same way."
+                "Give a task to a fresh agent (or continue a finished child run with `reuse`) and \
+                 return the task, agent and run ids. Name the agent for its work with `name` (not \
+                 Lead). Effort clamps into the project's range; `priority` orders queued work; \
+                 `models` lists ordered model/effort pairs from ALLOWED HARNESSES & MODELS (or \
+                 leave it out for the tier below yours). Link spec headings as `path#anchor` with \
+                 `specs` while specs are on. Set `parent` when holding multiple tasks, or hand on \
+                 a whole held task with `task: { held }` or `raised` instead of opening a single \
+                 subtask. A fresh Review run reviews its report and its final verdict arrives as \
+                 Reviewed; `wait` for it when idle."
             }
             Tool::Review => {
                 "Give your verdict on the one task this Review run reviews; it is final. `accept` \
@@ -419,46 +404,17 @@ impl Tool {
                  job's id."
             }
             Tool::Task => {
-                "Work on the task list, one operation per call, named by its key. `raise`: write \
-                 down a planned task to delegate later, a part of the work you plan to hand out or \
-                 a follow-up, under the task it belongs to with `parent`. Only the project lead \
-                 raises work at the top of the tree. Work at the top, and a follow-up under \
-                 finished work whoever raises it, is the builder's work, Pending with the project \
-                 lead at once: it starts when the lead's next turn's prompt for it is accepted, \
-                 the lead delegates its parts under it, and its report goes to the builder. While specs are on and the project has a spec \
-                 file, a task at the top links the spec headings it serves with `specs`; subtasks \
-                 may link headings too. A link is `path#anchor`: a Markdown file in the spec \
-                 folder, from the repository's root, and GitHub's anchor of one of its headings, \
-                 or the code a heading starts with (`#prd-12` finds \"PRD-12: Signup\"). It is \
-                 read on your branch's last commit and then on main's, and refused, naming the \
-                 nearest headings, when neither has it. Give it a `size` as you write it down. \
-                 `read`: one task by its id or number (T-007): what it asks, its status, owner \
-                 and requestor, progress, parent and subtasks, spec links, its whole thread and \
-                 reports, and its files and evidence. `search`: tasks in any state by words in \
-                 their number, id, title, ask, comments or spec links, and by status, assignee \
-                 (ids or names), parent, any task they are under, spec (a link, a file or an \
-                 anchor), priority, size, level (epic, story, task) or when they were opened; \
-                 every filter is optional and they combine, a list takes any of its values, as \
-                 the builder's Tasks view filters. It returns the matches in opening order, each \
-                 with its roadmap number, id, title, status, parent and assignee, and how many \
-                 matched in all: check for a duplicate before you raise a task, and find a \
-                 planned task's id before you cancel it. `update`: structured fields of a task \
-                 you hold: `progress` (with `done` percent), `effort`, or `specs`, the task's \
-                 spec links as a whole; a text-only `progress` with no `done` or other field is \
-                 a post on the task thread and changes nothing else. The project lead resumes \
-                 its own failed builder task left In review with `update` and its progress. \
-                 `cancel`: a task from any status before Done, with a `reason`: declined, a \
-                 duplicate (name the survivor: \"duplicate of T-270\"), superseded. The Open and \
-                 Pending tasks under it are cancelled with it; cancel any under it In progress \
-                 or In review first. A task you handed on whole comes back to you, to delegate \
-                 again or do. Its assignee is told if it had started it, and nobody if it was \
-                 Pending. The project lead cancels anywhere, the task's delegator its own, and \
-                 others in a branch they hold. `size`: change the \
-                 size, 1 to 5, of a task you delegated, or raised and have not handed out, and \
-                 say why in `why`: the change shows in the task's timeline with your name. Only \
-                 the task's delegator and the builder may change it. A size 5 is split into \
-                 stories before work starts. `raise`, `update`, `cancel` and `size` return the \
-                 task's id."
+                "Work on the task list, one operation per call. `raise`: record a planned task \
+                 (top-level only for the project lead, or under `parent`; top-level tasks link \
+                 `specs` as `path#anchor` once a spec file exists). `read`: read one task by id \
+                 or number (T-007) with its thread, reports, files and evidence. `search`: filter \
+                 tasks by words, status, assignee, parent/under, spec, priority, size, level or \
+                 time to check duplicates or find ids. `update`: set `progress` (with `done` \
+                 percent; text-only posts on the thread), `effort` or `specs` on a held task. \
+                 `cancel`: drop an unfinished task with a `reason` (name the survivor for \
+                 duplicates; cancel in-progress/in-review children first). `size`: change a \
+                 task's 1-5 size with `why`. `raise`, `update`, `cancel` and `size` return the \
+                 task id."
             }
             Tool::Post => {
                 "Post text (and optional file attachments) to a task discussion (`tsk_...`, \
