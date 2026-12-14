@@ -5,6 +5,40 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **UI2 (2026-12-14).** On `t3/52bfda97` after 85e43493, by `brief-ui2.md`.
+  - File links, confinement and daemon reads: `x100-core::repo_file` sniffs kinds, sets read caps (2 MiB text,
+    Markdown, CSV/TSV or HTML page; 25 MiB image; 50 MiB PDF; 0 bytes for unknown binary) and refuses `.env`,
+    private keys, `.git` and credential directories case-insensitively. `x100-store::git::blob` reads blobs at
+    `main` while following in-tree symlinks. `x100-proto` adds `files.find` and `files.read_path` (`PROTOCOL.md`
+    updated); `x100d/src/methods/paths.rs` enforces worktree and git confinement, refuses symlink loops, and cuts
+    2 MiB text and CSV/TSV pages at UTF-8 char and unquoted newline boundaries. Every agent's guide
+    (`x100-orch/src/pack/guide.rs`) asks it to link files as `[name](path:line)`.
+  - Clients and crates: `x100-client::{file_links,table}` finds Markdown and bare path links (with `:line` and
+    `:line:col`) and parses quoted multiline CSV/TSV. `x100-app` adds `FileView` in the side panel (syntax-highlighted
+    code via `syntect` 5.3.0 MIT `regex-fancy`, Markdown with a source toggle, CSV/TSV tables via `csv` 1.4.0
+    Unlicense/MIT, raster and SVG images via `image` 0.25.10 MIT/Apache-2.0 and `resvg` 0.46.0 Apache-2.0/MIT,
+    PDF pages via `hayro` 0.10.0 Apache-2.0/MIT, HTML via `x100-preview` with a source fallback and Open button,
+    an unknown-binary card, and Copy path / Show in folder / Open with system app), inline image thumbnails and
+    attachment chips (`chat::thumbs`), a full-window zoomable and pannable lightbox (`lightbox.rs`), and lead-chat
+    lookups at `main`. `x100-tui` underlines real paths and opens text at the line, CSV/TSV tables, binary/image/PDF
+    cards and credential refusals, with `o` to open with the system app, `y` to copy the path and `Esc` to return.
+    Transitive dependency licences checked against `deny.toml` with zero issues.
+  - Review and fixes: independent review accepted after `5c64c51e` (hiding the embedded HTML helper window on source
+    toggle, panel push, lightbox and project switches; case-insensitive `.git` and credential directory refusal;
+    lead chat lookups at `main`; UTF-8 and quoted-CSV paging boundaries; Markdown and HTML paging past 2 MiB;
+    Windows `CREATE_NO_WINDOW` on `wsl.exe`; centered default keyboard zoom). Full-suite verification caught two
+    follow-ups fixed in `1c775e05` and `60ba3853`: listing `files.read_path` and `files.find` in
+    `x100d/tests/methods.rs`, and attaching the `thumb-*` selector only after decode while waiting for both
+    thumbnails in `x100-app/tests/file_preview.rs` (5 of 5 alone).
+  - Screenshots in `crates/x100-app/screenshots/` via `capture-previews.sh`, each looked at: `previews-chat.png`,
+    `previews-code.png`, `previews-markdown.png`, `previews-csv.png`, `previews-pdf.png`, `previews-html.png`,
+    `previews-other.png`, `previews-lightbox-fit.png` and `previews-lightbox-zoom.png`.
+  - Checked on Linux under WSL2 on `60ba3853` (before this status entry): `cargo fmt --check`,
+    `cargo build --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, and `scripts/test.sh` (with
+    `TERM=xterm-256color`) 2,003 of 2,003 passed (40 skipped, 0 skipped for prerequisites) plus 3 of 3 `x100-proto`
+    doc tests. Not verified on macOS; Windows rendered HTML via WebView2 and Windows `\\wsl$` reveal/open were not
+    seen on Windows.
+
 - **UI1 repair (2026-12-11/12).** On `t3/c84cb907` after 2b33ef5f, by `repair-ui1.md`, the owner's rule that no two
   event blocks ever touch, and the orchestrator's run of 2b33ef5f, as new commits.
   - Folds (owner, 2026-12-11): only a message (the agent's or builder's words, a question's text, a report or a
