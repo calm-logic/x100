@@ -26,6 +26,8 @@ fn every_method_is_real_and_listed_here() {
         "chat.send",
         "files.upload",
         "files.read",
+        "files.read_path",
+        "files.find",
         "files.remove",
         "jobs.cancel",
         "actions.decide",
