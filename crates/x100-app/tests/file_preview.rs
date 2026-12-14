@@ -106,11 +106,12 @@ pub fn opened() -> Open {
     );
     let client = run.client();
     let (window, mut vcx) = run.open(client.clone());
-    let thumb = leak(format!("thumb-message:{message}-1"));
+    let first = leak(format!("thumb-message:{message}-0"));
+    let second = leak(format!("thumb-message:{message}-1"));
     pump_until(
         &mut vcx,
         "the message's links and thumbnails are drawn",
-        |vcx| bounds(vcx, thumb).is_some(),
+        |vcx| bounds(vcx, first).is_some() && bounds(vcx, second).is_some(),
     );
     Open {
         run,

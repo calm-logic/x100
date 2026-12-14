@@ -76,7 +76,6 @@ pub fn strip(
         let selector = format!("thumb-{id}-{i}");
         let frame = div()
             .id(SharedString::from(selector.clone()))
-            .debug_selector(move || selector.clone())
             .flex_none()
             .w(px(96.))
             .h(px(72.))
@@ -92,6 +91,7 @@ pub fn strip(
             .unwrap_or(0);
         let (session, all) = (session.clone(), loaded.clone());
         frame
+            .debug_selector(move || selector.clone())
             .cursor_pointer()
             .child(
                 img(picture.image.clone())
