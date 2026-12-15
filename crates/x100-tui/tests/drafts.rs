@@ -300,9 +300,9 @@ fn a_refused_answer_comes_back_whole_and_what_was_typed_since_is_kept() {
         "{text}"
     );
     assert!(!text.contains("1 unsent"), "{text}");
+    a.screen.clock.advance(Duration::from_secs(1));
     a.screen.ctrl('u');
     a.screen.type_text("See the plan");
-    a.screen.clock.advance(Duration::from_secs(1));
     a.screen.press(KeyCode::Enter);
     a.sent(&[answer(&a.cards[0], "free-form: See the plan")]);
     assert_eq!(a.attached(a.cards[0].id), ["plan.txt"]);
@@ -397,6 +397,9 @@ fn an_answer_that_may_have_arrived_is_not_sent_again_by_a_second_enter() {
     });
     a.screen.press(KeyCode::Enter);
     let text = a.screen.text();
+    a.screen.press(KeyCode::End);
+    a.screen.press(KeyCode::Enter);
+    assert!(a.screen.text().contains("│Tomorrow"));
     assert!(text.contains("│Tomorrow"), "{text}");
     assert!(text.contains("It may not have been sent: "), "{text}");
     assert!(!text.contains("Not sent"), "{text}");
@@ -692,7 +695,17 @@ fn a_refused_answer_is_back_when_the_text_typed_since_is_erased() {
     assert!(text.contains("1 unsent"), "{text}");
     a.screen.ctrl('u');
     a.shows_the_refused_answer();
+    a.screen.ctrl('u');
+    a.shows_the_refused_answer();
+    a.screen.ctrl('w');
+    a.shows_the_refused_answer();
+    a.screen.press(KeyCode::End);
     a.screen.press(KeyCode::Backspace);
+    a.shows_the_refused_answer();
+    a.screen.press(KeyCode::Home);
+    a.screen.press(KeyCode::Delete);
+    a.shows_the_refused_answer();
+    a.screen.press(KeyCode::Esc);
     a.shows_the_refused_answer();
     a.screen.ctrl('o');
     a.screen.tui.app.open_project(a.project);

@@ -354,6 +354,15 @@ fn a_page_follows_the_window_and_hides_under_all_that_covers_it() {
         "the picker covers the native page",
         Command::Hide,
     );
+    click(&mut o.vcx, "model-picker");
+    assert!(bounds(&mut o.vcx, "model-picker-popover").is_none());
+    click(&mut o.vcx, "model-picker");
+    assert!(bounds(&mut o.vcx, "model-picker-popover").is_some());
+    o.vcx.simulate_keystrokes("escape");
+    pump(&mut o.vcx);
+    assert!(bounds(&mut o.vcx, "model-picker-popover").is_none());
+    click(&mut o.vcx, "model-picker");
+    assert!(bounds(&mut o.vcx, "model-picker-popover").is_some());
     click(&mut o.vcx, "composer-input");
     helper.wait_for_last(
         &mut o.vcx,
