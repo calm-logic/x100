@@ -630,76 +630,77 @@ impl Render for Shell {
         };
         self.keep_focus_in(top, window, cx);
 
-        select::scope(
-            div()
-                .relative()
-                .size_full()
-                .flex()
-                .flex_col()
-                .bg(theme::bg())
-                .text_color(theme::text())
-                .font_family(theme::FONT)
-                .capture_key_down(cx.listener(Self::key_down))
-                .capture_key_up(cx.listener(Self::key_up))
-                .when_some(down, |d, down| {
-                    d.child(
-                        div()
-                            .debug_selector(|| "connection-notice".into())
-                            .flex_none()
-                            .px(px(14.))
-                            .py(px(6.))
-                            .bg(gpui::rgb(0x2a1f10))
-                            .text_size(px(theme::SMALL))
-                            .text_color(theme::ask())
-                            .child(select::text(down)),
-                    )
-                })
-                .when(compact, |d| {
-                    d.child(self.compact_controls(pane, selected.is_some(), cx))
-                })
-                .when(
-                    compact && !settings_open && !choosing_project && !lightbox_open,
-                    |d| {
-                        d.on_key_down(|event: &KeyDownEvent, window, cx| {
-                            let mut modifiers = event.keystroke.modifiers;
-                            modifiers.shift = false;
-                            if event.keystroke.key == "tab" && !modifiers.modified() {
-                                if event.keystroke.modifiers.shift {
-                                    window.focus_prev(cx);
-                                } else {
-                                    window.focus_next(cx);
-                                }
-                                cx.stop_propagation();
-                            }
-                        })
-                    },
-                )
-                .child(
+        let content = div()
+            .relative()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(theme::bg())
+            .text_color(theme::text())
+            .font_family(theme::FONT)
+            .when_some(down, |d, down| {
+                d.child(
                     div()
-                        .relative()
-                        .flex_1()
-                        .min_h_0()
-                        .flex()
-                        .when(show_sidebar, |d| {
-                            d.child(
-                                div()
-                                    .debug_selector(|| "sidebar-panel".into())
-                                    .when(compact, |d| d.w_full())
-                                    .when(!compact, |d| d.w(px(sidebar_width)))
-                                    .flex_none()
-                                    .h_full()
-                                    .child(self.sidebar.clone()),
-                            )
-                        })
-                        .when(!compact || !show_sidebar, |d| d.child(body))
-                        .when(!compact, |d| {
-                            self.divider(d, Divider::Sidebar, px(sidebar_width).into(), cx)
-                        }),
+                        .debug_selector(|| "connection-notice".into())
+                        .flex_none()
+                        .px(px(14.))
+                        .py(px(6.))
+                        .bg(gpui::rgb(0x2a1f10))
+                        .text_size(px(theme::SMALL))
+                        .text_color(theme::ask())
+                        .child(select::text(down)),
                 )
-                .when_some(modal, |d, modal| d.child(modal))
-                .when_some(picker, |d, picker| d.child(picker))
-                .when_some(lightbox, |d, lightbox| d.child(lightbox)),
-        )
+            })
+            .when(compact, |d| {
+                d.child(self.compact_controls(pane, selected.is_some(), cx))
+            })
+            .when(
+                compact && !settings_open && !choosing_project && !lightbox_open,
+                |d| {
+                    d.on_key_down(|event: &KeyDownEvent, window, cx| {
+                        let mut modifiers = event.keystroke.modifiers;
+                        modifiers.shift = false;
+                        if event.keystroke.key == "tab" && !modifiers.modified() {
+                            if event.keystroke.modifiers.shift {
+                                window.focus_prev(cx);
+                            } else {
+                                window.focus_next(cx);
+                            }
+                            cx.stop_propagation();
+                        }
+                    })
+                },
+            )
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .when(show_sidebar, |d| {
+                        d.child(
+                            div()
+                                .debug_selector(|| "sidebar-panel".into())
+                                .when(compact, |d| d.w_full())
+                                .when(!compact, |d| d.w(px(sidebar_width)))
+                                .flex_none()
+                                .h_full()
+                                .child(self.sidebar.clone()),
+                        )
+                    })
+                    .when(!compact || !show_sidebar, |d| d.child(body))
+                    .when(!compact, |d| {
+                        self.divider(d, Divider::Sidebar, px(sidebar_width).into(), cx)
+                    }),
+            )
+            .when_some(modal, |d, modal| d.child(modal))
+            .when_some(picker, |d, picker| d.child(picker))
+            .when_some(lightbox, |d, lightbox| d.child(lightbox));
+        div()
+            .size_full()
+            .capture_key_down(cx.listener(Self::key_down))
+            .capture_key_up(cx.listener(Self::key_up))
+            .child(select::scope(content))
     }
 }
 

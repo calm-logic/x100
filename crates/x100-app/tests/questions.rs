@@ -900,3 +900,36 @@ fn digits_typed_in_another_field_of_the_box_choose_nothing_and_tab_reaches_its_b
         "the text has the keys again"
     );
 }
+
+#[test]
+fn a_digit_held_while_selecting_text_cannot_answer_when_the_composer_gets_focus() {
+    let (mut run, client, project, cards) = three_cards();
+    let mut vcx = open_chat(&mut run, &client);
+    settle(&mut vcx);
+    let body = bounds(&mut vcx, "dock-body").unwrap();
+    let position = body.origin + gpui::point(gpui::px(18.), gpui::px(8.));
+    vcx.simulate_event(MouseDownEvent {
+        position,
+        modifiers: Modifiers::none(),
+        button: MouseButton::Left,
+        click_count: 2,
+        first_mouse: false,
+    });
+    vcx.simulate_mouse_up(position, MouseButton::Left, Modifiers::none());
+    pump(&mut vcx);
+    assert_eq!(
+        vcx.update(|window, cx| x100_app::select::selected_text(window, cx))
+            .as_deref(),
+        Some("Which")
+    );
+    vcx.simulate_keystrokes("1");
+    click(&mut vcx, "composer-input");
+    keep_holding(&mut vcx, "1");
+    assert_eq!(
+        open_cards(&client, project),
+        cards.iter().map(|c| c.id).collect::<Vec<_>>()
+    );
+    let_go(&mut vcx, "1");
+    press(&mut vcx, "1");
+    card_shows(&mut vcx, &cards[1]);
+}
