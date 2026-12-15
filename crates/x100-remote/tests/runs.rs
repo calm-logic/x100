@@ -319,6 +319,21 @@ async fn a_command_that_kills_its_holder_leaves_nothing_behind() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_command_that_removes_its_record_is_still_ended() {
+    let mac = Mac::new().await;
+    let mut removes = command(&format!("{LEAVES_A_CHILD} rm -rf .x100-remote; sleep 300"));
+    removes.limit = Duration::from_secs(2);
+    let ended = run(&mac.ssh, &mac.target, &removes);
+    let ended = tokio::time::timeout(Duration::from_secs(20), ended).await;
+    let left = [mac.pid_in("child"), mac.pid_in("own")].map(|pid| is_alive(&pid));
+    assert_eq!(left, [false, false]);
+    let Ok(Err(RunError::Lost { said, .. })) = ended else {
+        panic!("nothing says how it ended: {ended:?}");
+    };
+    assert!(said.contains("no record"), "{said}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_operation_is_never_started_twice() {
     let mac = Mac::new().await;
     let once = command("echo ran >>runs");

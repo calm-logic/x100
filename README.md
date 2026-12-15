@@ -258,6 +258,7 @@ of it, so every client shows the same state. The workspace has one crate per are
 | `x100-sandbox`, `x100-vault` | Sandboxes, and the vault and proxy that keep credentials out of them |
 | `x100-gate` | Classifies every action and holds the ones that need you |
 | `x100-integrations` | Integrations, with Homebox and GitHub first |
+| `x100-remote` | Runs commands on another machine over SSH, and ends everything they started |
 | `x100-recorder` | Records finished work as a GIF with a headless Chrome or Chromium on your machine |
 | `x100-skills` | Skills library, project overrides and embedded read-only skill assets |
 | `x100-orchestrate` | The orchestration helper: checks a plan graph and keeps atomic claims and state for a coordinating agent |

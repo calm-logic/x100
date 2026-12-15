@@ -2,7 +2,7 @@ command=$1 record=$2 limit=$3 silence=$4 grace=$5
 
 end_the_group() {
   if [ ! -e "$record/termed" ]; then
-    : >"$record/termed"
+    echo yes >"$record/termed"
     kill -TERM 0
   fi
   waited=0

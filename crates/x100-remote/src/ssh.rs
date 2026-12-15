@@ -461,6 +461,8 @@ fn how_it_ended(heard: Heard) -> Result<(Outcome, Output), RunError> {
 fn lost(heard: Heard) -> RunError {
     let said = if heard.late {
         "the machine stopped answering".to_owned()
+    } else if heard.word.is_some() {
+        "the machine has no record of how it ended".to_owned()
     } else if heard.started {
         "the connection ended before the command did".to_owned()
     } else {

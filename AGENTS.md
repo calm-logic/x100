@@ -60,7 +60,8 @@ folder to a sandbox, a browser or the daemon's disk-space floor (which a small t
 stays on disk.
 
 Run `scripts/test.sh bench` after the workspace build to play the end-to-end benchmarks.
-`scripts/test.sh ci` also runs the Docker half of the sandbox contract. Use
+`scripts/test.sh ci` also runs the Docker half of the sandbox contract and `x100-remote`'s tests
+against a real `sshd`. Use
 `scripts/test.sh -- -p x100-store --test stored_logs` for a targeted run. To select an
 ignored test explicitly, pass `--run-ignored only` and an exact filter after `--`,
 with the test's own opt-in. See [the benchmark](docs/BENCHMARK.md) for the profile filters.

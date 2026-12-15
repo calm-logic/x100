@@ -44,6 +44,7 @@ Two rules hold throughout:
 | [The builder's paths outside the project](#the-builders-paths-outside-the-project) | Granting a file or folder by `@` or by approving a request, what sandboxes then show, and the line no grant crosses (R16). |
 | [Evidence](#evidence) | Recordings of finished work, and the rule a report keeps. |
 | [Integrations](#integrations) | Homebox and GitHub, and deploying. |
+| [Commands on another machine](#commands-on-another-machine) | Reaching a machine over SSH, its host key, and a run that always ends whole. |
 | [Skills and reflection](#skills-and-reflection) | Machine-wide skills library, project overrides, read-only assets and files on disk. |
 | [Outcome signals and reflection without a button](#outcome-signals-and-reflection-without-a-button) | What reflection learns from, and when the project lead reflects by itself. |
 | [The project lead reshapes the team](#the-project-lead-reshapes-the-team) | Removed: there is no team to reshape. |
@@ -126,6 +127,7 @@ says it is a link (not "another daemon is running").
 | `x100-vault` | Encrypted credential store, references, the egress proxy, redaction. |
 | `x100-gate` | Action classification, risk levels, the pause and resume flow. |
 | `x100-integrations` | Services the builder connects once: Homebox and GitHub. Finding a local one, connecting, and the calls. |
+| `x100-remote` | Another machine over the system `ssh`: its host key, a probe, and commands run there, ended whole and found out later. |
 | `x100-recorder` | Evidence recordings: a headless Chrome or Chromium on the builder's machine plays steps on a page and the frames become a GIF. |
 | `x100-orch` | Agents: the project lead, lead and worker behaviour, delegation, the inbox, waits, the start pack, runs and their leases, handoff between connections, the tools agents are given, messaging and reporting. |
 | `x100-skills` | The machine-wide skills library, per-project skill overrides, and embedded read-only skill assets. |
@@ -150,6 +152,7 @@ and shown to sandboxes, not run by the builder.
 - `x100-harness`, `x100-jobs`, `x100-router`, `x100-sandbox`, `x100-vault`, `x100-gate`, `x100-skills` and
   `x100-recorder` sit on `x100-core`, use `x100-store` where they persist anything, and do not depend on each other
   except `x100-sandbox` using `x100-skills` to mount read-only skill assets.
+- `x100-remote` depends on `x100-core` only.
 - `x100-orch` sits on all of those, and `x100d` on everything. Reflection is carried out inside `x100-orch`.
 - `x100-client` depends on `x100-core` and `x100-proto` only. The two interfaces and `x100-mcp` depend on
   `x100-client`.
@@ -3876,6 +3879,93 @@ a link to something in an integration. Connections and links are events and fiel
 - **Environment.** `X100_DOCKER` and `X100_GH` name the programs, `X100_GITHUB_GIT_BASE` the push address. Tests
   point them at stand-ins, so no test touches the real Docker, gh or GitHub.
 - **Scripts.** `x100 integrations` prints what is connected.
+
+## Commands on another machine
+
+`x100-remote` runs a command on another machine over SSH, for an agent on this one. It is a library: nothing calls
+it yet. The gate's rows, the agents' tool, the daemon's methods and the clients come next.
+
+What the owner decided:
+
+- **decided (owner, 2026-12-12)** Commands run as the owner's own account on the other machine, not a dedicated one,
+  so nothing contains them there.
+- **decided (owner, 2026-12-12)** A remote command is medium risk, and each machine has a risk floor that can raise
+  it. Not built yet.
+- **decided (owner, 2026-12-12)** x100 keeps its own list of known hosts, filled only after the owner confirms a
+  fingerprint.
+- **decided (owner, 2026-12-15)** Each machine runs its own projects and the app shows them all. Nothing is copied
+  between machines.
+
+**proposed (RM1)** The rest of this section is as built.
+
+### Reaching a machine
+
+- `x100_core::machine::Reach` is `Here` or `Ssh { host, user, port, host_key }`. `SshHost` and `SshUser` hold only
+  letters, digits, `.`, `_` and `-` and never start with `-`; a host may also be an IPv6 address. So neither can be read
+  as an option or as shell, in a stored value as in a typed one. The host may be an alias from the owner's SSH config.
+- x100 runs the system `ssh` program, 8.5 or later, as the user who runs the daemon. It opens no key file and asks for
+  no password. The owner's `~/.ssh/config` applies, and the options x100 gives win over it.
+- The options, in `options.rs`: `BatchMode`; strict host key checking against `<data>/ssh/known_hosts` alone, with the
+  system's list, DNS and key commands off; one master connection per machine that stays ten idle minutes; no
+  forwarding of the agent, ports, X11 or tunnels; no local or configured remote command; keepalives every 15 s, three
+  missed at most; 10 s to connect.
+- The control socket's path must fit the 104 bytes macOS allows, with the 17 that `ssh` adds while it makes one. A data
+  folder too long for that gets `/tmp/x100-<user id>-<hash>`, which must be ours and closed to others at every call.
+
+### Host keys
+
+- `scan` asks `ssh-keyscan` for a host's keys and gives back their fingerprints. It trusts none. `confirm` scans again
+  and writes only the key whose fingerprint the caller names. `forget` removes it and closes its connections.
+- Keys are listed under a name x100 chooses, given to `ssh` as `HostKeyAlias`, so an address that changes in the owner's
+  config does not change which key is expected.
+- Before every call the key on the list must be the one in the target, or the call is refused as unknown. The control
+  socket's name holds a hash of the key, so a connection made under an older key is never reused.
+- A host key that is not the confirmed one is `HostKeyChanged`, also when the machine offers another kind of key.
+- A machine that the owner's config reaches through another one (`ProxyJump`) cannot be scanned. The connection to that
+  other one is made by `ssh` itself under the owner's config and known hosts.
+
+### A run
+
+`ssh` is asked to run one fixed line, `exec /bin/sh -c 'eval "$(dd ...)"'`, that means the same in every login shell.
+It reads a script of a known length from standard input. The script holds the command and the directory in single
+quotes, inside one brace group, so a script cut short by a lost link runs nothing. The rest of standard input is the
+link's pulse: a beat every 10 s, and `stop`.
+
+- The command runs with `/bin/sh -c` in its directory, which is absolute or relative to the home folder. A `~` is an
+  ordinary character. It sees the account's own environment and umask, and an empty standard input.
+- Output goes to the caller's sink as it arrives. The end of each stream is kept up to a cap, with a flag when it was
+  cut. What the login shell prints first is dropped: marks with a random word tell the command's output apart and carry
+  how it ended, so an exit code of 255 is never taken for a failure of `ssh`.
+- `~/.x100-remote/<operation id>` on the machine is made with a plain `mkdir`, which fails when it is there, so an
+  operation never starts twice. It holds the group id and how the run ended. Records older than a week are removed by
+  `clean`, except of a run that goes on.
+
+### Ending all of it
+
+- A holder process starts in a process group of its own and runs the command as its child. `perl`'s `setpgrp` makes
+  the group where there is a `perl`, as on macOS, and `setsid` otherwise. `set -m` was rejected: Debian's `sh` turns it
+  off without a terminal. The holder checks with `ps` that it leads its group, and refuses to run the command if not.
+- **Only a member of the group signals it, as `kill 0`.** The holder and its watcher are in the group, and group 0 is
+  always the sender's own, so no group id is ever looked up and signalled, and one that was reused cannot be hit. A
+  stop from another call writes a file that the watcher reads within a second. The recorded id is used only to ask
+  whether the process with that id is still the holder of this operation, by the operation id in its arguments.
+- A timeout, a stop, a closed link and a link with no beat for 60 s end the group: TERM, then KILL after 5 s. The
+  timeout is kept on the machine itself, so it holds without a link. When the command ends by itself, what it left in
+  the background is ended the same way.
+- A process that leaves the group on purpose (`setsid`, a daemon) is not ended and does not hold the call up. If a
+  command kills both the holder and the watcher, what is left is not signalled, because nothing proves it is ours.
+- `find` says whether a run is over and how, still goes on, or is unknown. `end` stops one from another connection. A
+  run whose link was lost gives `Lost`, which is the caller's cue to ask `find`.
+
+### Checks
+
+- `x100_remote::standin`, behind the `testing` feature, is a program in the place of `ssh` that checks the options and
+  runs the remote part in a temporary home. The daemon's tests can use it.
+- `x100-remote --test sshd` runs against a real `sshd` in a container on loopback, in `scripts/test.sh ci`. Its
+  `/bin/sh` is bash 3.2.57, the version macOS ships, and its login shell is zsh.
+- **Not verified on macOS.** A Mac still has to show: `perl`'s `setpgrp` and `kill 0` under Apple's `/bin/sh`, its
+  `ps` and `find` with the flags used here, that `sshd` there closes a dropped session's standard input, and Remote
+  Login itself. The stand-in tests are in the default profile, so the hosted macOS job will exercise the first two.
 
 ## Skills and reflection
 
