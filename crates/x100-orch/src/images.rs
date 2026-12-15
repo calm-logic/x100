@@ -17,12 +17,10 @@ pub(crate) fn check(
             project.settings.allowed.contains(&h.id)
                 && installed.harnesses.contains(&h.id)
                 && h.is_codex_login()
-                && daemon.is_blocked(h.id).is_none()
         })
         .peekable();
     let reason = if logins.peek().is_none() {
-        "Image generation needs an installed, unblocked Codex login allowed in this project."
-            .to_owned()
+        "Image generation needs an installed Codex login allowed in this project.".to_owned()
     } else if let Some(model) = fixed {
         if logins.any(|h| {
             h.models

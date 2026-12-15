@@ -913,7 +913,7 @@ async fn image_world(turns: &str, allowed: bool, model: &str) -> World {
     setup.providers = &providers;
     setup.logins = &[(2, "fake-image-login"), (3, "fake-blocked-login")];
     if !allowed {
-        setup.allowed = Some(&[0, 1, 3, 4]);
+        setup.allowed = Some(&[0, 1, 4]);
     }
     let w = World::new(setup).await;
     let daemon = w.daemon.state();
@@ -966,7 +966,11 @@ fn image_turns(turns: &str) -> String {
         .replace("Do the work.", "Generate an original image.")
 }
 
-fn full_login(w: &World, agent: AgentId) -> Result<x100_router::Decision, Vec<Incompatible>> {
+fn full_login(
+    w: &World,
+    agent: AgentId,
+    trial: bool,
+) -> Result<x100_router::Decision, Vec<Incompatible>> {
     use x100_router::{Installed, Need, Occupancy, choose, pick_for, slot};
     let mut project = ProjectState::default();
     for event in w.log() {
@@ -985,6 +989,9 @@ fn full_login(w: &World, agent: AgentId) -> Result<x100_router::Decision, Vec<In
     let login = slot(&daemon, harness_id(2), MACHINE);
     for _ in 0..daemon.settings().terminal_connections_per_login {
         occupancy.take(&login);
+    }
+    if trial {
+        occupancy.allow_trial(harness_id(3));
     }
     let world = x100_router::World {
         project: &project,
@@ -1007,6 +1014,35 @@ fn full_login(w: &World, agent: AgentId) -> Result<x100_router::Decision, Vec<In
         resumes: None,
     };
     choose(&world, &need)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_image_task_keeps_its_login_when_handed_on_whole() {
+    let turns = image_turns(DELEGATED_TURNS).replace(
+        r#"{ call = { report = { task = "{{input:Task}}""#,
+        r#"{ call = { delegate = { name = "Painter", task = { held = "{{input:Task}}" }, effort = "low" } } },
+]
+[[turn]]
+when = { start_pack_contains = "NAME: Painter\n" }
+steps = [
+  { call = { report = { task = "{{input:Task}}""#,
+    );
+    let w = image_world(&turns, true, "illustrator").await;
+    delegate_from_top(&w, false).await;
+    w.until("the new holder reports the artwork", |s| {
+        reported(s, "Leaf work")
+    })
+    .await;
+    let s = w.state();
+    let task = s.tasks().find(|t| t.task.title == "Leaf work").unwrap();
+    let assignment = task.state.assignment().unwrap();
+    assert_eq!(assignment.assignee, role_id(&s, "Painter"));
+    assert!(assignment.image_generation);
+    assert_eq!(
+        leases(&s, assignment.assignee)[0].grant.harness,
+        harness_id(2)
+    );
+    w.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1046,13 +1082,20 @@ async fn image_delegation_waits_for_the_login_even_with_a_cheaper_key_and_a_fixe
             );
             assert_eq!(leaf.grant.chosen, Chosen::List { entry: 0 });
         }
-        let wait = full_login(&w, assignment.assignee).unwrap_err();
+        let wait = full_login(&w, assignment.assignee, false).unwrap_err();
         assert!(
             wait.iter()
                 .any(|reason| matches!(reason, Incompatible::LoginFull { .. })),
             "{wait:?}"
         );
         assert!(x100_core::run::RoomWait::of(&wait).clears_by_itself());
+        let x100_router::Decision::Start { choice, .. } =
+            full_login(&w, assignment.assignee, true).unwrap()
+        else {
+            panic!("expected the recovered login")
+        };
+        assert_eq!(choice.harness, harness_id(3));
+        assert_eq!(choice.effort, Effort::Medium);
         for agent in [w.lead, role_id(&s, "Manager")] {
             let pack = w.start_pack(leases(&s, agent)[0].lease).unwrap();
             assert!(pack.contains("use x100's `delegate` with `image_generation: true`"));
@@ -1142,7 +1185,7 @@ async fn a_full_codex_login_still_allows_ordinary_work_to_fall_back() {
         .await;
     let leaf = w.agent("Leaf");
     assert_eq!(of(leases(&w.state(), leaf)[0]).0, on(&w, 2, "illustrator"));
-    let x100_router::Decision::Start { choice, .. } = full_login(&w, leaf).unwrap() else {
+    let x100_router::Decision::Start { choice, .. } = full_login(&w, leaf, false).unwrap() else {
         panic!("expected a fresh connection")
     };
     assert_eq!(choice.harness, harness_id(0));
@@ -1154,7 +1197,7 @@ async fn a_full_codex_login_still_allows_ordinary_work_to_fall_back() {
 async fn image_delegation_requires_an_allowed_login_that_the_chat_pick_permits() {
     let turns = image_turns(DELEGATED_TURNS);
     for (allowed, fixed, reason) in [
-        (false, false, "installed, unblocked Codex login"),
+        (false, false, "installed Codex login"),
         (true, true, "Fix subagents requires `parent-top`"),
     ] {
         let w = image_world(&turns, allowed, "illustrator").await;

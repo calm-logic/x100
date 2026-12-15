@@ -465,6 +465,9 @@ Each item is tagged:
   A subagent created inside a harness has no separate x100 inbox. Its composer says “To parent” and sends
   to the agent that started it. When that parent is Lead the same question and answer rules apply.
   Direct messages to workers appear with their files in the thread that receives them.
+  Each attached file has a remove button. Task comments take text only, so their composer hides the file
+  picker and ignores drops. If a draft has files when switched to Task, remove them or switch back to Agent.
+  Sending a message leaves the worker's saved model alone unless the builder changes the selection.
   A message to the run's task goes to the task named by that run, including an earlier run. A send in progress
   can finish after the run closes. A successful send clears the draft and preserves edits made during the send.
   A failed send leaves the draft and its destination available for retry. The target switch names the agent or

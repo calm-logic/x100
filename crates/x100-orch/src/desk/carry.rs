@@ -186,10 +186,7 @@ pub(super) fn plan(
     });
     let daemon = using.shared.as_ref().map(|s| s.daemon.state());
     let installed = match call {
-        ToolCall::Delegate {
-            image_generation: true,
-            ..
-        } => using.shared.as_ref().map(|s| s.installed()),
+        ToolCall::Delegate { .. } => using.shared.as_ref().map(|s| s.installed()),
         _ => None,
     };
     let clock = w.clock();

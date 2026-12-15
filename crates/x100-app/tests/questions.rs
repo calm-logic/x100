@@ -621,6 +621,19 @@ fn looking_at_another_card_never_moves_a_draft_to_it() {
 }
 
 #[test]
+fn detaching_a_file_preserves_the_text_and_the_other_file() {
+    let (mut run, client, _, _) = three_cards();
+    let (composer, mut vcx) = open_box(&mut run, &client);
+    type_text(&mut vcx, "Keep my reply");
+    attach(&run, &mut vcx, &composer, "first.txt");
+    attach(&run, &mut vcx, &composer, "second.txt");
+    let id = vcx.read(|cx| composer.read(cx).attachments()[0].id);
+    click(&mut vcx, leak(format!("detach-{id}")));
+    assert_eq!(files(&vcx, &composer), ["second.txt"]);
+    assert_eq!(text(&vcx, &composer), "Keep my reply");
+}
+
+#[test]
 fn edits_and_files_added_while_an_answer_is_on_its_way_stay_in_the_box() {
     let (mut run, client, project, cards) = three_cards();
     let (composer, mut vcx) = open_box(&mut run, &client);

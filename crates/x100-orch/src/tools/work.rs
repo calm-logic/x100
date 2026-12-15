@@ -58,6 +58,9 @@ pub(super) fn delegate(
         None => new_id(at.ctx.clock, AgentId::new),
     };
     let mut assignment = Assignment::new(Party::Agent(me), assignee, range.clamp(effort));
+    let image_generation = image_generation
+        || matches!(task, Delegated::Held(id)
+        if at.state.task(*id).and_then(|t| t.state.assignment()).is_some_and(|a| a.image_generation));
     if image_generation {
         let (Some(daemon), Some(installed)) = (at.ctx.daemon, at.ctx.installed) else {
             return Err("cannot verify an allowed Codex login for image generation".into());

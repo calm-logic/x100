@@ -509,6 +509,32 @@ async fn codex_in_a_terminal_keeps_a_tool_call_open_as_long_as_x100_holds_one() 
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_terminal_with_key_auth_has_no_builtin_image_tool() {
+    let Some(s) = setup().await else { return };
+    s.provider.reply(Reply::Freeform {
+        name: "exec".into(),
+        input: r#"if (typeof tools.image_gen__imagegen === "undefined") await tools.mcp__x100__ping({msg:"no image tool"});"#.into(),
+    });
+    s.provider.reply(Reply::Text("Done.".into()));
+    let mut spec = s.spec(1);
+    spec.tools = Some(endpoint(&s.provider.mcp_url()));
+    let mut w = s.start(spec).await;
+    w.handle.turn("List the tools available.").await.unwrap();
+    w.until_end().await;
+    w.handle.stop().await;
+    while w.next().await.is_some() {}
+    s.assert_nothing_left_the_machine();
+    assert!(
+        s.provider
+            .mcp_calls()
+            .iter()
+            .any(|c| c.method == "tools/call"
+                && c.params["name"] == "ping"
+                && c.params["arguments"]["msg"] == "no image tool")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_codex_login_can_reach_the_builtin_image_tool_without_native_subagents() {
     use base64::Engine;
     let Some(s) = setup().await else { return };
@@ -530,7 +556,7 @@ async fn a_codex_login_can_reach_the_builtin_image_tool_without_native_subagents
     std::fs::write(s.login.join("auth.json"), login.to_string()).unwrap();
     s.provider.reply(Reply::Freeform {
         name: "exec".into(),
-        input: r#"if (typeof tools.image_gen__imagegen === "function") await tools.mcp__x100__ping({msg:"image tool ready"});"#.into(),
+        input: r#"if (typeof tools.spawn_agent === "undefined" && typeof tools.image_gen__imagegen === "function") await tools.mcp__x100__ping({msg:"image tool ready"});"#.into(),
     });
     s.provider.reply(Reply::Text("Done.".into()));
     let mut spec = s.spec(1);
@@ -543,16 +569,14 @@ async fn a_codex_login_can_reach_the_builtin_image_tool_without_native_subagents
     s.assert_nothing_left_the_machine();
     let requests = s.provider.requests();
     assert_eq!(requests.len(), 2);
+    let first = requests[0].body.to_string();
+    assert!(first.contains("image_gen__imagegen"));
+    assert!(!first.contains("spawn_agent"));
     for request in requests {
-        let tools = request.body["tools"]
-            .as_array()
-            .expect("tools sent to Codex");
-        assert!(!tools.is_empty());
-        assert!(
-            !tools
-                .iter()
-                .any(|tool| tool.to_string().contains(r#""name":"spawn_agent""#))
-        );
+        let body = request.body.to_string();
+        assert!(request.body["input"].is_array());
+        assert!(!body.contains(r#""name":"spawn_agent""#));
+        assert!(!body.contains("collaboration.spawn_agent"));
     }
     assert!(
         s.provider

@@ -108,19 +108,26 @@ pub fn pick_for(project: &ProjectState, agent: AgentId, purpose: RunPurpose) -> 
 }
 
 fn levels_of(ask: &Ask, model: Option<&ModelName>) -> Vec<Effort> {
-    let mut levels: Vec<Effort> = ask
-        .world
-        .daemon
-        .harnesses()
-        .filter(|h| ask.project.settings.allowed.contains(&h.id) && ask.suitable(h))
-        .filter(|h| !ask.image_generation || ask.world.daemon.is_blocked(h.id).is_none())
-        .flat_map(|h| {
+    let mut levels = Vec::new();
+    let mut blocked = Vec::new();
+    for h in ask.world.daemon.harnesses() {
+        if !ask.project.settings.allowed.contains(&h.id) || !ask.suitable(h) {
+            continue;
+        }
+        let waiting = ask.image_generation
+            && ask.world.daemon.is_blocked(h.id).is_some()
+            && !ask.world.occupancy.on_trial(h.id);
+        let target = if waiting { &mut blocked } else { &mut levels };
+        target.extend(
             h.models
                 .iter()
                 .filter(|m| model.is_none_or(|id| m.model == *id))
-        })
-        .flat_map(|m| m.levels.iter().map(|(e, _)| *e))
-        .collect();
+                .flat_map(|m| m.levels.iter().map(|(e, _)| *e)),
+        );
+    }
+    if levels.is_empty() {
+        levels = blocked;
+    }
     levels.sort();
     levels.dedup();
     levels

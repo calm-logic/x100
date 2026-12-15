@@ -366,6 +366,13 @@ impl Composer {
         &self.model
     }
 
+    fn effective_model(&self, catalog: &super::model_picker::ModelCatalog) -> ModelSelection {
+        if self.dock.is_none() && self.run.is_some() {
+            return self.model.clone();
+        }
+        catalog.sanitize(&self.model)
+    }
+
     fn follow_pick(&mut self, cx: &mut Context<Self>) {
         let project = self.project;
         let pick = self
@@ -659,6 +666,12 @@ impl Composer {
 
     pub fn attach(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         let project = self.project;
+        if self.task.is_some() {
+            return self.refuse(
+                Fault::Said("Task comments cannot include files.".into()),
+                cx,
+            );
+        }
         self.uploading += paths.len();
         self.draft_scroll.scroll_to_bottom();
         self.pin(cx);
@@ -800,10 +813,7 @@ impl Composer {
                         );
                     }
                     if self.task.is_some() && !sent.files.is_empty() {
-                        return Err(
-                            "Task comments cannot include files. Send them to the agent instead."
-                                .into(),
-                        );
+                        return Err("Remove the files before posting a task comment.".into());
                     }
                     return Ok((None, sent.text.clone()));
                 }
@@ -816,7 +826,7 @@ impl Composer {
         };
         let client = self.session.read(cx).client().clone();
         let catalog = read_catalog(&self.session, Some(self.project), cx);
-        let chosen = catalog.sanitize(&self.model);
+        let chosen = self.effective_model(&catalog);
         let pick = x100_core::message::ChatPick {
             model: chosen.model,
             effort: chosen.effort,
@@ -891,7 +901,35 @@ impl Composer {
                 let image = self
                     .session
                     .update(cx, |s, cx| s.image(project, f.id, &f.media_type, cx));
-                attach::preview(&self.session, project, f, image)
+                let id = f.id;
+                div()
+                    .relative()
+                    .min_w_0()
+                    .max_w_full()
+                    .child(attach::preview(&self.session, project, f, image))
+                    .child(
+                        widgets::reachable(widgets::icon_button(
+                            ("detach", id.ulid().0 as u64),
+                            format!("Remove {}", f.name),
+                            false,
+                        ))
+                        .debug_selector(move || format!("detach-{id}"))
+                        .absolute()
+                        .top_0()
+                        .right_0()
+                        .bg(theme::raised())
+                        .size(px(20.))
+                        .child(icons::drawn(icons::CLOSE, 13.))
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.attachments.retain(|file| file.id != id);
+                                this.pin(cx);
+                                this.focus(window, cx);
+                                cx.notify();
+                            },
+                        )),
+                    )
             })
             .collect();
         div()
@@ -1071,7 +1109,7 @@ impl Render for Composer {
             .map(str::to_owned);
         let attachments = self.render_attachments(cx);
         let catalog = read_catalog(&self.session, Some(self.project), cx);
-        let active_model = catalog.sanitize(&self.model);
+        let active_model = self.effective_model(&catalog);
         let model_label = trigger_label(&active_model, &catalog);
         let locked = self.dock.is_none() && self.model.fix_subagents;
         if locked {
@@ -1105,7 +1143,7 @@ impl Render for Composer {
                     .child(self.input.clone()),
             )
             .child(div().flex_none().child(attachments))
-            .when(cx.has_active_drag(), |d| {
+            .when(self.task.is_none() && cx.has_active_drag(), |d| {
                 d.child(
                     div()
                         .debug_selector(|| "drop-files".into())
@@ -1218,10 +1256,12 @@ impl Render for Composer {
                     inset: false,
                 }])
             })
-            .drag_over::<ExternalPaths>(|style, _, _, _| style.bg(gpui::rgb(0x14241b)))
-            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
-                this.attach(paths.paths().to_vec(), cx)
-            }))
+            .when(self.task.is_none(), |d| {
+                d.drag_over::<ExternalPaths>(|style, _, _, _| style.bg(gpui::rgb(0x14241b)))
+                    .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                        this.attach(paths.paths().to_vec(), cx)
+                    }))
+            })
             .when_some(self.picker().cloned(), |d, picker| {
                 let width = self.input_bounds.get().size.width + px(24.);
                 d.child(popover(
@@ -1257,22 +1297,26 @@ impl Render for Composer {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(
-                        widgets::clickable("add-files")
-                            .debug_selector(|| "add-files".into())
-                            .flex_none()
-                            .size(px(28.))
-                            .rounded(px(6.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.focus(window, cx);
-                                this.add_files(window, cx)
-                            }))
-                            .map(|d| widgets::reachable(widgets::tipped(d, "Attach files".into())))
-                            .child(icons::plus(16.)),
-                    )
+                    .when(self.task.is_none(), |d| {
+                        d.child(
+                            widgets::clickable("add-files")
+                                .debug_selector(|| "add-files".into())
+                                .flex_none()
+                                .size(px(28.))
+                                .rounded(px(6.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.focus(window, cx);
+                                    this.add_files(window, cx)
+                                }))
+                                .map(|d| {
+                                    widgets::reachable(widgets::tipped(d, "Attach files".into()))
+                                })
+                                .child(icons::plus(16.)),
+                        )
+                    })
                     .when(
                         self.run.as_ref().is_some_and(|key| key.is_child()) && self.task.is_none(),
                         |d| {

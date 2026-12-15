@@ -753,11 +753,6 @@ impl Pane {
         self.vcx.read(|cx| pane.read(cx).shown_key(cx))
     }
 
-    pub(crate) fn trail(&self) -> Vec<ThreadKey> {
-        let pane = self.pane.clone();
-        self.vcx.read(|cx| pane.read(cx).trail(cx))
-    }
-
     pub(crate) fn has(&self, kind: &str, text: &str) -> bool {
         self.texts()
             .iter()

@@ -851,10 +851,6 @@ impl ThreadPane {
         self.drawn.iter().map(|r| r.shown.key.clone()).collect()
     }
 
-    pub fn trail(&self, cx: &gpui::App) -> Vec<ThreadKey> {
-        self.controller.trail(&self.runs(cx))
-    }
-
     pub fn run_keys(&self, cx: &gpui::App) -> Vec<(ThreadKey, bool)> {
         let runs = self.runs(cx);
         runs.active

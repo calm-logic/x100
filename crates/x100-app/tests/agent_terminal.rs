@@ -153,7 +153,8 @@ fn a_subagents_card_opens_its_thread_whose_crumb_is_the_run_it_came_from() {
     p.until("run 2's card is shown", |p| {
         p.has("subagent", "look around · Done")
     });
-    assert_eq!(p.trail(), std::slice::from_ref(&run2));
+    assert_eq!(p.shown_key().as_ref(), Some(&run2));
+    assert!(bounds(&mut p.vcx, "thread-crumb-0").is_none());
     assert!(
         p.texts().iter().all(|(k, _)| k != "work"),
         "{:#?}",
@@ -163,13 +164,14 @@ fn a_subagents_card_opens_its_thread_whose_crumb_is_the_run_it_came_from() {
     p.open_card("look around");
     let child = run2.child("toolu_a");
     assert_eq!(*opened.borrow(), [tabs::Open::Run(child.clone())]);
-    assert_eq!(p.trail(), std::slice::from_ref(&run2), "the run stays");
+    assert_eq!(p.shown_key().as_ref(), Some(&run2), "the run stays");
 
     let mut p = open(&mut cx, &w, child.clone());
     p.until("the subagent's thread is shown", |p| {
         p.has("message", "The prices are in prices.csv.")
     });
-    assert_eq!(p.trail(), [run2.clone(), child]);
+    assert_eq!(p.shown_key(), Some(child));
+    assert!(bounds(&mut p.vcx, "thread-crumb-0").is_some());
     assert!(!p.has("message", "Two of three price per seat."));
     assert!(p.has("work", "Ran 1 command"), "{:#?}", p.texts());
     let opened = p.opens();

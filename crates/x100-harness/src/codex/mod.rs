@@ -161,6 +161,15 @@ pub(crate) fn config_toml(provider: &Provider, spec: &ConnectionSpec) -> String 
     }
     let images = matches!(provider, Provider::Login { .. });
     toml.push_str(&format!("\n[features]\nimage_generation = {images}\n"));
+    if matches!(
+        provider,
+        Provider::Login {
+            base_url: Some(_),
+            ..
+        }
+    ) {
+        toml.push_str("enable_request_compression = false\n");
+    }
     for feature in FEATURES_OFF {
         toml.push_str(&format!("{feature} = false\n"));
     }

@@ -322,6 +322,14 @@ fn run_sends_keep_their_recipient_and_revision_when_views_disappear() {
     app.open_tab(Open::Run(old.clone()));
     click(&mut app.vcx, "message-target");
     click(&mut app.vcx, "thread-input");
+    assert!(bounds(&mut app.vcx, "add-files").is_some());
+    let composer = app
+        .run_view()
+        .read_with(&app.vcx, |v, _| v.composer().clone());
+    composer.update(&mut app.vcx, |v, cx| {
+        v.attach(vec!["not-a-file".into()], cx)
+    });
+    app.no_request();
     app.vcx.simulate_input("To the earlier assignment");
     app.close_tab();
     app.open_tab(Open::Run(old.clone()));
@@ -529,8 +537,21 @@ fn a_native_child_of_lead_addresses_its_parent_and_keeps_the_question() {
 #[test]
 fn the_workers_model_goes_only_to_that_agent() {
     let f = fernleaf();
-    let state = ProjectState::fold(&f.log).unwrap();
-    let mut app = App::open(&state);
+    let mut log = LogBuilder::after(f.log);
+    log.push(
+        Actor::Builder,
+        ProjectEvent::AgentPickSet {
+            agent: f.tech,
+            pick: Some(x100_core::message::ChatPick {
+                model: Some(x100_core::harness::ModelName(
+                    "temporarily-unavailable".into(),
+                )),
+                ..Default::default()
+            }),
+        },
+    );
+    let state = log.state();
+    let mut app = App::open(state);
     app.open_tab(Open::Run(ThreadKey::run(f.backend, f.backend_lease.run)));
     click(&mut app.vcx, "run-model-picker");
     assert!(bounds(&mut app.vcx, "model-fix-subagents").is_none());
@@ -589,6 +610,10 @@ fn composition_survives_the_other_view_acknowledging_a_send_and_commits_on_unmar
     assert_eq!(app.run_draft(), "");
     click(&mut app.vcx, "thread-input");
     app.vcx.simulate_input("Hello ");
+    app.submit();
+    let current = app.request();
+    assert!(matches!(&current.call, Call::SteerAgent(s)
+        if s.body == "Hello " && s.agent == f.backend));
     app.vcx.simulate_keystrokes("end");
     let run = app.run_view();
     let input = run.read_with(&app.vcx, |run, _| run.input().clone());
@@ -614,6 +639,9 @@ fn composition_survives_the_other_view_acknowledging_a_send_and_commits_on_unmar
         },
     );
 
+    current.reply(json!({}));
+    app.wait_for_send();
+    assert_eq!(app.run_draft(), "Hello 漢");
     app.vcx.simulate_keystrokes("enter");
     click(&mut app.vcx, "thread-send");
     app.no_request();
