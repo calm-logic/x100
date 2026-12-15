@@ -785,6 +785,9 @@ impl Render for TextInput {
         if self._blur.is_none() {
             self._blur = Some(cx.on_blur(&self.focus, window, |this, _, cx| {
                 this.selecting = false;
+                if this.is_composing() {
+                    cx.notify();
+                }
                 if this.was_focused {
                     this.was_focused = false;
                     cx.emit(InputEvent::Blur);
@@ -857,7 +860,7 @@ impl Render for TextInput {
             display_cursor,
         };
 
-        div()
+        let editor = div()
             .id("text-input")
             .key_context(CONTEXT)
             .track_focus(&self.focus)
@@ -902,8 +905,11 @@ impl Render for TextInput {
             .line_height(px(22.))
             .text_color(if empty { theme::dim() } else { theme::text() })
             .when(!self.multiline, |d| d.whitespace_nowrap().overflow_hidden())
-            .child(field)
-            .when(self.is_composing(), |d| {
+            .child(field);
+        div()
+            .w_full()
+            .child(editor)
+            .when(!focused && self.is_composing(), |d| {
                 d.child(
                     crate::widgets::reachable(crate::widgets::button(
                         "finish-composition",

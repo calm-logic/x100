@@ -578,11 +578,18 @@ fn composition_survives_the_other_view_acknowledging_a_send_and_commits_on_unmar
     app.vcx.update(|window, cx| {
         ime.replace_and_mark_text_in_range(None, "仮", None, window, cx);
         ime.replace_text_in_range(None, "確", window, cx);
-        ime.replace_and_mark_text_in_range(None, "定", None, window, cx);
+        ime.replace_and_mark_text_in_range(None, "定", Some(0..1), window, cx);
     });
+    assert!(bounds(&mut app.vcx, "finish-composition").is_none());
     click(&mut app.vcx, "composer-input");
     assert!(bounds(&mut app.vcx, "finish-composition").is_some());
     click(&mut app.vcx, "finish-composition");
+    app.vcx.update(|window, cx| {
+        assert_eq!(
+            ime.selected_text_range(false, window, cx).unwrap().range,
+            1..2
+        );
+    });
     app.no_request();
     assert!(bounds(&mut app.vcx, "finish-composition").is_none());
     app.vcx.simulate_keystrokes("enter");

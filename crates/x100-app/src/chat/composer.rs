@@ -374,6 +374,8 @@ impl Composer {
     ) {
         let input = self.input.read(cx);
         if input.is_composing() {
+            self.error = Some("Finish composing the text before sending.".into());
+            cx.notify();
             return;
         }
         let mut body = input.text().trim().to_owned();
