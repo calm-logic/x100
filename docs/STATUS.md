@@ -24,7 +24,8 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   - The stored log fixture `4ccf4e11/harness` records the occurrences of an open harness card and one cleared
     after recovery.
   - Follow-up on WSL2: lead subscriptions resume from the last received position and recover updates to
-    previously open rows. Client and daemon tests cover repeated lag and a slow refresh response. Router and
+    previously open rows. Client and daemon tests cover repeated and overlapping lag, shutdown and invalid event
+    order during resubscription, a slow refresh response, and closure after the response deadline. Router and
     desktop tests cover a shared login across connection edits and project settings, same-reason retries
     without repeat notifications, and fresh alerts after recovery or a change of reason. The payment text
     now makes fallback conditional on the project allowing another working connection.

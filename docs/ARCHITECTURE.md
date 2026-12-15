@@ -2721,8 +2721,8 @@ per project and occurrence while the app is open. The button is tied to the occu
 
 After lag or a disconnect, the lead thread subscription resumes from the last position received. The
 subscription result refreshes positions previously seen open from the same snapshot as the backlog. The
-daemon starts sending notices after writing the response. The client applies the refreshed rows before
-the backlog and live notices so it sees in-place changes and settlements.
+client applies the refreshed rows before the backlog and live notices so it sees in-place changes and
+settlements.
 
 **The notification.** The desktop app uses `notify-rust` 4.19, which GPUI's tree already holds: D-Bus's
 `org.freedesktop.Notifications` on Linux and the notification centre on macOS (built there by hosted CI only;
@@ -4484,6 +4484,12 @@ close. On Windows the relay (see Protocol) starts it inside WSL in the same way.
   `Client::last_error` why the last try failed. After `session::SAY_WHY_AFTER` (3 s) the window says that, in
   the words of `x100_client::words::Connecting`.
 - Thread items are too large for the event stream. Each thread (run, lead or task) is read with `threads.read` and followed with `threads.subscribe` (`ThreadAddress`), opened when its view is.
+- Event, thread and terminal notices start after the daemon has written their subscription response. If the
+  response has not been queued and written within 30 s, the daemon closes the socket and ends every follow on
+  the connection. A live subscription still has 10 s to get space in the notice queue before it is closed for lag.
+- The client retries subscriptions that lag, including those closed while another subscription request is in
+  flight. It services socket input and commands between rounds of retries. A shutdown notice ends the session
+  even during a request, and an invalid or out-of-order event makes the next session request a fresh snapshot.
 - The same protocol goes over a network transport later, for other devices.
 
 **decided (owner, 2026-11-14)** A client on Windows reaches a daemon inside WSL2 through a relay. The daemon,
