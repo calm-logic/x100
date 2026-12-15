@@ -1,6 +1,3 @@
-# The lead chat for capture-lead-words.sh: the project lead answers a question after a look at the tasks,
-# asks for a job the builder must approve, writes nothing once it is approved, and asks a question.
-
 [harness]
 name = "fake-lead-words"
 

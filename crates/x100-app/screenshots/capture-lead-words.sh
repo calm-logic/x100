@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# What the project lead writes, drawn once as its message, in the real window, on an X display the caller
-# names and owns, such as a private Xvfb: x100d on the fake clock with lead-words.toml, beside this script,
-# and x100-app, driven through that X server (xtest.py) and grabbed with xwd. The builder asks a question
-# and the project lead answers it (lead-words-answer); it asks for a job the builder must approve
-# (lead-words-approval); the builder approves and the project lead, with nothing to say, writes nothing, then
-# asks a question with options (lead-words-question). Each step waits on the daemon, read through the
-# terminal interface's commands, and each shot on a settled screen.
-# Builds nothing: run `cargo build -p x100d -p x100-app -p x100-tui --bins` first. Coordinates assume the
-# app's 1400x900 window at the screen's top left, with no window manager.
-#
-# Usage: capture-lead-words.sh DISPLAY [OUT_DIR]   (e.g. :93; OUT_DIR defaults to this directory)
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

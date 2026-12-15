@@ -5,6 +5,34 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **PO1 (2026-12-15).** On `t3/d098e706` after 26388daf, by `brief-po1.md`: what the project lead writes is its
+  message to the builder, and agents have no `post`.
+  - Recording: `x100-orch/src/connection/prose.rs` keeps the text rows with no call of the project lead's own after
+    them, and `turns::lead_said` records them as one `MessageSent` in the commit that ends the turn, or just before a
+    `wait`. `Message.written` names the run and its rows, so a retry or a restart records nothing twice. The app and
+    the terminal draw the message in the place of those rows (`thread_view::draw_messages_where_written`), once, live
+    and after a restart. A turn that writes nothing, or fails, sends nothing.
+  - Tools: `ask` (the project lead's decision card) and `comment` (on a task or a file) replace the agents' `post`.
+    The builder's own MCP server keeps its `post`.
+  - Words: no text an agent reads mentions turns or a `post` tool, the guide says how to talk to the builder, and the
+    answer to the project lead's own `report` asks it to write to the builder then. `pack::words_tests` reads every
+    such text.
+  - Consequences: at "Ask me about: Every decision" the project lead's words are no longer held, because they are on
+    the screen already; `ask` and `comment` are. The reminder about an unanswered message now comes only when the
+    project lead wrote nothing. A log stored by 26388daf that holds an agent's `post` call does not open
+    (`unknown variant post`); the fixture is regenerated as `stored_logs/20f67084`.
+  - Order: rows of the lead chat that share a millisecond keep the lead chat's own order. The client's merge could
+    draw an answer above the message it answered.
+  - `x100d/tests/waiting.rs` had a race: a project lead woken for the second SPEND could be without room before the
+    next message was sent, which makes two cards. 26388daf fails the same way, 5 of 5, with 400 ms added before that
+    message. The test now waits for both answers, and passed 40 of 40.
+  - Screenshots in `crates/x100-app/screenshots/`, each looked at: `lead-words-answer.png`,
+    `lead-words-approval.png` and `lead-words-question.png` by `capture-lead-words.sh`, and every set whose lead chat
+    changed taken again. The committed `previews-*.png` showed only a build mismatch and now show the previews.
+  - Checked on Linux under WSL2, one crate at a time with nextest: every crate's tests pass, with no prerequisite
+    skipped. `scripts/test.sh` was not run by the builder. No real provider was called, so how real models word their
+    messages under the new guide was not observed. Not verified on macOS.
+
 - **UI2 (2026-12-14).** On `t3/52bfda97` after 85e43493, by `brief-ui2.md`.
   - File links, confinement and daemon reads: `x100-core::repo_file` sniffs kinds, sets read caps (2 MiB text,
     Markdown, CSV/TSV or HTML page; 25 MiB image; 50 MiB PDF; 0 bytes for unknown binary) and refuses `.env`,
