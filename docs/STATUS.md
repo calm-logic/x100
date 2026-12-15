@@ -19,6 +19,8 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   - Recaptured and inspected `crates/x100-app/screenshots/cards.png` and `sidebar-status.png` on private
     Xvfb with the isolated checkout's binaries and fake daemon. They show the Projects button, the compact
     Lead header, Orchard's open and settled cards, Grove's grey orb and Meadow's yellow orb opening its dock.
+  - The stored log fixture `4ccf4e11/harness` records the occurrences of an open harness card and one cleared
+    after recovery.
 - **App crash and file links (2026-12-15).** Seen in the owner's Windows app at 26388daf.
   - Scrolling an opened run closed the app: the scroll handler called back into the list that was calling it, and
     gpui panicked ("RefCell already borrowed", `list.rs:609`, read from the crash dump and reproduced by
