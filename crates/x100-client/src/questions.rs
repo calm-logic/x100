@@ -239,4 +239,28 @@ mod reply_tests {
             (Some(second), "free-form: Tomorrow".into())
         );
     }
+
+    #[test]
+    fn typed_text_for_a_closed_question_is_refused_and_other_replies_keep_their_target() {
+        let f = x100_core::testing::fernleaf();
+        let mut b = LogBuilder::after(f.log.clone());
+        let closed = Some(f.budget_question);
+        let said = b.builder_says("Answered elsewhere", closed);
+        for has_attachments in [false, true] {
+            for answer in [
+                prepare(b.state(), closed, None, "keep my draft", has_attachments),
+                terminal_answer(b.state(), closed, "keep my draft", has_attachments),
+                terminal_answer(b.state(), closed, "2", has_attachments),
+                terminal_answer(b.state(), closed, "", has_attachments),
+            ] {
+                assert!(answer.unwrap_err().contains("already been answered"));
+            }
+        }
+        let unseen = MessageId::from_u128(9003);
+        for target in [None, Some(said), Some(unseen)] {
+            let sent = Ok((target, "2".to_owned()));
+            assert_eq!(prepare(b.state(), target, None, "2", false), sent);
+            assert_eq!(terminal_answer(b.state(), target, "2", false), sent);
+        }
+    }
 }

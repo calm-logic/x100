@@ -18,6 +18,7 @@ use x100_proto::{Call, Message, NeedList, Response, Snapshot};
 const SHIPPING: MessageId = MessageId::from_u128(900);
 const CARRIER: MessageId = MessageId::from_u128(800);
 const ASKED: [Key; 2] = [Key::Question(SHIPPING), Key::Question(CARRIER)];
+const MINUTE: Duration = Duration::from_secs(60);
 const CLOCK_WENT_BACK: [Duration; 2] = [Duration::ZERO, Duration::from_secs(5)];
 
 struct Asked {
@@ -27,13 +28,17 @@ struct Asked {
 }
 
 fn asked(back: Duration) -> Asked {
+    asked_after(MINUTE, back)
+}
+
+fn asked_after(wait: Duration, back: Duration) -> Asked {
     let f = fernleaf();
     let mut b = LogBuilder::after(f.log);
     let earlier: Vec<_> = b.state().open_questions().map(|m| m.message.id).collect();
     for question in earlier {
         b.builder_says("Yes.", Some(question));
     }
-    b.advance(Duration::from_secs(60));
+    b.advance(wait);
     for (id, body) in [(SHIPPING, "Which day?"), (CARRIER, "Which carrier?")] {
         b.push(
             Actor::Agent(f.lead),
@@ -173,30 +178,49 @@ async fn serve(listener: UnixListener, snapshot: Snapshot) {
     }
 }
 
+async fn questions_in_inbox(projects: [(ProjectId, ProjectState); 2]) -> Vec<(ProjectId, Key)> {
+    let snapshot = Snapshot {
+        projects: projects.into(),
+        ..Snapshot::default()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("x100d.sock");
+    let daemon = tokio::spawn(serve(UnixListener::bind(&socket).unwrap(), snapshot));
+    let client = Client::connect(Options::new(&socket, "test"))
+        .await
+        .expect("the fake daemon answers");
+    let mut order: Vec<_> = inbox(&client)
+        .await
+        .expect("the inbox is read")
+        .into_iter()
+        .map(|(p, w)| (p, w.key()))
+        .collect();
+    order.retain(|(_, k)| ASKED.contains(k));
+    daemon.abort();
+    order
+}
+
 #[tokio::test]
 async fn the_inbox_keeps_each_projects_questions_in_the_order_asked() {
     let projects = [1, 2].map(ProjectId::from_u128);
     for back in CLOCK_WENT_BACK {
         let state = fold(&asked(back).both);
-        let snapshot = Snapshot {
-            projects: projects.map(|id| (id, state.clone())).into(),
-            ..Snapshot::default()
-        };
-        let dir = tempfile::tempdir().unwrap();
-        let socket = dir.path().join("x100d.sock");
-        let daemon = tokio::spawn(serve(UnixListener::bind(&socket).unwrap(), snapshot));
-        let client = Client::connect(Options::new(&socket, "test"))
-            .await
-            .expect("the fake daemon answers");
-        let mut order: Vec<_> = inbox(&client)
-            .await
-            .expect("the inbox is read")
-            .into_iter()
-            .map(|(p, w)| (p, w.key()))
-            .collect();
-        order.retain(|(_, k)| ASKED.contains(k));
+        let order = questions_in_inbox(projects.map(|id| (id, state.clone()))).await;
         let expected = projects.map(|p| ASKED.map(|k| (p, k))).concat();
         assert_eq!(order, expected, "{back:?}");
-        daemon.abort();
+    }
+}
+
+#[tokio::test]
+async fn a_later_question_in_one_project_never_moves_an_earlier_one_in_another() {
+    let [later, earlier] = [1, 2].map(ProjectId::from_u128);
+    for back in CLOCK_WENT_BACK {
+        let order = questions_in_inbox([
+            (later, fold(&asked_after(10 * MINUTE, back).both)),
+            (earlier, fold(&asked_after(MINUTE, back).both)),
+        ])
+        .await;
+        let expected = [earlier, later].map(|p| ASKED.map(|k| (p, k))).concat();
+        assert_eq!(order, expected, "{back:?}");
     }
 }
