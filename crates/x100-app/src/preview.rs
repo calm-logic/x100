@@ -104,11 +104,7 @@ impl PreviewView {
     pub fn go(&mut self, address: String, cx: &mut Context<Self>) {
         self.follow_wanted(cx);
         let Some(page) = &self.page else { return };
-        page.view.update(cx, |page, cx| {
-            if !web::is_same_page(page.address(), &address) {
-                page.load(address, cx);
-            }
-        });
+        page.view.update(cx, |page, cx| page.load(address, cx));
     }
 
     fn follow_wanted(&mut self, cx: &mut Context<Self>) {

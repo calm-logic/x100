@@ -25,24 +25,38 @@ log="DIR/$n/heard"
 echo "args $*" >> "$log"
 placed=
 page() { echo "{\"event\":\"page\",\"url\":\"$1\",\"title\":\"$2\",\"can_go_back\":$3,\"loading\":false}"; }
+open() { echo "{\"event\":\"open\",\"url\":\"$1\"}"; }
 while IFS= read -r line; do
   echo "$line" >> "$log"
   case "$line" in
     *'"do":"load"'*)
+      previous=$url
       url=${line#*'"url":"'}; url=${url%%'"'*}
       case "$url" in
         */start/) page "${url}about" About true ;;
-        *) page "$url" "Page ${url##*/}" false ;;
+        */slow-b) page "$previous" "Late report" false ;;
+        *)
+          case "$previous" in */slow-b) page "$previous" "Page slow-b" false ;; esac
+          page "$url" "Page ${url##*/}" false ;;
       esac
       case "$url" in
-        */asks) echo "{\"event\":\"open\",\"url\":\"$url/next\"}" ;;
+        */asks) open "$url/next" ;;
         */refuses) echo '{"event":"refused","what":"download"}' ;;
         */dies) echo eof >> "$log"; exit 1 ;;
       esac ;;
     *'"do":"back"'*) page "$url" Home false ;;
     *'"do":"place"'*) [ -z "$placed" ] && placed=1 && echo '{"event":"focused"}' ;;
+    *'"do":"hide"'*)
+      case "$url" in
+        */late-open) open "$url/next"; page "$url" "Hidden report" false ;;
+      esac ;;
   esac
 done
+case "$url" in
+  */slow-exit)
+    : > "DIR/$n/retiring"
+    until [ -f "DIR/$n/release" ]; do sleep 0.01; done ;;
+esac
 echo eof >> "$log"
 "#;
         let script = script.replace("DIR", &folder.display().to_string());
@@ -73,6 +87,14 @@ echo eof >> "$log"
 
     pub fn has_ended(&self, n: usize) -> bool {
         self.lines(n).last().is_some_and(|l| l == "eof")
+    }
+
+    pub fn is_retiring(&self, n: usize) -> bool {
+        self.folder.join(n.to_string()).join("retiring").exists()
+    }
+
+    pub fn release(&self, n: usize) {
+        std::fs::write(self.folder.join(n.to_string()).join("release"), "").unwrap();
     }
 
     pub fn commands(&self, n: usize) -> Vec<Command> {

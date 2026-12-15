@@ -1,7 +1,47 @@
 use std::path::PathBuf;
+use std::sync::mpsc::{self, Sender};
 
 use gpui::{App, Global, Window};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use tokio::sync::{OwnedSemaphorePermit, mpsc::UnboundedSender};
+use x100_preview::{Command, Event, Helper, Pages};
+
+pub(super) fn run(
+    program: PathBuf,
+    parent: u64,
+    pages: Pages,
+    slot: OwnedSemaphorePermit,
+    events: UnboundedSender<Option<Event>>,
+) -> std::io::Result<Sender<Command>> {
+    let (send, commands) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("x100-preview commands".into())
+        .spawn(move || {
+            let _slot = slot;
+            let heard = events.clone();
+            let mut helper = match Helper::start(&program, parent, pages, move |event| {
+                let _ = heard.send(event);
+            }) {
+                Ok(helper) => helper,
+                Err(e) => {
+                    log::warn!(
+                        "the preview helper {} did not start: {e}",
+                        program.display()
+                    );
+                    let _ = events.send(None);
+                    return;
+                }
+            };
+            for command in commands {
+                if let Err(e) = helper.send(&command) {
+                    log::warn!("the preview helper did not take {command:?}: {e}");
+                    let _ = events.send(None);
+                    break;
+                }
+            }
+        })?;
+    Ok(send)
+}
 
 pub struct PageHelper {
     pub program: PathBuf,

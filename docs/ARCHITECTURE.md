@@ -4779,13 +4779,20 @@ do. Until then, and wherever the helper cannot run, the tab is a link that opens
   controller inside it, using physical device-pixel coordinates matching GPUI.
 - The two talk in JSON lines: the app sends `load`, `place` (a rectangle in the window's device pixels),
   `hide`, `blur`, `back` and `reload` on the helper's standard input, and the helper sends `page` (address,
-  whether it can go back, whether it is loading) and `focused` on its standard output.
+  title, whether it can go back, whether it is loading), `focused`, `open` and `refused` on its standard
+  output. An explicit follow in Preview always requests a load. The address reported by the helper may
+  come from an earlier navigation.
 - A click on the page takes keyboard focus, and the helper says `focused`; the app's next mouse-down anywhere
   outside sends `blur` to hand focus back to the app's window.
-- The app starts the helper the first time the tab shows a page, places it on every frame the page area is
-  drawn when its rectangle changed, hides it when another tab, another project or a modal is drawn instead, and
-  stops it when the address goes or the view does. The helper quits when its input closes, so it never outlives
-  the app.
+- The app starts a helper when its page is shown and hides it when another tab, project, pane or modal covers
+  the page. A helper's request to open a tab requires its page to be placed both when the request arrives and
+  on a fresh frame before the app opens the tab. Restoration combines tabs that reached the same address and
+  keeps the surviving tab selected if one of the duplicates was selected.
+- The app reserves at most four helper slots. When another page needs a slot and all four helpers are still
+  attached to pages, the least recently shown page rests and keeps its address. The next helper waits for a
+  process to exit. A command thread owns each process and handles input, shutdown and reaping while the app
+  keeps drawing. Closing the helper's input requests a graceful exit. The helper library kills it if it has
+  yet to exit after one second.
 - The app finds the helper at `X100_PREVIEW_HELPER`, or as `x100-preview` (`x100-preview.exe` on Windows) beside
   its own executable. It embeds in a Windows HWND and an X11 window; on Wayland and macOS the tab is the link.
 - Folding `PortExposed` records `preview_command` (`command` and `port`) on the project and keeps it after the

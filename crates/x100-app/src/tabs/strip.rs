@@ -77,7 +77,7 @@ impl Strip {
                     }
                     TabId::Core(tab)
                 }
-                SavedTab::Item(item) if strip.find(&item).is_none() => strip.push(item),
+                SavedTab::Item(item) => strip.find(&item).unwrap_or_else(|| strip.push(item)),
                 _ => continue,
             };
             if saved.shown == Some(at) {
