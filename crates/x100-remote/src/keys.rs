@@ -57,6 +57,15 @@ impl PublicKey {
         }
     }
 
+    fn line(&self, name: &str) -> String {
+        format!("{name} {} {}", self.algorithm, self.blob)
+    }
+
+    pub(crate) fn pin(&self, name: &str, path: &Path) -> io::Result<()> {
+        let mut file = private(OpenOptions::new().create_new(true)).open(path)?;
+        writeln!(file, "{}", self.line(name))
+    }
+
     pub(crate) fn digest_for(&self, name: &str) -> String {
         short_digest(format!("{name} {}", self.blob).as_bytes())
     }
@@ -91,10 +100,6 @@ impl KnownHosts {
         }
     }
 
-    pub(crate) fn path(&self) -> &Path {
-        &self.path
-    }
-
     pub(crate) fn key_of(&self, name: &str) -> io::Result<Option<PublicKey>> {
         Ok(self
             .lines()?
@@ -104,7 +109,7 @@ impl KnownHosts {
     }
 
     pub(crate) fn confirm(&self, name: &str, key: &PublicKey) -> io::Result<Option<PublicKey>> {
-        self.replace(name, Some(format!("{name} {} {}", key.algorithm, key.blob)))
+        self.replace(name, Some(key.line(name)))
     }
 
     pub(crate) fn forget(&self, name: &str) -> io::Result<Option<PublicKey>> {

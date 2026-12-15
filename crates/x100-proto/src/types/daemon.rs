@@ -1,8 +1,12 @@
+use std::num::NonZeroU16;
+
 use serde::{Deserialize, Serialize};
+use x100_core::action::Risk;
 use x100_core::credential::CredentialScope;
 use x100_core::decision::DecisionProvider;
-use x100_core::harness::HarnessProvider;
+use x100_core::harness::{HarnessProvider, Machine};
 use x100_core::id::{CredentialRef, HarnessId, MachineId};
+use x100_core::machine::{HostKey, MachineHealth, SshHost, SshUser};
 use x100_core::settings::DaemonSetting;
 use x100_core::time::Timestamp;
 
@@ -32,6 +36,72 @@ pub struct Welcome {
 pub struct SetMachineCap {
     pub machine: MachineId,
     pub cap: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ListMachines {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MachineList {
+    pub machines: Vec<Machine>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScanMachine {
+    pub host: SshHost,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<SshUser>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<NonZeroU16>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostKeysOffered {
+    pub keys: Vec<HostKey>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AddMachine {
+    pub name: String,
+    pub host: SshHost,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<SshUser>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<NonZeroU16>,
+    pub host_key: HostKey,
+    pub risk_floor: Risk,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MachineJoined {
+    pub machine: MachineId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConfirmMachine {
+    pub machine: MachineId,
+    pub host_key: HostKey,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProbeMachine {
+    pub machine: MachineId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MachineProbed {
+    pub health: MachineHealth,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetMachineRiskFloor {
+    pub machine: MachineId,
+    pub floor: Risk,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemoveMachine {
+    pub machine: MachineId,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

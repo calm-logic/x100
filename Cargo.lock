@@ -9549,6 +9549,7 @@ dependencies = [
  "x100-orch",
  "x100-orchestrate",
  "x100-recorder",
+ "x100-remote",
  "x100-router",
  "x100-sandbox",
  "x100-skills",
@@ -9703,6 +9704,7 @@ dependencies = [
  "x100-client",
  "x100-core",
  "x100-proto",
+ "x100-remote",
  "x100-store",
 ]
 
@@ -9772,6 +9774,7 @@ dependencies = [
  "x100-orch",
  "x100-proto",
  "x100-recorder",
+ "x100-remote",
  "x100-router",
  "x100-sandbox",
  "x100-skills",

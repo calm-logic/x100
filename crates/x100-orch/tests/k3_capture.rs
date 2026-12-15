@@ -319,7 +319,6 @@ async fn a_resumed_session_replayed_from_its_top_is_stored_and_charged_once() {
     use x100_core::event::DaemonEvent;
     use x100_core::party::Actor;
     use x100_core::run::LeaseStart;
-    use x100_core::task::TaskState;
 
     let w = World::new(Setup::new(REPLAYING_RESUME)).await;
     w.daemon
@@ -333,10 +332,7 @@ async fn a_resumed_session_replayed_from_its_top_is_stored_and_charged_once() {
         .unwrap();
     let parent = w.send("Start: first").await;
     w.until("the lead has resumed and reported the finished task", |s| {
-        s.task(parent)
-            .is_some_and(|t| matches!(t.state, TaskState::Done(..)))
-            && s.tasks()
-                .any(|t| t.task.title == "first" && matches!(t.state, TaskState::Done(..)))
+        both_reports_in(s, parent, "first")
     })
     .await;
     w.settle().await;

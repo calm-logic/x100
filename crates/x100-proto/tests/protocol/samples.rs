@@ -3,7 +3,7 @@ use std::fmt::Debug;
 use std::time::Duration;
 
 use serde_json::Value;
-use x100_core::action::{AskMeAbout, Decision};
+use x100_core::action::{AskMeAbout, Decision, Risk};
 use x100_core::comment::Target;
 use x100_core::credential::{CredentialScope, Projects};
 use x100_core::effort::{Effort, EffortRange};
@@ -11,11 +11,13 @@ use x100_core::event::{Envelope, Seq};
 use x100_core::file::{ContentHash, FileRef};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::git::CommitId;
+use x100_core::harness::Machine;
 use x100_core::id::*;
 use x100_core::inbox::InboxItem;
 use x100_core::integration::{
     GitHubConnection, GitHubWay, HomeboxConnection, HomeboxLink, HomeboxWay,
 };
+use x100_core::machine::{HostKey, MachineHealth, Reach};
 use x100_core::money::{Money, Percent};
 use x100_core::party::Party;
 use x100_core::project::{SettingChange, Settings};
@@ -174,6 +176,26 @@ pub fn samples() -> Vec<Sample> {
         id: id(WaitId::new, 11),
         deadline: at(86_400),
         deadline_job: job,
+    };
+
+    let host_key = HostKey {
+        algorithm: "ssh-ed25519".into(),
+        sha256: "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU".into(),
+    };
+    let mac = Machine {
+        id: id(MachineId::new, 13),
+        name: "mac".into(),
+        harnesses: Vec::new(),
+        cap: 0,
+        passed_over: Vec::new(),
+        reach: Reach::Ssh {
+            host: "mac-mini".parse().unwrap(),
+            user: Some("ant".parse().unwrap()),
+            port: None,
+            host_key: host_key.clone(),
+        },
+        risk_floor: Risk::Medium,
+        health: Some(MachineHealth::HostKeyChanged),
     };
 
     let mut all = vec![
@@ -389,6 +411,58 @@ pub fn samples() -> Vec<Sample> {
             },
             Done {},
         ),
+        s(
+            ListMachines {},
+            MachineList {
+                machines: vec![mac.clone()],
+            },
+        ),
+        s(
+            ScanMachine {
+                host: "mac-mini".parse().unwrap(),
+                user: Some("ant".parse().unwrap()),
+                port: std::num::NonZeroU16::new(2222),
+            },
+            HostKeysOffered {
+                keys: vec![host_key.clone()],
+            },
+        ),
+        s(
+            AddMachine {
+                name: "mac".into(),
+                host: "mac-mini".parse().unwrap(),
+                user: Some("ant".parse().unwrap()),
+                port: None,
+                host_key: host_key.clone(),
+                risk_floor: Risk::Medium,
+            },
+            MachineJoined { machine: mac.id },
+        ),
+        s(
+            ConfirmMachine {
+                machine: mac.id,
+                host_key,
+            },
+            Done {},
+        ),
+        s(
+            ProbeMachine { machine: mac.id },
+            MachineProbed {
+                health: MachineHealth::Reachable {
+                    system: "Darwin".into(),
+                    architecture: "arm64".into(),
+                    user: "ant".into(),
+                },
+            },
+        ),
+        s(
+            SetMachineRiskFloor {
+                machine: mac.id,
+                floor: Risk::High,
+            },
+            Done {},
+        ),
+        s(RemoveMachine { machine: mac.id }, Done {}),
         s(
             SetMachineCap {
                 machine: id(MachineId::new, 12),
@@ -619,6 +693,25 @@ pub fn samples() -> Vec<Sample> {
                 environment: EnvironmentId::local(),
                 expected_revision: None,
                 capability: None,
+            },
+            Done {},
+        ),
+        s(
+            GrantMachine {
+                project: prj,
+                name: "mac".into(),
+                machine: mac.id,
+                workdir: Some("work".into()),
+                purpose: x100_core::environment::EnvironmentPurpose::Development,
+            },
+            MachineGranted {
+                environment: EnvironmentId::from_u128(9),
+            },
+        ),
+        s(
+            WithdrawMachine {
+                project: prj,
+                environment: EnvironmentId::from_u128(9),
             },
             Done {},
         ),

@@ -424,14 +424,10 @@ pub async fn change_setting(hub: &Hub, mut p: ChangeProjectSetting) -> Result<Do
             "no such harness on this machine",
         ));
     }
-    let change = p.change;
-    blocking(move || {
-        store
-            .log
-            .append(Actor::Builder, ProjectEvent::SettingChanged(change))
-    })
-    .await
-    .map_err(|e| store_error(&e))?;
+    hub.orch
+        .change_setting(p.project, store, p.change)
+        .await
+        .map_err(refused)?;
     Ok(Done {})
 }
 

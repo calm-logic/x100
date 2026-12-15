@@ -64,6 +64,7 @@ fn action_thread_target(
         | Request::Command { lease, .. }
         | Request::Egress { lease, .. } => *lease,
         Request::EnvironmentHttp(op) => op.lease,
+        Request::Remote(op) => op.lease,
         Request::Merge { run, task } => {
             let on = |d: &&x100_core::fold::LeaseRecord| match task {
                 Some(t) => d.task == Some(*t) || d.run.task == Some(*t),

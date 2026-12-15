@@ -318,11 +318,14 @@ impl Ssh {
             .filter(|key| key.host_key() == target.host_key)
             .ok_or(Unreachable::HostKeyUnknown)?;
         self.ready_sockets().map_err(|e| ssh_said(e.to_string()))?;
+        let hosts = log.hosts();
+        key.pin(&name, &hosts)
+            .map_err(|e| ssh_said(format!("could not pin the confirmed host key: {e}")))?;
         let session = Session {
             config: &self.config().map_err(|e| ssh_said(e.to_string()))?,
             log: log.path(),
             knows_gssapi_key_exchange: self.ssh_knows_gssapi_key_exchange().await?,
-            known_hosts: self.known_hosts.path(),
+            known_hosts: &hosts,
             sockets: &self.sockets,
             key_digest: &key.digest_for(&name),
             address: &target.address,

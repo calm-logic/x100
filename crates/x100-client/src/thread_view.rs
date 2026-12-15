@@ -526,6 +526,7 @@ pub fn items(view: &View) -> Vec<Shown> {
                     });
                 }
             }
+            Block::Tool(t) if shown_as_its_command(t) => {}
             Block::Tool(t) => match delegated_run(t) {
                 Some(run) => out.push(Shown {
                     after,
@@ -566,6 +567,7 @@ pub fn items(view: &View) -> Vec<Shown> {
                     outcome: None,
                 },
             ),
+            Block::Action(a) if ran_remotely(view, a) => {}
             Block::Action(a) => work(&mut out, after, Part::Outcome(a.clone())),
             Block::Pack(at, text) => out.push(Shown {
                 after,
@@ -772,6 +774,20 @@ fn work(out: &mut Vec<Shown>, after: Seq, part: Part) {
             from: FileFrom::Main,
         }),
     });
+}
+
+fn shown_as_its_command(tool: &Tool) -> bool {
+    let remote = group::short_name(&tool.name) == "remote_run";
+    remote && !matches!(tool.result, Some((_, true)))
+}
+
+fn ran_remotely(view: &View, action: &ActionBlock) -> bool {
+    let id = action.action.to_string();
+    action.brief.text.starts_with("remote_run ")
+        && view
+            .blocks
+            .iter()
+            .any(|b| matches!(b, Block::Tool(t) if t.call == id))
 }
 
 fn http_call(a: &ActionBlock) -> Tool {

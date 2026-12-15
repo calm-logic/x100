@@ -1,10 +1,12 @@
 use serde::{Deserialize, Serialize};
 
+use crate::action::Risk;
 use crate::capacity::{Account, Backoff, UsageWindow};
 use crate::credential::{Credential, CredentialScope};
 use crate::harness::{Blocked, CoolOff, Harness, HarnessModel, Machine, PassedOver};
 use crate::id::{CredentialRef, HarnessId, JobId, MachineId, ProjectId};
 use crate::job::{DaemonJob, Job, JobEvent};
+use crate::machine::{HostKey, MachineHealth};
 use crate::settings::DaemonSetting;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -19,6 +21,21 @@ pub enum DaemonEvent {
         machine: MachineId,
         harnesses: Vec<HarnessId>,
         passed_over: Vec<PassedOver>,
+    },
+    MachineHostKeyConfirmed {
+        machine: MachineId,
+        host_key: HostKey,
+    },
+    MachineRiskFloorSet {
+        machine: MachineId,
+        floor: Risk,
+    },
+    MachineSeen {
+        machine: MachineId,
+        health: MachineHealth,
+    },
+    MachineRemoved {
+        machine: MachineId,
     },
     HarnessAdded(Harness),
     HarnessUpdated(Harness),

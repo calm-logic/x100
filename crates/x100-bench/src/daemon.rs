@@ -90,6 +90,7 @@ impl Daemon {
             .env("X100_NO_KEYCHAIN", "1")
             .env("X100_DOCKER", "/nonexistent/x100-bench/docker")
             .env("X100_GH", "/nonexistent/x100-bench/gh")
+            .env("X100_SSH_PROGRAMS", "/nonexistent/x100-bench/ssh")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(log)

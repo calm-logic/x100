@@ -88,6 +88,9 @@ impl Run {
             harnesses: vec![CHEAP, DEAR],
             cap: CAP,
             passed_over: Vec::new(),
+            reach: x100_core::machine::Reach::Here,
+            risk_floor: x100_core::action::Risk::Low,
+            health: None,
         })];
         events.extend(harnesses(true).into_iter().map(DaemonEvent::HarnessAdded));
         for (i, of) in self.cooling.iter().enumerate() {

@@ -8,7 +8,6 @@ use x100_core::fold::{LeaseRecord, ProjectState};
 use x100_core::id::AgentId;
 use x100_core::party::Actor;
 use x100_core::run::{EndReason, LeaseStart, LeaseState, RetireReason};
-use x100_core::task::TaskState;
 
 fn agent(s: &ProjectState, role: &str) -> AgentId {
     s.agents()
@@ -24,11 +23,6 @@ fn leases(s: &ProjectState, of: AgentId) -> Vec<&LeaseRecord> {
         .iter()
         .filter_map(|id| s.lease(*id))
         .collect()
-}
-
-fn done(s: &ProjectState, title: &str) -> bool {
-    s.tasks()
-        .any(|t| t.task.title == title && matches!(t.state, TaskState::Done(..)))
 }
 
 fn resume_script(fail_resume: bool) -> String {
@@ -96,8 +90,11 @@ async fn a_warm_connection_past_the_share_evicted_on_slot_pressure_starts_fresh(
         )
         .unwrap();
 
-    w.send("Start: first").await;
-    w.until("first task is done", |s| done(s, "first")).await;
+    let parent = w.send("Start: first").await;
+    w.until("first task is done", |s| {
+        both_reports_in(s, parent, "first")
+    })
+    .await;
     w.settle().await;
 
     let s = w.state();
@@ -129,8 +126,11 @@ async fn warm_connection_is_evicted_on_slot_pressure_and_resumes_before_cache_ex
         )
         .unwrap();
 
-    w.send("Start: first").await;
-    w.until("first task is done", |s| done(s, "first")).await;
+    let parent = w.send("Start: first").await;
+    w.until("first task is done", |s| {
+        both_reports_in(s, parent, "first")
+    })
+    .await;
     w.settle().await;
 
     let s = w.state();
@@ -178,9 +178,9 @@ async fn failed_session_resume_falls_back_to_fresh_cold_start() {
         )
         .unwrap();
 
-    w.send("Start: fallback").await;
+    let parent = w.send("Start: fallback").await;
     w.until("fallback task finishes despite resume error", |s| {
-        done(s, "fallback")
+        both_reports_in(s, parent, "fallback")
     })
     .await;
     w.settle().await;
@@ -244,8 +244,11 @@ steps = [
         )
         .unwrap();
 
-    w.send("Start: first").await;
-    w.until("first task is done", |s| done(s, "first")).await;
+    let parent = w.send("Start: first").await;
+    w.until("first task is done", |s| {
+        both_reports_in(s, parent, "first")
+    })
+    .await;
     w.settle().await;
     w.clock_to(START + Duration::from_secs(600)).await;
     let lead = w.state().project().unwrap().lead;
@@ -463,7 +466,10 @@ price = {{ input = 5.0, output = 25.0 }}
         })
     );
 
-    w.until("sticky task finishes", |s| done(s, "sticky")).await;
+    w.until("sticky task finishes", |s| {
+        both_reports_in(s, task, "sticky")
+    })
+    .await;
     w.settle().await;
 
     let s = w.state();
@@ -561,7 +567,7 @@ steps = [
     let w = World::new(Setup::new(&script)).await;
     let lead = w.state().project().unwrap().lead;
 
-    w.send("Start: long-work").await;
+    let parent = w.send("Start: long-work").await;
     w.until("Dev is waiting on its scheduled job", |s| {
         s.agents()
             .find(|a| a.name == "Dev")
@@ -579,8 +585,10 @@ steps = [
     );
 
     w.clock_to(START + Duration::from_secs(600)).await;
-    w.until("long-work task is done", |s| done(s, "long-work"))
-        .await;
+    w.until("long-work task is done", |s| {
+        both_reports_in(s, parent, "long-work")
+    })
+    .await;
     w.settle().await;
     assert_eq!(
         leases(&w.state(), lead).len(),

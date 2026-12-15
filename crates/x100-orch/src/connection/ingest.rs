@@ -19,7 +19,7 @@ use crate::route;
 use crate::store::blocking;
 use crate::turns;
 
-use super::{Actor_, Block, Exit, Open, Recorded, scrub_environment_request};
+use super::{Actor_, Block, Exit, Open, Recorded, scrub_daemon_call};
 
 fn item_author(agent: AgentId, body: &ItemBody) -> String {
     match body {
@@ -57,7 +57,7 @@ impl Actor_ {
     }
 
     pub(super) fn build_item(&mut self, mut entry: Entry) -> Option<NewThreadItem> {
-        scrub_environment_request(&mut entry.body);
+        scrub_daemon_call(&mut entry.body, &self.open);
         let Some(body) = redact::value(&self.shared.redactor, &entry.body) else {
             eprintln!(
                 "x100: an item of {}'s thread could not be cleared of credential values and is left out",

@@ -8,6 +8,13 @@ use std::time::Duration;
 
 pub const RETIRED_TITLE: &str = "chief";
 
+pub const NO_INTEGRATIONS: [(&str, &str); 4] = [
+    ("X100_DOCKER", "/nonexistent/x100-test/docker"),
+    ("X100_GLAB", "/nonexistent/x100-test/glab"),
+    ("X100_GH", "/nonexistent/x100-test/gh"),
+    ("X100_SSH_PROGRAMS", "/nonexistent/x100-test/ssh"),
+];
+
 pub use daemon::{CLAUDE, CODEX, FERNLEAF, MACHINE, daemon_log, gpt, opus, sonnet};
 pub use fernleaf::{Fernleaf, START, deploy_skill, fernleaf};
 

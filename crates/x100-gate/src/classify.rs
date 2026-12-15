@@ -211,7 +211,11 @@ impl Pending {
     }
 
     pub fn resolve(self, asked: Asked, threshold: Percent) -> Ruling {
-        let classification = match asked {
+        Ruling::new(self.level, self.classify(asked, threshold))
+    }
+
+    pub fn classify(self, asked: Asked, threshold: Percent) -> Classification {
+        match asked {
             Asked::NotConnected => {
                 let row = if self.reads {
                     &rule::NOT_CONNECTED_READ
@@ -261,8 +265,7 @@ impl Pending {
                     why,
                 }
             }
-        };
-        Ruling::new(self.level, classification)
+        }
     }
 }
 

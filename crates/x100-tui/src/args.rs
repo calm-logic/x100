@@ -3,6 +3,8 @@ use std::path::PathBuf;
 use x100_core::control::StopTarget;
 use x100_core::id::{ActionId, ProjectId};
 
+use crate::machines::{Address, EnvironmentsCmd, MachinesCmd};
+
 pub const USAGE: &str = "\
 usage: x100 [--socket PATH] [--daemon PATH] [--connect-timeout SECS] [COMMAND]
 
@@ -56,6 +58,29 @@ commands:
                                    machine as you and asks you first, on a terminal
   after-merge clear [--project ID] clear it
   after-merge run [--project ID]   run it now on main as it is; print the commit
+  machines                         list machines: name, address, health, risk floor, host key
+                                   fingerprint, id
+  machines scan HOST [--user USER] [--port PORT]
+                                   print the host keys a machine offers; trusts nothing
+  machines add NAME HOST --fingerprint SHA256:... [--user USER] [--port PORT] [--floor RISK]
+                                   add a machine reached with your own SSH keys, once you have
+                                   compared its fingerprint with the machine's own. Every
+                                   command there is rated at least RISK, medium unless given
+  machines confirm NAME --fingerprint SHA256:...
+                                   confirm a machine's new host key after it changed
+  machines probe NAME              connect to it now and print what was found
+  machines floor NAME low|medium|high
+                                   set the least risk its commands are rated at
+  machines remove NAME             remove it and forget its host key
+  environments [--project ID]      list the project's environments: name, purpose, place, id
+  environments add NAME --machine MACHINE --purpose PURPOSE [--workdir DIR] [--project ID]
+                                   let the project's agents run commands on a machine, as your
+                                   account there. They start in DIR, absolute or from that
+                                   account's home, and it does not contain them. PURPOSE is
+                                   compute, preview, development, staging or production, and
+                                   production always asks you first
+  environments remove NAME [--project ID]
+                                   take that away
   skills [--project ID] [--scope library|project] [--json]
                                    list skills: name, origin, version, revision, shadows, description
   skills read NAME [--project ID] [--scope library|project] [--json]
@@ -137,6 +162,11 @@ pub enum Command {
     AfterMerge {
         project: Option<ProjectId>,
         what: AfterMergeCmd,
+    },
+    Machines(MachinesCmd),
+    Environments {
+        project: Option<ProjectId>,
+        what: EnvironmentsCmd,
     },
     Skills {
         project: Option<ProjectId>,
@@ -241,6 +271,13 @@ struct Flags {
     scope: Option<x100_core::skill::SkillScope>,
     base: Option<x100_core::git::CommitId>,
     filter: x100_core::task_search::TaskFilter,
+    user: Option<x100_core::machine::SshUser>,
+    port: Option<std::num::NonZeroU16>,
+    fingerprint: Option<String>,
+    floor: Option<x100_core::action::Risk>,
+    machine: Option<String>,
+    workdir: Option<String>,
+    purpose: Option<x100_core::environment::EnvironmentPurpose>,
     positional: Vec<String>,
 }
 
@@ -271,6 +308,13 @@ fn flags(rest: Vec<String>) -> Result<Flags, String> {
         scope: None,
         base: None,
         filter: Default::default(),
+        user: None,
+        port: None,
+        fingerprint: None,
+        floor: None,
+        machine: None,
+        workdir: None,
+        purpose: None,
         positional: Vec::new(),
     };
     let mut it = rest.into_iter();
@@ -331,6 +375,20 @@ fn flags(rest: Vec<String>) -> Result<Flags, String> {
                 }
             }
             "--json" => f.json = true,
+            "--user" => f.user = Some(value("a user name")?.parse().map_err(text)?),
+            "--port" => {
+                let v = value("a port")?;
+                f.port = Some(v.parse().map_err(|_| format!("{v} is not a port"))?);
+            }
+            "--fingerprint" => f.fingerprint = Some(value("a fingerprint, as SHA256:...")?),
+            "--floor" => f.floor = Some(named!(value("low, medium or high")?)?),
+            "--machine" => f.machine = Some(value("a machine's name")?),
+            "--workdir" => f.workdir = Some(value("a directory on the machine")?),
+            "--purpose" => {
+                f.purpose = Some(named!(value(
+                    "compute, preview, development, staging or production"
+                )?)?)
+            }
             "--scope" => {
                 let v = value("library or project")?;
                 f.scope = Some(match v.as_str() {
@@ -379,6 +437,72 @@ fn flags(rest: Vec<String>) -> Result<Flags, String> {
         }
     }
     Ok(f)
+}
+
+fn text(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+fn machines(f: Flags) -> Result<MachinesCmd, String> {
+    use x100_core::action::Risk;
+    let address = |host: &str| {
+        Ok::<_, String>(Address {
+            host: host.parse().map_err(text)?,
+            user: f.user.clone(),
+            port: f.port,
+        })
+    };
+    let words: Vec<&str> = f.positional.iter().map(String::as_str).collect();
+    Ok(match words.as_slice() {
+        [] => MachinesCmd::List,
+        ["scan", host] => MachinesCmd::Scan(address(host)?),
+        ["add", name, host] => MachinesCmd::Add {
+            name: (*name).to_owned(),
+            address: address(host)?,
+            fingerprint: f.fingerprint.clone(),
+            floor: f.floor.unwrap_or(Risk::Medium),
+        },
+        ["confirm", name] => MachinesCmd::Confirm {
+            name: (*name).to_owned(),
+            fingerprint: f.fingerprint.clone(),
+        },
+        ["probe", name] => MachinesCmd::Probe {
+            name: (*name).to_owned(),
+        },
+        ["floor", name, floor] => MachinesCmd::Floor {
+            name: (*name).to_owned(),
+            floor: named!((*floor).to_owned())?,
+        },
+        ["remove", name] => MachinesCmd::Remove {
+            name: (*name).to_owned(),
+        },
+        _ => {
+            return Err(
+                "machines takes nothing, scan HOST, add NAME HOST, confirm NAME, \
+                        probe NAME, floor NAME low|medium|high or remove NAME"
+                    .into(),
+            );
+        }
+    })
+}
+
+fn environments(f: Flags) -> Result<EnvironmentsCmd, String> {
+    let words: Vec<&str> = f.positional.iter().map(String::as_str).collect();
+    Ok(match words.as_slice() {
+        [] => EnvironmentsCmd::List,
+        ["add", name] => EnvironmentsCmd::Add {
+            name: (*name).to_owned(),
+            machine: f.machine.ok_or("environments add needs --machine NAME")?,
+            workdir: f.workdir,
+            purpose: f
+                .purpose
+                .ok_or("environments add needs --purpose, such as development")?,
+        },
+        ["remove", name] => EnvironmentsCmd::Remove {
+            name: (*name).to_owned(),
+        },
+        _ => return Err("environments takes nothing, add NAME or remove NAME".into()),
+    })
 }
 
 fn command(name: &str, rest: Vec<String>) -> Result<Command, String> {
@@ -558,6 +682,11 @@ fn command(name: &str, rest: Vec<String>) -> Result<Command, String> {
                 what,
             }
         }
+        "machines" => Command::Machines(machines(f)?),
+        "environments" => Command::Environments {
+            project: f.project,
+            what: environments(f)?,
+        },
         "skills" => {
             let what = match f.positional.first().map(String::as_str) {
                 None => SkillsCmd::List,
@@ -779,6 +908,73 @@ mod tests {
                 .contains("minutes must be 00")
         );
         assert!(p(&["tasks", "later"]).unwrap_err().contains("not later"));
+    }
+
+    #[test]
+    fn machines_are_scanned_added_with_a_fingerprint_and_granted() {
+        let parsed = |args: &[&str]| p(args).unwrap().command.unwrap();
+        let address = Address {
+            host: "mini.local".parse().unwrap(),
+            user: Some("ant".parse().unwrap()),
+            port: std::num::NonZeroU16::new(2222),
+        };
+        assert_eq!(
+            parsed(&[
+                "machines",
+                "add",
+                "mac",
+                "mini.local",
+                "--user",
+                "ant",
+                "--port",
+                "2222",
+                "--fingerprint",
+                "SHA256:abc",
+                "--floor",
+                "high",
+            ]),
+            Command::Machines(MachinesCmd::Add {
+                name: "mac".into(),
+                address,
+                fingerprint: Some("SHA256:abc".into()),
+                floor: x100_core::action::Risk::High,
+            })
+        );
+        assert!(matches!(
+            parsed(&[
+                "environments",
+                "add",
+                "mac",
+                "--machine",
+                "mini",
+                "--purpose",
+                "staging"
+            ]),
+            Command::Environments {
+                what: EnvironmentsCmd::Add { workdir: None, .. },
+                ..
+            }
+        ));
+        for (args, says) in [
+            (
+                vec!["machines", "scan", "-oProxyCommand=x"],
+                "unknown option",
+            ),
+            (vec!["machines", "scan", "a;b"], "not a host name"),
+            (vec!["machines", "floor", "mac", "none"], "none"),
+            (vec!["machines", "trust", "mac"], "scan HOST"),
+            (
+                vec!["environments", "add", "mac", "--machine", "m"],
+                "--purpose",
+            ),
+            (
+                vec!["environments", "add", "mac", "--purpose", "preview"],
+                "--machine",
+            ),
+        ] {
+            let why = p(&args).unwrap_err();
+            assert!(why.contains(says), "{args:?}: {why}");
+        }
     }
 
     #[test]

@@ -29,6 +29,7 @@ pub(crate) fn workspace(state: &ProjectState, action: &Action) -> Option<String>
         | Request::Egress { lease, .. } => Some(*lease),
         Request::Merge { .. } => None,
         Request::EnvironmentHttp(op) => Some(op.lease),
+        Request::Remote(op) => Some(op.lease),
     };
     let run = lease.and_then(|d| state.lease(d)?.run.branched());
     git_of(state).map(|g| {
@@ -101,7 +102,7 @@ pub(crate) fn held_words(action: ActionId, why: &str, again: &str) -> String {
 
 pub(crate) fn on_approve(request: &Request) -> &'static str {
     match request {
-        Request::Tool { .. } | Request::EnvironmentHttp(_) => {
+        Request::Tool { .. } | Request::EnvironmentHttp(_) | Request::Remote(_) => {
             "If the builder approves, x100 carries the call out for you and tells you its result."
         }
         Request::Command { .. } => {

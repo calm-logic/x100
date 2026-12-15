@@ -63,6 +63,9 @@ fn run(c: &Case) -> Upkeep {
         harnesses: vec![CHEAP, DEAR],
         cap: 8,
         passed_over: Vec::new(),
+        reach: x100_core::machine::Reach::Here,
+        risk_floor: x100_core::action::Risk::Low,
+        health: None,
     })];
     events.extend(
         harnesses(c.compaction)

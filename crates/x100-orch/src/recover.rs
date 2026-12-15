@@ -9,6 +9,10 @@ pub fn recover(store: &ProjectStore, clock: &dyn Clock) -> x100_store::Result<()
         .log
         .with_state(|s| crate::desk::environment::recover(s, clock));
     store.log.append_all(unfinished)?;
+    let never_started = store
+        .log
+        .with_state(|s| crate::desk::remote::recover(s, clock));
+    store.log.append_all(never_started)?;
     let running: Vec<_> = store.log.with_state(|s| {
         s.agents()
             .flat_map(|a| a.processes.keys().map(move |name| (a.id, name.clone())))

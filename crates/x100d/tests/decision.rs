@@ -246,6 +246,50 @@ async fn lines(dir: &Path, file: &str, n: usize) -> Vec<String> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stricter_setting_while_classifying_holds_the_outgoing_request() {
+    if common::available::skip_without_sandbox() {
+        return;
+    }
+    let r = rig().await;
+    r.client
+        .connect_decision_model(DecisionProvider::Gemini, KEY)
+        .await
+        .unwrap();
+    let p = project(&r, "stricter").await;
+    r.standin.say(Says::LabelsWhenTold {
+        kind: "none_of_these",
+        risk: "medium",
+        confidence: 0.99,
+    });
+    let tighten = async {
+        tokio::time::timeout(WAIT, async {
+            while !r
+                .standin
+                .received()
+                .iter()
+                .any(|req| !req.is_turn_route() && req.body.to_string().contains(MAIL_HOST))
+            {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the model was asked to classify the outgoing request");
+        r.client
+            .request(ChangeProjectSetting {
+                project: p.id,
+                change: SettingChange::AskMeAbout(AskMeAbout::MediumAndUp),
+            })
+            .await
+            .unwrap();
+        r.standin.tell();
+    };
+    let (record, ()) = tokio::join!(one(&r, &p, "MAIL"), tighten);
+    assert_eq!(record.classification.unwrap().risk, Risk::Medium);
+    assert_eq!(record.state, ActionState::Held);
+    assert_eq!(r.seen.lock().unwrap().get(MAIL_HOST), None);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn each_decision_model_classifies_what_no_rule_covers() {
     if common::available::skip_without_sandbox() {
         return;

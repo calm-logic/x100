@@ -104,6 +104,27 @@ pub struct SetEnvironmentHttp {
     pub capability: Option<x100_core::environment::http::HttpCapability>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GrantMachine {
+    pub project: ProjectId,
+    pub name: String,
+    pub machine: x100_core::id::MachineId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workdir: Option<String>,
+    pub purpose: x100_core::environment::EnvironmentPurpose,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MachineGranted {
+    pub environment: x100_core::id::EnvironmentId,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WithdrawMachine {
+    pub project: ProjectId,
+    pub environment: x100_core::id::EnvironmentId,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReconcileEnvironmentHttp {
     pub project: ProjectId,

@@ -23,6 +23,10 @@ impl Log {
         &self.path
     }
 
+    pub(crate) fn hosts(&self) -> PathBuf {
+        self.path.with_extension("hosts")
+    }
+
     pub(crate) fn said(&self) -> String {
         let bytes = fs::read(&self.path).unwrap_or_default();
         String::from_utf8_lossy(&bytes).into_owned()
@@ -32,6 +36,7 @@ impl Log {
 impl Drop for Log {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.path);
+        let _ = fs::remove_file(self.hosts());
     }
 }
 

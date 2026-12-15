@@ -266,6 +266,7 @@ impl ProjectState {
             }
             Request::Merge { run, task: None } => format!("the merge of run {run}"),
             Request::EnvironmentHttp(op) => format!("the HTTP operation on {}", op.environment),
+            Request::Remote(op) => format!("the command {} on {}", op.command, op.machine_name),
         };
         Some(self.about(
             s,

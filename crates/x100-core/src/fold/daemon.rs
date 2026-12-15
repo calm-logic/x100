@@ -6,11 +6,14 @@ use super::records::JobRecord;
 use super::{Changes, Corrupt, Fail, FoldError, Record, expected_after, on, unknown};
 use crate::capacity::{Account, Backoff, UsageWindow};
 use crate::credential::Credential;
+use crate::environment::remote::RemoteOperation;
 use crate::event::{DaemonEvent, Envelope, Seq};
 use crate::harness::{Blocked, CoolOff, Harness, HarnessModel, Machine};
 use crate::id::{CredentialRef, HarnessId, JobId, MachineId, ProjectId};
 use crate::job::{self, DaemonJob, JobEvent};
+use crate::machine::{MachineHealth, Reach, is_machine_name};
 use crate::money::Percent;
+use crate::party::Actor;
 use crate::settings::DaemonSettings;
 use crate::time::Timestamp;
 
@@ -134,12 +137,13 @@ impl DaemonState {
         let at = e.at;
         match &e.event {
             D::MachineAdded(m) => {
+                self.machine_may_join(e.by, m)?;
                 insert_new(&mut self.machines, m.id, m.clone(), Record::Machine(m.id))?;
                 ch.part(DaemonPart::Machines).record(Record::Machine(m.id));
             }
             D::MachineCapSet { machine, cap } => {
                 let record = Record::Machine(*machine);
-                self.machines.get_mut(machine).ok_or(unknown(record))?.cap = *cap;
+                self.machine_here(*machine)?.cap = *cap;
                 ch.part(DaemonPart::Machines).record(record);
             }
             D::MachineHarnessesSet {
@@ -151,11 +155,53 @@ impl DaemonState {
                     return Err(unknown(Record::Harness(*h)));
                 }
                 let record = Record::Machine(*machine);
-                let m = self.machines.get_mut(machine).ok_or(unknown(record))?;
+                let m = self.machine_here(*machine)?;
                 m.harnesses = harnesses.clone();
                 m.passed_over = passed_over.clone();
                 ch.part(DaemonPart::Machines).record(record);
                 self.unblock(|_, _| true, ch);
+            }
+            D::MachineHostKeyConfirmed { machine, host_key } => {
+                let record = Record::Machine(*machine);
+                if e.by != Actor::Builder {
+                    return Err((Some(record), Corrupt::BuildersOnly));
+                }
+                let m = self.machine_mut(*machine)?;
+                let Reach::Ssh { host_key: held, .. } = &mut m.reach else {
+                    return Err((Some(record), Corrupt::MachineIsHere));
+                };
+                *held = host_key.clone();
+                m.health = None;
+                ch.part(DaemonPart::Machines).record(record);
+            }
+            D::MachineRiskFloorSet { machine, floor } => {
+                let record = Record::Machine(*machine);
+                if e.by != Actor::Builder {
+                    return Err((Some(record), Corrupt::BuildersOnly));
+                }
+                self.remote_machine(*machine)?.risk_floor = *floor;
+                ch.part(DaemonPart::Machines).record(record);
+            }
+            D::MachineSeen { machine, health } => {
+                let record = Record::Machine(*machine);
+                let m = self.remote_machine(*machine)?;
+                if m.health.as_ref() == Some(health) {
+                    return Err((Some(record), Corrupt::NoChange));
+                }
+                if m.health == Some(MachineHealth::HostKeyChanged) {
+                    return Err((Some(record), Corrupt::HostKeyUnconfirmed));
+                }
+                m.health = Some(health.clone());
+                ch.part(DaemonPart::Machines).record(record);
+            }
+            D::MachineRemoved { machine } => {
+                let record = Record::Machine(*machine);
+                if e.by != Actor::Builder {
+                    return Err((Some(record), Corrupt::BuildersOnly));
+                }
+                self.remote_machine(*machine)?;
+                self.machines.remove(machine);
+                ch.part(DaemonPart::Machines).record(record);
             }
             D::HarnessAdded(h) => {
                 insert_new(&mut self.harnesses, h.id, h.clone(), Record::Harness(h.id))?;
@@ -375,6 +421,52 @@ impl DaemonState {
         Ok(())
     }
 
+    fn machine_may_join(&self, by: Actor, m: &Machine) -> Result<(), Fail> {
+        let refused = |why| Err((Some(Record::Machine(m.id)), why));
+        if !is_machine_name(&m.name) {
+            return refused(Corrupt::MachineName(m.name.clone()));
+        }
+        if !m.reach.is_here() {
+            if by != Actor::Builder {
+                return refused(Corrupt::BuildersOnly);
+            }
+            if !m.harnesses.is_empty() || m.cap != 0 {
+                return refused(Corrupt::MachineIsRemote);
+            }
+        }
+        for known in self.machines.values() {
+            if known.name.eq_ignore_ascii_case(&m.name) {
+                return refused(Corrupt::MachineNameTaken(known.name.clone()));
+            }
+            if known.reach.shares_address_with(&m.reach) {
+                return refused(Corrupt::MachineAddressTaken(known.name.clone()));
+            }
+        }
+        Ok(())
+    }
+
+    fn machine_mut(&mut self, id: MachineId) -> Result<&mut Machine, Fail> {
+        self.machines
+            .get_mut(&id)
+            .ok_or(unknown(Record::Machine(id)))
+    }
+
+    fn machine_here(&mut self, id: MachineId) -> Result<&mut Machine, Fail> {
+        let m = self.machine_mut(id)?;
+        if !m.reach.is_here() {
+            return Err((Some(Record::Machine(id)), Corrupt::MachineIsRemote));
+        }
+        Ok(m)
+    }
+
+    fn remote_machine(&mut self, id: MachineId) -> Result<&mut Machine, Fail> {
+        let m = self.machine_mut(id)?;
+        if m.reach.is_here() {
+            return Err((Some(Record::Machine(id)), Corrupt::MachineIsHere));
+        }
+        Ok(m)
+    }
+
     fn unblock(&mut self, which: impl Fn(HarnessId, Blocked) -> bool, ch: &mut Ch) {
         let before = self.blocked.len();
         self.blocked.retain(|h, b| !which(*h, b.why));
@@ -405,8 +497,41 @@ impl DaemonState {
         self.seq
     }
 
+    pub fn may_run_remotely(&self, op: &RemoteOperation) -> Result<(), &'static str> {
+        let machine = self.machine(op.machine).ok_or("the machine was removed")?;
+        if machine.reach != op.reach {
+            return Err("the machine's address or host key is not the one this was asked for");
+        }
+        if machine.name != op.machine_name || machine.risk_floor != op.risk_floor {
+            return Err("the machine's name or risk floor changed");
+        }
+        if machine.health == Some(MachineHealth::HostKeyChanged) {
+            return Err("the machine's host key changed, and the builder has not confirmed it");
+        }
+        Ok(())
+    }
+
+    pub fn may_add(&self, machine: &Machine) -> Result<(), Corrupt> {
+        self.machine_may_join(Actor::Builder, machine)
+            .map_err(|(_, why)| why)
+    }
+
     pub fn machines(&self) -> impl Iterator<Item = &Machine> {
         self.machines.values()
+    }
+
+    pub fn machine(&self, id: MachineId) -> Option<&Machine> {
+        self.machines.get(&id)
+    }
+
+    pub fn here(&self) -> Option<&Machine> {
+        self.machines.values().find(|m| m.reach.is_here())
+    }
+
+    pub fn machine_named(&self, name: &str) -> Option<&Machine> {
+        self.machines
+            .values()
+            .find(|m| m.name.eq_ignore_ascii_case(name))
     }
 
     pub fn harnesses(&self) -> impl Iterator<Item = &Harness> {

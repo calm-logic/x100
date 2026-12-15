@@ -28,7 +28,7 @@ mod tasks;
 pub use actions::{kind, request, request_details};
 
 use crate::words;
-use actions::{action_event, routine_egress};
+use actions::{action_event, remote_end, routine_egress};
 pub use leases::incompatible;
 pub(crate) use leases::{failure, planned, retired, stop_reason};
 use leases::{handoff, lease_event, one_off};
@@ -601,6 +601,9 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
         ),
         P::EnvironmentHttpReconciled { operation } => {
             format!("Reconciled HTTP operation {operation}")
+        }
+        P::RemoteRunEnded { action, result } => {
+            format!("Ended: {}. {}", n.action(*action), remote_end(result))
         }
         P::EvidenceRecorded(ev) => format!(
             "Recorded evidence on {}: {}",

@@ -1,0 +1,34 @@
+[harness]
+name = "fake-remote"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { input_contains = "TEST ON THE MAC" }
+steps = [
+  { call = { task = { raise = { title = "Test the Fernleaf app on the Mac", ask = "Run the app's tests on the Mac.", attachments = [], specs = ["specs/request.md#request"] } } } },
+  { text = "I will run the app's tests on the Mac." },
+]
+
+[[turn]]
+when = { input_contains = "A call of yours" }
+steps = [
+  { text = "The tests ran on the Mac and passed." },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The tests passed on the Mac.", done = 10 } } } },
+]
+
+[[turn]]
+when = { input_contains = "Current task:" }
+steps = [
+  { text = "The tests need the Mac." },
+  { call = { remote_run = { environment = "mac-staging", command = "swift test --filter Waitlist" } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting for the tests on the Mac." } } } },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "Noted." }]

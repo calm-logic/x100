@@ -849,6 +849,14 @@ fn project_events() -> Vec<ProjectEvent> {
             file: None,
             summary: "p99 latency 42ms".into(),
         }),
+        P::RemoteRunEnded {
+            action: ActionId::from_u128(1),
+            result: x100_core::environment::remote::RemoteResult {
+                outcome: x100_core::environment::remote::RemoteOutcome::Exited { code: 3 },
+                survivors: Some(0),
+                output: None,
+            },
+        },
         P::EvidenceRemoved {
             evidence: x100_core::id::EvidenceId::from_u128(1),
         },
@@ -953,10 +961,35 @@ fn daemon_events() -> Vec<DaemonEvent> {
             harnesses: vec![HarnessId::from_u128(1)],
             cap: 8,
             passed_over: Vec::new(),
+            reach: x100_core::machine::Reach::Here,
+            risk_floor: x100_core::action::Risk::Low,
+            health: None,
         }),
         D::MachineCapSet {
             machine: MachineId::from_u128(1),
             cap: 4,
+        },
+        D::MachineHostKeyConfirmed {
+            machine: MachineId::from_u128(2),
+            host_key: x100_core::machine::HostKey {
+                algorithm: "ssh-ed25519".into(),
+                sha256: "abc".into(),
+            },
+        },
+        D::MachineRiskFloorSet {
+            machine: MachineId::from_u128(2),
+            floor: x100_core::action::Risk::High,
+        },
+        D::MachineSeen {
+            machine: MachineId::from_u128(2),
+            health: x100_core::machine::MachineHealth::Reachable {
+                system: "Darwin".into(),
+                architecture: "arm64".into(),
+                user: "ant".into(),
+            },
+        },
+        D::MachineRemoved {
+            machine: MachineId::from_u128(2),
         },
         D::HarnessAdded(harness.clone()),
         D::HarnessUpdated(harness),
@@ -1172,6 +1205,7 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::EnvironmentHttpConfigured { .. } => "EnvironmentHttpConfigured",
         P::EnvironmentHttpReconciled { .. } => "EnvironmentHttpReconciled",
         P::EvidenceRecorded(_) => "EvidenceRecorded",
+        P::RemoteRunEnded { .. } => "RemoteRunEnded",
         P::EvidenceRemoved { .. } => "EvidenceRemoved",
     }
 }
@@ -1182,6 +1216,10 @@ fn daemon_variant(e: &DaemonEvent) -> &'static str {
         D::MachineAdded(_) => "MachineAdded",
         D::MachineCapSet { .. } => "MachineCapSet",
         D::MachineHarnessesSet { .. } => "MachineHarnessesSet",
+        D::MachineHostKeyConfirmed { .. } => "MachineHostKeyConfirmed",
+        D::MachineRiskFloorSet { .. } => "MachineRiskFloorSet",
+        D::MachineSeen { .. } => "MachineSeen",
+        D::MachineRemoved { .. } => "MachineRemoved",
         D::HarnessAdded(_) => "HarnessAdded",
         D::HarnessUpdated(_) => "HarnessUpdated",
         D::CoolOffStarted { .. } => "CoolOffStarted",
@@ -1286,7 +1324,7 @@ fn only_the_builder_may_add_an_environment_with_http() {
 
 #[test]
 fn every_daemon_event_round_trips() {
-    round_trip(&daemon_events(), daemon_variant, 25);
+    round_trip(&daemon_events(), daemon_variant, 29);
 }
 
 #[test]

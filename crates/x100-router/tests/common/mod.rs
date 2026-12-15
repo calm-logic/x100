@@ -128,6 +128,9 @@ pub fn daemon_on_login(
         harnesses: vec![CHEAP, DEAR],
         cap,
         passed_over: Vec::new(),
+        reach: x100_core::machine::Reach::Here,
+        risk_floor: x100_core::action::Risk::Low,
+        health: None,
     })];
     events.extend(harnesses(compaction).into_iter().map(|mut h| {
         if h.id == CHEAP {

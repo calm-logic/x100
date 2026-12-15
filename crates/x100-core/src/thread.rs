@@ -199,6 +199,7 @@ impl ActionBrief {
             } => ("merge", format!("merge {task}")),
             Request::Merge { run, task: None } => ("merge", format!("merge {run}")),
             Request::EnvironmentHttp(op) => ("tool", format!("env_http {}", op.environment)),
+            Request::Remote(op) => ("tool", format!("remote_run {}", op.environment_name)),
         };
         Self {
             kind: kind.into(),

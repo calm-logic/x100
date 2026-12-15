@@ -21,6 +21,7 @@ pub fn page(c: &Ctx) -> Page {
         for env in envs {
             let kind = match &env.kind {
                 EnvironmentKind::Local { .. } => "local",
+                EnvironmentKind::Machine { .. } => "machine",
                 EnvironmentKind::Homebox { .. } => "homebox",
             };
             let url = env

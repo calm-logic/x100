@@ -39,6 +39,9 @@ pub(crate) enum Tool {
     ListEnvironments,
     Environments,
     EnvHttp,
+    RemoteRun,
+    RemoteStatus,
+    RemoteStop,
     UpsertEnvironment,
     AddEvidence,
     ClassifyBatch,
@@ -60,7 +63,7 @@ pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now.
      asked for a deploy, call `deploy` now, before you stop.";
 
 impl Tool {
-    pub const ALL: [Tool; 38] = [
+    pub const ALL: [Tool; 41] = [
         Tool::Delegate,
         Tool::Review,
         Tool::CannotSee,
@@ -96,6 +99,9 @@ impl Tool {
         Tool::ListEnvironments,
         Tool::Environments,
         Tool::EnvHttp,
+        Tool::RemoteRun,
+        Tool::RemoteStatus,
+        Tool::RemoteStop,
         Tool::UpsertEnvironment,
         Tool::AddEvidence,
         Tool::ClassifyBatch,
@@ -138,6 +144,9 @@ impl Tool {
             ToolCall::ListEnvironments {} => Tool::ListEnvironments,
             ToolCall::Environments {} => Tool::Environments,
             ToolCall::EnvHttp(_) => Tool::EnvHttp,
+            ToolCall::RemoteRun(_) => Tool::RemoteRun,
+            ToolCall::RemoteStatus { .. } => Tool::RemoteStatus,
+            ToolCall::RemoteStop { .. } => Tool::RemoteStop,
             ToolCall::UpsertEnvironment { .. } => Tool::UpsertEnvironment,
             ToolCall::AddEvidence { .. } => Tool::AddEvidence,
             ToolCall::ClassifyBatch { .. } => Tool::ClassifyBatch,
@@ -185,6 +194,9 @@ impl Tool {
             Tool::ListEnvironments => "list_environments",
             Tool::Environments => "environments",
             Tool::EnvHttp => "env_http",
+            Tool::RemoteRun => "remote_run",
+            Tool::RemoteStatus => "remote_status",
+            Tool::RemoteStop => "remote_stop",
             Tool::UpsertEnvironment => "upsert_environment",
             Tool::AddEvidence => "add_evidence",
             Tool::ClassifyBatch => "classify_batch",
@@ -222,6 +234,13 @@ impl Tool {
         }
     }
 
+    pub(crate) fn needs_a_machine(self) -> bool {
+        matches!(
+            self,
+            Tool::RemoteRun | Tool::RemoteStatus | Tool::RemoteStop
+        )
+    }
+
     pub(crate) fn lead_only(self) -> bool {
         matches!(
             self,
@@ -255,6 +274,7 @@ impl Tool {
                 | Tool::ListCodebases
                 | Tool::ListEnvironments
                 | Tool::Environments
+                | Tool::RemoteStatus
         )
     }
 
@@ -583,9 +603,28 @@ impl Tool {
                 "Project lead only. Attach an additional git codebase to this project by name and \
                  path, with optional default branch and hosted repository slug."
             }
-            Tool::Environments => "List the environment HTTP capabilities this run may use.",
+            Tool::Environments => {
+                "List the environments this run may use: their HTTP capabilities, and the other machines it may run commands on."
+            }
             Tool::EnvHttp => {
                 "Send an HTTP request through an environment capability. Use a leading slash and canonical path segments. Send query parameters separately and pass the body as JSON. Reuse an operation id to look up the recorded outcome. Held requests go out only after the builder approves them."
+            }
+            Tool::RemoteRun => {
+                "Run a shell command on another machine the builder gave this project, named by its \
+                 environment (see `environments`). It runs as the builder's account there, with no \
+                 sandbox, and `directory` is only where it starts. A higher-risk command waits for \
+                 the builder. A long command answers `running`: carry on or `wait`, and its end \
+                 reaches your inbox. Everything a command leaves in the background ends with it, so \
+                 to keep a server up give the run a `name`: it then runs in the background until \
+                 `remote_stop`, its time limit, or the end of your task. Never put a credential in a \
+                 command."
+            }
+            Tool::RemoteStatus => {
+                "Show the commands you started on other machines in this task: which still run, how \
+                 the others ended, and the last output. Name an `operation` to see only that one."
+            }
+            Tool::RemoteStop => {
+                "Stop a command you started with `remote_run`, with everything it started there."
             }
             Tool::ListEnvironments => {
                 "List all local and Homebox remote environments configured for this project \
@@ -659,7 +698,7 @@ mod tests {
 
     #[test]
     fn a_work_run_the_lead_and_a_review_run_are_listed_exactly_their_tools() {
-        const WORK: [&str; 26] = [
+        const WORK: [&str; 29] = [
             "delegate",
             "read_merge_request",
             "report",
@@ -684,6 +723,9 @@ mod tests {
             "list_environments",
             "environments",
             "env_http",
+            "remote_run",
+            "remote_status",
+            "remote_stop",
             "add_evidence",
             "classify_batch",
         ];

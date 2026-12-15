@@ -177,6 +177,9 @@ pub fn daemon_log(
         harnesses: Vec::new(),
         cap: 16,
         passed_over: Vec::new(),
+        reach: x100_core::machine::Reach::Here,
+        risk_floor: x100_core::action::Risk::Low,
+        health: None,
     })];
     events.extend(
         all_settings(settings)
@@ -307,6 +310,7 @@ impl Parts<'_> {
             clock: Arc::clone(self.clock),
             harnesses: self.harnesses(),
             machine: MACHINE,
+            machines: x100_orch::Machines::new(Err("No remote machine in this test".into())),
             daemon: self.daemon.clone(),
             daemon_jobs: self.daemon_jobs.clone(),
             settings: settings_of(self.daemon),
@@ -857,6 +861,17 @@ pub fn agent(state: &ProjectState, name: &str) -> AgentId {
         .find(|a| a.name == name)
         .map(|a| a.id)
         .unwrap_or_else(|| panic!("no agent {name}"))
+}
+
+pub fn both_reports_in(s: &ProjectState, parent: TaskId, delegated: &str) -> bool {
+    use x100_core::task::TaskState;
+    s.task(parent)
+        .is_some_and(|t| matches!(t.state, TaskState::Done(..)))
+        && s.tasks().any(|t| {
+            t.task.id != parent
+                && t.task.title == delegated
+                && matches!(t.state, TaskState::Done(..))
+        })
 }
 
 pub fn quiet_but_reviewing(s: &ProjectState) -> bool {

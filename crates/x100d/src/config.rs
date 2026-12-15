@@ -30,6 +30,7 @@ pub const NO_KEYCHAIN_ENV: &str = "X100_NO_KEYCHAIN";
 pub const PROXY_RESOLVE_ENV: &str = "X100_PROXY_RESOLVE";
 pub const PROXY_UPSTREAM_CA_ENV: &str = "X100_PROXY_UPSTREAM_CA";
 pub const DOCKER_ENV: &str = "X100_DOCKER";
+pub const SSH_PROGRAMS_ENV: &str = "X100_SSH_PROGRAMS";
 pub const GLAB_ENV: &str = "X100_GLAB";
 pub const GH_ENV: &str = "X100_GH";
 pub const GIT_BASE_ENV: &str = "X100_GITHUB_GIT_BASE";
@@ -91,6 +92,7 @@ pub struct Config {
     pub docker: PathBuf,
     pub gh: PathBuf,
     pub glab: PathBuf,
+    pub ssh_programs: Option<PathBuf>,
     pub github_git_base: String,
     pub github_client_id: Option<String>,
 }
@@ -127,6 +129,7 @@ impl Config {
             docker: PathBuf::from("docker"),
             glab: PathBuf::from("glab"),
             gh: PathBuf::from("gh"),
+            ssh_programs: None,
             github_git_base: "https://github.com".into(),
             github_client_id: None,
         }
@@ -234,6 +237,7 @@ impl Config {
         if let Some(gh) = env(GH_ENV) {
             config.gh = PathBuf::from(gh);
         }
+        config.ssh_programs = env(SSH_PROGRAMS_ENV).map(PathBuf::from);
         if let Some(base) = text(GIT_BASE_ENV) {
             config.github_git_base = base;
         }

@@ -4,6 +4,7 @@ use x100_core::access::Access;
 use x100_core::capacity::Priority;
 use x100_core::effort::Effort;
 use x100_core::environment::EnvironmentPurpose;
+use x100_core::environment::remote::RemoteOperation;
 use x100_core::id::{
     AgentId, CodebaseId, CommentId, EnvironmentId, FileId, HarnessId, JobId, MachineId, MessageId,
     RunId, TaskId,
@@ -487,6 +488,40 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ),
             ],
         ),
+        Tool::RemoteRun => object(
+            &[
+                (
+                    "environment",
+                    text("Name of a machine environment, from `environments`."),
+                ),
+                ("command", text("Shell command to run there.")),
+            ],
+            &[
+                (
+                    "directory",
+                    text(
+                        "Where it starts. A relative path is inside the environment's directory, \
+                         `~/` is the account's home.",
+                    ),
+                ),
+                (
+                    "timeout",
+                    json!({
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": RemoteOperation::BACKGROUND_LONGEST,
+                        "description": "Seconds it may run. 600 unless given, at most 7200. With a \
+                                        `name`, a day unless given.",
+                    }),
+                ),
+                (
+                    "name",
+                    text("One plain word, such as dev-server: runs it in the background."),
+                ),
+            ],
+        ),
+        Tool::RemoteStatus => object(&[], &[("operation", id("act", "One command"))]),
+        Tool::RemoteStop => object(&[("operation", id("act", "The command"))], &[]),
         Tool::UpsertEnvironment => object(
             &[
                 (

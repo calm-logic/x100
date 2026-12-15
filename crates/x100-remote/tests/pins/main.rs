@@ -200,7 +200,11 @@ async fn every_option_x100_relies_on_holds_against_a_config_that_says_otherwise(
             .collect()
     };
     let data = mac.folder.path().join("data/ssh");
-    let known_hosts = format!("\"{}\"", data.join("known_hosts").display());
+    let known_hosts = fs::read_to_string(bin.join("pin")).unwrap();
+    let pin = std::path::Path::new(&known_hosts);
+    assert_eq!(pin.parent(), Some(data.as_path()));
+    assert_ne!(pin, data.join("known_hosts"));
+    assert!(!pin.exists(), "the session file should be gone");
     let mut wrong = Vec::new();
     for (name, pinned) in [
         ("sendenv", vec![]),
@@ -210,7 +214,7 @@ async fn every_option_x100_relies_on_holds_against_a_config_that_says_otherwise(
         ("forkafterauthentication", vec!["no"]),
         ("batchmode", vec!["yes"]),
         ("stricthostkeychecking", vec!["true"]),
-        ("userknownhostsfile", vec![known_hosts.trim_matches('"')]),
+        ("userknownhostsfile", vec![known_hosts.as_str()]),
         ("globalknownhostsfile", vec!["/dev/null"]),
         ("knownhostscommand", vec![]),
         ("verifyhostkeydns", vec!["false"]),

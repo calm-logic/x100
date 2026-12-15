@@ -203,6 +203,7 @@ pub async fn call(
                     if matches!(
                         held.action.request,
                         x100_core::action::Request::EnvironmentHttp(_)
+                            | x100_core::action::Request::Remote(_)
                     ) {
                         format!(
                             "{}\n{}",

@@ -22,6 +22,7 @@ mod ids;
 mod images;
 mod integrate;
 mod jobs;
+mod machines;
 mod mcp;
 mod merging;
 mod oneoff;
@@ -32,6 +33,7 @@ mod recall;
 mod recover;
 mod redact;
 mod reflect;
+mod remote;
 mod retry;
 mod room;
 mod route;
@@ -80,6 +82,7 @@ pub use desk::hold::HOLD as WAIT_HOLD;
 pub use desk::{Desk, Refusal};
 pub use egress::EgressEnd;
 pub use ids::new_id;
+pub use machines::Machines;
 pub use mcp::ToolServer;
 #[cfg(feature = "testing")]
 pub use processes::BeforeForget;
@@ -145,6 +148,7 @@ pub struct Config {
     pub room_recheck: std::time::Duration,
     pub wait_hold: std::time::Duration,
     pub data_dir: std::path::PathBuf,
+    pub machines: Machines,
 }
 
 pub(crate) struct Shared {
@@ -164,6 +168,7 @@ pub(crate) struct Shared {
     pub room_recheck: std::time::Duration,
     pub wait_hold: std::time::Duration,
     pub data_dir: std::path::PathBuf,
+    pub machines: Machines,
     pub in_flight: Mutex<HashMap<ActionId, admit::LetOut>>,
     pub blocks: Mutex<()>,
     pub checks: tokio::sync::Semaphore,
@@ -259,6 +264,7 @@ impl Orchestrator {
                 room_recheck: config.room_recheck,
                 wait_hold: config.wait_hold,
                 data_dir: config.data_dir,
+                machines: config.machines,
                 in_flight: Mutex::new(HashMap::new()),
                 blocks: Mutex::new(()),
                 checks: tokio::sync::Semaphore::new(check::AT_ONCE),
@@ -285,6 +291,7 @@ impl Orchestrator {
         );
         let (ctl, task) = project::spawn(Arc::clone(&self.shared), Arc::clone(&ctx));
         let _ = ctx.ctl.set(ctl.downgrade());
+        remote::look_up_unfinished(&self.shared, &ctx);
         if let Some(integrations) = self.shared.desk.integrations() {
             let ctx_pull = Arc::clone(&ctx);
             let settings = (self.shared.settings)();
@@ -655,6 +662,25 @@ impl Orchestrator {
         self.shared.sandboxes.set_toolchain(toolchain);
     }
 
+    pub async fn change_setting(
+        &self,
+        project: ProjectId,
+        store: ProjectStore,
+        change: x100_core::project::SettingChange,
+    ) -> Result<(), Refused> {
+        let ctx = self.ctx(project).ok();
+        let event = vec![(
+            Actor::Builder,
+            x100_core::event::ProjectEvent::SettingChanged(change),
+        )];
+        blocking(move || match ctx {
+            Some(ctx) => ctx.writer().append(event).map(drop),
+            None => store.log.append_all(event).map(drop),
+        })
+        .await?;
+        Ok(())
+    }
+
     pub async fn pause(&self, project: ProjectId) -> Result<(), Refused> {
         let ctx = self.ctx(project)?;
         blocking(move || ctx.commit(|s, _| split(control::pause(s)))?).await
@@ -746,6 +772,11 @@ impl Orchestrator {
     ) -> Result<(), Refused> {
         let ctx = self.ctx(project)?;
         let shared = Arc::clone(&self.shared);
+        let remote = ctx.store.log.with_state(|s| s.remote_run(action).is_some());
+        let _changing = match remote {
+            true => Some(self.shared.machines.changing.lock().await),
+            false => None,
+        };
         blocking(move || decide::decide(&shared, &ctx, action, decision)).await
     }
 
@@ -1037,9 +1068,15 @@ impl Orchestrator {
                 let _ = done.await;
             }
             let _ = p.task.await;
+            self.end_remote_runs(project, "the project was closed")
+                .await;
             let _ = self.shared.sandboxes.destroy_project(p.ctx.id).await;
         }
         self.shared.fleet.forget(project);
+    }
+
+    async fn end_remote_runs(&self, project: ProjectId, why: &str) {
+        self.shared.machines.runs.end_all(project, why).await;
     }
 
     pub async fn shutdown(&self) {
@@ -1056,6 +1093,7 @@ impl Orchestrator {
                 let _ = done.await;
             }
             let _ = p.task.await;
+            self.end_remote_runs(p.ctx.id, "x100 stopped").await;
             let ended = self.shared.sandboxes.destroy_project(p.ctx.id).await;
             processes_ended(&p.ctx, ended).await;
         }

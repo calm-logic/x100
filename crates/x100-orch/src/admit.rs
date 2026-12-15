@@ -51,22 +51,31 @@ pub(crate) async fn admit(
         Request::Egress { lease, .. } | Request::Command { lease, .. } => {
             oneoff::classify(shared, ctx, pending.question(), lease).await
         }
-        Request::Tool { .. } | Request::Merge { .. } | Request::EnvironmentHttp(_) => {
+        Request::Tool { .. }
+        | Request::Merge { .. }
+        | Request::EnvironmentHttp(_)
+        | Request::Remote(_) => {
             let why = "only requests out and commands are put to the decision model".into();
             (Asked::NoAnswer { call: None, why }, Vec::new())
         }
     };
-    let ruling = pending.resolve(asked, (shared.settings)().decision_threshold);
-    events.extend(gate::ruled(action.id, &ruling));
-    let admitted = answer_for(&action, &ruling);
-    if let Admitted::Go(id) = admitted
-        && matches!(action.request, Request::Command { .. })
-    {
-        events.push(gate::finished(id, None));
-    }
+    let rating = pending.classify(asked, (shared.settings)().decision_threshold);
     let ctx = Arc::clone(ctx);
-    match blocking(move || ctx.writer().append(events)).await {
-        Ok(_) => admitted,
+    match blocking(move || {
+        let writer = ctx.writer();
+        let ruling = writer.read(|state| Ruling::now(state, rating));
+        events.extend(gate::ruled(action.id, &ruling));
+        let admitted = answer_for(&action, &ruling);
+        if let Admitted::Go(id) = admitted
+            && matches!(action.request, Request::Command { .. })
+        {
+            events.push(gate::finished(id, None));
+        }
+        writer.append(events).map(|_| admitted)
+    })
+    .await
+    {
+        Ok(admitted) => admitted,
         Err(e) => unrecorded(e.to_string()),
     }
 }

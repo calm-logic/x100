@@ -127,11 +127,13 @@ pub(super) fn upsert_environment(
         Some(existing) => (existing, at.state.environment(existing).is_some()),
         None => (new_id(at.ctx.clock, EnvironmentId::new), false),
     };
-    if at
-        .state
-        .environment(env_id)
-        .is_some_and(|env| env.http.is_some())
+    let known = at.state.environment(env_id);
+    if matches!(kind, EnvironmentKind::Machine { .. })
+        || known.is_some_and(|env| env.machine().is_some())
     {
+        return Err("only the builder lets a project use another machine".into());
+    }
+    if known.is_some_and(|env| env.http.is_some()) {
         return Err("only the builder can change an environment with an HTTP capability".into());
     }
     let env = Environment {

@@ -2,6 +2,7 @@ use x100_core::action::{
     ActionEvent, ActionKind, ClassifiedBy, Ended, Request, RoutineEgress, egress_phrase,
 };
 use x100_core::comment::Target;
+use x100_core::environment::remote::{RemoteResult, RemoteStream};
 use x100_core::id::ActionId;
 use x100_core::task::Verdict;
 use x100_core::tool::{Delegated, Recipient, TaskOp, ToolCall};
@@ -20,6 +21,12 @@ pub fn request(n: &Names, r: &Request) -> String {
         Request::EnvironmentHttp(op) => format!(
             "make an HTTP request on {} ({:?})",
             op.environment, op.purpose
+        ),
+        Request::Remote(op) => format!(
+            "run a command on {} ({}), starting in {}",
+            op.machine_name,
+            words::purpose(op.purpose),
+            op.place()
         ),
     }
 }
@@ -116,6 +123,9 @@ fn tool(n: &Names, call: &ToolCall) -> String {
         ToolCall::AddCodebase { name, .. } => format!("add codebase {}", quote(name)),
         ToolCall::Environments {} => "list environments available to this run".into(),
         ToolCall::EnvHttp(_) => "make an environment HTTP request".into(),
+        ToolCall::RemoteRun(input) => format!("run a command on {}", quote(&input.environment)),
+        ToolCall::RemoteStatus { .. } => "look at its commands on other machines".into(),
+        ToolCall::RemoteStop { operation } => format!("stop {}", n.action(*operation)),
         ToolCall::ListEnvironments {} => "list the project's environments".into(),
         ToolCall::UpsertEnvironment { name, .. } => format!("update environment {}", quote(name)),
         ToolCall::AddEvidence { task, .. } => format!("attach evidence to {}", n.task(*task)),
@@ -178,6 +188,9 @@ pub fn request_details(n: &Names, r: &Request) -> Vec<String> {
                     .collect()
             })
             .unwrap_or_default();
+    }
+    if let Request::Remote(op) = r {
+        return op.command.lines().map(str::to_owned).collect();
     }
     let Request::Tool { call, .. } = r else {
         return Vec::new();
@@ -259,6 +272,20 @@ pub(super) fn action_event(n: &Names, action: ActionId, event: &ActionEvent) -> 
         A::Failed { error } => format!("Failed: {what}. {}", snippet(error)),
         A::Refused { error } => format!("Refused: {what}. {}", snippet(error)),
     }
+}
+
+pub(super) fn remote_end(result: &RemoteResult) -> String {
+    let Some(output) = &result.output else {
+        return result.words();
+    };
+    let stream =
+        |name: &str, s: &RemoteStream| format!("{name} {} bytes, SHA-256 {}", s.bytes, s.sha256);
+    format!(
+        "{}. {}; {}",
+        result.words(),
+        stream("Output", &output.stdout),
+        stream("errors", &output.stderr)
+    )
 }
 
 pub(super) fn routine_egress(r: &RoutineEgress) -> String {

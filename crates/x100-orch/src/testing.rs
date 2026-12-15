@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
-use tokio::sync::{mpsc, watch};
-use x100_core::id::AgentId;
+use tokio::sync::{mpsc, oneshot, watch};
+use x100_core::id::{AgentId, ProjectId};
 use x100_core::run::Lease;
 
 use crate::Orchestrator;
@@ -54,6 +54,19 @@ impl Orchestrator {
         let (granted, held) = mpsc::unbounded_channel();
         *self.shared.testing.after_grant.lock().expect("hooks lock") = Some((only, granted));
         held
+    }
+
+    pub async fn hold_writer(&self, project: ProjectId) -> std::sync::mpsc::Sender<()> {
+        let ctx = self.ctx(project).expect("an open project");
+        let (release, released) = std::sync::mpsc::channel();
+        let (holding, held) = oneshot::channel();
+        std::thread::spawn(move || {
+            let _writer = ctx.writer();
+            let _ = holding.send(());
+            let _ = released.recv();
+        });
+        held.await.expect("the writer is held");
+        release
     }
 
     pub async fn crash(&self) {

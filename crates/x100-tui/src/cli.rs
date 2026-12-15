@@ -66,7 +66,7 @@ pub fn help() {
     print!("{USAGE}");
 }
 
-fn field(s: &str) -> String {
+pub(crate) fn field(s: &str) -> String {
     s.replace(['\t', '\r'], " ").replace('\n', "\\n")
 }
 
@@ -149,7 +149,7 @@ async fn after_merge(
     }
 }
 
-fn out(line: &str) -> Result<(), Stop> {
+pub(crate) fn out(line: &str) -> Result<(), Stop> {
     let mut stdout = std::io::stdout().lock();
     writeln!(stdout, "{line}")?;
     stdout.flush()?;
@@ -450,6 +450,11 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
         Command::AfterMerge { project, what } => {
             let id = project_for(&client, project, remember)?;
             after_merge(&client, id, what).await
+        }
+        Command::Machines(what) => crate::machines::machines(&client, what).await,
+        Command::Environments { project, what } => {
+            let id = project_for(&client, project, remember)?;
+            crate::machines::environments(&client, id, what).await
         }
         Command::Skills {
             project,

@@ -123,3 +123,172 @@ fn a_rescan_replaces_the_machines_harness_list_and_what_it_passed_over() {
     };
     assert!(s.apply(&next(&s, no_machine)).is_err());
 }
+
+mod machines {
+    use x100_core::action::Risk;
+    use x100_core::event::{DaemonEvent as D, Envelope, Seq};
+    use x100_core::fold::{Corrupt, DaemonState};
+    use x100_core::harness::Machine;
+    use x100_core::id::MachineId;
+    use x100_core::machine::{HostKey, MachineHealth, Reach};
+    use x100_core::party::Actor;
+    use x100_core::time::Timestamp;
+
+    use super::{CLAUDE, state};
+
+    const MAC: MachineId = MachineId::from_u128(70);
+
+    fn key(sha256: &str) -> HostKey {
+        HostKey {
+            algorithm: "ssh-ed25519".into(),
+            sha256: sha256.into(),
+        }
+    }
+
+    fn mac(id: MachineId, name: &str, host: &str) -> Machine {
+        Machine {
+            id,
+            name: name.into(),
+            harnesses: Vec::new(),
+            cap: 0,
+            passed_over: Vec::new(),
+            reach: Reach::Ssh {
+                host: host.parse().unwrap(),
+                user: None,
+                port: None,
+                host_key: key("one"),
+            },
+            risk_floor: Risk::Low,
+            health: None,
+        }
+    }
+
+    fn apply(s: &mut DaemonState, by: Actor, event: D) -> Result<(), Corrupt> {
+        let e = Envelope {
+            seq: Seq(s.seq().unwrap().0 + 1),
+            at: Timestamp::from_millis(9_000_000),
+            by,
+            event,
+        };
+        s.apply(&e).map(|_| ()).map_err(|e| *e.cause)
+    }
+
+    fn with_mac() -> DaemonState {
+        let mut s = state();
+        let added = D::MachineAdded(mac(MAC, "mac", "mac.local"));
+        apply(&mut s, Actor::Builder, added).unwrap();
+        s
+    }
+
+    #[test]
+    fn a_machine_joins_only_once_by_name_and_by_address() {
+        let mut s = with_mac();
+        let mut add = |m: Machine| apply(&mut s, Actor::Builder, D::MachineAdded(m));
+        let other = MachineId::from_u128(71);
+        assert_eq!(
+            add(mac(other, "MAC", "elsewhere")),
+            Err(Corrupt::MachineNameTaken("mac".into()))
+        );
+        assert_eq!(
+            add(mac(other, "second", "MAC.local")),
+            Err(Corrupt::MachineAddressTaken("mac".into()))
+        );
+        assert_eq!(
+            add(mac(other, "two words", "elsewhere")),
+            Err(Corrupt::MachineName("two words".into()))
+        );
+        let second_here = Machine {
+            reach: Reach::Here,
+            ..mac(other, "also-here", "x")
+        };
+        assert_eq!(
+            add(second_here),
+            Err(Corrupt::MachineAddressTaken("laptop".into()))
+        );
+        assert_eq!(add(mac(other, "second", "elsewhere")), Ok(()));
+        assert_eq!(s.here().unwrap().name, "laptop");
+        assert_eq!(s.machine_named("Second").unwrap().id, other);
+    }
+
+    #[test]
+    fn only_the_builder_adds_confirms_rates_and_removes_a_remote_machine() {
+        let mut s = with_mac();
+        let confirmed = D::MachineHostKeyConfirmed {
+            machine: MAC,
+            host_key: key("two"),
+        };
+        let floor = D::MachineRiskFloorSet {
+            machine: MAC,
+            floor: Risk::High,
+        };
+        let gone = D::MachineRemoved { machine: MAC };
+        let second = D::MachineAdded(mac(MachineId::from_u128(71), "second", "elsewhere"));
+        for event in [&confirmed, &floor, &gone, &second] {
+            assert_eq!(
+                apply(&mut s, Actor::Daemon, event.clone()),
+                Err(Corrupt::BuildersOnly)
+            );
+        }
+        apply(&mut s, Actor::Builder, confirmed).unwrap();
+        apply(&mut s, Actor::Builder, floor).unwrap();
+        let m = s.machine(MAC).unwrap();
+        assert!(matches!(&m.reach, Reach::Ssh { host_key, .. } if *host_key == key("two")));
+        assert_eq!(m.risk_floor, Risk::High);
+        apply(&mut s, Actor::Builder, gone).unwrap();
+        assert!(s.machine(MAC).is_none());
+    }
+
+    #[test]
+    fn health_is_recorded_only_when_it_differs_and_a_new_key_clears_it() {
+        let mut s = with_mac();
+        let changed = D::MachineSeen {
+            machine: MAC,
+            health: MachineHealth::HostKeyChanged,
+        };
+        apply(&mut s, Actor::Daemon, changed.clone()).unwrap();
+        assert_eq!(
+            apply(&mut s, Actor::Daemon, changed),
+            Err(Corrupt::NoChange)
+        );
+        let confirmed = D::MachineHostKeyConfirmed {
+            machine: MAC,
+            host_key: key("two"),
+        };
+        apply(&mut s, Actor::Builder, confirmed).unwrap();
+        assert_eq!(s.machine(MAC).unwrap().health, None);
+    }
+
+    #[test]
+    fn a_remote_machine_never_offers_a_harness_and_the_one_here_is_never_removed() {
+        let mut s = with_mac();
+        let here = s.here().unwrap().id;
+        let harnesses = D::MachineHarnessesSet {
+            machine: MAC,
+            harnesses: vec![CLAUDE],
+            passed_over: Vec::new(),
+        };
+        let cap = D::MachineCapSet {
+            machine: MAC,
+            cap: 4,
+        };
+        for event in [harnesses, cap] {
+            assert_eq!(
+                apply(&mut s, Actor::Daemon, event),
+                Err(Corrupt::MachineIsRemote)
+            );
+        }
+        let carrying = Machine {
+            harnesses: vec![CLAUDE],
+            ..mac(MachineId::from_u128(71), "second", "elsewhere")
+        };
+        assert_eq!(
+            apply(&mut s, Actor::Builder, D::MachineAdded(carrying)),
+            Err(Corrupt::MachineIsRemote)
+        );
+        let gone = D::MachineRemoved { machine: here };
+        assert_eq!(
+            apply(&mut s, Actor::Builder, gone),
+            Err(Corrupt::MachineIsHere)
+        );
+    }
+}

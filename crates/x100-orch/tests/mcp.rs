@@ -3,9 +3,13 @@ mod common;
 use common::mcp::{Answer, Client, PROTOCOL};
 use common::*;
 use serde_json::{Value, json};
-use x100_core::action::Request;
+use x100_core::action::{AskMeAbout, Request};
+use x100_core::environment::{Environment, EnvironmentKind, EnvironmentPurpose, EnvironmentStatus};
+use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
-use x100_core::id::{AgentId, RunId, TaskId};
+use x100_core::id::{AgentId, EnvironmentId, MachineId, RunId, TaskId};
+use x100_core::party::Actor;
+use x100_core::project::SettingChange;
 use x100_core::run::Lease;
 use x100_core::tool::ToolCall;
 use x100_harness::ToolEndpoint;
@@ -489,4 +493,51 @@ async fn read_file_gives_a_text_file_as_text_and_an_image_as_an_image() {
         format!("there is no file {missing} in this project")
     );
     w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_a_project_with_a_machine_environment_lists_the_remote_tools() {
+    let (w, _) = world("Two at once").await;
+    let lead = Client::new(&endpoint(&w, acting(&w.state(), w.lead)));
+    lead.initialize().await;
+    let remote = async || -> Vec<String> {
+        let mut names = lead.names().await;
+        names.retain(|n| n.starts_with("remote_"));
+        names
+    };
+    assert_eq!(remote().await, Vec::<String>::new());
+    let granted = ProjectEvent::EnvironmentAdded(Environment {
+        id: EnvironmentId::from_u128(77),
+        name: "mac".into(),
+        kind: EnvironmentKind::Machine {
+            machine: MachineId::from_u128(78),
+            workdir: "work".into(),
+        },
+        purpose: EnvironmentPurpose::Development,
+        url: None,
+        status: EnvironmentStatus::Active,
+        http: None,
+    });
+    w.store.log.append(Actor::Builder, granted).unwrap();
+    assert_eq!(
+        remote().await,
+        ["remote_run", "remote_status", "remote_stop"]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_project_setting_changes_only_between_two_steps_of_its_writer() {
+    let (w, _) = world("Two at once").await;
+    let level = || w.state().project().unwrap().settings.ask_me_about;
+    let before = level();
+    assert_ne!(before, AskMeAbout::EveryDecision);
+    let release = w.orch.hold_writer(w.project).await;
+    let change = SettingChange::AskMeAbout(AskMeAbout::EveryDecision);
+    let mut changing = std::pin::pin!(w.orch.change_setting(w.project, w.store.clone(), change));
+    let early = tokio::time::timeout(std::time::Duration::from_millis(300), &mut changing).await;
+    assert!(early.is_err(), "the setting changed during a step");
+    assert_eq!(level(), before);
+    drop(release);
+    changing.await.unwrap();
+    assert_eq!(level(), AskMeAbout::EveryDecision);
 }

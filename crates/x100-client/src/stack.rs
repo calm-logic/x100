@@ -114,6 +114,7 @@ fn approval(
         | Request::Egress { lease, .. } => p
             .lease(*lease)
             .map(|l| ThreadKey::run(a.action.agent, l.run.id)),
+        Request::Remote(op) => Some(ThreadKey::run(op.actor, op.lease.run)),
         Request::EnvironmentHttp(_) | Request::Merge { .. } => None,
     };
     let task = task_of(p, request).and_then(|t| {
@@ -149,6 +150,7 @@ fn task_of(p: &ProjectState, request: &Request) -> Option<TaskId> {
         Request::Tool { lease, .. }
         | Request::Command { lease, .. }
         | Request::Egress { lease, .. } => p.run(p.lease(*lease)?.run.id)?.run.task,
+        Request::Remote(op) => Some(op.task),
         Request::EnvironmentHttp(_) => None,
     }
 }
