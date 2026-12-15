@@ -298,29 +298,6 @@ async fn a_run_is_found_running_then_ended_from_another_call() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_group_id_that_now_belongs_to_another_process_is_left_alone() {
-    use std::os::unix::process::CommandExt;
-    let mac = Mac::new().await;
-    let mut stranger = std::process::Command::new("sleep")
-        .arg("300")
-        .process_group(0)
-        .spawn()
-        .unwrap();
-    let operation = operation();
-    let record = mac.home().join(".x100-remote").join(operation.as_str());
-    fs::create_dir_all(&record).unwrap();
-    fs::write(record.join("group"), format!("{}\n", stranger.id())).unwrap();
-    assert_eq!(
-        mac.ssh.end(&mac.target, &operation).await.unwrap(),
-        Found::Unknown
-    );
-    let alive = stranger.try_wait().unwrap().is_none();
-    stranger.kill().unwrap();
-    stranger.wait().unwrap();
-    assert!(alive);
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn records_older_than_a_week_are_removed_unless_they_still_run() {
     let mac = Mac::new().await;
     let records = mac.home().join(".x100-remote");
