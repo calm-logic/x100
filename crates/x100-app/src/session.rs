@@ -61,7 +61,7 @@ enum Preview {
     Ready {
         image: Arc<Image>,
         still: Option<Arc<RenderImage>>,
-        picture: Option<crate::viewer::picture::Picture>,
+        picture: Option<Box<Picture>>,
     },
     Failed,
 }
@@ -740,7 +740,7 @@ impl Session {
                 picture: Some(picture),
                 ..
             }) => {
-                let mut out = picture.clone();
+                let mut out = picture.as_ref().clone();
                 out.name = name;
                 Some(out)
             }
@@ -770,7 +770,7 @@ fn build_preview(format: ImageFormat, media_type: &str, bytes: Vec<u8>) -> Previ
     Preview::Ready {
         image,
         still,
-        picture,
+        picture: picture.map(Box::new),
     }
 }
 
