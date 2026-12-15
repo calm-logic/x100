@@ -264,6 +264,7 @@ fn thread_parts(p: &ProjectState, on: Target) -> Option<(String, String)> {
                 answers,
                 line,
                 evidence,
+                ..
             } => {
                 let mut s = String::new();
                 if let Some(a) = answers {

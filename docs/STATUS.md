@@ -11,7 +11,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   New tests cover task and sender selection, stale turns, a refused steer, and the installed Codex against
   the local fake provider during a shell command and a pending permission request. Only formatting and
   diff checks were run in the implementation checkout. Integration and macOS verification are pending.
- 
+
 - **Notices at the left, a run's start on one line (2026-12-15).** Asked for by the owner after 44b366b29
   (`PRODUCT.md`, the thread's groups). In the app the centred dividers with a rule on each side are small blocks
   at the left, and the adjacent notices of one run's start are one line that opens on their full words. The
