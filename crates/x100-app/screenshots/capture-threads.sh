@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# An agent's thread in the real window, on an X display the caller names and owns, such as a
-# private Xvfb: x100d on the fake clock playing threads.toml, beside this script, and x100-app,
-# captured with xwd. The builder starts a project from the app; the project lead thinks, starts a
-# subagent, runs a command, writes a file and reports. The Agents tab then shows the project lead's
-# run beside its chat: work folded into summary rows, among them the thinking, and the subagent as a
-# card. The shots: the run's thread (threads-thread), its first fold and summary row opened to the thinking
-# (threads-thinking), the subagent's own thread opened from its card, with the way back
-# (threads-subagent), and, back on the run, the work row opened to its command and file
-# (threads-work). Each step waits on the daemon, read through the terminal interface's commands, and
-# each shot on a settled screen.
 # Builds nothing: run `cargo build -p x100d -p x100-app -p x100-tui --bins` first.
 # Coordinates assume the app's 1400x900 window at the screen's top left, with no window manager.
 # Where llvmpipe's Vulkan draws nothing on Xvfb (an agent's sandbox), set
@@ -58,15 +48,19 @@ settled
 click 700 420
 drive type "Compare the two lookups." key Return
 x100 log --project "$project" --all -f --until "Reported on" --timeout 150 >/dev/null
-click 655 68
+settled
+click 1354 16
 shot threads-thread
-click 990 640
-click 990 749
-click 990 532
-click 1140 532
+click 926 656
+click 724 656
+click 925 656
 shot threads-thinking
-click 1036 682
+click 568 774
+click 366 729
+shot threads-menu
+click 444 727
 shot threads-subagent
-click 903 106
-click 940 749
+click 1056 17
+click 715 744
+click 689 743
 shot threads-work
