@@ -3915,9 +3915,10 @@ What the owner decided:
   session that keeps its standard input and stays in the foreground; keepalives every 15 s, three missed at most; 10 s
   to connect; nothing added to the owner's SSH agent.
 - **`GSSAPIKeyExchange` is off wherever `ssh` knows it.** With it a server need not show a host key, so the confirmed
-  fingerprint would prove nothing. Debian, Ubuntu and some others add the option; `ssh` without it refuses the name.
-  So before every call x100 asks `ssh -G` whether it takes the pin. Yes pins it, "Bad configuration option" means there
-  is nothing to pin, and any other answer refuses the call. `IgnoreUnknown` was rejected: `ssh` keeps only the first one,
+  fingerprint would prove nothing. Debian, Ubuntu and some others add the option; `ssh` without it refuses the name. So
+  before every call x100 asks `ssh -G` whether it takes the pin. Yes pins it, "Bad configuration option" means there is
+  nothing to pin, and any other answer refuses the call. An `ssh -G` that does not end within 30 s is named as a program
+  of this computer, not as a machine that does not answer. `IgnoreUnknown` was rejected: `ssh` keeps only the first one,
   so x100's would replace the owner's and break a config that needs it.
 - **What is left to the owner's config.** The test `pins` gives `ssh -G` a config that contradicts every pin and reads
   back what `ssh` would do. It also holds a list of every option that OpenSSH 8.9, 9.6, 10.0 and 10.6 print, and fails
@@ -3985,8 +3986,10 @@ group, so a script cut short by a lost link runs nothing. The rest of standard i
 - `~/.x100-remote/<operation id>` on the machine is made with a plain `mkdir`, which fails when it is there, so an
   operation never starts twice: the second call gives `AlreadyStarted`, which does not say that nothing ran. A record
   that was removed while its command runs does not open the way: the process table is asked for the operation's holder
-  before a start. The record holds how the run ended and a stop asked for from another connection. Records older than a
-  week, counted in minutes because macOS rounds days up, are removed by `clean`, except of a run that goes on.
+  before a start. If that table cannot be read, nothing is started and the answer is `Unchecked`, which says that an
+  earlier start may still run. The record holds how the run ended and a stop asked for from another connection. Records
+  older than a week, counted in minutes because macOS rounds days up, are removed by `clean`, except of a run that goes
+  on.
 
 ### Ending a run
 
@@ -4004,9 +4007,17 @@ with `ps` that it leads its group, and the command is not started if it does not
   that takes a group of its own, as GNU `timeout` does, is ended too. The session's own group is left out.
 - **How a process is known to be ours.** Each one is remembered with its start, counted in seconds from the start of
   process 1, which a step of the clock does not change. A number that now belongs to a process with another start is
-  dropped. The holder stays until last, so the group keeps its number; if it is killed, the number
-  still cannot be given out while the group has a member. Both systems give out process numbers in turn, so one cannot
-  come round again in the moments between a look and a signal.
+  dropped. The holder stays until last, so the group keeps its number; if it is killed, the number still cannot be
+  given out while the group has a member. Before each look x100 asks whether the group still has one, and a group found
+  empty once is never searched again. Both systems give out process numbers in turn, so one cannot come round again in
+  the moments between a look and a signal.
+- **A reason to end that comes before the holder is remembered.** A stop or a lost link can overtake the holder on its
+  way to the supervisor. The supervisor then goes on listening until it hears of the holder, or that none came. If the
+  process that starts the holder is dead and nothing is heard for 10 s, the run ends with an unknown count. A holder
+  that can no longer tell anyone that it starts the command does not start it.
+- **Nothing is counted while something can still be started.** Only the holder starts the command. So it is killed
+  first if the command has not started, and last otherwise, and the count is taken from a look in which it is gone. What
+  that look finds is ended too. A holder that cannot be ended leaves the count unknown.
 - **A look at the process table counts only when it is whole.** `ps` must have ended well, process 1 and the supervisor
   must be in the table, and no process known to be ours may be missing from it while it still exists. Otherwise what was
   known stays, nothing is signalled, and the look is tried again. A single line that makes no sense is passed over. A
@@ -4015,18 +4026,24 @@ with `ps` that it leads its group, and the command is not started if it does not
   place of a count, and the command may still be running. The ticker stays behind and tries every second. Once `ps`
   works again it ends the command and puts the count into the record, where `find` sees it. While `ps` never works, the
   command and that ticker go on.
+- **The supervisor leaves the ticker its list.** After each whole look it writes the holder and everything found to
+  `list` in the record, and empties that file when it cannot write it or once the run is over. A ticker that has to take
+  over starts from the list, so it also finds what has left the group and lost its parent. Without a list it ends what
+  it finds from the holder, and the count stays unknown. There is also no list where process 1 cannot be seen.
 - The holder carries the number of its own session's first process, so one run never takes over the holder of another.
-- **What is not found:** a process that leaves the group and loses its parent within the same second, before a look at
-  the table, such as a daemon that detaches at once. **What cannot be ended:** a process of another user, after `sudo`.
-  Processes found and still alive after the last KILL are counted in `Ending::survivors`, and its words say so.
+- **What is not found:** a process that leaves the group and loses its parent between two whole looks at the table, such
+  as a daemon that detaches at once. Looks are a second apart, and further while `ps` does not work or between the
+  supervisor's last look and the ticker's first. Such a process is not in the count either. **What cannot be ended:** a
+  process of another user, after `sudo`. Processes found and still alive after the last KILL are counted in
+  `Ending::survivors`, and its words say so.
 - **The loss of any one of x100's processes there ends the run** as `Unwatched`: the exit code is not known then, and
   none is made up. The supervisor notices a dead helper at the next beat or tick, so within about 10 s. If the
   supervisor is the one killed, the ticker notices within a second, ends the command and writes the record. With both
   of those killed at once, the command goes on until it ends by itself, and the holder is gone an hour after that.
 - **Time** is the sum of what the clock moved between ticks, each at least 1 s and at most 10 s. Naps that run long do
   not stretch the limit, a clock that steps moves it by at most 10 s, and a machine that sleeps is charged 10 s for it.
-- **A stop pressed while the connection is still being made** does not cancel the start: the command may still start, and
-  is then ended.
+- **A stop pressed while the connection is still being made** does not cancel the start: the run starts there and is
+  then ended, and a command that had not begun by then never does.
 - `find` says whether a run is over and how, still goes on, or is `Unknown`, which says that the command may have run. A
   run whose link was lost gives `Lost`, which is the caller's cue to ask `find`.
 - `end` stops a run from another connection. Where there is no record it leaves one that refuses a later start, and
