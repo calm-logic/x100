@@ -161,7 +161,7 @@ impl StartView {
     }
 
     fn navigate(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.picker.busy {
+        if self.picker.busy && key != "escape" {
             return;
         }
         self.opening = None;

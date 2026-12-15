@@ -549,6 +549,7 @@ impl Composer {
     pub fn attach(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         let project = self.project;
         self.uploading += paths.len();
+        self.draft_scroll.scroll_to_bottom();
         self.pin(cx);
         let client = self.session.read(cx).client().clone();
         cx.spawn(async move |this, cx| {
@@ -566,6 +567,7 @@ impl Composer {
                                 s.keep_image(up.file.id, &up.file.media_type, &up.bytes)
                             });
                             c.attachments.push(up.file);
+                            c.draft_scroll.scroll_to_bottom();
                         }
                         Err(e) => c.show_fault(Fault::Said(e)),
                     }
@@ -692,7 +694,9 @@ impl Composer {
         let project = self.project;
         self.sending = true;
         self.model_picker = None;
-        self.fault = None;
+        if choice.is_none() || !self.said_by_the_target_line() {
+            self.fault = None;
+        }
         cx.notify();
         cx.spawn(async move |this, cx| {
             let files = sent.files.clone();
@@ -982,7 +986,7 @@ impl Render for Composer {
             .min_h_0()
             .flex()
             .flex_col()
-            .when_some(self.height, |d, h| d.h(px(h)))
+            .when_some(self.height.filter(|_| !short), |d, h| d.h(px(h)))
             .child(draft)
             .when(!short, |d| {
                 d.child(

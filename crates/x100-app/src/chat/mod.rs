@@ -14,8 +14,8 @@ use crate::tabs::{MainPanel, Open, Tab};
 use crate::zoom::px;
 pub use composer::Composer;
 use gpui::{
-    AnyElement, Context, Entity, KeyDownEvent, KeyUpEvent, Subscription, WeakEntity, Window, div,
-    prelude::*, relative,
+    AnyElement, Context, Entity, KeyDownEvent, Subscription, WeakEntity, Window, div, prelude::*,
+    relative,
 };
 pub use model_picker::{ModelCatalog, ModelOption, ModelPicker, ModelSelection, ProviderGroup};
 pub use pick::{PickEvent, PickFrom, Picker};
@@ -26,7 +26,7 @@ use x100_core::id::ProjectId;
 use x100_core::message::Route;
 
 pub(crate) fn short_chat(window: &Window) -> bool {
-    window.viewport_size().height < px(360.)
+    window.viewport_size().height < px(460.)
 }
 
 pub fn started(p: &ProjectState) -> bool {
@@ -50,33 +50,12 @@ pub enum Press {
     Repeated,
 }
 
-#[derive(Default)]
-struct HeldKey(Option<String>);
-
-impl HeldKey {
-    fn press(&mut self, e: &KeyDownEvent) -> Press {
-        let before = self.0.replace(e.keystroke.key.clone());
-        if e.is_held || before == self.0 {
-            Press::Repeated
-        } else {
-            Press::Fresh
-        }
-    }
-
-    fn release(&mut self, e: &KeyUpEvent) {
-        if self.0.as_ref() == Some(&e.keystroke.key) {
-            self.0 = None;
-        }
-    }
-}
-
 pub struct ChatView {
     session: Entity<Session>,
     project: ProjectId,
     main: WeakEntity<MainPanel>,
     composer: Entity<Composer>,
     dock: Entity<Dock>,
-    held: HeldKey,
     thread: Option<Entity<ThreadPane>>,
     _thread: Vec<Subscription>,
     _subscription: Subscription,
@@ -116,7 +95,6 @@ impl ChatView {
             main,
             composer,
             dock,
-            held: HeldKey::default(),
             thread: None,
             _thread: Vec::new(),
             _subscription: subscription,
@@ -132,8 +110,13 @@ impl ChatView {
         &self.dock
     }
 
-    fn key_down(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let press = self.held.press(e);
+    pub(crate) fn key_down(
+        &mut self,
+        e: &KeyDownEvent,
+        press: Press,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let dock = self.dock.clone();
         let composer = self.composer.clone();
         if dock.update(cx, |dock, cx| dock.key(e, press, window, cx))
@@ -194,8 +177,6 @@ impl Render for ChatView {
             .size_full()
             .flex()
             .flex_col()
-            .capture_key_down(cx.listener(Self::key_down))
-            .capture_key_up(cx.listener(|this, e: &KeyUpEvent, _, _| this.held.release(e)))
             .child(
                 div()
                     .debug_selector(|| "chat-thread".into())

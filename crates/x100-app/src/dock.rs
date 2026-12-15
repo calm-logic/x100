@@ -135,7 +135,7 @@ impl Dock {
         if shown != self.shown {
             self.appeared = Some(cx.background_executor().now());
             self.came_by_itself = true;
-            self.scroll.set_offset(gpui::point(px(0.), px(0.)));
+            self.scroll = ScrollHandle::new();
         }
         self.shown = shown;
         self.outcomes.retain(|id, _| {
@@ -158,7 +158,7 @@ impl Dock {
         }
         self.shown = Some(key);
         self.appeared = Some(cx.background_executor().now());
-        self.scroll.set_offset(gpui::point(px(0.), px(0.)));
+        self.scroll = ScrollHandle::new();
         cx.notify();
     }
 

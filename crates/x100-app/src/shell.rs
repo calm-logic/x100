@@ -1,12 +1,12 @@
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::zoom::px;
 use gpui::{
     Bounds, Context, CursorStyle, DispatchPhase, Div, Entity, EntityId, FocusHandle, Focusable,
-    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Role,
-    StyleRefinement, Subscription, Window, canvas, div, prelude::*, relative,
+    KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
+    Role, StyleRefinement, Subscription, Window, canvas, div, prelude::*, relative,
 };
 use x100_client::Change;
 use x100_core::fold::ProjectPart;
@@ -86,6 +86,7 @@ pub struct Shell {
     body_bounds: Rc<RefCell<Bounds<Pixels>>>,
     title: String,
     focused_modal: Option<EntityId>,
+    held: HashSet<String>,
     _subscription: Subscription,
     _project_opened: Subscription,
 }
@@ -164,6 +165,7 @@ impl Shell {
             body_bounds: Rc::new(RefCell::new(Bounds::default())),
             title: String::new(),
             focused_modal: None,
+            held: HashSet::new(),
             _subscription: subscription,
             _project_opened: project_opened,
         }
@@ -616,6 +618,10 @@ impl Render for Shell {
                 .bg(theme::bg())
                 .text_color(theme::text())
                 .font_family(theme::FONT)
+                .capture_key_down(cx.listener(Self::key_down))
+                .capture_key_up(cx.listener(|this, e: &KeyUpEvent, _, _| {
+                    this.held.remove(&e.keystroke.key);
+                }))
                 .when_some(down, |d, down| {
                     d.child(
                         div()
@@ -690,6 +696,28 @@ impl Shell {
         if before != Some(view) || outside {
             window.focus(&first, cx);
         }
+    }
+
+    fn key_down(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let key = e.keystroke.key.as_str();
+        if !matches!(key, "y" | "n" | "up" | "down") && key.parse::<usize>().is_err() {
+            return;
+        }
+        let fresh = self.held.insert(key.to_owned()) && !e.is_held;
+        if self.focused_modal.is_some() || !self.lead_focus.contains_focused(window, cx) {
+            return;
+        }
+        let Some(views) = self.selected.and_then(|p| self.projects.get(&p)) else {
+            return;
+        };
+        let press = if fresh {
+            chat::Press::Fresh
+        } else {
+            chat::Press::Repeated
+        };
+        views
+            .chat
+            .update(cx, |chat, cx| chat.key_down(e, press, window, cx));
     }
 
     fn reveal_main(&mut self, project: ProjectId, cx: &mut Context<Self>) {

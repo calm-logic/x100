@@ -51,7 +51,11 @@ impl CaretScroll {
             line_offset: caret.top() - field.top(),
             viewport: viewport.size,
         };
-        if self.previous.replace(Some(position)) == Some(position) {
+        if self.previous.replace(Some(position)).is_some_and(|last| {
+            last.cursor == position.cursor
+                && last.viewport == position.viewport
+                && f32::from(last.line_offset - position.line_offset).abs() < 1.
+        }) {
             return;
         }
         let dy = if caret.top() < viewport.top() {
