@@ -232,6 +232,7 @@ async fn paths_named_in_text_are_found_in_one_call_and_unknown_ones_are_not() {
     let lead = o.lead();
     let wt = worktree(&o.dir, lead);
     std::fs::write(wt.join("src/new.rs"), "new\n").unwrap();
+    std::fs::write(wt.join("logo.png"), PNG).unwrap();
     let paths: Vec<String> = [
         "src/main.rs",
         "src/new.rs",
@@ -279,10 +280,21 @@ async fn paths_named_in_text_are_found_in_one_call_and_unknown_ones_are_not() {
         .request(FindPaths {
             project: o.project,
             from: FileFrom::Main,
-            paths: vec!["src/new.rs".into()],
+            paths: ["logo.png", "src/new.rs", "src/gone.rs", "../etc/passwd"]
+                .map(String::from)
+                .into(),
         })
         .await
         .unwrap();
-    assert_eq!(on_main.found, [None], "main has no new.rs");
+    assert_eq!(
+        on_main.found,
+        [
+            at("logo.png", FileFrom::Main),
+            at("src/new.rs", wt_from),
+            None,
+            None
+        ],
+        "what main lacks is looked for in the project lead's worktree"
+    );
     o.finish().await;
 }

@@ -725,7 +725,9 @@ mod tests {
         };
         let md = Markdown::parse_linking(
             "See [the guide](docs/guide.md#L4), src/main.rs:12 and `src/main.rs:3:9`; \
-             src/gone.rs is not there and [x100](https://x100.dev) is a site.",
+             src/gone.rs is not there and [x100](https://x100.dev) is a site, \
+             [a spec](specs/gone.md:1), [a program](calc.exe), [a share](//host/x.exe), \
+             [a drive](C:/x.exe) and [a file](file:///C:/x.exe) are none.",
             &|_| None,
             &file,
         );
@@ -747,6 +749,7 @@ mod tests {
             ]
         );
         assert!(p.text.contains("src/gone.rs is not there"));
+        assert!(p.text.ends_with("a spec, a program, a share, a drive and a file are none."));
         assert!(
             asked.borrow().contains(&("src/gone.rs".into(), None)),
             "a path that does not resolve was asked about and stays text"
