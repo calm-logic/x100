@@ -314,8 +314,11 @@ Each item is tagged:
   path, `path:line` or `path:line:col`. Only a path that is there becomes one: the app asks the daemon about the
   paths a message names once, in one call, never on each frame. A path in the project lead's messages and in the
   lead chat is looked for at main; one in an agent's run is looked for in that agent's worktree first, then at
-  main. A message's attachments are links too. Each agent's guide asks it to link a file it names as
-  `[name](path:line)`.
+  main. What neither has is looked for in the project lead's worktree, so a file the lead has written but not
+  landed opens from the chat. A path that was not there, or was only in a worktree, is looked for again when the
+  chat or the tasks change, so a link follows its file onto main. Only an `http`, `https` or `mailto` link goes to the browser; a link to anything else that is not
+  a file of the project stays text. A message's attachments are links too. Each agent's guide asks it to link a
+  file it names as `[name](path:line)`.
 - **v1 proposed (UI2)** A click on a file link opens it beside the chat, scrolled to its line, in a preview made
   for its kind. Its header names the path and where it was read from ("main at 1a2b3c4d", or "Product's
   worktree, as it is now"), with icon buttons that copy the path, show the file in its folder and open it with

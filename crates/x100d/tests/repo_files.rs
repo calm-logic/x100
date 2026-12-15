@@ -223,6 +223,32 @@ async fn a_worktree_is_read_as_it_is_now_and_long_text_comes_in_pages_cut_at_a_l
         (blob.kind, blob.size, blob.data.0.len()),
         (FileKind::Other, 4, 0)
     );
+
+    let words = |e: ClientError| match e {
+        ClientError::Rpc(e) => (e.code, e.message),
+        other => panic!("{other}"),
+    };
+    let guide = o.read("docs/guide.md", from).await.unwrap();
+    assert_eq!(guide.data.0, b"# Guide\n", "what it lacks is read at main");
+    assert!(matches!(guide.read_from, ReadFrom::Main { .. }));
+    let later = words(o.read_at("docs/guide.md", from, 2).await.unwrap_err());
+    assert_eq!(
+        later.0,
+        ErrorCode::NotFound,
+        "a later page is never another file's"
+    );
+    std::fs::remove_dir_all(&wt).unwrap();
+    let landed = o.read("src/main.rs", from).await.unwrap();
+    assert_eq!(landed.data.0, b"fn main() {}\n");
+    assert!(matches!(landed.read_from, ReadFrom::Main { .. }));
+    let nowhere = words(o.read("rows.csv", from).await.unwrap_err());
+    assert_eq!(
+        nowhere,
+        (
+            ErrorCode::NotFound,
+            "the agent has no worktree now".to_owned()
+        )
+    );
     o.finish().await;
 }
 
@@ -232,6 +258,13 @@ async fn paths_named_in_text_are_found_in_one_call_and_unknown_ones_are_not() {
     let lead = o.lead();
     let wt = worktree(&o.dir, lead);
     std::fs::write(wt.join("src/new.rs"), "new\n").unwrap();
+    std::fs::write(wt.join("logo.png"), PNG).unwrap();
+    std::fs::write(wt.join(".env.local"), "KEY=never\n").unwrap();
+    symlink(
+        o.dir.parent().unwrap().join("outside.txt"),
+        wt.join("away.txt"),
+    )
+    .unwrap();
     let paths: Vec<String> = [
         "src/main.rs",
         "src/new.rs",
@@ -240,6 +273,7 @@ async fn paths_named_in_text_are_found_in_one_call_and_unknown_ones_are_not() {
         "web/.env",
         &o.dir.join("docs/guide.md").display().to_string(),
         &wt.join("src/new.rs").display().to_string(),
+        &wt.join("docs/guide.md").display().to_string(),
         "/etc/passwd",
     ]
     .map(String::from)
@@ -271,6 +305,7 @@ async fn paths_named_in_text_are_found_in_one_call_and_unknown_ones_are_not() {
             at("web/.env", FileFrom::Main),
             at("docs/guide.md", FileFrom::Main),
             at("src/new.rs", wt_from),
+            at("docs/guide.md", FileFrom::Main),
             None,
         ]
     );
@@ -279,10 +314,35 @@ async fn paths_named_in_text_are_found_in_one_call_and_unknown_ones_are_not() {
         .request(FindPaths {
             project: o.project,
             from: FileFrom::Main,
-            paths: vec!["src/new.rs".into()],
+            paths: ["logo.png", "src/new.rs", "src/gone.rs", "../etc/passwd"]
+                .map(String::from)
+                .into(),
         })
         .await
         .unwrap();
-    assert_eq!(on_main.found, [None], "main has no new.rs");
+    assert_eq!(
+        on_main.found,
+        [
+            at("logo.png", FileFrom::Main),
+            at("src/new.rs", wt_from),
+            None,
+            None
+        ],
+        "what main lacks is looked for in the project lead's worktree"
+    );
+    for path in [".env.local", "away.txt"] {
+        let found = o
+            .client
+            .request(FindPaths {
+                project: o.project,
+                from: FileFrom::Main,
+                paths: vec![path.into()],
+            })
+            .await
+            .unwrap()
+            .found;
+        assert_eq!(found, [at(path, wt_from)]);
+        o.refused(path, wt_from).await;
+    }
     o.finish().await;
 }

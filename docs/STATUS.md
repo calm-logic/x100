@@ -5,6 +5,24 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **App crash and file links (2026-12-15).** Seen in the owner's Windows app at 26388daf.
+  - Scrolling an opened run closed the app: the scroll handler called back into the list that was calling it, and
+    gpui panicked ("RefCell already borrowed", `list.rs:609`, read from the crash dump and reproduced by
+    `x100-app --test agent_pages`). The call released nothing, so it is gone.
+  - A link in the chat to a file only the project lead has (`specs/platformer.md:1`) was handed to Windows as a URL.
+    `files.find` now looks in the lead's worktree after main, `files.read_path` reads main when a worktree or its
+    file is gone, and only web and mail addresses go to the browser. `x100-client::found_files` is shared by both
+    clients: misses are dropped and what is drawn is asked again when the chat or tasks change or a connection is
+    back, so a link follows its file from nowhere, to the lead's worktree, to main.
+  - Checked by the orchestrator on a1847d19: build, clippy, fmt and doctests passed; `scripts/test.sh` passed 2011 of
+    2012, none passed over for a missing prerequisite. The one failure was `x100-orch --test swarm`, which timed out.
+    Nothing it depends on changed here, and it passed six of six alone, so it is taken for a test that fails under
+    load: not fixed. Two independent reviews led to changes and a third found it fit to land. Not verified on macOS.
+  - Follow-up: later pages of a file over 2 MiB are read where the first page was, so two files are never joined; a
+    moved file redraws only its own project's threads; a task comment's path becomes a link when its file lands.
+    Each test was seen to fail with its fix taken out. Orchestrator's run on e8b7abd8: build, fmt, doctests and
+    `scripts/test.sh` passed, 2014 of 2014, none passed over, the swarm test among them. Clippy asked for one boxed
+    value; after that clippy, fmt, the build and all of x100-app's tests passed again.
 - **UI2 (2026-12-14).** On `t3/52bfda97` after 85e43493, by `brief-ui2.md`.
   - File links, confinement and daemon reads: `x100-core::repo_file` sniffs kinds, sets read caps (2 MiB text,
     Markdown, CSV/TSV or HTML page; 25 MiB image; 50 MiB PDF; 0 bytes for unknown binary) and refuses `.env`,

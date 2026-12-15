@@ -20,6 +20,7 @@ const HEAD: usize = 8192;
 struct Place {
     git: Git,
     worktree: Option<PathBuf>,
+    lead: Option<(AgentId, PathBuf)>,
     worktrees: Vec<(String, AgentId)>,
 }
 
@@ -45,6 +46,7 @@ fn place(s: &ProjectState, from: FileFrom) -> Result<Place, RpcError> {
             Some(worktree_of(&git, s, agent))
         }
     };
+    let lead = s.project().map(|p| (p.lead, worktree_of(&git, s, p.lead)));
     let worktrees = s
         .agents()
         .map(|a| (x100_store::short_id(a.id), a.id))
@@ -52,6 +54,7 @@ fn place(s: &ProjectState, from: FileFrom) -> Result<Place, RpcError> {
     Ok(Place {
         git,
         worktree,
+        lead,
         worktrees,
     })
 }
@@ -71,44 +74,48 @@ pub async fn read(hub: &Hub, p: ReadPath) -> Result<PathContent, RpcError> {
 
 fn read_at(place: &Place, p: ReadPath) -> Result<PathContent, RpcError> {
     let rel = repo_file::relative(&p.path).map_err(|e| refused(e, &p.path))?;
-    match (&place.worktree, p.from) {
-        (Some(dir), FileFrom::Worktree { agent }) => {
-            let (rel, real) = in_worktree(dir, &rel, &p.path)?;
-            let mut file = std::fs::File::open(&real).map_err(|e| not_found(e.to_string()))?;
-            let size = file.metadata().map_err(|e| not_found(e.to_string()))?.len();
-            let head = range(&mut file, 0, HEAD as u64)?;
-            let paged = page(&rel, size, &head, p.offset, |at, len| {
-                range(&mut file, at, len)
-            })?;
-            Ok(content(
-                rel,
-                &real,
-                ReadFrom::Worktree { agent },
-                size,
-                paged,
-            ))
+    let (Some(dir), FileFrom::Worktree { agent }) = (&place.worktree, p.from) else {
+        return read_main(place, rel, &p);
+    };
+    match read_worktree(dir, agent, &rel, &p) {
+        Err(gone) if gone.code == ErrorCode::NotFound && p.offset == 0 => {
+            read_main(place, rel, &p).map_err(|_| gone)
         }
-        _ => {
-            let commit = place
-                .git
-                .resolve("HEAD")
-                .map_err(|e| not_found(format!("could not read main: {e}")))?;
-            let (rel, bytes) = at_main(&place.git, &commit.0, rel, &p.path)?;
-            let size = bytes.len() as u64;
-            let head = &bytes[..bytes.len().min(HEAD)];
-            let paged = page(&rel, size, head, p.offset, |at, len| {
-                Ok(bytes[at as usize..(at + len) as usize].to_vec())
-            })?;
-            let absolute = place.git.project_dir().join(&rel);
-            Ok(content(
-                rel,
-                &absolute,
-                ReadFrom::Main { commit },
-                size,
-                paged,
-            ))
-        }
+        read => read,
     }
+}
+
+fn read_worktree(
+    dir: &Path,
+    agent: AgentId,
+    rel: &str,
+    p: &ReadPath,
+) -> Result<PathContent, RpcError> {
+    let (rel, real) = in_worktree(dir, rel, &p.path)?;
+    let mut file = std::fs::File::open(&real).map_err(|e| not_found(e.to_string()))?;
+    let size = file.metadata().map_err(|e| not_found(e.to_string()))?.len();
+    let head = range(&mut file, 0, HEAD as u64)?;
+    let paged = page(&rel, size, &head, p.offset, |at, len| {
+        range(&mut file, at, len)
+    })?;
+    let from = ReadFrom::Worktree { agent };
+    Ok(content(rel, &real, from, size, paged))
+}
+
+fn read_main(place: &Place, rel: String, p: &ReadPath) -> Result<PathContent, RpcError> {
+    let commit = place
+        .git
+        .resolve("HEAD")
+        .map_err(|e| not_found(format!("could not read main: {e}")))?;
+    let (rel, bytes) = at_main(&place.git, &commit.0, rel, &p.path)?;
+    let size = bytes.len() as u64;
+    let head = &bytes[..bytes.len().min(HEAD)];
+    let paged = page(&rel, size, head, p.offset, |at, len| {
+        Ok(bytes[at as usize..(at + len) as usize].to_vec())
+    })?;
+    let absolute = place.git.project_dir().join(&rel);
+    let from = ReadFrom::Main { commit };
+    Ok(content(rel, &absolute, from, size, paged))
 }
 
 fn range(file: &mut std::fs::File, at: u64, len: u64) -> Result<Vec<u8>, RpcError> {
@@ -342,15 +349,29 @@ fn find_at(place: &Place, p: FindPaths) -> Result<FoundPaths, RpcError> {
     let found = named
         .into_iter()
         .map(|f| {
-            f.filter(|f| match f.from {
+            let f = f?;
+            let there = match f.from {
                 FileFrom::Main => {
                     matches!(main.get(&f.path), Some(Entry::File { .. } | Entry::Link))
                 }
                 FileFrom::Worktree { .. } => true,
-            })
+            };
+            if there {
+                Some(f)
+            } else {
+                by_lead(place, f.path)
+            }
         })
         .collect();
     Ok(FoundPaths { found })
+}
+
+fn by_lead(place: &Place, path: String) -> Option<FoundPath> {
+    let (agent, dir) = place.lead.as_ref()?;
+    dir.join(&path).is_file().then_some(FoundPath {
+        path,
+        from: FileFrom::Worktree { agent: *agent },
+    })
 }
 
 fn plain(path: &str) -> Option<String> {
@@ -405,16 +426,18 @@ fn absolute(place: &Place, path: &str) -> Option<FoundPath> {
         .iter()
         .find(|(s, _)| s == short)
         .map(|(_, a)| *a)?;
-    let rel = plain(rel)?;
-    Path::new(project)
+    let path = plain(rel)?;
+    let there = Path::new(project)
         .join(".x100/worktrees")
         .join(name)
-        .join(&rel)
-        .is_file()
-        .then_some(FoundPath {
-            path: rel,
-            from: FileFrom::Worktree { agent },
-        })
+        .join(&path)
+        .is_file();
+    let from = if there {
+        FileFrom::Worktree { agent }
+    } else {
+        FileFrom::Main
+    };
+    Some(FoundPath { path, from })
 }
 
 #[cfg(test)]

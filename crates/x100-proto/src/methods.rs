@@ -475,7 +475,9 @@ methods! {
 
     /// Reads a file of the project's repository by path: at main's head (`from` is `main`), or
     /// in an agent's worktree as it is now (`worktree` with the agent), the one of its latest run
-    /// when that run has one. The path is relative to the repository or the worktree; `..`, a
+    /// when that run has one. A file the worktree does not have, or no longer has because its
+    /// work landed, is read at main's head, and the answer says where it was read. The path is
+    /// relative to the repository or the worktree; `..`, a
     /// link that leaves it, and a path that is or sits in a credential location (`.env` files,
     /// private keys, `.git`, and the credential paths the sandbox hides) are `rejected`, the last
     /// saying "x100 does not show credential files". The answer has the size, a kind and media
@@ -487,8 +489,9 @@ methods! {
 
     /// Which of some paths named in text are files of the project, in one call: each a path
     /// relative to the repository or absolute inside the project's folder or one of its
-    /// worktrees. A relative path is looked for in `from`'s worktree first and at main's head
-    /// next. Each answer is the path relative to where it was found, or null. Nothing is read.
+    /// worktrees. A relative path is looked for in `from`'s worktree first, at main's head
+    /// next, and then in the project lead's worktree. Each answer is the path relative to where
+    /// it was found, or null. Nothing is read.
     FindPaths, "files.find", FindPaths => FoundPaths, [NotFound];
 
     /// Removes a file to save space. The removal is logged.

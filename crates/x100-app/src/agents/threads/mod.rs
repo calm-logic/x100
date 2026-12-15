@@ -181,7 +181,7 @@ impl ThreadPane {
                 SessionEvent::Reveal(project) if *project == this.project => {
                     return cx.notify();
                 }
-                SessionEvent::FilesFound => {
+                SessionEvent::FilesMoved(moved) if moved.reaches(this.project) => {
                     this.markdown.clear();
                     return cx.notify();
                 }
@@ -212,9 +212,6 @@ impl ThreadPane {
             if e.visible_range.start == 0 {
                 this.controller.clear_history_error();
                 this.read_older(cx);
-            }
-            if e.is_following_tail && this.controller.pinned_run().is_some() {
-                this.follow_newest(cx);
             }
         }));
         let mut pane = Self {

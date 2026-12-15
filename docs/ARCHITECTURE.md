@@ -1951,7 +1951,11 @@ shared thread for evidence recordings, or the file's own thread for non-evidence
   `files.read_path { project, path, from, offset }` reads a file at `main` (`HEAD` through git blobs, following
   in-tree symlinks up to 8 hops) or in an agent's active run worktree as it stands on disk (`FileFrom::Worktree`).
   `files.find { project, paths, from }` checks a batch of candidate paths from a message in one call (worktree
-  first when an agent is given, then main) so only paths that resolve become links, never on each frame.
+  first when an agent is given, then main, then the project lead's worktree) so only paths that resolve become
+  links, never on each frame. `x100-client::found_files` keeps the answers for both clients. When the chat or
+  the tasks change, and after a reconnect, misses are dropped, a file found anywhere but where it was asked for
+  is asked about again, and only what is drawn is asked; the old answer stands until the new one comes. A file
+  gone from a worktree is read at main, so a link in a run's thread still opens once the work has landed.
 - **Confinement and caps.** Every path is checked by `repo_file::relative` and resolved inside the repository or
   worktree root; `..`, absolute paths outside the project, and symlinks leaving the tree are refused with
   `Rejected` and a reason. Any path matching the sandbox credential rules (`CREDENTIAL_PATHS`, `.env` files, key

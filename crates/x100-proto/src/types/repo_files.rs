@@ -26,6 +26,15 @@ pub enum ReadFrom {
     Worktree { agent: AgentId },
 }
 
+impl ReadFrom {
+    pub fn place(&self) -> FileFrom {
+        match self {
+            ReadFrom::Main { .. } => FileFrom::Main,
+            ReadFrom::Worktree { agent } => FileFrom::Worktree { agent: *agent },
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PathContent {
     pub path: String,

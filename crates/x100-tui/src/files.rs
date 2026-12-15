@@ -7,6 +7,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use x100_client::ClientError;
 use x100_client::file_links::{bare, refusal};
+use x100_client::found_files::{Asked, Lookups};
 use x100_client::table::{Table, parse};
 use x100_core::id::ProjectId;
 use x100_core::repo_file::FileKind;
@@ -18,43 +19,37 @@ use crate::page::{ACCENT, Page, Target, wrap};
 
 pub const LINK: Style = ACCENT.add_modifier(Modifier::UNDERLINED);
 
-type Asked = (FileFrom, String);
-
 #[derive(Debug, Default)]
 pub struct Found {
-    known: HashMap<Asked, Option<FoundPath>>,
-    flying: HashSet<Asked>,
+    lookups: Lookups,
     wanted: RefCell<HashSet<Asked>>,
 }
 
 impl Found {
     pub fn link(&self, from: FileFrom, path: &str) -> Option<FoundPath> {
         let asked = (from, path.to_owned());
-        if let Some(found) = self.known.get(&asked) {
-            return found.clone();
-        }
-        if !self.flying.contains(&asked) {
+        let found = self.lookups.found(&asked).cloned();
+        if self.lookups.wants(&asked) {
             self.wanted.borrow_mut().insert(asked);
         }
-        None
+        found
+    }
+
+    pub fn look_again(&mut self) {
+        self.lookups.files_may_have_moved();
     }
 
     fn take(&mut self) -> HashMap<FileFrom, Vec<String>> {
         let mut by: HashMap<FileFrom, Vec<String>> = HashMap::new();
         for asked in self.wanted.get_mut().drain() {
-            self.flying.insert(asked.clone());
+            self.lookups.sent(asked.clone());
             by.entry(asked.0).or_default().push(asked.1);
         }
         by
     }
 
     fn learn(&mut self, from: FileFrom, paths: Vec<String>, found: Option<FoundPaths>) {
-        let mut answers = found.map(|f| f.found).unwrap_or_default().into_iter();
-        for path in paths {
-            let asked = (from, path);
-            self.flying.remove(&asked);
-            self.known.insert(asked, answers.next().flatten());
-        }
+        self.lookups.learn(from, paths, found.map(|f| f.found));
     }
 }
 
@@ -187,17 +182,18 @@ impl App {
             next: 0,
             back,
         });
-        self.read_file(project, found, 0);
+        let from = found.from;
+        self.read_file(project, found, from, 0);
     }
 
-    fn read_file(&self, project: ProjectId, found: FoundPath, offset: u64) {
+    fn read_file(&self, project: ProjectId, found: FoundPath, from: FileFrom, offset: u64) {
         let (client, tx) = (self.client.clone(), self.tx.clone());
         self.handle.spawn(async move {
             let result = client
                 .request(ReadPath {
                     project,
                     path: found.path.clone(),
-                    from: found.from,
+                    from,
                     offset,
                 })
                 .await;
@@ -267,13 +263,17 @@ impl App {
             return false;
         };
         let (project, found, next, more) = (ui.id, file.at.found.clone(), file.next, file.more());
+        let from = match &file.read {
+            Some(Ok(first)) => first.read_from.place(),
+            _ => found.from,
+        };
         match key.code {
             KeyCode::Esc => self.close_file(),
             KeyCode::Up | KeyCode::Down | KeyCode::Home | KeyCode::End => {
                 self.navigate(key);
             }
             KeyCode::Enter if more && self.selected() == Some(Target::FileMore) => {
-                self.read_file(project, found, next)
+                self.read_file(project, found, from, next)
             }
             KeyCode::Char('o') => self.open_with_system(),
             KeyCode::Char('y') => self.copy_path(found.path),
@@ -364,6 +364,19 @@ mod tests {
         assert_eq!(found.link(from, "src/main.rs"), Some(main.clone()));
         assert_eq!(found.link(from, "src/gone.rs"), None);
         assert!(found.take().is_empty());
+        found.look_again();
+        assert_eq!(found.link(from, "src/main.rs"), Some(main.clone()));
+        assert_eq!(found.link(from, "src/gone.rs"), None);
+        assert_eq!(
+            found.take()[&from],
+            ["src/gone.rs"],
+            "a miss is asked again"
+        );
+        found.learn(
+            from,
+            vec!["src/gone.rs".into()],
+            Some(FoundPaths { found: vec![None] }),
+        );
 
         let mut page = Page::new();
         paragraph(

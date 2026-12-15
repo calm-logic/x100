@@ -650,6 +650,10 @@ impl App {
         if let (Change::Reset, Some(ui)) = (change, self.project_ui_mut()) {
             ui.specs.files.forget();
         }
+        let moved = x100_client::found_files::Moved::by(change);
+        if let Some(ui) = self.project_ui_mut().filter(|ui| moved.reaches(ui.id)) {
+            ui.files.look_again();
+        }
         self.read_spec_files();
         match change {
             Change::Reset => {

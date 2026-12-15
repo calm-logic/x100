@@ -245,6 +245,133 @@ fn clicking_a_path_in_the_chat_opens_the_file_beside_it_at_the_line() {
     assert!(bounds(&mut o.vcx, "side-promote").is_none());
 }
 
+impl Open {
+    fn say(&mut self, text: &str) -> MessageId {
+        self.run
+            .rt
+            .block_on(self.client.send_chat(self.project, text, vec![], None))
+            .unwrap()
+    }
+
+    fn click_start_of(&mut self, message: MessageId) -> Option<FileTarget> {
+        let at = bounds(&mut self.vcx, leak(format!("post-message:{message}")))?;
+        self.vcx.simulate_click(
+            point(at.left() + px(6.), at.top() + px(8.)),
+            Modifiers::none(),
+        );
+        pump(&mut self.vcx);
+        let side = self.side();
+        match self.vcx.read(|cx| side.read(cx).stack()).pop()? {
+            Entry::File(target) => Some(target),
+            _ => None,
+        }
+    }
+
+    fn click_until_from(&mut self, message: MessageId, from: FileFrom) -> String {
+        let mut opened = None;
+        for _ in 0..400 {
+            pump(&mut self.vcx);
+            opened = self.click_start_of(message);
+            if matches!(&opened, Some(FileTarget::Repo { found, .. }) if found.from == from) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        let Some(FileTarget::Repo { found, .. }) = opened else {
+            panic!("the link opens no file: {opened:?}");
+        };
+        assert_eq!(found.from, from);
+        let file = self.file();
+        let drawn = file.clone();
+        pump_until(&mut self.vcx, "the file is read", move |vcx| {
+            vcx.read(|cx| drawn.read(cx).loaded().is_some())
+        });
+        self.vcx
+            .read(|cx| file.read(cx).loaded().unwrap().origin.clone())
+    }
+}
+
+#[test]
+fn a_link_in_the_chat_opens_the_leads_own_file_and_follows_it_to_main() {
+    let mut o = opened();
+    let project = o.project;
+    o.run
+        .rt
+        .block_on(o.client.request(x100_proto::PauseProject { project }))
+        .unwrap();
+    let path = "src/later.rs";
+    let named = o.say("src/later.rs is where it goes.");
+    let post = leak(format!("post-message:{named}"));
+    pump_until(&mut o.vcx, "the message is drawn", |vcx| {
+        bounds(vcx, post).is_some()
+    });
+    for _ in 0..20 {
+        pump(&mut o.vcx);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(o.click_start_of(named), None, "it is nowhere yet");
+
+    let state = o.client.project(project).unwrap();
+    let lead = state.project().unwrap().lead;
+    let dir = o.run.rt.block_on(code_dir(&o.client, project));
+    let worktree = x100_store::Git::new(dir.clone()).worktree_path(lead);
+    std::fs::create_dir_all(worktree.join("src")).unwrap();
+    std::fs::write(worktree.join(path), "fn later() {}\n").unwrap();
+    o.say("Is it written?");
+    let origin = o.click_until_from(named, FileFrom::Worktree { agent: lead });
+    assert!(origin.contains("worktree"), "{origin}");
+
+    commit_files(&dir, &[(path, "fn later() {}\n")], "It lands");
+    std::fs::remove_dir_all(&worktree).unwrap();
+    o.say("Has it landed?");
+    let origin = o.click_until_from(named, FileFrom::Main);
+    assert!(origin.starts_with("main at "), "{origin}");
+}
+
+#[test]
+fn later_pages_come_from_where_the_first_was_read_whatever_the_link_says() {
+    let mut o = opened();
+    let lead = o.client.project(o.project).unwrap().project().unwrap().lead;
+    let dir = o.run.rt.block_on(code_dir(&o.client, o.project));
+    let path = "docs/long.txt";
+    let landed = "main's line\n".repeat(250_000);
+    commit_files(&dir, &[(path, &landed)], "A long file");
+    let target = FileTarget::Repo {
+        project: o.project,
+        found: FoundPath {
+            path: path.into(),
+            from: FileFrom::Worktree { agent: lead },
+        },
+        line: None,
+    };
+    let side = o.side();
+    side.update(&mut o.vcx, |s, cx| s.push(Entry::File(target), cx));
+    pump(&mut o.vcx);
+    let file = o.file();
+    let read = |vcx: &mut VisualTestContext| {
+        vcx.read(|cx| {
+            file.read(cx)
+                .loaded()
+                .map(|l| (l.data.len(), l.next.is_some()))
+        })
+    };
+    pump_until(&mut o.vcx, "the first page is read at main", |vcx| {
+        read(vcx).is_some_and(|(len, more)| len < landed.len() && more)
+    });
+
+    let worktree = x100_store::Git::new(dir).worktree_path(lead).join(path);
+    std::fs::create_dir_all(worktree.parent().unwrap()).unwrap();
+    std::fs::write(&worktree, "another run's\n".repeat(250_000)).unwrap();
+    file.update(&mut o.vcx, |f, cx| f.load_more(cx));
+    pump_until(&mut o.vcx, "the last page is read", |vcx| {
+        read(vcx).is_some_and(|(_, more)| !more)
+    });
+    let whole = o
+        .vcx
+        .read(|cx| file.read(cx).loaded().unwrap().data.clone());
+    assert!(whole == landed.as_bytes(), "the pages are one file's");
+}
+
 #[test]
 fn each_kind_of_file_gets_its_own_preview_and_a_credential_file_is_refused() {
     let mut o = opened();
