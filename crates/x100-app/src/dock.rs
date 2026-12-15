@@ -349,7 +349,14 @@ impl Dock {
             .into_any_element()
     }
 
-    fn header(&self, item: &Item, at: usize, folded: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn header(
+        &self,
+        item: &Item,
+        at: usize,
+        folded: bool,
+        short: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let key = item.key;
         let (n, m) = (at + 1, self.items.len());
         let kind = kind_selector(item);
@@ -362,7 +369,7 @@ impl Dock {
             .items_center()
             .gap(px(8.))
             .px(px(12.))
-            .py(px(8.))
+            .py(px(if short { 3. } else { 8. }))
             .child(
                 widgets::reachable(widgets::icon_button(
                     "dock-fold",
@@ -392,15 +399,24 @@ impl Dock {
                     .text_color(theme::muted())
                     .child(format!("{n} of {m}")),
             )
+            .when(short && folded, |d| {
+                d.child(Self::folded_line(item).flex_1().min_w_0())
+            })
             .child(div().ml_auto().child(self.arrows(at, cx)))
             .into_any_element()
     }
 
-    fn folded_line(item: &Item) -> String {
-        match &item.body {
+    fn folded_line(item: &Item) -> gpui::Div {
+        let text = match &item.body {
             Body::Approval(a) => format!("{} wants to {}", a.name, a.what),
             Body::Question(card) => card.body.clone(),
-        }
+        };
+        div()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis()
+            .text_color(theme::muted())
+            .child(text)
     }
 
     fn approval_body(&self, item: &Item, a: &Approval, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -623,19 +639,11 @@ impl Render for Dock {
             .flex_col()
             .rounded(px(12.))
             .bg(theme::raised())
-            .child(self.header(&item, at, folded, cx));
+            .child(self.header(&item, at, folded, short, cx));
         if folded {
-            card = card.child(
-                div()
-                    .flex_none()
-                    .px(px(12.))
-                    .pb(px(8.))
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .text_color(theme::muted())
-                    .child(Self::folded_line(&item)),
-            );
+            card = card.when(!short, |d| {
+                d.child(Self::folded_line(&item).flex_none().px(px(12.)).pb(px(8.)))
+            });
         } else {
             let mut actions = item.approval().map(|approval| {
                 if let Some(outcome) = self.outcomes.get(&approval.action) {
@@ -676,7 +684,7 @@ impl Render for Dock {
         div()
             .debug_selector(move || format!("dock-item-{id}"))
             .w_full()
-            .flex_none()
+            .min_h_0()
             .max_h(gpui::relative(if short { SHORT_SHARE } else { SHARE }))
             .flex()
             .flex_col()

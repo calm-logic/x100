@@ -1216,9 +1216,11 @@ say whether its teams climb better than a lone agent or a team that never change
       can try again. An action already settled elsewhere leaves with no error. A request of more than about 4,000
       characters shows its first 2,000 and its last 2,000 characters, even when it is one line, and says how many
       are left out. In the app each button names its key in a tooltip.
-    - The dock takes at most two fifths of the chat's height in the app, and of the body in the terminal
-      interface. Its header and its buttons stay fixed and the card between them scrolls (in the terminal
-      interface Alt+PgUp and Alt+PgDn), so the box to write in stays in view and Approve is never pushed out.
+    - The dock normally takes at most two fifths of the chat's height in the app, and of the body in the
+      terminal interface. Its header and buttons stay fixed and the card between them scrolls (in the
+      terminal interface Alt+PgUp and Alt+PgDn). In a short desktop window the dock can take just over
+      half the chat. Scroll through the request to reach the decision buttons. Fold the dock to one row
+      to see more of the conversation. The task link, subagent count and box to write in stay in view.
     - Keys. Alt+Y approves and Alt+N denies, or sends a merge back (Option on macOS). Both are ignored for one
       second after an item comes on screen, so a key meant for the last item never decides the next. Alt+Up and
       Alt+Down move through the stack. Alt+Y and Alt+N do nothing while the card is folded. A digit chooses an option of the question on screen when the box to write

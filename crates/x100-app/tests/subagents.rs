@@ -11,6 +11,7 @@ fn show(o: &mut Open, indicator: &'static str, key: &ThreadKey) -> &'static str 
         bounds(vcx, indicator).is_some()
     });
     click(&mut o.vcx, indicator);
+    assert!(bounds(&mut o.vcx, "subagents-menu").is_some());
     let selector = leak(format!("open-subagent-{key}"));
     let open = o.state().run(key.run).unwrap().is_open();
     assert_eq!(bounds(&mut o.vcx, selector).is_some(), open);
@@ -95,4 +96,32 @@ fn a_subagent_opens_its_own_children_and_each_thread_keeps_its_chat() {
     click(&mut o.vcx, "thread-task-run");
     let task = state.run(child.run).unwrap().run.task.unwrap();
     assert_eq!(o.item(), Some(Item::Task(task)));
+
+    o.vcx.update(|_, cx| x100_app::zoom::set(cx, 2.));
+    o.vcx
+        .simulate_resize(gpui::size(gpui::px(900.), gpui::px(560.)));
+    pump(&mut o.vcx);
+    click(&mut o.vcx, "pane-lead");
+    let button = show(&mut o, "subagents-chat", &parent);
+    let indicator = bounds(&mut o.vcx, "subagents-chat").unwrap();
+    let dock = bounds(&mut o.vcx, "dock-header").unwrap();
+    assert!(indicator.bottom() <= dock.top());
+    assert!(bounds(&mut o.vcx, "dock-body").unwrap().size.height >= gpui::px(44.));
+    let menu = bounds(&mut o.vcx, "subagents-menu").unwrap();
+    assert!(menu.top() >= gpui::px(0.) && menu.bottom() <= gpui::px(560.));
+    assert!(menu.left() >= gpui::px(0.) && menu.right() <= gpui::px(900.));
+    click(&mut o.vcx, button);
+    assert_eq!(o.view::<RunView>(), first);
+    assert_eq!(
+        first.read_with(&o.vcx, |view, cx| view.draft(cx)),
+        "Parent draft"
+    );
+    let strip = bounds(&mut o.vcx, "thread-task-run").unwrap();
+    let input = bounds(&mut o.vcx, "thread-input").unwrap();
+    assert!(strip.bottom() < input.top() && input.bottom() <= gpui::px(560.));
+    click(&mut o.vcx, "thread-task-run");
+    assert_eq!(
+        o.item(),
+        state.run(parent.run).unwrap().run.task.map(Item::Task)
+    );
 }

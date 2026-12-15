@@ -5,50 +5,28 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
-- **Model and effort in an agent's thread (2026-12-15).** `agents.steer` and `Client::steer_with` accept a
-  pick for one worker. It survives replay and leaves a running turn alone. New tests cover the typed request,
-  rejection before delivery, Auto, handoff, project and task limits, and Fix subagents. Only formatting and
-  diff checks ran in this checkout. Integration and macOS verification are pending.
-- **Managed image delegation (2026-12-15).** The delegate tool and assignment carry an explicit image
-  requirement. The router waits for a compatible Codex login even with Fix subagents on. Fresh and resumed
-  agents get current guidance to check for the tool. Tests written cover a full login, a cheaper keyed
-  offer, ordinary fallback, refusal, session reuse and the Codex tool settings and requests. Cargo checks
-  and fixture regeneration are pending integration. Not verified on macOS.
-
-- **Steering a running Codex turn (2026-12-15).** Login and API connections send eligible inbox items with
-  `turn/steer` during shell work. The desk shares delivery with the x100 tool path and leaves a held wait
-  in charge of its reply. Steering leaves the worktree and the turn's task alone. A completed user input
-  confirms the native steer. A definite refusal allows one retry on a tool result. Tests cover a change of
-  task order, wait release, early input, out-of-order RPC replies, sender selection and installed Codex against
-  the local fake provider during a shell command and a pending permission request. Only formatting and
-  diff checks were run in the implementation checkout. Integration and macOS verification are pending.
-
-- **Notices at the left, a run's start on one line (2026-12-15).** Asked for by the owner after 44b366b29
-  (`PRODUCT.md`, the thread's groups). In the app the centred dividers with a rule on each side are small blocks
-  at the left, and the adjacent notices of one run's start are one line that opens on their full words. The
-  terminal interface draws what it drew before.
-  - Tests written: `thread_view/fold_tests.rs` covers the order and the full words, runs that follow one another,
-    each kind of row that must split a line, the fold around a line, and 40 mixed threads in which no row is lost
-    or moved. `agent_terminal.rs` clicks a line open and closed and measures the blocks at 2,400 px, 420 px and
-    420 px at 200% zoom. Two tests in `output.rs` read the takeover from the new blocks.
-  - **Not checked yet.** Only `rustfmt` and `git diff --check` were run on this change. It was not built, no test
-    was run, and it was not looked at in a window. Not verified on macOS.
-
-- **The app's Agents page is gone, and each agent's thread is a tab (2026-12-15).** On
-  `t3/subagent-thread-pane-navigation` after 44b366b29, by the owner's words of that day (`PRODUCT.md`, "Agents").
-  This is the navigation half. The count of subagents and its popup are a separate change.
-  - Any number of runs, and of subagents a harness started inside a run, are open at once, one tab for each exact
-    thread. A subagent's tab is named by the work it was given. Tasks is the tab shown at first.
-  - An icon before Pause opens the project lead's run, where its raw terminal is. The disk an agent's builds take
-    moved from the tree's rows to the tooltip of its runs' tabs.
-  - `AgentsView`, its tree, the (x) and the Escape that unselected a run are deleted. A saved set of tabs that
-    names the Agents tab no longer reads, and that project starts with the tabs of a new one.
-  - Tests that went through the tree now open runs by link, and `agents_tab.rs` became `run_tabs.rs`. One test went
-    with the tree: that a row of it which moved while pressed still opened its run.
-  - The terminal interface is unchanged and keeps its Agents tab.
-  - Checked by its builder: `rustfmt --check` on the changed files and `git diff --check`. Nothing was compiled, no
-    test was run, Clippy was not run and the window was not looked at. `README.md` and
-    `screenshots/capture-threads.sh` still show the Agents tab. Not verified on macOS.
+- **Shared desktop conversations (2026-12-15).** The desktop Agents tree has been replaced by one tab
+  per run or harness subagent. Lead and workers share the conversation, composer, activity row and pinned
+  task link. The subagent count opens the active list, with See more for earlier threads. The run start
+  notices share an expandable line. Claude, Codex and Antigravity use their own colour marks in the picker.
+  The terminal interface keeps its Agents tab. A saved desktop strip containing the old Agents tab starts
+  from the default tabs.
+  - Checked on WSL2 under Xvfb with scripted projects. Opened active and inactive workers, checked the
+    task links in Lead and a worker, followed the worker's task and returned to its draft. Checked the
+    popup at 900×560 and 200% zoom, a queued task comment and the provider artwork. The desktop tests
+    also cover nested workers, separate drafts, worker model picks, text composition, removing files,
+    short approval cards and the compact link back to Tabs.
+- **Task comments and original images (2026-12-15).** Codex can receive a builder's comment during a
+  shell command. A refused steer gets one more chance through an x100 tool result, including a held wait.
+  Comments show who is still waiting to receive them. For an original image, agents use managed delegation
+  with an explicit requirement for a project-allowed Codex login. The requirement survives handing on the
+  task. Busy logins queue and blocked logins can take a normal retry. A worker's saved model and effort
+  are separate from Lead's. Fix subagents and task model lists still take precedence.
+  - Tested installed Codex against a local fake provider during a command and a permission request. The
+    simulated ChatGPT login offered the built-in image tool and the API-key case did not. A configured
+    login folder alone does not establish tool access. No real provider was called for these checks.
+    Regenerated and checked all five stored-log fixtures at 3546a4512 and checked the protocol reference.
+    Not verified on macOS.
 
 - **Desktop, terminal and Lead chat together (2026-12-15).** The combined checks below supersede the earlier
   branch-only results. The release is 947a043c6. The only later change before the workspace run was a test in

@@ -876,13 +876,13 @@ impl Render for ThreadPane {
             self.thread_body(cx)
         };
         div()
+            .debug_selector(|| "chat-thread".into())
             .relative()
-            .size_full()
-            .min_h_0()
+            .w_full()
+            .flex_1()
             .flex()
             .flex_col()
             .bg(theme::bg())
-            .overflow_hidden()
             .children(self.title(window, cx))
             .children(
                 self.controller

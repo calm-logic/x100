@@ -859,7 +859,8 @@ project, so a run can be held to one model.
   or agent. It leaves temporary capacity checks to the router. `Assignment::image_generation` limits the
   assignee's work to Codex logins for every choice, including warm reuse, list fallback and handoff.
   Fix subagents still selects the model and uses the nearest effort offered on a login. A busy login
-  queues the work. A blocked one can take the normal retry when it falls due. Handing the whole task on keeps its image requirement. The review runs independently and ordinary tasks retain their usual fallback.
+  queues the work. A blocked one can take the normal retry when it falls due. Handing the whole task on
+  keeps its image requirement. The review runs independently and ordinary tasks retain their usual fallback.
   Both fresh and resumed connections receive the current image guidance in their first turn. A login
   makes generation possible only if the subagent finds the built-in `image_gen` tool.
 
@@ -4801,8 +4802,9 @@ resize and zoom. The project list scrolls between its fixed heading and settings
 activation shows Lead even when the selected project stays the same. Main opens the requested tab
 while a project is unstarted, and the shell keeps Lead visible through its first message.
 
-In windows shorter than 360 app pixels, the dock and composer share the available chat height. The lead's
-thread gets the remaining space. The composer actions stay below a scrollable draft, and the draft scrolls
+The thread reserves space for its task link and activity row. In windows shorter than 460 app pixels the
+dock takes up to 52% of chat height and the composer up to 48%. The dock shrinks to fit the pinned rows.
+When folded, the card preview shares the header line. The composer actions stay below a scrollable draft, which scrolls
 when the caret moves out of view. The dock scrolls through approval details and outcomes before reaching
 the actions. Decision shortcuts there require visible action controls. Folding the dock frees space for
 the lead's thread.

@@ -37,6 +37,12 @@ struct Open {
     vcx: VisualTestContext,
 }
 
+fn wait_for_fernleaf_tabs(vcx: &mut VisualTestContext) {
+    pump_until(vcx, "the strip includes Fernleaf's specs", |vcx| {
+        bounds(vcx, "tab-Tasks").is_some() && bounds(vcx, "tab-Specs").is_some()
+    });
+}
+
 fn script() -> Open {
     let mut run = Run::start();
     let client = run.client();
@@ -57,9 +63,7 @@ fn script() -> Open {
         .expect("the first message is sent");
     run.settle(&client, project);
     let (window, mut vcx) = run.open(client.clone());
-    pump_until(&mut vcx, "the main panel opens", |vcx| {
-        bounds(vcx, "tab-Tasks").is_some()
-    });
+    wait_for_fernleaf_tabs(&mut vcx);
     Open {
         run,
         client,
@@ -181,9 +185,7 @@ fn fernleaf_tabs_show_and_change_the_daemons_state() {
         if i != 0 {
             o.vcx.update(|window, _| window.remove_window());
             (o.window, o.vcx) = o.run.open(o.client.clone());
-            pump_until(&mut o.vcx, "the main panel opens", |vcx| {
-                bounds(vcx, "tab-Tasks").is_some()
-            });
+            wait_for_fernleaf_tabs(&mut o.vcx);
         }
         eprintln!("checking {name}");
         check(&mut o);

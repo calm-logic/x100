@@ -195,13 +195,7 @@ pub(crate) fn conversation(
         .size_full()
         .flex()
         .flex_col()
-        .child(
-            div()
-                .debug_selector(|| "chat-thread".into())
-                .flex_1()
-                .min_h_0()
-                .child(thread),
-        )
+        .child(thread)
         .children(dock)
         .children(extra)
         .when_some(composer, |view, composer| {

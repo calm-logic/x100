@@ -118,7 +118,7 @@ fn check_pick(
     let project = state.project().expect("the agent belongs to a project");
     if let Some(fixed) = project.chat_pick.as_ref().and_then(ChatPick::fixed_model) {
         return Err(Refused::Rejected(format!(
-            "Fix subagents holds this agent to {}. Turn it off in the project chat before choosing a model or effort here.",
+            "Fix subagents holds this agent to {}. Disable it in the project chat before choosing a model or effort here.",
             fixed.0
         )));
     }

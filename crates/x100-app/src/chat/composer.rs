@@ -1291,7 +1291,14 @@ impl Render for Composer {
             .child(input)
             .child(
                 div()
-                    .debug_selector(|| "composer-actions".into())
+                    .debug_selector(move || {
+                        if run {
+                            "thread-actions"
+                        } else {
+                            "composer-actions"
+                        }
+                        .into()
+                    })
                     .min_h(px(28.))
                     .flex_none()
                     .flex()

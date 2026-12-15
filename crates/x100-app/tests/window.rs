@@ -344,8 +344,9 @@ fn assert_run_fills_the_view(vcx: &mut VisualTestContext) {
         bounds(vcx, "thread-list-run").is_some() && bounds(vcx, "thread-header").is_some()
     });
     let head = bounds(vcx, "thread-header").expect("the header line");
-    let output = bounds(vcx, "thread-list").expect("the thread list");
-    let composer = bounds(vcx, "thread-input").expect("the worker composer");
+    let output = bounds(vcx, "thread-list-run").expect("the worker thread list");
+    let input = bounds(vcx, "thread-input").expect("the worker draft");
+    let actions = bounds(vcx, "thread-actions").expect("the worker composer actions");
     let panel = bounds(vcx, "main-panel").expect("the main panel");
     assert!(head.size.height < gpui::px(40.), "one line: {head:?}");
     assert_eq!(
@@ -359,8 +360,11 @@ fn assert_run_fills_the_view(vcx: &mut VisualTestContext) {
     );
     let window = vcx.update(|window, _| window.viewport_size());
     assert!(
-        output.bottom() <= composer.top() && window.height - composer.bottom() < gpui::px(64.),
-        "{output:?} in {window:?}"
+        output.bottom() <= input.top()
+            && input.bottom() <= actions.top()
+            && actions.bottom() <= window.height
+            && window.height - actions.bottom() < gpui::px(32.),
+        "{output:?}, {input:?}, {actions:?} in {window:?}"
     );
     assert!(output.size.height > gpui::px(180.), "{output:?}");
 }

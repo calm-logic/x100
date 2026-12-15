@@ -250,40 +250,45 @@ impl ThreadPane {
         let tip = format!("{active} active · {} inactive subagents", count - active);
         let bounds = self.indicator.clone();
         let selector = format!("subagents-{}", self.place());
-        let button = widgets::reachable(widgets::tipped(
-            widgets::clickable_active("subagents", self.menu.is_some()),
-            tip.into(),
-        ))
-        .debug_selector(move || selector.clone())
-        .relative()
-        .flex_none()
-        .flex()
-        .items_center()
-        .gap(px(5.))
-        .rounded(px(6.))
-        .px(px(7.))
-        .py(px(3.))
-        .child(count.to_string())
-        .child(icons::drawn(AGENT, 16.))
-        .child(
-            gpui::canvas(|_, _, _| (), move |b, (), _, _| bounds.set(b))
-                .absolute()
-                .inset_0(),
-        )
-        .on_click(cx.listener(|this, _, window, cx| {
-            if this.menu.is_some() {
-                return this.dismiss_menu(window, cx);
-            }
-            let focus = cx.focus_handle();
-            let previous = window.focused(cx);
-            window.focus(&focus, cx);
-            this.menu = Some(Menu {
-                focus,
-                previous,
-                more: false,
-            });
-            cx.notify();
-        }));
+        let button = widgets::clickable_active("subagents", self.menu.is_some());
+        let button = if self.menu.is_some() {
+            button
+                .role(gpui::Role::Button)
+                .aria_label("Close subagent list")
+        } else {
+            widgets::tipped(button, tip.into())
+        };
+        let button = widgets::reachable(button)
+            .debug_selector(move || selector.clone())
+            .relative()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(5.))
+            .rounded(px(6.))
+            .px(px(7.))
+            .py(px(3.))
+            .child(count.to_string())
+            .child(icons::drawn(AGENT, 16.))
+            .child(
+                gpui::canvas(|_, _, _| (), move |b, (), _, _| bounds.set(b))
+                    .absolute()
+                    .inset_0(),
+            )
+            .on_click(cx.listener(|this, _, window, cx| {
+                if this.menu.is_some() {
+                    return this.dismiss_menu(window, cx);
+                }
+                let focus = cx.focus_handle();
+                let previous = window.focused(cx);
+                window.focus(&focus, cx);
+                this.menu = Some(Menu {
+                    focus,
+                    previous,
+                    more: false,
+                });
+                cx.notify();
+            }));
         Some(
             div()
                 .flex_none()
