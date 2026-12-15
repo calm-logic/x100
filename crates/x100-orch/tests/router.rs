@@ -5,9 +5,9 @@ use std::time::Duration;
 use common::*;
 use x100_core::agent::{AgentEvent, AgentState, Waiting};
 use x100_core::effort::{Effort, EffortRange};
-use x100_core::event::ProjectEvent;
+use x100_core::event::{DaemonEvent, ProjectEvent};
 use x100_core::fold::{LeaseRecord, ProjectState};
-use x100_core::harness::{HarnessModel, ModelName};
+use x100_core::harness::{Blocked, HarnessKind, HarnessModel, ModelChoice, ModelName};
 use x100_core::id::AgentId;
 use x100_core::inbox::InboxItem;
 use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
@@ -791,6 +791,12 @@ async fn a_review_run_takes_its_delegators_tier_not_its_authors() {
         vec!["mid-cheap".to_owned()],
         "the Review run is on Manager's Mid tier, not Leaf's Small"
     );
+    let lease = s.leases_of_run(review.run.id).next().unwrap().lease;
+    assert!(
+        !w.start_pack(lease)
+            .unwrap()
+            .contains("CODEX IMAGE GENERATION")
+    );
     assert_eq!(
         leases(&s, role_id(&s, "Leaf"))[0].grant.model.0,
         "small",
@@ -803,6 +809,11 @@ async fn delegated_world(script: &str, providers: &[&str]) -> World {
     let mut setup = Setup::new(script);
     setup.providers = providers;
     let w = World::new(setup).await;
+    delegate_from_top(&w, false).await;
+    w
+}
+
+async fn delegate_from_top(w: &World, fix_subagents: bool) {
     w.orch
         .send_chat_with(
             w.project,
@@ -812,14 +823,13 @@ async fn delegated_world(script: &str, providers: &[&str]) -> World {
             Some(x100_core::message::ChatPick {
                 model: Some(ModelName("parent-top".into())),
                 effort: Some(Effort::High),
-                fix_subagents: false,
+                fix_subagents,
             }),
         )
         .await
         .unwrap();
     w.settle().await;
     w.send("Try tier routing").await;
-    w
 }
 
 fn role_id(s: &ProjectState, role: &str) -> AgentId {
@@ -843,6 +853,162 @@ efforts = [{efforts}]
 price = {{ input = {price}.0, output = {price}.0 }}
 "#
     )
+}
+
+fn leaf_model(entry: &str) -> String {
+    DELEGATED_TURNS.replace(
+        r#"effort = "low" } }, save = "leaf""#,
+        &format!(r#"effort = "low", models = [{{ {entry} }}] }} }}, save = "leaf""#),
+    )
+}
+
+async fn image_world(turns: &str, allowed: bool) -> World {
+    let primary = format!("{DELEGATED_TIERS}{turns}");
+    let provider = |price| {
+        let outside = tier_model("outside", "top", r#""max""#, 1);
+        let image = tier_model("illustrator", "top", r#""max", "medium""#, price);
+        format!("[harness]\nname = \"images\"\n{outside}{image}{turns}")
+    };
+    let api = provider(1);
+    let login = provider(10);
+    let providers = [api.as_str(), &login, &login, &login];
+    let mut setup = Setup::new(&primary);
+    setup.providers = &providers;
+    setup.logins = &[(2, "fake-image-login"), (3, "fake-blocked-login")];
+    if !allowed {
+        setup.allowed = Some(&[0, 1, 3, 4]);
+    }
+    let w = World::new(setup).await;
+    let daemon = w.daemon.state();
+    let mut events = Vec::new();
+    for n in 1..=4 {
+        let mut h = daemon.harness(harness_id(n)).unwrap().clone();
+        h.kind = if n == 1 {
+            h.credential = Some(x100_core::id::CredentialRef::from_u128(1));
+            HarnessKind::Codex
+        } else {
+            HarnessKind::CodexTerminal
+        };
+        if n == 2 {
+            let mut absent = h.clone();
+            absent.id = harness_id(5);
+            events.push(DaemonEvent::HarnessAdded(absent));
+        }
+        events.push(DaemonEvent::HarnessUpdated(h));
+    }
+    events.push(DaemonEvent::HarnessBlocked {
+        harness: harness_id(3),
+        why: Blocked::LoginNeeded,
+    });
+    w.daemon
+        .append_all(events.into_iter().map(|e| (Actor::Daemon, e)).collect())
+        .unwrap();
+    for change in [
+        SettingChange::Allow {
+            harness: harness_id(5),
+            allowed: true,
+        },
+        SettingChange::Effort(EffortRange::NEW_PROJECT),
+    ] {
+        w.store
+            .log
+            .append(Actor::Builder, ProjectEvent::SettingChanged(change))
+            .unwrap();
+    }
+    w
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn image_delegation_selects_the_codex_login_even_when_the_same_model_is_cheaper_by_api() {
+    let turns = leaf_model(&format!(
+        r#"harness = "{}", model = "illustrator", effort = "medium""#,
+        harness_id(2)
+    ))
+    .replace("Do the work.", "Generate an original image.");
+    let w = image_world(&turns, true).await;
+    delegate_from_top(&w, false).await;
+    w.until("the image task is reported", |s| reported(s, "Leaf work"))
+        .await;
+    let s = w.state();
+    let task = s.tasks().find(|t| t.task.title == "Leaf work").unwrap();
+    let models = &task.state.assignment().unwrap().models;
+    for agent in [w.lead, role_id(&s, "Manager")] {
+        let pack = w.start_pack(leases(&s, agent)[0].lease).unwrap();
+        assert!(pack.contains("use x100's `delegate` to start a Codex subagent"));
+        assert!(pack.contains("Never ask the builder for an API key"));
+        assert!(pack.contains("silently substitute stock images"));
+        assert!(!pack.contains("fake-image-login"));
+        let list = pack
+            .lines()
+            .find_map(|line| line.split_once("in `delegate.models`: "))
+            .unwrap()
+            .1;
+        assert_eq!(
+            &serde_json::from_str::<Vec<ModelChoice>>(list).unwrap(),
+            models
+        );
+    }
+    let leaf = leases(&s, role_id(&s, "Leaf"))[0];
+    assert_eq!(of(leaf), (on(&w, 2, "illustrator"), Effort::Medium));
+    assert_eq!(leaf.grant.chosen, x100_core::run::Chosen::List { entry: 0 });
+    let pack = w.start_pack(leaf.lease).unwrap();
+    assert!(pack.contains("You are on a Codex login."));
+    assert!(pack.contains("use `image_gen` directly"));
+    assert!(pack.contains("do not delegate it again"));
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn image_delegation_requires_an_allowed_login_that_the_chat_pick_permits() {
+    for (allowed, fixed) in [(false, false), (true, true)] {
+        let w = image_world(DELEGATED_TURNS, allowed).await;
+        delegate_from_top(&w, fixed).await;
+        w.until("leaf work is reported", |s| reported(s, "Leaf work"))
+            .await;
+        let s = w.state();
+        let leaf = leases(&s, role_id(&s, "Leaf"))[0];
+        assert_eq!(
+            of(leaf).0,
+            on(&w, 0, if fixed { "parent-top" } else { "small" })
+        );
+        for agent in [w.lead, role_id(&s, "Manager"), leaf.run.agent] {
+            let pack = w.start_pack(leases(&s, agent)[0].lease).unwrap();
+            assert!(pack.contains("No eligible Codex login for delegation."));
+            assert!(!pack.contains("in `delegate.models`: "));
+            assert!(!pack.contains("You are on a Codex login."));
+        }
+        w.finish().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn image_delegation_on_a_fixed_codex_model_leaves_the_harness_to_the_router() {
+    let script = format!("{DELEGATED_TIERS}{DELEGATED_TURNS}");
+    let mut setup = Setup::new(&script);
+    setup.logins = &[(0, "fixed-login")];
+    let w = World::new(setup).await;
+    let mut h = w.daemon.state().harness(harness_id(0)).unwrap().clone();
+    h.kind = HarnessKind::CodexTerminal;
+    w.daemon
+        .append(Actor::Daemon, DaemonEvent::HarnessUpdated(h))
+        .unwrap();
+    delegate_from_top(&w, true).await;
+    w.until("leaf work is reported", |s| reported(s, "Leaf work"))
+        .await;
+    let s = w.state();
+    let pack = w.start_pack(leases(&s, w.lead)[0].lease).unwrap();
+    assert!(pack.contains("A Codex login offers `parent-top`."));
+    assert!(pack.contains("Omit `models`."));
+    assert!(!pack.contains("You are on a Codex login."));
+    let leaf = leases(&s, role_id(&s, "Leaf"))[0];
+    assert_eq!(of(leaf), (on(&w, 0, "parent-top"), Effort::High));
+    assert_eq!(leaf.grant.chosen, x100_core::run::Chosen::Fixed);
+    assert!(
+        w.start_pack(leaf.lease)
+            .unwrap()
+            .contains("You are on a Codex login.")
+    );
+    w.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -902,10 +1068,7 @@ async fn an_exhausted_list_tries_the_preferred_tier_before_retrying_a_failed_ent
     use x100_core::harness::Tier;
     use x100_core::run::Chosen;
 
-    let turns = DELEGATED_TURNS.replace(
-        r#"effort = "low" } }, save = "leaf""#,
-        r#"effort = "low", models = [{ model = "listed", effort = "low" }] } }, save = "leaf""#,
-    );
+    let turns = leaf_model(r#"model = "listed", effort = "low""#);
     let primary = format!("{DELEGATED_TIERS}{turns}");
     let listed = tier_model("listed", "top", r#""low""#, 50);
     let failing = format!(
@@ -955,11 +1118,7 @@ async fn with_subagents_fixed_every_agent_runs_on_the_picked_model_and_without_i
  {
     use x100_core::run::Chosen;
 
-    let turns = DELEGATED_TURNS
-        .replace(
-            r#"effort = "low" } }, save = "leaf""#,
-            r#"effort = "low", models = [{ model = "mid-cheap", effort = "low" }] } }, save = "leaf""#,
-        )
+    let turns = leaf_model(r#"model = "mid-cheap", effort = "low""#)
         .replace("Pick the top model", "Pick Haiku");
     let script = format!("{DELEGATED_TIERS}{HAIKU}{turns}");
     for fix_subagents in [true, false] {

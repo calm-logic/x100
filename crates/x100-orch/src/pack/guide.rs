@@ -31,7 +31,7 @@ pub(super) fn guide(lead: bool, specs: bool) -> String {
     };
     let hard = crate::tools::HARD_INPUTS;
     format!(
-        "{who}\n\n{INBOX}\n\n{talk}\n\n{questions}\n\n{work}\n\n{DELEGATING}{pace}\n\n{tree} {TREE} {hard}\n\n{}\n\n{REVIEWED}{specs}\n\n{COMMENTS}\n\n{SERVERS}\n\n{EVIDENCE} {COVERAGE}\n\n{task} {TASK} {report}\n\n{SKILLS}\n\n{IDS}\n",
+        "{who}\n\n{INBOX}\n\n{talk}\n\n{questions}\n\n{work}\n\n{DELEGATING}\n\n{IMAGES}{pace}\n\n{tree} {TREE} {hard}\n\n{}\n\n{REVIEWED}{specs}\n\n{COMMENTS}\n\n{SERVERS}\n\n{EVIDENCE} {COVERAGE}\n\n{task} {TASK} {report}\n\n{SKILLS}\n\n{IDS}\n",
         sizing()
     )
 }
@@ -183,11 +183,20 @@ const DELEGATING: &str = "Delegating. Each `delegate` starts an agent on one pie
      resumable session. Start fresh when the work is of another kind, the earlier run went \
      wrong, or an independent view matters. A review is never a reuse. A reuse is refused as \
      busy while that agent has a run open, and nothing is queued: delegate fresh instead. To \
-     follow up on work still in review, `comment` on its task. No agent is pinned to a model: \
-     choose the models for a task you hand on with `models` on `delegate`, an ordered list of \
+     follow up on work still in review, `comment` on its task. Fix subagents overrides `models` \
+     with the builder's picked model. Otherwise choose with `models` on `delegate`, an ordered list of \
      model and effort pairs from ALLOWED HARNESSES & MODELS, one per harness you want used, \
      when the work needs particular ones; leave it out and the daemon chooses from the tier \
      below yours.";
+
+const IMAGES: &str = "Original images. When you need an original image generated, use x100's \
+     `delegate` to start a Codex subagent if CODEX IMAGE GENERATION lists a login. Try this \
+     before considering stock images. Give it the brief, output paths and instructions to use \
+     `image_gen`. Never use a native subagent for this. If you are the image subagent, do not \
+     delegate it again. Check that CODEX IMAGE GENERATION confirms your own Codex login, then \
+     use `image_gen` directly, save the images in your working directory and report their paths. \
+     Report a missing login, missing tool or failed generation as a blocker. Never ask the \
+     builder for an API key or other secret, use a paid fallback or silently substitute stock images.";
 
 const PACE: &str = "Pace. The builder waits for the whole result, so plan for elapsed time as \
      well as quality. When your part needs verifying, start an independent evaluator at the same \
