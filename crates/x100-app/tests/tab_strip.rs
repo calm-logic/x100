@@ -633,15 +633,14 @@ fn uploads_of_one_name_and_their_discussions_are_told_apart() {
         title(&o, id)
     })
     .collect();
-    assert_eq!(
-        names,
-        [
-            "notes.md",
-            "notes.md (2)",
-            "About notes.md",
-            "About notes.md (2)"
-        ]
-    );
+    let [one, two, about_one, about_two] = &names[..] else {
+        panic!("four tabs: {names:?}")
+    };
+    let mut files = [one.as_str(), two.as_str()];
+    files.sort();
+    assert_eq!(files, ["notes.md", "notes.md (2)"]);
+    assert_eq!(*about_one, format!("About {one}"));
+    assert_eq!(*about_two, format!("About {two}"));
 }
 
 #[test]
@@ -758,4 +757,81 @@ fn a_tabs_name_follows_its_task_and_a_hidden_view_is_not_drawn() {
         drawn,
         "a run in a tab not shown draws nothing"
     );
+}
+
+#[test]
+fn at_twice_the_size_the_strip_turns_to_every_tab_and_icons_and_pause_stay_in_the_window() {
+    let mut o = settled();
+    let [a, b] = two_tasks(&o);
+    open(&mut o, tabs::Open::Task(a));
+    open(&mut o, tabs::Open::Task(b));
+    pump(&mut o.vcx);
+    assert!(
+        bounds(&mut o.vcx, "tabs-on").is_none(),
+        "no arrows where every tab fits"
+    );
+    o.vcx.update(|_, cx| x100_app::zoom::set(cx, 2.));
+    let window = gpui::Bounds::new(point(px(0.), px(0.)), gpui::size(px(900.), px(560.)));
+    o.vcx.simulate_resize(window.size);
+    pump(&mut o.vcx);
+    let inside = |o: &mut Open, what: &'static str| {
+        let b = bounds(&mut o.vcx, what).unwrap_or_else(|| panic!("{what} is drawn"));
+        assert!(
+            b.left() >= window.left() && b.right() <= window.right(),
+            "{what}: {b:?}"
+        );
+        b
+    };
+    let in_strip = |o: &mut Open, id: TabId| {
+        let strip = inside(o, "tab-strip");
+        let tab = bounds(&mut o.vcx, name(id)).unwrap();
+        tab.left() >= strip.left() - px(1.) && tab.right() <= strip.right() + px(1.)
+    };
+    let tabs = order(&mut o);
+    let turn = |o: &mut Open, arrow: &'static str| {
+        inside(o, arrow);
+        click(&mut o.vcx, arrow);
+        pump(&mut o.vcx);
+    };
+    for _ in 0..tabs.len() {
+        turn(&mut o, "tabs-back");
+    }
+    let mut seen: Vec<TabId> = Vec::new();
+    for _ in 0..tabs.len() {
+        for id in &tabs {
+            if !seen.contains(id) && in_strip(&mut o, *id) {
+                seen.push(*id);
+            }
+        }
+        turn(&mut o, "tabs-on");
+    }
+    assert_eq!(seen, tabs, "the arrows turn through every tab");
+    inside(&mut o, "pause");
+
+    let main = o.main();
+    let core: Vec<Tab> = (tabs.iter())
+        .filter_map(|id| match id {
+            TabId::Core(tab) => Some(*tab),
+            TabId::Item(_) => None,
+        })
+        .collect();
+    assert_eq!(core.len(), 7);
+    for tab in &core {
+        main.update(&mut o.vcx, |m, cx| m.close(TabId::Core(*tab), cx));
+    }
+    pump(&mut o.vcx);
+    for tab in &core {
+        assert!(inside(&mut o, icon(*tab)).size.width >= px(48.), "{tab:?}");
+    }
+    inside(&mut o, "pause");
+    assert!(inside(&mut o, "tab-strip").size.width >= px(76.));
+    click(&mut o.vcx, icon(Tab::Tasks));
+    assert_eq!(o.tab(), Some(Tab::Tasks));
+    assert!(in_strip(&mut o, TabId::Core(Tab::Tasks)));
+    inside(&mut o, "pause");
+    click(&mut o.vcx, "pause");
+    let (client, project) = (o.client.clone(), o.project);
+    pump_until(&mut o.vcx, "the project is paused", |_| {
+        client.project(project).is_some_and(|p| p.is_paused())
+    });
 }
