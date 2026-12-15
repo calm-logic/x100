@@ -5,6 +5,37 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Desktop, terminal and Lead chat together (2026-12-15).** The combined checks below supersede the earlier
+  branch-only results. The release is 947a043c6. The only later change before the workspace run was a test in
+  d7f1f9f0a. The new daemon needs fresh project histories. It does not migrate the old post tool, thread rows or
+  harness cards.
+  - A collapsed action shows the distinct files it read. A scripted run read four files in five reads. The three
+    images wrapped below the summary and the brief opened in a tab. The gallery stepped between pictures and
+    Escape returned to the same chat. Restart kept the reads and the chat. The desktop reads the current file in
+    the original run or falls back to main. A preview is not an archive of earlier file contents.
+  - On Linux under WSL2, ten release sessions on X11 covered held keys, moving focus from selected text,
+    questions answered by another client, acknowledgement and restart, file previews, a three-task handoff,
+    WebKit links, the project picker and Settings at 200% zoom, and tab drag, close and restore. At 900 by 560
+    the Lead, Projects and Tabs panes share the window. Holding a digit for 2.4 seconds answered only the first
+    question. A hold that started on selected text answered neither.
+  - The Windows release connected through the WSL bridge and showed the inline gallery. WebView2 loaded two
+    pages and went back. A disposable upgrade refused replacement while a client was connected, accepted it
+    when idle and reopened the same source folder with an empty history.
+  - Three earlier live sessions used the approved provider budget. One answered once. One timed out. The third
+    recorded the builder's choice once and cleared the question, but the lead repeated the question in prose.
+    The tool result and guide now tell the lead to wait after asking. A scripted regression covers the change.
+    No further live calls were made. A late wait that cannot yet be matched to its result can delay publication
+    until the wait ends, up to four minutes by default.
+  - A refused-key card timed out once during an earlier workspace run. It did not recur in 35 repeats with the
+    original timing or 25 terminal repeats. The desktop test now waits for the refused connection to finish before
+    advancing the fake clock. The cause of the original miss remains unconfirmed.
+  - In the remote slow-ticker test WSL advanced the wall clock by 3.152 seconds relative to the stopwatch.
+    The simulated machine now uses a monotonic clock for this test. The original elapsed-time bounds held for
+    ten repeats. The separate clock-jump test also passed. Production timekeeping is unchanged.
+  - On WSL2 at d7f1f9f0a the locked workspace build, Clippy with warnings denied and formatting passed.
+    All 2,360 default tests, three documentation tests, 15 benchmarks and 28 disposable SSH server tests passed.
+    No test was skipped for a missing prerequisite. Ignored tests are outside these counts. Not verified on macOS.
+
 - **UI3: dynamic tabs, web pages in tabs, and only links coloured (2026-12-15).** On `t3/cd940d62` after 923536fa,
   by `brief-ui3.md` and the owner's words of that day (`PRODUCT.md`, "The app window").
   - Agents: an open run has an (x), and with no run selected the list takes the whole panel.
