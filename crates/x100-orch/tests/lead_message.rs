@@ -568,12 +568,16 @@ async fn what_an_unreported_reflection_wrote_is_in_no_chat_entry() {
         !s.reflections().is_empty() && s.open_reflection().is_none() && quiet(s)
     })
     .await;
-    for row in rows(&w, ThreadKind::Lead) {
-        assert!(!format!("{:?}", row.body).contains("Private"), "{row:?}");
-    }
-    let chat = format!("{:?}", w.state().chat());
-    assert!(chat.contains("stopped 3 times in a row"), "{chat}");
-    assert!(!chat.contains("Private"), "{chat}");
+    let state = w.state();
+    let task = state.reflections()[0].reflection.task;
+    let report = state.task(task).unwrap().state.report().unwrap();
+    assert!(
+        report.summary.contains("stopped 3 times in a row"),
+        "{report:?}"
+    );
+    assert!(!report.summary.contains("Private"), "{report:?}");
+    assert!(state.chat().is_empty(), "{:?}", state.chat());
+    assert_nothing_private(&w);
     w.orch.shutdown().await;
 }
 
