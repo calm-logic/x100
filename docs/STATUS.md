@@ -5,6 +5,17 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Questions wait in the order they were asked (2026-12-15).** Seen in the desktop app: Shipping was asked before
+  Carrier in the same millisecond, the stack showed Carrier first, and MCP's `send` with no id answered Shipping.
+  - `waiting()`, `waiting::open` and `waiting::inbox` sorted by time and then by message id, while
+    `open_questions()` reads the chat's order. All three now use `Waiting::sort_oldest_first`, which keeps
+    questions in the order asked under equal times and a clock set back. No stored shape changed.
+  - Held actions with equal times still sort by action id: their record holds a time and no place in the log.
+    Every client reads that one order, so they agree on it.
+  - Checked on Linux under WSL2 only, not verified on macOS: all tests of `x100-core` and `x100-client`, the unit
+    tests of `x100-mcp`, and clippy on the first two crates. Six of the seven new tests failed before the fix; the
+    seventh holds that a new question moves nothing already waiting. The terminal's and the app's tests were not
+    run on this branch, since the shared `x100d` was another build. The workspace checks are still to do.
 - **App crash and file links (2026-12-15).** Seen in the owner's Windows app at 26388daf.
   - Scrolling an opened run closed the app: the scroll handler called back into the list that was calling it, and
     gpui panicked ("RefCell already borrowed", `list.rs:609`, read from the crash dump and reproduced by

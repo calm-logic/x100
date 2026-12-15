@@ -2465,14 +2465,21 @@ changed with no migration.
 worked out from the folded state alone. Nothing about the list is stored, so a log an earlier build wrote shows its
 waiting items too. Each item has a kind, the record it concerns, since when, and what the builder can do about it
 (`Act`). `Key` tells two items apart across changes, so an item still waiting is the same item. Each kind leaves by
-a fact of the log, never by a mark the builder sets:
+a fact of the log, never by a mark the builder sets.
+
+Items sort by since when, then by key. Questions are the exception: they keep the order the project lead asked
+them, which is their order in the chat, when two have the same time or the clock was set back between them. A
+question sorts at the latest time of any open question asked up to it, so the order of everything else is by time
+and key alone, and a new question never moves what already waits. `since` still says what the clock read.
+`Waiting::sort_oldest_first` is this order for `waiting()`, `x100_client::waiting::open` and `inbox`, where it
+holds for each project's questions.
 
 | Kind | Made from | Leaves when | The builder can |
 |---|---|---|---|
 | Held action | An action in Held. | It is approved or denied. | Approve, Deny |
 | Merge to review | A held action whose request is a merge, held as the project's review setting says (R7). | It is approved or sent back. | Review, Approve, Send back |
 | Check could not run | A merge into main whose check command could not run or ran past its limit (R7). | The check runs again, the merge is sent back, or it is made again on a main that moved. | Review, Check again, Send back |
-| Question | The project lead's message to the builder that asks a written question and calls for a reply, or a message with an explicit structured question when question cards are available. Each is its own item, however many are open. | The builder answers it with a message in reply to it. Clients select the newest open question for an ordinary send; a new thread answers none. | Answer |
+| Question | The project lead's message to the builder that asks a written question and calls for a reply, or a message with an explicit structured question when question cards are available. Each is its own item, however many are open. | The builder answers it with a message in reply to it. Which one a message with no id answers is in [Decision cards](#decision-cards-prd-94); a new thread answers none. | Answer |
 | Budget reached | The project's budget stops turns. | The builder raises it past what was spent. | Raise the budget |
 | Stuck: no room | An agent waits for room and only a setting clears the wait: nothing it may run on is allowed, or nothing runs in its effort range (`RoomWait::Setting`). | Room is found, or the wait's reasons come to something that clears by itself or is an item of its own. | Look at the agent |
 | Stuck: waited too long | An agent that still waits for room after its wait's deadline fired, or after the watchdog told the agent of its parent run of the wait. Nothing is given up: its tasks stay in progress with it (the owner's rule of 2026-12-01, infrastructure never fails a task). Not listed while it is listed as "no room". | Room is found and its wait ends. | Look at the agent |
@@ -4805,8 +4812,8 @@ a decision with options needs a choice or nonempty text. Numeric shortcuts requi
 
 **The approval stack.** One list holds what waits for the builder to decide in the open project: held approvals,
 held merges and the lead's questions. `x100_client::stack::items` makes it from `waiting()`, in its order (oldest
-first, ties by key), keeping the `Held`, `Merge` and `Question` kinds, each with the acts `Waiting::acts` gives it.
-`stack::settle` says which item shows: the one selected while it is still open; when it leaves, the next open item
+first, questions as they were asked), keeping the `Held`, `Merge` and `Question` kinds, each with the acts
+`Waiting::acts` gives it. `stack::settle` says which item shows: the one selected while it is still open; when it leaves, the next open item
 after it, else the nearest before it; with none selected, the oldest; and something whenever any item waits. A new
 item never changes what is shown, only the count. `stack::shown`, `position`, `step` and `reply_target` read the
 list for both interfaces, and `stack::clip_middle` cuts a request of more than 4,000 characters to its first and

@@ -270,8 +270,8 @@ Each item is tagged:
 - **v1 (owner, 2026-11-29, PRD-94)** Decisions are cards above the composer. Each has a short header,
   the question, and two to four numbered options with labels and descriptions. The first may be recommended.
   Clicking a row or pressing its number sends its label as a reply to that question. Typing instead sends
-  `free-form: <text>`. Cards show oldest first, one at a time with a count, in the same stack as held actions
-  (Settings, below), and fold to reveal the chat.
+  `free-form: <text>`. Cards show in the order they were asked, one at a time with a count, in the same
+  stack as held actions (Settings, below), and fold to reveal the chat.
   Plain questions still work. The terminal shows the same numbered choices; MCP `inbox` includes them and
   `send` accepts `choice` or `message` with `in_reply_to`. Each open card counts separately in waiting marks
   and notifications. The project lead and leads are instructed to ask one decision per card with a recommendation.
