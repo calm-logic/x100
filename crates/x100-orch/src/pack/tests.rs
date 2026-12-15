@@ -299,6 +299,98 @@ fn a_reflection_is_given_the_builders_steering_comment() {
 }
 
 #[test]
+fn the_initial_context_lists_only_what_the_leads_first_input_gives_it() {
+    let (f, mut s) = scenario();
+    let clock = x100_core::time::FakeClock::new(f.log.last().unwrap().at);
+    let events = crate::reflect::started(&s, &clock, &Vec::new(), |_| {
+        Some(x100_core::signal::Trigger::Builder)
+    });
+    for (by, event) in events {
+        push(&mut s, &f, by, event);
+    }
+    let reflection = s.open_reflection().expect("a reflection").reflection.task;
+    let sent = |s: &mut ProjectState, item: u128, what: InboxItem| {
+        let event = x100_core::agent::AgentEvent::Delivered {
+            item: x100_core::id::InboxItemId::from_u128(item),
+            what,
+        };
+        let event = ProjectEvent::Agent {
+            agent: f.lead,
+            event,
+        };
+        push(s, &f, Actor::Daemon, event);
+    };
+    let comment = CommentId::from_u128(956);
+    push(
+        &mut s,
+        &f,
+        Actor::Builder,
+        ProjectEvent::Commented(Comment {
+            id: comment,
+            on: Target::Task(reflection),
+            by: Party::Builder,
+            body: "Think about the cache skill.".into(),
+            in_reply_to: None,
+            at: None,
+            mentions: vec![],
+            evidence: vec![],
+            attachments: vec![],
+        }),
+    );
+    let on = Target::Task(reflection);
+    sent(&mut s, 956, InboxItem::Comment { on, comment });
+    let for_ = Pack {
+        why: LeaseStart::Wake,
+        workspace: String::new(),
+        window_tokens: 200_000,
+        share_percent: 10,
+        connection_model: None,
+        allowed_models: String::new(),
+        cap: None,
+        task: None,
+    };
+    let initial = |s: &ProjectState| {
+        let history = history::History::default();
+        head_split(s, f.lead, &for_, None, None, None, &history).1
+    };
+    let given = |s: &ProjectState| {
+        let waiting = s.agent(f.lead).unwrap().inbox.waiting().collect();
+        s.taken_at_a_start(f.lead, waiting)
+    };
+    let message = x100_core::message::Message {
+        id: x100_core::id::MessageId::from_u128(957),
+        route: x100_core::message::Route::BuilderToLead,
+        body: "What colour is the footer?".into(),
+        attachments: vec![],
+        in_reply_to: None,
+        question: None,
+        written: None,
+    };
+    let what = InboxItem::Message {
+        message: message.id,
+    };
+    push(
+        &mut s,
+        &f,
+        Actor::Builder,
+        ProjectEvent::MessageSent(message),
+    );
+    sent(&mut s, 957, what);
+    let with_a_message = initial(&s);
+    let (_, inbox) = with_a_message
+        .split_once("YOUR INBOX, NOT YET HANDLED:")
+        .expect("the message waits");
+    assert!(inbox.contains("What colour is the footer?"), "{inbox}");
+    assert!(
+        !with_a_message.contains("Think about the cache skill."),
+        "{with_a_message}"
+    );
+    let public = given(&s);
+    assert!(public.contains(&x100_core::id::InboxItemId::from_u128(957)));
+    assert!(!public.contains(&x100_core::id::InboxItemId::from_u128(956)));
+}
+
+#[test]
 fn static_system_prompt_puts_shared_project_prefix_first_and_keeps_volatile_state_in_initial() {
     let (f, s) = scenario();
     let for_ = Pack {

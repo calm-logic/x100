@@ -14,8 +14,8 @@ pub use daemon::{
     BlockedRecord, CoolOffRecord, CredentialRecord, DaemonPart, DaemonState, ProjectEntry,
 };
 pub use project::{
-    Act, Denial, GrantRecord, Key, LeadWait, MergeStage, MergeView, Project, ProjectPart,
-    ProjectState, Rollup, StopRecord, Stuck, Waiting, WaitingKind, requested,
+    Act, Denial, GrantRecord, Key, LeadWait, LeadWaitCame, MergeStage, MergeView, Project,
+    ProjectPart, ProjectState, Rollup, StopRecord, Stuck, Waiting, WaitingKind, requested,
 };
 pub use records::{
     ActionRecord, AgentRecord, Answer, Approved, Candidate, CannotSee, ChatEntry, ChatItem,

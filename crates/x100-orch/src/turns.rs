@@ -241,9 +241,14 @@ fn unfinished(state: &ProjectState, agent: AgentId, lease: Lease, waited: bool) 
         Some(t) => a.open_tasks.contains(&t).then_some(t)?,
         None => state.current_task(agent)?.task.id,
     };
+    let reflection = state.reflection_of(task).is_some();
     let to_come = a.inbox.waiting().any(|i| {
         a.inbox.wakes(i)
-            && matches!(a.items.get(&i), Some(InboxItem::Task { task: t } | InboxItem::Raised { task: t } | InboxItem::Nudge { task: t, .. }) if *t == task)
+            && match a.items.get(&i) {
+                Some(InboxItem::Task { task: t } | InboxItem::Raised { task: t }) => *t == task,
+                Some(InboxItem::Nudge { task: t, .. }) => reflection && *t == task,
+                _ => false,
+            }
     });
     let answer_to_come = waited && a.inbox.has_waking_item();
     let steered = a.inbox.unread_steers(lease).next().is_some();

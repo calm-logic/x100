@@ -2,14 +2,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::action;
+use crate::action::{self, ActionState};
 use crate::comment::Target;
 use crate::event::Seq;
 use crate::fold::Answer;
-use crate::id::{ActionId, AgentId, InboxItemId, MessageId};
+use crate::id::{ActionId, AgentId, InboxItemId, JobId, MessageId};
 use crate::inbox::InboxItem;
+use crate::job::ProjectJob;
 use crate::message::Route;
-use crate::tool::ToolCall;
+use crate::tool::{JobRequest, ToolCall};
 use crate::wait::WaitEnd;
 
 use super::ProjectState;
@@ -46,7 +47,15 @@ struct WaitCall {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LeadWait {
     pub call: ToolCall,
-    pub held: bool,
+    pub came: LeadWaitCame,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeadWaitCame {
+    Pending,
+    Refused,
+    Observed,
+    Held,
 }
 
 enum Told {
@@ -95,7 +104,7 @@ impl LeadTurn {
     }
 
     fn written(&self, stored: Seq, waits_before: Option<usize>) -> Seq {
-        let wait = waits_before.and_then(|n| self.carried_out().nth(n));
+        let wait = waits_before.and_then(|n| self.waits.get(n));
         wait.map_or(stored, |w| stored.min(w.at))
     }
 
@@ -106,14 +115,23 @@ impl LeadTurn {
 
 impl ProjectState {
     pub fn lead_waits(&self) -> Vec<LeadWait> {
-        let carried_out = self.lead_turn.carried_out();
-        carried_out
-            .filter_map(|w| match &self.actions.get(&w.action)?.action.request {
-                action::Request::Tool { call, .. } => Some(LeadWait {
+        let waits = self.lead_turn.waits.iter();
+        waits
+            .filter_map(|w| {
+                let asked = self.actions.get(&w.action)?;
+                let action::Request::Tool { call, .. } = &asked.action.request else {
+                    return None;
+                };
+                let came = match (w.held, asked.state) {
+                    (Some(true), _) => LeadWaitCame::Held,
+                    (Some(false), _) => LeadWaitCame::Observed,
+                    (None, ActionState::Denied | ActionState::Failed) => LeadWaitCame::Refused,
+                    (None, _) => LeadWaitCame::Pending,
+                };
+                Some(LeadWait {
                     call: call.clone(),
-                    held: w.held == Some(true),
-                }),
-                _ => None,
+                    came,
+                })
             })
             .collect()
     }
@@ -169,7 +187,7 @@ impl ProjectState {
     }
 
     fn is_for_a_reflection(&self, agent: AgentId, item: InboxItemId) -> Option<bool> {
-        match self.told(agent, item, self.only_reflects(agent)) {
+        match self.told(agent, item) {
             Told::News(_) => Some(false),
             Told::Private => Some(true),
             Told::Nothing => None,
@@ -259,11 +277,10 @@ impl ProjectState {
         if !self.is_lead(agent) {
             return;
         }
-        let reflects = self.only_reflects(agent);
         let before = self.lead_turn.news.len();
         let mut private = false;
         for id in items {
-            match self.told(agent, *id, reflects) {
+            match self.told(agent, *id) {
                 Told::News(builder) => self.lead_turn.news.push(News {
                     read: at,
                     item: *id,
@@ -292,18 +309,66 @@ impl ProjectState {
         }
     }
 
-    fn told(&self, agent: AgentId, id: InboxItemId, reflects: bool) -> Told {
+    pub(super) fn lead_was_sent(&mut self, agent: AgentId, id: InboxItemId, item: &InboxItem) {
+        if self.is_lead(agent) && self.arrives_private(agent, item) {
+            self.lead_turn.private.insert(id);
+        }
+    }
+
+    pub fn hold_a_reflection(&self, agent: AgentId, items: &[InboxItemId]) -> bool {
+        let private = |i: &InboxItemId| self.is_for_a_reflection(agent, *i) == Some(true);
+        self.is_lead(agent) && items.iter().any(private)
+    }
+
+    fn arrives_private(&self, agent: AgentId, item: &InboxItem) -> bool {
+        match item {
+            InboxItem::TurnFailed { task, redoing, .. } if redoing.is_empty() => {
+                self.lead_turn.reflecting() || task.is_some_and(|t| self.reflection_of(t).is_some())
+            }
+            InboxItem::TurnFailed { redoing, .. } => self.hold_a_reflection(agent, redoing),
+            InboxItem::Message { message } => {
+                !self.is_from_the_builder(*message) && self.only_reflects(agent)
+            }
+            InboxItem::Job { job, .. } => {
+                self.only_reflects(agent) || self.is_scheduled_by_a_reflection(*job)
+            }
+            InboxItem::WaitEnded { .. } | InboxItem::NoRoom { .. } | InboxItem::Stuck { .. } => {
+                self.only_reflects(agent)
+            }
+            _ => false,
+        }
+    }
+
+    fn is_scheduled_by_a_reflection(&self, job: JobId) -> bool {
+        let Some(ProjectJob::Wake { note, .. }) = self.jobs.get(&job).map(|j| &j.job.does) else {
+            return false;
+        };
+        self.actions.values().filter(|a| a.reflects).any(|a| {
+            matches!(
+                &a.action.request,
+                action::Request::Tool {
+                    call: ToolCall::Schedule {
+                        does: JobRequest::Wake { note: asked, .. },
+                        ..
+                    },
+                    ..
+                } if asked == note
+            )
+        })
+    }
+
+    fn told(&self, agent: AgentId, id: InboxItemId) -> Told {
         match self.agents.get(&agent).and_then(|a| a.items.get(&id)) {
             Some(InboxItem::Message { message }) if self.is_from_the_builder(*message) => {
                 Told::News(vec![*message])
             }
             Some(InboxItem::Unanswered { messages, .. }) => Told::News(messages.clone()),
-            Some(
-                InboxItem::Nudge { task, .. }
-                | InboxItem::TurnFailed {
-                    task: Some(task), ..
-                },
-            ) if self.reflection_of(*task).is_some() => Told::Private,
+            Some(InboxItem::Nudge { task, .. }) if self.reflection_of(*task).is_some() => {
+                Told::Private
+            }
+            Some(InboxItem::TurnFailed { .. }) if self.lead_turn.private.contains(&id) => {
+                Told::Private
+            }
             None
             | Some(
                 InboxItem::Nudge { .. }
@@ -342,7 +407,7 @@ impl ProjectState {
                 | InboxItem::WaitEnded { .. }
                 | InboxItem::NoRoom { .. }
                 | InboxItem::Stuck { .. },
-            ) if !reflects && !self.lead_turn.private.contains(&id) => Told::News(Vec::new()),
+            ) if !self.lead_turn.private.contains(&id) => Told::News(Vec::new()),
             Some(_) => Told::Private,
         }
     }

@@ -258,12 +258,17 @@ impl Actor_ {
         match self.record(entry).await {
             Recorded::Duplicate => return,
             Recorded::Stored(row) if own => {
-                let asks = self.turn.as_ref().is_some_and(|t| t.prose.waits_open());
+                let asks = self
+                    .turn
+                    .as_ref()
+                    .is_some_and(|t| t.prose.asks_for_the_waits(&row));
                 let waits = match asks {
                     true => self.read(ProjectState::lead_waits).await,
                     false => Vec::new(),
                 };
                 let before = self.turn.as_mut().and_then(|t| t.prose.saw(&row, &waits));
+                self.say_before_a_wait(before).await;
+                let before = self.turn.as_mut().and_then(|t| t.prose.waited(&waits));
                 self.say_before_a_wait(before).await;
             }
             Recorded::Stored(_) | Recorded::Failed => {}
