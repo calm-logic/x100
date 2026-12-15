@@ -12,10 +12,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     questions in the order asked under equal times and a clock set back. No stored shape changed.
   - Held actions with equal times still sort by action id: their record holds a time and no place in the log.
     Every client reads that one order, so they agree on it.
-  - Checked on Linux under WSL2 only, not verified on macOS: all tests of `x100-core` and `x100-client`, the unit
-    tests of `x100-mcp`, and clippy on the first two crates. Six of the seven new tests failed before the fix; the
-    seventh holds that a new question moves nothing already waiting. The terminal's and the app's tests were not
-    run on this branch, since the shared `x100d` was another build. The workspace checks are still to do.
+  - Six of seven new tests failed before the fix. The seventh checks that asking a question leaves earlier items
+    in place. On WSL2 at 52a671f8, the workspace build, all 2,021 selected tests, three doctests, clippy with warnings
+    denied and formatting passed. No missing prerequisites. Clippy needed a clean rebuild of x100-core after changing
+    branches. In the desktop, both choosing and typing answered Shipping alone, with Carrier still open after restart.
+    Another client answering while the builder types can still redirect that draft. Not verified on macOS.
 - **App crash and file links (2026-12-15).** Seen in the owner's Windows app at 26388daf.
   - Scrolling an opened run closed the app: the scroll handler called back into the list that was calling it, and
     gpui panicked ("RefCell already borrowed", `list.rs:609`, read from the crash dump and reproduced by
