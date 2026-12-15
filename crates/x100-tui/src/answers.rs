@@ -178,7 +178,7 @@ impl App {
         let yes = text.eq_ignore_ascii_case("y") || text.eq_ignore_ascii_case("yes");
         match then {
             Then::NewProjectDir => {}
-            Then::AttachPath(to) => self.upload(project, to, &text),
+            Then::AttachPath(to, draft) => self.upload(project, to, draft, &text),
             Then::ProjectBudget => match parse_money(&text) {
                 Some(m) => self.change(project, SettingChange::Budget(m)),
                 None => self.fail("That is not an amount of dollars"),

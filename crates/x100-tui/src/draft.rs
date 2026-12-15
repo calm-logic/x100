@@ -4,7 +4,7 @@ use x100_core::fold::ProjectState;
 use x100_core::id::{MessageId, ProjectId};
 use x100_core::time::Timestamp;
 
-use crate::app::{App, Tab};
+use crate::app::{App, Tab, Then};
 use crate::input::Input;
 use crate::msg::Msg;
 use crate::page::clip;
@@ -135,9 +135,10 @@ impl App {
     }
 
     pub(crate) fn edit_draft(&mut self, change: impl FnOnce(&mut Draft)) {
-        let on_screen = self.on_screen();
+        let (on_screen, now) = (self.on_screen(), self.clock.now());
         if let Some(d) = self.drafts_mut() {
             d.open.edit(on_screen, change);
+            d.bring_back(now);
         }
     }
 
@@ -250,16 +251,24 @@ impl App {
         }
     }
 
-    pub(crate) fn upload(&mut self, project: ProjectId, to: To, path: &str) {
-        let fresh = self.fresh_token();
+    pub(crate) fn choose_file(&mut self) {
+        let (to, fresh) = (self.addressee(), self.fresh_token());
+        let Some(d) = self.drafts_mut() else { return };
+        let token = *d.open.token.get_or_insert(fresh);
+        self.ask("File to attach (a path)", Then::AttachPath(to, token));
+    }
+
+    pub(crate) fn upload(&mut self, project: ProjectId, to: To, token: u64, path: &str) {
         let drafts = self.drafts.entry(project).or_default();
-        if drafts.open.to.is_some_and(|open| open != to) {
-            let open = std::mem::take(&mut drafts.open);
+        if drafts.open.token != Some(token) {
+            let chosen_in = Draft {
+                token: Some(token),
+                ..Draft::default()
+            };
+            let open = std::mem::replace(&mut drafts.open, chosen_in);
             drafts.waiting.insert(0, open);
         }
-        let draft = &mut drafts.open;
-        let token = *draft.token.get_or_insert(fresh);
-        draft.edit(to, |d| d.uploading += 1);
+        drafts.open.edit(to, |d| d.uploading += 1);
         let path = std::path::PathBuf::from(path);
         let (client, tx) = (self.client.clone(), self.tx.clone());
         self.handle.spawn(async move {

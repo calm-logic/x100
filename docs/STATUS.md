@@ -14,9 +14,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     with the same content in between left their file without bytes. Bytes are now stored and removed only under it.
   - Tests: five new ones in `drafts` of `x100-tui` hold an upload open with a named pipe or refuse a send, and failed
     on the old code; a sixth covers a file chosen for one question while an answer to another comes back. A seventh,
-    for that file failing to upload, and its one-line fix in `App::uploaded` were added after the runs below and have
-    not been compiled or run. Two in `x100-orch` `uploads` remove the upload while the other writer waits at the
-    lock, and failed with the old order.
+    for that file failing to upload, and its one-line fix in `App::uploaded` were added after the runs below. So were
+    two more fixes with a test each: a file chosen for a new message joined a refused one to the same addressee that
+    came back while its path was typed, and a refused draft stayed hidden when the text typed since was erased. None
+    of these three has been compiled or run. Two in `x100-orch` `uploads` remove the upload while the other writer
+    waits at the lock, and failed with the old order.
   - Checked on Linux under WSL2 only, not verified on macOS: all tests of `x100-tui`, the unit tests, `evidence` and
     `merge_review` of `x100-orch`, `attachments` and `protocol` of `x100d`, the upload tests of `x100-mcp`, and clippy
     on `x100-orch` and `x100-tui`.
