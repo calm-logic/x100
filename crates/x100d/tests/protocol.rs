@@ -3,13 +3,15 @@ mod common;
 use std::time::Duration;
 
 use common::*;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use x100_client::{Change, Client, ClientError, Options};
 use x100_core::event::ProjectEvent;
 use x100_core::id::{ProjectId, RunId};
 use x100_core::message::{Message as ChatMessage, Route};
 use x100_core::party::Actor;
+use x100_core::testing::START;
+use x100_core::thread::{ItemBody, NewThreadItem, Pos, ThreadAddress};
 use x100_proto::*;
 
 struct Local {
@@ -318,6 +320,120 @@ async fn a_subscriber_that_lags_is_cut_off_and_resumes_without_a_gap() {
         }
     }
     assert_eq!(state, log.state());
+    d.finish().await;
+}
+
+async fn seed_thread_refresh(d: &Local, project: ProjectId, backlog: usize) -> Pos {
+    let store = d.handle.project_store(project).unwrap();
+    tokio::task::spawn_blocking(move || {
+        let mut last = Pos(0);
+        for n in 0..=backlog {
+            let text = if n == 0 {
+                "x".repeat(2_000_000)
+            } else {
+                n.to_string()
+            };
+            let row = NewThreadItem::for_lead(
+                format!("post:{n}"),
+                None,
+                None,
+                "builder",
+                START,
+                ItemBody::Text { text },
+            );
+            last = store.threads.upsert(row).unwrap().1.position;
+        }
+        last
+    })
+    .await
+    .unwrap()
+}
+
+fn thread_refresh(project: ProjectId) -> SubscribeThread {
+    SubscribeThread {
+        project,
+        thread: ThreadAddress::lead(),
+        after: Some(Pos(1)),
+        refresh: vec![Pos(1)],
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_slow_thread_refresh_response_cannot_make_the_backlog_lag_before_it_starts() {
+    let d = Local::start(|c| {
+        c.queue_capacity = 1;
+        c.lag_after = Duration::from_millis(300);
+    })
+    .await;
+    let client = d.client().await;
+    let project = create_project(&client, &d.env, "slow-thread").await;
+    let last = seed_thread_refresh(&d, project, 1_000).await;
+
+    let mut raw = Raw::connect(&d.env).await;
+    raw.hello().await;
+    let id = raw.send(thread_refresh(project)).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let (answer, notices) = raw.answer(&id).await;
+    assert!(notices.is_empty());
+    let sub = answer.into_result::<SubscribeThread>().unwrap();
+    assert_eq!(sub.refreshed.len(), 1);
+    assert_eq!(sub.refreshed[0].position, Pos(1));
+    let mut cursor = Pos(1);
+    while cursor < last {
+        let Message::Notice(Notice::ThreadRows(batch)) = raw.read().await.unwrap() else {
+            panic!("expected backlog rows after the refresh");
+        };
+        assert_eq!(batch.subscription, sub.subscription);
+        for row in batch.rows {
+            assert_eq!(row.position, Pos(cursor.0 + 1));
+            cursor = row.position;
+        }
+    }
+    d.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stalled_thread_refresh_response_closes_both_halves_of_the_connection() {
+    let subscribe_response_timeout = Duration::from_secs(1);
+    let d = Local::start(|c| {
+        c.queue_capacity = 1;
+        c.lag_after = Duration::from_millis(100);
+        c.subscribe_response_timeout = subscribe_response_timeout;
+    })
+    .await;
+    let client = d.client().await;
+    let project = create_project(&client, &d.env, "stalled-thread").await;
+    seed_thread_refresh(&d, project, 2).await;
+
+    let mut raw = Raw::connect(&d.env).await;
+    raw.hello().await;
+    raw.call(Subscribe { resume: None }).await.unwrap();
+    let id = raw.send(thread_refresh(project)).await;
+    let mut reader = raw.lines.into_inner();
+    let start = tokio::time::timeout(WAIT, reader.fill_buf())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(start.starts_with(b"{"));
+    tokio::time::sleep(2 * subscribe_response_timeout).await;
+
+    let mut partial = Vec::new();
+    tokio::time::timeout(Duration::from_secs(3), reader.read_to_end(&mut partial))
+        .await
+        .expect("the server closed the socket")
+        .unwrap();
+    let last_line = partial.rsplit(|byte| *byte == b'\n').next().unwrap();
+    let id = serde_json::to_string(&id).unwrap();
+    let response = format!(r#"{{"jsonrpc":"2.0","id":{id},"result":{{"#);
+    assert!(
+        last_line.starts_with(response.as_bytes()) && last_line.len() < 2_000_000,
+        "the response should be cut off mid-line"
+    );
+    assert!(
+        raw.write.write_all(b"\n").await.is_err(),
+        "the server also stopped reading"
+    );
+    assert!(client.request(GetDaemon {}).await.is_ok());
     d.finish().await;
 }
 

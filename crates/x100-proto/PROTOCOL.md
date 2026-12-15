@@ -695,7 +695,7 @@ Errors: not_found
 
 ### `threads.subscribe`
 
-Follows a thread: the rows after `after` are notified first, then new or updated rows as `thread_items` gains them, with none missed or repeated.
+Follows a thread: the rows after `after` are notified first, then new or updated rows as `thread_items` gains them. The result returns current rows at the requested `refresh` positions at or before `after`, from the same snapshot as the backlog.
 
 Params type `SubscribeThread`, result type `ThreadSubscribed`.
 
@@ -703,10 +703,13 @@ Errors: not_found
 
 ```json params
 {
+  "after": 42,
   "project": "prj_01M74XBRM00000000000000001",
+  "refresh": [
+    41
+  ],
   "thread": {
     "agent": "agt_01M74XBRM00000000000000002",
-    "call": "toolu_01",
     "run": "run_01M74XBRM00000000000000004"
   }
 }
@@ -718,25 +721,39 @@ Errors: not_found
     "capture": {
       "type": "whole"
     },
-    "description": "Find where the log is read",
     "effort": "medium",
-    "ended": 1794387640000,
-    "entries": 9,
+    "entries": 41,
     "harness": "hns_01M74XBRM00000000000000003",
-    "how": "completed",
     "key": {
       "agent": "agt_01M74XBRM00000000000000002",
-      "call": "toolu_01",
       "run": "run_01M74XBRM00000000000000004"
     },
-    "kind": "Explore",
     "model": "claude-sonnet-5-5",
-    "run": "run_297R22BPBNZE150MX02NVQJWKT",
+    "run": "run_01M74XBRM00000000000000004",
     "started": 1794387620000,
-    "state": "ended",
+    "state": "running",
     "task": "tsk_01M74XBRM00000000000000005",
-    "terminal": false
+    "terminal": true
   },
+  "refreshed": [
+    {
+      "agent_id": "agt_01M74XBRM00000000000000002",
+      "at": 1794387630000,
+      "author": "agt_01M74XBRM00000000000000002",
+      "body": {
+        "text": "Reading the migration first.",
+        "type": "thinking"
+      },
+      "item_id": "msg_41",
+      "lease": "run_01M74XBRM00000000000000004/1",
+      "position": 41,
+      "run_id": "run_01M74XBRM00000000000000004",
+      "streaming": false,
+      "thread": "agt_01M74XBRM00000000000000002/run_01M74XBRM00000000000000004",
+      "thread_kind": "run",
+      "visibility": "run_private"
+    }
+  ],
   "subscription": 4
 }
 ```
@@ -3017,14 +3034,14 @@ Every event after the snapshot follows as a notification, in order, once. The ne
 {"jsonrpc":"2.0","method":"events.event","params":{"envelope":{"at":1794387603000,"by":"builder","event":{"file_added":{"added_by":"builder","attached_to":"msg_01M74XBTJG0000000000000002","evidence":null,"hash":"sha256:sketch","id":"fil_01M74XBTJG0000000000000003","media_type":"image/png","name":"sketch.png","size":48213}},"seq":3},"log":"project","project":"prj_01M74XBRM00000000000000001","subscription":1}}
 ```
 
-The builder opens an agent. The client follows its thread from the start. The same connection carries both subscriptions.
+The client resumes an agent thread after row 42 and asks for the current row 41. The same connection carries both subscriptions.
 
 ```json client
-{"jsonrpc":"2.0","id":3,"method":"threads.subscribe","params":{"project":"prj_01M74XBRM00000000000000001","thread":{"agent":"agt_01M74XBRM00000000000000001","run":"run_01M74XBRM00000000000000004"}}}
+{"jsonrpc":"2.0","id":3,"method":"threads.subscribe","params":{"after":42,"project":"prj_01M74XBRM00000000000000001","refresh":[41],"thread":{"agent":"agt_01M74XBRM00000000000000002","run":"run_01M74XBRM00000000000000004"}}}
 ```
 
 ```json daemon
-{"jsonrpc":"2.0","id":3,"result":{"info":{"capture":{"type":"whole"},"description":"Find where the log is read","effort":"medium","ended":1794387640000,"entries":9,"harness":"hns_01M74XBRM00000000000000003","how":"completed","key":{"agent":"agt_01M74XBRM00000000000000002","call":"toolu_01","run":"run_01M74XBRM00000000000000004"},"kind":"Explore","model":"claude-sonnet-5-5","run":"run_297R22BPBNZE150MX02NVQJWKT","started":1794387620000,"state":"ended","task":"tsk_01M74XBRM00000000000000005","terminal":false},"subscription":4}}
+{"jsonrpc":"2.0","id":3,"result":{"info":{"capture":{"type":"whole"},"effort":"medium","entries":41,"harness":"hns_01M74XBRM00000000000000003","key":{"agent":"agt_01M74XBRM00000000000000002","run":"run_01M74XBRM00000000000000004"},"model":"claude-sonnet-5-5","run":"run_01M74XBRM00000000000000004","started":1794387620000,"state":"running","task":"tsk_01M74XBRM00000000000000005","terminal":true},"refreshed":[{"agent_id":"agt_01M74XBRM00000000000000002","at":1794387630000,"author":"agt_01M74XBRM00000000000000002","body":{"text":"Reading the migration first.","type":"thinking"},"item_id":"msg_41","lease":"run_01M74XBRM00000000000000004/1","position":41,"run_id":"run_01M74XBRM00000000000000004","streaming":false,"thread":"agt_01M74XBRM00000000000000002/run_01M74XBRM00000000000000004","thread_kind":"run","visibility":"run_private"}],"subscription":4}}
 ```
 
 ```json daemon

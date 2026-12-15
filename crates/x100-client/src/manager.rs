@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::sync::{mpsc, oneshot};
+use x100_core::thread::ThreadItem;
 use x100_proto::{
     BUILD, Call, ClosedBecause, ErrorCode, EventNotice, Hello, Id, Message, Method, Mismatch,
     Notice, PROTOCOL_VERSION, Request, Response, Subscribe, SubscribeTerminal, SubscribeThread,
@@ -33,9 +34,7 @@ struct Conn {
     next_id: u64,
     events: Option<SubscriptionId>,
     follows: HashMap<SubscriptionId, u64>,
-    resync: bool,
     lagged: bool,
-    shutdown: bool,
     lagged_follows: Vec<u64>,
 }
 
@@ -233,9 +232,7 @@ impl Manager {
             next_id: 0,
             events: None,
             follows: HashMap::new(),
-            resync: false,
             lagged: false,
-            shutdown: false,
             lagged_follows: Vec::new(),
         };
         let allow_replace = ready.is_some();
@@ -284,17 +281,27 @@ impl Manager {
             let _ = r.send(Ok(()));
         }
         loop {
+            if self.catch_up(&mut conn).await.is_err() {
+                return conn.lose();
+            }
             tokio::select! {
-                line = conn.lines.next_line() => match line {
-                    Ok(Some(line)) => self.on_line(&mut conn, &line),
-                    _ => return conn.lose(),
-                },
+                line = conn.lines.next_line() => {
+                    let Ok(Some(line)) = line else { return conn.lose() };
+                    if self.on_line(&mut conn, &line).is_err() {
+                        return conn.lose();
+                    }
+                }
                 cmd = self.cmds.recv() => match cmd {
                     None | Some(Cmd::Close) => return End::Closed,
                     Some(Cmd::Reconnect) => return conn.lose(),
                     Some(Cmd::Follow { target, reply }) => {
                         let id = self.add_follower(target);
                         let subscribed = self.subscribe_follower(&mut conn, id).await;
+                        if matches!(subscribed, Err(ClientError::Disconnected)) {
+                            self.followers.remove(&id);
+                            let _ = reply.send(Err(ClientError::Disconnected));
+                            return conn.lose();
+                        }
                         let _ = reply.send(match subscribed {
                             Ok(()) if self.followers.contains_key(&id) => Ok(id),
                             Ok(()) => Err(ClientError::Rpc(x100_proto::RpcError::new(
@@ -306,26 +313,13 @@ impl Manager {
                     }
                     Some(cmd) => self.on_command(&mut conn, cmd),
                 },
-            }
-            if conn.shutdown {
-                return conn.lose();
-            }
-            if conn.resync {
-                self.shared.have_snapshot.store(false, Ordering::SeqCst);
-                return conn.lose();
-            }
-            if let Err(e) = self.catch_up(&mut conn).await {
-                if matches!(e, ClientError::Closed) {
-                    return End::Closed;
-                }
-                return conn.lose();
+                () = std::future::ready(()), if conn.lagged || !conn.lagged_follows.is_empty() => {},
             }
         }
     }
 
     async fn catch_up(&mut self, conn: &mut Conn) -> Result<(), ClientError> {
-        if conn.lagged {
-            conn.lagged = false;
+        if std::mem::take(&mut conn.lagged) {
             self.subscribe_events(conn).await?;
         }
         for id in std::mem::take(&mut conn.lagged_follows) {
@@ -416,16 +410,15 @@ impl Manager {
                 open_lead_rows,
                 ..
             }) => {
-                let after = match open_lead_rows.as_ref().and_then(|rows| rows.first()) {
-                    Some(first) => first.0.checked_sub(1).map(x100_core::thread::Pos),
-                    None => *last,
-                };
                 let request = SubscribeThread {
                     project: *project,
                     thread: thread.clone(),
-                    after,
+                    after: *last,
+                    refresh: open_lead_rows.iter().flatten().copied().collect(),
                 };
-                self.rpc(conn, request).await.map(|done| done.subscription)
+                self.rpc(conn, request)
+                    .await
+                    .map(|done| (done.subscription, done.refreshed))
             }
             Some(Target::Terminal {
                 project,
@@ -439,12 +432,15 @@ impl Manager {
                     generation: Some(lease.generation),
                     after: *last,
                 };
-                self.rpc(conn, request).await.map(|done| done.subscription)
+                self.rpc(conn, request)
+                    .await
+                    .map(|done| (done.subscription, Vec::new()))
             }
         };
         match subscribed {
-            Ok(subscription) => {
+            Ok((subscription, refreshed)) => {
                 conn.follows.insert(subscription, id);
+                self.thread_rows(id, refreshed);
                 Ok(())
             }
             Err(ClientError::Rpc(e)) if e.code == ErrorCode::NotFound => {
@@ -456,6 +452,29 @@ impl Manager {
                 Err(ClientError::Rpc(e))
             }
             Err(e) => Err(e),
+        }
+    }
+
+    fn thread_rows(&mut self, id: u64, rows: Vec<ThreadItem>) {
+        let Some(Target::Thread {
+            last,
+            open_lead_rows,
+            items,
+            ..
+        }) = self.followers.get_mut(&id)
+        else {
+            return;
+        };
+        for row in rows {
+            *last = Some(last.map_or(row.position, |prev| prev.max(row.position)));
+            if let Some(open) = open_lead_rows {
+                if row.streaming {
+                    open.insert(row.position);
+                } else {
+                    open.remove(&row.position);
+                }
+            }
+            let _ = items.send((*last, row));
         }
     }
 
@@ -477,7 +496,7 @@ impl Manager {
                 biased;
                 answer = &mut rx => break answer.map_err(|_| ClientError::Disconnected)??,
                 line = conn.lines.next_line() => match line {
-                    Ok(Some(line)) => self.on_line(conn, &line),
+                    Ok(Some(line)) => self.on_line(conn, &line)?,
                     _ => return Err(ClientError::Disconnected),
                 },
             }
@@ -505,7 +524,7 @@ impl Manager {
         }
     }
 
-    fn on_line(&mut self, conn: &mut Conn, line: &str) {
+    fn on_line(&mut self, conn: &mut Conn, line: &str) -> Result<(), ClientError> {
         match Message::parse(line) {
             Ok(Message::Response(Response {
                 id: Some(Id::Number(id)),
@@ -515,12 +534,18 @@ impl Manager {
                     let _ = reply.send(outcome.map_err(ClientError::Rpc));
                 }
             }
-            Ok(Message::Notice(notice)) => self.on_notice(conn, notice),
-            Err(_) | Ok(_) => conn.resync = true,
+            Ok(Message::Notice(notice)) => return self.on_notice(conn, notice),
+            Err(_) | Ok(_) => return Err(self.resync()),
         }
+        Ok(())
     }
 
-    fn on_notice(&mut self, conn: &mut Conn, notice: Notice) {
+    fn resync(&self) -> ClientError {
+        self.shared.have_snapshot.store(false, Ordering::SeqCst);
+        ClientError::Disconnected
+    }
+
+    fn on_notice(&mut self, conn: &mut Conn, notice: Notice) -> Result<(), ClientError> {
         match notice {
             Notice::Event(event) => {
                 let (sub, change) = {
@@ -531,7 +556,7 @@ impl Manager {
                             envelope,
                         } => {
                             if Some(subscription) != conn.events {
-                                return;
+                                return Ok(());
                             }
                             let applied = state.daemon.apply(&envelope);
                             if applied.is_ok()
@@ -548,7 +573,7 @@ impl Manager {
                             envelope,
                         } => {
                             if Some(subscription) != conn.events {
-                                return;
+                                return Ok(());
                             }
                             let fresh = !state.projects.contains_key(&project);
                             let result =
@@ -566,29 +591,12 @@ impl Manager {
                 let _ = sub;
                 match change {
                     Ok(change) => self.announce(change),
-                    Err(_) => conn.resync = true,
+                    Err(_) => return Err(self.resync()),
                 }
             }
             Notice::ThreadRows(t) => {
-                let local = conn.follows.get(&t.subscription);
-                if let Some(Target::Thread {
-                    last,
-                    open_lead_rows,
-                    items,
-                    ..
-                }) = local.and_then(|l| self.followers.get_mut(l))
-                {
-                    for row in t.rows {
-                        *last = Some(last.map_or(row.position, |prev| prev.max(row.position)));
-                        if let Some(open) = open_lead_rows {
-                            if row.streaming {
-                                open.insert(row.position);
-                            } else {
-                                open.remove(&row.position);
-                            }
-                        }
-                        let _ = items.send((*last, row));
-                    }
+                if let Some(&id) = conn.follows.get(&t.subscription) {
+                    self.thread_rows(id, t.rows);
                 }
             }
             Notice::TerminalChunk(t) => {
@@ -606,16 +614,17 @@ impl Manager {
                     conn.events = None;
                     match closed.because {
                         ClosedBecause::Lagged => conn.lagged = true,
-                        ClosedBecause::Shutdown => conn.shutdown = true,
+                        ClosedBecause::Shutdown => return Err(ClientError::Disconnected),
                     }
                 } else if let Some(local) = conn.follows.remove(&closed.subscription) {
                     match closed.because {
                         ClosedBecause::Lagged => conn.lagged_follows.push(local),
-                        ClosedBecause::Shutdown => conn.shutdown = true,
+                        ClosedBecause::Shutdown => return Err(ClientError::Disconnected),
                     }
                 }
             }
         }
+        Ok(())
     }
 }
 

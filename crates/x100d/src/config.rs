@@ -10,6 +10,7 @@ pub const MAX_LINE: usize = 16 * 1024 * 1024;
 pub const QUEUE_CAPACITY: usize = 4096;
 
 pub const LAG_AFTER: std::time::Duration = std::time::Duration::from_secs(10);
+pub const SUBSCRIBE_RESPONSE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 pub const UPGRADE_CHECK: std::time::Duration = std::time::Duration::from_secs(30);
 
 pub const DATA_DIR_ENV: &str = "X100_DATA_DIR";
@@ -69,6 +70,7 @@ pub struct Config {
     pub max_line: usize,
     pub queue_capacity: usize,
     pub lag_after: std::time::Duration,
+    pub subscribe_response_timeout: std::time::Duration,
     pub clock: Arc<dyn Clock>,
     pub fake_clock: Option<FakeClock>,
     pub wait_hold: std::time::Duration,
@@ -104,6 +106,7 @@ impl Config {
             max_line: MAX_LINE,
             queue_capacity: QUEUE_CAPACITY,
             lag_after: LAG_AFTER,
+            subscribe_response_timeout: SUBSCRIBE_RESPONSE_TIMEOUT,
             clock: Arc::new(SystemClock),
             fake_clock: None,
             wait_hold: x100_orch::WAIT_HOLD,

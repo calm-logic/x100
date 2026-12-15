@@ -1155,8 +1155,9 @@ say whether its teams climb better than a lone agent or a team that never change
 - **v1 (owner, 2026-12-15)** Clicking the yellow desktop status orb scrolls the chat to the oldest open card
   that still needs attention or opens the dock when only dock items need attention. Clicking a green or grey
   orb selects the project. A harness card has an Acknowledge alert button. The open card stays in chat and
-  shows that it was acknowledged. This device remembers that choice for this project and harness across
-  restarts and retries with the same reason, including when the project allows the still-blocked harness again.
+  shows that it was acknowledged. This device remembers that choice for this project across restarts and
+  retries with the same reason. For a login refusal, this also holds when the project switches between
+  connections on the still-blocked login or allows it again.
   A change of reason or a block after recovery needs its own acknowledgement, including when it happens
   while the app is closed or disconnected. A payment alert names
   the account, for example "the login at ~/.codex was refused for payment (out of credit or HTTP 402)", gives

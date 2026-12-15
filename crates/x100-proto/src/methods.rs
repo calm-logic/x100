@@ -140,7 +140,8 @@ methods! {
     OpenNeeds, "needs.open", OpenNeeds => NeedList, [NotFound];
 
     /// Follows a thread: the rows after `after` are notified first, then new or updated rows as
-    /// `thread_items` gains them, with none missed or repeated.
+    /// `thread_items` gains them. The result returns current rows at the requested `refresh`
+    /// positions at or before `after`, from the same snapshot as the backlog.
     SubscribeThread, "threads.subscribe", SubscribeThread => ThreadSubscribed, [NotFound];
 
     /// Reads a page of a run's terminal, after a position. Each lease generation of the run has its
