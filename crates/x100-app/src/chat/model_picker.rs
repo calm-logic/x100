@@ -5,7 +5,7 @@ use crate::zoom::px;
 use gpui::{
     AnyElement, Bounds, Context, Entity, EventEmitter, Focusable, FontWeight, Image, ImageFormat,
     ObjectFit, PathBuilder, Pixels, Rgba, Subscription, Window, canvas, div, img, point,
-    prelude::*, rgb,
+    prelude::*,
 };
 use x100_core::effort::Effort;
 use x100_core::fold::{DaemonState, ProjectState};
@@ -484,7 +484,7 @@ pub fn provider_icon(provider: &ProviderGroup, size: f32, active: bool) -> AnyEl
     let dim = |c: Rgba| -> Rgba { if active { c } else { Rgba { a: 0.72, ..c } } };
     match provider {
         ProviderGroup::ClaudeCode => {
-            let color = dim(rgb(0xd97757));
+            let color = dim(theme::text());
             div()
                 .flex_none()
                 .size(px(size))
@@ -520,7 +520,7 @@ pub fn provider_icon(provider: &ProviderGroup, size: f32, active: bool) -> AnyEl
                 .into_any_element()
         }
         ProviderGroup::Codex => {
-            let color = dim(rgb(0xe5e5ea));
+            let color = dim(theme::text());
             div()
                 .flex_none()
                 .size(px(size))
@@ -604,16 +604,7 @@ fn antigravity_svg() -> Arc<Image> {
     static SVG: OnceLock<Arc<Image>> = OnceLock::new();
     Arc::clone(SVG.get_or_init(|| {
         const BYTES: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
-  <defs>
-    <linearGradient id="ag" x1="12%" y1="88%" x2="88%" y2="28%">
-      <stop offset="0%" stop-color="#34A853"/>
-      <stop offset="28%" stop-color="#FBBC05"/>
-      <stop offset="52%" stop-color="#EA4335"/>
-      <stop offset="76%" stop-color="#4285F4"/>
-      <stop offset="100%" stop-color="#4285F4"/>
-    </linearGradient>
-  </defs>
-  <path fill="url(#ag)" d="M19.94 20.59c1.09.82 2.73.27 1.23-1.23C16.67 15 17.62 3 12.03 3S7.39 15 2.89 19.36c-1.64 1.64.14 2.05 1.23 1.23c4.23-2.86 3.95-7.91 7.91-7.91s3.68 5.05 7.91 7.91"/>
+  <path fill="#fff" d="M19.94 20.59c1.09.82 2.73.27 1.23-1.23C16.67 15 17.62 3 12.03 3S7.39 15 2.89 19.36c-1.64 1.64.14 2.05 1.23 1.23c4.23-2.86 3.95-7.91 7.91-7.91s3.68 5.05 7.91 7.91"/>
 </svg>"##;
         Arc::new(Image::from_bytes(ImageFormat::Svg, BYTES.to_vec()))
     }))

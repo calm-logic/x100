@@ -7,6 +7,7 @@ use gpui::{
     MouseButton, MouseDownEvent, Rgba, SharedString, Stateful, Window, div, point, prelude::*,
 };
 
+use crate::chat::icons;
 use crate::input::TextInput;
 use crate::{select, theme, widgets};
 
@@ -112,9 +113,11 @@ pub fn row_colored(
 ) -> Div {
     div()
         .flex()
+        .flex_wrap()
         .items_center()
         .justify_between()
-        .gap(px(12.))
+        .gap_x(px(12.))
+        .gap_y(px(4.))
         .py(px(7.))
         .min_h(px(34.))
         .child(
@@ -135,7 +138,7 @@ pub fn row_colored(
         )
         .child(
             div()
-                .flex_1()
+                .flex_auto()
                 .min_w_0()
                 .flex()
                 .items_center()
@@ -195,17 +198,15 @@ pub fn danger_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -
         .child(label.into())
 }
 
-pub fn icon_button(id: impl Into<ElementId>, glyph: &'static str) -> Stateful<Div> {
-    widgets::clickable(id)
-        .flex_none()
-        .size(px(24.))
-        .rounded(px(6.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_size(px(theme::TEXT))
-        .line_height(px(14.))
-        .child(glyph)
+pub fn add_button(
+    id: impl Into<ElementId>,
+    selector: impl Into<SharedString>,
+    tip: impl Into<SharedString>,
+) -> Stateful<Div> {
+    let selector = selector.into();
+    widgets::icon_button(id, tip, false)
+        .debug_selector(move || selector.to_string())
+        .child(icons::plus(14.))
 }
 
 pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool) -> Stateful<Div> {
@@ -401,13 +402,8 @@ pub fn folder_picker(
                 .when(!has_value, |d| d.text_color(theme::body()))
                 .child(shown),
         )
-        .child(
-            div()
-                .flex_none()
-                .text_size(px(theme::TINY))
-                .text_color(theme::body())
-                .child("Browse…"),
-        );
+        .child(icons::drawn(icons::FOLDER, 14.));
+    let picker_btn = widgets::tipped(picker_btn, "Choose a folder".into());
     div()
         .flex()
         .items_center()
@@ -416,8 +412,9 @@ pub fn folder_picker(
         .child(picker_btn)
         .when_some(on_clear.filter(|_| has_value), |d, (clear_sel, handler)| {
             d.child(
-                icon_button(ElementId::Name(clear_sel.clone().into()), "\u{00d7}")
+                widgets::icon_button(ElementId::Name(clear_sel.clone().into()), "Clear", false)
                     .debug_selector(move || clear_sel.clone())
+                    .child(icons::drawn(icons::CLOSE, 13.))
                     .on_click(move |ev, window, cx| handler(ev, window, cx)),
             )
         })
@@ -473,23 +470,36 @@ pub fn path_list_picker(
                         .child(select::text(label)),
                 )
                 .child(
-                    widgets::clickable(ElementId::Name(remove_sel.clone().into()))
-                        .debug_selector(move || remove_sel.clone())
-                        .flex_none()
-                        .px(px(2.))
-                        .on_click(move |ev, window, cx| on_remove(i, ev, window, cx))
-                        .child("\u{00d7}"),
+                    widgets::icon_button(
+                        ElementId::Name(remove_sel.clone().into()),
+                        "Remove",
+                        false,
+                    )
+                    .debug_selector(move || remove_sel.clone())
+                    .size(px(18.))
+                    .on_click(move |ev, window, cx| on_remove(i, ev, window, cx))
+                    .child(icons::drawn(icons::CLOSE, 11.)),
                 )
         }))
         .child(
-            button(ElementId::Name(add_folder_sel.clone().into()), "+ Folder")
-                .debug_selector(move || add_folder_sel.clone())
-                .on_click(on_add_folder),
+            widgets::icon_button(
+                ElementId::Name(add_folder_sel.clone().into()),
+                "Add a folder",
+                false,
+            )
+            .debug_selector(move || add_folder_sel.clone())
+            .child(icons::drawn(icons::FOLDER_ADD, 15.))
+            .on_click(on_add_folder),
         )
         .child(
-            button(ElementId::Name(add_file_sel.clone().into()), "+ File")
-                .debug_selector(move || add_file_sel.clone())
-                .on_click(on_add_file),
+            widgets::icon_button(
+                ElementId::Name(add_file_sel.clone().into()),
+                "Add a file",
+                false,
+            )
+            .debug_selector(move || add_file_sel.clone())
+            .child(icons::drawn(icons::FILE_ADD, 15.))
+            .on_click(on_add_file),
         )
 }
 

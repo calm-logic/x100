@@ -64,14 +64,8 @@ pub fn transparent() -> Hsla {
     gpui::transparent_black()
 }
 
-pub const FONT: &str = "Inter";
-pub const MONO: &str = if cfg!(target_os = "macos") {
-    "Menlo"
-} else if cfg!(target_os = "windows") {
-    "Consolas"
-} else {
-    "DejaVu Sans Mono"
-};
+pub const FONT: &str = "Geist";
+pub const MONO: &str = "Geist Mono";
 
 pub const SIDEBAR_WIDTH: f32 = 170.;
 pub const CHAT_SHARE: f32 = 0.8 / 2.3;

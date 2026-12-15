@@ -5,6 +5,23 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Answers in the app, desktop polish and Geist (2026-12-15).** On `t3/desktop-ui-polish` after 5276b6a3.
+  - A typed answer could leave its question open. The cross on "Answering" turned answering off for the whole
+    message box, and pressing Answer on the question did not turn it on again. A draft could also answer the wrong question:
+    when another client answered first, the dock moved on and Enter sent the draft to the next card. What a message
+    answers now belongs to its draft (`chat::composer`, `Aim`), and a draft whose question closed is kept, not sent.
+    An answered question keeps no choices in the chat, and its answer is there once, without `free-form:`.
+  - Send, the model list and the dock's actions stay in reach in a 220 px chat. One send control, one tooltip and one
+    set of line icons replace several copies, Unicode glyphs and worded buttons. The lightbox's second set of video buttons, repeated
+    settings titles and the model picker's colours are gone.
+  - Geist and Geist Mono replace Inter and the system's monospaced fonts. A terminal row is 16 px high, where DejaVu
+    Sans Mono gave 14, so a pane shows fewer rows; a cell's width is the same to within 0.03 px.
+  - Checked on Linux under WSL2: clippy and fmt for `x100-app`, and its tests, 197 of 197, with `real_e2e` not run because it
+    spends money. `narrow` and `typography` lay text out with the real fonts. Two `questions` tests were seen to fail with each
+    answer bug put back. Not run here: the other crates' tests and the workspace build. Not seen: the app on a screen, the
+    picker's two desktop dialog icons (not drawn under WSL), macOS and Windows.
+  - Known and not changed: the chat's 220 px minimum holds while its edge is dragged, but making the window narrower
+    can leave it thinner.
 - **App crash and file links (2026-12-15).** Seen in the owner's Windows app at 26388daf.
   - Scrolling an opened run closed the app: the scroll handler called back into the list that was calling it, and
     gpui panicked ("RefCell already borrowed", `list.rs:609`, read from the crash dump and reproduced by

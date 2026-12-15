@@ -4462,7 +4462,11 @@ only the liquid-glass primary action buttons (`glass::primary`, `glass::primary_
 clickable controls (icon buttons such as the `+` attach button and sidebar settings gear, clickable labels such as
 the model picker and chat thought headers, sidebar items, tab bar items, left-drawer navigation items, and
 secondary actions) use `widgets::clickable` / `widgets::clickable_active`, resting at
-`theme::INTERACTIVE_IDLE_OPACITY` and brightening to full white on hover. The sidebar is resizable by dragging
+`theme::INTERACTIVE_IDLE_OPACITY` and brightening to full white on hover. Icons are one set of line drawings
+(`chat::icons`), `widgets::tipped` is the one hover tooltip, and `widgets::send_button` is the one send control, for
+the project lead, an agent, a task and a review comment. The composer's pickers open in one `popover`, anchored to the
+box and kept inside the window. At the narrowest chat (220 px) the model's label is cut before Send is, and the dock's
+header and actions wrap, as do a setting's label and its control. The sidebar is resizable by dragging
 between it and the chat panel, gives each project's row a status dot (live, paused or idle) whose tooltip holds the
 agent count, its name, and its count of open items as the row's only number, and opens Settings for every project from a gear icon in its bottom-left corner. The Agents tab reads its tree from `x100_client::team_view::tree`: the lineage of runs from the project lead, one node per run, named by `team_view::label`. A node acts when pressed rather than on release: the tree moves as runs open and close, and gpui drops a click whose element moved between press and release. Worker and project lead
 conversations assemble run blocks and project messages with `x100_client::thread_view`. Task
@@ -4670,8 +4674,13 @@ Neither interface holds logic of its own beyond drawing and input.
   says where it is. When it covers the window, the main window opens under it on `Session::connecting`, whose
   `session::Link` is `Connecting` until the window takes the first snapshot (see Protocol for how a session made
 after it does), then `Up`, `Down` or `Failed`, and the cover fades once
-  that window has the focus. The UI font is Inter, bundled in
-  `assets/fonts` (SIL OFL 1.1) and registered by `x100_app::init`. `harnesses.connect` and
+  that window has the focus. The UI font is Geist and the code and terminal font
+  is Geist Mono, on every platform. `x100_app::init` registers the ten static TTFs the app uses from `assets/fonts`: Geist
+  regular, medium, semibold, bold, italic and bold italic, and Geist Mono regular, bold, italic and bold italic. They are
+  unmodified files of the official v1.10.0 release (`geist.zip`, SHA-256
+  `d1d0044f445342e257e83689207d38c0ebb027906b37f353d31ffb773af13232`), with its licence beside them (`OFL.txt`, SIL OFL 1.1).
+  Geist Mono turns on no ligatures, so a code line keeps one glyph for each character. Symbols neither font has,
+  such as a check mark or braille, come from the system's fonts. `harnesses.connect` and
   `harnesses.disconnect` persist multi-account provider entries in
   `DaemonSettings.accounts` (`HarnessAccount` with `HarnessAuth::Login` or `HarnessAuth::ApiKey`), giving each
   account its own `HarnessId`, optional label, vault credential or login path, and distinct router `Account` for
@@ -4802,6 +4811,13 @@ Terminal sends resolve the target id and option label from one immutable project
 `questions::terminal_answer`, which takes the card on screen. `questions::prepare` rejects a choice when its card has closed, before
 an app send takes the draft or its attachments. A plain question still accepts an attachment alone;
 a decision with options needs a choice or nonempty text. Numeric shortcuts require unmodified keys.
+
+In the app, what a message answers belongs to its draft. `chat::composer` holds `Option<Aim>`, `Answer(question)` or
+`Apart`, which is set from the dock when a draft begins and dropped when it is sent or emptied, so no choice outlives
+its draft. A dock that settles on another item leaves it alone; `Dock::select`, run by the stack's keys and arrows and
+by Answer in the chat, sets it again even when that card is already shown. A send whose question is no longer open, or
+whose project is not loaded, is refused with the draft kept and never goes out unlinked. The thread's
+`say_each_answer_once` drops the choices of an answered question and the stored `free-form:` prefix from what is drawn.
 
 **The approval stack.** One list holds what waits for the builder to decide in the open project: held approvals,
 held merges and the lead's questions. `x100_client::stack::items` makes it from `waiting()`, in its order (oldest

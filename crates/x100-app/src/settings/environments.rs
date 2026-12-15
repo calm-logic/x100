@@ -138,14 +138,12 @@ impl Render for EnvironmentsPart {
                     .gap(px(6.))
                     .child(ui::value_text(base.to_owned(), theme::muted()))
                     .child(
-                        ui::button(
-                            format!("http-edit-{id}"),
-                            if revision.is_some() {
-                                "Edit"
-                            } else {
-                                "Add HTTP"
-                            },
-                        )
+                        if revision.is_some() {
+                            ui::button(format!("http-edit-{id}"), "Edit")
+                        } else {
+                            let key = format!("http-edit-{id}");
+                            ui::add_button(key.clone(), key, "Add HTTP")
+                        }
                         .on_click(cx.listener(move |this, _, _, cx| this.edit(id, cx))),
                     );
                 if revision.is_some() {

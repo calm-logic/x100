@@ -4,29 +4,31 @@ use std::rc::Rc;
 
 use crate::zoom::px;
 use gpui::{
-    AnyElement, Bounds, BoxShadow, Context, DispatchPhase, Entity, ExternalPaths, Focusable,
-    Modifiers, MouseButton, MouseMoveEvent, MouseUpEvent, PathBuilder, Pixels, PlatformInput,
+    AnyElement, App, Bounds, BoxShadow, Context, DispatchPhase, Entity, ExternalPaths, Focusable,
+    Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput,
     Subscription, WeakEntity, Window, canvas, div, hsla, point, prelude::*,
 };
 use x100_core::file::FileRef;
 use x100_core::id::{MessageId, ProjectId};
 
-use super::attach;
 use super::model_picker::{
     ModelPickEvent, ModelPicker, ModelSelection, read_catalog, trigger_icon, trigger_label,
 };
 use super::pick::{PickEvent, Picker};
-use crate::glass;
+use super::{attach, icons};
 use crate::input::{InputEvent, TextInput};
 use crate::select;
 use crate::session::Session;
 use crate::theme;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Reply {
-    Shown,
-    Nothing,
+enum Aim {
+    Answer(MessageId),
+    Apart,
 }
+
+const LOADING: &str = "The project is still loading. Your draft is kept.";
+const ANSWERED: &str = "This question has already been answered. Your draft is kept.";
 
 enum Adding {
     Idle,
@@ -43,7 +45,7 @@ pub struct Composer {
     input: Entity<TextInput>,
     attachments: Vec<FileRef>,
     uploading: usize,
-    reply: Reply,
+    aim: Option<Aim>,
     dock: Option<(WeakEntity<crate::dock::Dock>, Subscription)>,
     sending: bool,
     error: Option<String>,
@@ -79,6 +81,7 @@ impl Composer {
             let has_text = !text.trim().is_empty();
             if has_text != this.has_text {
                 this.has_text = has_text;
+                this.pin(cx);
                 cx.notify();
             }
             let at = text
@@ -94,7 +97,7 @@ impl Composer {
             input,
             attachments: Vec::new(),
             uploading: 0,
-            reply: Reply::Shown,
+            aim: None,
             dock: None,
             sending: false,
             error: None,
@@ -143,6 +146,7 @@ impl Composer {
         self.input.update(cx, |i, cx| i.set_text(text, cx));
         self.seen = text.len();
         self.has_text = !text.trim().is_empty();
+        self.pin(cx);
         cx.notify();
     }
 
@@ -301,7 +305,10 @@ impl Composer {
     }
 
     pub fn follow(&mut self, dock: &Entity<crate::dock::Dock>, cx: &mut Context<Self>) {
-        let watching = cx.observe(dock, |_, _, cx| cx.notify());
+        let watching = cx.observe(dock, |this, _, cx| {
+            this.pin(cx);
+            cx.notify();
+        });
         self.dock = Some((dock.downgrade(), watching));
     }
 
@@ -310,23 +317,126 @@ impl Composer {
         dock.upgrade()?.read(cx).shown_question().cloned()
     }
 
-    fn target(&self, cx: &gpui::App) -> Option<MessageId> {
-        match self.reply {
-            Reply::Nothing => None,
-            Reply::Shown => self.shown_question(cx).map(|card| card.id),
-        }
+    fn drafting(&self) -> bool {
+        self.has_text || !self.attachments.is_empty() || self.uploading > 0
     }
 
-    fn answering(&self, cx: &Context<Self>) -> Option<(MessageId, String)> {
-        match self.reply {
-            Reply::Nothing => None,
-            Reply::Shown => self.shown_question(cx).map(|card| (card.id, card.body)),
-        }
+    fn on_screen(&self, cx: &App) -> Option<Aim> {
+        self.session.read(cx).project(self.project, |_, _| ())?;
+        let shown = self.shown_question(cx);
+        Some(shown.map_or(Aim::Apart, |card| Aim::Answer(card.id)))
+    }
+
+    fn pin(&mut self, cx: &App) {
+        self.aim = match self.aim {
+            _ if !self.drafting() => None,
+            None => self.on_screen(cx),
+            kept => kept,
+        };
+    }
+
+    pub fn answer(&mut self, question: MessageId, cx: &mut Context<Self>) {
+        self.aim = self.drafting().then_some(Aim::Answer(question));
+        self.error = None;
+        cx.notify();
+    }
+
+    fn target_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let dock = self.dock.as_ref()?.0.upgrade()?;
+        let dock = dock.read(cx);
+        let instead = dock.next_question();
+        let (words, colour, instead, apart) = match self.aim.or_else(|| self.on_screen(cx))? {
+            Aim::Answer(question) => match dock.answering(question) {
+                Some(words) => (words, theme::muted(), None, self.aim.is_some()),
+                None => (
+                    "The question this answers is closed".into(),
+                    theme::ask(),
+                    instead,
+                    true,
+                ),
+            },
+            Aim::Apart => {
+                self.aim?;
+                let words = "Separate message, not an answer".into();
+                (words, theme::muted(), Some(instead?), false)
+            }
+        };
+        let act = |id: &'static str, label: &'static str, tip: &'static str| {
+            let button = crate::widgets::clickable(id)
+                .debug_selector(move || id.into())
+                .flex_none()
+                .px(px(6.))
+                .py(px(2.))
+                .rounded(px(5.))
+                .text_color(theme::text())
+                .child(label);
+            crate::widgets::tipped(button, tip.into())
+        };
+        let selector = format!("composer-target: {words}");
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_x(px(6.))
+                .min_h(px(20.))
+                .text_size(px(theme::TINY))
+                .text_color(colour)
+                .child(
+                    div()
+                        .debug_selector(move || selector.clone())
+                        .min_w_0()
+                        .max_w_full()
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .child(select::text(words)),
+                )
+                .when_some(instead, |d, question| {
+                    d.child(
+                        act(
+                            "answer-instead",
+                            "Answer instead",
+                            "Send this as the answer to the question",
+                        )
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                let project = this.project;
+                                this.session.update(cx, |s, cx| {
+                                    s.show_in_stack(
+                                        project,
+                                        x100_core::fold::Key::Question(question),
+                                        cx,
+                                    )
+                                });
+                                this.focus(window, cx);
+                            },
+                        )),
+                    )
+                })
+                .when(apart, |d| {
+                    d.child(
+                        act(
+                            "send-apart",
+                            "Send separately",
+                            "Make this its own message. The question stays open",
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.aim = Some(Aim::Apart);
+                            this.error = None;
+                            this.focus(window, cx);
+                            cx.notify();
+                        })),
+                    )
+                })
+                .into_any_element(),
+        )
     }
 
     pub fn attach(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         let project = self.project;
         self.uploading += paths.len();
+        self.pin(cx);
         let client = self.session.read(cx).client().clone();
         cx.spawn(async move |this, cx| {
             for path in paths {
@@ -346,6 +456,7 @@ impl Composer {
                         }
                         Err(e) => c.error = Some(e),
                     }
+                    c.pin(cx);
                     cx.notify();
                 });
                 if alive.is_err() {
@@ -362,8 +473,19 @@ impl Composer {
     }
 
     pub fn send(&mut self, cx: &mut Context<Self>) {
-        let target = self.target(cx);
+        self.pin(cx);
+        let target = match self.aim {
+            Some(Aim::Answer(question)) => Some(question),
+            Some(Aim::Apart) => None,
+            None if !self.drafting() => return,
+            None => return self.refuse(LOADING, cx),
+        };
         self.send_answer(target, None, cx);
+    }
+
+    fn refuse(&mut self, why: impl Into<String>, cx: &mut Context<Self>) {
+        self.error = Some(why.into());
+        cx.notify();
     }
 
     fn send_answer(
@@ -378,9 +500,7 @@ impl Composer {
             return;
         }
         if self.uploading > 0 {
-            self.error = Some("Wait for the files to finish uploading.".into());
-            cx.notify();
-            return;
+            return self.refuse("Wait for the files to finish uploading.", cx);
         }
         let client = self.session.read(cx).client().clone();
         let files: Vec<_> = self.attachments.iter().map(|f| f.id).collect();
@@ -388,22 +508,15 @@ impl Composer {
             .session
             .read(cx)
             .project(self.project, |p, _| {
+                if target.is_some_and(|q| !p.open_questions().any(|m| m.message.id == q)) {
+                    return Err(ANSWERED.to_owned());
+                }
                 x100_client::questions::prepare(p, target, choice, &body, !empty)
             })
-            .unwrap_or_else(|| {
-                if choice.is_some() {
-                    Err("This question has already been answered. Your draft is kept.".into())
-                } else {
-                    Ok((None, body.clone()))
-                }
-            });
+            .unwrap_or_else(|| Err(LOADING.into()));
         let (reply, answer) = match prepared {
             Ok(answer) => answer,
-            Err(error) => {
-                self.error = Some(error);
-                cx.notify();
-                return;
-            }
+            Err(error) => return self.refuse(error, cx),
         };
         body = answer;
         let catalog = read_catalog(&self.session, Some(self.project), cx);
@@ -432,7 +545,8 @@ impl Composer {
                     c.sending = false;
                     c.input.update(cx, |i, cx| i.set_text("", cx));
                     c.attachments.clear();
-                    c.reply = Reply::Shown;
+                    c.has_text = false;
+                    c.aim = None;
                     cx.notify();
                 }
                 Err(e) => {
@@ -475,6 +589,36 @@ impl Composer {
     }
 }
 
+fn popover(
+    panel: impl IntoElement,
+    close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    div()
+        .absolute()
+        .bottom_full()
+        .right_0()
+        .pb(px(8.))
+        .child(gpui::deferred(
+            gpui::anchored()
+                .anchor(gpui::Anchor::BottomRight)
+                .snap_to_window_with_margin(px(8.))
+                .child(
+                    div()
+                        .occlude()
+                        .on_mouse_down_out(close)
+                        .rounded(px(10.))
+                        .shadow(vec![BoxShadow {
+                            color: hsla(0., 0., 0., 0.65),
+                            offset: point(px(0.), px(6.)),
+                            blur_radius: px(24.),
+                            spread_radius: px(0.),
+                            inset: false,
+                        }])
+                        .child(panel),
+                ),
+        ))
+}
+
 fn pointing_while_dragging() -> impl IntoElement {
     canvas(
         |_, _, _| {},
@@ -498,71 +642,6 @@ fn pointing_while_dragging() -> impl IntoElement {
     )
     .absolute()
     .size_0()
-}
-
-fn plus_icon() -> impl IntoElement {
-    div().size(px(16.)).child(
-        canvas(
-            |_, _, _| (),
-            |bounds: Bounds<Pixels>, (), window, _| {
-                let s = f32::from(bounds.size.width.min(bounds.size.height));
-                let o = bounds.origin;
-                let at = |x: f32, y: f32| point(o.x + gpui::px(x * s), o.y + gpui::px(y * s));
-                let colour = theme::text();
-                let stroke = px(1.6);
-
-                let mut vertical = PathBuilder::stroke(stroke);
-                vertical.move_to(at(0.50, 0.18));
-                vertical.line_to(at(0.50, 0.82));
-                if let Ok(path) = vertical.build() {
-                    window.paint_path(path, colour);
-                }
-
-                let mut horizontal = PathBuilder::stroke(stroke);
-                horizontal.move_to(at(0.18, 0.50));
-                horizontal.line_to(at(0.82, 0.50));
-                if let Ok(path) = horizontal.build() {
-                    window.paint_path(path, colour);
-                }
-            },
-        )
-        .size_full(),
-    )
-}
-
-fn send_arrow_icon(sending: bool) -> impl IntoElement {
-    let colour = if sending {
-        theme::muted()
-    } else {
-        theme::text()
-    };
-    div().size(px(14.)).child(
-        canvas(
-            |_, _, _| (),
-            move |bounds: Bounds<Pixels>, (), window, _| {
-                let s = f32::from(bounds.size.width.min(bounds.size.height));
-                let o = bounds.origin;
-                let at = |x: f32, y: f32| point(o.x + gpui::px(x * s), o.y + gpui::px(y * s));
-                let stroke = px(1.7);
-
-                let mut shaft = PathBuilder::stroke(stroke);
-                shaft.move_to(at(0.50, 0.84));
-                shaft.line_to(at(0.50, 0.18));
-                if let Ok(path) = shaft.build() {
-                    window.paint_path(path, colour);
-                }
-
-                let mut head = PathBuilder::stroke(stroke);
-                head.move_to(at(0.20, 0.46));
-                head.line_to(at(0.50, 0.16));
-                head.line_to(at(0.80, 0.46));
-                if let Ok(path) = head.build() {
-                    window.paint_path(path, colour);
-                }
-            },
-        )
-        .size_full(),
-    )
 }
 
 impl Composer {
@@ -640,7 +719,8 @@ impl Render for Composer {
             .project(self.project, |p, _| super::started(p))
             .unwrap_or(true);
         self.follow_pick(cx);
-        let answering = self.answering(cx);
+        let target = self.target_line(cx);
+        let answers = matches!(self.aim, Some(Aim::Answer(_)));
         let attachments = self.render_attachments(cx);
         let catalog = read_catalog(&self.session, Some(self.project), cx);
         let active_model = catalog.sanitize(&self.model);
@@ -653,6 +733,7 @@ impl Render for Composer {
             .id("composer")
             .capture_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
                 if this.input.read(cx).text().is_empty()
+                    && this.aim != Some(Aim::Apart)
                     && e.keystroke.modifiers == gpui::Modifiers::none()
                     && let Ok(n) = e.keystroke.key.parse::<usize>()
                     && let Some(card) = this.shown_question(cx)
@@ -686,87 +767,27 @@ impl Render for Composer {
                 this.attach(paths.paths().to_vec(), cx)
             }))
             .when_some(self.picker().cloned(), |d, picker| {
-                d.child(
-                    div()
-                        .absolute()
-                        .bottom_full()
-                        .left_0()
-                        .right_0()
-                        .pb(px(8.))
-                        .child(gpui::deferred(
-                            div()
-                                .occlude()
-                                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                                    if this.picking.take().is_some() {
-                                        cx.notify();
-                                    }
-                                }))
-                                .rounded(px(10.))
-                                .shadow(vec![BoxShadow {
-                                    color: hsla(0., 0., 0., 0.6),
-                                    offset: point(px(0.), px(6.)),
-                                    blur_radius: px(20.),
-                                    spread_radius: px(0.),
-                                    inset: false,
-                                }])
-                                .child(picker),
-                        )),
-                )
+                let width = self.input_bounds.get().size.width + px(24.);
+                d.child(popover(
+                    div().w(width).min_w(px(300.)).child(picker),
+                    cx.listener(|this, _, _, cx| {
+                        if this.picking.take().is_some() {
+                            cx.notify();
+                        }
+                    }),
+                ))
             })
             .when_some(self.model_picker().cloned(), |d, picker| {
-                d.child(
-                    div()
-                        .absolute()
-                        .bottom_full()
-                        .right_0()
-                        .pb(px(8.))
-                        .child(gpui::deferred(
-                            div()
-                                .occlude()
-                                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                                    if this.model_picker.take().is_some() {
-                                        cx.notify();
-                                    }
-                                }))
-                                .rounded(px(10.))
-                                .shadow(vec![BoxShadow {
-                                    color: hsla(0., 0., 0., 0.65),
-                                    offset: point(px(0.), px(6.)),
-                                    blur_radius: px(24.),
-                                    spread_radius: px(0.),
-                                    inset: false,
-                                }])
-                                .child(picker),
-                        )),
-                )
+                d.child(popover(
+                    picker,
+                    cx.listener(|this, _, _, cx| {
+                        if this.model_picker.take().is_some() {
+                            cx.notify();
+                        }
+                    }),
+                ))
             })
-            .when_some(answering, |d, (_, question)| {
-                d.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .text_size(px(theme::TINY))
-                        .text_color(theme::ask())
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .whitespace_nowrap()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .child(select::text(format!("Answering: {question}"))),
-                        )
-                        .child(
-                            crate::widgets::clickable("no-answer")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.reply = Reply::Nothing;
-                                    cx.notify();
-                                }))
-                                .child("×"),
-                        ),
-                )
-            })
+            .children(target)
             .child(self.resize_edge(cx))
             .child(
                 div()
@@ -800,9 +821,9 @@ impl Render for Composer {
                             this.toggle_maximized(cx)
                         }))
                         .child(if self.height.is_some() {
-                            super::icons::restore(13.).into_any_element()
+                            icons::restore(13.).into_any_element()
                         } else {
-                            super::icons::maximize(13.).into_any_element()
+                            icons::maximize(13.).into_any_element()
                         }),
                     )
                     .child({
@@ -832,6 +853,25 @@ impl Render for Composer {
                         .child(select::text(e)),
                 )
             })
+            .map(|d| match &self.adding {
+                Adding::Idle => d,
+                Adding::Choosing => d.child(
+                    div()
+                        .debug_selector(|| "choosing-files".into())
+                        .text_size(px(theme::TINY))
+                        .text_color(theme::muted())
+                        .child("Choosing files…"),
+                ),
+                Adding::ByPath { field, .. } => d.child(
+                    div()
+                        .debug_selector(|| "attach-path".into())
+                        .px(px(8.))
+                        .py(px(5.))
+                        .rounded(px(6.))
+                        .bg(theme::bg())
+                        .child(field.clone()),
+                ),
+            })
             .child(
                 div()
                     .min_h(px(28.))
@@ -848,31 +888,13 @@ impl Render for Composer {
                             .items_center()
                             .justify_center()
                             .on_click(cx.listener(|this, _, window, cx| this.add_files(window, cx)))
-                            .child(plus_icon()),
+                            .child(icons::plus(16.)),
                     )
-                    .child(div().flex_1().min_w_0().map(|d| {
-                        match &self.adding {
-                            Adding::Idle => d,
-                            Adding::Choosing => d
-                                .debug_selector(|| "choosing-files".into())
-                                .text_size(px(theme::TINY))
-                                .text_color(theme::muted())
-                                .child("Choosing files…"),
-                            Adding::ByPath { field, .. } => d.child(
-                                div()
-                                    .debug_selector(|| "attach-path".into())
-                                    .px(px(8.))
-                                    .py(px(5.))
-                                    .rounded(px(6.))
-                                    .bg(theme::bg())
-                                    .child(field.clone()),
-                            ),
-                        }
-                    }))
+                    .child(div().flex_1())
                     .child(
                         crate::widgets::clickable_active("model-picker", model_open)
                             .debug_selector(|| "model-picker".into())
-                            .flex_none()
+                            .min_w_0()
                             .max_w(px(210.))
                             .h(px(28.))
                             .px(px(8.))
@@ -884,6 +906,7 @@ impl Render for Composer {
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.toggle_model_picker(window, cx)
                             }))
+                            .map(|d| crate::widgets::tipped(d, model_label.clone().into()))
                             .child(trigger_icon(&active_model, &catalog))
                             .child(
                                 div()
@@ -898,12 +921,12 @@ impl Render for Composer {
                             .child(div().flex_none().text_size(px(10.)).child("▾")),
                     )
                     .when(can_send, |d| {
-                        d.child(
-                            glass::primary_icon("send", send_arrow_icon(self.sending))
-                                .rim_only()
-                                .selector("send")
-                                .on_click(cx.listener(|this, _, _, cx| this.send(cx))),
-                        )
+                        d.child(crate::widgets::send_button(
+                            "send",
+                            if answers { "Send the answer" } else { "Send" },
+                            self.sending,
+                            cx.listener(|this, _, _, cx| this.send(cx)),
+                        ))
                     }),
             )
     }

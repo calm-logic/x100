@@ -254,12 +254,12 @@ impl ThreadPane {
                             .child(md),
                     )
                     .children(previews)
-                    .children(post.answered.clone().map(|label| {
+                    .children(post.answered.is_some().then(|| {
                         div()
                             .debug_selector(|| "answered".into())
                             .text_size(px(theme::SMALL))
                             .text_color(theme::muted())
-                            .child(select::text(format!("Answered: {label}")))
+                            .child(select::text("Answered"))
                     }))
                     .when_some(
                         post.question.zip(self.chat.as_ref()),

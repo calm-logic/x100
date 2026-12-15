@@ -209,7 +209,10 @@ Each item is tagged:
   button in the app, and its old words are its tooltip: Show housekeeping and Audit in the Log, Raw terminal in
   a run's thread, Copy on a message, a review's Show all and its previous and next page, the pause button, the
   Tasks tab's search, its close, filter and back, the dock's fold, the message box's size, the picker's close,
-  the clear of the search in Settings for every project, and the button that opens those settings. A button
+  the clear of the search in Settings for every project, the button that opens those settings, the file picker's
+  Up, the next part of a long file, the choice of a folder or file in Settings, and the plus that opens a form to
+  add an account, a provider, a credential or an address. Every box that sends a message has the same arrow,
+  whose tooltip says what it sends and where; it is quiet and does nothing while a message is on its way. A button
   whose press changes something beyond the view (Approve, Send back, Check again, a card's actions, Start
   preview, Open in Agents) keeps its words. The sidebar's "Archived (N)" keeps its words on purpose: it is the
   archived list's only label and its count, as the other disclosure headers keep theirs. A control that pages
@@ -283,7 +286,8 @@ Each item is tagged:
     wakes it, as anything else that reaches it does.
   - **proposed (project lead, 2026-11-28)** Which open question a builder's message answers is one rule in the app, the
     terminal interface and the builder's MCP server: a message sent as a reply answers the question it replies to;
-    one sent with none answers the question on screen in the app and the terminal interface, and nothing while an
+    one sent with none answers the question on screen in the app and the terminal interface (in the app, the one that
+    was on screen when the draft was begun, below), and nothing while an
     approval is on screen, where it goes to the project lead as an ordinary message. The builder's MCP server and the `x100 send`
     command have no screen, so a message sent there with none answers the project lead's oldest open question. The builder can
     still send a message that answers nothing.
@@ -324,7 +328,7 @@ Each item is tagged:
   worktree, as it is now"), with icon buttons that copy the path, show the file in its folder and open it with
   the system's app (on Windows through `\\wsl$`).
   - Code and text are highlighted, with line numbers; a long file scrolls without lag, and a line link marks its
-    line. A large text file is read in parts, and "Read the next part" reads the next.
+    line. A large text file is read in parts, and the arrow under it ("Read the next part") reads the next.
   - Markdown is drawn as it reads, with a button that shows its source.
   - A thumbnail of each image a message names or attaches is drawn under it.
   - A CSV or TSV file is a table with its header fixed, columns as wide as what they hold within limits, cut
@@ -339,7 +343,7 @@ Each item is tagged:
   wheel, pinch, `+` and `-`), pan by dragging without leaving the window, toggle fitted and 100% (`0` or
   double-click), step between gallery images or PDF pages (arrow keys or chevrons), open or show in folder, and
   close (Escape, close button or backdrop click). Videos play in the preview helper's embedded web view when
-  available, or show a fallback card with Open and Show in folder buttons.
+  available. Where there is none, a card says so and the lightbox's own buttons open the file or show it in its folder.
 - **v1 proposed (UI2)** x100 never shows a credential file: a link to `.env`, a key or another credential path
   opens "x100 does not show credential files", and so does a link inside the tree that leads to one. A path
   that climbs out of the project with `..` or through a link is refused, and the refusal says why.
@@ -1074,10 +1078,21 @@ say whether its teams climb better than a lone agent or a team that never change
       in is empty (in the terminal interface an option number and Enter).
     - A message the builder writes answers the question on screen. While an approval is on screen it goes to the
       project lead as an ordinary message and the approval stays held.
+    - In the app a draft keeps the question it was begun for, folded or not, and a line over the box says which:
+      "Answering the card above", "Answering 2 of 3 above", or the question's own words when its card is folded or
+      not the one shown. If the dock moves by itself, because the question was answered elsewhere, the draft does not
+      move with it: the line says the question is closed, and sending is refused with the draft kept until the
+      builder picks "Answer instead" or "Send separately". Moving through the stack, or pressing Answer on a
+      question in the chat, aims the draft at that question. Answer also opens its card if it was folded.
+    - "Send separately" makes the draft an ordinary message and leaves the question open. "Answer instead" takes it
+      back. The choice is for that draft only: the next one answers again. A send that fails keeps the draft and what it
+      answers.
     - In an agent's own thread a held action keeps its "held for you" block, with an "Open in chat" link that
       shows it in the dock. The lead's own chat has no such link, since the dock is below it.
     - A question's post in the chat puts its header, the question and each option with its description on their
-      own lines, and says "Answered: <the option or the text>" once it is answered.
+      own lines. Once it is answered, the app keeps only the question, marked "Answered", and the answer is the
+      builder's own message, with its files and without the `free-form:` that is stored with typed text. The terminal
+      interface says "Answered: <the option or the text>" under the question.
     - Not part of this: always allowing an action, a note with a denial, and the project thread's own record rows
       for other agents' holds. Approve and Deny are the only decisions.
 - **v1 (owner, 2026-12-10; K6c)** What waits for the builder and is not in the dock is a card in the project's

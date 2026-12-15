@@ -2,12 +2,13 @@ use std::time::Duration;
 
 use crate::zoom::px;
 use gpui::{
-    BoxShadow, Context, Div, ElementId, Rgba, SharedString, Stateful, Window, div, point,
-    prelude::*, relative,
+    App, BoxShadow, ClickEvent, Context, Div, ElementId, Rgba, SharedString, Stateful, Window, div,
+    point, prelude::*, relative,
 };
 use x100_core::effort::{Effort, EffortRange};
 
-use crate::{select, theme};
+use crate::chat::icons;
+use crate::{glass, select, theme};
 
 pub fn pips(range: EffortRange, now: Option<Effort>) -> Div {
     div().flex().gap(px(3.)).children(Effort::ALL.map(|e| {
@@ -102,17 +103,34 @@ pub fn icon_button(
     tip: impl Into<SharedString>,
     on: bool,
 ) -> Stateful<Div> {
-    let tip: SharedString = tip.into();
-    clickable_active(id, on)
+    let button = clickable_active(id, on)
         .flex_none()
         .size(px(24.))
         .rounded(px(7.))
         .flex()
         .items_center()
         .justify_center()
-        .when(on, |d| d.bg(theme::selected()))
+        .when(on, |d| d.bg(theme::selected()));
+    tipped(button, tip.into())
+}
+
+pub fn tipped(target: Stateful<Div>, tip: SharedString) -> Stateful<Div> {
+    target
         .tooltip_show_delay(Duration::from_millis(160))
         .tooltip(move |_, cx| cx.new(|_| HoverTip(tip.clone())).into())
+}
+
+pub fn send_button(
+    id: &'static str,
+    tip: &'static str,
+    busy: bool,
+    send: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> glass::Primary {
+    let button = glass::primary_icon(id, icons::send_arrow(busy))
+        .rim_only()
+        .selector(id)
+        .tip(if busy { "Sending\u{2026}" } else { tip });
+    if busy { button } else { button.on_click(send) }
 }
 
 pub fn round_button(id: impl Into<ElementId>, symbol: &'static str) -> Stateful<Div> {

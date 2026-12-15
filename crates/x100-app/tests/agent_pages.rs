@@ -515,6 +515,7 @@ fn a_workers_page_is_its_header_over_its_thread_with_its_task_linked_and_sends_t
     team.update(&mut o.vcx, |t, cx| t.open_agent(idle, cx));
     pump(&mut o.vcx);
     assert!(bounds(&mut o.vcx, "message-target").is_none());
+    icon_with_tip(&mut o.vcx, "thread-send", "Send to agent");
     team.update(&mut o.vcx, |t, cx| t.open_agent(agent, cx));
     pump(&mut o.vcx);
 
@@ -556,6 +557,7 @@ fn a_workers_page_is_its_header_over_its_thread_with_its_task_linked_and_sends_t
     assert_eq!(o.vcx.read(|cx| team.read(cx).draft(cx)), "");
 
     click(&mut o.vcx, "message-target");
+    icon_with_tip(&mut o.vcx, "thread-send", "Send to current task");
     type_and_send(&mut o, "Is the audience named?");
     let main = o.main();
     main.update(&mut o.vcx, |m, cx| m.open_task(task, cx));

@@ -211,6 +211,28 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked() {
     });
     press(&mut vcx, "homebox-ways");
     press(&mut vcx, "homebox-way-address");
+    let before = vcx.update(|window, _| window.viewport_size());
+    for width in [1500., 900.] {
+        vcx.simulate_resize(gpui::size(gpui::px(width), before.height));
+        pump(&mut vcx);
+        let handle = bounds(&mut vcx, "chat-resize-handle").unwrap().center();
+        let right = gpui::point(gpui::px(width), handle.y);
+        let (left, none) = (gpui::MouseButton::Left, gpui::Modifiers::none());
+        vcx.simulate_mouse_down(handle, left, none);
+        vcx.simulate_mouse_move(right, Some(left), none);
+        vcx.simulate_mouse_up(right, left, none);
+        pump(&mut vcx);
+        let panel = bounds(&mut vcx, "main-panel").expect("the main panel");
+        for field in ["homebox-address", "homebox-key", "homebox-connect"] {
+            let at = bounds(&mut vcx, field).unwrap_or_else(|| panic!("{field}"));
+            assert!(
+                at.left() >= panel.left() && at.right() <= panel.right(),
+                "{field} {at:?} is cut by {panel:?} in a window {width} wide"
+            );
+        }
+    }
+    vcx.simulate_resize(before);
+    pump(&mut vcx);
     press(&mut vcx, "homebox-address");
     vcx.simulate_input(&hb.address());
     press(&mut vcx, "homebox-key");

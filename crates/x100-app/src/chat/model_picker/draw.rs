@@ -6,7 +6,7 @@ use crate::theme;
 use crate::zoom::px;
 
 impl Render for ModelPicker {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let catalog = self.catalog(cx);
         let active_selection = catalog.sanitize(&self.selection);
         let query = self.search.read(cx).text().trim().to_ascii_lowercase();
@@ -51,8 +51,6 @@ impl Render for ModelPicker {
             .map(|m| m.efforts.clone())
             .unwrap_or_else(|| catalog.all_efforts.clone());
 
-        let accent = rgb(0x3b82f6);
-
         let auto_rail_active = self.rail == Rail::Auto;
         let mut rail = div()
             .flex_none()
@@ -77,19 +75,7 @@ impl Render for ModelPicker {
                         this.rail = Rail::Auto;
                         cx.notify();
                     }))
-                    .child(auto_icon(16., true))
-                    .when(auto_rail_active, |d| {
-                        d.child(
-                            div()
-                                .absolute()
-                                .right(px(-4.))
-                                .top(px(6.))
-                                .bottom(px(6.))
-                                .w(px(2.))
-                                .rounded(px(1.))
-                                .bg(accent),
-                        )
-                    }),
+                    .child(auto_icon(16., true)),
             );
 
         if !catalog.providers.is_empty() {
@@ -116,19 +102,7 @@ impl Render for ModelPicker {
                         this.rail = Rail::Provider(prov_click.clone());
                         cx.notify();
                     }))
-                    .child(provider_icon(provider, 16., true))
-                    .when(active, |d| {
-                        d.child(
-                            div()
-                                .absolute()
-                                .right(px(-4.))
-                                .top(px(6.))
-                                .bottom(px(6.))
-                                .w(px(2.))
-                                .rounded(px(1.))
-                                .bg(accent),
-                        )
-                    }),
+                    .child(provider_icon(provider, 16., true)),
             );
         }
 
@@ -408,7 +382,8 @@ impl Render for ModelPicker {
             .id("model-picker-popover")
             .debug_selector(|| "model-picker-popover".into())
             .w(px(410.))
-            .max_w_full()
+            .max_w(window.viewport_size().width - px(16.))
+            .max_h(window.viewport_size().height - px(16.))
             .min_h(px(210.))
             .rounded(px(10.))
             .bg(rgb(0x141416))

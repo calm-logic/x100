@@ -5,8 +5,8 @@ use x100_client::chrome::Chrome;
 use x100_client::thread_controller::{self as tc, Adapter, Delivery, Synced, ThreadController};
 use x100_client::thread_view::{self as tv, Item, Part, Shown, call_input, call_line, call_output};
 use x100_client::{Change, Client};
-use x100_core::fold::ProjectPart;
-use x100_core::id::{AgentId, ProjectId, TaskId};
+use x100_core::fold::{ProjectPart, ProjectState};
+use x100_core::id::{AgentId, MessageId, ProjectId, TaskId};
 use x100_core::thread::{ThreadAddress, ThreadInfo, ThreadItem, ThreadKey};
 use x100_proto::ListThreads;
 
@@ -573,12 +573,14 @@ impl ThreadPane {
                     .flatten()
                     .collect();
                 let rows = if self.chat.is_some() {
-                    tv::interleave_lead_chat(
+                    let mut rows = tv::interleave_lead_chat(
                         items,
                         self.controller.lead_view(),
                         project,
                         older_unread,
-                    )
+                    );
+                    say_each_answer_once(&mut rows, project);
+                    rows
                 } else {
                     items
                 };
@@ -856,5 +858,33 @@ impl ThreadPane {
 
     pub fn raw_shown(&self, cx: &gpui::App) -> Option<RawShown> {
         self.raw.as_ref().map(|r| r.shown(cx))
+    }
+}
+
+fn say_each_answer_once(rows: &mut [Shown], project: &ProjectState) {
+    for row in rows {
+        let Item::Posted(post) = &mut row.item else {
+            continue;
+        };
+        let id = row.key.rsplit_once("message:").map(|(_, id)| id);
+        let Some(said) = id
+            .and_then(|id| id.parse::<MessageId>().ok())
+            .and_then(|id| project.message(id))
+        else {
+            continue;
+        };
+        if post.answered.is_some() {
+            post.text = said.message.body.clone();
+        }
+        let had_choices = said
+            .message
+            .in_reply_to
+            .and_then(|question| project.message(question))
+            .is_some_and(|m| m.message.question.is_some());
+        if had_choices
+            && let Some(answer) = post.text.strip_prefix(x100_client::questions::FREE_FORM)
+        {
+            post.text = answer.to_owned();
+        }
     }
 }

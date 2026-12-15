@@ -7,6 +7,7 @@ use gpui::{
 use x100_client::paths::{self, Entry};
 use x100_core::id::ProjectId;
 
+use super::icons;
 use crate::input::{InputEvent, TextInput};
 use crate::session::Session;
 use crate::{theme, widgets};
@@ -140,11 +141,10 @@ fn entry_row(
         .py(px(3.))
         .rounded(px(5.))
         .text_size(px(theme::SMALL))
-        .child(
-            div()
-                .w(px(14.))
-                .child(if folder { "\u{25b8}" } else { "\u{00b7}" }),
-        )
+        .child(icons::drawn(
+            if folder { icons::FOLDER } else { icons::FILE },
+            13.,
+        ))
         .child(
             div()
                 .min_w_0()
@@ -220,7 +220,7 @@ impl Render for Picker {
                         widgets::icon_button("picker-close", "Close", false)
                             .debug_selector(|| "picker-close".into())
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(PickEvent::Closed)))
-                            .child("×"),
+                            .child(icons::drawn(icons::CLOSE, 13.)),
                     ),
             )
             .when(!granted.is_empty(), |d| {
@@ -247,48 +247,61 @@ impl Render for Picker {
             })
             .child(
                 div()
-                    .debug_selector(|| "pick-path".into())
-                    .px(px(8.))
-                    .py(px(5.))
-                    .rounded(px(6.))
-                    .bg(theme::bg())
-                    .child(self.field.clone()),
-            )
-            .child(
-                div()
                     .flex()
-                    .flex_wrap()
-                    .gap(px(6.))
+                    .items_center()
+                    .gap(px(4.))
                     .when_some(parent, |d, up| {
                         d.child(
-                            widgets::button("pick-up", "Up")
+                            widgets::icon_button("pick-up", "Up to the folder it is in", false)
                                 .debug_selector(|| "pick-up".into())
+                                .child(icons::drawn(icons::UP, 15.))
                                 .on_click(
                                     cx.listener(move |this, _, _, cx| this.open(up.clone(), cx)),
                                 ),
                         )
                     })
                     .child(
-                        widgets::button("pick-folder", "Choose this folder")
-                            .debug_selector(|| "pick-folder".into())
-                            .on_click(cx.listener(|this, _, _, cx| this.choose_folder(cx))),
+                        div()
+                            .debug_selector(|| "pick-path".into())
+                            .flex_1()
+                            .min_w_0()
+                            .px(px(8.))
+                            .py(px(5.))
+                            .rounded(px(6.))
+                            .bg(theme::bg())
+                            .child(self.field.clone()),
                     )
                     .when(!crate::platform::under_wsl(), |d| {
                         d.child(
-                            widgets::button("pick-dialog-file", "A file from the desktop…")
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.dialog(false, window, cx)
-                                })),
+                            widgets::icon_button(
+                                "pick-dialog-file",
+                                "A file from the desktop\u{2026}",
+                                false,
+                            )
+                            .child(icons::drawn(icons::FILE, 15.))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.dialog(false, window, cx)),
+                            ),
                         )
                         .child(
-                            widgets::button("pick-dialog-folder", "A folder from the desktop…")
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| {
-                                        this.dialog(true, window, cx)
-                                    }),
-                                ),
+                            widgets::icon_button(
+                                "pick-dialog-folder",
+                                "A folder from the desktop\u{2026}",
+                                false,
+                            )
+                            .child(icons::drawn(icons::FOLDER, 15.))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.dialog(true, window, cx)),
+                            ),
                         )
                     }),
+            )
+            .child(
+                div().flex().child(
+                    widgets::button("pick-folder", "Choose this folder")
+                        .debug_selector(|| "pick-folder".into())
+                        .on_click(cx.listener(|this, _, _, cx| this.choose_folder(cx))),
+                ),
             )
             .child(listing)
     }

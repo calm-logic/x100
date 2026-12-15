@@ -11,7 +11,7 @@ use x100_client::stack::{self, Approval, Body, Item};
 use x100_client::{Change, ClientError};
 use x100_core::action::{Decision, Risk};
 use x100_core::fold::{Act, Key, ProjectPart};
-use x100_core::id::{ActionId, ProjectId};
+use x100_core::id::{ActionId, MessageId, ProjectId};
 use x100_proto::ErrorCode;
 
 use crate::chat::Composer;
@@ -75,7 +75,8 @@ impl Dock {
             SessionEvent::Changed(Change::Reset) => this.refresh(cx),
             SessionEvent::Stack(project, key) if *project == this.project => {
                 this.refresh(cx);
-                this.show(*key, cx);
+                this.folded.remove(key);
+                this.select(*key, cx);
             }
             _ => {}
         });
@@ -98,6 +99,29 @@ impl Dock {
 
     pub fn shown_question(&self) -> Option<&Card> {
         stack::shown(&self.items, self.shown).and_then(Item::question)
+    }
+
+    pub fn next_question(&self) -> Option<MessageId> {
+        let first = || self.items.iter().find_map(Item::question);
+        self.shown_question().or_else(first).map(|card| card.id)
+    }
+
+    pub fn answering(&self, question: MessageId) -> Option<String> {
+        let key = Key::Question(question);
+        let at = stack::position(&self.items, Some(key))?;
+        let (item, count) = (&self.items[at], self.items.len());
+        let card = item.question()?;
+        let which = if count > 1 {
+            format!("{} of {count}", at + 1)
+        } else {
+            "the card".into()
+        };
+        let in_view = self.shown == Some(key) && !self.folded.contains(&key);
+        Some(if in_view {
+            format!("Answering {which} above")
+        } else {
+            format!("Answering {which}: {}", card.body)
+        })
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -137,9 +161,17 @@ impl Dock {
         cx.notify();
     }
 
+    fn select(&mut self, key: Key, cx: &mut Context<Self>) {
+        self.show(key, cx);
+        if let Key::Question(question) = key {
+            self.composer.update(cx, |c, cx| c.answer(question, cx));
+        }
+        cx.notify();
+    }
+
     fn step(&mut self, by: isize, cx: &mut Context<Self>) {
         if let Some(key) = stack::step(&self.items, self.shown, by) {
-            self.show(key, cx);
+            self.select(key, cx);
         }
     }
 
@@ -308,6 +340,7 @@ impl Dock {
             .debug_selector(|| "dock-header".into())
             .flex_none()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(px(8.))
             .px(px(12.))
@@ -331,6 +364,7 @@ impl Dock {
             .child(
                 div()
                     .debug_selector(move || kind.into())
+                    .min_w_0()
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(item.heading().to_owned()),
             )
@@ -340,8 +374,7 @@ impl Dock {
                     .text_color(theme::muted())
                     .child(format!("{n} of {m}")),
             )
-            .child(div().flex_1())
-            .child(self.arrows(at, cx))
+            .child(div().ml_auto().child(self.arrows(at, cx)))
             .into_any_element()
     }
 
@@ -488,6 +521,7 @@ impl Dock {
             .debug_selector(|| "dock-actions".into())
             .flex_none()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(px(8.))
             .px(px(12.))
