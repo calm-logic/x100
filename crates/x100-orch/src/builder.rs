@@ -561,3 +561,77 @@ pub(crate) fn review(
         (events, Ok(s.merge_key(task).filter(|_| lands)))
     })?
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use x100_core::id::ProjectId;
+    use x100_core::testing::fernleaf;
+    use x100_core::time::FakeClock;
+    use x100_jobs::Scheduler;
+    use x100_store::ProjectStore;
+
+    use super::*;
+
+    #[test]
+    fn answers_waiting_for_the_writer_are_refused_once_another_answer_is_written() {
+        let f = fernleaf();
+        let dir = tempfile::tempdir().unwrap();
+        let clock: Arc<dyn Clock> = Arc::new(FakeClock::new(f.log[0].at));
+        let store = ProjectStore::open(dir.path(), Arc::clone(&clock)).unwrap();
+        let daemon = x100_store::open_daemon_log(dir.path(), Arc::clone(&clock)).unwrap();
+        let jobs = Scheduler::new(store.log.clone(), Arc::clone(&clock));
+        let history = f.log.into_iter().map(|e| (e.by, e.event)).collect();
+        store.log.commit_with_items(history, vec![]).unwrap();
+        let ctx = ProjectCtx::new(
+            ProjectId::from_u128(1),
+            store,
+            dir.path().to_path_buf(),
+            clock,
+            Arc::new(x100_core::settings::DaemonSettings::default),
+            jobs,
+        );
+        let question = f.budget_question;
+        let first = Message {
+            id: MessageId::from_u128(9001),
+            route: Route::BuilderToLead,
+            body: "First".into(),
+            attachments: vec![],
+            in_reply_to: Some(question),
+            question: None,
+        };
+        let send = |body: &str| {
+            let private = Private(Vec::new());
+            let body = body.to_owned();
+            send_chat(&ctx, &daemon, &private, body, vec![], Some(question), None)
+        };
+        std::thread::scope(|threads| {
+            let writer = ctx.writer();
+            let late =
+                ["Later", "free-form: Tomorrow"].map(|body| threads.spawn(move || send(body)));
+            std::thread::sleep(Duration::from_millis(200));
+            assert!(late.iter().all(|sent| !sent.is_finished()));
+            writer
+                .append(vec![(Actor::Builder, ProjectEvent::MessageSent(first))])
+                .unwrap();
+            drop(writer);
+            for sent in late {
+                let refused = sent.join().unwrap();
+                assert!(
+                    matches!(refused, Err(Refused::WrongState(_))),
+                    "{refused:?}"
+                );
+            }
+        });
+        let answers: Vec<_> = ctx.store.log.with_state(|s| {
+            assert!(s.open_questions().all(|m| m.message.id != question));
+            s.messages()
+                .filter(|m| m.message.in_reply_to == Some(question))
+                .map(|m| m.message.body.clone())
+                .collect()
+        });
+        assert_eq!(answers, ["First"]);
+    }
+}

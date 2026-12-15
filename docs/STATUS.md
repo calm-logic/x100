@@ -5,6 +5,24 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A question takes one answer (2026-12-15).** Found in review: the daemon took any number of answers to one
+  question, and `questions::prepare` and `terminal_answer` sent typed text for a closed question on, the second
+  with its target dropped, as an unrelated message.
+  - `chat.send` now checks the question inside the commit that writes the answer. The second of two answers gets
+    `wrong_state` and nothing is written. `prepare` and `terminal_answer` refuse text as well as a choice for a
+    closed question and keep the target they were given. Replies to other messages and messages with no target are
+    taken as before. No stored shape changed.
+  - Tests: answers held behind the writer lock while another is written; two clients sending eight answers at once
+    to each of two questions through a real daemon, then a restart; and the inbox over two projects whose questions
+    have different times. The first failed in five of five runs with the check moved outside the commit, the last
+    with one rollback place shared by both projects.
+  - Checked on Linux under WSL2 only, not verified on macOS: all tests of `x100-client` and `x100-proto`, the unit
+    tests and `fernleaf` of `x100-orch`, `questions`, `waiting` and `protocol` of `x100d`, `builder` of `x100-mcp`,
+    `questions` and `held` of `x100-tui`, and clippy on the first four crates. The app's tests and the workspace
+    checks are still to do.
+  - Open: the terminal picks the card on screen again when Enter is pressed (`App::shown_question`), so a draft typed
+    for a question that closed since the last draw goes to the next one. It also drops the attachments of a send
+    the daemon refuses.
 - **Questions wait in the order they were asked (2026-12-15).** Seen in the desktop app: Shipping was asked before
   Carrier in the same millisecond, the stack showed Carrier first, and MCP's `send` with no id answered Shipping.
   - `waiting()`, `waiting::open` and `waiting::inbox` sorted by time and then by message id, while

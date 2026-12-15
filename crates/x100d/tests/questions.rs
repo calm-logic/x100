@@ -144,15 +144,28 @@ async fn two_clients_answering_one_question_leave_one_answer_and_the_other_is_re
             body
         });
         assert_eq!(drafts, ["Later", "free-form: Tomorrow"]);
-        let [chosen, typed] = [0, 1].map(|n| {
-            clients[(i + n) % 2].send_chat(project, drafts[n].clone(), vec![], Some(card.id))
-        });
-        let (answer, refused) = match tokio::join!(chosen, typed) {
-            (Ok(id), late) => ((id, drafts[0].clone()), late),
-            (late, Ok(id)) => ((id, drafts[1].clone()), late),
-            neither => panic!("no answer was taken: {neither:?}"),
+        let mut sends = tokio::task::JoinSet::new();
+        for n in 0..8 {
+            let (client, body) = (clients[n % 2].clone(), drafts[(n / 2 + i) % 2].clone());
+            let question = Some(card.id);
+            sends.spawn(async move {
+                let sent = client.send_chat(project, body.clone(), vec![], question);
+                (sent.await, body)
+            });
+        }
+        let (mut taken, refused): (Vec<_>, Vec<_>) = sends
+            .join_all()
+            .await
+            .into_iter()
+            .partition(|(sent, _)| sent.is_ok());
+        assert_eq!((taken.len(), refused.len()), (1, 7), "{taken:?}");
+        for (sent, _) in refused {
+            refused_as_answered(sent);
+        }
+        let Some((Ok(id), body)) = taken.pop() else {
+            panic!("no answer was taken");
         };
-        refused_as_answered(refused);
+        let answer = (id, body);
         for client in &clients {
             let p = quiet_with(client, project, 2 - i).await;
             assert_eq!(answers_to(&p, card.id), std::slice::from_ref(&answer));
