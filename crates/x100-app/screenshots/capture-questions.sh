@@ -30,7 +30,8 @@ stop() {
 trap stop EXIT
 
 mkdir -p "$work/scripts"
-cp "$here/../../x100-orch/tests/scripts-single/questions.toml" "$work/scripts/fake.toml"
+sed 's/Received {{input}} No reply needed/Thanks, I’ve recorded your answer./' \
+  "$here/../../x100-orch/tests/scripts-single/questions.toml" > "$work/scripts/fake.toml"
 "$bin/x100d" --data-dir "$work/data" --projects-root "$work/projects" --scripts-dir "$work/scripts" \
   --fake-harness "$bin/x100d-fake-harness" --fake-clock 1794387600000 >"$work/daemon.log" 2>&1 &
 daemon=$!
