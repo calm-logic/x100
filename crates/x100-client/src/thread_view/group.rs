@@ -1,5 +1,5 @@
 use serde_json::Value;
-use x100_core::id::FileId;
+use x100_core::id::{ActionId, FileId};
 use x100_core::thread::{ActionBlock, Step, Tool};
 use x100_core::time::Timestamp;
 use x100_proto::FileFrom;
@@ -104,7 +104,7 @@ pub fn kind(tool: &str) -> Kind {
     }
 }
 
-fn short_name(tool: &str) -> &str {
+pub(super) fn short_name(tool: &str) -> &str {
     tool.strip_prefix("mcp_x100_")
         .unwrap_or_else(|| tool.rsplit("__").next().unwrap_or(tool))
 }
@@ -404,7 +404,16 @@ fn command_of(input: &Value) -> Option<String> {
     None
 }
 
+fn ran_elsewhere(t: &Tool) -> Option<(&str, String)> {
+    t.call.parse::<ActionId>().ok()?;
+    let place = t.input.get("cwd")?.as_str()?;
+    Some((place, command_of(&t.input)?))
+}
+
 pub fn call_line(t: &Tool) -> String {
+    if let Some((place, command)) = ran_elsewhere(t) {
+        return format!("{place} $ {}", one_line(&command, 400));
+    }
     let short = short_name(&t.name);
     if short == "report"
         && let Some(summary) = t.input.get("summary").and_then(Value::as_str)
@@ -459,6 +468,9 @@ fn telling(value: &Value) -> Option<&str> {
 }
 
 pub fn call_input(t: &Tool) -> String {
+    if let Some((place, command)) = ran_elsewhere(t) {
+        return format!("{place} $ {command}");
+    }
     if kind(&t.name) == Kind::Command
         && let Some(c) = command_of(&t.input)
     {

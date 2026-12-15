@@ -322,6 +322,23 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
             "tool.environment_http_unbound",
         ),
         (
+            ToolCall::RemoteRun(Box::new(x100_core::environment::remote::RemoteInput {
+                environment: "mac".into(),
+                command: "ls".into(),
+                directory: None,
+                timeout: None,
+                name: None,
+            })),
+            "tool.remote_run_unbound",
+        ),
+        (ToolCall::RemoteStatus { operation: None }, "tool.recall"),
+        (
+            ToolCall::RemoteStop {
+                operation: x100_core::id::ActionId::from_u128(1),
+            },
+            "tool.remote_stop",
+        ),
+        (
             ToolCall::UpsertEnvironment {
                 id: None,
                 name: "local".into(),
@@ -415,6 +432,9 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::EnvHttp(_) => 41,
         ToolCall::CannotSee { .. } => 42,
         ToolCall::Ask { .. } => 43,
+        ToolCall::RemoteRun(_) => 44,
+        ToolCall::RemoteStatus { .. } => 45,
+        ToolCall::RemoteStop { .. } => 46,
     }
 }
 
@@ -426,7 +446,7 @@ fn every_tool_variant_has_a_rule() {
     seen.sort_unstable();
     assert_eq!(
         seen,
-        (0..44).collect::<Vec<_>>(),
+        (0..47).collect::<Vec<_>>(),
         "a case per variant and kind of proposal"
     );
     for (call, expected) in calls {
@@ -442,7 +462,7 @@ fn a_ruling_is_held_exactly_when_the_level_holds_its_risk() {
         for (call, _) in every_tool(&f) {
             let r = ruling(&state, &tool(f.backend, call.clone()));
             let c = r.classification();
-            let unbound = matches!(call, ToolCall::EnvHttp(_));
+            let unbound = matches!(call, ToolCall::EnvHttp(_) | ToolCall::RemoteRun(_));
             let expected =
                 level.holds(c.risk) || matches!(c.kind, ActionKind::PathAccess) || unbound;
             assert_eq!(r.is_held(), expected, "{level:?} {call:?} {c:?}");

@@ -43,6 +43,7 @@ impl Shown {
         let task = match &action.request {
             Request::Merge { task, .. } => task.and_then(|t| state.task(t)),
             Request::EnvironmentHttp(op) => state.task(op.task),
+            Request::Remote(op) => state.task(op.task),
             _ => state.current_task(action.agent),
         };
         Some(Shown {
@@ -62,7 +63,8 @@ impl Shown {
             }),
             always_held: crate::gate::always_held(kind)
                 || matches!(&action.request,
-                Request::EnvironmentHttp(op) if !op.read && op.purpose == Some(x100_core::environment::EnvironmentPurpose::Production)),
+                Request::EnvironmentHttp(op) if !op.read && op.purpose == Some(x100_core::environment::EnvironmentPurpose::Production))
+                || matches!(&action.request, Request::Remote(op) if crate::remote::always_held(op)),
         })
     }
 }
@@ -101,6 +103,13 @@ fn what(state: &ProjectState, request: &Request) -> String {
                     serde_json::to_string_pretty(request).expect("the request view serializes")
                 )
             },
+        ),
+        Request::Remote(op) => format!(
+            "Run on {} ({:?}), starting in {}:\n{}",
+            op.machine_name,
+            op.purpose,
+            op.place(),
+            op.command
         ),
         Request::Command { command, .. } => {
             format!("Run the command `{}`", shorten(command, 300))
@@ -337,6 +346,9 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
         T::ListEnvironments {} => "List the project's environments".to_owned(),
         T::Environments {} => "List environments authorized for this run".into(),
         T::EnvHttp(_) => "Send an environment HTTP request".into(),
+        T::RemoteRun(input) => format!("Run a command on {}", shorten(&input.environment, 60)),
+        T::RemoteStatus { .. } => "Look at its commands on other machines".into(),
+        T::RemoteStop { .. } => "Stop its command on another machine".into(),
         T::UpsertEnvironment { name, .. } => {
             format!("Update environment \"{}\"", shorten(name, 100))
         }

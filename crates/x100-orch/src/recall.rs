@@ -170,6 +170,11 @@ pub(crate) fn readable(event: &ProjectEvent) -> Option<(&'static str, String)> {
                 format!("operation {} proposed", action.id),
             )
         }
+        ProjectEvent::ActionProposed(action)
+            if let x100_core::action::Request::Remote(op) = &action.request =>
+        {
+            ("remote command", format!("{} in {}", action.id, op.place()))
+        }
         ProjectEvent::Renamed(i) => ("project", format!("{}: {}", i.name, i.intent)),
         _ => return None,
     })

@@ -239,9 +239,13 @@ impl ProjectState {
         !self.is_paused()
             && self.stop_covering(task).is_none()
             && self.stop_holding(actor).is_none()
-            && self.task(task).is_some_and(|t| {
-                matches!(&t.state, crate::task::TaskState::InProgress(a) if a.assignee == actor)
-            })
+            && self.works_on(actor, task)
+    }
+
+    pub fn works_on(&self, actor: crate::id::AgentId, task: TaskId) -> bool {
+        self.task(task).is_some_and(
+            |t| matches!(&t.state, crate::task::TaskState::InProgress(a) if a.assignee == actor),
+        )
     }
 
     pub fn check_environment_http(

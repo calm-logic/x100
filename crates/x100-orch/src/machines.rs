@@ -10,12 +10,15 @@ use x100_core::machine::{HostKey, MachineHealth, Reach};
 use x100_core::party::Actor;
 use x100_remote::{Address, Directory, Facts, KeyError, Ssh, Target, TextError, Unreachable};
 
+use crate::ctx::ProjectCtx;
+use crate::remote::Runs;
 use crate::store::blocking;
 use crate::{Orchestrator, Refused, Shared, new_id};
 
 pub struct Machines {
     ssh: Result<Ssh, String>,
-    changing: tokio::sync::Mutex<()>,
+    pub(crate) changing: tokio::sync::Mutex<()>,
+    pub(crate) runs: Runs,
 }
 
 impl Machines {
@@ -23,6 +26,7 @@ impl Machines {
         Self {
             ssh,
             changing: tokio::sync::Mutex::new(()),
+            runs: Runs::default(),
         }
     }
 
@@ -33,7 +37,7 @@ impl Machines {
     }
 }
 
-fn health_after(tried: &Result<Facts, Unreachable>) -> MachineHealth {
+pub(crate) fn health_after(tried: &Result<Facts, Unreachable>) -> MachineHealth {
     match tried {
         Ok(facts) => MachineHealth::Reachable {
             system: facts.system.clone(),
@@ -71,7 +75,7 @@ impl Shared {
         }
     }
 
-    fn remote(&self, id: MachineId) -> Result<(Machine, Target), Refused> {
+    pub(crate) fn remote(&self, id: MachineId) -> Result<(Machine, Target), Refused> {
         let machine = self
             .daemon
             .with_state(|d| d.machine(id).cloned())
@@ -164,7 +168,15 @@ impl Orchestrator {
     pub async fn confirm_machine(&self, id: MachineId, host_key: HostKey) -> Result<(), Refused> {
         let ssh = self.shared.machines.ssh()?;
         let _changing = self.shared.machines.changing.lock().await;
-        let (_, target) = self.shared.remote(id)?;
+        let (machine, target) = self.shared.remote(id)?;
+        let same =
+            matches!(&machine.reach, Reach::Ssh { host_key: known, .. } if *known == host_key);
+        if !same && self.shared.machines.runs.in_touch_with(id) {
+            return Err(Refused::WrongState(
+                "a command runs on this machine now, so end it before you confirm another key"
+                    .into(),
+            ));
+        }
         ssh.confirm(&target.address, &host_key)
             .await
             .map_err(|e| self.shared.key_refused(e))?;
@@ -172,7 +184,8 @@ impl Orchestrator {
             machine: id,
             host_key,
         };
-        self.shared.record_machine(Actor::Builder, event).await
+        self.shared.record_machine(Actor::Builder, event).await?;
+        self.drop_stale_holds().await
     }
 
     pub async fn probe_machine(&self, id: MachineId) -> Result<MachineHealth, Refused> {
@@ -186,7 +199,8 @@ impl Orchestrator {
         let _changing = self.shared.machines.changing.lock().await;
         self.shared.remote(id)?;
         let event = DaemonEvent::MachineRiskFloorSet { machine: id, floor };
-        self.shared.record_machine(Actor::Builder, event).await
+        self.shared.record_machine(Actor::Builder, event).await?;
+        self.drop_stale_holds().await
     }
 
     pub async fn remove_machine(&self, id: MachineId) -> Result<(), Refused> {
@@ -201,11 +215,21 @@ impl Orchestrator {
             .map_err(|e| self.shared.key_refused(e))
     }
 
+    fn open_projects(&self) -> Vec<Arc<ProjectCtx>> {
+        let open = self.projects.lock().expect("projects lock");
+        open.values().map(|p| Arc::clone(&p.ctx)).collect()
+    }
+
+    async fn drop_stale_holds(&self) -> Result<(), Refused> {
+        for ctx in self.open_projects() {
+            let shared = Arc::clone(&self.shared);
+            blocking(move || crate::desk::remote::drop_stale(&shared, &ctx)).await?;
+        }
+        Ok(())
+    }
+
     fn nothing_uses(&self, machine: MachineId) -> Result<(), Refused> {
-        let projects: Vec<_> = {
-            let open = self.projects.lock().expect("projects lock");
-            open.values().map(|p| Arc::clone(&p.ctx)).collect()
-        };
+        let projects = self.open_projects();
         let using: Vec<String> = projects
             .iter()
             .filter_map(|ctx| {
@@ -218,6 +242,16 @@ impl Orchestrator {
                 })
             })
             .collect();
+        let running = projects.iter().any(|ctx| {
+            ctx.store
+                .log
+                .with_state(|s| s.open_remote_runs().any(|(_, op)| op.machine == machine))
+        });
+        if running {
+            return Err(Refused::WrongState(
+                "a command on this machine has not ended yet, so try again when it has".into(),
+            ));
+        }
         if using.is_empty() {
             return Ok(());
         }
@@ -264,6 +298,7 @@ impl Orchestrator {
         environment: EnvironmentId,
     ) -> Result<(), Refused> {
         let ctx = self.ctx(project)?;
+        let shared = Arc::clone(&self.shared);
         blocking(move || {
             let w = ctx.writer();
             let granted = w.read(|s| {
@@ -277,6 +312,8 @@ impl Orchestrator {
             }
             let event = ProjectEvent::EnvironmentRemoved { environment };
             w.append(vec![(Actor::Builder, event)])?;
+            drop(w);
+            crate::desk::remote::drop_stale(&shared, &ctx)?;
             Ok(())
         })
         .await

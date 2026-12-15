@@ -51,7 +51,10 @@ pub(crate) async fn admit(
         Request::Egress { lease, .. } | Request::Command { lease, .. } => {
             oneoff::classify(shared, ctx, pending.question(), lease).await
         }
-        Request::Tool { .. } | Request::Merge { .. } | Request::EnvironmentHttp(_) => {
+        Request::Tool { .. }
+        | Request::Merge { .. }
+        | Request::EnvironmentHttp(_)
+        | Request::Remote(_) => {
             let why = "only requests out and commands are put to the decision model".into();
             (Asked::NoAnswer { call: None, why }, Vec::new())
         }

@@ -144,6 +144,8 @@ pub enum Corrupt {
     Inbox(#[from] InboxError),
     #[error("{0}")]
     EnvironmentHttpAuthority(&'static str),
+    #[error("{0}")]
+    RemoteRun(&'static str),
     #[error("no such record")]
     Unknown,
     #[error("the record already exists")]

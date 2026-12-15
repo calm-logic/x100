@@ -453,6 +453,24 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 operation_id: None,
             },
         ))],
+        Tool::RemoteRun => vec![ToolCall::RemoteRun(Box::new(
+            x100_core::environment::remote::RemoteInput {
+                environment: "mac".into(),
+                command: "swift test".into(),
+                directory: Some("app".into()),
+                timeout: Some(900),
+                name: Some(x100_core::process::ProcessName("tests".into())),
+            },
+        ))],
+        Tool::RemoteStatus => vec![
+            ToolCall::RemoteStatus { operation: None },
+            ToolCall::RemoteStatus {
+                operation: Some(x100_core::id::ActionId::from_u128(1)),
+            },
+        ],
+        Tool::RemoteStop => vec![ToolCall::RemoteStop {
+            operation: x100_core::id::ActionId::from_u128(1),
+        }],
         Tool::UpsertEnvironment => vec![
             ToolCall::UpsertEnvironment {
                 id: None,

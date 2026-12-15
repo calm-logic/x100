@@ -41,6 +41,9 @@ pub(crate) fn decide(
             .desk
             .decide_environment_http(ctx, &w, record, decision);
     }
+    if let (Request::Remote(_), Decision::Approved) = (&record.action.request, decision) {
+        return shared.desk.approve_remote(shared, ctx, &w, &record);
+    }
     let action = record.action;
     let clock = w.clock();
     let decided = (
@@ -171,7 +174,8 @@ pub(crate) fn unfinished(state: &ProjectState, clock: &dyn Clock) -> Events {
             Request::Merge { .. }
             | Request::Command { .. }
             | Request::Egress { .. }
-            | Request::EnvironmentHttp(_) => continue,
+            | Request::EnvironmentHttp(_)
+            | Request::Remote(_) => continue,
         }
         out.push(gate::finished(id, Some(NOT_CARRIED_OUT.into())));
         out.push(deliver(

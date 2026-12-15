@@ -5,6 +5,7 @@ mod entities;
 mod gate;
 mod lineage;
 pub(super) mod news;
+mod remote;
 mod review;
 mod signals;
 mod team;
@@ -143,6 +144,8 @@ pub struct ProjectState {
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub(super) reconciled_http: BTreeSet<ActionId>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) remote_results: BTreeMap<ActionId, crate::environment::remote::RemoteResult>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) evidences: BTreeMap<EvidenceId, EvidenceEntry>,
     #[serde(skip)]
     pub(super) gate: GateIndex,
@@ -238,6 +241,11 @@ impl ProjectState {
         let Some(project) = &self.project else {
             return Ok(());
         };
+        if let ProjectEvent::Action { action, event } = &e.event
+            && let Err(why) = self.admit_remote(*action, event)
+        {
+            return refuse(Corrupt::RemoteRun(why));
+        }
         match &e.event {
             ProjectEvent::Action {
                 action,
@@ -578,6 +586,7 @@ impl ProjectState {
                 capability,
             } => self.configure_http(s, *environment, capability.as_deref(), ch),
             P::EnvironmentHttpReconciled { operation } => self.reconcile_http(s, *operation, ch),
+            P::RemoteRunEnded { action, result } => self.remote_ended(s, *action, result, ch),
             P::EvidenceRecorded(item) => self.evidence_item_recorded(s, item, ch),
             P::EvidenceRemoved { evidence } => self.evidence_item_removed(*evidence, ch),
         }?;

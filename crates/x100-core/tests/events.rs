@@ -835,6 +835,14 @@ fn project_events() -> Vec<ProjectEvent> {
             file: None,
             summary: "p99 latency 42ms".into(),
         }),
+        P::RemoteRunEnded {
+            action: ActionId::from_u128(1),
+            result: x100_core::environment::remote::RemoteResult {
+                outcome: x100_core::environment::remote::RemoteOutcome::Exited { code: 3 },
+                survivors: Some(0),
+                output: None,
+            },
+        },
         P::EvidenceRemoved {
             evidence: x100_core::id::EvidenceId::from_u128(1),
         },
@@ -1182,6 +1190,7 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::EnvironmentHttpConfigured { .. } => "EnvironmentHttpConfigured",
         P::EnvironmentHttpReconciled { .. } => "EnvironmentHttpReconciled",
         P::EvidenceRecorded(_) => "EvidenceRecorded",
+        P::RemoteRunEnded { .. } => "RemoteRunEnded",
         P::EvidenceRemoved { .. } => "EvidenceRemoved",
     }
 }
@@ -1242,7 +1251,7 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 63);
+    round_trip(&project_events(), project_variant, 64);
 }
 
 #[test]

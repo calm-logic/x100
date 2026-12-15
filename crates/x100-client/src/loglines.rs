@@ -382,7 +382,10 @@ fn action_key(request: &Request) -> Option<ActionKey<'_>> {
         Request::Egress {
             method, host, git, ..
         } if egress_is_read(method, *git) => ActionKey::EgressRead(host),
-        Request::Egress { .. } | Request::Merge { .. } | Request::EnvironmentHttp(_) => {
+        Request::Egress { .. }
+        | Request::Merge { .. }
+        | Request::EnvironmentHttp(_)
+        | Request::Remote(_) => {
             return None;
         }
     })

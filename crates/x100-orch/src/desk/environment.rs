@@ -21,7 +21,7 @@ use x100_core::time::{Clock, Timestamp};
 use x100_core::tool::ToolCall;
 use x100_vault::{DaemonCall, Proxy, Requester};
 
-use super::{Desk, Ticket, fence};
+use super::{Desk, Ticket, fence, noted};
 use crate::builder::Refused;
 use crate::ctx::{Events, ProjectCtx, Writer};
 use crate::{gate, new_id, settle::deliver, store::blocking};
@@ -187,7 +187,7 @@ impl Desk {
         let redactor = self.redactor.clone();
         blocking(move || {
             let w = ctx.writer();
-            let (actor, list) = w.read(|state| {
+            let list = w.read(|state| {
                 let actor = fence(state, lease)?;
                 let run = state.lease(lease).expect("fenced run");
                 let mut list = Vec::new();
@@ -223,20 +223,10 @@ impl Desk {
                         }));
                     }
                 }
-                Ok::<_, String>((actor, list))
+                list.extend(machine_environments(state));
+                Ok::<_, String>(list)
             })?;
-            let action = Action {
-                id: new_id(w.clock(), ActionId::new),
-                agent: actor,
-                request: Request::Tool {
-                    lease,
-                    call: ToolCall::Environments {},
-                },
-            };
-            let rating = w.read(|s| gate::rule(s, &action)).classification().clone();
-            let mut events = gate::proposed(&action, &x100_gate::Ruling::Allow(rating));
-            events.push(gate::finished(action.id, None));
-            w.append(events).map_err(|e| e.to_string())?;
+            noted(&w, lease, ToolCall::Environments {})?;
             Ok(redactor.remask(&json!({ "environments": list }).to_string()))
         })
         .await
@@ -514,6 +504,18 @@ impl Desk {
         });
         Ok(())
     }
+}
+
+fn machine_environments(state: &ProjectState) -> impl Iterator<Item = serde_json::Value> {
+    state.environments().filter_map(|env| {
+        let (_, workdir) = env.machine()?;
+        Some(json!({
+            "id": env.id, "name": env.name, "purpose": env.purpose,
+            "capabilities": { "remote_run": {
+                "starts_in": x100_core::environment::remote::shown_directory(workdir),
+            }},
+        }))
+    })
 }
 
 fn operation(record: &ActionRecord) -> &HttpOperation {

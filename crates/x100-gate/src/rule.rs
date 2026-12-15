@@ -90,6 +90,41 @@ table! {
         High,
         "Environment HTTP must go through the daemon's bound operation path.",
     );
+    REMOTE_UNBOUND = row(
+        "tool.remote_run_unbound",
+        "remote_run outside the bound operation path",
+        Other,
+        High,
+        "A command on another machine must go through the daemon's bound operation path.",
+    );
+    REMOTE_STOP = row(
+        "tool.remote_stop",
+        "remote_stop, of the agent's own command on another machine",
+        Other,
+        Low,
+        "Ends a command the agent started itself.",
+    );
+    REMOTE_RUN = row(
+        "remote.run",
+        "a command on another machine, for compute, preview or development",
+        Other,
+        Medium,
+        "Runs as your account on another machine, where no sandbox contains it.",
+    );
+    REMOTE_STAGING = row(
+        "remote.staging",
+        "a command on another machine, for staging",
+        Other,
+        High,
+        "Runs as your account on a staging machine, where no sandbox contains it.",
+    );
+    REMOTE_PRODUCTION = row(
+        "remote.production",
+        "a command on another machine, for production; always held",
+        DeployToProduction,
+        High,
+        "Runs as your account on a production machine, so every command there waits for you.",
+    );
     RECALL = row(
         "tool.recall",
         "search_log, thread, task (read, search)",

@@ -34,6 +34,7 @@ pub enum Request {
         git: Option<GitService>,
     },
     EnvironmentHttp(Box<crate::environment::http::HttpOperation>),
+    Remote(Box<crate::environment::remote::RemoteOperation>),
     Merge {
         run: crate::id::RunId,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -265,7 +266,7 @@ impl Permit {
             Request::EnvironmentHttp(operation) => {
                 Some(Permit::EnvironmentHttp(operation.fingerprint.clone()))
             }
-            Request::Tool { .. } | Request::Merge { .. } => None,
+            Request::Tool { .. } | Request::Merge { .. } | Request::Remote(_) => None,
         }
     }
 }
@@ -361,6 +362,13 @@ pub enum ActionState {
 
 impl ActionState {
     pub(crate) const INITIAL: ActionState = ActionState::Proposed;
+
+    pub fn is_over(self) -> bool {
+        matches!(
+            self,
+            ActionState::Denied | ActionState::CarriedOut | ActionState::Failed
+        )
+    }
 
     pub fn name(self) -> &'static str {
         match self {

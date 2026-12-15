@@ -9,7 +9,8 @@ use crate::evidence::{EvidenceDraft, EvidenceKind, Step, Target};
 use crate::file::ContentHash;
 use crate::harness::ModelChoice;
 use crate::id::{
-    AgentId, CodebaseId, CommentId, EnvironmentId, FileId, JobId, MessageId, RunId, TaskId,
+    ActionId, AgentId, CodebaseId, CommentId, EnvironmentId, FileId, JobId, MessageId, RunId,
+    TaskId,
 };
 use crate::job::Schedule;
 use crate::process::ProcessName;
@@ -183,6 +184,14 @@ pub enum ToolCall {
     ListEnvironments {},
     Environments {},
     EnvHttp(Box<crate::environment::http::HttpInput>),
+    RemoteRun(Box<crate::environment::remote::RemoteInput>),
+    RemoteStatus {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        operation: Option<ActionId>,
+    },
+    RemoteStop {
+        operation: ActionId,
+    },
     UpsertEnvironment {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         id: Option<EnvironmentId>,

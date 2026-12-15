@@ -1,6 +1,7 @@
 mod carry;
 pub(crate) mod environment;
 pub(crate) mod hold;
+pub(crate) mod remote;
 #[cfg(test)]
 mod tests;
 
@@ -196,7 +197,9 @@ impl Desk {
                 let purpose = s
                     .lease(lease)
                     .map_or(x100_core::run::RunPurpose::Work, |d| d.run.purpose);
+                let machines = s.environments().any(|e| e.machine().is_some());
                 Ok(Tool::listed(purpose, lead)
+                    .filter(|t| machines || !t.needs_a_machine())
                     .map(|t| (t, crate::tools::offered(t, specs)))
                     .collect())
             })
@@ -230,6 +233,13 @@ impl Desk {
         let call = match call {
             ToolCall::EnvHttp(input) => return self.environment_http(ticket, *input).await,
             ToolCall::Environments {} => return self.environments(ticket).await,
+            ToolCall::RemoteRun(input) => return self.remote_run(ticket, *input).await,
+            ToolCall::RemoteStatus { operation } => {
+                return self.remote_status(ticket, operation).await;
+            }
+            ToolCall::RemoteStop { operation } => {
+                return self.remote_stop(ticket, operation).await;
+            }
             call => call,
         };
         let (lease, tool) = (ticket.lease, Tool::of(&call));
@@ -585,6 +595,21 @@ fn fence(state: &ProjectState, lease: Lease) -> Result<AgentId, String> {
     } else {
         Err(format!("{lease} does not act for {agent}"))
     }
+}
+
+fn noted(w: &Writer<'_>, lease: Lease, call: ToolCall) -> Result<(), String> {
+    let action = Action {
+        id: crate::new_id(w.clock(), ActionId::new),
+        agent: w.read(|s| fence(s, lease))?,
+        request: Request::Tool { lease, call },
+    };
+    let rated = w
+        .read(|s| crate::gate::rule(s, &action))
+        .classification()
+        .clone();
+    let mut events = crate::gate::proposed(&action, &x100_gate::Ruling::Allow(rated));
+    events.push(crate::gate::finished(action.id, None));
+    w.append(events).map(drop).map_err(|e| e.to_string())
 }
 
 fn new_token() -> String {

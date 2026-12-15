@@ -53,8 +53,11 @@ pub fn rule(
         | T::ReadMergeRequest { .. }
         | T::ListCodebases {}
         | T::ListEnvironments {}
-        | T::Environments {} => &rule::RECALL,
+        | T::Environments {}
+        | T::RemoteStatus { .. } => &rule::RECALL,
         T::EnvHttp(_) => &rule::ENV_HTTP_UNBOUND,
+        T::RemoteRun(_) => &rule::REMOTE_UNBOUND,
+        T::RemoteStop { .. } => &rule::REMOTE_STOP,
         T::ClassifyBatch { .. } => &rule::CLASSIFY_BATCH,
         T::ListIntegrations {} => &rule::LIST_INTEGRATIONS,
         T::RecordEvidence { .. } => &rule::RECORD_EVIDENCE,

@@ -4,6 +4,7 @@ pub mod decision;
 mod egress;
 mod gate;
 mod once;
+mod remote;
 mod resume;
 pub mod rule;
 mod shown;

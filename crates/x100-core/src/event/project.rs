@@ -216,6 +216,11 @@ pub enum ProjectEvent {
         operation: ActionId,
     },
 
+    RemoteRunEnded {
+        action: ActionId,
+        result: crate::environment::remote::RemoteResult,
+    },
+
     EvidenceRecorded(EvidenceItem),
     EvidenceRemoved {
         evidence: EvidenceId,

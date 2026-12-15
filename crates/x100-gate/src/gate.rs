@@ -92,9 +92,13 @@ pub fn assess(state: &ProjectState, action: &Action, workspace: Option<&str>) ->
                 Ruling::new(level, rating)
             })
         }
+        Request::Remote(op) => crate::remote::assess(action, op, level),
         Request::Tool { call, .. } => {
             let classification = from_rule(&tools::rule(state, action.agent, call, workspace));
-            if matches!(call, x100_core::tool::ToolCall::EnvHttp(_)) {
+            if matches!(
+                call,
+                x100_core::tool::ToolCall::EnvHttp(_) | x100_core::tool::ToolCall::RemoteRun(_)
+            ) {
                 Verdict::Ruled(Ruling::Hold(classification))
             } else {
                 Verdict::Ruled(Ruling::new(level, classification))

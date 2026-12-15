@@ -29,7 +29,7 @@ pub struct Resume {
 
 pub fn resume(request: &Request) -> Resume {
     match request {
-        Request::Tool { .. } | Request::EnvironmentHttp(_) => Resume {
+        Request::Tool { .. } | Request::EnvironmentHttp(_) | Request::Remote(_) => Resume {
             at_once: AtOnce::ToolReplyHeld,
             on_approve: Effect::RunToolCall,
             on_deny: Effect::Drop,

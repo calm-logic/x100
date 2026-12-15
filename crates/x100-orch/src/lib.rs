@@ -32,6 +32,7 @@ mod recall;
 mod recover;
 mod redact;
 mod reflect;
+mod remote;
 mod retry;
 mod room;
 mod route;
@@ -289,6 +290,7 @@ impl Orchestrator {
         );
         let (ctl, task) = project::spawn(Arc::clone(&self.shared), Arc::clone(&ctx));
         let _ = ctx.ctl.set(ctl.downgrade());
+        remote::look_up_unfinished(&self.shared, &ctx);
         if let Some(integrations) = self.shared.desk.integrations() {
             let ctx_pull = Arc::clone(&ctx);
             let settings = (self.shared.settings)();
@@ -750,6 +752,11 @@ impl Orchestrator {
     ) -> Result<(), Refused> {
         let ctx = self.ctx(project)?;
         let shared = Arc::clone(&self.shared);
+        let remote = ctx.store.log.with_state(|s| s.remote_run(action).is_some());
+        let _changing = match remote {
+            true => Some(self.shared.machines.changing.lock().await),
+            false => None,
+        };
         blocking(move || decide::decide(&shared, &ctx, action, decision)).await
     }
 
@@ -1041,9 +1048,15 @@ impl Orchestrator {
                 let _ = done.await;
             }
             let _ = p.task.await;
+            self.end_remote_runs(project, "the project was closed")
+                .await;
             let _ = self.shared.sandboxes.destroy_project(p.ctx.id).await;
         }
         self.shared.fleet.forget(project);
+    }
+
+    async fn end_remote_runs(&self, project: ProjectId, why: &str) {
+        self.shared.machines.runs.end_all(project, why).await;
     }
 
     pub async fn shutdown(&self) {
@@ -1060,6 +1073,7 @@ impl Orchestrator {
                 let _ = done.await;
             }
             let _ = p.task.await;
+            self.end_remote_runs(p.ctx.id, "x100 stopped").await;
             let ended = self.shared.sandboxes.destroy_project(p.ctx.id).await;
             processes_ended(&p.ctx, ended).await;
         }

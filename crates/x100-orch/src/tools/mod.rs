@@ -307,9 +307,11 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             repository.as_deref(),
         ),
         ToolCall::ListEnvironments {} => entities::list_environments(&at),
-        ToolCall::Environments {} | ToolCall::EnvHttp(_) => {
-            Err("environment tools require the live run desk".into())
-        }
+        ToolCall::Environments {}
+        | ToolCall::EnvHttp(_)
+        | ToolCall::RemoteRun(_)
+        | ToolCall::RemoteStatus { .. }
+        | ToolCall::RemoteStop { .. } => Err("environment tools require the live run desk".into()),
         ToolCall::UpsertEnvironment {
             id,
             name,

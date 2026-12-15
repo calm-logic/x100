@@ -447,6 +447,47 @@ mod tests {
     use x100_core::{id::ActionId, thread::ItemBody};
 
     #[test]
+    fn a_remote_command_and_its_output_are_left_to_its_own_block() {
+        let open = [super::super::Open {
+            id: "test".into(),
+            name: "mcp__x100__remote_run".into(),
+            input: json!({}),
+        }];
+        let scrubbed = |mut item: ItemBody| {
+            super::super::scrub_daemon_call(&mut item, &open);
+            serde_json::to_string(&item).unwrap()
+        };
+        let call = scrubbed(ItemBody::ToolCall {
+            call: "test".into(),
+            name: "mcp__x100__remote_run".into(),
+            input: json!({"environment": "mac", "command": "swift test"}),
+        });
+        assert!(
+            call.contains("mac") && !call.contains("swift test"),
+            "{call}"
+        );
+        for reply in [
+            json!({"status": "exited", "stdout": "42 passed", "stderr": ""}),
+            json!({"operations": [{"status": "exited", "command": "swift test", "output": "42 passed"}]}),
+        ] {
+            let result = scrubbed(ItemBody::ToolResult {
+                call: "test".into(),
+                output: reply.to_string(),
+                is_error: false,
+            });
+            assert!(result.contains("exited"), "{result}");
+            assert!(!result.contains("42 passed"), "{result}");
+            assert!(!result.contains("swift test"), "{result}");
+        }
+        let refused = scrubbed(ItemBody::ToolResult {
+            call: "test".into(),
+            output: "the machine was removed".into(),
+            is_error: true,
+        });
+        assert!(refused.contains("the machine was removed"), "{refused}");
+    }
+
+    #[test]
     fn harness_environment_tools_are_scrubbed_in_transcripts_and_crash_records() {
         let id = ActionId::from_u128(9);
         for (harness, name) in [
@@ -461,7 +502,7 @@ mod tests {
                 name: name.into(),
                 input: input.clone(),
             };
-            super::super::scrub_environment_request(&mut item);
+            super::super::scrub_daemon_call(&mut item, &[]);
             assert!(
                 !serde_json::to_string(&item)
                     .unwrap()

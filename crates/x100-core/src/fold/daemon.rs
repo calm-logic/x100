@@ -6,11 +6,12 @@ use super::records::JobRecord;
 use super::{Changes, Corrupt, Fail, FoldError, Record, expected_after, on, unknown};
 use crate::capacity::{Account, Backoff, UsageWindow};
 use crate::credential::Credential;
+use crate::environment::remote::RemoteOperation;
 use crate::event::{DaemonEvent, Envelope, Seq};
 use crate::harness::{Blocked, CoolOff, Harness, HarnessModel, Machine};
 use crate::id::{CredentialRef, HarnessId, JobId, MachineId, ProjectId};
 use crate::job::{self, DaemonJob, JobEvent};
-use crate::machine::{Reach, is_machine_name};
+use crate::machine::{MachineHealth, Reach, is_machine_name};
 use crate::money::Percent;
 use crate::party::Actor;
 use crate::settings::DaemonSettings;
@@ -491,6 +492,20 @@ impl DaemonState {
 
     pub fn seq(&self) -> Option<Seq> {
         self.seq
+    }
+
+    pub fn may_run_remotely(&self, op: &RemoteOperation) -> Result<(), &'static str> {
+        let machine = self.machine(op.machine).ok_or("the machine was removed")?;
+        if machine.reach != op.reach {
+            return Err("the machine's address or host key is not the one this was asked for");
+        }
+        if machine.name != op.machine_name || machine.risk_floor != op.risk_floor {
+            return Err("the machine's name or risk floor changed");
+        }
+        if machine.health == Some(MachineHealth::HostKeyChanged) {
+            return Err("the machine's host key changed, and the builder has not confirmed it");
+        }
+        Ok(())
     }
 
     pub fn may_add(&self, machine: &Machine) -> Result<(), Corrupt> {

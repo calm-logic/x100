@@ -137,11 +137,49 @@ fn daemon_tool(name: &str) -> Option<Tool> {
     x100_tool(name).or_else(|| Tool::named(name))
 }
 
-fn scrub_environment_request(body: &mut ItemBody) {
-    if let ItemBody::ToolCall { name, input, .. } = body
-        && daemon_tool(name) == Some(Tool::EnvHttp)
-    {
-        *input = serde_json::json!({"request": "See the daemon's environment HTTP action"});
+fn scrub_daemon_call(body: &mut ItemBody, open: &[Open]) {
+    match body {
+        ItemBody::ToolCall { name, input, .. } => match daemon_tool(name) {
+            Some(Tool::EnvHttp) => {
+                *input = serde_json::json!({"request": "See the daemon's environment HTTP action"});
+            }
+            Some(Tool::RemoteRun) => leave_out(input, &["command"]),
+            _ => {}
+        },
+        ItemBody::ToolResult {
+            call,
+            output,
+            is_error: false,
+        } => {
+            let asked = open.iter().find(|o| o.id == *call);
+            if asked
+                .and_then(|o| daemon_tool(&o.name))
+                .is_some_and(Tool::needs_a_machine)
+            {
+                *output = without_the_block(output);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn without_the_block(output: &str) -> String {
+    let Ok(mut reply) = serde_json::from_str::<serde_json::Value>(output) else {
+        return "See the command's own block".into();
+    };
+    let shown_there = ["command", "stdout", "stderr", "output"];
+    leave_out(&mut reply, &shown_there);
+    if let Some(serde_json::Value::Array(runs)) = reply.get_mut("operations") {
+        for run in runs {
+            leave_out(run, &shown_there);
+        }
+    }
+    reply.to_string()
+}
+
+fn leave_out(value: &mut serde_json::Value, keys: &[&str]) {
+    if let serde_json::Value::Object(fields) = value {
+        fields.retain(|key, _| !keys.contains(&key.as_str()));
     }
 }
 
