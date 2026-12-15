@@ -262,7 +262,12 @@ impl PreviewView {
             return;
         };
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let helper = match Helper::start(&program, parent, move |e| {
+        let pages = if url.starts_with("file:") {
+            x100_preview::Pages::Document
+        } else {
+            x100_preview::Pages::Web
+        };
+        let helper = match Helper::start(&program, parent, pages, move |e| {
             let _ = tx.send(e);
         }) {
             Ok(helper) => helper,
@@ -302,6 +307,8 @@ impl PreviewView {
         match event {
             Some(Event::Page(page)) => live.page = Some(page),
             Some(Event::Focused) => live.focused = true,
+            Some(Event::Open { url }) => live.send(Command::Load { url }),
+            Some(Event::Refused { what }) => self.start_error = Some(what.words().into()),
             None => self.shown = Shown::Ended,
         }
         cx.notify();

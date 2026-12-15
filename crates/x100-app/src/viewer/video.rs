@@ -181,7 +181,7 @@ impl VideoPlayer {
             return;
         };
         let url = server.url();
-        match Helper::start(&program, parent, |_| {}) {
+        match Helper::start(&program, parent, x100_preview::Pages::Document, |_| {}) {
             Ok(mut helper) => {
                 if let Err(e) = helper.send(&Command::Load { url }) {
                     log::warn!("the preview helper did not take the video: {e}");

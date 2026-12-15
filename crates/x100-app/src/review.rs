@@ -451,6 +451,7 @@ impl ReviewView {
         }
         let session = self.session.read(cx);
         let link = FileLink {
+            heading: None,
             path: path.to_owned(),
             line: None,
             col: None,
