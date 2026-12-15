@@ -1,9 +1,13 @@
+use x100_core::comment::Target;
+use x100_core::effort::Effort;
 use x100_core::event::{ProjectEvent, Seq};
 use x100_core::fold::{Answer, ChatItem, ProjectState};
-use x100_core::id::{InboxItemId, MessageId};
+use x100_core::id::{CommentId, InboxItemId, MessageId, TaskId};
+use x100_core::inbox::InboxItem;
 use x100_core::message::{Message, Route, Written};
-use x100_core::party::Actor;
+use x100_core::party::{Actor, Party};
 use x100_core::run::{Lease, LeaseEvent, Via};
+use x100_core::signal::{Reflection, Trigger};
 use x100_core::testing::{Fernleaf, LogBuilder, fernleaf};
 use x100_core::time::Timestamp;
 
@@ -60,6 +64,99 @@ fn a_steer_the_run_has_not_confirmed_brings_the_lead_nothing_new() {
         assert_eq!(b.state().lead_answers(before, Some(0)), None);
         assert_eq!(b.state().lead_answers(head(b), Some(0)), Some(head(b)));
     });
+}
+
+fn reflects(b: &mut LogBuilder, f: &Fernleaf) -> TaskId {
+    let task = b.open_delegated(
+        Party::Builder,
+        f.lead,
+        "Reflect on the last piece of work",
+        "Look back.",
+        Effort::High,
+    );
+    let reflection = Reflection {
+        task,
+        trigger: Trigger::Builder,
+    };
+    b.push(Actor::Builder, ProjectEvent::ReflectionStarted(reflection));
+    task
+}
+
+fn reads(b: &mut LogBuilder, lead: Lease, f: &Fernleaf) {
+    let items = given(b, lead, f, Via::Steer);
+    let event = LeaseEvent::SteerRead { items };
+    b.push(Actor::Daemon, ProjectEvent::Lease { lease: lead, event });
+}
+
+#[test]
+fn what_the_lead_writes_once_it_turns_to_a_reflection_answers_no_message_before_it() {
+    let (mut b, lead, f) = lead_at_rest();
+    let reflection = reflects(&mut b, &f);
+    b.turn(lead, 1_000, |_| {});
+    let asked = b.builder_says("What colour is the footer?", None);
+    b.turn(lead, 1_000, |b| {
+        let public = head(b);
+        assert_eq!(b.state().lead_answers(public, None), Some(public));
+        let what = InboxItem::Comment {
+            on: Target::Task(reflection),
+            comment: CommentId::from_u128(1),
+        };
+        b.deliver(f.lead, what);
+        reads(b, lead, &f);
+        let private = head(b);
+        assert_eq!(b.state().lead_answers(private, None), None);
+        assert!(b.state().lead_reflected(private, None));
+        assert_eq!(
+            b.state().lead_answers(public, None),
+            Some(public),
+            "words written before it still answer"
+        );
+        assert_eq!(answer(b, asked), Answer::Read);
+        b.builder_says("And the header?", None);
+        reads(b, lead, &f);
+        assert_eq!(b.state().lead_answers(head(b), None), Some(head(b)));
+        assert!(b.state().lead_reflected(private, None));
+    });
+}
+
+#[test]
+fn what_follows_the_report_on_a_reflection_answers_no_message_given_with_it() {
+    let (mut b, lead, f) = lead_at_rest();
+    let reflection = reflects(&mut b, &f);
+    b.builder_says("What colour is the footer?", None);
+    b.turn(lead, 1_000, |b| {
+        let before = head(b);
+        b.report(lead, reflection, "Nothing to change.");
+        assert_eq!(b.state().lead_answers(head(b), None), None);
+        assert_eq!(b.state().lead_answers(before, None), Some(before));
+    });
+}
+
+#[test]
+fn every_answer_given_before_an_interruption_is_one_the_lead_has_given() {
+    let (mut b, lead, _) = lead_at_rest();
+    b.builder_says("Make it blue.", None);
+    let starts = |b: &mut LogBuilder| {
+        let agent = b.state().lease(lead).expect("the connection").run.agent;
+        let inbox = &b.state().agent(agent).expect("the project lead").inbox;
+        let event = LeaseEvent::TurnStarted {
+            given: inbox.waiting().collect(),
+        };
+        b.push(Actor::Daemon, ProjectEvent::Lease { lease: lead, event });
+    };
+    let answers = ["Blue it is.", "It is blue now."];
+    for words in answers {
+        starts(&mut b);
+        assert!(!b.state().lead_says_again(head(&b), words), "{words}");
+        b.lead_writes(lead, words);
+        let event = LeaseEvent::TurnInterrupted;
+        b.push(Actor::Daemon, ProjectEvent::Lease { lease: lead, event });
+    }
+    starts(&mut b);
+    for words in answers {
+        assert!(b.state().lead_says_again(head(&b), words), "{words}");
+    }
+    assert!(!b.state().lead_says_again(head(&b), "Bold it is."));
 }
 
 #[test]

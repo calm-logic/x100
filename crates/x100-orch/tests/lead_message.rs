@@ -2,7 +2,7 @@ mod common;
 
 use common::*;
 use x100_core::action::Request;
-use x100_core::action::{AskMeAbout, Decision};
+use x100_core::action::{ActionState, AskMeAbout, Decision};
 use x100_core::control::StopTarget;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{Answer, LeaseRecord, ProjectState};
@@ -58,12 +58,16 @@ async fn world(turns: &[String]) -> World {
     World::new(Setup::new(&script)).await
 }
 
-async fn held_world(turns: &[String]) -> World {
+fn held_script(turns: &[String]) -> String {
     let harness = HARNESS.replace(
         "name = \"fake-lead\"",
         "name = \"fake-lead\"\nsupports = { holds_calls = true }",
     );
-    let script = format!("{harness}{}", turns.concat());
+    format!("{harness}{}", turns.concat())
+}
+
+async fn held_world(turns: &[String]) -> World {
+    let script = held_script(turns);
     let mut setup = Setup::new(&script);
     setup.serial = false;
     World::new(setup).await
@@ -633,17 +637,34 @@ async fn words_before_a_wait_that_was_refused_are_not_the_message_the_answer_is(
     w.orch.shutdown().await;
 }
 
+const GONE_ON: &str = r#"{ text = "Gone on." }"#;
+
+async fn goes_on_after_waits(w: &World, count: usize) {
+    w.until("the project lead waits again", |s| {
+        let waits = s.actions().filter(|a| {
+            let Request::Tool { call, .. } = &a.action.request else {
+                return false;
+            };
+            a.state == ActionState::CarriedOut && matches!(call, ToolCall::Wait { .. })
+        });
+        waits.count() == count
+    })
+    .await;
+    w.say("Go on.").await;
+    wrote(w, "Gone on.").await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_redo_that_says_two_answers_again_sends_neither_twice() {
+async fn a_redo_that_gives_the_first_of_two_answers_again_sends_it_once() {
     let first = say("Blue it is.");
     let second = say("And bold.");
     let mut w = held_world(&[
-        on("You were cut off", &[&first, LOOK, &second, WAIT, LONG]),
+        on("You were cut off", &[&first, WAIT, GONE_ON, LONG]),
         on("Build the waitlist", &[&first, WAIT, &second, WAIT, LONG]),
     ])
     .await;
     w.send("Build the waitlist").await;
-    w.until("the first answer is sent", |s| {
+    w.until("the project lead waits", |s| {
         s.agent(w.lead).is_some_and(|a| !a.waits.is_empty())
     })
     .await;
@@ -651,17 +672,28 @@ async fn a_redo_that_says_two_answers_again_sends_neither_twice() {
     w.until("the second answer is sent", |_| said(&w).len() == 2)
         .await;
     w.crash().await;
-    for _ in 0..500 {
-        let again = rows(&w, ThreadKind::Run)
-            .iter()
-            .filter(|r| matches!(&r.body, ItemBody::Text { text } if text == "And bold."))
-            .count();
-        if again == 2 && w.state().agent(w.lead).is_some_and(|a| !a.waits.is_empty()) {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
+    goes_on_after_waits(&w, 3).await;
     assert_eq!(bodies(&w), ["Blue it is.", "And bold."]);
+    w.orch.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_second_redo_that_repeats_the_first_answer_sends_it_once() {
+    let first = say("Blue it is.");
+    let second = say("It is blue now.");
+    let turn = |steps: &[&str]| held_script(&[on("Build the waitlist", steps)]);
+    let mut w = held_world(&[on("Build the waitlist", &[&first, WAIT, LONG])]).await;
+    w.send("Build the waitlist").await;
+    w.until("the first answer is sent", |_| said(&w).len() == 1)
+        .await;
+    w.rescript(&turn(&[&second, WAIT, LONG]));
+    w.crash().await;
+    w.until("the second answer is sent", |_| said(&w).len() == 2)
+        .await;
+    w.rescript(&turn(&[&first, WAIT, GONE_ON, LONG]));
+    w.crash().await;
+    goes_on_after_waits(&w, 3).await;
+    assert_eq!(bodies(&w), ["Blue it is.", "It is blue now."]);
     w.orch.shutdown().await;
 }
 

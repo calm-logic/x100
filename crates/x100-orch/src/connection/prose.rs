@@ -40,10 +40,6 @@ pub(crate) struct Prose {
 }
 
 impl Prose {
-    pub(super) fn needs_the_waits(&self, row: &ThreadItem) -> bool {
-        self.open.is_some() || is_wait(&row.body)
-    }
-
     pub(super) fn waits_open(&self) -> bool {
         self.open.is_some()
     }
@@ -64,7 +60,7 @@ impl Prose {
                     id: call.clone(),
                     call: Tool::Wait.parse(input.clone()).ok(),
                 });
-                before.or_else(|| self.waited(waits))
+                before
             }
             ItemBody::ToolCall { .. }
             | ItemBody::SubagentStart { .. }
@@ -147,6 +143,7 @@ pub(crate) fn cut_off_after(rows: &[ThreadItem], waits: &[LeadWait]) -> Vec<Bloc
         .iter()
         .filter_map(|row| prose.saw(row, waits))
         .collect();
+    blocks.extend(prose.waited(waits));
     blocks.push(prose.cut_off());
     blocks.retain(|b| !b.words.is_empty());
     blocks
@@ -344,6 +341,36 @@ mod tests {
                 (Some(1), vec!["Three.".to_owned()])
             ]
         );
+    }
+
+    #[test]
+    fn a_refused_wait_is_never_taken_for_the_same_call_made_again() {
+        let mut again = wait(1);
+        again.item_id = "again".into();
+        if let ItemBody::ToolCall { call, .. } = &mut again.body {
+            *call = "again".into();
+        }
+        let held = [carried_out(1, true)];
+        let rows = [
+            text("Checking."),
+            wait(1),
+            waited(1, true),
+            text("Answer."),
+            again,
+        ];
+        let blocks = cut_off_after(&rows, &held);
+        let blocks: Vec<_> = blocks
+            .into_iter()
+            .map(|b| (b.waits_before, texts(b)))
+            .collect();
+        assert_eq!(blocks, [(Some(0), vec!["Answer.".to_owned()])]);
+
+        let mut prose = Prose::default();
+        for row in &rows {
+            assert!(prose.saw(row, &held).is_none(), "{row:?}");
+        }
+        let before = prose.waited(&held).expect("the second one was held");
+        assert_eq!(texts(before), ["Answer."]);
     }
 
     #[test]
