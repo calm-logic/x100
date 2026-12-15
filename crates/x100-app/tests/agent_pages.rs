@@ -6,8 +6,8 @@ use common::open::{Open, settled};
 use common::*;
 use x100_app::agents::INDENT;
 use x100_app::markdown::Ref;
-use x100_app::side::Entry;
-use x100_app::tabs::Tab;
+use x100_app::tabs::{self, Item};
+use x100_app::thread::ThreadView;
 use x100_client::team_view::{RunNode, tree};
 use x100_core::id::AgentId;
 use x100_core::message::Route;
@@ -202,90 +202,49 @@ fn delegated_rows(o: &mut Open) -> Vec<(usize, ThreadKey)> {
 }
 
 #[test]
-fn a_delegated_row_in_the_lead_chat_opens_its_run_beside_the_chat_with_back_close_and_promote() {
+fn a_delegated_row_in_the_lead_chat_opens_its_run_in_a_tab_and_again_shows_that_tab() {
     let mut o = settled();
     let rows = delegated_rows(&mut o);
     assert!(rows.len() >= 2, "the lead delegated twice: {rows:?}");
+    let press = |o: &mut Open, row: usize| {
+        let selector = leak(format!("delegated-chat-{row}"));
+        pump_until_drawn_scrolling_up(&mut o.vcx, "thread-list-chat", selector);
+        click(&mut o.vcx, selector);
+    };
     let (first, run) = rows[0].clone();
-    let selector = leak(format!("delegated-chat-{first}"));
-    pump_until_drawn_scrolling_up(&mut o.vcx, "thread-list-chat", selector);
-    click(&mut o.vcx, selector);
-    assert_eq!(o.stack(), [Entry::Run(run.clone())]);
+    press(&mut o, first);
+    assert_eq!(o.item(), Some(Item::Run(run.clone())));
     pump_until(&mut o.vcx, "the run is drawn beside the chat", |vcx| {
-        bounds(vcx, "thread-list-side").is_some()
+        bounds(vcx, "thread-list-run").is_some()
     });
     let chat = bounds(&mut o.vcx, "chat-panel").unwrap();
-    let side = bounds(&mut o.vcx, "side-panel").unwrap();
+    let main = bounds(&mut o.vcx, "main-panel").unwrap();
     assert!(
-        chat.right() <= side.left() + gpui::px(1.),
-        "{chat:?} {side:?}"
+        chat.right() <= main.left() + gpui::px(1.),
+        "{chat:?} {main:?}"
     );
-    assert!(
-        bounds(&mut o.vcx, "main-panel").is_none(),
-        "the side panel takes the main panel's place"
-    );
-    let thread = bounds(&mut o.vcx, "thread-list-side").unwrap();
-    let least = gpui::px(x100_app::shell::MIN_MAIN_WIDTH * x100_app::zoom::level());
-    assert!(
-        thread.size.width >= least,
-        "{thread:?} is narrower than {least:?}"
-    );
-    assert!(bounds(&mut o.vcx, "side-back").is_none());
 
     pump_until(&mut o.vcx, "its header names its task", |vcx| {
-        bounds(vcx, "thread-task-side").is_some()
+        bounds(vcx, "thread-task-run").is_some()
     });
-    let before = o.side().read_with(&o.vcx, |s, _| s.pane()).unwrap();
-    click(&mut o.vcx, "thread-task-side");
+    click(&mut o.vcx, "thread-task-run");
     let task = o.state().run(run.run).unwrap().run.task.unwrap();
-    assert_eq!(o.stack(), [Entry::Run(run.clone()), Entry::Task(task)]);
-    click(&mut o.vcx, "side-back");
-    assert_eq!(o.stack(), [Entry::Run(run.clone())]);
-    let after = o.side().read_with(&o.vcx, |s, _| s.pane()).unwrap();
-    assert_eq!(
-        before.entity_id(),
-        after.entity_id(),
-        "Back shows the same pane, scrolled where it was"
-    );
-    assert!(bounds(&mut o.vcx, "side-back").is_none());
+    assert_eq!(o.item(), Some(Item::Task(task)));
 
     let (second, other) = rows[1].clone();
-    let selector = leak(format!("delegated-chat-{second}"));
-    pump_until_drawn_scrolling_up(&mut o.vcx, "thread-list-chat", selector);
-    click(&mut o.vcx, selector);
+    press(&mut o, second);
+    assert_eq!(o.item(), Some(Item::Run(other.clone())));
+    press(&mut o, first);
+    assert_eq!(o.item(), Some(Item::Run(run.clone())));
     assert_eq!(
-        o.stack(),
-        [Entry::Run(other.clone())],
-        "a second link replaces it"
-    );
-
-    click(&mut o.vcx, "side-promote");
-    assert!(o.stack().is_empty());
-    assert!(bounds(&mut o.vcx, "side-panel").is_none());
-    assert!(
-        bounds(&mut o.vcx, "main-panel").is_some(),
-        "promote brings it back"
-    );
-    let main = o.main();
-    assert_eq!(o.vcx.read(|cx| main.read(cx).open_tab()), Tab::Agents);
-    let agents = o.agents();
-    assert_eq!(o.vcx.read(|cx| agents.read(cx).opened(cx)), Some(other));
-
-    let selector = leak(format!("delegated-chat-{first}"));
-    pump_until_drawn_scrolling_up(&mut o.vcx, "thread-list-chat", selector);
-    click(&mut o.vcx, selector);
-    assert!(bounds(&mut o.vcx, "side-panel").is_some());
-    click(&mut o.vcx, "side-close");
-    assert!(o.stack().is_empty());
-    assert!(bounds(&mut o.vcx, "side-panel").is_none());
-    assert!(
-        bounds(&mut o.vcx, "main-panel").is_some(),
-        "close brings it back"
+        o.items(),
+        [Item::Run(run), Item::Task(task), Item::Run(other)],
+        "each item has one tab"
     );
 }
 
 #[test]
-fn a_run_or_agent_reference_in_a_thread_opens_that_runs_thread() {
+fn a_run_or_agent_reference_in_a_thread_opens_that_runs_tab() {
     let mut o = settled();
     let p = o.state();
     let (product, _) = product(&o);
@@ -296,31 +255,23 @@ fn a_run_or_agent_reference_in_a_thread_opens_that_runs_thread() {
         .unwrap();
     let run = ThreadKey::run(row.run.agent, row.run.id);
     let pane = o.chat_pane();
-    pane.update(&mut o.vcx, |t, cx| t.follow_ref(Ref::Run(row.run.id), cx));
+    pane.update(&mut o.vcx, |_, cx| {
+        cx.emit(tabs::Open::Ref(Ref::Run(row.run.id)));
+    });
     pump(&mut o.vcx);
-    assert_eq!(o.stack(), [Entry::Run(run.clone())]);
-    let latest = p.latest_run(product).unwrap().run.id;
-    let side = o.side().read_with(&o.vcx, |s, _| s.pane()).unwrap();
-    side.update(&mut o.vcx, |t, cx| t.follow_ref(Ref::Agent(product), cx));
+    assert_eq!(o.item(), Some(Item::Run(run.clone())));
+    let latest = ThreadKey::run(product, p.latest_run(product).unwrap().run.id);
+    let shown = o.view::<x100_app::agents::RunView>();
+    shown.update(&mut o.vcx, |_, cx| {
+        cx.emit(tabs::Open::Ref(Ref::Agent(product)));
+    });
     pump(&mut o.vcx);
-    assert_eq!(
-        o.stack(),
-        [
-            Entry::Run(run.clone()),
-            Entry::Run(ThreadKey::run(product, latest))
-        ]
-    );
-    click(&mut o.vcx, "side-close");
-    o.open_agent(product);
-    let agents = o.agents();
-    let opened = o.vcx.read(|cx| agents.read(cx).pane(cx)).unwrap();
-    opened.update(&mut o.vcx, |t, cx| t.follow_ref(Ref::Run(row.run.id), cx));
-    pump(&mut o.vcx);
-    assert_eq!(o.vcx.read(|cx| agents.read(cx).opened(cx)), Some(run));
+    assert_eq!(o.items(), [Item::Run(run), Item::Run(latest.clone())]);
+    assert_eq!(o.item(), Some(Item::Run(latest)));
 }
 
 #[test]
-fn a_run_link_drawn_in_a_lead_message_opens_its_run_beside_the_chat() {
+fn a_run_link_drawn_in_a_lead_message_opens_its_tab() {
     let mut o = settled();
     let p = o.state();
     let row = p
@@ -348,7 +299,7 @@ fn a_run_link_drawn_in_a_lead_message_opens_its_run_beside_the_chat() {
     pump_until(&mut o.vcx, "the message is drawn", |vcx| {
         bounds(vcx, post).is_some()
     });
-    assert!(o.stack().is_empty());
+    assert_eq!(o.items(), []);
     let at = bounds(&mut o.vcx, post).unwrap();
     o.vcx.simulate_click(
         gpui::point(at.left() + gpui::px(4.), at.top() + gpui::px(8.)),
@@ -356,11 +307,11 @@ fn a_run_link_drawn_in_a_lead_message_opens_its_run_beside_the_chat() {
     );
     pump(&mut o.vcx);
     assert_eq!(
-        o.stack(),
-        [Entry::Run(ThreadKey::run(row.run.agent, row.run.id))]
+        o.item(),
+        Some(Item::Run(ThreadKey::run(row.run.agent, row.run.id)))
     );
-    pump_until(&mut o.vcx, "the run is drawn beside the chat", |vcx| {
-        bounds(vcx, "thread-list-side").is_some()
+    pump_until(&mut o.vcx, "the run is drawn", |vcx| {
+        bounds(vcx, "thread-list-run").is_some()
     });
 }
 
@@ -462,23 +413,14 @@ fn a_workers_page_is_its_header_over_its_thread_with_its_task_linked_and_sends_t
 
     click(&mut o.vcx, "message-target");
     type_and_send(&mut o, "Is the audience named?");
-    let main = o.main();
-    main.update(&mut o.vcx, |m, cx| m.open_task(task, cx));
-    let tasks = o
-        .vcx
-        .read(|cx| {
-            main.read(cx)
-                .tab_view::<x100_app::tasks::TasksView>(Tab::Tasks)
-        })
-        .expect("the Tasks tab");
+    o.follow(tabs::Open::Task(task));
+    let thread = o.view::<ThreadView>();
     pump_until(&mut o.vcx, "the comment is on the task's thread", |vcx| {
         vcx.read(|cx| {
-            tasks.read(cx).thread().is_some_and(|t| {
-                t.read(cx).shown().is_some_and(|t| {
-                    t.entries.iter().any(|e| {
-                        matches!(&e.what, x100_client::roadmap::What::Comment { body, .. }
-                            if body == "Is the audience named?")
-                    })
+            thread.read(cx).shown().is_some_and(|t| {
+                t.entries.iter().any(|e| {
+                    matches!(&e.what, x100_client::roadmap::What::Comment { body, .. }
+                        if body == "Is the audience named?")
                 })
             })
         })
@@ -511,8 +453,7 @@ fn chat_task_and_agent_threads_are_drawn_by_one_list_of_message_blocks() {
     o.open_agent(agent);
     assert!(bounds(&mut o.vcx, "thread-list-agent").is_some(), "agent");
 
-    let main = o.main();
-    main.update(&mut o.vcx, |m, cx| m.open_task(task, cx));
+    o.follow(tabs::Open::Task(task));
     pump_until(&mut o.vcx, "the task's thread is drawn", |vcx| {
         bounds(vcx, "thread-list-task").is_some() && bounds(vcx, "thread-message").is_some()
     });
@@ -522,8 +463,7 @@ fn chat_task_and_agent_threads_are_drawn_by_one_list_of_message_blocks() {
 fn a_path_in_a_tasks_comment_becomes_a_link_when_its_file_lands() {
     let mut o = settled();
     let (_, task) = product(&o);
-    let main = o.main();
-    main.update(&mut o.vcx, |m, cx| m.open_task(task, cx));
+    o.follow(tabs::Open::Task(task));
     pump_until(&mut o.vcx, "the task's thread is drawn", |vcx| {
         bounds(vcx, "thread-list-task").is_some()
     });
@@ -551,9 +491,9 @@ fn a_path_in_a_tasks_comment_becomes_a_link_when_its_file_lands() {
             );
             pump(&mut o.vcx);
         }
-        o.stack()
+        matches!(o.item(), Some(Item::File(_)))
     };
-    assert!(click(&mut o).is_empty(), "it is not there yet");
+    assert!(!click(&mut o), "it is not there yet");
 
     let dir = o.run.rt.block_on(code_dir(&o.client, o.project));
     commit_files(&dir, &[(path, "fn later() {}\n")], "It lands");
@@ -562,16 +502,12 @@ fn a_path_in_a_tasks_comment_becomes_a_link_when_its_file_lands() {
         .block_on(o.client.send_chat(o.project, "It landed.", vec![], None))
         .unwrap();
     for _ in 0..200 {
-        if !click(&mut o).is_empty() {
+        if click(&mut o) {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(25));
     }
-    assert!(
-        matches!(o.stack().as_slice(), [Entry::File(_)]),
-        "{:?}",
-        o.stack()
-    );
+    assert!(matches!(o.item(), Some(Item::File(_))), "{:?}", o.item());
 }
 
 #[test]
@@ -609,7 +545,7 @@ fn a_message_aimed_at_a_task_the_agent_left_is_steering_not_lost() {
 }
 
 #[test]
-fn a_task_row_opens_its_runs_thread_in_the_agents_tab_beside_the_tree() {
+fn a_tasks_run_opens_in_its_own_tab_and_keeps_that_run_as_it_is_scrolled() {
     let mut o = settled();
     let p = o.state();
     let project_lead = p.project().unwrap().lead;
@@ -618,51 +554,39 @@ fn a_task_row_opens_its_runs_thread_in_the_agents_tab_beside_the_tree() {
         .expect("the project lead's task")
         .task
         .id;
-    let main = o.main();
-    main.update(&mut o.vcx, |m, cx| m.open_task(task, cx));
-    let tasks = o
-        .vcx
-        .read(|cx| {
-            main.read(cx)
-                .tab_view::<x100_app::tasks::TasksView>(Tab::Tasks)
-        })
-        .expect("the Tasks tab");
+    o.follow(tabs::Open::Task(task));
+    let thread = o.view::<ThreadView>();
     pump_until(&mut o.vcx, "the task's runs are listed", |vcx| {
         vcx.read(|cx| {
-            tasks.read(cx).thread().is_some_and(|t| {
-                t.read(cx)
-                    .runs()
-                    .iter()
-                    .any(|(k, _)| k.agent == project_lead)
-            })
+            let runs = thread.read(cx).runs();
+            runs.iter().any(|(k, _)| k.agent == project_lead)
         })
     });
     let key = o
         .vcx
-        .read(|cx| tasks.read(cx).thread().unwrap().read(cx).runs())
+        .read(|cx| thread.read(cx).runs())
         .into_iter()
         .map(|(k, _)| k)
         .find(|k| k.agent == project_lead)
         .unwrap();
-    main.update(&mut o.vcx, |m, cx| m.open_run(key.clone(), cx));
+    let nth = o
+        .vcx
+        .read(|cx| thread.read(cx).runs())
+        .iter()
+        .position(|(k, _)| *k == key)
+        .unwrap();
+    click(&mut o.vcx, leak(format!("task-run-{nth}")));
     pump_until(&mut o.vcx, "the project lead's thread is shown", |vcx| {
-        bounds(vcx, "thread-list-agent").is_some()
+        bounds(vcx, "thread-list-run").is_some()
     });
-    assert_eq!(o.vcx.read(|cx| main.read(cx).open_tab()), Tab::Agents);
-    let agents = o.agents();
-    assert_eq!(
-        o.vcx.read(|cx| agents.read(cx).opened(cx)),
-        Some(key.clone())
-    );
-    assert!(
-        bounds(&mut o.vcx, "agents-tree").is_some(),
-        "the tree stays beside it"
-    );
-    assert!(bounds(&mut o.vcx, leak(format!("run-{}", key.run))).is_some());
+    assert_eq!(o.item(), Some(Item::Run(key.clone())));
+    assert_eq!(o.items(), [Item::Task(task), Item::Run(key.clone())]);
 
-    let pane = o.vcx.read(|cx| agents.read(cx).pane(cx)).unwrap();
+    let pane = o
+        .view::<x100_app::agents::RunView>()
+        .read_with(&o.vcx, |r, _| r.pane().clone());
     for lines in [-5., 5., -50.] {
-        let at = bounds(&mut o.vcx, "thread-list-agent").unwrap().center();
+        let at = bounds(&mut o.vcx, "thread-list-run").unwrap().center();
         o.vcx.simulate_event(gpui::ScrollEvent {
             position: at,
             delta: gpui::ScrollDelta::Lines(gpui::point(0., lines)),

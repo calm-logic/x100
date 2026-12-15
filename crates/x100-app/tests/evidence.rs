@@ -2,7 +2,8 @@ mod common;
 
 use common::*;
 use gpui::Entity;
-use x100_app::tabs::{MainPanel, Tab};
+use x100_app::tabs::{MainPanel, Open};
+use x100_app::thread::ThreadView;
 use x100_core::evidence::Shown;
 use x100_core::task::TaskState;
 use x100_proto::CreateProject;
@@ -182,16 +183,13 @@ fn a_recorded_page_shows_in_files_as_evidence_of_its_task() {
             .main
             .clone()
     });
-    let tasks: Entity<x100_app::tasks::TasksView> = vcx
-        .read(|cx| main.read(cx).tab_view(Tab::Tasks))
-        .expect("the Tasks tab");
-    vcx.update(|_, cx| tasks.update(cx, |t, cx| t.open_task(task, cx)));
+    vcx.update(|_, cx| main.update(cx, |m, cx| m.follow(Open::Task(task), cx)));
     let name = file.file.name.clone();
     pump_until(
         &mut vcx,
         "the recording is shown inline in the task thread",
         |vcx| {
-            let thread = vcx.read(|cx| tasks.read(cx).thread().cloned());
+            let thread = vcx.read(|cx| main.read(cx).shown_view::<ThreadView>());
             thread.is_some_and(|th| {
                 vcx.read(|cx| {
                     th.read(cx).shown().is_some_and(|t| {

@@ -265,7 +265,7 @@ fn the_first_message_starts_work_and_the_agents_tab_follows_the_lineage() {
     assert!(!unseen.contains(&Tab::Agents));
     click(&mut vcx, "tab-Budget");
     let (open, unseen) = vcx.read(|cx| (main.read(cx).open_tab(), main.read(cx).unseen().clone()));
-    assert_eq!(open, Tab::Budget);
+    assert_eq!(open, Some(Tab::Budget));
     assert!(
         !unseen.contains(&Tab::Budget) && unseen.contains(&Tab::Tasks),
         "{unseen:?}"

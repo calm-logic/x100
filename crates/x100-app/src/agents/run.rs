@@ -7,10 +7,11 @@ use x100_core::fold::{ProjectPart, ProjectState};
 use x100_core::id::{AgentId, ProjectId, TaskId};
 use x100_core::thread::ThreadKey;
 
-use super::{Dismiss, Host, PaneEvent, ThreadPane};
+use super::{Dismiss, Host, ThreadPane};
 use crate::input::{InputEvent, TextInput};
 use crate::notice::{self, Outcome};
 use crate::session::{Session, SessionEvent};
+use crate::tabs::Open;
 use crate::widgets;
 
 #[derive(Default)]
@@ -46,7 +47,7 @@ pub struct RunView {
     _subscriptions: Vec<Subscription>,
 }
 
-impl EventEmitter<PaneEvent> for RunView {}
+impl EventEmitter<Open> for RunView {}
 impl EventEmitter<Dismiss> for RunView {}
 
 impl RunView {
@@ -67,7 +68,7 @@ impl RunView {
             input
         });
         let subscriptions = vec![
-            cx.subscribe(&pane, |_, _, event: &PaneEvent, cx| cx.emit(event.clone())),
+            cx.subscribe(&pane, |_, _, open: &Open, cx| cx.emit(open.clone())),
             cx.subscribe(&pane, |_, _, _: &Dismiss, cx| cx.emit(Dismiss)),
             cx.subscribe(&input, move |this, input, event, cx| match event {
                 InputEvent::Submit => this.send(cx),

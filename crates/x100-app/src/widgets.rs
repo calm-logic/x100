@@ -2,7 +2,8 @@ use std::time::Duration;
 
 use crate::zoom::px;
 use gpui::{
-    BoxShadow, Context, Div, ElementId, Rgba, SharedString, Stateful, Window, div, point,
+    Bounds, BoxShadow, Context, DispatchPhase, Div, ElementId, Entity, MouseButton, MouseMoveEvent,
+    MouseUpEvent, Pixels, Point, Rgba, Role, SharedString, Stateful, Window, canvas, div, point,
     prelude::*, relative,
 };
 use x100_core::effort::{Effort, EffortRange};
@@ -104,6 +105,8 @@ pub fn icon_button(
 ) -> Stateful<Div> {
     let tip: SharedString = tip.into();
     clickable_active(id, on)
+        .role(Role::Button)
+        .aria_label(tip.clone())
         .flex_none()
         .size(px(24.))
         .rounded(px(7.))
@@ -113,6 +116,18 @@ pub fn icon_button(
         .when(on, |d| d.bg(theme::selected()))
         .tooltip_show_delay(Duration::from_millis(160))
         .tooltip(move |_, cx| cx.new(|_| HoverTip(tip.clone())).into())
+}
+
+pub fn reachable(control: Stateful<Div>) -> Stateful<Div> {
+    control.tab_index(0).focus_visible(|s| {
+        s.opacity(1.).shadow(vec![BoxShadow {
+            color: theme::text().into(),
+            offset: point(px(0.), px(0.)),
+            blur_radius: px(0.),
+            spread_radius: px(1.5),
+            inset: true,
+        }])
+    })
 }
 
 pub fn round_button(id: impl Into<ElementId>, symbol: &'static str) -> Stateful<Div> {
@@ -153,6 +168,41 @@ pub fn disclosure(
                 .child(title.into().to_uppercase()),
         )
         .child(div().text_color(theme::body()).child(count.to_string()))
+}
+
+pub fn while_dragging<V: 'static>(
+    view: &Entity<V>,
+    is_dragged: fn(&V) -> bool,
+    moved: fn(&mut V, Point<Pixels>, Bounds<Pixels>, &mut Context<V>),
+    ended: fn(&mut V, &mut Context<V>),
+) -> impl IntoElement {
+    let view = view.clone();
+    canvas(
+        |_, _, _| (),
+        move |bounds, (), window, _| {
+            let dragged = view.clone();
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                if phase != DispatchPhase::Bubble || !is_dragged(dragged.read(cx)) {
+                    return;
+                }
+                dragged.update(cx, |v, cx| match event.pressed_button {
+                    Some(MouseButton::Left) => moved(v, event.position, bounds, cx),
+                    _ => ended(v, cx),
+                });
+            });
+            let dragged = view.clone();
+            window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                if phase == DispatchPhase::Bubble
+                    && event.button == MouseButton::Left
+                    && is_dragged(dragged.read(cx))
+                {
+                    dragged.update(cx, ended);
+                }
+            });
+        },
+    )
+    .absolute()
+    .inset_0()
 }
 
 pub struct HoverTip(pub SharedString);

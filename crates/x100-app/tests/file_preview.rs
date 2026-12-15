@@ -5,7 +5,7 @@ use gpui::{Entity, Modifiers, VisualTestContext, WindowHandle, point, px};
 use x100_app::found::FileTarget;
 use x100_app::session::Session;
 use x100_app::shell::Shell;
-use x100_app::side::{Entry, SidePanel};
+use x100_app::tabs::{self, MainPanel};
 use x100_app::viewer::{Body, FileView};
 use x100_client::Client;
 use x100_core::id::{MessageId, ProjectId};
@@ -144,14 +144,14 @@ pub fn opened() -> Open {
 }
 
 impl Open {
-    pub fn side(&self) -> Entity<SidePanel> {
+    pub fn main(&self) -> Entity<MainPanel> {
         self.vcx.read(|cx| {
             self.window
                 .read(cx)
                 .unwrap()
                 .project(self.project)
                 .unwrap()
-                .side
+                .main
                 .clone()
         })
     }
@@ -161,15 +161,23 @@ impl Open {
             .read(|cx| self.window.read(cx).unwrap().session().clone())
     }
 
+    pub fn file_target(&self) -> Option<FileTarget> {
+        let main = self.main();
+        self.vcx.read(|cx| {
+            let file = main.read(cx).shown_view::<FileView>()?;
+            Some(file.read(cx).target().clone())
+        })
+    }
+
     pub fn file(&self) -> Entity<FileView> {
-        let side = self.side();
+        let main = self.main();
         self.vcx
-            .read(|cx| side.read(cx).file())
+            .read(|cx| main.read(cx).shown_view())
             .expect("a file is shown beside the chat")
     }
 
     pub fn push_file(&mut self, path: &str) {
-        let side = self.side();
+        let main = self.main();
         let target = FileTarget::Repo {
             project: self.project,
             found: FoundPath {
@@ -178,7 +186,7 @@ impl Open {
             },
             line: None,
         };
-        side.update(&mut self.vcx, |s, cx| s.push(Entry::File(target), cx));
+        main.update(&mut self.vcx, |m, cx| m.follow(tabs::Open::File(target), cx));
         pump(&mut self.vcx);
     }
 
@@ -211,13 +219,11 @@ fn clicking_a_path_in_the_chat_opens_the_file_beside_it_at_the_line() {
         Modifiers::none(),
     );
     pump(&mut o.vcx);
-    let side = o.side();
-    let stack = o.vcx.read(|cx| side.read(cx).stack());
-    let [Entry::File(FileTarget::Repo { found, line, .. })] = stack.as_slice() else {
-        panic!("one file is open beside the chat: {stack:?}");
+    let Some(FileTarget::Repo { found, line, .. }) = o.file_target() else {
+        panic!("the file is open beside the chat");
     };
     assert_eq!(found.path, "src/main.rs");
-    assert_eq!(*line, Some(3));
+    assert_eq!(line, Some(3));
     pump_until(&mut o.vcx, "the file is drawn at its line", |vcx| {
         bounds(vcx, "text-line-3").is_some()
     });
@@ -239,7 +245,6 @@ fn clicking_a_path_in_the_chat_opens_the_file_beside_it_at_the_line() {
     assert!(bounds(&mut o.vcx, "file-copy-path").is_some());
     assert!(bounds(&mut o.vcx, "file-show-folder").is_some());
     assert!(bounds(&mut o.vcx, "file-open-system").is_some());
-    assert!(bounds(&mut o.vcx, "side-promote").is_none());
 }
 
 impl Open {
@@ -257,11 +262,7 @@ impl Open {
             Modifiers::none(),
         );
         pump(&mut self.vcx);
-        let side = self.side();
-        match self.vcx.read(|cx| side.read(cx).stack()).pop()? {
-            Entry::File(target) => Some(target),
-            _ => None,
-        }
+        self.file_target()
     }
 
     fn click_until_from(&mut self, message: MessageId, from: FileFrom) -> String {
@@ -341,8 +342,8 @@ fn later_pages_come_from_where_the_first_was_read_whatever_the_link_says() {
         },
         line: None,
     };
-    let side = o.side();
-    side.update(&mut o.vcx, |s, cx| s.push(Entry::File(target), cx));
+    let main = o.main();
+    main.update(&mut o.vcx, |m, cx| m.follow(tabs::Open::File(target), cx));
     pump(&mut o.vcx);
     let file = o.file();
     let read = |vcx: &mut VisualTestContext| {
@@ -411,13 +412,12 @@ fn each_kind_of_file_gets_its_own_preview_and_a_credential_file_is_refused() {
     assert!(bounds(&mut o.vcx, "text-view").is_some());
 
     let session = o.session();
-    let side = o.side();
-    let stack_before = o.vcx.read(|cx| side.read(cx).stack());
+    let before = o.file_target();
     o.push_file("docs/manual.pdf");
     assert_eq!(
-        o.vcx.read(|cx| side.read(cx).stack()),
-        stack_before,
-        "a PDF opens in the fullscreen lightbox, not in the side panel"
+        o.file_target(),
+        before,
+        "a PDF opens in the fullscreen lightbox, not in a tab"
     );
     pump_until(
         &mut o.vcx,

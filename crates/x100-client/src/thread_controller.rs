@@ -41,13 +41,13 @@ pub struct ThreadController<H> {
     listed: bool,
     listing: Option<bool>,
     run: Option<ThreadKey>,
-    path: Vec<ThreadKey>,
+    child: Option<ThreadKey>,
     loaded: Option<Followed<H>>,
     concurrent: HashMap<ThreadKey, Followed<H>>,
     history: HashMap<ThreadKey, View>,
     reading: Option<H>,
     history_error: Option<String>,
-    expanded: HashMap<Option<ThreadKey>, HashSet<String>>,
+    expanded: HashSet<String>,
     lead: View,
     lead_follow: Option<H>,
 }
@@ -61,13 +61,13 @@ impl<H> ThreadController<H> {
             listed: false,
             listing: None,
             run: None,
-            path: Vec::new(),
+            child: None,
             loaded: None,
             concurrent: HashMap::new(),
             history: HashMap::new(),
             reading: None,
             history_error: None,
-            expanded: HashMap::new(),
+            expanded: HashSet::new(),
             lead: View::default(),
             lead_follow: None,
         }
@@ -77,9 +77,7 @@ impl<H> ThreadController<H> {
         let mut controller = Self::new(key.agent);
         controller.only = Some(key.run);
         controller.run = Some(key.parent());
-        if key.is_child() {
-            controller.path.push(key);
-        }
+        controller.child = key.is_child().then_some(key);
         controller
     }
 
@@ -152,18 +150,18 @@ impl<H> ThreadController<H> {
         self.run.as_ref()
     }
 
-    pub fn path(&self) -> &[ThreadKey] {
-        &self.path
+    pub fn child(&self) -> Option<&ThreadKey> {
+        self.child.as_ref()
     }
 
     pub fn shown_key(&self, runs: &Runs) -> Option<ThreadKey> {
-        self.path.last().cloned().or_else(|| self.root(runs))
+        self.child.clone().or_else(|| self.root(runs))
     }
 
     pub fn trail(&self, runs: &Runs) -> Vec<ThreadKey> {
         self.root(runs)
             .into_iter()
-            .chain(self.path.iter().cloned())
+            .chain(self.child.clone())
             .collect()
     }
 
@@ -203,18 +201,14 @@ impl<H> ThreadController<H> {
             && self.info(run).is_none()
         {
             self.run = None;
-            self.path.clear();
-        }
-        let root = self.root(runs);
-        if self.path.first().is_some_and(|k| Some(k.parent()) != root) {
-            self.path.clear();
+            self.child = None;
         }
         let want = self.shown_key(runs);
         if self.loaded_key() != want.as_ref() {
             self.load(want, io);
             synced.switched = true;
         }
-        if !self.path.is_empty() {
+        if self.child.is_some() {
             return synced;
         }
         let ended: Vec<ThreadKey> = self
@@ -310,30 +304,18 @@ impl<H> ThreadController<H> {
         true
     }
 
-    fn fold_bucket(key: &ThreadKey) -> Option<ThreadKey> {
-        key.is_child().then(|| key.clone())
-    }
-
     pub fn is_open(&self, key: &str) -> bool {
-        self.loaded
-            .as_ref()
-            .and_then(|l| self.expanded.get(&Self::fold_bucket(&l.key)))
-            .is_some_and(|open| open.contains(key))
+        self.expanded.contains(key)
     }
 
     pub fn toggle(&mut self, key: &str) -> bool {
-        let Some(thread) = self.loaded_key().cloned() else {
+        if self.loaded.is_none() {
             return false;
-        };
-        let open = self.expanded.entry(Self::fold_bucket(&thread)).or_default();
-        if !open.remove(key) {
-            open.insert(key.to_owned());
+        }
+        if !self.expanded.remove(key) {
+            self.expanded.insert(key.to_owned());
         }
         true
-    }
-
-    pub fn follow_newest(&mut self) -> bool {
-        self.path.is_empty() && self.only.is_none() && self.run.take().is_some()
     }
 
     pub fn child_key(&self, row: &str, call: &str, runs: &Runs) -> Option<ThreadKey> {
@@ -346,32 +328,8 @@ impl<H> ThreadController<H> {
         (!parent.is_child()).then(|| parent.child(call.to_owned()))
     }
 
-    pub fn open_child(&mut self, row: &str, call: &str, runs: &Runs) -> bool {
-        let Some(child) = self.child_key(row, call, runs) else {
-            return false;
-        };
-        self.run = Some(child.parent());
-        self.path.push(child);
-        true
-    }
-
-    pub fn back(&mut self) -> bool {
-        if self.path.is_empty() {
-            return false;
-        }
-        self.go_to(self.path.len() - 1);
-        true
-    }
-
-    pub fn go_to(&mut self, depth: usize) {
-        self.path.truncate(depth);
-        if self.path.is_empty() && self.only.is_none() {
-            self.run = None;
-        }
-    }
-
     pub fn read_older(&mut self, runs: &Runs, io: &mut impl Adapter<Handle = H>) {
-        if !self.path.is_empty() || self.reading.is_some() {
+        if self.child.is_some() || self.reading.is_some() {
             return;
         }
         let Some(root) = self.root(runs) else { return };

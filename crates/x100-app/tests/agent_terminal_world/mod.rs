@@ -1,4 +1,6 @@
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -725,6 +727,19 @@ pub(crate) fn key(w: &World, lease: usize) -> ThreadKey {
 }
 
 impl Pane {
+    pub(crate) fn opens(&mut self) -> Rc<RefCell<Vec<x100_app::tabs::Open>>> {
+        let opened = Rc::new(RefCell::new(Vec::new()));
+        let heard = opened.clone();
+        let pane = self.pane.clone();
+        self.vcx.update(|_, cx| {
+            cx.subscribe(&pane, move |_, open: &x100_app::tabs::Open, _| {
+                heard.borrow_mut().push(open.clone());
+            })
+            .detach();
+        });
+        opened
+    }
+
     pub(crate) fn pinned(&self) -> Option<ThreadKey> {
         let pane = self.pane.clone();
         self.vcx.read(|cx| pane.read(cx).pinned_run())

@@ -6,7 +6,7 @@ use x100_client::thread_controller::{self as tc, Adapter, Delivery, Synced, Thre
 use x100_client::thread_view::{self as tv, Item, Part, Shown, call_input, call_line, call_output};
 use x100_client::{Change, Client};
 use x100_core::fold::ProjectPart;
-use x100_core::id::{AgentId, ProjectId, TaskId};
+use x100_core::id::{AgentId, ProjectId};
 use x100_core::thread::{ThreadAddress, ThreadInfo, ThreadItem, ThreadKey};
 use x100_proto::ListThreads;
 
@@ -18,6 +18,7 @@ pub use card::CardShown;
 use super::raw::{self, Raw, RawShown, RawState};
 use crate::markdown::Markdown;
 use crate::session::{Session, SessionEvent};
+use crate::tabs::Open;
 use crate::term::{Sizing, TerminalView};
 
 const OPEN_CHARS: usize = 6_000;
@@ -25,15 +26,8 @@ const OPEN_CHARS: usize = 6_000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Host {
     Chat,
-    Side,
     Agents,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PaneEvent {
-    Open(ThreadKey),
-    OpenTask(TaskId),
-    OpenRef(crate::markdown::Ref),
+    Tab,
 }
 
 struct Io<'a, 'b> {
@@ -135,7 +129,7 @@ pub struct ThreadPane {
     _subscriptions: [Subscription; 2],
 }
 
-impl gpui::EventEmitter<PaneEvent> for ThreadPane {}
+impl gpui::EventEmitter<Open> for ThreadPane {}
 impl gpui::EventEmitter<super::Dismiss> for ThreadPane {}
 
 impl ThreadPane {
@@ -241,16 +235,6 @@ impl ThreadPane {
         self.controller.agent()
     }
 
-    pub fn follow_ref(&mut self, found: crate::markdown::Ref, cx: &mut Context<Self>) {
-        cx.emit(
-            match crate::refs::resolve(&self.session, self.project, found, cx) {
-                Some(crate::refs::Place::Run(key)) => PaneEvent::Open(key),
-                Some(crate::refs::Place::Task(task)) => PaneEvent::OpenTask(task),
-                _ => PaneEvent::OpenRef(found),
-            },
-        );
-    }
-
     pub fn host(&self) -> Host {
         self.host
     }
@@ -259,8 +243,7 @@ impl ThreadPane {
         let run = self.controller.only()?;
         Some(
             self.controller
-                .path()
-                .last()
+                .child()
                 .cloned()
                 .unwrap_or_else(|| ThreadKey::run(self.agent(), run)),
         )
@@ -360,9 +343,6 @@ impl ThreadPane {
     }
 
     pub fn follow_newest(&mut self, cx: &mut Context<Self>) {
-        if self.controller.follow_newest() {
-            self.sync(cx);
-        }
         self.list.set_follow_mode(FollowMode::Tail);
         cx.notify();
     }
@@ -374,31 +354,9 @@ impl ThreadPane {
             .map(|d| d.shown.key.clone())
             .unwrap_or_default();
         let runs = self.runs(cx);
-        if self.host != Host::Agents {
-            if let Some(child) = self.controller.child_key(&row, call, &runs) {
-                cx.emit(PaneEvent::Open(child));
-            }
-            return;
+        if let Some(child) = self.controller.child_key(&row, call, &runs) {
+            cx.emit(Open::Run(child));
         }
-        if self.controller.open_child(&row, call, &runs) {
-            self.sync(cx);
-            cx.notify();
-        }
-    }
-
-    pub fn back(&mut self, cx: &mut Context<Self>) -> bool {
-        if !self.controller.back() {
-            return false;
-        }
-        self.sync(cx);
-        cx.notify();
-        true
-    }
-
-    pub fn go_to(&mut self, depth: usize, cx: &mut Context<Self>) {
-        self.controller.go_to(depth);
-        self.sync(cx);
-        cx.notify();
     }
 
     pub fn toggle(&mut self, key: &str, cx: &mut Context<Self>) {

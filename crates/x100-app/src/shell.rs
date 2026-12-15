@@ -1,12 +1,9 @@
-use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::rc::Rc;
 
 use crate::zoom::px;
 use gpui::{
-    Bounds, Context, CursorStyle, DispatchPhase, Entity, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, StyleRefinement, Subscription, Window, canvas, div,
-    prelude::*, relative,
+    Bounds, Context, CursorStyle, Entity, MouseButton, MouseDownEvent, Pixels, Point,
+    StyleRefinement, Subscription, Window, div, prelude::*, relative,
 };
 use x100_client::Change;
 use x100_core::fold::ProjectPart;
@@ -16,26 +13,13 @@ use crate::chat::{self, ChatView, StartView};
 use crate::select;
 use crate::session::{Link, Session, SessionEvent};
 use crate::settings::DaemonSettingsView;
-use crate::side::SidePanel;
 use crate::sidebar::Sidebar;
-use crate::tabs::MainPanel;
-use crate::theme;
+use crate::tabs::{MainPanel, Open};
+use crate::{theme, widgets};
 
 pub struct ProjectViews {
     pub chat: Entity<ChatView>,
     pub main: Entity<MainPanel>,
-    pub side: Entity<SidePanel>,
-    _main: Subscription,
-    _files: Subscription,
-    _side: Subscription,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct Pending {
-    project: ProjectId,
-    tab: Option<crate::tabs::Tab>,
-    agent: Option<x100_core::id::AgentId>,
-    review: Option<x100_core::id::TaskId>,
 }
 
 const MIN_SIDEBAR_WIDTH: f32 = 120.;
@@ -49,15 +33,13 @@ pub struct Shell {
     projects: HashMap<ProjectId, ProjectViews>,
     start: Option<Entity<StartView>>,
     settings: Option<Entity<DaemonSettingsView>>,
-    pending: Option<Pending>,
+    pending: Option<(ProjectId, Open)>,
     started: bool,
     drawn: Option<ProjectId>,
     sidebar_width: f32,
-    resizing_sidebar: Rc<Cell<bool>>,
-    shell_bounds: Rc<RefCell<Bounds<Pixels>>>,
+    resizing_sidebar: bool,
     chat_share: f32,
-    resizing_chat: Rc<Cell<bool>>,
-    body_bounds: Rc<RefCell<Bounds<Pixels>>>,
+    resizing_chat: bool,
     title: String,
     focused_lightbox: Option<gpui::EntityId>,
     _subscription: Subscription,
@@ -102,11 +84,9 @@ impl Shell {
             started: false,
             drawn: None,
             sidebar_width: theme::SIDEBAR_WIDTH,
-            resizing_sidebar: Rc::new(Cell::new(false)),
-            shell_bounds: Rc::new(RefCell::new(Bounds::default())),
+            resizing_sidebar: false,
             chat_share: theme::CHAT_SHARE,
-            resizing_chat: Rc::new(Cell::new(false)),
-            body_bounds: Rc::new(RefCell::new(Bounds::default())),
+            resizing_chat: false,
             title: String::new(),
             focused_lightbox: None,
             _subscription: subscription,
@@ -117,8 +97,12 @@ impl Shell {
         self.sidebar_width
     }
 
-    fn resize_sidebar_to(&mut self, x: Pixels, cx: &mut Context<Self>) {
-        let bounds = *self.shell_bounds.borrow();
+    fn resize_sidebar_to(
+        &mut self,
+        to: Point<Pixels>,
+        bounds: Bounds<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
         let total_width = f32::from(bounds.size.width) / crate::zoom::level();
         let max_by_window = if total_width > 0. {
             (total_width - MIN_CHAT_WIDTH).max(MIN_SIDEBAR_WIDTH)
@@ -126,7 +110,7 @@ impl Shell {
             MAX_SIDEBAR_WIDTH
         };
         let max_width = MAX_SIDEBAR_WIDTH.min(max_by_window);
-        let width = (f32::from(x - bounds.origin.x) / crate::zoom::level())
+        let width = (f32::from(to.x - bounds.origin.x) / crate::zoom::level())
             .clamp(MIN_SIDEBAR_WIDTH, max_width);
         if (width - self.sidebar_width).abs() > 0.25 {
             self.sidebar_width = width;
@@ -143,13 +127,12 @@ impl Shell {
         select::clear(window, cx);
         cx.stop_propagation();
         if event.click_count >= 2 {
-            self.resizing_sidebar.set(false);
+            self.resizing_sidebar = false;
             self.sidebar_width = theme::SIDEBAR_WIDTH;
             cx.notify();
             return;
         }
-        self.resizing_sidebar.set(true);
-        self.resize_sidebar_to(event.position.x, cx);
+        self.resizing_sidebar = true;
         cx.notify();
     }
 
@@ -157,15 +140,19 @@ impl Shell {
         self.chat_share
     }
 
-    fn resize_chat_to(&mut self, x: Pixels, cx: &mut Context<Self>) {
-        let bounds = *self.body_bounds.borrow();
+    fn resize_chat_to(
+        &mut self,
+        to: Point<Pixels>,
+        bounds: Bounds<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
         let width = f32::from(bounds.size.width);
         if width <= 0. {
             return;
         }
         let min_share = (MIN_CHAT_WIDTH * crate::zoom::level() / width).clamp(0.15, 0.5);
         let max_share = (1. - MIN_MAIN_WIDTH * crate::zoom::level() / width).clamp(min_share, 0.85);
-        let share = (f32::from(x - bounds.origin.x) / width).clamp(min_share, max_share);
+        let share = (f32::from(to.x - bounds.origin.x) / width).clamp(min_share, max_share);
         if (share - self.chat_share).abs() > 1e-4 {
             self.chat_share = share;
             cx.notify();
@@ -181,13 +168,12 @@ impl Shell {
         select::clear(window, cx);
         cx.stop_propagation();
         if event.click_count >= 2 {
-            self.resizing_chat.set(false);
+            self.resizing_chat = false;
             self.chat_share = theme::CHAT_SHARE;
             cx.notify();
             return;
         }
-        self.resizing_chat.set(true);
-        self.resize_chat_to(event.position.x, cx);
+        self.resizing_chat = true;
         cx.notify();
     }
 
@@ -211,34 +197,8 @@ impl Shell {
         self.settings.as_ref()
     }
 
-    pub fn show(
-        &mut self,
-        project: ProjectId,
-        tab: Option<crate::tabs::Tab>,
-        agent: Option<x100_core::id::AgentId>,
-        cx: &mut Context<Self>,
-    ) {
-        self.pending = Some(Pending {
-            project,
-            tab,
-            agent,
-            review: None,
-        });
-        cx.notify();
-    }
-
-    pub fn review(
-        &mut self,
-        project: ProjectId,
-        task: x100_core::id::TaskId,
-        cx: &mut Context<Self>,
-    ) {
-        self.pending = Some(Pending {
-            project,
-            tab: Some(crate::tabs::Tab::Tasks),
-            agent: None,
-            review: Some(task),
-        });
+    pub fn follow(&mut self, project: ProjectId, open: Open, cx: &mut Context<Self>) {
+        self.pending = Some((project, open));
         cx.notify();
     }
 
@@ -288,53 +248,17 @@ impl Render for Shell {
             let views = self.projects.entry(project).or_insert_with(|| {
                 let main = cx.new(|cx| MainPanel::new(session.clone(), project, cx));
                 let shown = main.downgrade();
-                let side = cx.new(|_| SidePanel::new(session.clone(), project, shown.clone()));
-                let beside = side.downgrade();
-                let closing = side.downgrade();
-                let showing = side.downgrade();
                 ProjectViews {
-                    chat: cx.new(|cx| ChatView::new(session, project, shown, beside, window, cx)),
-                    _main: cx.subscribe(&main, move |_, _, _: &crate::tabs::Opened, cx| {
-                        if let Some(side) = closing.upgrade() {
-                            side.update(cx, |s, cx| s.close(cx));
-                        }
-                    }),
-                    _files: cx.subscribe(&main, move |_, _, shown: &crate::tabs::ShowFile, cx| {
-                        if let Some(side) = showing.upgrade() {
-                            let entry = crate::side::Entry::File(shown.0.clone());
-                            side.update(cx, |s, cx| s.push(entry, cx));
-                        }
-                    }),
+                    chat: cx.new(|cx| ChatView::new(session, project, shown, window, cx)),
                     main,
-                    _side: cx.observe(&side, |_, _, cx| cx.notify()),
-                    side,
                 }
             });
-            (views.chat.clone(), views.main.clone(), views.side.clone())
+            (views.chat.clone(), views.main.clone())
         });
-        if let (
-            Some((_, main, _)),
-            Some(Pending {
-                project: p,
-                tab,
-                agent,
-                review,
-            }),
-        ) = (&views, self.pending)
-            && Some(p) == selected
+        if let Some((_, main)) = &views
+            && let Some((_, open)) = self.pending.take_if(|(p, _)| Some(*p) == selected)
         {
-            self.pending = None;
-            main.update(cx, |m, cx| {
-                if let Some(tab) = tab {
-                    m.open(tab, cx);
-                }
-                if let Some(agent) = agent {
-                    m.agents().update(cx, |a, cx| a.open_agent(agent, cx));
-                }
-                if let Some(task) = review {
-                    m.review(task, cx);
-                }
-            });
+            main.update(cx, |m, cx| m.follow(open, cx));
         }
 
         let lightbox = self.session.read(cx).lightbox();
@@ -351,20 +275,16 @@ impl Render for Shell {
         if drawn != self.drawn {
             if let Some(views) = self.drawn.and_then(|p| self.projects.get(&p)) {
                 views.main.update(cx, |m, cx| m.hidden(cx));
-                views.side.update(cx, |s, cx| s.hidden(cx));
             }
             if drawn.is_none() {
-                self.resizing_chat.set(false);
+                self.resizing_chat = false;
             }
             self.drawn = drawn;
         }
 
         let body = div().relative().flex_1().min_w_0().h_full().flex();
         let shell = cx.entity().downgrade();
-        let body_bounds = self.body_bounds.clone();
-        let resizing_chat = self.resizing_chat.clone();
-        let is_resizing = resizing_chat.get();
-        let shell_entity = cx.entity();
+        let is_resizing = self.resizing_chat;
         let body = match views {
             _ if let Some(text) = instead => body.child(
                 div()
@@ -378,32 +298,17 @@ impl Render for Shell {
                     .text_color(theme::muted())
                     .child(div().max_w(px(560.)).child(select::text(text))),
             ),
-            Some((_, main, _))
-                if choosing_project && main.read(cx).open_tab() == crate::tabs::Tab::Preview =>
+            Some((_, main))
+                if choosing_project && main.read(cx).open_tab() == Some(crate::tabs::Tab::Preview) =>
             {
                 body
             }
             None => body,
-            Some((chat, _, _)) if !self.started => {
+            Some((chat, _)) if !self.started => {
                 body.child(chat.cached(StyleRefinement::default().size_full()))
             }
-            Some((chat, main, side)) => {
+            Some((chat, main)) => {
                 let share = self.chat_share;
-                let slot = if side.read(cx).is_open() {
-                    div()
-                        .debug_selector(|| "side-slot".into())
-                        .flex_1()
-                        .min_w_0()
-                        .h_full()
-                        .child(side.clone())
-                } else {
-                    div()
-                        .debug_selector(|| "main-panel".into())
-                        .flex_1()
-                        .min_w_0()
-                        .h_full()
-                        .child(main.clone())
-                };
                 body.child(
                     div()
                         .debug_selector(|| "chat-panel".into())
@@ -412,42 +317,23 @@ impl Render for Shell {
                         .flex_none()
                         .child(chat.cached(StyleRefinement::default().size_full())),
                 )
-                .child(slot)
                 .child(
-                    canvas(
-                        |_, _, _| (),
-                        move |bounds, (), window, _| {
-                            *body_bounds.borrow_mut() = bounds;
-                            let entity = shell_entity.clone();
-                            let active = resizing_chat.clone();
-                            window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-                                if phase != DispatchPhase::Bubble || !active.get() {
-                                    return;
-                                }
-                                if event.pressed_button == Some(MouseButton::Left) {
-                                    entity.update(cx, |this, cx| {
-                                        this.resize_chat_to(event.position.x, cx);
-                                    });
-                                } else {
-                                    active.set(false);
-                                    entity.update(cx, |_, cx| cx.notify());
-                                }
-                            });
-                            let entity = shell_entity.clone();
-                            let active = resizing_chat.clone();
-                            window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
-                                if phase == DispatchPhase::Bubble
-                                    && event.button == MouseButton::Left
-                                    && active.replace(false)
-                                {
-                                    entity.update(cx, |_, cx| cx.notify());
-                                }
-                            });
-                        },
-                    )
-                    .absolute()
-                    .inset_0(),
+                    div()
+                        .debug_selector(|| "main-panel".into())
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .child(main),
                 )
+                .child(widgets::while_dragging(
+                    &cx.entity(),
+                    |shell| shell.resizing_chat,
+                    Self::resize_chat_to,
+                    |shell, cx| {
+                        shell.resizing_chat = false;
+                        cx.notify();
+                    },
+                ))
                 .child(
                     div()
                         .id("chat-resize-handle")
@@ -488,10 +374,7 @@ impl Render for Shell {
         });
 
         let sidebar_width = self.sidebar_width;
-        let shell_bounds = self.shell_bounds.clone();
-        let resizing_sidebar = self.resizing_sidebar.clone();
-        let is_resizing_sidebar = resizing_sidebar.get();
-        let sidebar_entity = cx.entity();
+        let is_resizing_sidebar = self.resizing_sidebar;
 
         select::scope(
             div()
@@ -530,45 +413,15 @@ impl Render for Shell {
                                 .child(self.sidebar.clone()),
                         )
                         .child(body)
-                        .child(
-                            canvas(
-                                |_, _, _| (),
-                                move |bounds, (), window, _| {
-                                    *shell_bounds.borrow_mut() = bounds;
-                                    let entity = sidebar_entity.clone();
-                                    let active = resizing_sidebar.clone();
-                                    window.on_mouse_event(
-                                        move |event: &MouseMoveEvent, phase, _, cx| {
-                                            if phase != DispatchPhase::Bubble || !active.get() {
-                                                return;
-                                            }
-                                            if event.pressed_button == Some(MouseButton::Left) {
-                                                entity.update(cx, |this, cx| {
-                                                    this.resize_sidebar_to(event.position.x, cx);
-                                                });
-                                            } else {
-                                                active.set(false);
-                                                entity.update(cx, |_, cx| cx.notify());
-                                            }
-                                        },
-                                    );
-                                    let entity = sidebar_entity.clone();
-                                    let active = resizing_sidebar.clone();
-                                    window.on_mouse_event(
-                                        move |event: &MouseUpEvent, phase, _, cx| {
-                                            if phase == DispatchPhase::Bubble
-                                                && event.button == MouseButton::Left
-                                                && active.replace(false)
-                                            {
-                                                entity.update(cx, |_, cx| cx.notify());
-                                            }
-                                        },
-                                    );
-                                },
-                            )
-                            .absolute()
-                            .inset_0(),
-                        )
+                        .child(widgets::while_dragging(
+                            &cx.entity(),
+                            |shell| shell.resizing_sidebar,
+                            Self::resize_sidebar_to,
+                            |shell, cx| {
+                                shell.resizing_sidebar = false;
+                                cx.notify();
+                            },
+                        ))
                         .child(
                             div()
                                 .id("sidebar-resize-handle")

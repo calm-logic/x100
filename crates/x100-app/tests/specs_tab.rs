@@ -3,7 +3,7 @@ mod common;
 use common::*;
 use gpui::{Entity, VisualTestContext, WindowHandle};
 use x100_app::shell::Shell;
-use x100_app::tabs::{MainPanel, Tab};
+use x100_app::tabs::{self, Item, MainPanel, Tab};
 use x100_client::Client;
 use x100_core::id::ProjectId;
 use x100_core::project::SettingChange;
@@ -33,7 +33,7 @@ impl Open {
         })
     }
 
-    fn open_tab(&self) -> Tab {
+    fn open_tab(&self) -> Option<Tab> {
         let main = self.main();
         self.vcx.read(|cx| main.read(cx).open_tab())
     }
@@ -134,29 +134,8 @@ fn the_specs_tab_is_hidden_until_a_spec_file_lands_on_main_and_falls_back_to_age
     );
     let main = o.main();
     o.vcx
-        .update(|_, cx| main.update(cx, |m, cx| m.open(Tab::Tasks, cx)));
+        .update(|_, cx| main.update(cx, |m, cx| m.follow(tabs::Open::Tab(Tab::Tasks), cx)));
     pump(&mut o.vcx);
-    let link = SpecLink::parse("design/site.md#fernleaf").unwrap();
-    o.vcx
-        .update(|_, cx| main.update(cx, |m, cx| m.open_spec(&link, cx)));
-    pump(&mut o.vcx);
-    assert_eq!(
-        o.open_tab(),
-        Tab::Tasks,
-        "a spec link while main has no spec file leaves the reader where they were"
-    );
-    assert_eq!(
-        o.vcx.read(|cx| main.read(cx).spec_notice().cloned()),
-        Some(x100_app::notice::Outcome::Unavailable(
-            x100_client::spec_files::NO_SPECS.into()
-        )),
-        "and says why"
-    );
-    assert!(
-        bounds(&mut o.vcx, "spec-notice").is_some(),
-        "the notice is drawn"
-    );
-
     go_ahead(&o);
     pump_until(
         &mut o.vcx,
@@ -170,17 +149,22 @@ fn the_specs_tab_is_hidden_until_a_spec_file_lands_on_main_and_falls_back_to_age
     );
 
     o.vcx
-        .update(|_, cx| main.update(cx, |m, cx| m.open(Tab::Tasks, cx)));
+        .update(|_, cx| main.update(cx, |m, cx| m.follow(tabs::Open::Tab(Tab::Tasks), cx)));
+    let link = SpecLink::parse("design/site.md#fernleaf").unwrap();
     o.vcx
-        .update(|_, cx| main.update(cx, |m, cx| m.open_spec(&link, cx)));
-    pump(&mut o.vcx);
-    assert_eq!(o.open_tab(), Tab::Specs, "now the link opens the file");
-    assert!(bounds(&mut o.vcx, "spec-notice").is_none());
+        .update(|_, cx| main.update(cx, |m, cx| m.follow(tabs::Open::from(&link), cx)));
+    pump_until(&mut o.vcx, "the spec is drawn at the heading", |vcx| {
+        bounds(vcx, "spec-file-at").is_some()
+    });
+    let item = o.vcx.read(|cx| main.read(cx).shown_item().cloned());
+    assert_eq!(item, Some(Item::Spec("design/site.md".into())));
+    click(&mut o.vcx, "tab-Specs");
+    assert_eq!(o.open_tab(), Some(Tab::Specs));
     o.set(SettingChange::SpecDir("empty".into()));
     pump_until(&mut o.vcx, "an empty spec folder hides the tab", |vcx| {
         bounds(vcx, "tab-Specs").is_none()
     });
-    assert_eq!(o.open_tab(), Tab::Agents, "the open Specs tab falls back");
+    assert_eq!(o.open_tab(), Some(Tab::Agents), "the open Specs tab falls back");
     o.set(SettingChange::SpecDir("design".into()));
     pump_until(&mut o.vcx, "the folder with a file shows it again", |vcx| {
         bounds(vcx, "tab-Specs").is_some()
@@ -191,4 +175,28 @@ fn the_specs_tab_is_hidden_until_a_spec_file_lands_on_main_and_falls_back_to_age
         "specs off hides it whatever main holds",
         |vcx| bounds(vcx, "tab-Specs").is_none(),
     );
+}
+
+#[test]
+fn a_spec_committed_outside_x100_shows_the_specs_tab_at_the_next_thing_that_happens() {
+    let mut o = a_project_whose_spec_folder_is_empty();
+    assert!(bounds(&mut o.vcx, "tab-Specs").is_none());
+    let dir = o.run.rt.block_on(code_dir(&o.client, o.project));
+    commit_files(
+        &dir,
+        &[("design/by-hand.md", "# By hand\n")],
+        "A spec by hand",
+    );
+    o.run
+        .rt
+        .block_on(o.client.send_chat(
+            o.project,
+            "I wrote design/by-hand.md.",
+            vec![],
+            None,
+        ))
+        .expect("the message is sent");
+    pump_until(&mut o.vcx, "the Specs tab appears", |vcx| {
+        bounds(vcx, "tab-Specs").is_some()
+    });
 }

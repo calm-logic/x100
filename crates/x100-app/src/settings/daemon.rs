@@ -17,7 +17,7 @@ use crate::notice::{self, Outcome};
 use crate::session::{Session, SessionEvent};
 use crate::settings::ui;
 use crate::shell::Shell;
-use crate::tabs::Tab;
+use crate::tabs::{Open, Tab};
 use crate::theme;
 
 pub struct DaemonSettingsView {
@@ -418,7 +418,7 @@ impl DaemonSettingsView {
         self.session.update(cx, |s, cx| s.select(project, cx));
         if let Some(shell) = self.shell.upgrade() {
             shell.update(cx, |shell, cx| {
-                shell.show(project, Some(Tab::Settings), None, cx)
+                shell.follow(project, Open::Tab(Tab::Settings), cx)
             });
         }
     }

@@ -75,6 +75,9 @@ fn main() -> ExitCode {
         cx.set_reduce_motion(reduce_motion);
         x100_app::init(cx);
         x100_app::zoom::remember(cx, x100_app::zoom::Zoom::here());
+        if let Some(tabs) = x100_app::tabs::saved::TabsFolder::here() {
+            cx.set_global(tabs);
+        }
         x100_app::platform::startup("fonts and keys set up");
         if let Err(e) = x100_app::start(cx, client, ready, failure.clone(), reduce_motion) {
             eprintln!("x100-app: could not open a window: {e:#}");

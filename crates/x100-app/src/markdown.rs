@@ -485,8 +485,8 @@ impl Markdown {
         self.draw(id, Some(on_ref), list_item)
     }
 
-    pub fn render_blocks(&self, id: &SharedString) -> Vec<AnyElement> {
-        self.elements(id, None, list_item)
+    pub fn render_blocks(&self, id: &SharedString, on_ref: OnRef) -> Vec<AnyElement> {
+        self.elements(id, Some(on_ref), list_item)
     }
 
     pub fn heading_block(&self, nth: usize) -> Option<usize> {

@@ -8,7 +8,8 @@ use x100_client::thread_view::{
     first_line,
 };
 
-use super::{Host, OPEN_CHARS, PaneEvent, RawState, ThreadPane};
+use super::{Host, OPEN_CHARS, RawState, ThreadPane};
+use crate::tabs::{Open, opens_refs};
 use crate::{select, theme, widgets};
 
 const TERMINAL: &str = r#"<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M7 9.5l3 2.5-3 2.5M12.5 15h4.5"/>"#;
@@ -17,16 +18,9 @@ impl ThreadPane {
     fn place(&self) -> &'static str {
         match self.host {
             Host::Chat => "chat",
-            Host::Side => "side",
             Host::Agents => "agent",
+            Host::Tab => "run",
         }
-    }
-
-    fn on_ref(&self, cx: &mut Context<Self>) -> crate::markdown::OnRef {
-        let pane = cx.entity().downgrade();
-        std::rc::Rc::new(move |found, _, cx: &mut gpui::App| {
-            let _ = pane.update(cx, |this, cx| this.follow_ref(found, cx));
-        })
     }
 
     fn dismiss(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -100,7 +94,7 @@ impl ThreadPane {
                     .flex_none()
                     .text_color(theme::link())
                     .on_click(cx.listener(move |_, _, _, cx| {
-                        cx.emit(PaneEvent::OpenTask(task));
+                        cx.emit(Open::Task(task));
                     }))
                     .child(code)
             }))
@@ -151,7 +145,7 @@ impl ThreadPane {
     }
 
     fn crumbs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.controller.path().is_empty() {
+        if self.controller.child().is_none() {
             return None;
         }
         let trail = self.trail(cx);
@@ -193,18 +187,7 @@ impl ThreadPane {
                 .py(px(6.))
                 .text_size(px(theme::SMALL))
                 .text_color(theme::dim())
-                .child(
-                    widgets::clickable("thread-back")
-                        .debug_selector(|| "thread-back".into())
-                        .px(px(7.))
-                        .py(px(3.))
-                        .rounded(px(6.))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.back(cx);
-                        }))
-                        .child("\u{2190} Back"),
-                )
-                .children(names.into_iter().enumerate().flat_map(move |(i, name)| {
+                .children(names.into_iter().zip(trail).enumerate().flat_map(move |(i, (name, key))| {
                     let sep = (i > 0).then(|| div().child("\u{203a}").into_any_element());
                     let crumb = if i == last {
                         div()
@@ -219,7 +202,10 @@ impl ThreadPane {
                             .px(px(6.))
                             .py(px(3.))
                             .rounded(px(6.))
-                            .on_click(cx.listener(move |this, _, _, cx| this.go_to(i, cx)))
+                            .text_color(theme::link())
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                cx.emit(Open::Run(key.clone()));
+                            }))
                             .child(select::label(name))
                             .into_any_element()
                     };
@@ -249,8 +235,8 @@ impl ThreadPane {
                 let id: SharedString = key.clone().into();
                 let from = self.file_from(cx);
                 let parsed = crate::refs::parse(&self.session, self.project, from, &post.text, cx);
-                let md = parsed.render_with_refs(&id, self.on_ref(cx));
-                let on_ref = self.on_ref(cx);
+                let md = parsed.render_with_refs(&id, opens_refs(cx));
+                let on_ref = opens_refs(cx);
                 let previews = crate::chat::thumbs::strip(
                     &self.session,
                     self.project,
@@ -320,7 +306,7 @@ impl ThreadPane {
             }
             Item::Message { at, text } => {
                 let id: SharedString = format!("message-{key}").into();
-                let on_ref = self.on_ref(cx);
+                let on_ref = opens_refs(cx);
                 let parsed = self.markdown(&key, &text, cx).clone();
                 let md = parsed.render_with_refs(&id, on_ref.clone());
                 let thumbs = crate::chat::thumbs::strip(
@@ -419,7 +405,7 @@ impl ThreadPane {
                                     .child("\u{203a}"),
                             )
                             .on_click(cx.listener(move |_, _, _, cx| {
-                                cx.emit(PaneEvent::Open(run.clone()));
+                                cx.emit(Open::Run(run.clone()));
                             })),
                     )
                     .into_any_element()
@@ -427,10 +413,9 @@ impl ThreadPane {
             Item::Subagent(sub) => {
                 let state = tv::sub_state(&sub, live);
                 let dot = match state {
-                    SubState::Working => theme::link(),
-                    SubState::Done => theme::live(),
-                    SubState::Failed => theme::error(),
-                    SubState::Unfinished => theme::dim(),
+                    SubState::Working => theme::live(),
+                    SubState::Failed => theme::ask(),
+                    SubState::Done | SubState::Unfinished => theme::dim(),
                 };
                 let call = sub.call.clone();
                 let model = [sub.kind.clone(), sub.model.clone()]

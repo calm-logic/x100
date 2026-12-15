@@ -5,8 +5,7 @@ use std::time::Duration;
 use common::*;
 use gpui::{Entity, VisualTestContext, WindowHandle};
 use x100_app::shell::Shell;
-use x100_app::tabs::{MainPanel, Tab};
-use x100_app::tasks::TasksView;
+use x100_app::tabs::{Item, MainPanel};
 use x100_core::action::ActionState;
 use x100_core::id::{ActionId, ProjectId};
 
@@ -87,17 +86,13 @@ fn a_held_merge_offers_review_approve_and_send_back_and_names_its_task() {
 }
 
 #[test]
-fn review_opens_the_merges_diff_in_the_tasks_tab() {
+fn review_opens_the_merges_diff_in_a_tab_of_its_own() {
     let mut m = open_merge();
     click(&mut m.vcx, "dock-review");
     let main = m.main();
     pump_until(&mut m.vcx, "the review opens", |vcx| {
         vcx.read(|cx| {
-            main.read(cx).open_tab() == Tab::Tasks
-                && main
-                    .read(cx)
-                    .tab_view::<TasksView>(Tab::Tasks)
-                    .is_some_and(|t| t.read(cx).review().is_some())
+            matches!(main.read(cx).shown_item(), Some(Item::Review(_)))
         })
     });
     pump_until(&mut m.vcx, "the diff is drawn", |vcx| {
@@ -119,12 +114,12 @@ fn review_opens_the_merges_diff_in_the_tasks_tab() {
 }
 
 #[test]
-fn the_task_link_opens_the_task_in_the_tasks_tab() {
+fn the_task_link_opens_the_task_in_a_tab_of_its_own() {
     let mut m = open_merge();
     click(&mut m.vcx, "dock-task");
     let main = m.main();
-    pump_until(&mut m.vcx, "the Tasks tab opens", |vcx| {
-        vcx.read(|cx| main.read(cx).open_tab() == Tab::Tasks)
+    pump_until(&mut m.vcx, "the task opens", |vcx| {
+        vcx.read(|cx| matches!(main.read(cx).shown_item(), Some(Item::Task(_))))
     });
 }
 

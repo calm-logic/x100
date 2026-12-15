@@ -4,11 +4,11 @@ use std::time::Duration;
 
 use common::*;
 use gpui::{Entity, VisualTestContext, WindowHandle};
-use x100_app::agents::{ItemShown, ThreadPane};
+use x100_app::agents::{ItemShown, RunView, ThreadPane};
 use x100_app::chat::Composer;
 use x100_app::dock::Dock;
 use x100_app::shell::Shell;
-use x100_app::tabs::{MainPanel, Tab};
+use x100_app::tabs::{Item, MainPanel};
 use x100_client::{Client, ClientError};
 use x100_core::action::{ActionState, AskMeAbout, Decision, Request};
 use x100_core::fold::ProjectState;
@@ -785,13 +785,10 @@ fn an_approval_names_its_time_and_the_open_in_chat_link_of_a_held_row_in_an_agen
         .find_map(|i| i.approval().and_then(|a| a.run.clone()))
         .expect("a held call names its run");
     let main = o.main();
-    main.update(&mut o.vcx, |m, cx| m.open_run(key, cx));
+    main.update(&mut o.vcx, |m, cx| m.follow(x100_app::tabs::Open::Run(key), cx));
     let pane: Entity<ThreadPane> = o.vcx.read(|cx| {
-        main.read(cx)
-            .agents()
-            .read(cx)
-            .pane(cx)
-            .expect("the lead's thread is open")
+        let run = main.read(cx).shown_view::<RunView>().expect("the run's tab");
+        run.read(cx).pane().clone()
     });
     let held_row = |vcx: &VisualTestContext| -> Option<usize> {
         let shown: Vec<ItemShown> = vcx.read(|cx| pane.read(cx).items_shown(cx));
@@ -809,7 +806,7 @@ fn an_approval_names_its_time_and_the_open_in_chat_link_of_a_held_row_in_an_agen
     o.vcx.simulate_keystrokes("alt-up");
     o.shows(1, 3);
     let link = leak(format!("open-in-chat-{i}"));
-    pump_until_drawn_scrolling_up(&mut o.vcx, "thread-list-agent", link);
+    pump_until_drawn_scrolling_up(&mut o.vcx, "thread-list-run", link);
     click(&mut o.vcx, link);
     o.shows(3, 3);
     let last = o.stack.last;
@@ -1005,14 +1002,13 @@ fn the_open_in_chat_link_is_not_drawn_in_the_chat_it_would_point_at() {
 }
 
 #[test]
-fn the_thread_link_opens_the_agents_run_in_the_agents_tab() {
+fn the_thread_link_opens_the_agents_run_in_a_tab_of_its_own() {
     let mut o = open_stacked();
     assert!(o.drawn("dock-thread"));
     click(&mut o.vcx, "dock-thread");
     let main = o.main();
-    pump_until(&mut o.vcx, "the Agents tab opens", |vcx| {
-        vcx.read(|cx| main.read(cx).open_tab() == Tab::Agents)
+    pump_until(&mut o.vcx, "the run opens", |vcx| {
+        vcx.read(|cx| matches!(main.read(cx).shown_item(), Some(Item::Run(_))))
+            && bounds(vcx, "thread-list-run").is_some()
     });
-    let pane = o.vcx.read(|cx| main.read(cx).agents().read(cx).pane(cx));
-    assert!(pane.is_some(), "the lead's thread is open");
 }

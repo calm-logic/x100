@@ -2,8 +2,10 @@ mod common;
 
 use common::*;
 use gpui::{Entity, VisualTestContext, WindowHandle};
-use x100_app::agents::{AgentsView, ItemShown, ThreadPane};
+use x100_app::agents::{AgentsView, ItemShown, RunView, ThreadPane};
 use x100_app::shell::Shell;
+use x100_app::tabs::Open;
+use x100_app::thread::ThreadView;
 use x100_app::zoom::{self, Zoom};
 use x100_client::Client;
 use x100_core::fold::ProjectState;
@@ -370,7 +372,7 @@ fn a_run_that_delegated_shows_its_own_thread_with_no_skills_or_events_buttons() 
 }
 
 #[test]
-fn a_tasks_discussion_lists_its_runs_and_one_opens_that_runs_thread_on_its_agent() {
+fn a_tasks_discussion_lists_its_runs_and_one_opens_that_runs_thread_in_a_tab() {
     let mut run = Run::start();
     let (client, project, window, mut vcx) = started(&mut run);
     run.settle(&client, project);
@@ -392,22 +394,13 @@ fn a_tasks_discussion_lists_its_runs_and_one_opens_that_runs_thread_on_its_agent
             .clone()
     });
 
-    main.update(&mut vcx, |m, cx| m.open_task(task, cx));
-    let tasks = vcx
-        .read(|cx| {
-            main.read(cx)
-                .tab_view::<x100_app::tasks::TasksView>(x100_app::tabs::Tab::Tasks)
-        })
-        .expect("the Tasks tab is open");
+    main.update(&mut vcx, |m, cx| m.follow(Open::Task(task), cx));
+    let thread = vcx
+        .read(|cx| main.read(cx).shown_view::<ThreadView>())
+        .expect("the task's tab is open");
     pump_until(&mut vcx, "the task's runs are listed", |vcx| {
-        vcx.read(|cx| {
-            tasks
-                .read(cx)
-                .thread()
-                .is_some_and(|t| !t.read(cx).runs().is_empty())
-        })
+        vcx.read(|cx| !thread.read(cx).runs().is_empty())
     });
-    let thread = vcx.read(|cx| tasks.read(cx).thread().cloned()).unwrap();
     let runs = vcx.read(|cx| thread.read(cx).runs());
     assert_eq!(runs.len(), 1, "{runs:?}");
     let (key, label) = runs[0].clone();
@@ -416,19 +409,12 @@ fn a_tasks_discussion_lists_its_runs_and_one_opens_that_runs_thread_on_its_agent
     assert!(bounds(&mut vcx, "task-runs").is_some());
 
     click(&mut vcx, "task-run-0");
-    let team = team(window, &vcx, project);
-    pump_until(
-        &mut vcx,
-        "the run's thread is shown on its agent's page",
-        |vcx| {
-            vcx.read(|cx| {
-                team.read(cx)
-                    .pane(cx)
-                    .is_some_and(|p| p.read(cx).agent() == migrations)
-            }) && bounds(vcx, "thread-header").is_some()
-        },
-    );
-    let pane = pane(&vcx, &team);
+    let view = vcx
+        .read(|cx| main.read(cx).shown_view::<RunView>())
+        .expect("the run's tab");
+    let pane = vcx.read(|cx| view.read(cx).pane().clone());
+    assert_eq!(vcx.read(|cx| pane.read(cx).agent()), migrations);
+    assert!(bounds(&mut vcx, "thread-header").is_some());
     pump_until(&mut vcx, "its thread is shown", |vcx| {
         vcx.read(|cx| pane.read(cx).shown_key(cx)) == Some(key.clone())
             && items(vcx, &pane).iter().any(|i| i.kind == "input")

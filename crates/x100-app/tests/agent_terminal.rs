@@ -10,7 +10,8 @@ use alacritty_terminal::event::VoidListener;
 use alacritty_terminal::term::{Config, Term};
 use alacritty_terminal::vte::ansi::Processor;
 use gpui::{TestAppContext, VisualTestContext};
-use x100_app::agents::RawState;
+use x100_app::agents::{RawState, RunView};
+use x100_app::tabs;
 use x100_app::term::{FONT, SETTLE, Size, screen_text};
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::harness::HarnessKind;
@@ -143,12 +144,11 @@ fn a_runs_raw_terminal_replays_and_one_the_daemon_will_not_show_says_so() {
 }
 
 #[test]
-fn a_subagents_thread_opens_from_its_card_and_the_way_back_is_the_run_it_came_from() {
+fn a_subagents_card_opens_its_thread_whose_crumb_is_the_run_it_came_from() {
     let mut cx = TestAppContext::single();
     let w = Arc::new(world());
     let (run1, run2) = (key(&w, 0), key(&w, 1));
     let mut p = open(&mut cx, &w, run2.clone());
-
     p.until("run 2's card is shown", |p| {
         p.has("subagent", "look around · Done")
     });
@@ -158,21 +158,22 @@ fn a_subagents_thread_opens_from_its_card_and_the_way_back_is_the_run_it_came_fr
         "{:#?}",
         p.texts()
     );
-
+    let opened = p.opens();
     p.open_card("look around");
+    let child = run2.child("toolu_a");
+    assert_eq!(*opened.borrow(), [tabs::Open::Run(child.clone())]);
+    assert_eq!(p.trail(), std::slice::from_ref(&run2), "the run stays");
+
+    let mut p = open(&mut cx, &w, child.clone());
     p.until("the subagent's thread is shown", |p| {
         p.has("message", "The prices are in prices.csv.")
     });
-    assert_eq!(p.trail(), [run2.clone(), run2.child("toolu_a")]);
-    assert!(bounds(&mut p.vcx, "thread-back").is_some());
+    assert_eq!(p.trail(), [run2.clone(), child]);
     assert!(!p.has("message", "Two of three price per seat."));
     assert!(p.has("work", "Ran 1 command"), "{:#?}", p.texts());
-    click(&mut p.vcx, "thread-back");
-    p.until("run 2's thread is back", |p| {
-        p.has("message", "Back with the prices.")
-    });
-    assert_eq!(p.trail(), std::slice::from_ref(&run2));
-    assert!(!p.has("message", "The prices are in prices.csv."));
+    let opened = p.opens();
+    click(&mut p.vcx, "thread-crumb-0");
+    assert_eq!(*opened.borrow(), [tabs::Open::Run(run2)]);
 
     let mut q = open(&mut cx, &w, run1.clone());
     q.until("run 1's thread is shown", |q| {
@@ -183,26 +184,14 @@ fn a_subagents_thread_opens_from_its_card_and_the_way_back_is_the_run_it_came_fr
         "{:#?}",
         q.texts()
     );
+    let opened = q.opens();
     q.open_card("list the shops");
-    q.until("run 1's subagent is shown", |q| {
-        q.has("message", "Three shops are listed.")
-    });
-    assert_eq!(q.trail(), [run1.clone(), run1.child("toolu_b")]);
-    click(&mut q.vcx, "thread-back");
-    q.until("run 1 is back", |q| {
-        q.has("message", "Shown in the thread, not on the screen.")
-    });
-    assert!(!q.has("message", "Back with the prices."));
-    assert_eq!(q.shown_key(), Some(run1.clone()));
-    assert_eq!(q.pinned(), Some(run1.clone()), "the pane keeps its run");
-
-    q.open_card("list the shops");
-    q.until("the subagent is open again", |q| {
-        bounds(&mut q.vcx, "thread-crumb-0").is_some()
-    });
-    click(&mut q.vcx, "thread-crumb-0");
-    assert_eq!(q.trail(), std::slice::from_ref(&run1));
-    assert_eq!(q.pinned(), Some(run1));
+    assert_eq!(
+        *opened.borrow(),
+        [tabs::Open::Run(run1.child("toolu_b"))],
+        "a card names the subagent of its own run"
+    );
+    assert_eq!(q.pinned(), Some(run1), "the pane keeps its run");
 }
 
 #[test]
@@ -636,7 +625,7 @@ fn a_run_named_before_the_client_knows_it_is_named_by_its_label_once_it_does() {
 }
 
 #[test]
-fn a_native_subagent_in_the_lead_chat_opens_in_the_side_panel() {
+fn a_native_subagent_in_the_lead_chat_opens_in_a_tab() {
     let cx = TestAppContext::single();
     cx.update(x100_app::init);
     let mut w = world();
@@ -691,19 +680,19 @@ fn a_native_subagent_in_the_lead_chat_opens_in_the_side_panel() {
                 .read(cx)
                 .unwrap()
                 .project(FERNLEAF)
-                .map(|v| (v.main.clone(), v.side.clone(), v.chat.read(cx).thread()))
+                .map(|v| (v.main.clone(), v.chat.read(cx).thread()))
         })
     };
     let until = Instant::now() + WAIT;
-    let (main, side, chat) = loop {
+    let (main, chat) = loop {
         vcx.run_until_parked();
-        if let Some((main, side, Some(chat))) = views(&vcx) {
-            break (main, side, chat);
+        if let Some((main, Some(chat))) = views(&vcx) {
+            break (main, chat);
         }
         assert!(Instant::now() < until, "the lead's chat never opened");
         std::thread::sleep(Duration::from_millis(5));
     };
-    main.update(&mut vcx, |m, cx| m.open(x100_app::tabs::Tab::Tasks, cx));
+    main.update(&mut vcx, |m, cx| m.follow(tabs::Open::Tab(tabs::Tab::Tasks), cx));
     let card = |vcx: &VisualTestContext| {
         chat.read_with(vcx, |t, cx| {
             t.items_shown(cx)
@@ -725,12 +714,13 @@ fn a_native_subagent_in_the_lead_chat_opens_in_the_side_panel() {
     };
     click(&mut vcx, i);
     assert_eq!(
-        side.read_with(&vcx, |s, _| s.stack()),
-        [x100_app::side::Entry::Run(child)]
+        main.read_with(&vcx, |m, _| m.shown_item().cloned()),
+        Some(tabs::Item::Run(child))
     );
-    let pane = side
-        .read_with(&vcx, |s, _| s.pane())
-        .expect("the side panel's pane");
+    let pane = main
+        .read_with(&vcx, |m, _| m.shown_view::<RunView>())
+        .expect("the run's tab")
+        .read_with(&vcx, |r, _| r.pane().clone());
     let until = Instant::now() + WAIT;
     while !pane.read_with(&vcx, |t, cx| {
         t.items_shown(cx)
@@ -744,6 +734,5 @@ fn a_native_subagent_in_the_lead_chat_opens_in_the_side_panel() {
         );
         std::thread::sleep(Duration::from_millis(5));
     }
-    assert!(bounds(&mut vcx, "thread-list-side").is_some());
-    assert!(bounds(&mut vcx, "main-panel").is_none());
+    assert!(bounds(&mut vcx, "thread-list-run").is_some());
 }

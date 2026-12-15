@@ -17,7 +17,7 @@ use x100_proto::ErrorCode;
 use crate::chat::Composer;
 use crate::notice::{self, Outcome};
 use crate::session::{Session, SessionEvent};
-use crate::tabs::MainPanel;
+use crate::tabs::{MainPanel, Open};
 use crate::{glass, select, theme, widgets, words};
 
 pub const SHARE: f32 = 0.4;
@@ -223,11 +223,11 @@ impl Dock {
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-        go: impl FnOnce(&mut MainPanel, &mut Context<MainPanel>),
+        open: Open,
     ) {
         self.focus_composer(window, cx);
         if let Some(main) = self.main.upgrade() {
-            main.update(cx, go);
+            main.update(cx, |main, cx| main.follow(open, cx));
         }
     }
 }
@@ -371,7 +371,7 @@ impl Dock {
         if let Some((task, title)) = a.task.clone() {
             meta = meta.child(link("dock-task", title).on_click(cx.listener(
                 move |this, _, window, cx| {
-                    this.open(window, cx, move |m, cx| m.open_task(task, cx))
+                    this.open(window, cx, Open::Task(task))
                 },
             )));
         }
@@ -379,8 +379,7 @@ impl Dock {
             meta = meta.child(
                 link("dock-thread", format!("{}\u{2019}s thread", a.name)).on_click(cx.listener(
                     move |this, _, window, cx| {
-                        let run = run.clone();
-                        this.open(window, cx, move |m, cx| m.open_run(run, cx))
+                        this.open(window, cx, Open::Run(run.clone()))
                     },
                 )),
             );
@@ -501,7 +500,7 @@ impl Dock {
                             .debug_selector(|| "dock-review".into())
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 if let Some(task) = task {
-                                    this.open(window, cx, move |m, cx| m.review(task, cx));
+                                    this.open(window, cx, Open::Review(task));
                                 }
                             })),
                     )

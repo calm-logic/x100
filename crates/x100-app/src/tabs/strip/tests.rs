@@ -1,0 +1,232 @@
+use std::collections::BTreeSet;
+
+use proptest::prelude::*;
+use x100_core::id::TaskId;
+
+use super::*;
+
+fn task(n: u128) -> Item {
+    Item::Task(TaskId::from_u128(n))
+}
+
+fn core(tab: Tab) -> TabId {
+    TabId::Core(tab)
+}
+
+#[test]
+fn an_open_item_is_shown_again_and_not_opened_twice() {
+    let mut strip = Strip::default();
+    let first = strip.open(task(1));
+    let second = strip.open(task(2));
+    assert_eq!(strip.shown(), Some(second));
+    assert_eq!(strip.open(task(1)), first);
+    assert_eq!(strip.shown(), Some(first));
+    assert_eq!(strip.items().count(), 2);
+}
+
+#[test]
+fn closing_the_shown_tab_shows_its_right_neighbour_else_its_left_and_another_changes_nothing() {
+    let mut strip = Strip::default();
+    let (a, b, c) = (
+        strip.open(task(1)),
+        strip.open(task(2)),
+        strip.open(task(3)),
+    );
+    strip.show(b);
+    strip.close(a);
+    assert_eq!(strip.shown(), Some(b));
+    strip.close(b);
+    assert_eq!(strip.shown(), Some(c));
+    strip.close(c);
+    assert_eq!(strip.shown(), Some(core(Tab::Settings)));
+}
+
+#[test]
+fn a_closed_core_tab_is_an_icon_and_comes_back_where_it_was() {
+    let mut strip = Strip::default();
+    let order = strip.tabs();
+    strip.close(core(Tab::Tasks));
+    assert!(!strip.tabs().contains(&core(Tab::Tasks)));
+    assert_eq!(strip.icons(), [Tab::Tasks]);
+    strip.show(core(Tab::Tasks));
+    assert_eq!(strip.tabs(), order);
+    assert_eq!(strip.shown(), Some(core(Tab::Tasks)));
+    assert!(strip.icons().is_empty());
+}
+
+#[test]
+fn every_tab_may_be_closed_and_any_icon_brings_one_back() {
+    let mut strip = Strip::default();
+    for id in strip.tabs() {
+        strip.close(id);
+    }
+    assert_eq!((strip.tabs().len(), strip.shown()), (0, None));
+    assert_eq!(strip.icons(), Tab::ALL);
+    strip.show(core(Tab::Log));
+    assert_eq!(strip.shown(), Some(core(Tab::Log)));
+}
+
+#[test]
+fn a_tab_that_goes_absent_gives_way_to_agents_and_is_no_icon() {
+    let mut strip = Strip::default();
+    strip.show(core(Tab::Infra));
+    strip.set_absent(BTreeSet::from([Tab::Infra]));
+    assert_eq!(strip.shown(), Some(core(Tab::Agents)));
+    assert!(strip.icons().is_empty());
+    strip.show(core(Tab::Infra));
+    assert_eq!(strip.shown(), Some(core(Tab::Agents)));
+    strip.set_absent(BTreeSet::new());
+    strip.close(core(Tab::Infra));
+    strip.set_absent(BTreeSet::from([Tab::Infra]));
+    strip.set_absent(BTreeSet::new());
+    assert_eq!(strip.icons(), [Tab::Infra], "the owner closed it");
+}
+
+#[test]
+fn a_tab_moves_before_another_or_to_the_end_and_stays_as_shown_as_it_was() {
+    let mut strip = Strip::default();
+    let item = strip.open(task(1));
+    strip.show(core(Tab::Budget));
+    strip.move_before(item, Some(core(Tab::Agents)));
+    assert_eq!(strip.tabs()[..2], [item, core(Tab::Agents)]);
+    strip.move_before(core(Tab::Agents), None);
+    assert_eq!(strip.tabs().last(), Some(&core(Tab::Agents)));
+    assert_eq!(strip.shown(), Some(core(Tab::Budget)));
+}
+
+#[test]
+fn next_and_previous_go_round() {
+    let mut strip = Strip::default();
+    let last = strip.open(task(1));
+    assert_eq!(strip.beyond(1), Some(core(Tab::Agents)));
+    assert_eq!(strip.beyond(-1), Some(core(Tab::Settings)));
+    strip.show(core(Tab::Agents));
+    assert_eq!(strip.beyond(-1), Some(last));
+}
+
+#[test]
+fn a_saved_strip_with_a_tab_missing_twice_or_unknown_still_holds_every_core_tab() {
+    let saved: Saved = serde_json::from_str(
+        r#"{"tabs":[{"core":{"tab":"tasks","closed":true}},{"core":{"tab":"tasks","closed":false}}],"shown":0}"#,
+    )
+    .unwrap();
+    let strip = Strip::restore(saved);
+    assert_eq!(strip.icons(), [Tab::Tasks]);
+    assert_eq!(strip.tabs().len(), Tab::ALL.len() - 1);
+    assert_eq!(strip.shown(), Some(core(Tab::Agents)));
+}
+
+#[test]
+fn a_dragged_tab_lands_at_the_nearest_edge() {
+    let widths = [100., 50., 80.];
+    for (left, at) in [(-30., 0), (49., 0), (52., 1), (130., 2), (190., 2), (900., 3)] {
+        assert_eq!(landing(&widths, 2., left), at, "{left}");
+    }
+}
+
+#[derive(Debug, Clone)]
+enum Op {
+    Open(u128),
+    Show(usize),
+    ShowCore(Tab),
+    Close(usize),
+    Move(usize, Option<usize>),
+    Absent(BTreeSet<Tab>),
+    Beyond(isize),
+    Change(usize, u128),
+    Drop(u128),
+    Restart,
+}
+
+fn a_tab() -> impl Strategy<Value = Tab> {
+    prop::sample::select(Tab::ALL.to_vec())
+}
+
+fn an_op() -> impl Strategy<Value = Op> {
+    prop_oneof![
+        3 => (0..6u128).prop_map(Op::Open),
+        2 => (0..20usize).prop_map(Op::Show),
+        2 => a_tab().prop_map(Op::ShowCore),
+        4 => (0..20usize).prop_map(Op::Close),
+        3 => (0..20usize, prop::option::of(0..20usize)).prop_map(|(a, b)| Op::Move(a, b)),
+        1 => prop::collection::btree_set(a_tab(), 0..8).prop_map(Op::Absent),
+        1 => (-3..4isize).prop_map(Op::Beyond),
+        1 => (0..20usize, 6..9u128).prop_map(|(a, b)| Op::Change(a, b)),
+        1 => (0..9u128).prop_map(Op::Drop),
+        1 => Just(Op::Restart),
+    ]
+}
+
+fn run(strip: &mut Strip, op: Op) {
+    let at = |strip: &Strip, n: usize| {
+        let tabs = strip.tabs();
+        (!tabs.is_empty()).then(|| tabs[n % tabs.len()])
+    };
+    match op {
+        Op::Open(n) => {
+            strip.open(task(n));
+        }
+        Op::Show(n) => at(strip, n).into_iter().for_each(|id| strip.show(id)),
+        Op::ShowCore(tab) => strip.show(core(tab)),
+        Op::Close(n) => at(strip, n).into_iter().for_each(|id| strip.close(id)),
+        Op::Move(a, b) => {
+            let before = b.and_then(|b| at(strip, b));
+            at(strip, a)
+                .into_iter()
+                .for_each(|id| strip.move_before(id, before));
+        }
+        Op::Absent(tabs) => strip.set_absent(tabs),
+        Op::Beyond(by) => strip.beyond(by).into_iter().for_each(|id| strip.show(id)),
+        Op::Change(n, to) => at(strip, n)
+            .into_iter()
+            .for_each(|id| strip.change(id, task(to))),
+        Op::Drop(n) => strip.drop_items(|item| *item == task(n)),
+        Op::Restart => {
+            let absent = strip.absent.clone();
+            *strip = Strip::restore(strip.saved());
+            strip.set_absent(absent);
+        }
+    }
+}
+
+proptest! {
+    #[test]
+    fn no_sequence_of_operations_loses_a_core_tab_or_shows_a_tab_that_is_not_there(
+        ops in prop::collection::vec(an_op(), 0..60)
+    ) {
+        let mut strip = Strip::default();
+        for op in ops {
+            run(&mut strip, op);
+            let tabs = strip.tabs();
+            for tab in Tab::ALL {
+                let places = [
+                    tabs.iter().filter(|id| **id == core(tab)).count(),
+                    strip.icons().iter().filter(|t| **t == tab).count(),
+                    usize::from(strip.is_absent(tab)),
+                ];
+                prop_assert_eq!(places.iter().sum::<usize>(), 1, "{:?} {:?}", tab, strip);
+            }
+            match strip.shown() {
+                Some(id) => prop_assert!(tabs.contains(&id), "{:?}", strip),
+                None => prop_assert!(tabs.is_empty(), "{:?}", strip),
+            }
+            let unique: BTreeSet<TabId> = tabs.iter().copied().collect();
+            prop_assert_eq!(unique.len(), tabs.len());
+        }
+    }
+
+    #[test]
+    fn a_strip_is_the_same_after_a_restart(ops in prop::collection::vec(an_op(), 0..60)) {
+        let mut strip = Strip::default();
+        for op in ops.into_iter().filter(|op| !matches!(op, Op::Change(..) | Op::Absent(_))) {
+            run(&mut strip, op);
+        }
+        let again = Strip::restore(strip.saved());
+        let named = |s: &Strip| -> Vec<(Option<Item>, bool)> {
+            s.tabs().iter().map(|id| (s.item(*id).cloned(), s.shown() == Some(*id))).collect()
+        };
+        prop_assert_eq!(named(&again), named(&strip));
+        prop_assert_eq!(again.icons(), strip.icons());
+        prop_assert_eq!(again.saved(), strip.saved());
+    }
+}

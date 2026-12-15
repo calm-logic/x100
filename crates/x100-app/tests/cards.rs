@@ -412,11 +412,11 @@ fn raise_the_budget_on_a_budget_card_opens_the_budget_tab_and_raising_it_settles
     });
     assert_eq!(card.acts, vec![Act::RaiseBudget]);
     let main = vcx.read(|cx| window.read(cx).unwrap().project(id).unwrap().main.clone());
-    assert_ne!(vcx.read(|cx| main.read(cx).open_tab()), Tab::Budget);
+    assert_ne!(vcx.read(|cx| main.read(cx).open_tab()), Some(Tab::Budget));
 
     click(&mut vcx, leak(card.button(Act::RaiseBudget)));
     pump_until(&mut vcx, "the Budget tab opens", |vcx| {
-        vcx.read(|cx| main.read(cx).open_tab()) == Tab::Budget
+        vcx.read(|cx| main.read(cx).open_tab()) == Some(Tab::Budget)
     });
     assert!(
         bounds(&mut vcx, leak(card.button(Act::RaiseBudget))).is_some(),

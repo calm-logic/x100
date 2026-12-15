@@ -7,11 +7,10 @@ mod pick;
 mod start;
 pub(crate) mod thumbs;
 
-use crate::agents::{PaneEvent, ThreadPane};
+use crate::agents::ThreadPane;
 use crate::dock::Dock;
 use crate::session::{Session, SessionEvent};
-use crate::side::SidePanel;
-use crate::tabs::{MainPanel, Tab};
+use crate::tabs::{MainPanel, Open, Tab};
 use crate::zoom::px;
 pub use composer::Composer;
 use gpui::{AnyElement, Context, Entity, Subscription, WeakEntity, Window, div, prelude::*};
@@ -20,9 +19,8 @@ pub use pick::{PickEvent, PickFrom, Picker};
 pub use start::StartView;
 use x100_client::waiting::Go;
 use x100_core::fold::{ChatItem, ProjectState};
-use x100_core::id::{AgentId, ProjectId};
+use x100_core::id::ProjectId;
 use x100_core::message::Route;
-use x100_core::thread::ThreadKey;
 
 pub fn started(p: &ProjectState) -> bool {
     p.chat().iter().any(|c| match c.item {
@@ -43,7 +41,6 @@ pub struct ChatView {
     session: Entity<Session>,
     project: ProjectId,
     main: WeakEntity<MainPanel>,
-    side: WeakEntity<SidePanel>,
     composer: Entity<Composer>,
     dock: Entity<Dock>,
     thread: Option<Entity<ThreadPane>>,
@@ -56,7 +53,6 @@ impl ChatView {
         session: Entity<Session>,
         project: ProjectId,
         main: WeakEntity<MainPanel>,
-        side: WeakEntity<SidePanel>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -74,7 +70,6 @@ impl ChatView {
             session,
             project,
             main,
-            side,
             composer,
             dock,
             thread: None,
@@ -92,60 +87,18 @@ impl ChatView {
         &self.dock
     }
 
-    fn pane_event(&mut self, event: &PaneEvent, cx: &mut Context<Self>) {
-        let opened = match event {
-            PaneEvent::Open(key) => Some(key.clone()),
-            PaneEvent::OpenTask(task) => {
-                let task = *task;
-                self.in_main(cx, move |main, cx| main.open_task(task, cx));
-                None
-            }
-            PaneEvent::OpenRef(found) => {
-                let found = *found;
-                self.in_main(cx, move |main, cx| main.open_ref(found, cx));
-                None
-            }
-        };
-        if let (Some(key), Some(side)) = (opened, self.side.upgrade()) {
-            side.update(cx, |side, cx| side.open(key, cx));
-        }
-    }
-
     fn go(&mut self, go: &Go, window: &mut Window, cx: &mut Context<Self>) {
         match *go {
-            Go::Review(task) => self.in_main(cx, move |main, cx| main.review(task, cx)),
+            Go::Review(task) => self.follow(Open::Review(task), cx),
             Go::Chat => self.composer.update(cx, |c, cx| c.focus(window, cx)),
-            Go::Budget => self.in_main(cx, |main, cx| main.open(Tab::Budget, cx)),
-            Go::Agent(agent) => self.look_at(agent, cx),
+            Go::Budget => self.follow(Open::Tab(Tab::Budget), cx),
+            Go::Agent(agent) => self.follow(agent.map_or(Open::Tab(Tab::Agents), Open::Agent), cx),
         }
     }
 
-    fn look_at(&mut self, agent: Option<AgentId>, cx: &mut Context<Self>) {
-        let latest = agent.and_then(|agent| {
-            let run = self
-                .session
-                .read(cx)
-                .project(self.project, |p, _| p.latest_run(agent).map(|r| r.run.id))??;
-            Some(ThreadKey::run(agent, run))
-        });
-        if let (Some(key), Some(side)) = (latest, self.side.upgrade()) {
-            return side.update(cx, |side, cx| side.open(key, cx));
-        }
-        self.in_main(cx, move |main, cx| {
-            main.open(Tab::Agents, cx);
-            if let Some(agent) = agent {
-                main.agents().update(cx, |a, cx| a.open_agent(agent, cx));
-            }
-        });
-    }
-
-    fn in_main(
-        &self,
-        cx: &mut Context<Self>,
-        f: impl FnOnce(&mut MainPanel, &mut Context<MainPanel>),
-    ) {
+    fn follow(&self, open: Open, cx: &mut Context<Self>) {
         if let Some(main) = self.main.upgrade() {
-            main.update(cx, f);
+            main.update(cx, |main, cx| main.follow(open, cx));
         }
     }
 }
@@ -170,8 +123,8 @@ impl Render for ChatView {
                 (self.session.clone(), self.project, self.composer.clone());
             let pane = cx.new(|cx| ThreadPane::lead(session, project, project_lead, composer, cx));
             self._thread = vec![
-                cx.subscribe(&pane, |this, _, event: &PaneEvent, cx| {
-                    this.pane_event(event, cx)
+                cx.subscribe(&pane, |this, _, open: &Open, cx| {
+                    this.follow(open.clone(), cx)
                 }),
                 cx.subscribe_in(&pane, window, |this, _, go: &Go, window, cx| {
                     this.go(go, window, cx)

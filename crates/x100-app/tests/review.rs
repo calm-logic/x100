@@ -4,8 +4,7 @@ use common::*;
 use gpui::{Entity, VisualTestContext, WindowHandle};
 use x100_app::review::ReviewView;
 use x100_app::shell::Shell;
-use x100_app::tabs::{MainPanel, Tab};
-use x100_app::tasks::TasksView;
+use x100_app::tabs::{MainPanel, Open};
 use x100_client::review::{LINE_ROWS, Row};
 use x100_core::comment::Said;
 use x100_core::id::{ProjectId, TaskId};
@@ -19,7 +18,6 @@ fn review(
     pump_until(vcx, "the main panel opens", |vcx| {
         bounds(vcx, "tab-Tasks").is_some()
     });
-    click(vcx, "tab-Tasks");
     let main: Entity<MainPanel> = vcx.read(|cx| {
         window
             .read(cx)
@@ -29,11 +27,10 @@ fn review(
             .main
             .clone()
     });
-    let tasks: Entity<TasksView> = vcx
-        .read(|cx| main.read(cx).tab_view::<TasksView>(Tab::Tasks))
-        .expect("the tab's view");
-    vcx.update(|_, cx| tasks.update(cx, |t, cx| t.open_review(task, cx)));
-    let view = vcx.read(|cx| tasks.read(cx).review().cloned().expect("the review"));
+    vcx.update(|_, cx| main.update(cx, |m, cx| m.follow(Open::Review(task), cx)));
+    let view: Entity<ReviewView> = vcx
+        .read(|cx| main.read(cx).shown_view())
+        .expect("the review");
     pump_until(vcx, "the diff is read and laid out", |vcx| {
         vcx.read(|cx| matches!(view.read(cx).diff(), Some(Ok(_))))
             && bounds(vcx, "review-line-site.html-10-row-0").is_some()

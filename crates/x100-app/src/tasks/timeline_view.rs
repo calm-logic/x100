@@ -4,6 +4,7 @@ use x100_client::timeline::{Line, Timeline};
 use x100_core::id::AgentId;
 
 use super::{TasksView, status_hue};
+use crate::tabs::Open;
 use crate::{theme, widgets};
 
 const LINE_H: f32 = 26.;
@@ -239,7 +240,7 @@ fn item(
                 .items_center()
                 .hover(|s| s.bg(theme::hover()))
                 .cursor_pointer()
-                .on_click(cx.listener(move |this, _, _, cx| this.open(line_id(this, number), cx)))
+                .on_click(cx.listener(move |this, _, _, cx| cx.emit(Open::Task(line_id(this, number)))))
                 .child(title)
                 .child(div().relative().w(px(track)).h_full().children(bar))
                 .into_any_element()

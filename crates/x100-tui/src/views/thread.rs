@@ -30,9 +30,9 @@ pub fn header(c: &Ctx, t: &ThreadUi) -> Vec<Line<'static>> {
             out.push(spans(vec![span(clip(why, c.width), DIM)]));
         }
     }
-    if !t.path().is_empty() {
+    if let Some(child) = t.child() {
         let mut trail = vec![span("Thread ", DIM)];
-        let all: Vec<ThreadKey> = root.into_iter().chain(t.path().iter().cloned()).collect();
+        let all: Vec<ThreadKey> = root.into_iter().chain([child.clone()]).collect();
         for (i, key) in all.iter().enumerate() {
             if i > 0 {
                 trail.push(span(" › ", DIM));

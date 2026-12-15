@@ -250,12 +250,6 @@ impl ThreadUi {
         self.controller.rows(key, [row], &mut self.link);
     }
 
-    pub fn follow_newest(&mut self, p: &ProjectState, d: &DaemonState) {
-        if self.controller.follow_newest() {
-            self.sync(p, d);
-        }
-    }
-
     pub fn read_older(&mut self, p: &ProjectState) {
         if self.raw_on {
             return;

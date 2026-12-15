@@ -4,14 +4,16 @@ use std::collections::HashMap;
 
 use crate::zoom::px;
 use gpui::{
-    Context, Entity, ScrollStrategy, Subscription, UniformListScrollHandle, Window, div,
-    prelude::*, uniform_list,
+    Context, Entity, EventEmitter, FontWeight, ScrollStrategy, SharedString, Stateful,
+    Subscription, UniformListScrollHandle, Window, div, prelude::*, uniform_list,
 };
 use x100_client::Change;
-use x100_client::loglines::{LogLines, Row, View};
+use x100_client::loglines::{About, LogLines, Row, View};
+use x100_client::roadmap;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
-use x100_core::fold::ProjectPart;
-use x100_core::id::{FileId, ProjectId};
+use x100_core::fold::{ProjectPart, ProjectState};
+use x100_core::id::{FileId, ProjectId, TaskId};
+use x100_core::thread::ThreadKey;
 
 pub use wording::{Names, kind, line, request, request_details};
 
@@ -19,7 +21,8 @@ use crate::chat::icons::drawn;
 use crate::notice::{self, Outcome};
 use crate::select;
 use crate::session::{Session, SessionEvent};
-use crate::theme;
+use crate::tabs::Open;
+use crate::{theme, widgets};
 
 pub const ROW_HEIGHT: f32 = 36.;
 pub const PAGE: u32 = 200;
@@ -43,6 +46,8 @@ pub struct LogView {
     error: Option<Outcome>,
     _subscription: Subscription,
 }
+
+impl EventEmitter<Open> for LogView {}
 
 impl LogView {
     pub fn new(session: Entity<Session>, project: ProjectId, cx: &mut Context<Self>) -> Self {
@@ -253,7 +258,48 @@ impl LogView {
     }
 }
 
-fn row(l: &Row) -> gpui::Div {
+fn link(id: String, name: String, to: Open, cx: &Context<LogView>) -> Stateful<gpui::Div> {
+    let drawn = id.clone();
+    widgets::clickable(SharedString::from(id))
+        .debug_selector(move || drawn.clone())
+        .flex_none()
+        .text_color(theme::link())
+        .child(select::label(name))
+        .on_click(cx.listener(move |_, _, _, cx| cx.emit(to.clone())))
+}
+
+fn subject(
+    p: &ProjectState,
+    numbers: &HashMap<TaskId, usize>,
+    about: About,
+) -> Option<(String, Open)> {
+    Some(match about {
+        About::Task(task) => (
+            roadmap::task_code(*numbers.get(&task)?),
+            Open::Task(task),
+        ),
+        About::File(file) => (p.file(file)?.file.name.clone(), Open::Discussion(file)),
+        About::Run(agent, run) => ("run".into(), Open::Run(ThreadKey::run(agent, run))),
+    })
+}
+
+fn row(l: &Row, about: Option<(String, Open)>, cx: &Context<LogView>) -> gpui::Div {
+    let who = match l.by {
+        Some(agent) => link(
+            format!("log-who-{}", l.seq.0),
+            l.who.clone(),
+            Open::Agent(agent),
+            cx,
+        )
+        .font_weight(FontWeight::SEMIBOLD)
+        .into_any_element(),
+        None => div()
+            .flex_none()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(theme::text())
+            .child(select::text(l.who.clone()))
+            .into_any_element(),
+    };
     div()
         .h(px(ROW_HEIGHT))
         .w_full()
@@ -271,13 +317,7 @@ fn row(l: &Row) -> gpui::Div {
                 .text_color(theme::dim())
                 .child(select::text(l.at.clone())),
         )
-        .child(
-            div()
-                .flex_none()
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(theme::text())
-                .child(select::text(l.who.clone())),
-        )
+        .child(who)
         .child(
             div()
                 .flex_1()
@@ -288,6 +328,9 @@ fn row(l: &Row) -> gpui::Div {
                 .text_color(theme::muted())
                 .child(select::text(l.text.clone())),
         )
+        .children(about.map(|(name, to)| {
+            link(format!("log-about-{}", l.seq.0), name, to, cx).text_size(px(theme::SMALL))
+        }))
 }
 
 impl Render for LogView {
@@ -311,11 +354,18 @@ impl Render for LogView {
                         this.sync(cx);
                     }
                     let mode = this.mode();
-                    range
-                        .filter_map(|i| {
-                            let l = this.lines.view_get(mode, i)?;
-                            Some(row(l))
-                        })
+                    let rows: Vec<&Row> = range
+                        .filter_map(|i| this.lines.view_get(mode, i))
+                        .collect();
+                    let subjects = this.session.read(cx).project(this.project, |p, _| {
+                        let numbers = roadmap::task_numbers(p);
+                        rows.iter()
+                            .map(|l| subject(p, &numbers, l.about?))
+                            .collect::<Vec<_>>()
+                    });
+                    rows.into_iter()
+                        .zip(subjects.unwrap_or_default())
+                        .map(|(l, about)| row(l, about, cx))
                         .collect::<Vec<_>>()
                 }),
             )

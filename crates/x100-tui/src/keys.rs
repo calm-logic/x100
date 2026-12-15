@@ -299,9 +299,6 @@ impl App {
         if delta < 0 {
             self.read_older_run();
         }
-        if key.code == KeyCode::End && self.project_ui().is_some_and(follows_end) {
-            self.thread_act(|t, p, d| t.follow_newest(p, d));
-        }
         let width = self.body.0 as usize;
         let Some(page) = self.page(width) else {
             return false;

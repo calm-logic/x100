@@ -1,37 +1,26 @@
 use crate::zoom::px;
-use gpui::{
-    Context, Entity, EventEmitter, FontWeight, ScrollHandle, SharedString, Subscription, Task,
-    Window, div, prelude::*,
-};
+use gpui::{Context, Entity, EventEmitter, FontWeight, Subscription, Task, Window, div, prelude::*};
 use x100_client::Change;
 use x100_client::roadmap;
 use x100_core::fold::ProjectPart;
 use x100_core::id::{ProjectId, TaskId};
-use x100_core::spec::{self, SpecLink, SpecList, SpecText};
-use x100_proto::{ListSpecs, ReadSpec};
+use x100_core::spec::SpecList;
+use x100_proto::ListSpecs;
 
-use crate::markdown::Markdown;
 use crate::select;
 use crate::session::{Session, SessionEvent};
+use crate::tabs::Open;
 use crate::{theme, widgets};
 
 pub struct SpecsView {
     session: Entity<Session>,
     project: ProjectId,
     list: Option<Result<SpecList, String>>,
-    open: Option<String>,
-    at: Option<String>,
-    heading: Option<usize>,
-    unscrolled: bool,
-    scroll: ScrollHandle,
-    text: Option<Result<SpecText, String>>,
-    parsed: Option<(SpecText, Markdown)>,
     _list: Option<Task<()>>,
-    _read: Option<Task<()>>,
     _subscription: Subscription,
 }
 
-impl EventEmitter<TaskId> for SpecsView {}
+impl EventEmitter<Open> for SpecsView {}
 
 impl SpecsView {
     pub fn new(session: Entity<Session>, project: ProjectId, cx: &mut Context<Self>) -> Self {
@@ -55,15 +44,7 @@ impl SpecsView {
             session,
             project,
             list: None,
-            open: None,
-            at: None,
-            heading: None,
-            unscrolled: false,
-            scroll: ScrollHandle::new(),
-            text: None,
-            parsed: None,
             _list: None,
-            _read: None,
             _subscription: subscription,
         };
         view.reload(cx);
@@ -72,28 +53,6 @@ impl SpecsView {
 
     pub fn list(&self) -> Option<&Result<SpecList, String>> {
         self.list.as_ref()
-    }
-
-    pub fn shown(&self) -> Option<&Result<SpecText, String>> {
-        self.text.as_ref()
-    }
-
-    pub fn open_file(&mut self, path: String, cx: &mut Context<Self>) {
-        self.open_at(path, None, cx);
-    }
-
-    pub fn open_link(&mut self, link: &SpecLink, cx: &mut Context<Self>) {
-        self.open_at(link.path().to_owned(), Some(link.anchor().to_owned()), cx);
-    }
-
-    fn open_at(&mut self, path: String, at: Option<String>, cx: &mut Context<Self>) {
-        self.open = Some(path);
-        self.at = at;
-        self.heading = None;
-        self.unscrolled = false;
-        self.scroll.set_offset(gpui::Point::default());
-        self.read(cx);
-        cx.notify();
     }
 
     fn on(&self, cx: &Context<Self>) -> bool {
@@ -114,41 +73,10 @@ impl SpecsView {
         self._list = Some(cx.spawn(async move |this, cx| {
             let result = client.request(ListSpecs { project }).await;
             let _ = this.update(cx, |v, cx| {
-                let list = result.map_err(|e| e.to_string());
-                if v.open.is_none() {
-                    v.open = list
-                        .as_ref()
-                        .ok()
-                        .and_then(|l| l.files.first())
-                        .map(|f| f.path.clone());
-                }
-                v.list = Some(list);
-                v.read(cx);
+                v.list = Some(result.map_err(|e| e.to_string()));
                 cx.notify();
             });
         }));
-    }
-
-    fn read(&mut self, cx: &mut Context<Self>) {
-        let Some(path) = self.open.clone() else {
-            return;
-        };
-        let client = self.session.read(cx).client().clone();
-        let project = self.project;
-        self._read = Some(cx.spawn(async move |this, cx| {
-            let result = client.request(ReadSpec { project, path }).await;
-            let _ = this.update(cx, |v, cx| {
-                v.text = Some(result.map_err(|e| e.to_string()));
-                cx.notify();
-            });
-        }));
-    }
-
-    fn markdown(&mut self, text: &SpecText) -> &Markdown {
-        if self.parsed.as_ref().is_none_or(|(was, _)| was != text) {
-            self.parsed = Some((text.clone(), Markdown::parse(&text.text)));
-        }
-        &self.parsed.as_ref().expect("just parsed").1
     }
 
     fn files(&self, list: &SpecList, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -184,18 +112,21 @@ impl SpecsView {
             );
         for (fi, f) in list.files.iter().enumerate() {
             let path = f.path.clone();
-            let selected = self.open.as_deref() == Some(f.path.as_str());
             column = column.child(
-                widgets::clickable_active(("spec-file", fi), selected)
+                widgets::clickable(("spec-file", fi))
                     .debug_selector(move || format!("spec-file-{fi}"))
                     .px(px(8.))
                     .py(px(5.))
                     .rounded(px(7.))
-                    .when(selected, |d| d.bg(theme::selected()))
                     .text_size(px(theme::SMALL))
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(theme::text())
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_file(path.clone(), cx)))
+                    .text_color(theme::link())
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(Open::Spec {
+                            path: path.clone(),
+                            heading: None,
+                        })
+                    }))
                     .child(select::label(f.path.clone())),
             );
             for (hi, h) in f.headings.iter().enumerate() {
@@ -210,11 +141,20 @@ impl SpecsView {
                         .bg(theme::raised())
                         .text_size(px(theme::TINY))
                         .text_color(theme::link())
-                        .on_click(cx.listener(move |_, _, _, cx| cx.emit(task)))
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            cx.stop_propagation();
+                            cx.emit(Open::Task(task));
+                        }))
                         .child(select::label(code(&task)))
                 });
+                let heading = Open::Spec {
+                    path: f.path.clone(),
+                    heading: Some(h.anchor.clone()),
+                };
                 column = column.child(
-                    div()
+                    widgets::clickable(("spec-heading", fi * 10_000 + hi))
+                        .debug_selector(move || format!("spec-heading-{fi}-{hi}"))
+                        .on_click(cx.listener(move |_, _, _, cx| cx.emit(heading.clone())))
                         .flex()
                         .items_center()
                         .gap(px(6.))
@@ -222,7 +162,6 @@ impl SpecsView {
                         .py(px(2.))
                         .child(
                             div()
-                                .flex_1()
                                 .min_w_0()
                                 .text_size(px(theme::SMALL))
                                 .text_color(theme::body())
@@ -259,7 +198,7 @@ impl SpecsView {
                         .py(px(3.))
                         .rounded(px(7.))
                         .text_size(px(theme::SMALL))
-                        .on_click(cx.listener(move |_, _, _, cx| cx.emit(task)))
+                        .on_click(cx.listener(move |_, _, _, cx| cx.emit(Open::Task(task))))
                         .child(
                             div()
                                 .text_color(theme::link())
@@ -275,68 +214,13 @@ impl SpecsView {
         }
         column.into_any_element()
     }
-
-    fn scroll_to_heading(&mut self, cx: &mut Context<Self>) {
-        let Some(block) = self.heading.filter(|_| self.unscrolled) else {
-            return;
-        };
-        if self.scroll.bounds().size.height <= gpui::px(0.) {
-            let view = cx.entity();
-            return cx.defer(move |cx| view.update(cx, |_, cx| cx.notify()));
-        }
-        self.scroll.scroll_to_top_of_item(block + 1);
-        self.unscrolled = false;
-    }
-
-    fn file(&mut self) -> Result<Vec<gpui::AnyElement>, gpui::AnyElement> {
-        let text = match (&self.open, &self.text) {
-            (Some(path), Some(Ok(text))) if text.path == *path => text.clone(),
-            (Some(path), Some(Err(e))) => return Err(note(format!("Could not read {path}: {e}"))),
-            (Some(path), _) => return Err(note(format!("Reading {path} on main\u{2026}"))),
-            (None, _) => return Err(note("Choose a file to read it.".into())),
-        };
-        let id: SharedString = format!("spec-file-{}", text.path).into();
-        let nth = self
-            .at
-            .take()
-            .map(|anchor| spec::heading_index(&text.text, &anchor));
-        if let Some(nth) = nth {
-            let block = nth.and_then(|nth| self.markdown(&text).heading_block(nth));
-            self.heading = block;
-            self.unscrolled = block.is_some();
-        }
-        let blocks = self.markdown(&text).render_blocks(&id);
-        let at = self.heading;
-        let title = div()
-            .debug_selector(|| "spec-file-title".into())
-            .pb(px(6.))
-            .text_size(px(theme::SMALL))
-            .text_color(theme::muted())
-            .child(select::text(format!(
-                "{} \u{b7} main at {}",
-                text.path,
-                short(&text.commit.0)
-            )))
-            .into_any_element();
-        let marked = blocks
-            .into_iter()
-            .enumerate()
-            .map(|(i, b)| match Some(i) == at {
-                true => div()
-                    .debug_selector(|| "spec-file-at".into())
-                    .child(b)
-                    .into_any_element(),
-                false => b,
-            });
-        Ok(std::iter::once(title).chain(marked).collect())
-    }
 }
 
-fn short(commit: &str) -> &str {
+pub(crate) fn short(commit: &str) -> &str {
     &commit[..commit.len().min(8)]
 }
 
-fn note(text: String) -> gpui::AnyElement {
+pub(crate) fn note(text: String) -> gpui::AnyElement {
     div()
         .p(px(8.))
         .text_size(px(theme::TEXT))
@@ -350,54 +234,20 @@ impl Render for SpecsView {
         if !self.on(cx) {
             return div().size_full().p(px(16.)).child(note(
                 "Specs are off in this project. Settings turns them on.".into(),
-            ));
+            )).into_any_element();
         }
         let files = match self.list.clone() {
             Some(Ok(list)) => self.files(&list, cx),
             Some(Err(e)) => note(format!("Could not list the specs: {e}")),
             None => note("Reading the specs on main\u{2026}".into()),
         };
-        let shown = self.file();
-        self.scroll_to_heading(cx);
         div()
+            .id("spec-files")
+            .debug_selector(|| "spec-files".into())
             .size_full()
-            .flex()
-            .child(
-                div()
-                    .id("spec-files")
-                    .flex_none()
-                    .w(px(320.))
-                    .h_full()
-                    .overflow_y_scroll()
-                    .p(px(16.))
-                    .child(files),
-            )
-            .child(match shown {
-                Ok(blocks) => div()
-                    .id("spec-text")
-                    .debug_selector(|| "spec-text".into())
-                    .track_scroll(&self.scroll)
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .overflow_y_scroll()
-                    .m(px(16.))
-                    .p(px(20.))
-                    .rounded(px(14.))
-                    .bg(theme::raised())
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.))
-                    .text_size(px(theme::TEXT))
-                    .text_color(theme::body())
-                    .children(blocks)
-                    .into_any_element(),
-                Err(note) => div()
-                    .flex_1()
-                    .min_w_0()
-                    .p(px(16.))
-                    .child(note)
-                    .into_any_element(),
-            })
+            .overflow_y_scroll()
+            .p(px(16.))
+            .child(files)
+            .into_any_element()
     }
 }

@@ -10,26 +10,22 @@ use gpui::{
 };
 use x100_client::Change;
 use x100_client::team_view::{self, RunNode};
-use x100_core::fold::{ProjectPart, ProjectState, RunPhase};
-use x100_core::id::{AgentId, ProjectId, RunId, TaskId};
+use x100_core::fold::{ProjectPart, ProjectState};
+use x100_core::id::{AgentId, ProjectId, RunId};
 use x100_core::thread::ThreadKey;
 
 pub use raw::{RawShown, RawState};
 pub use run::{Drafts, RunView};
-pub use threads::{CardShown, Host, ItemShown, PaneEvent, ThreadPane};
+pub use threads::{CardShown, Host, ItemShown, ThreadPane};
 
-use crate::markdown::Ref;
 use crate::select;
 use crate::session::{Session, SessionEvent};
+use crate::tabs::Open;
+use crate::tabs::item::phase_colour;
 use crate::{theme, widgets};
 
 pub const TREE_WIDTH: f32 = 260.;
 pub const INDENT: f32 = 16.;
-
-pub enum AgentsEvent {
-    OpenTask(TaskId),
-    OpenRef(Ref),
-}
 
 pub struct Dismiss;
 
@@ -42,7 +38,7 @@ pub struct AgentsView {
     _subscription: Subscription,
 }
 
-impl gpui::EventEmitter<AgentsEvent> for AgentsView {}
+impl gpui::EventEmitter<Open> for AgentsView {}
 
 impl AgentsView {
     pub fn new(
@@ -124,9 +120,7 @@ impl AgentsView {
         let run = cx.new(|cx| RunView::new(session, project, key, Host::Agents, drafts, cx));
         let subscriptions = vec![
             cx.observe(&run, |_, _, cx| cx.notify()),
-            cx.subscribe(&run, |this, _, event: &PaneEvent, cx| {
-                this.pane_event(event, cx)
-            }),
+            cx.subscribe(&run, |_, _, open: &Open, cx| cx.emit(open.clone())),
             cx.subscribe(&run, |this, _, _: &Dismiss, cx| this.close_run(cx)),
         ];
         self.run = Some((run, subscriptions));
@@ -145,14 +139,6 @@ impl AgentsView {
             return;
         }
         self.close_run(cx);
-    }
-
-    fn pane_event(&mut self, event: &PaneEvent, cx: &mut Context<Self>) {
-        match event {
-            PaneEvent::Open(key) => self.open_run(key.clone(), cx),
-            PaneEvent::OpenTask(task) => cx.emit(AgentsEvent::OpenTask(*task)),
-            PaneEvent::OpenRef(found) => cx.emit(AgentsEvent::OpenRef(*found)),
-        }
     }
 
     fn tree(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -199,12 +185,7 @@ impl AgentsView {
     ) -> AnyElement {
         let run = node.run;
         let key = node.key();
-        let colour = match node.phase {
-            RunPhase::Working => theme::live(),
-            RunPhase::Waiting | RunPhase::Opened => theme::link(),
-            RunPhase::Failed => theme::error(),
-            RunPhase::Warm | RunPhase::Ended => theme::dim(),
-        };
+        let colour = phase_colour(node.phase);
         let chevron = (node.children > 0).then(|| {
             widgets::clickable(format!("toggle-{run}"))
                 .debug_selector(move || format!("toggle-{run}"))

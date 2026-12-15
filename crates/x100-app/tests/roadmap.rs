@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use common::*;
 use gpui::{Entity, VisualTestContext, WindowHandle};
 use x100_app::shell::Shell;
-use x100_app::tabs::{MainPanel, Tab};
+use x100_app::tabs::{self, MainPanel, Tab};
 use x100_app::tasks::{Menu, TasksView};
 use x100_app::thread::ThreadView;
 use x100_client::Client;
@@ -110,6 +110,13 @@ fn shop() -> Open {
 impl Open {
     fn state(&self) -> ProjectState {
         self.client.project(self.project).expect("the project")
+    }
+
+    fn thread(&self) -> Option<Entity<ThreadView>> {
+        self.vcx.read(|cx| {
+            let project = self.window.read(cx).unwrap().project(self.project)?;
+            project.main.read(cx).shown_view::<ThreadView>()
+        })
     }
 
     fn open<V: 'static>(&mut self, tab: Tab) -> Entity<V> {
@@ -357,12 +364,7 @@ fn a_task_opens_to_its_thread_and_a_comment_left_there_reaches_its_owner() {
     });
     let landing = number(&rows(&o.vcx, &tasks), "Landing page");
     o.click(format!("task-row-{landing}"));
-    let thread: Entity<ThreadView> = {
-        pump_until(&mut o.vcx, "the thread opens", |vcx| {
-            vcx.read(|cx| tasks.read(cx).thread().is_some())
-        });
-        o.vcx.read(|cx| tasks.read(cx).thread().cloned()).unwrap()
-    };
+    let thread = o.thread().expect("the task's tab");
     let said = |vcx: &VisualTestContext| -> Vec<(String, String)> {
         vcx.read(|cx| {
             thread
@@ -650,18 +652,15 @@ steps = [{ text = "Noted." }]
     let number = map.rows.iter().find(|r| r.id == top).unwrap().number;
     let opened = Instant::now();
     o.click(format!("task-row-{number}"));
+    let thread = o.thread().expect("the task's tab");
     pump_until(&mut o.vcx, "the thread opens", |vcx| {
         vcx.read(|cx| {
-            tasks.read(cx).thread().is_some_and(|t| {
-                t.read(cx)
-                    .shown()
-                    .is_some_and(|s| s.entries.len() > COMMENTS)
-            })
+            let shown = thread.read(cx).shown();
+            shown.is_some_and(|s| s.entries.len() > COMMENTS)
         })
     });
     o.vcx.run_until_parked();
     let thread_took = opened.elapsed();
-    let thread = o.vcx.read(|cx| tasks.read(cx).thread().cloned()).unwrap();
     let laid = o.vcx.read(|cx| thread.read(cx).laid_out());
     assert!(laid > 0 && laid < 60, "{laid} entries were laid out");
     eprintln!(
@@ -714,9 +713,10 @@ fn a_recordings_card_draws_its_first_frame() {
             }],
         ))
         .expect("evidence comment posted");
-    let tasks = o.open::<TasksView>(Tab::Tasks);
-    o.vcx
-        .update(|_, cx| tasks.update(cx, |t, cx| t.open_task(task, cx)));
+    let main = o
+        .vcx
+        .read(|cx| o.window.read(cx).unwrap().project(o.project).unwrap().main.clone());
+    main.update(&mut o.vcx, |m, cx| m.follow(tabs::Open::Task(task), cx));
     let first = leak(format!("first-frame-{}", file.id));
     pump_until(&mut o.vcx, "the first frame is drawn", |vcx| {
         bounds(vcx, first).is_some()
@@ -779,7 +779,7 @@ fn task_rows_have_no_stop_button_show_their_workers_and_open_over_the_whole_pane
         "thread-reaches caption was removed"
     );
 
-    o.click("thread-close".into());
+    o.click("tab-Tasks".into());
     pump_until(&mut o.vcx, "back to task list", |vcx| {
         bounds(vcx, leak(format!("task-row-{}", epic.number))).is_some()
     });

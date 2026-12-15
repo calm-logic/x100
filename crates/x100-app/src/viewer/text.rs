@@ -93,34 +93,44 @@ pub struct TextView {
 
 impl TextView {
     pub fn new(name: &str, text: &str, line: Option<u32>, cx: &mut Context<Self>) -> Self {
-        let lines = lines_of(text);
-        let marked = line.map(|l| (l as usize).saturating_sub(1));
-        let scroll = UniformListScrollHandle::new();
-        if let Some(at) = marked {
-            scroll.scroll_to_item_strict(at, ScrollStrategy::Center);
-        }
-        let highlight = {
-            let (name, lines) = (name.to_owned(), lines.clone());
-            cx.spawn(async move |this, cx| {
-                let spans = cx
-                    .background_executor()
-                    .spawn(async move { highlight(&name, &lines) })
-                    .await;
-                let _ = this.update(cx, |v, cx| {
-                    v.spans = spans;
-                    cx.notify();
-                });
-            })
-        };
-        Self {
+        let mut view = Self {
             name: name.to_owned(),
-            lines,
+            lines: Vec::new(),
             spans: Vec::new(),
             first_line: 1,
-            marked,
-            scroll,
-            _highlight: highlight,
+            marked: None,
+            scroll: UniformListScrollHandle::new(),
+            _highlight: Task::ready(()),
+        };
+        view.replace(text, cx);
+        view.go_to(line, cx);
+        view
+    }
+
+    pub fn replace(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.lines = lines_of(text);
+        self.spans = Vec::new();
+        let (name, lines) = (self.name.clone(), self.lines.clone());
+        self._highlight = cx.spawn(async move |this, cx| {
+            let spans = cx
+                .background_executor()
+                .spawn(async move { highlight(&name, &lines) })
+                .await;
+            let _ = this.update(cx, |v, cx| {
+                v.spans = spans;
+                cx.notify();
+            });
+        });
+        cx.notify();
+    }
+
+    pub fn go_to(&mut self, line: Option<u32>, cx: &mut Context<Self>) {
+        self.marked = line.map(|l| (l as usize).saturating_sub(1));
+        if let Some(at) = self.marked {
+            self.scroll
+                .scroll_to_item_strict(at, ScrollStrategy::Center);
         }
+        cx.notify();
     }
 
     pub fn marked(&self) -> Option<usize> {

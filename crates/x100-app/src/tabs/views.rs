@@ -1,0 +1,108 @@
+use gpui::{AnyView, Context, Entity, EventEmitter, Subscription, prelude::*};
+use x100_core::comment::Target;
+
+use super::{Item, MainPanel, Open, Tab, TabId};
+use crate::agents::{Host, RunView};
+use crate::budget::BudgetTab;
+use crate::found::FileTarget;
+use crate::infra::InfraView;
+use crate::log::LogView;
+use crate::preview::PreviewView;
+use crate::review::ReviewView;
+use crate::settings::SettingsView;
+use crate::spec_file::SpecFile;
+use crate::specs::SpecsView;
+use crate::tasks::TasksView;
+use crate::thread::ThreadView;
+use crate::viewer::{FileEvent, FileView};
+
+pub(super) struct Held {
+    pub view: AnyView,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl MainPanel {
+    fn hold<V: Render + EventEmitter<Open>>(view: Entity<V>, cx: &mut Context<Self>) -> Held {
+        let opens = cx.subscribe(&view, |this, _, open: &Open, cx| {
+            this.follow(open.clone(), cx);
+        });
+        Held {
+            view: view.into(),
+            _subscriptions: vec![opens],
+        }
+    }
+
+    pub(super) fn file(&self, id: TabId, target: FileTarget, cx: &mut Context<Self>) -> Held {
+        let session = self.session.clone();
+        let view = cx.new(|cx| FileView::new(session, target, cx));
+        let media = cx.subscribe(&view, move |this, _, event: &FileEvent, cx| match event {
+            FileEvent::PromoteMedia(loaded) => {
+                crate::lightbox::open_loaded(&this.session, loaded.clone(), cx);
+                this.close(id, cx);
+            }
+        });
+        let mut held = Self::hold(view, cx);
+        held._subscriptions.push(media);
+        held
+    }
+
+    fn make(&self, id: TabId, cx: &mut Context<Self>) -> Held {
+        let (session, project) = (self.session.clone(), self.project);
+        let only = |view: AnyView| Held {
+            view,
+            _subscriptions: Vec::new(),
+        };
+        let tab = match id {
+            TabId::Core(tab) => tab,
+            TabId::Item(_) => return self.make_item(id, cx),
+        };
+        match tab {
+            Tab::Agents => Self::hold(self.agents.clone(), cx),
+            Tab::Specs => Self::hold(cx.new(|cx| SpecsView::new(session, project, cx)), cx),
+            Tab::Tasks => Self::hold(cx.new(|cx| TasksView::new(session, project, cx)), cx),
+            Tab::Log => Self::hold(cx.new(|cx| LogView::new(session, project, cx)), cx),
+            Tab::Budget => only(cx.new(|cx| BudgetTab::new(session, project, cx)).into()),
+            Tab::Preview => only(cx.new(|cx| PreviewView::new(session, project, cx)).into()),
+            Tab::Infra => only(cx.new(|cx| InfraView::new(session, project, cx)).into()),
+            Tab::Settings => only(cx.new(|cx| SettingsView::new(session, project, cx)).into()),
+        }
+    }
+
+    fn make_item(&self, id: TabId, cx: &mut Context<Self>) -> Held {
+        let (session, project) = (self.session.clone(), self.project);
+        let item = self.strip.item(id).cloned().expect("an open item's tab");
+        let thread = |on: Target, cx: &mut Context<Self>| {
+            let view = cx.new(|cx| ThreadView::new(session.clone(), project, on, cx));
+            Self::hold(view, cx)
+        };
+        match item {
+            Item::Task(task) => thread(Target::Task(task), cx),
+            Item::Discussion(file) => thread(Target::File(file), cx),
+            Item::Review(task) => Self::hold(
+                cx.new(|cx| ReviewView::new(session, project, task, cx)),
+                cx,
+            ),
+            Item::Run(key) => {
+                let drafts = self.drafts.clone();
+                Self::hold(
+                    cx.new(|cx| RunView::new(session, project, key, Host::Tab, drafts, cx)),
+                    cx,
+                )
+            }
+            Item::File(target) => self.file(id, target, cx),
+            Item::Spec(path) => {
+                Self::hold(cx.new(|cx| SpecFile::new(session, project, path, cx)), cx)
+            }
+        }
+    }
+
+    pub(super) fn view(&mut self, id: TabId, cx: &mut Context<Self>) -> AnyView {
+        if let Some(held) = self.views.get(&id) {
+            return held.view.clone();
+        }
+        let held = self.make(id, cx);
+        let view = held.view.clone();
+        self.views.insert(id, held);
+        view
+    }
+}

@@ -15,10 +15,8 @@ use x100_client::Change;
 use x100_client::roadmap::{Folding, Roadmap, Row, Status};
 use x100_client::task_view::{self, Column, Field, Form, Value};
 use x100_client::timeline::{self, Timeline};
-use x100_core::comment::Target;
 use x100_core::fold::{ProjectPart, ProjectState, Record};
 use x100_core::id::{AgentId, ProjectId, TaskId};
-use x100_core::spec::SpecLink;
 use x100_core::task::Phase;
 use x100_core::task_history::{Range, Series};
 use x100_core::task_search::{TaskFilter, TaskStatus};
@@ -26,9 +24,8 @@ use x100_core::time::Timestamp;
 use x100_proto::TaskTimesList;
 
 use crate::input::{InputEvent, TextInput};
-use crate::review::{ReviewEvent, ReviewView};
 use crate::session::{Session, SessionEvent};
-use crate::thread::{ThreadEvent, ThreadView};
+use crate::tabs::Open;
 use crate::widgets::HoverTip;
 use crate::{notice, select, theme, widgets};
 
@@ -39,23 +36,10 @@ const STATUS_W: f32 = 130.;
 
 pub(crate) fn status_colour(status: Status) -> Rgba {
     match status {
-        Status::Open | Status::Pending | Status::Cancelled => theme::muted(),
-        Status::InProgress => theme::ask(),
-        Status::Stopped => theme::ask(),
-        Status::InReview { failed: true, .. } | Status::Failed => theme::error(),
-        Status::InReview {
-            review: x100_core::task::ReviewState::Approved,
-            ..
-        } => theme::link(),
-        Status::InReview { .. } => gpui::rgb(0xb79df5),
-        Status::Done => theme::live(),
+        Status::InReview { failed: true, .. } | Status::Failed | Status::Stopped => theme::ask(),
+        Status::InProgress | Status::InReview { .. } => theme::live(),
+        Status::Open | Status::Pending | Status::Cancelled | Status::Done => theme::dim(),
     }
-}
-
-pub enum TasksEvent {
-    OpenSpec(SpecLink),
-    OpenRef(crate::markdown::Ref),
-    OpenRun(x100_core::thread::ThreadKey),
 }
 
 pub enum RowEvent {
@@ -94,16 +78,14 @@ pub struct TaskRow {
     id: TaskId,
     renders: usize,
     model: Option<Row>,
-    open: bool,
 }
 
 impl EventEmitter<RowEvent> for TaskRow {}
 
 impl TaskRow {
-    fn set(&mut self, row: Row, open: bool, cx: &mut Context<Self>) {
-        if self.model.as_ref() != Some(&row) || self.open != open {
+    fn set(&mut self, row: Row, cx: &mut Context<Self>) {
+        if self.model.as_ref() != Some(&row) {
             self.model = Some(row);
-            self.open = open;
             cx.notify();
         }
     }
@@ -275,7 +257,6 @@ impl Render for TaskRow {
             .debug_selector(move || format!("task-row-{number}"))
             .h(px(ROW_HEIGHT))
             .cursor_pointer()
-            .when(self.open, |d| d.bg(theme::selected()))
             .hover(|s| s.bg(theme::hover()))
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(RowEvent::Open(id))))
             .into_any_element()
@@ -296,8 +277,6 @@ pub struct TasksView {
     folding: Folding,
     rows: HashMap<TaskId, (Entity<TaskRow>, Subscription)>,
     listed: Vec<TaskId>,
-    thread: Option<(Entity<ThreadView>, Subscription)>,
-    review: Option<(Entity<ReviewView>, Subscription)>,
     scroll: UniformListScrollHandle,
     laid: usize,
     stale: bool,
@@ -317,7 +296,7 @@ pub struct TasksView {
     _subscription: Subscription,
 }
 
-impl EventEmitter<TasksEvent> for TasksView {}
+impl EventEmitter<Open> for TasksView {}
 
 impl TasksView {
     pub fn new(session: Entity<Session>, project: ProjectId, cx: &mut Context<Self>) -> Self {
@@ -355,8 +334,6 @@ impl TasksView {
             folding: Folding::default(),
             rows: HashMap::new(),
             listed: Vec::new(),
-            thread: None,
-            review: None,
             scroll: UniformListScrollHandle::new(),
             laid: 0,
             stale: false,
@@ -405,28 +382,6 @@ impl TasksView {
 
     pub fn timeline(&self) -> Option<&Timeline> {
         self.timeline.as_ref()
-    }
-
-    pub fn thread(&self) -> Option<&Entity<ThreadView>> {
-        self.thread.as_ref().map(|(t, _)| t)
-    }
-
-    pub fn review(&self) -> Option<&Entity<ReviewView>> {
-        self.review.as_ref().map(|(r, _)| r)
-    }
-
-    pub fn open_review(&mut self, task: TaskId, cx: &mut Context<Self>) {
-        let (session, project) = (self.session.clone(), self.project);
-        let view = cx.new(|cx| ReviewView::new(session, project, task, cx));
-        let sub = cx.subscribe(&view, |this, _, event, cx| match event {
-            ReviewEvent::Close => {
-                this.review = None;
-                cx.notify();
-            }
-            ReviewEvent::OpenRef(found) => cx.emit(TasksEvent::OpenRef(*found)),
-        });
-        self.review = Some((view, sub));
-        cx.notify();
     }
 
     pub fn laid_out(&self) -> usize {
@@ -580,46 +535,6 @@ impl TasksView {
         cx.notify();
     }
 
-    pub fn open(&mut self, task: TaskId, cx: &mut Context<Self>) {
-        self.open_target(Target::Task(task), cx);
-    }
-
-    pub fn open_task(&mut self, task: TaskId, cx: &mut Context<Self>) {
-        self.show_thread(Target::Task(task), cx);
-    }
-
-    pub fn show_thread(&mut self, on: Target, cx: &mut Context<Self>) {
-        if self.thread().is_some_and(|t| t.read(cx).on() == on) {
-            return;
-        }
-        self.review = None;
-        self.open_target(on, cx);
-    }
-
-    fn open_target(&mut self, on: Target, cx: &mut Context<Self>) {
-        if self.thread().is_some_and(|t| t.read(cx).on() == on) {
-            self.thread = None;
-        } else {
-            let (session, project) = (self.session.clone(), self.project);
-            let view = cx.new(|cx| ThreadView::new(session, project, on, cx));
-            let sub = cx.subscribe(&view, |this, _, event, cx| match event {
-                ThreadEvent::Close => {
-                    this.thread = None;
-                    this.refresh(cx);
-                }
-                ThreadEvent::Open(on) => this.open_target(on.clone(), cx),
-                ThreadEvent::OpenSpec(link) => cx.emit(TasksEvent::OpenSpec(link.clone())),
-                ThreadEvent::OpenTask(task) => this.open_task(*task, cx),
-                ThreadEvent::Review(task) => this.open_review(*task, cx),
-                ThreadEvent::OpenRef(found) => cx.emit(TasksEvent::OpenRef(*found)),
-                ThreadEvent::OpenRun(key) => cx.emit(TasksEvent::OpenRun(key.clone())),
-            });
-            self.thread = Some((view, sub));
-        }
-        self.refresh(cx);
-        cx.notify();
-    }
-
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let folding = self.folding.clone();
         let map = self
@@ -635,10 +550,6 @@ impl TasksView {
                 timeline::lay_out(p, &folding.filter, times, now, &folded)
             });
         }
-        let open = match self.thread().map(|t| t.read(cx).on()) {
-            Some(Target::Task(t)) => Some(t),
-            _ => None,
-        };
         let ids: Vec<TaskId> = map.rows.iter().map(|r| r.id).collect();
         for row in map.rows {
             let id = row.id;
@@ -647,17 +558,16 @@ impl TasksView {
                     id,
                     renders: 0,
                     model: None,
-                    open: false,
                 });
                 let sub = cx.subscribe(&entity, |this, _, event, cx| match event {
                     RowEvent::Toggle(t) => this.toggle(*t, cx),
-                    RowEvent::Open(t) => this.open(*t, cx),
+                    RowEvent::Open(t) => cx.emit(Open::Task(*t)),
                 });
                 (entity, sub)
             });
             self.rows[&id]
                 .0
-                .update(cx, |r, cx| r.set(row, open == Some(id), cx));
+                .update(cx, |r, cx| r.set(row, cx));
         }
         if ids != self.listed {
             self.listed = ids;
@@ -696,12 +606,6 @@ impl Render for TasksView {
         if std::mem::take(&mut self.stale) {
             self.refresh(cx);
             self.ask_daemon(cx);
-        }
-        if let Some(review) = self.review() {
-            return div().size_full().child(review.clone()).into_any_element();
-        }
-        if let Some(thread) = self.thread() {
-            return div().size_full().child(thread.clone()).into_any_element();
         }
         let body = match self.form {
             Form::Table => self.table(cx),

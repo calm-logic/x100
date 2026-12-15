@@ -18,12 +18,8 @@ use crate::input::{InputEvent, TextInput};
 use crate::notice::{self, Outcome};
 use crate::select;
 use crate::session::{Session, SessionEvent};
+use crate::tabs::Open;
 use crate::{glass, theme, widgets};
-
-pub enum ReviewEvent {
-    Close,
-    OpenRef(crate::markdown::Ref),
-}
 
 pub struct ReviewView {
     session: Entity<Session>,
@@ -44,7 +40,7 @@ pub struct ReviewView {
     _subscriptions: Vec<Subscription>,
 }
 
-impl EventEmitter<ReviewEvent> for ReviewView {}
+impl EventEmitter<Open> for ReviewView {}
 
 impl ReviewView {
     pub fn new(
@@ -303,19 +299,13 @@ impl ReviewView {
 
     fn comment_body(&mut self, i: usize, body: &str, cx: &mut Context<Self>) -> gpui::AnyElement {
         let id: SharedString = format!("review-comment-md-{i}").into();
-        let this = cx.entity().downgrade();
         let (session, project) = (&self.session, self.project);
         self.parsed
             .entry(i)
             .or_insert_with(|| {
                 crate::refs::parse(session, project, x100_proto::FileFrom::Main, body, cx)
             })
-            .render_with_refs(
-                &id,
-                std::rc::Rc::new(move |found, _, cx| {
-                    let _ = this.update(cx, |_, cx| cx.emit(ReviewEvent::OpenRef(found)));
-                }),
-            )
+            .render_with_refs(&id, crate::tabs::opens_refs(cx))
     }
 
     fn row(&mut self, i: usize, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -566,9 +556,9 @@ impl Render for ReviewView {
                 .text_color(theme::dim())
                 .child("This merge is not waiting any more: it landed or went back.")
                 .child(
-                    widgets::button("review-back", "Back to the tasks")
-                        .debug_selector(|| "review-back".into())
-                        .on_click(cx.listener(|_, _, _, cx| cx.emit(ReviewEvent::Close))),
+                    widgets::button("review-task", "Open the task")
+                        .debug_selector(|| "review-task".into())
+                        .on_click(cx.listener(|this, _, _, cx| cx.emit(Open::Task(this.task)))),
                 )
                 .into_any_element();
         };
@@ -785,12 +775,7 @@ impl Render for ReviewView {
                         .on_click(cx.listener(|this, _, _, cx| this.check_again(cx))),
                 )
             })
-            .children(self.outcome.as_ref().map(notice::line))
-            .child(
-                widgets::round_button("review-close", "\u{d7}")
-                    .debug_selector(|| "review-close".into())
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(ReviewEvent::Close))),
-            );
+            .children(self.outcome.as_ref().map(notice::line));
         div()
             .debug_selector(|| "review".into())
             .size_full()

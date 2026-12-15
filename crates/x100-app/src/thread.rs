@@ -9,7 +9,7 @@ use x100_client::Change;
 use x100_client::roadmap::{AttachedEvidence, Entry, Thread, What, Who};
 use x100_core::comment::Target;
 use x100_core::fold::{ProjectPart, Record};
-use x100_core::id::{FileId, ProjectId, TaskId};
+use x100_core::id::{FileId, ProjectId};
 use x100_core::spec::{SpecLink, SpecList};
 
 use crate::chat::icons;
@@ -18,17 +18,8 @@ use crate::markdown::Markdown;
 use crate::notice::{self, Outcome};
 use crate::select;
 use crate::session::{Session, SessionEvent};
+use crate::tabs::Open;
 use crate::{glass, theme, widgets};
-
-pub enum ThreadEvent {
-    Close,
-    Open(Target),
-    OpenSpec(SpecLink),
-    OpenTask(TaskId),
-    Review(TaskId),
-    OpenRef(crate::markdown::Ref),
-    OpenRun(x100_core::thread::ThreadKey),
-}
 
 pub struct ThreadView {
     session: Entity<Session>,
@@ -37,6 +28,7 @@ pub struct ThreadView {
     model: Option<Thread>,
     runs: Vec<(x100_core::thread::ThreadKey, String)>,
     specs: Option<SpecList>,
+    unlisted: bool,
     listing: Option<bool>,
     list: ListState,
     parsed: HashMap<usize, Markdown>,
@@ -48,7 +40,7 @@ pub struct ThreadView {
     _subscriptions: Vec<Subscription>,
 }
 
-impl EventEmitter<ThreadEvent> for ThreadView {}
+impl EventEmitter<Open> for ThreadView {}
 
 impl ThreadView {
     pub fn new(
@@ -94,6 +86,7 @@ impl ThreadView {
                 SessionEvent::Preview => cx.notify(),
                 SessionEvent::FilesMoved(moved) if moved.reaches(this.project) => {
                     this.parsed.clear();
+                    this.unlisted = true;
                     cx.notify();
                 }
                 _ => {}
@@ -111,6 +104,7 @@ impl ThreadView {
             model: None,
             runs: Vec::new(),
             specs: None,
+            unlisted: false,
             listing: None,
             list: new_list(),
             parsed: HashMap::new(),
@@ -284,19 +278,13 @@ impl ThreadView {
 
     fn markdown(&mut self, i: usize, body: &str, cx: &mut Context<Self>) -> gpui::AnyElement {
         let id: SharedString = format!("thread-md-{i}").into();
-        let this = cx.entity().downgrade();
         let (session, project) = (&self.session, self.project);
         self.parsed
             .entry(i)
             .or_insert_with(|| {
                 crate::refs::parse(session, project, x100_proto::FileFrom::Main, body, cx)
             })
-            .render_with_refs(
-                &id,
-                std::rc::Rc::new(move |found, _, cx| {
-                    let _ = this.update(cx, |_, cx| cx.emit(ThreadEvent::OpenRef(found)));
-                }),
-            )
+            .render_with_refs(&id, crate::tabs::opens_refs(cx))
     }
 
     fn entry(&mut self, i: usize, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -610,6 +598,9 @@ fn render_evidence(
 impl Render for ThreadView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.laid = 0;
+        if std::mem::take(&mut self.unlisted) {
+            self.list_specs(cx);
+        }
         let Some(t) = self.model.clone() else {
             return div()
                 .p(px(16.))
@@ -682,7 +673,7 @@ impl Render for ThreadView {
                                             .text_size(px(theme::TINY))
                                             .text_color(theme::link())
                                             .on_click(cx.listener(move |_, _, _, cx| {
-                                                cx.emit(ThreadEvent::OpenSpec(open.clone()));
+                                                cx.emit(Open::from(&open));
                                             }))
                                             .flex()
                                             .gap(px(5.))
@@ -733,9 +724,7 @@ impl Render for ThreadView {
                                                         .text_color(theme::link())
                                                         .on_click(cx.listener(
                                                             move |_, _, _, cx| {
-                                                                cx.emit(ThreadEvent::OpenRun(
-                                                                    key.clone(),
-                                                                ));
+                                                                cx.emit(Open::Run(key.clone()));
                                                             },
                                                         ))
                                                         .child(select::label(label.clone()))
@@ -744,11 +733,6 @@ impl Render for ThreadView {
                                         )),
                                 )
                             }),
-                    )
-                    .child(
-                        widgets::round_button("thread-close", "\u{d7}")
-                            .debug_selector(|| "thread-close".into())
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(ThreadEvent::Close))),
                     ),
             )
             .children(preview)
@@ -774,7 +758,7 @@ impl Render for ThreadView {
                                 glass::primary("thread-review", "Review the change")
                                     .selector("thread-review")
                                     .on_click(cx.listener(move |_, _, _, cx| {
-                                        cx.emit(ThreadEvent::Review(task))
+                                        cx.emit(Open::Review(task))
                                     })),
                             ),
                     )

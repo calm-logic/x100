@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use x100_client::Client;
 use x100_client::file_links::FileLink;
@@ -7,7 +8,8 @@ use x100_client::found_files::{Asked, Lookups, Moved};
 use x100_core::id::{FileId, ProjectId};
 use x100_proto::{FileFrom, FindPaths, FoundPath};
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum FileTarget {
     Repo {
         project: ProjectId,
@@ -24,6 +26,31 @@ impl FileTarget {
     pub fn project(&self) -> ProjectId {
         match self {
             FileTarget::Repo { project, .. } | FileTarget::Upload { project, .. } => *project,
+        }
+    }
+
+    pub fn is_same_file(&self, other: &FileTarget) -> bool {
+        match (self, other) {
+            (
+                FileTarget::Repo { project, found, .. },
+                FileTarget::Repo {
+                    project: of,
+                    found: other,
+                    ..
+                },
+            ) => project == of && found.path == other.path,
+            _ => self == other,
+        }
+    }
+
+    pub fn without_line(self) -> Self {
+        match self {
+            FileTarget::Repo { project, found, .. } => FileTarget::Repo {
+                project,
+                found,
+                line: None,
+            },
+            upload => upload,
         }
     }
 

@@ -69,6 +69,8 @@ pub struct TerminalView {
     written: Vec<u8>,
 }
 
+pub(crate) const TERMINAL: &str = "Terminal";
+
 impl TerminalView {
     pub fn new(sizing: Sizing, cols: usize, rows: usize, cx: &mut Context<Self>) -> Self {
         Self {
@@ -426,6 +428,7 @@ impl Render for TerminalView {
         div()
             .id("terminal")
             .debug_selector(|| "terminal".into())
+            .key_context(TERMINAL)
             .track_focus(&self.focus)
             .w_full()
             .h(self.height(window))

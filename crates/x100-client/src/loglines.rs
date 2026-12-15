@@ -8,7 +8,7 @@ use x100_core::action::{
 use x100_core::comment::{Comment, Target};
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::ActionRecord;
-use x100_core::id::{ActionId, AgentId, FileId, TaskId};
+use x100_core::id::{ActionId, AgentId, FileId, RunId, TaskId};
 use x100_core::party::{Actor, Party};
 use x100_core::run::RunEvent;
 use x100_core::time::Timestamp;
@@ -25,6 +25,13 @@ pub fn learn_file_names(events: &[Envelope<ProjectEvent>], files: &mut HashMap<F
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum About {
+    Task(TaskId),
+    File(FileId),
+    Run(AgentId, RunId),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
     pub seq: Seq,
@@ -32,6 +39,7 @@ pub struct Row {
     pub housekeeping: bool,
     pub at: String,
     pub by: Option<AgentId>,
+    pub about: Option<About>,
     pub who: String,
     pub text: String,
 }
@@ -319,6 +327,7 @@ impl LogLines {
                         housekeeping: false,
                         at: m.row.at.clone(),
                         by: Some(run.rated.record.action.agent),
+                        about: None,
                         who: line.who,
                         text: line.text,
                     }));
@@ -470,6 +479,29 @@ fn task_thread(n: &Names<'_>, target: &Target) -> Option<Target> {
     }
 }
 
+fn about(event: &ProjectEvent, n: &Names) -> Option<About> {
+    Some(match event {
+        ProjectEvent::TaskOpened { task, .. } => About::Task(task.id),
+        ProjectEvent::Task { task, .. }
+        | ProjectEvent::BuilderTaskEdited { task, .. }
+        | ProjectEvent::MergePrepared {
+            task: Some(task), ..
+        }
+        | ProjectEvent::MergeApproved {
+            task: Some(task), ..
+        } => About::Task(*task),
+        ProjectEvent::EvidenceRecorded(item) => About::Task(item.task),
+        ProjectEvent::FileAdded(file) => About::File(file.id),
+        ProjectEvent::Commented(comment) => match comment.on {
+            Target::Task(task) => About::Task(task),
+            Target::File(file) => About::File(file),
+        },
+        ProjectEvent::RunOpened(run) => About::Run(run.agent, run.id),
+        ProjectEvent::Run { run, .. } => About::Run(n.project.run(*run)?.run.agent, *run),
+        _ => return None,
+    })
+}
+
 fn made(e: &Envelope<ProjectEvent>, n: &Names) -> Made {
     let l = wording::line(e, n);
     let action = match &e.event {
@@ -510,6 +542,7 @@ fn made(e: &Envelope<ProjectEvent>, n: &Names) -> Made {
                 Actor::Agent(a) => Some(a),
                 Actor::Builder | Actor::Daemon => None,
             },
+            about: about(&e.event, n),
             who: l.who,
             text: l.text,
         },
