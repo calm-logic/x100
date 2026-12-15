@@ -229,6 +229,14 @@ Each item is tagged:
   100% (Cmd on macOS). Zoom steps from 50% to 200% and scales text and layout together. The app remembers it
   for the user on this machine, in the platform's local config folder. A thread's run boundary lines wrap
   their words inside the column at any zoom, with a short rule kept on each side.
+- **v1** When the window is too narrow for the desktop split at the current zoom, Projects, Lead and Tabs
+  switch between full-width panes. New project and Settings for every project are in Projects. Following
+  a task or file opens its pane. The split restores the divider settings when there is room again, and
+  switching panes keeps the draft. In a short window, the open alert and a tall composer can scroll
+  independently.
+- **v1** The project picker keeps its search, Back control and keyboard shortcuts in view while the source
+  list scrolls if needed. Settings for every project puts search and categories above its settings in a
+  narrow window or at high zoom, with the settings scrolling below.
 - **later** Theming: accent colour, corner radius, sidebar side, density.
 
 ### Chat

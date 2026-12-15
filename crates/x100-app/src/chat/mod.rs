@@ -14,7 +14,9 @@ use crate::side::SidePanel;
 use crate::tabs::{MainPanel, Tab};
 use crate::zoom::px;
 pub use composer::Composer;
-use gpui::{AnyElement, Context, Entity, Subscription, WeakEntity, Window, div, prelude::*};
+use gpui::{
+    AnyElement, Context, Entity, Subscription, WeakEntity, Window, div, prelude::*, relative,
+};
 pub use model_picker::{ModelCatalog, ModelOption, ModelPicker, ModelSelection, ProviderGroup};
 pub use pick::{PickEvent, PickFrom, Picker};
 pub use start::StartView;
@@ -23,6 +25,10 @@ use x100_core::fold::{ChatItem, ProjectState};
 use x100_core::id::{AgentId, ProjectId};
 use x100_core::message::Route;
 use x100_core::thread::ThreadKey;
+
+pub(crate) fn short_chat(window: &Window) -> bool {
+    window.viewport_size().height < px(360.)
+}
 
 pub fn started(p: &ProjectState) -> bool {
     p.chat().iter().any(|c| match c.item {
@@ -163,7 +169,7 @@ impl Render for ChatView {
             })
             .flatten();
         let Some(project_lead) = project_lead else {
-            return first_run(self.composer.clone().into_any_element(), None, None);
+            return first_run(self.composer.clone().into_any_element());
         };
         if self.thread.is_none() {
             let (session, project, composer) =
@@ -180,6 +186,7 @@ impl Render for ChatView {
             self.thread = Some(pane);
         }
         let thread = self.thread.as_ref().expect("the lead's thread");
+        let short = short_chat(window);
         div()
             .size_full()
             .flex()
@@ -197,30 +204,34 @@ impl Render for ChatView {
                     .child(thread.clone()),
             )
             .child(dock)
-            .child(div().flex_none().p(px(14.)).child(self.composer.clone()))
+            .child(
+                div()
+                    .id("chat-composer-scroll")
+                    .flex_none()
+                    .px(px(14.))
+                    .when(short, |d| {
+                        d.py(px(6.)).max_h(relative(0.51)).overflow_y_scroll()
+                    })
+                    .when(!short, |d| d.py(px(14.)))
+                    .child(self.composer.clone()),
+            )
             .into_any_element()
     }
 }
-fn first_run(
-    composer: AnyElement,
-    below: Option<AnyElement>,
-    over: Option<AnyElement>,
-) -> AnyElement {
+fn first_run(composer: AnyElement) -> AnyElement {
     div()
+        .id("first-chat-scroll")
         .size_full()
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .p(px(20.))
+        .overflow_y_scroll()
         .child(
             div()
-                .relative()
-                .w(px(600.))
-                .max_w_full()
-                .child(composer)
-                .children(over),
+                .min_h_full()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .p(px(20.))
+                .child(div().relative().w(px(600.)).max_w_full().child(composer)),
         )
-        .children(below)
         .into_any_element()
 }

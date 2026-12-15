@@ -4690,6 +4690,18 @@ conversations assemble run blocks and project messages with `x100_client::thread
 discussions use the same message block and scrolling list in the app. A run's header is one line,
 `thread_view::header(..).line()`, with its task a link. In chat the header reads Lead and the run details are
 in the status orb's tooltip.
+
+The shell measures the viewport in app pixels at the current zoom. Below 710 app pixels it mounts one
+of Projects, Lead and Tabs at a time. The selected project's views keep their entities, including the
+composer and its draft. Opening main content selects Tabs, and revealing a waiting card selects Lead.
+The split clamps rendered columns to their minimum widths and keeps the divider preferences across
+resize and zoom. Below 360 app pixels of height the alert and composer have separate scroll regions,
+leaving space for the lead's thread.
+
+The project picker bounds its panel to the viewport and scrolls only the choices. Moving the selection
+with the keyboard scrolls that choice into view. The daemon settings modal moves its category list above
+the settings on compact viewports and wraps the categories, leaving the settings page its own scroll area.
+
 `agents.steer` records the builder's message and its inbox delivery in one append under the project writer. For the project lead it is a message in the project's chat, with its history, `@` paths and question tracking.
 The recipient's next turn reads the message and its attachment references through its usual inbox path.
 GPUI has no radial gradient, blur or rounded clip, so the glass's inside

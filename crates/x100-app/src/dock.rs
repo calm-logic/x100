@@ -584,12 +584,13 @@ impl Dock {
 }
 
 impl Render for Dock {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(at) = stack::position(&self.items, self.shown) else {
             return div().into_any_element();
         };
         let item = self.items[at].clone();
         let folded = self.folded.contains(&item.key);
+        let short = crate::chat::short_chat(window);
         let id = match &item.body {
             Body::Approval(a) => a.action.to_string(),
             Body::Question(card) => card.id.to_string(),
@@ -643,11 +644,11 @@ impl Render for Dock {
             .debug_selector(move || format!("dock-item-{id}"))
             .w_full()
             .flex_none()
-            .max_h(gpui::relative(SHARE))
+            .max_h(gpui::relative(if short { 0.45 } else { SHARE }))
             .flex()
             .flex_col()
             .px(px(14.))
-            .pt(px(12.))
+            .pt(px(if short { 4. } else { 12. }))
             .child(card)
             .into_any_element()
     }
