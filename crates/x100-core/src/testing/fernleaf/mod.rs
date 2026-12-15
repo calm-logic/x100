@@ -381,9 +381,10 @@ pub fn fernleaf() -> Fernleaf {
     b.merge(merge, smoke, None);
     b.turn(dc, 60_000, |b| {
         b.lease_event(ds, LeaseEvent::Retired(RetireReason::AssignmentEnded));
-        budget_question = b.lead_writes(
+        budget_question = b.lead_asks(
             dc,
             "The launch copy cost more than planned. Raise the budget?",
+            ["Raise it", "Keep it"],
         );
         b.wait(dc, brief, "Copy in review; the budget is tight.", 60);
     });

@@ -28,6 +28,7 @@ pub(crate) fn run_item(position: u64, at: u64, item_id: String, body: ItemBody) 
     ThreadItem {
         thread: "run:test".into(),
         position: Pos(position),
+        after: x100_core::event::Seq(position),
         thread_kind: ThreadKind::Run,
         run_id: None,
         task_id: None,

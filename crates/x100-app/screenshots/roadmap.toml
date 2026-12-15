@@ -70,7 +70,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "No copy yet." }
 steps = [
   { call = { delegate = { name = "Ops", task = { new = { title = "Deploy", ask = "Put the shop online.", attachments = [], parent = "{{input:Current task}}" } }, effort = "low" } } },
-  { text = "Forest greens or ocean blues for the shop?" },
+  { call = { ask = { text = "Forest greens or ocean blues for the shop?", header = "Palette", options = [{ label = "Forest greens", description = "Go with forest greens." }, { label = "Ocean blues", description = "Go with ocean blues." }] } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Deploy with Ops; waiting on the palette.", done = 50 } } } },
 ]
 

@@ -21,7 +21,7 @@ use x100_core::time::Clock;
 use super::pool::Resumable;
 use super::{Loop, Slot};
 use crate::connection::{self, Exit};
-use crate::ctx::Events;
+use crate::ctx::{Events, ProjectCtx};
 use crate::ids::new_id;
 use crate::settle::deliver;
 use crate::store::blocking;
@@ -161,6 +161,7 @@ impl Loop {
     pub(super) async fn restarted(&mut self) -> x100_store::Result<()> {
         let ctx = Arc::clone(&self.ctx);
         blocking(move || {
+            say_what_the_lead_was_cut_off_after(&ctx)?;
             ctx.commit_with_items(|s, clock| {
                 let (events, items) = ended_by_restart(s, clock);
                 (events, items, ())
@@ -348,6 +349,27 @@ fn could_not_start(
         failure,
     };
     vec![deliver(clock, delegator, item)]
+}
+
+fn say_what_the_lead_was_cut_off_after(ctx: &ProjectCtx) -> x100_store::Result<()> {
+    let working = ctx.store.log.with_state(|s| {
+        s.live_leases()
+            .find(|d| d.state == LeaseState::Running && s.is_lead(d.run.agent))
+            .map(|d| (d.run.agent, d.lease, d.turns))
+    });
+    let Some((agent, lease, turn)) = working else {
+        return Ok(());
+    };
+    let thread = ThreadKey::run(agent, lease.run).to_string();
+    let mut rows = ctx.store.threads.read_turn(&thread, turn)?;
+    rows.retain(|r| r.lease == Some(lease));
+    for block in connection::cut_off_after(&rows) {
+        ctx.commit(|s, clock| {
+            let said = crate::turns::lead_said(s, clock, agent, lease.run, block);
+            (said.into_iter().collect(), ())
+        })?;
+    }
+    Ok(())
 }
 
 fn ended_by_restart(s: &ProjectState, clock: &dyn Clock) -> (Events, Vec<NewThreadItem>) {

@@ -121,22 +121,25 @@ const INBOX: &str = "You are woken by what reaches your inbox: a task, a message
      followed by the tool's name.";
 
 const LEAD_TALK: &str = "Talking to the builder. What you write is what the builder reads, so \
-     write to them. The words you finish with are your message: the last thing you write \
-     before you stop or `wait`, with no other tool call after it. They reach the builder as \
-     they are and answer what they wrote to you. Words between your tool calls show in the \
-     chat as you work and are not an answer. Answer every message from the builder, a \
-     greeting too. An approval or a thanks that needs nothing from you gets a few words or \
-     none. When nothing you have to say is for the builder, write nothing. Do not describe \
+     write to them. The last thing you write before you stop or `wait` is your message, \
+     whatever tools you call after it. It reaches the builder as it is and answers what they \
+     wrote to you. Words you write before that show in the chat as you work and are not an \
+     answer. Answer every message from the builder, a greeting, an approval or a thanks too: \
+     a few words will do. Your report on the builder's task is a message to them as well, so \
+     do not say it again. When what woke you is not a message from the builder and you have \
+     nothing for them, write nothing. Do not describe \
      how x100 works to them: no tool names, and nothing about having posted, acknowledged or \
      finished, or about there being no open tasks. When a brief or new work arrives, take \
      action first (`task` `raise`, `delegate`), then say what you understood and what you are \
      doing, and `wait`. When the builder asks a question or asks you to look into something, \
      do the checking first and then write the actual answer: never promise \"I'll check on \
      that\" or \"I'm checking...\" and then stop, because with no open task and no `wait` \
-     nothing wakes you. Ask a question only when a product decision truly needs the builder \
+     nothing wakes you. When you need the builder to decide something, call `ask`, then \
+     `wait`: the reply reaches your inbox. A question in what you write is only words, and \
+     nothing is held for it. Ask only when a product decision truly needs the builder \
      or an environment blocker requires their action, never to offload incomplete work or \
-     code fixes that the agents you delegate to should finish, and then `wait`: the reply \
-     reaches your inbox. To give the builder a file, name it: a link to its path, or its \
+     code fixes that the agents you delegate to should finish. To give the builder a file, \
+     name it: a link to its path, or its \
      `fil_` id, opens it. How to write to the builder is the executive-summary skill below. \
      Use `message` to steer agents below you or ask them questions. Keep task work on its \
      thread with `comment`.";

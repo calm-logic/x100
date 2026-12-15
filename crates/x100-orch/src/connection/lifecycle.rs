@@ -335,7 +335,11 @@ impl Actor_ {
                         }
                     }
                     Some(Cmd::Stop(how, ack)) => {
-                        let exit = self.stopped(how).await;
+                        control.last_words().await;
+                        let exit = match self.catch_up(&control, &mut handle, msgs).await {
+                            Some(exit) => exit,
+                            None => self.stopped(how).await,
+                        };
                         let _ = ack.send(());
                         return exit;
                     }
@@ -354,14 +358,9 @@ impl Actor_ {
                     Some(Cmd::Resize(size, ack)) => {
                         let _ = ack.send(control.resize(size).await.is_ok());
                     }
-                    Some(Cmd::CaughtUp { before_a_wait, ack }) => {
-                        while let Some(out) = handle.try_next() {
-                            if let Some(exit) = self.take(&control, out, msgs).await {
-                                return exit;
-                            }
-                        }
-                        if before_a_wait {
-                            self.say_before_a_wait().await;
+                    Some(Cmd::CaughtUp { ack }) => {
+                        if let Some(exit) = self.catch_up(&control, &mut handle, msgs).await {
+                            return exit;
                         }
                         let _ = ack.send(());
                     }
@@ -389,6 +388,20 @@ impl Actor_ {
                 }
             }
         }
+    }
+
+    async fn catch_up(
+        &mut self,
+        control: &x100_harness::ConnectionControl,
+        handle: &mut x100_harness::ConnectionHandle,
+        msgs: &mpsc::UnboundedSender<Msg>,
+    ) -> Option<Exit> {
+        while let Some(out) = handle.try_next() {
+            if let Some(exit) = self.take(control, out, msgs).await {
+                return Some(exit);
+            }
+        }
+        None
     }
 
     async fn take(

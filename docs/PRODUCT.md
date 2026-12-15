@@ -291,14 +291,13 @@ Each item is tagged:
   stack as held actions (Settings, below), and fold to reveal the chat.
   A question takes one answer. An answer to one that was already answered, from another window or client, is
   refused and says so. It is never sent as an ordinary message.
-  Plain questions still work. The terminal shows the same numbered choices; MCP `inbox` includes them and
+  The terminal shows the same numbered choices; MCP `inbox` includes them and
   `send` accepts `choice` or `message` with `in_reply_to`. Each open card counts separately in waiting marks
   and notifications. The project lead and leads are instructed to ask one decision per card with a recommendation.
 - **v1** The project lead can ask the builder a question and wait for the answer without stopping other work.
-  - A written question of the project lead's ends a sentence with a question mark and calls for a reply. A
-    structured question can mark itself explicitly when question cards are available. Each unanswered
-    question has its own item in the builder's inbox until answered. Status updates and messages saying
-    “No reply needed” stay in chat. The project lead's `wait` names no message: the answer reaches its inbox and
+  - **proposed (PO1)** A question is a card the project lead puts up with `ask`, and only that. Each unanswered
+    one has its own item in the builder's inbox until answered. What the project lead writes stays in chat as its
+    message, a sentence with a question mark included. The project lead's `wait` names no message: the answer reaches its inbox and
     wakes it, as anything else that reaches it does.
   - **proposed (project lead, 2026-11-28)** Which open question a builder's message answers is one rule in the app, the
     terminal interface and the builder's MCP server: a message sent as a reply answers the question it replies to;
@@ -536,7 +535,7 @@ Each item is tagged:
   way, or opens new work, and only new work makes a task (the owner: "it shouldnt be one task per user
   message", "dont pollute task space").
 - **v1, decided (owner, 2026-11-28; the coordinator's default of 2026-11-17)** No message of the builder's is
-  dropped. A project lead that stops without writing anything to the builder or taking the message up as work is woken again with a
+  dropped: every one gets an answer, a thanks too, in a few words. A project lead that stops without writing anything to the builder or taking the message up as work is woken again with a
   reminder, as many times as a stalled task is nudged; then the chat tells the builder that the project lead ended its
   turns without answering, so they can ask again or read the Log. That notice is all: the daemon never opens the
   request as a task. A message that asks nothing, one that says "No reply needed", never counts as unanswered.

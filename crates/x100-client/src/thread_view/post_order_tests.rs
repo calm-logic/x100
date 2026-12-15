@@ -1,5 +1,7 @@
 use super::*;
 
+const ASKED: Seq = Seq(40);
+
 fn first_message() -> (ProjectState, View, Timestamp, String) {
     let project = ProjectState::fold(&x100_core::testing::fernleaf().log).unwrap();
     let m = project
@@ -9,6 +11,7 @@ fn first_message() -> (ProjectState, View, Timestamp, String) {
     let mut lead = View::default();
     lead.push(x100_core::thread::ThreadItem {
         position: x100_core::thread::Pos(1),
+        after: ASKED,
         thread: "lead".into(),
         thread_kind: x100_core::thread::ThreadKind::Lead,
         item_id: format!("message:{}", m.message.id),
@@ -38,8 +41,9 @@ fn first_message() -> (ProjectState, View, Timestamp, String) {
     (project, lead, at, format!("You: {text}"))
 }
 
-fn said(at: Timestamp, text: &str) -> Shown {
+fn said(after: Seq, at: Timestamp, text: &str) -> Shown {
     Shown {
+        after,
         key: format!("run:{text}"),
         item: Item::Message {
             at,
@@ -60,28 +64,30 @@ fn order(rows: &[Shown]) -> Vec<String> {
 }
 
 #[test]
-fn what_the_builder_said_is_before_what_it_set_off_in_the_same_millisecond() {
+fn what_the_builder_said_is_before_what_it_set_off_whatever_the_clock_read() {
     let (project, lead, at, you) = first_message();
-    let rows = interleave_lead_chat(
-        vec![said(at, "the turn it set off")],
-        &lead,
-        &project,
-        false,
+    let earlier = Timestamp::from_millis(at.as_millis() - 1_000);
+    let rows = vec![
+        said(Seq(39), at, "the turn before"),
+        said(ASKED, at, "the turn it set off"),
+        said(Seq(41), earlier, "after the clock stepped back"),
+    ];
+    let rows = interleave_lead_chat(rows, &lead, &project, false);
+    assert_eq!(
+        order(&rows),
+        [
+            "the turn before",
+            &you,
+            "the turn it set off",
+            "after the clock stepped back"
+        ]
     );
-    let order = order(&rows);
-    let you = order.iter().position(|l| *l == you).unwrap();
-    let turn = order
-        .iter()
-        .position(|l| l == "the turn it set off")
-        .unwrap();
-    assert!(you < turn, "{order:?}");
 }
 
 #[test]
 fn messages_from_before_the_rows_read_wait_while_earlier_runs_are_unread() {
     let (project, lead, at, you) = first_message();
-    let later = Timestamp::from_millis(at.as_millis() + 1_000);
-    let rows = vec![said(later, "a later run")];
+    let rows = vec![said(Seq(50), at, "a later run")];
     let held = interleave_lead_chat(rows.clone(), &lead, &project, true);
     assert!(!order(&held).contains(&you), "{:?}", order(&held));
     let all = interleave_lead_chat(rows, &lead, &project, false);
@@ -102,7 +108,7 @@ fn card(at: Timestamp, open: bool) -> x100_core::thread::ThreadItem {
     }
     let id = if open { "need:1" } else { "need:0" };
     need.item(id.into())
-        .into_stored(x100_core::thread::Pos(if open { 3 } else { 2 }))
+        .into_stored(x100_core::thread::Pos(if open { 3 } else { 2 }), ASKED)
 }
 
 #[test]
@@ -110,8 +116,8 @@ fn an_open_card_older_than_the_rows_read_is_shown_and_a_settled_one_waits() {
     let (project, mut lead, at, _) = first_message();
     lead.push(card(at, false));
     lead.push(card(at, true));
-    let later = Timestamp::from_millis(at.as_millis() + 1_000);
-    let rows = interleave_lead_chat(vec![said(later, "a later run")], &lead, &project, true);
+    let rows = vec![said(Seq(50), at, "a later run")];
+    let rows = interleave_lead_chat(rows, &lead, &project, true);
     let needs: Vec<bool> = rows
         .iter()
         .filter_map(|row| match &row.item {
@@ -121,6 +127,9 @@ fn an_open_card_older_than_the_rows_read_is_shown_and_a_settled_one_waits() {
         .collect();
     assert_eq!(needs, [true], "only the open card, though it is older");
 }
+
+const WROTE: Seq = Seq(39);
+const SENT: Seq = Seq(45);
 
 fn written(items: &[&str]) -> (ProjectState, View, Vec<Shown>) {
     let f = x100_core::testing::fernleaf();
@@ -142,6 +151,8 @@ fn written(items: &[&str]) -> (ProjectState, View, Vec<Shown>) {
         written: Some(x100_core::message::Written {
             run: lease.run,
             items: items.iter().map(|i| (*i).to_owned()).collect(),
+            at: Timestamp::from_millis(0),
+            after: WROTE,
         }),
     };
     b.push(
@@ -157,7 +168,7 @@ fn written(items: &[&str]) -> (ProjectState, View, Vec<Shown>) {
     let mut n = 0;
     let mut push = |row: x100_core::thread::NewThreadItem| {
         n += 1;
-        run.push(row.into_stored(x100_core::thread::Pos(n)));
+        run.push(row.into_stored(x100_core::thread::Pos(n), WROTE));
     };
     let text = |t: &str| x100_core::thread::ItemBody::Text { text: t.into() };
     push(item("looking", text("Looking.")));
@@ -191,7 +202,7 @@ fn written(items: &[&str]) -> (ProjectState, View, Vec<Shown>) {
                 written: message.written,
             },
         )
-        .into_stored(x100_core::thread::Pos(1)),
+        .into_stored(x100_core::thread::Pos(1), SENT),
     );
     (b.state().clone(), lead, rows)
 }
@@ -239,17 +250,27 @@ fn equal_words_from_another_row_are_their_own_row() {
 }
 
 #[test]
-fn what_the_builder_says_after_an_answer_stays_after_it_in_the_same_millisecond() {
-    let (project, mut lead, rows) = written(&["Done."]);
-    let (_, mut next, _, you) = first_message();
-    let Block::LeadMessage { at: answered, .. } = lead.blocks[0] else {
-        panic!("{:?}", lead.blocks)
-    };
-    if let Block::LeadMessage { at, .. } = &mut next.blocks[0] {
-        *at = answered;
+fn what_the_builder_says_after_an_answer_was_written_stays_after_it() {
+    let (project, mut lead, mut rows) = written(&["Done."]);
+    let (_, mut next, at, you) = first_message();
+    let asked_before_it_was_sent = (WROTE.0 + 1..SENT.0).contains(&ASKED.0);
+    assert!(asked_before_it_was_sent);
+    lead.blocks.splice(0..0, next.blocks.drain(..));
+    lead.after.splice(0..0, next.after.drain(..));
+    rows.push(said(SENT, at, "The next turn."));
+    let shown = order(&interleave_lead_chat(rows, &lead, &project, false));
+    assert_eq!(shown, ["Looking.", "Done.", "", &you, "The next turn."]);
+}
+
+#[test]
+fn an_answer_whose_row_was_stored_late_stands_before_the_message_it_never_saw() {
+    let (project, mut lead, mut rows) = written(&["Done."]);
+    for row in &mut rows {
+        row.after = ASKED;
     }
+    let (_, mut next, _, you) = first_message();
     lead.blocks.append(&mut next.blocks);
-    assert!(rows.iter().all(|row| row.item.at() == Some(answered)));
+    lead.after.append(&mut next.after);
     let shown = order(&interleave_lead_chat(rows, &lead, &project, false));
     assert_eq!(shown, ["Looking.", "Done.", &you, ""]);
 }

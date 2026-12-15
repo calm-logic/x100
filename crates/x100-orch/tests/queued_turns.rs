@@ -254,7 +254,10 @@ steps = [
     )
     .await;
     let s = w.state();
-    assert!(said(&s, "Dev is slow; I stopped waiting."));
+    assert!(
+        !said(&s, "Dev is slow; I stopped waiting."),
+        "its report has told the builder, and nothing reached it since"
+    );
     assert_eq!(
         leads_efforts(&s, lead).last(),
         Some(&Effort::Low),

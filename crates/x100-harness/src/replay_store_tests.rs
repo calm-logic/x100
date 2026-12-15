@@ -22,7 +22,7 @@ use crate::protocol::{Effects, HookCall, Input, Protocol};
 use crate::terminal::Size;
 use crate::terminal::pty::Screen;
 
-fn spec(model: &str) -> ConnectionSpec {
+pub(crate) fn spec(model: &str) -> ConnectionSpec {
     ConnectionSpec {
         lease: Lease::first(RunId::from_u128(10)),
         model: ModelName(model.into()),

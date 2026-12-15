@@ -196,6 +196,11 @@ steps = [
 ]
 
 [[turn]]
+when = { input_contains = "SAY NOTHING" }
+repeat = true
+steps = [{ call = { set_preview = { url = "http://localhost:1" } } }]
+
+[[turn]]
 when = { input_contains = "SLOW" }
 repeat = true
 steps = [

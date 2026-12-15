@@ -240,6 +240,11 @@ impl Protocol for FakeProtocol {
                 if !seen {
                     return;
                 }
+                let name = if daemon {
+                    format!("mcp__x100__{name}")
+                } else {
+                    name
+                };
                 ConnectionOutput::ToolCall { id, name, input }
             }
             FromFake::ToolResult {

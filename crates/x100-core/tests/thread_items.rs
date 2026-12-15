@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use x100_core::effort::Effort;
+use x100_core::event::Seq;
 use x100_core::id::{ActionId, AgentId, InboxItemId, RunId, TaskId};
 use x100_core::money::Usage;
 use x100_core::run::Lease;
@@ -139,7 +140,7 @@ fn every_thread_item_variant_round_trips() {
         new_item.turn = Some(3);
         new_item.visibility = Visibility::RunPrivate;
         new_item.read_state = Some(ReadState::Unread);
-        let stored = new_item.into_stored(Pos(idx as u64 + 1));
+        let stored = new_item.into_stored(Pos(idx as u64 + 1), Seq(7));
         let json = serde_json::to_string(&stored).unwrap();
         let back: ThreadItem = serde_json::from_str(&json).unwrap();
         assert_eq!(back, stored, "{json}");

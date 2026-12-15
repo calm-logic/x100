@@ -1,4 +1,7 @@
 pub(crate) mod acp;
+mod segment;
+#[cfg(test)]
+mod words_tests;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

@@ -5,6 +5,7 @@ use super::*;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct View {
     pub blocks: Vec<Block>,
+    pub after: Vec<Seq>,
     by_item: HashMap<String, usize>,
 }
 
@@ -141,6 +142,7 @@ impl View {
             turn: row.turn,
         };
         let key = row.item_id;
+        let after = row.after;
         match row.body {
             ItemBody::Input {
                 kind: InputKind::StartPack,
@@ -405,6 +407,7 @@ impl View {
                 self.upsert_text(key, stamp, text);
             }
         }
+        self.after.resize(self.blocks.len(), after);
     }
 
     pub fn extend(&mut self, rows: impl IntoIterator<Item = ThreadItem>) {
@@ -484,7 +487,7 @@ mod tests {
             Timestamp::from_millis(pos),
             body,
         )
-        .into_stored(Pos(pos))
+        .into_stored(Pos(pos), Seq(pos))
     }
 
     #[test]

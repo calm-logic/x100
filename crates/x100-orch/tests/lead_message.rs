@@ -1,0 +1,638 @@
+mod common;
+
+use common::*;
+use x100_core::action::Request;
+use x100_core::control::StopTarget;
+use x100_core::event::ProjectEvent;
+use x100_core::fold::{Answer, LeaseRecord, ProjectState};
+use x100_core::id::AgentId;
+use x100_core::message::Message;
+use x100_core::run::LeaseState;
+use x100_core::thread::{ItemBody, ThreadItem, ThreadKind};
+use x100_core::time::Clock;
+use x100_core::tool::ToolCall;
+use x100_store::ItemFilter;
+
+const HARNESS: &str = r##"
+[harness]
+name = "fake-lead"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n" }
+repeat = true
+steps = [
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The form is in.", no_evidence = "This test has no browser." } } },
+]
+"##;
+
+const TELL: &str = r#"{ call = { delegate = { name = "Tech", task = { new = { title = "Waitlist form", ask = "A form.", attachments = [] } }, effort = "low" } } }"#;
+const WAIT: &str = r#"{ call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } }"#;
+const ASK: &str = r#"{ call = { ask = { text = "Blue or green?", header = "Colour", options = [{ label = "Blue", description = "Calm" }, { label = "Green", description = "Fresh" }] } } }"#;
+const LOOK: &str = r#"{ call = { task = { search = { status = ["open"] } } } }"#;
+const REPORT: &str = r#"{ call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The waitlist is live." } } }"#;
+
+fn on(input: &str, steps: &[&str]) -> String {
+    let steps = steps.join(",\n  ");
+    format!(
+        "\n[[turn]]\nwhen = {{ start_pack_contains = \"NAME: Lead\\n\", input_contains = \"{input}\" }}\nsteps = [\n  {steps}\n]\n"
+    )
+}
+
+fn say(words: &str) -> String {
+    format!("{{ text = \"{words}\" }}")
+}
+
+async fn world(turns: &[String]) -> World {
+    let script = format!("{HARNESS}{}", turns.concat());
+    World::new(Setup::new(&script)).await
+}
+
+async fn held_world(turns: &[String]) -> World {
+    let harness = HARNESS.replace(
+        "name = \"fake-lead\"",
+        "name = \"fake-lead\"\nsupports = { holds_calls = true }",
+    );
+    let script = format!("{harness}{}", turns.concat());
+    let mut setup = Setup::new(&script);
+    setup.serial = false;
+    World::new(setup).await
+}
+
+fn said(w: &World) -> Vec<Message> {
+    w.log()
+        .into_iter()
+        .filter_map(|e| match e.event {
+            ProjectEvent::MessageSent(m) if m.written.is_some() => Some(m),
+            _ => None,
+        })
+        .collect()
+}
+
+fn bodies(w: &World) -> Vec<String> {
+    said(w).into_iter().map(|m| m.body).collect()
+}
+
+fn rows(w: &World, kind: ThreadKind) -> Vec<ThreadItem> {
+    let filter = ItemFilter {
+        thread_kind: Some(kind),
+        ..Default::default()
+    };
+    let found = w.store.threads.search_items(&filter, 100_000).unwrap();
+    found.into_iter().map(|(item, _)| item).collect()
+}
+
+async fn wrote(w: &World, words: &str) -> ThreadItem {
+    for _ in 0..500 {
+        let found = rows(w, ThreadKind::Run)
+            .into_iter()
+            .find(|r| matches!(&r.body, ItemBody::Text { text } if text == words));
+        if let Some(row) = found {
+            return row;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("the project lead never wrote {words:?}");
+}
+
+fn told_after_reports(w: &World) -> Vec<String> {
+    rows(w, ThreadKind::Run)
+        .into_iter()
+        .filter(|r| r.agent_id == Some(w.lead))
+        .filter_map(|r| match r.body {
+            ItemBody::ToolResult { output, .. } if output.contains("\"next\"") => Some(output),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_answer_is_a_message_whatever_calls_come_after_it() {
+    let answer = say("Blue it is: the header and the links are blue now.");
+    for (after, calls) in [
+        ("a look at the tasks", vec![LOOK]),
+        ("a question", vec![ASK]),
+        ("nothing", vec![]),
+        ("a look and a question", vec![LOOK, ASK]),
+    ] {
+        let first = say("Looking at the header.");
+        let mut steps = vec![first.as_str(), LOOK, answer.as_str()];
+        steps.extend(calls);
+        let w = world(&[on("Make it blue.", &steps)]).await;
+        w.say("Make it blue.").await;
+        w.settle().await;
+        assert_eq!(
+            bodies(&w),
+            ["Blue it is: the header and the links are blue now."],
+            "followed by {after}"
+        );
+        w.orch.shutdown().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_answer_before_new_work_and_a_wait_is_a_message() {
+    let w = world(&[
+        on(
+            "Build the waitlist",
+            &[&say("I will start with the form."), TELL, LOOK, WAIT],
+        ),
+        on("The form is in.", &[REPORT]),
+    ])
+    .await;
+    w.send("Build the waitlist").await;
+    w.settle().await;
+    assert_eq!(bodies(&w), ["I will start with the form."]);
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_closing_line_after_the_report_on_the_builders_task_is_no_second_message() {
+    let w = world(&[
+        on(
+            "Build the waitlist",
+            &[&say("Tech is building the form."), TELL, WAIT],
+        ),
+        on(
+            "The form is in.",
+            &[
+                REPORT,
+                &say("Completed and reported T-001 (Build the waitlist) with Preview live at http://127.0.0.1:4173."),
+            ],
+        ),
+    ])
+    .await;
+    w.send("Build the waitlist").await;
+    w.settle().await;
+    assert_eq!(bodies(&w), ["Tech is building the form."]);
+    let told = told_after_reports(&w);
+    let last = told.last().expect("the report was answered");
+    assert!(
+        last.contains("The builder has your summary") && !last.contains("should hear of"),
+        "{last}"
+    );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_the_report_left_unanswered_is_answered_after_it() {
+    let w = world(&[
+        on("Build the waitlist", &[&say("The form comes first."), WAIT]),
+        on(
+            "Does it work on a phone?",
+            &[REPORT, &say("Yes, it works on a phone.")],
+        ),
+    ])
+    .await;
+    w.send("Build the waitlist").await;
+    w.until("the project lead waits", |s| {
+        s.agent(w.lead).is_some_and(|a| !a.waits.is_empty())
+    })
+    .await;
+    w.say("Does it work on a phone?").await;
+    w.settle().await;
+    assert_eq!(
+        bodies(&w),
+        ["The form comes first.", "Yes, it works on a phone."]
+    );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn nothing_new_makes_no_message_of_what_is_written_next() {
+    let w = world(&[
+        on(
+            "Build the waitlist",
+            &[
+                &say("Tech is building the form."),
+                r#"{ call = { schedule = { when = { once = { at = 4102444800000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } } }"#,
+            ],
+        ),
+        on(
+            "neither reported nor waited on",
+            &[
+                &say("Platformer Core Build (T-002) is actively addressing the review feedback. Waiting on the inbox for its updated review verdict."),
+                WAIT,
+            ],
+        ),
+    ])
+    .await;
+    w.send("Build the waitlist").await;
+    w.until("the reminded project lead waits", |s| {
+        s.agent(w.lead).is_some_and(|a| !a.waits.is_empty())
+    })
+    .await;
+    assert_eq!(bodies(&w), ["Tech is building the form."]);
+    w.orch.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reflection_sends_the_builder_nothing() {
+    let w = world(&[on(
+        "Reflection: ",
+        &[
+            &say("Reading the log."),
+            r#"{ call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Nothing to change." } } }"#,
+            &say("Completed reflection T-001: committed project skill slow-checks and reported the reflection task completed."),
+        ],
+    )])
+    .await;
+    w.orch.reflect(w.project).await.unwrap();
+    w.until("the reflection is over", |s| {
+        !s.reflections().is_empty() && s.open_reflection().is_none() && quiet(s)
+    })
+    .await;
+    assert_eq!(bodies(&w), Vec::<String>::new());
+    let told = told_after_reports(&w);
+    assert!(told.iter().all(|t| !t.contains("builder")), "{told:?}");
+    w.orch.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_question_in_words_is_words_and_opens_no_card() {
+    let w = world(&[on(
+        "Make it blue.",
+        &[&say("Which blue do you mean, the dark one?")],
+    )])
+    .await;
+    w.say("Make it blue.").await;
+    w.settle().await;
+    assert_eq!(bodies(&w), ["Which blue do you mean, the dark one?"]);
+    assert_eq!(w.state().open_questions().count(), 0);
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_has_the_place_and_the_time_of_the_words_it_was_written_as() {
+    let w = world(&[
+        on(
+            "Make it blue.",
+            &[&say("Blue it is."), r#"{ sleep_ms = 1500 }"#],
+        ),
+        on("And the footer?", &[&say("The footer too.")]),
+    ])
+    .await;
+    w.say("Make it blue.").await;
+    let row = wrote(&w, "Blue it is.").await;
+    w.clock_to(w.clock.now() + std::time::Duration::from_secs(5))
+        .await;
+    let later = w.say("And the footer?").await;
+    w.clock_to(w.clock.now() + std::time::Duration::from_secs(5))
+        .await;
+    w.until("both are answered", |_| said(&w).len() == 2).await;
+    let s = w.state();
+    let first = s.message(said(&w)[0].id).unwrap();
+    assert_eq!(first.at, row.at);
+    assert!(s.chat().is_sorted_by_key(|entry| entry.seq));
+    let lead_row = |m| {
+        rows(&w, ThreadKind::Lead)
+            .into_iter()
+            .find(|r| r.item_id == format!("message:{m}"))
+            .unwrap()
+    };
+    let next = lead_row(later);
+    assert!(
+        row.after < next.after,
+        "the answer stands above what came later"
+    );
+    assert!(first.message.written.as_ref().unwrap().after < next.after);
+    let row = lead_row(first.message.id);
+    assert_eq!(row.at, first.at);
+    w.orch.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn whole_words_before_a_failure_are_a_message_and_the_redo_is_shown_them() {
+    let w = world(&[
+        on("You were cut off", &[&say("And the footer is blue too.")]),
+        on("Make it blue.", &[&say("Blue it is."), r#"{ crash = 3 }"#]),
+    ])
+    .await;
+    w.say("Make it blue.").await;
+    w.settle().await;
+    assert_eq!(bodies(&w), ["Blue it is.", "And the footer is blue too."]);
+    let redo = *w.starts().last().unwrap();
+    let pack = w.start_pack(redo).expect("the redo has a start pack");
+    assert!(pack.contains("You: Blue it is."), "{pack}");
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_providers_notice_is_not_the_leads_words() {
+    let notice = "Your account has run out of credit.";
+    let w = world(&[
+        on("You were cut off", &[&say("Blue it is.")]),
+        on(
+            "Make it blue.",
+            &[
+                &say(notice),
+                r#"{ fail = "run", detail = "Your account has run out of credit." }"#,
+            ],
+        ),
+    ])
+    .await;
+    w.say("Make it blue.").await;
+    w.until("the redo answers", |_| !said(&w).is_empty()).await;
+    assert_eq!(bodies(&w), ["Blue it is."]);
+    w.orch.shutdown().await;
+}
+
+const LONG: &str = "{ sleep_ms = 60000 }";
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_before_the_daemon_dies_are_a_message() {
+    let mut w = world(&[on("Make it blue.", &[&say("Blue it is."), LONG])]).await;
+    w.say("Make it blue.").await;
+    wrote(&w, "Blue it is.").await;
+    w.crash().await;
+    w.until("the words are a message", |_| !said(&w).is_empty())
+        .await;
+    assert_eq!(bodies(&w), ["Blue it is."]);
+    w.orch.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_before_the_builder_stops_the_lead_are_a_message() {
+    let w = world(&[on("Make it blue.", &[&say("Blue it is."), LONG])]).await;
+    w.say("Make it blue.").await;
+    wrote(&w, "Blue it is.").await;
+    w.orch
+        .stop(w.project, StopTarget::Agent(w.lead))
+        .await
+        .unwrap();
+    w.until("the words are a message", |_| !said(&w).is_empty())
+        .await;
+    assert_eq!(bodies(&w), ["Blue it is."]);
+    w.orch.shutdown().await;
+}
+
+const HIDDEN_WAIT: &str = r#"{ call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } }, shown = "nothing" }"#;
+const LATE_WAIT_ROW: &str = r#"{ ask = "mcp__x100__wait", input = {} }"#;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_read_late_do_not_answer_what_reached_the_lead_after_them() {
+    let w = held_world(&[
+        on("Build the waitlist", &[HIDDEN_WAIT]),
+        on(
+            "What colour is the footer?",
+            &[
+                &say("I will start with the form."),
+                LATE_WAIT_ROW,
+                &say("The footer is blue."),
+                WAIT,
+            ],
+        ),
+    ])
+    .await;
+    w.send("Build the waitlist").await;
+    w.until("the project lead waits", |s| {
+        s.agent(w.lead).is_some_and(|a| !a.waits.is_empty())
+    })
+    .await;
+    let asked = w.say("What colour is the footer?").await;
+    w.until("the second answer is written", |_| {
+        bodies(&w).iter().any(|b| b == "The footer is blue.")
+    })
+    .await;
+    assert_eq!(
+        bodies(&w),
+        ["I will start with the form.", "The footer is blue."]
+    );
+    let first = said(&w)[0].id;
+    let log = w.log();
+    let sent = |m| {
+        log.iter()
+            .position(|e| matches!(&e.event, ProjectEvent::MessageSent(s) if s.id == m))
+            .unwrap()
+    };
+    let until_first = ProjectState::fold(&log[..=sent(first)]).unwrap();
+    assert_eq!(
+        until_first.message(asked).unwrap().answer,
+        Answer::Read,
+        "the first words were written before the question came"
+    );
+    w.orch.shutdown().await;
+}
+
+fn working(s: &ProjectState, lead: AgentId) -> Option<&LeaseRecord> {
+    s.live_leases()
+        .find(|d| d.run.agent == lead && d.state == LeaseState::Running && d.receipts.accepted)
+}
+
+async fn add_rows(w: &World, bodies: Vec<ItemBody>) {
+    let s = w.state();
+    let lease = working(&s, w.lead).expect("the project lead works");
+    let key = x100_core::thread::ThreadKey::run(w.lead, lease.lease.run);
+    for (n, body) in bodies.into_iter().enumerate() {
+        let id = format!("test:{n}");
+        let mut row = x100_core::thread::NewThreadItem::for_run(
+            &key,
+            lease.lease,
+            lease.lease.run,
+            id,
+            w.clock.now(),
+            body,
+        );
+        row.turn = Some(lease.turns);
+        w.store.threads.upsert(row).unwrap();
+    }
+}
+
+fn a_call(name: &str, n: usize) -> ItemBody {
+    ItemBody::ToolCall {
+        call: format!("test-call-{n}"),
+        name: name.into(),
+        input: serde_json::Value::Null,
+    }
+}
+
+async fn after_a_crash_with(rows: Vec<ItemBody>) -> Vec<String> {
+    let mut w = world(&[on(
+        "Make it blue.",
+        &["{ sleep_ms = 2000 }", &say("It is blue now.")],
+    )])
+    .await;
+    w.say("Make it blue.").await;
+    w.until("the project lead works", |s| working(s, w.lead).is_some())
+        .await;
+    add_rows(&w, rows).await;
+    w.crash().await;
+    w.settle().await;
+    let after = bodies(&w);
+    w.orch.shutdown().await;
+    after
+}
+
+fn blue() -> ItemBody {
+    ItemBody::Text {
+        text: "Blue it is.".into(),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_crash_between_a_wait_and_its_message_loses_no_words_and_sends_them_once() {
+    let rows = vec![blue(), a_call("mcp__x100__wait", 0)];
+    assert_eq!(
+        after_a_crash_with(rows).await,
+        ["Blue it is.", "It is blue now."]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_crash_long_after_an_answer_finds_all_of_it() {
+    let rows = [
+        blue(),
+        ItemBody::Text {
+            text: "Dark blue.".into(),
+        },
+    ]
+    .into_iter()
+    .chain((0..1_100).map(|n| a_call("Read", n)))
+    .collect();
+    assert_eq!(
+        after_a_crash_with(rows).await,
+        ["Blue it is.\n\nDark blue.", "It is blue now."]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_redo_that_says_the_same_again_sends_it_once() {
+    let mut w = world(&[on(
+        "Make it blue.",
+        &[&say("Blue it is."), "{ sleep_ms = 1500 }"],
+    )])
+    .await;
+    w.say("Make it blue.").await;
+    wrote(&w, "Blue it is.").await;
+    w.crash().await;
+    w.settle().await;
+    let written = rows(&w, ThreadKind::Run)
+        .iter()
+        .filter(|r| matches!(&r.body, ItemBody::Text { text } if text == "Blue it is."))
+        .count();
+    assert_eq!(written, 2, "the redo wrote it again");
+    assert_eq!(bodies(&w), ["Blue it is."]);
+    w.orch.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_same_words_to_two_messages_are_two_answers() {
+    let w = world(&[
+        on("Make it blue.", &["{ sleep_ms = 700 }", &say("Done.")]),
+        on("Make it bold.", &[&say("Done.")]),
+    ])
+    .await;
+    let first = w.say("Make it blue.").await;
+    w.until("the first turn runs", |s| {
+        s.message(first).is_some_and(|m| m.answer == Answer::Read)
+    })
+    .await;
+    w.say("Make it bold.").await;
+    w.settle().await;
+    assert_eq!(bodies(&w), ["Done.", "Done."]);
+    w.orch.shutdown().await;
+}
+
+const REFLECTED: &str = r#"{ call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Nothing to change." } } }"#;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reflection_cut_off_after_its_report_sends_the_builder_nothing_when_redone() {
+    let w = world(&[
+        on("You were cut off", &[&say("Completed reflection T-001.")]),
+        on("Reflection: ", &[REFLECTED, "{ crash = 3 }"]),
+    ])
+    .await;
+    w.orch.reflect(w.project).await.unwrap();
+    wrote(&w, "Completed reflection T-001.").await;
+    w.settle().await;
+    assert_eq!(bodies(&w), Vec::<String>::new());
+    w.orch.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_an_unreported_reflection_wrote_is_in_no_chat_entry() {
+    let turn = on("", &[&say("Private: the cache skill is wrong.")]);
+    let w = world(&[turn.replace("steps = [", "repeat = true\nsteps = [")]).await;
+    w.orch.reflect(w.project).await.unwrap();
+    w.until("the reflection is given up", |s| {
+        !s.reflections().is_empty() && s.open_reflection().is_none() && quiet(s)
+    })
+    .await;
+    for row in rows(&w, ThreadKind::Lead) {
+        assert!(!format!("{:?}", row.body).contains("Private"), "{row:?}");
+    }
+    let chat = format!("{:?}", w.state().chat());
+    assert!(chat.contains("stopped 3 times in a row"), "{chat}");
+    assert!(!chat.contains("Private"), "{chat}");
+    w.orch.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_silent_wait_that_returns_nothing_leaves_nothing_to_say() {
+    let w = held_world(&[on(
+        "Build the waitlist",
+        &[WAIT, &say("Nothing yet, waiting again."), WAIT],
+    )])
+    .await;
+    w.send("Build the waitlist").await;
+    w.until("the project lead waits", |s| {
+        s.agent(w.lead).is_some_and(|a| !a.waits.is_empty())
+    })
+    .await;
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    w.clock_to(w.clock.now() + x100_orch::WAIT_HOLD + std::time::Duration::from_secs(1))
+        .await;
+    wrote(&w, "Nothing yet, waiting again.").await;
+    w.until("it waits again", |s| {
+        s.actions()
+            .filter(|a| {
+                matches!(
+                    &a.action.request,
+                    Request::Tool {
+                        call: ToolCall::Wait { .. },
+                        ..
+                    }
+                )
+            })
+            .count()
+            == 2
+    })
+    .await;
+    assert_eq!(bodies(&w), Vec::<String>::new());
+    w.orch.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_wait_that_was_refused_does_not_swallow_the_answer_after_it() {
+    let refused = r#"{ call = { wait = { task = "tsk_00000000000000000000000001", progress = { note = "Waiting.", done = 10 } } } }"#;
+    let w = world(&[on("Make it blue.", &[refused, &say("Blue it is.")])]).await;
+    w.say("Make it blue.").await;
+    w.settle().await;
+    assert_eq!(bodies(&w), ["Blue it is."]);
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stop_keeps_the_words_that_came_with_it() {
+    let words: Vec<String> = (0..40).map(|n| format!("Line {n}.")).collect();
+    let mut steps: Vec<String> = words.iter().map(|w| say(w)).collect();
+    steps.push(LONG.into());
+    let steps: Vec<&str> = steps.iter().map(String::as_str).collect();
+    let w = world(&[on("Make it blue.", &steps)]).await;
+    w.say("Make it blue.").await;
+    wrote(&w, "Line 0.").await;
+    w.orch
+        .stop(w.project, StopTarget::Agent(w.lead))
+        .await
+        .unwrap();
+    w.until("the words are a message", |_| !said(&w).is_empty())
+        .await;
+    assert_eq!(bodies(&w), [words.join("\n\n")]);
+    w.orch.shutdown().await;
+}

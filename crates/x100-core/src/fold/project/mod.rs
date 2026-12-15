@@ -4,6 +4,7 @@ mod control;
 mod entities;
 mod gate;
 mod lineage;
+pub(super) mod news;
 mod review;
 mod signals;
 mod team;
@@ -116,6 +117,8 @@ pub struct ProjectState {
     pub(super) budget_spent: Option<Timestamp>,
     #[serde(default)]
     pub(super) room_wait_since: BTreeMap<AgentId, Timestamp>,
+    #[serde(default)]
+    pub(super) lead_turn: news::LeadTurn,
     #[serde(default)]
     pub(super) reminded: std::collections::BTreeSet<MessageId>,
     #[serde(default)]
@@ -357,7 +360,7 @@ impl ProjectState {
             P::Agent { agent, event: e } => self.agent_event(s, *agent, e, ch),
             P::RunOpened(r) => self.run_opened(s, r, ch),
             P::Run { run, event } => self.run_event(s, *run, event, ch),
-            P::Lease { lease, event } => self.lease_event(s.at, *lease, event, ch),
+            P::Lease { lease, event } => self.lease_event(s, *lease, event, ch),
             P::ProcessStarted(p) => self.process_started(s, p, ch),
             P::PortExposed {
                 agent,

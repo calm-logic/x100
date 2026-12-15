@@ -306,6 +306,15 @@ impl Failure {
         }
     }
 
+    pub fn is_what(&self, words: &str) -> bool {
+        match self {
+            Failure::Error { detail, .. }
+            | Failure::Unusable { detail, .. }
+            | Failure::PromptTooLong { detail } => detail.trim() == words.trim(),
+            _ => false,
+        }
+    }
+
     pub fn is_prompt_too_long(&self) -> bool {
         matches!(self, Failure::PromptTooLong { .. })
     }
@@ -643,6 +652,18 @@ pub enum LeaseEvent {
 }
 
 impl LeaseEvent {
+    pub fn read(&self) -> Option<&[InboxItemId]> {
+        match self {
+            LeaseEvent::TurnStarted { given }
+            | LeaseEvent::ItemsGiven {
+                given,
+                via: Via::Wait,
+            } => Some(given),
+            LeaseEvent::SteerRead { items } => Some(items),
+            _ => None,
+        }
+    }
+
     pub fn name(&self) -> &'static str {
         match self {
             LeaseEvent::Launched { .. } => "Launched",

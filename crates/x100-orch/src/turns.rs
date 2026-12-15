@@ -21,6 +21,7 @@ use x100_core::run::RetireReason;
 use x100_router::{Upkeep, Warm};
 
 use crate::Shared;
+use crate::connection::Block;
 use crate::ctx::Events;
 use crate::ids::new_id;
 use crate::route;
@@ -74,7 +75,7 @@ pub(crate) struct Close {
     pub given: Vec<InboxItemId>,
     pub waits_before: usize,
     pub last_text: Option<String>,
-    pub last_words: Vec<(String, String)>,
+    pub last_block: Block,
     pub checkpoint: Option<CommitId>,
     pub limit: u32,
     pub observed_cache_ttl: Option<std::time::Duration>,
@@ -131,7 +132,7 @@ pub(crate) fn close(
         given: c.given,
         waited,
         last_text: c.last_text,
-        said: lead_said(state, clock, c.agent, c.lease.run, c.last_words),
+        said: lead_said(state, clock, c.agent, c.lease.run, c.last_block),
         checkpoint: c.checkpoint,
         warm_until,
         limit: c.limit,
@@ -299,7 +300,8 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
                 let mut summary = format!(
                     "Its agent stopped {turns} times in a row with the task neither reported nor waited on."
                 );
-                if let Some(text) = e.last_text.as_deref() {
+                let private = state.reflection_of(task).is_some();
+                if let Some(text) = e.last_text.as_deref().filter(|_| !private) {
                     let snippet = clip_output(text);
                     if !snippet.is_empty() {
                         summary.push_str(&format!(" Last output: {snippet}"));
@@ -358,30 +360,53 @@ pub(crate) fn lead_said(
     clock: &dyn Clock,
     agent: AgentId,
     run: RunId,
-    rows: Vec<(String, String)>,
+    block: Block,
 ) -> Option<(Actor, ProjectEvent)> {
-    if rows.is_empty() || !state.is_lead(agent) {
+    if !state.is_lead(agent) || is_sent(state, run, &block) {
         return None;
     }
-    let (items, texts): (Vec<String>, Vec<String>) = rows.into_iter().unzip();
-    let written = Written { run, items };
-    let recorded = state
-        .messages()
-        .filter_map(|m| m.message.written.as_ref())
-        .any(|w| w.shares_a_row_with(&written));
-    if recorded {
+    let last = block.words.last()?;
+    let at = last.at;
+    let after = state.lead_answers(last.stored, block.waits_before)?;
+    let (items, texts): (Vec<String>, Vec<String>) =
+        block.words.into_iter().map(|w| (w.row, w.text)).unzip();
+    let body = texts.join("\n\n").trim().to_owned();
+    if state.lead_answers_again(after) && last_written(state) == Some(&body) {
         return None;
     }
+    let written = Written {
+        run,
+        items,
+        at,
+        after,
+    };
     let message = Message {
         id: new_id(clock, MessageId::new),
         route: Route::LeadToBuilder,
-        body: texts.join("\n\n").trim().to_owned(),
+        body,
         attachments: Vec::new(),
         in_reply_to: None,
         question: None,
         written: Some(written),
     };
     Some((Actor::Agent(agent), ProjectEvent::MessageSent(message)))
+}
+
+fn is_sent(state: &ProjectState, run: RunId, block: &Block) -> bool {
+    state
+        .messages()
+        .filter_map(|m| m.message.written.as_ref())
+        .any(|w| w.run == run && block.words.iter().any(|b| w.items.contains(&b.row)))
+}
+
+fn last_written(state: &ProjectState) -> Option<&String> {
+    let mut messages = state.chat().iter().rev().filter_map(|e| match &e.item {
+        ChatItem::Message(m) => state.message(*m),
+        _ => None,
+    });
+    messages
+        .find(|m| m.message.written.is_some())
+        .map(|m| &m.message.body)
 }
 
 pub(crate) fn steers_unread(

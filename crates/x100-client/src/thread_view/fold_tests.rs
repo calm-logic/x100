@@ -7,6 +7,7 @@ fn at(ms: u64) -> Timestamp {
 
 fn row(key: &str, item: Item) -> Shown {
     Shown {
+        after: Seq(0),
         key: key.into(),
         item,
     }

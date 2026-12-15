@@ -58,7 +58,7 @@ steps = [
 when = { input_contains = "\nHOLD ME" }
 steps = [
   { call = { task = { raise = { title = "HOLD: the work", ask = "HOLD: the work.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
-  { text = "Which way?" },
+  { call = { ask = { text = "Which way?", header = "Way", options = [{ label = "Left", description = "Go with left." }, { label = "Right", description = "Go with right." }] } } },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Asked.", done = 10 } } } },
 ]
 

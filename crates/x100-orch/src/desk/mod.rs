@@ -223,7 +223,7 @@ impl Desk {
     async fn carry(&self, ticket: &Ticket, call: ToolCall) -> Result<String, String> {
         let (ctx, lease) = (Arc::clone(&ticket.ctx), ticket.lease);
         tokio::select! {
-            () = ctx.caught_up(lease, matches!(call, ToolCall::Wait { .. })) => {}
+            () = ctx.caught_up(lease) => {}
             () = self.until_closed(lease) => {}
         }
         blocking(move || ctx.commit(|s, _| (connection::prompt_accepted(s, lease), ())))

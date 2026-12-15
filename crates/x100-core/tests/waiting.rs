@@ -91,88 +91,31 @@ fn every_question_of_the_leads_waits_until_the_builder_answers_it() {
     let open = |s: &ProjectState| -> Vec<x100_core::id::MessageId> {
         s.open_questions().map(|m| m.message.id).collect()
     };
-    let say = |b: &mut LogBuilder,
-               id: u128,
-               route: Route,
-               body: &str,
-               reply: Option<x100_core::id::MessageId>| {
-        let id = x100_core::id::MessageId::from_u128(id);
-        let by = match route {
-            Route::BuilderToLead => Actor::Builder,
-            _ => Actor::Agent(f.lead),
-        };
-        b.push(
-            by,
-            ProjectEvent::MessageSent(Message {
-                id,
-                route,
-                body: body.into(),
-                attachments: vec![],
-                in_reply_to: reply,
-                question: None,
-                written: None,
-            }),
-        );
-        id
-    };
+    let lead = b
+        .state()
+        .live_leases()
+        .find(|d| d.run.agent == f.lead)
+        .expect("the project lead has a live connection")
+        .lease;
     let waited = f.budget_question;
-    let revoke = say(
-        &mut b,
-        81,
-        Route::LeadToBuilder,
+    let revoke = b.lead_asks(
+        lead,
         "Which revoke case comes first?",
-        None,
+        ["The admin's", "The guest's"],
     );
-    say(&mut b, 82, Route::LeadToBuilder, "The header is in.", None);
-    say(
-        &mut b,
-        83,
-        Route::LeadToBuilder,
-        "Shall I go on with the footer? No reply needed: I will unless you say.",
-        None,
-    );
-    say(
-        &mut b,
-        84,
-        Route::LeadToBuilder,
-        "The layout is at https://x100.dev/page?id=3 now.",
-        None,
-    );
-    let disk = say(
-        &mut b,
-        85,
-        Route::LeadToBuilder,
-        "Is the disk alert still on?",
-        None,
-    );
+    b.lead_writes(lead, "The header is in.");
+    b.lead_writes(lead, "Shall I go on with the footer?");
+    let disk = b.lead_asks(lead, "Is the disk alert still on?", ["On", "Off"]);
     assert_eq!(questions(b.state()), [waited, revoke, disk]);
     assert_eq!(open(b.state()), [waited, revoke, disk], "one rule for both");
 
-    say(&mut b, 89, Route::BuilderToLead, "A separate task.", None);
+    b.builder_says("A separate task.", None);
     assert_eq!(questions(b.state()), [waited, revoke, disk]);
-    say(
-        &mut b,
-        90,
-        Route::BuilderToLead,
-        "It is off now.",
-        Some(disk),
-    );
+    b.builder_says("It is off now.", Some(disk));
     assert_eq!(questions(b.state()), [waited, revoke]);
-    say(
-        &mut b,
-        91,
-        Route::BuilderToLead,
-        "Spend what it needs.",
-        Some(waited),
-    );
+    b.builder_says("Spend what it needs.", Some(waited));
     assert_eq!(questions(b.state()), [revoke]);
-    say(
-        &mut b,
-        92,
-        Route::BuilderToLead,
-        "The admin's first.",
-        Some(revoke),
-    );
+    b.builder_says("The admin's first.", Some(revoke));
     assert!(questions(b.state()).is_empty());
 }
 

@@ -370,7 +370,7 @@ impl Folded for ProjectState {
                     agent_id,
                     None,
                     author,
-                    envelope.at,
+                    m.written.as_ref().map_or(envelope.at, |w| w.at),
                     ItemBody::LeadMessage {
                         message: m.id,
                         route: m.route,
@@ -744,16 +744,6 @@ fn write_commit<S: Folded>(
     } = sh;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let mut written = Vec::with_capacity(items.len());
-    for item in items {
-        let out = threads::upsert_in_tx(&tx, next_pos, local_next, item, redactor.as_ref())?;
-        written.push(out);
-    }
-    #[cfg(feature = "testing")]
-    if fault {
-        return Err(Error::InjectedFault(
-            "fault injected between item write and event commit".into(),
-        ));
-    }
     for e in envelopes {
         let by = serde_json::to_string(&e.by).expect("an actor serialises");
         let event = serde_json::to_string(&e.event).expect("an event serialises");
@@ -761,6 +751,16 @@ fn write_commit<S: Folded>(
             "INSERT INTO events (seq, at, by, event) VALUES (?1, ?2, ?3, ?4)",
             params![e.seq.0 as i64, e.at.as_millis() as i64, by, event],
         )?;
+    }
+    for item in items {
+        let out = threads::upsert_in_tx(&tx, next_pos, local_next, item, redactor.as_ref())?;
+        written.push(out);
+    }
+    #[cfg(feature = "testing")]
+    if fault {
+        return Err(Error::InjectedFault(
+            "fault injected between the writes of a commit and its end".into(),
+        ));
     }
     if *has_threads {
         for (thread, item_id) in envelopes.iter().filter_map(|e| state.read_mark(&e.event)) {

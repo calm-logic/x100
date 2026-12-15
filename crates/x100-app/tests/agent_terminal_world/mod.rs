@@ -108,6 +108,7 @@ pub(crate) fn row(pos: u64, ms: u64, body: Item) -> Row {
         item_id: format!("row-{pos}-{ms}"),
         streaming: false,
         read_state: None,
+        after: x100_core::event::Seq(pos),
         body,
     }
 }

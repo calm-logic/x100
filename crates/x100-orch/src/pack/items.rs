@@ -428,8 +428,8 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
             format!(
                 "The builder's message has had no answer: you have stopped {} with it neither \
                  answered nor taken up as work, and the builder is still waiting.\n{}\nAnswer it \
-                 now. A question or a small request is answered by writing a line to them. New work \
-                 is opened: `task` `raise` at the top of the tree, which is Pending with you at \
+                 now by writing a line to them: a thanks gets a few words too. New work is \
+                 opened: `task` `raise` at the top of the tree, which is Pending with you at \
                  once, then delegate its parts, and tell the builder.",
                 times(*turns),
                 said.join("\n")

@@ -429,8 +429,10 @@ fn failure(f: &TaskFailure) -> String {
         TaskFailure::ConnectionFailures(all) => {
             format!("its connections failed {} times in a row", all.len())
         }
-        TaskFailure::NoProgress { turns } => {
-            format!("{turns} turns in a row ended with it neither reported nor waited on")
+        TaskFailure::NoProgress { turns: times } => {
+            format!(
+                "its agent stopped {times} times in a row with it neither reported nor waited on"
+            )
         }
     }
 }
@@ -447,7 +449,7 @@ fn connection_failure(f: &Failure) -> String {
                 silent_for.as_secs()
             )
         }
-        Failure::LastTurnFailed => "its connection's last turn before a handoff failed".into(),
+        Failure::LastTurnFailed => "its connection failed as it handed over".into(),
         Failure::DaemonRestarted => "the daemon restarted".into(),
         Failure::Unusable { detail, .. } => format!("its connection could not start: {detail}"),
         Failure::PromptTooLong { detail } => {

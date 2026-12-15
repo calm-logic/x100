@@ -26,8 +26,8 @@ const LOOK_EVERY: Duration = Duration::from_secs(1);
 pub(crate) const CARRY_ON: &str = "This is what reached your inbox while you waited. Deal \
      with it now, then `report` or `wait` again.";
 
-pub(crate) const NOTHING_YET: &str = "Nothing has reached your inbox yet. Call `wait` again to \
-     keep waiting: it resumes the wait you have.";
+pub(crate) const NOTHING_YET: &str = "Nothing has reached your inbox yet. Write nothing, and \
+     call `wait` again to keep waiting: it resumes the wait you have.";
 
 pub(crate) const OVER_SHARE: &str = "Your context is past the share of its window x100 keeps it \
      under. Stop here: make no more tool calls and write nothing more. Your wait stays open, \

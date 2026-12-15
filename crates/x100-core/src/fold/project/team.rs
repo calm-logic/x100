@@ -361,7 +361,7 @@ impl ProjectState {
 
     pub(super) fn lease_event(
         &mut self,
-        at: Timestamp,
+        Stamp { seq, at, .. }: Stamp,
         id: Lease,
         event: &LeaseEvent,
         ch: &mut Ch,
@@ -405,6 +405,12 @@ impl ProjectState {
                 })
                 .collect();
             self.builder_read(&read, ch);
+        }
+        if matches!(event, LeaseEvent::TurnStarted { .. }) && self.is_lead(agent) {
+            self.lead_turn.started();
+        }
+        if let Some(read) = event.read() {
+            self.lead_read(seq, agent, read);
         }
         let current = self
             .agents

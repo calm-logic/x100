@@ -49,6 +49,7 @@ fn close(out: &mut Vec<Shown>, run: Vec<Shown>, live: bool, is_open: &impl Fn(&s
     let (open, flip) = open_state(&run, is_open);
     let tally = Tally::of(&run, live);
     out.push(Shown {
+        after: run[0].after,
         key: format!("{OPENED}{}", run[0].key),
         item: Item::Fold(Fold {
             at: run.iter().find_map(|r| r.item.at()),

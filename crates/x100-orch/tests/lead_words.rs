@@ -192,10 +192,8 @@ async fn the_words_before_a_wait_reach_the_builder_and_no_other_agents_words_do(
     w.settle().await;
     assert_eq!(
         bodies(&w),
-        [
-            "Tech is building the form.",
-            "The waitlist is live on main."
-        ]
+        ["Tech is building the form."],
+        "the report on the builder's task is the message, so the words after it are none"
     );
     assert!(
         rows(&w, ThreadKind::Run)
@@ -211,9 +209,9 @@ async fn the_words_before_a_wait_reach_the_builder_and_no_other_agents_words_do(
             .collect::<Vec<_>>()
     };
     assert_eq!(
-        told("write it to them now"),
+        told("The builder has your summary"),
         [Some(w.lead)],
-        "only the project lead is asked for words after its report"
+        "only the project lead's report is a message to the builder"
     );
     for kind in [ThreadKind::Lead, ThreadKind::Task] {
         for row in rows(&w, kind) {
@@ -228,10 +226,10 @@ async fn the_words_before_a_wait_reach_the_builder_and_no_other_agents_words_do(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_redone_answer_and_a_restart_leave_one_message() {
+async fn words_before_a_crash_and_the_redone_answer_are_one_message_each() {
     let mut w = world().await;
     let asked = w.say("Fall over.").await;
-    w.until("the next connection answers", |_| !said(&w).is_empty())
+    w.until("the next connection answers", |_| said(&w).len() == 2)
         .await;
     w.settle().await;
     let s = w.state();
@@ -243,13 +241,13 @@ async fn a_redone_answer_and_a_restart_leave_one_message() {
             .any(|l| matches!(s.lease(*l).unwrap().state, LeaseState::Failed(_))),
         "the first connection fell over after it wrote"
     );
-    assert_eq!(bodies(&w), ["The whole answer."]);
+    assert_eq!(bodies(&w), ["Half an ans", "The whole answer."]);
     assert_eq!(s.message(asked).unwrap().answer, Answer::Handled);
-    let before = said(&w)[0].id;
+    let before = said(&w);
     w.restart().await;
     w.settle().await;
-    assert_eq!(bodies(&w), ["The whole answer."]);
-    assert_eq!(said(&w)[0].id, before);
+    assert_eq!(bodies(&w), ["Half an ans", "The whole answer."]);
+    assert_eq!(said(&w), before, "a restart adds none");
     w.finish().await;
 }
 

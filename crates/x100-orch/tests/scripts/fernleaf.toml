@@ -40,7 +40,7 @@ steps = [
   { text = "Reading the brief, then a team." },
   { call = { delegate = { name = "Tech", task = { new = { title = "Build the site", ask = "An Astro site with a waitlist.", attachments = [] } }, effort = "medium", size = 3 } }, save = "site" },
   { call = { delegate = { name = "Product", task = { new = { title = "Write the PRD", ask = "From the brief.", attachments = [] } }, effort = "low" } }, save = "prd" },
-  { text = "Forest greens or ocean blues?" },
+  { call = { ask = { text = "Forest greens or ocean blues?", header = "Palette", options = [{ label = "Forest greens", description = "Go with forest greens." }, { label = "Ocean blues", description = "Go with ocean blues." }] } } },
   { call = { wait = { task = "{{launch.task}}", progress = { note = "Brief linked, team formed. Waiting on the palette.", done = 15 } } } },
   { usage = { input = 4200, output = 900, cost_micros = 42000 } },
 ]

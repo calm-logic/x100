@@ -73,7 +73,7 @@ async fn the_fake_replays_a_script_deterministically() {
         ConnectionOutput::Text("Reading the brief: build it".into()),
         ConnectionOutput::ToolCall {
             id: "call-1".into(),
-            name: "set_preview".into(),
+            name: "mcp__x100__set_preview".into(),
             input: json!({ "set_preview": { "url": "http://localhost:3000" } }),
         },
         ConnectionOutput::ToolResult {
@@ -84,7 +84,7 @@ async fn the_fake_replays_a_script_deterministically() {
         ConnectionOutput::Text("Preview: previewing".into()),
         ConnectionOutput::ToolCall {
             id: "call-2".into(),
-            name: "load_skill".into(),
+            name: "mcp__x100__load_skill".into(),
             input: json!({ "load_skill": { "name": "design" } }),
         },
         ConnectionOutput::ToolResult {

@@ -52,14 +52,12 @@ pub(crate) const HARD_INPUTS: &str = "Name the inputs that make the work hard, i
 pub(crate) const STOP_HERE: &str = "Stop here: make no more tool calls and add no closing line. You are \
      woken when something reaches your inbox.";
 
-pub(crate) const TELL_THE_BUILDER: &str = "If the builder is waiting for an answer or should hear of \
-     this, write it to them now, with no tool call after it. Then stop. You are woken when \
-     something reaches your inbox.";
+pub(crate) const THE_BUILDER_HAS_IT: &str = "The builder has your summary: it is your message to \
+     them, so do not say it again. Write to them only if a message of theirs still has no answer. \
+     Then stop. You are woken when something reaches your inbox.";
 
 pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now. If the builder \
-     asked for a deploy, call `deploy` now, before you stop. If the builder is waiting for an \
-     answer or should hear of this, write it to them now, with no tool call after it. Then stop. \
-     You are woken when something reaches your inbox.";
+     asked for a deploy, call `deploy` now, before you stop.";
 
 impl Tool {
     pub const ALL: [Tool; 38] = [

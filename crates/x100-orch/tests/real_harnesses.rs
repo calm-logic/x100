@@ -24,7 +24,7 @@ use x100_core::time::{Clock, FakeClock};
 use x100_core::tool::ToolCall;
 use x100_harness::claude::{ClaudeCode, ClaudeCodeConfig};
 use x100_harness::codex::{Codex, CodexConfig};
-use x100_harness::testing::{FakeProvider, Reply};
+use x100_harness::testing::{Block, FakeProvider, Reply};
 use x100_harness::{ConnectionHandle, ConnectionSpec, Harness, StartError};
 use x100_jobs::Scheduler;
 use x100_orch::{Config, Desk, Orchestrator, ProcessRegistry, ToolServer};
@@ -360,21 +360,7 @@ async fn claude_code_reports_through_mcp_and_its_last_words_are_the_message() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn codex_reports_through_mcp_from_exec_and_its_last_words_are_the_message() {
-    let Some(program) = available::installed("codex") else {
-        return;
-    };
-    let run = Run::start(
-        "gpt-6-luna",
-        |provider, clock| {
-            let mut config = CodexConfig::new();
-            config.program = program;
-            config.base_url = format!("{}/v1", provider.url());
-            config.inherit_env = vec!["PATH".into()];
-            Arc::new(Codex::new(config, clock))
-        },
-        ("OPENAI_API_KEY", "sk-x100-fake-openai-key"),
-    )
-    .await;
+    let Some(run) = codex().await else { return };
     let exec = |code: String| Reply::Freeform {
         name: "exec".into(),
         input: code,
@@ -395,4 +381,52 @@ async fn codex_reports_through_mcp_from_exec_and_its_last_words_are_the_message(
         })
         .await;
     run.check(task).await;
+}
+
+async fn codex() -> Option<Run> {
+    let program = available::installed("codex")?;
+    let run = Run::start(
+        "gpt-6-luna",
+        |provider, clock| {
+            let mut config = CodexConfig::new();
+            config.program = program;
+            config.base_url = format!("{}/v1", provider.url());
+            config.inherit_env = vec!["PATH".into()];
+            Arc::new(Codex::new(config, clock))
+        },
+        ("OPENAI_API_KEY", "sk-x100-fake-openai-key"),
+    );
+    Some(run.await)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_codex_writes_before_a_wait_it_calls_from_exec_is_its_message_while_it_waits() {
+    let Some(run) = codex().await else { return };
+    run.brief(|task| {
+        let wait = json!({ "task": task, "progress": { "note": "Writing.", "done": 10 } });
+        vec![Reply::Blocks(vec![
+            Block::Text("The BRD is on its way.".into()),
+            Block::Freeform {
+                name: "exec".into(),
+                input: format!("text(JSON.stringify(await tools.mcp__x100__wait({wait})));"),
+            },
+        ])]
+    })
+    .await;
+    run.until("the words before the wait are a message", |s| {
+        s.messages().any(|m| {
+            m.message.route == x100_core::message::Route::LeadToBuilder
+                && m.message.body == "The BRD is on its way."
+        })
+    })
+    .await;
+    run.until("the lead waits", |s| {
+        s.agent(run.lead).is_some_and(|a| !a.waits.is_empty())
+    })
+    .await;
+    let s = run.store.log.state();
+    let lease = s.agent(run.lead).unwrap().leases[0];
+    assert_eq!(s.lease(lease).unwrap().state, LeaseState::Running);
+    assert_eq!(run.desk.refusals(), vec![]);
+    run.orch.shutdown().await;
 }

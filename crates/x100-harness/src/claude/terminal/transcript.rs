@@ -139,11 +139,13 @@ impl Transcript {
                 None => self.requests.push((id.to_owned(), usage)),
             }
         }
-        rows.blocks.extend(
-            blocks(row, scope)
-                .into_iter()
-                .filter(|b| matches!(b.said, Said::Text(_) | Said::Thinking(_))),
-        );
+        rows.blocks
+            .extend(blocks(row, scope).into_iter().filter(|b| {
+                matches!(
+                    b.said,
+                    Said::Text(_) | Said::Thinking(_) | Said::Call { .. }
+                )
+            }));
     }
 
     pub fn take_requests(&mut self) -> Vec<(String, Usage)> {

@@ -241,7 +241,7 @@ fn calls(w: &World, agent: AgentId) -> Vec<Call> {
 fn last_call(w: &World, agent: AgentId, name: &str) -> Call {
     calls(w, agent)
         .into_iter()
-        .rfind(|c| c.name == name)
+        .rfind(|c| c.name == format!("mcp__x100__{name}"))
         .unwrap_or_else(|| panic!("no `{name}` call by {agent}:\n{}", w.summary()))
 }
 
@@ -669,7 +669,7 @@ async fn a_delegation_four_below_the_lead_is_admitted_and_a_fifth_is_refused_by_
     let refused: Vec<Call> = deeper
         .iter()
         .flat_map(|a| calls(&w, *a))
-        .filter(|c| c.name == "delegate" && c.refused)
+        .filter(|c| c.name == "mcp__x100__delegate" && c.refused)
         .collect();
     assert_eq!(refused.len(), 1, "only the fifth is refused");
     assert!(

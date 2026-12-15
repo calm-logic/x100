@@ -40,7 +40,7 @@ steps = [
   { call = { task = { raise = { title = "Build the MCP demo", ask = "Build the MCP demo.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { task = { raise = { title = "Demo page", ask = "One page that says hello.", attachments = [], specs = ["specs/demo.md#brd-1"], size = 3 } } }, save = "page" },
   { call = { comment = { on = "{{page.task}}", text = "Start with the header." } } },
-  { text = "Blue or green?" },
+  { call = { ask = { text = "Blue or green?", header = "Colour", options = [{ label = "Blue", description = "Go with blue.", recommended = true }, { label = "Green", description = "Go with green." }] } } },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on the colour.", done = 10 } } } },
 ]
 
@@ -419,7 +419,7 @@ async fn the_builder_runs_a_project_over_mcp() {
     .await;
     assert!(answer.contains("lead msg_"), "{answer}");
     assert!(answer.contains("Blue or green?"), "{answer}");
-    assert!(!answer.contains("Setting it up."), "{answer}");
+    wait_for_since(&mcp, "chat", "Setting it up.", Some(after(&sent))).await;
     let question = call(
         &mcp,
         "wait",
@@ -448,12 +448,12 @@ async fn the_builder_runs_a_project_over_mcp() {
     assert!(settings.contains(&dir), "{settings}");
 
     let chat = call(&mcp, "chat", json!({ "project": project })).await;
-    assert!(chat.contains("you msg_"), "{chat}");
     assert!(chat.contains("Build the MCP demo"), "{chat}");
-    let asked = id_in(&chat, "Blue or green?", "msg_");
+    assert!(chat.contains("Setting it up."), "{chat}");
+    let asked = id_in(&chat, ": Colour", "msg_");
     assert!(
         chat.lines()
-            .any(|l| l.contains("Blue or green?") && l.contains("open question")),
+            .any(|l| l.contains(&asked) && l.contains("open question")),
         "{chat}"
     );
     let tasks = call(&mcp, "tasks", json!({})).await;
@@ -781,7 +781,7 @@ async fn a_merge_is_read_commented_on_sent_back_and_approved_over_mcp() {
     .await;
     let sent = with_request(&mcp, &daemon, "Ship the Fernleaf site").await;
     assert!(sent.starts_with("Sent msg_"), "{sent}");
-    wait_for(&mcp, "inbox", "then say Go ahead").await;
+    wait_for(&mcp, "chat", "then say Go ahead").await;
     let listed = call(&mcp, "projects", json!({})).await;
     assert!(listed.contains("Fernleaf"), "{listed}");
     let project = id_in(&listed, "Fernleaf", "prj_");
@@ -810,7 +810,8 @@ async fn a_merge_is_read_commented_on_sent_back_and_approved_over_mcp() {
         "{checked}"
     );
     let go = call(&mcp, "send", json!({ "message": "Go ahead" })).await;
-    assert!(go.contains("answering msg_"), "{go}");
+    assert!(go.starts_with("Sent msg_"), "{go}");
+    assert!(!go.contains("answering"), "words open no question: {go}");
 
     let waiting = wait_for(&mcp, "inbox", "Merge to review").await;
     assert!(
@@ -1847,15 +1848,11 @@ async fn three_decision_cards_keep_their_options_and_answers_reach_the_lead() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn wait_until_inbox_returns_when_a_new_decision_card_arrives() {
-    let script = SCRIPT.replace(
-        "{ text = \"Blue or green?\" }",
-        "{ call = { ask = { text = \"Blue or green?\", header = \"Colour\", options = [ { label = \"Green\", description = \"Use forest colours\", recommended = true }, { label = \"Blue\", description = \"Use cool colours\" } ] } } }",
-    );
     let Session {
         daemon: _daemon,
         mut server,
         mcp,
-    } = session(&script).await;
+    } = session(SCRIPT).await;
     let created = call(&mcp, "new_project", json!({"kind":"new","name":"Demo"})).await;
     let project = id_in(&created, "Created project", "prj_");
     let before = call(&mcp, "inbox", json!({})).await;
@@ -1886,8 +1883,8 @@ async fn wait_until_inbox_returns_when_a_new_decision_card_arrives() {
     assert!(arrived.starts_with("New in "), "{arrived}");
     assert!(
         arrived.contains("Blue or green?")
-            && arrived.contains("1. Green (Recommended)")
-            && arrived.contains("2. Blue"),
+            && arrived.contains("1. Blue (Recommended)")
+            && arrived.contains("2. Green"),
         "{arrived}"
     );
     mcp.cancel().await.unwrap();
@@ -1935,7 +1932,7 @@ async fn task_throughput_counts_first_merges_and_reflections_apart_over_mcp_and_
     )
     .await;
     with_request(&mcp, &daemon, "Ship the Fernleaf site").await;
-    wait_for(&mcp, "inbox", "then say Go ahead").await;
+    wait_for(&mcp, "chat", "then say Go ahead").await;
     let listed = call(&mcp, "projects", json!({})).await;
     let project = id_in(&listed, "Fernleaf", "prj_");
     let id: x100_core::id::ProjectId = project.parse().unwrap();

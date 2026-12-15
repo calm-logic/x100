@@ -13,6 +13,7 @@ use x100_core::run::{ContextFill, Failure};
 use x100_core::thread::SubEnd;
 
 use super::children::Children;
+use super::held::Held;
 use super::transcript::Transcript;
 use crate::claude::rows::Said;
 use crate::failure::{classify_claude, is_prompt_too_long};
@@ -44,6 +45,7 @@ enum Waiting {
     Start,
     Hook { turn: u64, error: Option<String> },
     Rows { want: String, tries: u32 },
+    Calls { tries: u32 },
     Children,
 }
 
@@ -71,6 +73,7 @@ pub(crate) struct ClaudeTerminal {
     waiting: Option<Waiting>,
     transcript: Option<Transcript>,
     children: Children,
+    held: Held,
     last_text: Option<String>,
     asked: HashMap<String, oneshot::Sender<Value>>,
     next_ask: u64,
@@ -93,6 +96,7 @@ impl ClaudeTerminal {
             waiting: None,
             transcript: None,
             children: Children::new(),
+            held: Held::default(),
             last_text: None,
             asked: HashMap::new(),
             next_ask: 0,
@@ -122,6 +126,7 @@ impl ClaudeTerminal {
             return;
         }
         self.ready = true;
+        self.waiting = None;
         fx.started = Some(Ok(Ready {
             version: self.setup.version.clone(),
             warnings: std::mem::take(&mut self.setup.warnings),
@@ -140,6 +145,10 @@ impl ClaudeTerminal {
                     ConnectionOutput::Text(text)
                 }
                 Said::Thinking(text) => ConnectionOutput::Thinking(text),
+                Said::Call { id, .. } => {
+                    self.held.written(id, fx);
+                    continue;
+                }
                 _ => continue,
             };
             fx.emit(output.placed(None, block.source));
@@ -148,18 +157,32 @@ impl ClaudeTerminal {
 
     fn read_children(&mut self, fx: &mut Effects) {
         for output in self.children.poll() {
-            fx.emit(output);
+            self.held.then(output, fx);
         }
     }
 
-    fn watch_children(&mut self, fx: &mut Effects) {
-        if self.waiting.is_none() && self.children.active() {
-            self.wait(Waiting::Children, CHILD_EVERY, fx);
+    fn watch_files(&mut self, fx: &mut Effects) {
+        match self.waiting {
+            None | Some(Waiting::Children) if !self.held.is_empty() => {
+                self.wait(Waiting::Calls { tries: 1 }, ROWS_EVERY, fx);
+            }
+            None if self.children.active() => self.wait(Waiting::Children, CHILD_EVERY, fx),
+            _ => {}
+        }
+    }
+
+    fn wait_for_calls(&mut self, tries: u32, fx: &mut Effects) {
+        self.read_text(fx);
+        if tries >= ROWS_TRIES {
+            self.held.release(fx);
+        }
+        if !self.held.is_empty() {
+            self.wait(Waiting::Calls { tries: tries + 1 }, ROWS_EVERY, fx);
         }
     }
 
     fn spent(&mut self, fx: &mut Effects) -> Option<ContextFill> {
-        self.read_text(fx);
+        self.closing(fx);
         let requests = self
             .transcript
             .as_mut()
@@ -325,6 +348,11 @@ impl ClaudeTerminal {
 }
 
 impl Protocol for ClaudeTerminal {
+    fn closing(&mut self, fx: &mut Effects) {
+        self.read_text(fx);
+        self.held.release(fx);
+    }
+
     fn begin(&mut self, fx: &mut Effects) {
         self.wait(Waiting::Start, START_LIMIT, fx);
     }
@@ -343,7 +371,7 @@ impl Protocol for ClaudeTerminal {
         match (call.event.as_str(), child) {
             ("PreToolUse" | "PostToolUse" | "PostToolUseFailure", Some(_)) => {
                 self.read_children(fx);
-                self.watch_children(fx);
+                self.watch_files(fx);
                 return;
             }
             ("Stop" | "PostCompact", Some(_)) => return,
@@ -355,7 +383,7 @@ impl Protocol for ClaudeTerminal {
                     .to_owned();
                 self.children.stopped(agent, SubEnd::Failed { detail });
                 self.read_children(fx);
-                self.watch_children(fx);
+                self.watch_files(fx);
                 return;
             }
             ("SubagentStart", _) => {
@@ -363,7 +391,7 @@ impl Protocol for ClaudeTerminal {
                     self.children.started(agent, body["agent_type"].as_str());
                 }
                 self.read_children(fx);
-                self.watch_children(fx);
+                self.watch_files(fx);
                 return;
             }
             ("SubagentStop", _) => {
@@ -372,7 +400,7 @@ impl Protocol for ClaudeTerminal {
                         .stopped(agent, SubEnd::Completed { summary: None });
                 }
                 self.read_children(fx);
-                self.watch_children(fx);
+                self.watch_files(fx);
                 return;
             }
             _ => {}
@@ -385,14 +413,12 @@ impl Protocol for ClaudeTerminal {
                 self.children.spawning(call_id, tool, &body["tool_input"]);
                 let source = (!call_id.is_empty())
                     .then(|| format!("claude:{}:call:{call_id}", self.setup.session));
-                fx.emit(
-                    ConnectionOutput::ToolCall {
-                        id: call_id.to_owned(),
-                        name: tool.to_owned(),
-                        input: body["tool_input"].clone(),
-                    }
-                    .placed(None, source),
-                );
+                let shown = ConnectionOutput::ToolCall {
+                    id: call_id.to_owned(),
+                    name: tool.to_owned(),
+                    input: body["tool_input"].clone(),
+                };
+                self.held.call(call_id, shown.placed(None, source), fx);
             }
             "PostToolUse" | "PostToolUseFailure" => {
                 let is_error = call.event == "PostToolUseFailure";
@@ -404,27 +430,27 @@ impl Protocol for ClaudeTerminal {
                 };
                 let source = (!call_id.is_empty())
                     .then(|| format!("claude:{}:result:{call_id}", self.setup.session));
-                fx.emit(
-                    ConnectionOutput::ToolResult {
-                        id: call_id.to_owned(),
-                        output,
-                        is_error,
-                    }
-                    .placed(None, source),
-                );
+                let result = ConnectionOutput::ToolResult {
+                    id: call_id.to_owned(),
+                    output,
+                    is_error,
+                };
+                self.read_text(fx);
+                self.held.then(result.placed(None, source), fx);
                 self.read_children(fx);
-                self.watch_children(fx);
+                self.watch_files(fx);
             }
             "PermissionRequest" => {
                 let Some(reply) = call.reply else { return };
                 self.next_ask += 1;
                 let id = format!("hook-{}", self.next_ask);
                 self.asked.insert(id.clone(), reply);
-                fx.emit(ConnectionOutput::PermissionRequest(PermissionRequest {
+                let request = ConnectionOutput::PermissionRequest(PermissionRequest {
                     id: PermissionId(id),
                     tool: body["tool_name"].as_str().unwrap_or_default().to_owned(),
                     input: body["tool_input"].clone(),
-                }));
+                });
+                self.held.then(request, fx);
             }
             "Stop" if self.phase == Some(Phase::Turn) => {
                 let want = body["last_assistant_message"]
@@ -462,7 +488,7 @@ impl Protocol for ClaudeTerminal {
             }
             _ => {}
         }
-        self.watch_children(fx);
+        self.watch_files(fx);
     }
 
     fn reported(&mut self, report: &Reported, fx: &mut Effects) {
@@ -531,6 +557,7 @@ impl Protocol for ClaudeTerminal {
             Some(Waiting::Rows { want, tries }) if self.phase == Some(Phase::Turn) => {
                 self.end_when_written(want, tries, fx);
             }
+            Some(Waiting::Calls { tries }) => self.wait_for_calls(tries, fx),
             Some(Waiting::Hook { turn, error }) if turn == self.turn && self.phase.is_some() => {
                 match error {
                     None => {
@@ -554,7 +581,7 @@ impl Protocol for ClaudeTerminal {
             _ => {}
         }
         self.read_children(fx);
-        self.watch_children(fx);
+        self.watch_files(fx);
     }
 
     fn input(&mut self, input: Input, fx: &mut Effects) -> Result<(), InputError> {

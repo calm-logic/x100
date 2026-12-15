@@ -8,7 +8,7 @@ use crate::harness::HarnessModel;
 use crate::id::{ActionId, AgentId, JobId, MessageId, TaskId};
 use crate::inbox::InboxItem;
 use crate::job::{JobEvent, ProjectJob, ProjectRoutine, Schedule};
-use crate::message::{Message, Route, Written};
+use crate::message::{Choice, Message, Question, Route, Written};
 use crate::money::Percent;
 use crate::party::{Actor, Party};
 use crate::run::{Lease, LeaseEvent};
@@ -86,7 +86,25 @@ impl LogBuilder {
             written: Some(Written {
                 run: lease.run,
                 items: vec![format!("x100:{lease}:{id}")],
+                at: self.now,
+                after: self.state.seq().unwrap_or_default(),
             }),
+        };
+        self.push(Actor::Agent(from), ProjectEvent::MessageSent(m));
+        id
+    }
+
+    pub fn lead_asks(&mut self, lease: Lease, body: &str, options: [&str; 2]) -> MessageId {
+        let from = self.agent_of(lease);
+        let id = self.id(MessageId::new);
+        let m = Message {
+            id,
+            route: Route::LeadToBuilder,
+            body: body.into(),
+            attachments: vec![],
+            in_reply_to: None,
+            question: Some(a_question(options)),
+            written: None,
         };
         self.push(Actor::Agent(from), ProjectEvent::MessageSent(m));
         id
@@ -516,4 +534,18 @@ struct Delegation<'a> {
     parent: Option<TaskId>,
     models: Vec<crate::harness::ModelChoice>,
     parent_tier: Option<crate::harness::Tier>,
+}
+
+fn a_question(options: [&str; 2]) -> Question {
+    Question {
+        header: "Your choice".into(),
+        options: options
+            .iter()
+            .map(|label| Choice {
+                label: (*label).into(),
+                description: format!("Go with {label}."),
+                recommended: false,
+            })
+            .collect(),
+    }
 }

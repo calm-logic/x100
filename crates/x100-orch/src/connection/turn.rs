@@ -170,6 +170,7 @@ impl Actor_ {
         &mut self,
         msgs: &mpsc::UnboundedSender<Msg>,
     ) -> Result<(), String> {
+        self.say_what_was_cut_off(|_| false).await;
         if self.turn.take().is_none() {
             return Ok(());
         }
@@ -250,7 +251,7 @@ impl Actor_ {
         control: &ConnectionControl,
         msgs: &mpsc::UnboundedSender<Msg>,
     ) -> Result<(), String> {
-        let Some(turn) = self.turn.take() else {
+        let Some(mut turn) = self.turn.take() else {
             return Ok(());
         };
         let run = self.lease.run;
@@ -275,7 +276,7 @@ impl Actor_ {
             given: turn.given,
             waits_before: turn.waits_before,
             last_text: turn.last_text,
-            last_words: turn.prose.last_words(),
+            last_block: turn.prose.ended(),
             checkpoint: None,
             limit: (self.shared.settings)().turns_without_progress,
             observed_cache_ttl: self.observed_cache_ttl,

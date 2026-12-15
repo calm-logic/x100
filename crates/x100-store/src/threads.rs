@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use x100_core::event::Seq;
 use x100_core::id::{AgentId, RunId, TaskId};
 use x100_core::run;
 use x100_core::thread::{
@@ -24,6 +25,7 @@ CREATE TABLE IF NOT EXISTS thread_items (
     thread      TEXT NOT NULL,
     thread_kind TEXT NOT NULL,
     position    INTEGER NOT NULL,
+    after       INTEGER NOT NULL,
     item_id     TEXT NOT NULL,
     run_id      TEXT,
     lease       TEXT,
@@ -97,7 +99,9 @@ END;";
 const NEXT_REVISION: &str =
     "(SELECT coalesce(max(revision), 0) + 1 FROM thread_items WHERE thread = ?1)";
 
-const SELECT_COLS: &str = "id, thread, thread_kind, position, item_id, run_id, lease, parent_call, agent_id, task_id, turn, author, at, visibility, streaming, read_state, payload";
+const LOG_HEAD: &str = "(SELECT coalesce(max(seq), 0) FROM events)";
+
+const SELECT_COLS: &str = "id, thread, thread_kind, position, item_id, run_id, lease, parent_call, agent_id, task_id, turn, author, at, visibility, streaming, read_state, payload, after";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UpsertOutcome {
@@ -243,6 +247,17 @@ impl ThreadStore {
         read_thread_conn(&conn, thread, after, limit)
     }
 
+    pub fn read_turn(&self, thread: &str, turn: u32) -> Result<Vec<ThreadItem>> {
+        let conn = self.log.reader();
+        let sql = format!(
+            "SELECT {SELECT_COLS} FROM thread_items \
+             WHERE thread = ?1 AND turn = ?2 ORDER BY position ASC"
+        );
+        let mut stmt = conn.prepare_cached(&sql)?;
+        let rows = stmt.query_map(params![thread, i64::from(turn)], decode_row)?;
+        collect_items(rows)
+    }
+
     pub fn read_thread_kind(&self, thread: &str, kind: &str) -> Result<Vec<ThreadItem>> {
         read_kind(&self.log.reader(), thread, kind)
     }
@@ -374,7 +389,7 @@ impl ThreadStore {
         let rows = stmt.query_map(rusqlite::params_from_iter(bound), |r| {
             let (_, decoded) = decode_row(r)?;
             let snippet = if has_snippet {
-                Some(r.get::<_, String>(17)?)
+                Some(r.get::<_, String>(18)?)
             } else {
                 None
             };
@@ -605,7 +620,7 @@ fn build_search_query(
         sql.push_str(
             "SELECT t.id, t.thread, t.thread_kind, t.position, t.item_id, t.run_id, t.lease, \
              t.parent_call, t.agent_id, t.task_id, t.turn, t.author, t.at, t.visibility, \
-             t.streaming, t.read_state, t.payload, \
+             t.streaming, t.read_state, t.payload, t.after, \
              snippet(thread_items_fts, 0, '', '', ' … ', 40) \
              FROM thread_items_fts JOIN thread_items t ON t.id = thread_items_fts.rowid",
         );
@@ -615,7 +630,7 @@ fn build_search_query(
         sql.push_str(
             "SELECT t.id, t.thread, t.thread_kind, t.position, t.item_id, t.run_id, t.lease, \
              t.parent_call, t.agent_id, t.task_id, t.turn, t.author, t.at, t.visibility, \
-             t.streaming, t.read_state, t.payload FROM thread_items t",
+             t.streaming, t.read_state, t.payload, t.after FROM thread_items t",
         );
     }
     push_filter_conds(filter, scope, &mut conds, &mut push);
@@ -716,14 +731,14 @@ pub(crate) fn upsert_in_tx(
         return Ok((UpsertOutcome::Updated(pos), stored?));
     }
     let pos = next_position(tx, cached_next, local_next, &item.thread)?;
-    tx.execute(
+    let after: i64 = tx.query_row(
         &format!(
             "INSERT INTO thread_items \
              (thread, thread_kind, position, item_id, run_id, lease, thread_run, parent_call, \
               agent_id, task_id, turn, author, at, kind, visibility, streaming, read_state, \
-              payload, search_text, revision) \
+              payload, search_text, revision, after) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-              ?18, ?19, {NEXT_REVISION})"
+              ?18, ?19, {NEXT_REVISION}, {LOG_HEAD}) RETURNING after"
         ),
         params![
             &item.thread,
@@ -746,10 +761,11 @@ pub(crate) fn upsert_in_tx(
             payload,
             search_text,
         ],
+        |r| r.get(0),
     )?;
     local_next.insert(item.thread.clone(), pos + 1);
     let pos = Pos(pos);
-    let stored = item.into_stored(pos);
+    let stored = item.into_stored(pos, Seq(after as u64));
     Ok((UpsertOutcome::Inserted(pos), stored))
 }
 
@@ -909,6 +925,7 @@ fn decode_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<(u64, Result<ThreadItem
     let streaming: i64 = r.get(14)?;
     let read_state: Option<String> = r.get(15)?;
     let payload: String = r.get(16)?;
+    let after = r.get::<_, i64>(17)? as u64;
     let item = (|| {
         let parse = |column: &'static str, value: Option<String>| Cell {
             rowid,
@@ -919,6 +936,7 @@ fn decode_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<(u64, Result<ThreadItem
             thread,
             thread_kind: parse("thread_kind", Some(thread_kind)).required()?,
             position: Pos(position),
+            after: Seq(after),
             item_id,
             run_id: parse("run_id", run_id).optional()?,
             lease: parse("lease", lease).optional()?,

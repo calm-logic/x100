@@ -129,22 +129,30 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     the failing seed replayed, along with the crate's clippy check and workspace formatting.
 - **PO1 (2026-12-15).** On `t3/d098e706` after 26388daf, by `brief-po1.md`: what the project lead writes is its
   message to the builder, and agents have no `post`.
-  - Recording: `x100-orch/src/connection/prose.rs` keeps the text rows with no call of the project lead's own after
-    them, and `turns::lead_said` records them as one `MessageSent` in the commit that ends the turn, or just before a
-    `wait`. `Message.written` names the run and its rows, so a retry or a restart records nothing twice. The app and
-    the terminal draw the message in the place of those rows (`thread_view::draw_messages_where_written`), once, live
-    and after a restart. A turn that writes nothing, or fails, sends nothing.
+  - Recording, as repaired by `repair-po1.md` and the delivery audit: the lead's latest block of prose is its message
+    at a `wait` and at the end of its work, whatever calls came after it, if something reached it since its last
+    message or wait. `turns::lead_said` is the one way in. `ProjectState.lead_turn` and `lead_answers` decide by the
+    order of the project log, so a late row never answers a message the lead had not seen and a clock that steps back
+    moves nothing. Text before a failure, a stop or a restart is recorded if it was whole, once.
+  - Shape: a thread row stores `after`, the log's last sequence number when it was first written, and `Message.written`
+    stores `at` and `after`. **A project database from an earlier build has no such column, so its threads do not
+    open with this build.** Nothing migrates it (the owner's rule of 2026-12-05).
+  - Harnesses: Claude Code in a terminal holds a call until its session file shows it, 5 seconds at most, so the text
+    before it keeps its place. Measured with the installed `claude` and a fake provider, the file shows a call about
+    100 ms after its hook. The session file and the subagents' files are now followed from the first turn: the 60 s
+    limit for showing the prompt stayed set after the prompt came and kept them from being read. An Antigravity update that is not a call no longer splits a sentence in two.
   - Tools: `ask` (the project lead's decision card) and `comment` (on a task or a file) replace the agents' `post`.
     The builder's own MCP server keeps its `post`.
   - Words: no text an agent reads mentions turns or a `post` tool, the guide says how to talk to the builder, and the
-    answer to the project lead's own `report` asks it to write to the builder then. `pack::words_tests` reads every
-    such text.
+    answer to its report on the builder's own task says the builder has the summary. `pack::words_tests` reads the
+    guide, the tools, the inbox items, the skills and the sources of `x100-orch`, `x100-gate` and `x100-core`, but
+    for the files it lists as not for agents.
   - Consequences: at "Ask me about: Every decision" the project lead's words are no longer held, because they are on
     the screen already; `ask` and `comment` are. The reminder about an unanswered message now comes only when the
     project lead wrote nothing. A log stored by 26388daf that holds an agent's `post` call does not open
     (`unknown variant post`); the fixture is regenerated as `stored_logs/20f67084`.
-  - Order: rows of the lead chat that share a millisecond keep the lead chat's own order. The client's merge could
-    draw an answer above the message it answered.
+  - Order: the lead chat keeps the order of the log, and clients merge it with the run by `after`, never by time.
+  - A question card comes only from `ask`; prose that ends in a question mark is words.
   - `x100d/tests/waiting.rs` had a race: a project lead woken for the second SPEND could be without room before the
     next message was sent, which makes two cards. 26388daf fails the same way, 5 of 5, with 400 ms added before that
     message. The test now waits for both answers, and passed 40 of 40.
