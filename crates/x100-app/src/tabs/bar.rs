@@ -24,7 +24,6 @@ const NUDGE: f32 = 12.;
 pub struct Bar {
     scroll: ScrollHandle,
     drag: Option<Drag>,
-    dropped: bool,
     width: Pixels,
 }
 
@@ -57,7 +56,6 @@ impl Bar {
 
     pub fn cancel(&mut self) {
         self.drag = None;
-        self.dropped = true;
     }
 
     fn order(&self, tabs: &[TabId]) -> Vec<TabId> {
@@ -100,7 +98,6 @@ fn selector(id: TabId) -> String {
 
 impl MainPanel {
     fn press(&mut self, id: TabId, event: &MouseDownEvent, cx: &mut Context<Self>) {
-        self.bar.dropped = false;
         let tabs = self.strip.tabs();
         let bounds: Vec<(TabId, Bounds<Pixels>)> = tabs
             .iter()
@@ -139,17 +136,10 @@ impl MainPanel {
         if !drag.moving {
             return;
         }
-        self.bar.dropped = true;
         let at = order.iter().position(|id| *id == drag.id);
         let before = at.and_then(|at| order.get(at + 1)).copied();
         self.strip.move_before(drag.id, before);
         self.settle(cx);
-    }
-
-    fn picked(&mut self, id: TabId, event: &ClickEvent, cx: &mut Context<Self>) {
-        if event.is_keyboard() || !self.bar.dropped {
-            self.show(id, cx);
-        }
     }
 
     fn title_of(&self, id: TabId) -> Title {
@@ -213,7 +203,7 @@ impl MainPanel {
                 MouseButton::Left,
                 cx.listener(move |this, e, _, cx| this.press(id, e, cx)),
             )
-            .on_click(cx.listener(move |this, e, _, cx| this.picked(id, e, cx)))
+            .on_click(cx.listener(move |this, _, _, cx| this.show(id, cx)))
             .on_aux_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
                 if e.is_middle_click() {
                     this.close(id, cx);
