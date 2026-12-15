@@ -358,7 +358,11 @@ impl AgentsView {
             .child(crate::thread::composer(
                 &self.input,
                 self.sending.as_ref(),
-                "Send",
+                if task_id.is_some() && self.task_target == task_id {
+                    "Send to current task"
+                } else {
+                    "Send to agent"
+                },
                 cx.listener(|this, _, _, cx| this.send(cx)),
             ))
             .into_any_element()

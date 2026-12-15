@@ -12,6 +12,7 @@ use gpui::{
 
 use crate::select::{self, DragMode};
 use crate::theme;
+use crate::widgets::CONTROL;
 
 mod field;
 
@@ -44,6 +45,8 @@ actions!(
         Paste,
         Submit,
         Newline,
+        NextControl,
+        PreviousControl,
     ]
 );
 
@@ -87,6 +90,10 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-v", Paste, Some(CONTEXT)),
         KeyBinding::new("enter", Submit, Some(CONTEXT)),
         KeyBinding::new("shift-enter", Newline, Some(CONTEXT)),
+        KeyBinding::new("tab", NextControl, Some(CONTEXT)),
+        KeyBinding::new("shift-tab", PreviousControl, Some(CONTEXT)),
+        KeyBinding::new("tab", NextControl, Some(CONTROL)),
+        KeyBinding::new("shift-tab", PreviousControl, Some(CONTROL)),
     ]);
 }
 
@@ -137,7 +144,7 @@ impl TextInput {
         cx: &mut Context<Self>,
     ) -> Self {
         Self {
-            focus: cx.focus_handle(),
+            focus: cx.focus_handle().tab_stop(true),
             text: String::new(),
             selection: 0..0,
             selection_reversed: false,
@@ -859,6 +866,8 @@ impl Render for TextInput {
             .on_action(cx.listener(Self::paste))
             .on_action(cx.listener(Self::submit))
             .on_action(cx.listener(Self::newline))
+            .on_action(|_: &NextControl, window, cx| window.focus_next(cx))
+            .on_action(|_: &PreviousControl, window, cx| window.focus_prev(cx))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_down_out(cx.listener(|this, _, window, cx| {
                 this.selecting = false;

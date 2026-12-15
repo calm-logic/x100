@@ -3,15 +3,15 @@ use std::time::{Duration, Instant};
 
 use crate::zoom::px;
 use gpui::{
-    AnyElement, Context, Entity, FontWeight, KeyDownEvent, ScrollHandle, Subscription, WeakEntity,
-    Window, div, prelude::*,
+    AnyElement, App, ClickEvent, Context, Entity, FontWeight, KeyDownEvent, ScrollHandle,
+    Subscription, WeakEntity, Window, div, prelude::*,
 };
 use x100_client::questions::Card;
 use x100_client::stack::{self, Approval, Body, Item};
 use x100_client::{Change, ClientError};
 use x100_core::action::{Decision, Risk};
 use x100_core::fold::{Act, Key, ProjectPart};
-use x100_core::id::{ActionId, ProjectId};
+use x100_core::id::{ActionId, MessageId, ProjectId};
 use x100_proto::ErrorCode;
 
 use crate::chat::Composer;
@@ -29,10 +29,6 @@ pub fn alt_key(key: &str) -> String {
     }
 }
 
-fn tip(text: String) -> impl Fn(&mut Window, &mut gpui::App) -> gpui::AnyView + 'static {
-    move |_, cx| cx.new(|_| widgets::HoverTip(text.clone().into())).into()
-}
-
 pub const DECIDE_AFTER: Duration = Duration::from_secs(1);
 
 pub struct Dock {
@@ -43,6 +39,7 @@ pub struct Dock {
     items: Vec<Item>,
     shown: Option<Key>,
     appeared: Option<Instant>,
+    came_by_itself: bool,
     folded: HashSet<Key>,
     outcomes: HashMap<ActionId, Outcome>,
     scroll: ScrollHandle,
@@ -75,7 +72,9 @@ impl Dock {
             SessionEvent::Changed(Change::Reset) => this.refresh(cx),
             SessionEvent::Stack(project, key) if *project == this.project => {
                 this.refresh(cx);
+                this.folded.remove(key);
                 this.show(*key, cx);
+                cx.notify();
             }
             _ => {}
         });
@@ -87,6 +86,7 @@ impl Dock {
             items: Vec::new(),
             shown: None,
             appeared: None,
+            came_by_itself: false,
             folded: HashSet::new(),
             outcomes: HashMap::new(),
             scroll: ScrollHandle::new(),
@@ -100,6 +100,26 @@ impl Dock {
         stack::shown(&self.items, self.shown).and_then(Item::question)
     }
 
+    pub fn next_question(&self) -> Option<&Card> {
+        let first = || self.items.iter().find_map(Item::question);
+        self.shown_question().or_else(first)
+    }
+
+    pub fn place(&self, question: MessageId) -> Option<String> {
+        let at = stack::position(&self.items, Some(Key::Question(question)))?;
+        let count = self.items.len();
+        (count > 1).then(|| format!(" \u{b7} {} of {count}", at + 1))
+    }
+
+    pub fn takes_a_digit(&self, cx: &App) -> bool {
+        !self.came_by_itself || self.has_settled(cx)
+    }
+
+    fn has_settled(&self, cx: &App) -> bool {
+        self.appeared
+            .is_some_and(|at| cx.background_executor().now().duration_since(at) >= DECIDE_AFTER)
+    }
+
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let items = self
             .session
@@ -111,6 +131,7 @@ impl Dock {
         let changed = items != self.items || shown != self.shown;
         if shown != self.shown {
             self.appeared = Some(cx.background_executor().now());
+            self.came_by_itself = true;
             self.scroll.set_offset(gpui::point(px(0.), px(0.)));
         }
         self.shown = shown;
@@ -128,6 +149,7 @@ impl Dock {
     }
 
     fn show(&mut self, key: Key, cx: &mut Context<Self>) {
+        self.came_by_itself = false;
         if self.shown == Some(key) || !self.items.iter().any(|i| i.key == key) {
             return;
         }
@@ -163,14 +185,24 @@ impl Dock {
     }
 
     fn decide_by_key(&mut self, decision: Decision, window: &mut Window, cx: &mut Context<Self>) {
-        let seen = self
-            .appeared
-            .is_some_and(|at| cx.background_executor().now().duration_since(at) >= DECIDE_AFTER);
         let Some(action) = self.shown_approval().map(|a| a.action) else {
             return;
         };
         let folded = self.shown.is_some_and(|key| self.folded.contains(&key));
-        if seen && !folded {
+        if self.has_settled(cx) && !folded {
+            self.decide(action, decision, window, cx);
+        }
+    }
+
+    fn decide_by_click(
+        &mut self,
+        click: &ClickEvent,
+        action: ActionId,
+        decision: Decision,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if click.click_count() == 1 {
             self.decide(action, decision, window, cx);
         }
     }
@@ -267,14 +299,16 @@ impl Dock {
             if ends {
                 return off(format!("{id}-off"), symbol).into_any_element();
             }
-            widgets::round_button(id, symbol)
-                .debug_selector(move || id.to_owned())
-                .tooltip(tip(hint))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.focus_composer(window, cx);
-                    this.step(by, cx);
-                }))
-                .into_any_element()
+            widgets::reachable(widgets::tipped(
+                widgets::round_button(id, symbol),
+                hint.into(),
+            ))
+            .debug_selector(move || id.to_owned())
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.focus_composer(window, cx);
+                this.step(by, cx);
+            }))
+            .into_any_element()
         };
         div()
             .flex()
@@ -308,16 +342,17 @@ impl Dock {
             .debug_selector(|| "dock-header".into())
             .flex_none()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(px(8.))
             .px(px(12.))
             .py(px(8.))
             .child(
-                widgets::icon_button(
+                widgets::reachable(widgets::icon_button(
                     "dock-fold",
                     if folded { "Expand" } else { "Collapse" },
                     false,
-                )
+                ))
                 .debug_selector(|| "dock-fold".into())
                 .child(if folded { "\u{25b8}" } else { "\u{25be}" })
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -331,6 +366,7 @@ impl Dock {
             .child(
                 div()
                     .debug_selector(move || kind.into())
+                    .min_w_0()
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(item.heading().to_owned()),
             )
@@ -340,8 +376,7 @@ impl Dock {
                     .text_color(theme::muted())
                     .child(format!("{n} of {m}")),
             )
-            .child(div().flex_1())
-            .child(self.arrows(at, cx))
+            .child(div().ml_auto().child(self.arrows(at, cx)))
             .into_any_element()
     }
 
@@ -446,8 +481,10 @@ impl Dock {
         let mut parts = vec![select::text(card.body.clone()).into_any_element()];
         for (i, option) in card.options.iter().enumerate() {
             parts.push(
-                div()
-                    .id(("question-option", i))
+                widgets::reachable(div().id(("question-option", i)))
+                    .role(gpui::Role::Button)
+                    .aria_label(option.label.clone())
+                    .aria_description(option.description.clone())
                     .debug_selector(move || format!("question-option-{}", i + 1))
                     .cursor_pointer()
                     .p(px(6.))
@@ -468,11 +505,11 @@ impl Dock {
                             .text_color(theme::muted())
                             .child(option.description.clone()),
                     )
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.composer.update(cx, |c, cx| {
-                            c.choose(id, i + 1, cx);
-                            c.focus(window, cx);
-                        });
+                    .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                        this.focus_composer(window, cx);
+                        if e.click_count() == 1 {
+                            this.composer.update(cx, |c, cx| c.choose(id, i + 1, cx));
+                        }
                     }))
                     .into_any_element(),
             );
@@ -488,6 +525,7 @@ impl Dock {
             .debug_selector(|| "dock-actions".into())
             .flex_none()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(px(8.))
             .px(px(12.))
@@ -508,16 +546,12 @@ impl Dock {
                 }
                 Act::Approve if busy => row.child(off("dock-approve-off".into(), "Approve")),
                 Act::Approve => row.child(
-                    div()
-                        .id("dock-approve-tip")
-                        .tooltip(tip(format!("Approve ({})", alt_key("Y"))))
-                        .child(
-                            glass::primary("dock-approve", "Approve")
-                                .selector("dock-approve")
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.decide(action, Decision::Approved, window, cx)
-                                })),
-                        ),
+                    glass::primary("dock-approve", "Approve")
+                        .selector("dock-approve")
+                        .tip(format!("Approve ({})", alt_key("Y")))
+                        .on_click(cx.listener(move |this, e, window, cx| {
+                            this.decide_by_click(e, action, Decision::Approved, window, cx)
+                        })),
                 ),
                 Act::Deny | Act::SendBack if busy => row.child(off(
                     "dock-deny-off".into(),
@@ -526,12 +560,16 @@ impl Dock {
                 Act::Deny | Act::SendBack => {
                     let word = if a.merge { "Send back" } else { "Deny" };
                     row.child(
-                        widgets::button("dock-deny", word)
-                            .debug_selector(|| "dock-deny".into())
-                            .tooltip(tip(format!("{word} ({})", alt_key("N"))))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.decide(action, Decision::Denied, window, cx)
-                            })),
+                        widgets::tipped(
+                            widgets::button("dock-deny", word),
+                            format!("{word} ({})", alt_key("N")).into(),
+                        )
+                        .debug_selector(|| "dock-deny".into())
+                        .on_click(cx.listener(
+                            move |this, e, window, cx| {
+                                this.decide_by_click(e, action, Decision::Denied, window, cx)
+                            },
+                        )),
                     )
                 }
                 _ => row,
@@ -546,12 +584,13 @@ impl Dock {
 }
 
 impl Render for Dock {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(at) = stack::position(&self.items, self.shown) else {
             return div().into_any_element();
         };
         let item = self.items[at].clone();
         let folded = self.folded.contains(&item.key);
+        let short = crate::chat::short_chat(window);
         let id = match &item.body {
             Body::Approval(a) => a.action.to_string(),
             Body::Question(card) => card.id.to_string(),
@@ -561,7 +600,7 @@ impl Render for Dock {
             Body::Question(card) => self.question_body(card, cx),
         };
         let mut card = div()
-            .id("dock")
+            .id(gpui::SharedString::from(format!("dock-{id}")))
             .debug_selector(|| "dock".into())
             .relative()
             .min_h_0()
@@ -605,11 +644,11 @@ impl Render for Dock {
             .debug_selector(move || format!("dock-item-{id}"))
             .w_full()
             .flex_none()
-            .max_h(gpui::relative(SHARE))
+            .max_h(gpui::relative(if short { 0.45 } else { SHARE }))
             .flex()
             .flex_col()
             .px(px(14.))
-            .pt(px(12.))
+            .pt(px(if short { 4. } else { 12. }))
             .child(card)
             .into_any_element()
     }

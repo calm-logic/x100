@@ -362,7 +362,8 @@ fn later_pages_come_from_where_the_first_was_read_whatever_the_link_says() {
     let worktree = x100_store::Git::new(dir).worktree_path(lead).join(path);
     std::fs::create_dir_all(worktree.parent().unwrap()).unwrap();
     std::fs::write(&worktree, "another run's\n".repeat(250_000)).unwrap();
-    file.update(&mut o.vcx, |f, cx| f.load_more(cx));
+    icon_with_tip(&mut o.vcx, "file-more", "Read the next part");
+    click(&mut o.vcx, "file-more");
     pump_until(&mut o.vcx, "the last page is read", |vcx| {
         read(vcx).is_some_and(|(_, more)| !more)
     });
@@ -479,6 +480,9 @@ fn each_kind_of_file_gets_its_own_preview_and_a_credential_file_is_refused() {
             })
         },
     );
+    for action in ["lightbox-open", "lightbox-reveal", "lightbox-close"] {
+        assert!(bounds(&mut o.vcx, action).is_some(), "{action}");
+    }
     assert!(
         bounds(&mut o.vcx, "lightbox-video-fallback").is_some(),
         "with no web view helper, the video fallback card is drawn"
@@ -487,6 +491,14 @@ fn each_kind_of_file_gets_its_own_preview_and_a_credential_file_is_refused() {
     assert!(o.vcx.read(|cx| session.read(cx).lightbox()).is_none());
 
     o.show("web/index.html");
+    for (icon, tip) in [
+        ("file-source", "Show the source"),
+        ("file-copy-path", "Copy the path"),
+        ("file-show-folder", "Show in folder"),
+        ("file-open-system", "Open with the system's app"),
+    ] {
+        icon_with_tip(&mut o.vcx, icon, tip);
+    }
     assert!(
         bounds(&mut o.vcx, "file-html-fallback").is_some(),
         "with no web view here the source is shown"

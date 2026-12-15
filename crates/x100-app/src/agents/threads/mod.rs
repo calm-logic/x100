@@ -5,8 +5,9 @@ use x100_client::chrome::Chrome;
 use x100_client::thread_controller::{self as tc, Adapter, Delivery, Synced, ThreadController};
 use x100_client::thread_view::{self as tv, Item, Part, Shown, call_input, call_line, call_output};
 use x100_client::{Change, Client};
-use x100_core::fold::{DaemonPart, ProjectPart};
+use x100_core::fold::{DaemonPart, MessageRecord, ProjectPart, ProjectState};
 use x100_core::id::{AgentId, ProjectId, TaskId};
+use x100_core::message::Route;
 use x100_core::thread::{ThreadAddress, ThreadInfo, ThreadItem, ThreadKey};
 use x100_proto::ListThreads;
 
@@ -587,12 +588,14 @@ impl ThreadPane {
                     .flatten()
                     .collect();
                 let rows = if self.chat.is_some() {
-                    tv::interleave_lead_chat(
+                    let mut rows = tv::interleave_lead_chat(
                         items,
                         self.controller.lead_view(),
                         project,
                         older_unread,
-                    )
+                    );
+                    say_each_answer_once(&mut rows, project);
+                    rows
                 } else {
                     items
                 };
@@ -872,5 +875,37 @@ impl ThreadPane {
 
     pub fn raw_shown(&self, cx: &gpui::App) -> Option<RawShown> {
         self.raw.as_ref().map(|r| r.shown(cx))
+    }
+}
+
+fn posted<'a>(project: &'a ProjectState, key: &str) -> Option<&'a MessageRecord> {
+    let (_, id) = key.rsplit_once("message:")?;
+    project.message(id.parse().ok()?)
+}
+
+fn question_answered<'a>(project: &'a ProjectState, key: &str) -> Option<&'a MessageRecord> {
+    let said = posted(project, key).filter(|m| m.message.route == Route::BuilderToLead)?;
+    project
+        .message(said.message.in_reply_to?)
+        .filter(|m| m.message.is_builder_question())
+}
+
+fn say_each_answer_once(rows: &mut [Shown], project: &ProjectState) {
+    for row in rows {
+        let Item::Posted(post) = &mut row.item else {
+            continue;
+        };
+        if post.answered.is_some()
+            && let Some(said) = posted(project, &row.key)
+        {
+            post.text = said.message.body.clone();
+        }
+        let chosen = question_answered(project, &row.key).and_then(|m| m.message.question.as_ref());
+        if let Some(asked) = chosen
+            && !asked.options.iter().any(|o| o.label == post.text)
+            && let Some(typed) = post.text.strip_prefix(x100_client::questions::FREE_FORM)
+        {
+            post.text = typed.to_owned();
+        }
     }
 }

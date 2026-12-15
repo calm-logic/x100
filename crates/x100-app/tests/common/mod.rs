@@ -161,6 +161,17 @@ fn spawn(dir: &Path, scripts: &Path, at: Timestamp, env: &[(String, String)]) ->
         .expect("x100d starts")
 }
 
+pub fn real_text() -> TestAppContext {
+    let platform = gpui_platform::current_platform(true);
+    let cx = TestAppContext::build_with_text_system(
+        gpui::TestDispatcher::new(0),
+        None,
+        platform.text_system(),
+    );
+    cx.update(x100_app::init);
+    cx
+}
+
 pub struct Run {
     pub rt: tokio::runtime::Runtime,
     pub daemon: Daemon,

@@ -551,8 +551,7 @@ impl Render for Credentials {
         }
 
         let add_btn = self.adding.is_none().then(|| {
-            ui::button("cred-add-open", "+ Add")
-                .debug_selector(|| "cred-add-open".into())
+            ui::add_button("cred-add-open", "cred-add-open", "Add a credential")
                 .on_click(cx.listener(|this, _, window, cx| this.start_adding(window, cx)))
                 .into_any_element()
         });

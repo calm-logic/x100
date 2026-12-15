@@ -218,6 +218,7 @@ fn deciding_the_first_of_three_shows_the_next_and_the_last_decision_empties_the_
     );
 
     o.type_in_composer();
+    o.vcx.executor().advance_clock(SECOND);
     o.vcx.simulate_keystrokes("2");
     let question = o.stack.question;
     let (client, project) = (o.client.clone(), o.project());

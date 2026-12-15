@@ -486,8 +486,7 @@ fn selector(provider: DecisionProvider) -> &'static str {
 
 impl Render for DecisionPart {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let add_btn = ui::icon_button("decision-add-open", "+")
-            .debug_selector(|| "decision-add-open".into())
+        let add_btn = ui::add_button("decision-add-open", "decision-add-open", "Add a provider")
             .on_click(cx.listener(|this, _, _, cx| this.toggle_add(cx)))
             .into_any_element();
 
@@ -505,15 +504,8 @@ impl Render for DecisionPart {
                 provider.host()
             );
 
-            let cog = widgets::clickable_active(("decision-config", i), is_open)
+            let cog = widgets::icon_button(("decision-config", i), "Configure", is_open)
                 .debug_selector(move || format!("decision-config-{}", slug(provider)))
-                .flex_none()
-                .size(px(24.))
-                .rounded(px(6.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .when(is_open, |d| d.bg(theme::selected()))
                 .when(!is_open, |d| {
                     d.opacity(0.)
                         .group_hover(group_name.clone(), |s| s.opacity(1.))

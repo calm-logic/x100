@@ -4681,7 +4681,14 @@ only the liquid-glass primary action buttons (`glass::primary`, `glass::primary_
 clickable controls (icon buttons such as the `+` attach button and sidebar settings gear, clickable labels such as
 the model picker and chat thought headers, sidebar items, tab bar items, left-drawer navigation items, and
 secondary actions) use `widgets::clickable` / `widgets::clickable_active`, resting at
-`theme::INTERACTIVE_IDLE_OPACITY` and brightening to full white on hover. The sidebar is resizable by dragging
+`theme::INTERACTIVE_IDLE_OPACITY` and brightening to full white on hover. Icons are one set of line drawings
+(`chat::icons`), `widgets::tipped` is the hover tooltip of a control and its accessible name, and
+`widgets::send_button` is the one send control, for the project lead, an agent, a task and a review comment.
+`widgets::reachable` makes a control a Tab stop with a ring and leaves the focus alone on a mouse press. The message box's
+controls, except Send, and the dock's options, arrows and fold have it, and every text input is a Tab stop. Send has Enter,
+and approvals have their own keys. The composer's pickers open in one `popover`, anchored to the
+box and kept inside the window. At the narrowest chat (220 px) the model's label is cut before Send is, and the dock's
+header and actions wrap, as do a setting's label and its control. The sidebar is resizable by dragging
 between it and the chat panel. The Projects heading has a New project icon. Each project row has its name and a
 status orb whose tooltip holds the agent count. A gear in the bottom-left corner opens Settings for every
 project. The Agents tab reads its tree from `x100_client::team_view::tree`: the lineage of runs from the project
@@ -4691,6 +4698,18 @@ conversations assemble run blocks and project messages with `x100_client::thread
 discussions use the same message block and scrolling list in the app. A run's header is one line,
 `thread_view::header(..).line()`, with its task a link. In chat the header reads Lead and the run details are
 in the status orb's tooltip.
+
+The shell measures the viewport in app pixels at the current zoom. Below 710 app pixels it mounts one
+of Projects, Lead and Tabs at a time. The selected project's views keep their entities, including the
+composer and its draft. Opening main content selects Tabs, and revealing a waiting card selects Lead.
+The split clamps rendered columns to their minimum widths and keeps the divider preferences across
+resize and zoom. Below 360 app pixels of height the alert and composer have separate scroll regions,
+leaving space for the lead's thread.
+
+The project picker bounds its panel to the viewport and scrolls only the choices. Moving the selection
+with the keyboard scrolls that choice into view. The daemon settings modal moves its category list above
+the settings on compact viewports and wraps the categories, leaving the settings page its own scroll area.
+
 `agents.steer` records the builder's message and its inbox delivery in one append under the project writer. For the project lead it is a message in the project's chat, with its history, `@` paths and question tracking.
 The recipient's next turn reads the message and its attachment references through its usual inbox path.
 GPUI has no radial gradient, blur or rounded clip, so the glass's inside
@@ -4893,8 +4912,13 @@ Neither interface holds logic of its own beyond drawing and input.
   says where it is. When it covers the window, the main window opens under it on `Session::connecting`, whose
   `session::Link` is `Connecting` until the window takes the first snapshot (see Protocol for how a session made
 after it does), then `Up`, `Down` or `Failed`, and the cover fades once
-  that window has the focus. The UI font is Inter, bundled in
-  `assets/fonts` (SIL OFL 1.1) and registered by `x100_app::init`. `harnesses.connect` and
+  that window has the focus. The UI font is Geist and the code and terminal font
+  is Geist Mono, on every platform. `x100_app::init` registers the ten static TTFs the app uses from `assets/fonts`: Geist
+  regular, medium, semibold, bold, italic and bold italic, and Geist Mono regular, bold, italic and bold italic. They are
+  unmodified files of the official v1.10.0 release (`geist.zip`, SHA-256
+  `d1d0044f445342e257e83689207d38c0ebb027906b37f353d31ffb773af13232`), with its licence beside them (`OFL.txt`, SIL OFL 1.1).
+  Geist Mono turns on no ligatures, so a code line keeps one glyph for each character. Symbols neither font has,
+  such as a check mark or braille, come from the system's fonts. `harnesses.connect` and
   `harnesses.disconnect` persist multi-account provider entries in
   `DaemonSettings.accounts` (`HarnessAccount` with `HarnessAuth::Login` or `HarnessAuth::ApiKey`), giving each
   account its own `HarnessId`, optional label, vault credential or login path, and distinct router `Account` for
@@ -5025,9 +5049,32 @@ goes to the lead as an ordinary message while an approval is on screen. MCP acce
 refusing both together and invalid numbers.
 
 Terminal sends resolve the target id and option label from one immutable project snapshot through
-`questions::terminal_answer`, which takes the card on screen. `questions::prepare` rejects a choice when its card has closed, before
-an app send takes the draft or its attachments. A plain question still accepts an attachment alone;
+`questions::terminal_answer`, which takes the card on screen. `questions::prepare` refuses a choice or typed text for
+a question that has closed, before an app send takes the draft or its attachments, and never drops the target or
+picks another. A plain question still accepts an attachment alone;
 a decision with options needs a choice or nonempty text. Numeric shortcuts require unmodified keys.
+
+In the app, what a message answers belongs to its draft. `chat::composer` holds `Option<Aim>`, `Answer(question)` or
+`Apart`, which is set from the dock when a draft begins and dropped when it is sent or emptied, so no choice outlives
+its draft. The dock only shows cards: its keys and arrows, `SessionEvent::Stack` from the project's orb and an item
+leaving never touch the aim. `Composer::answer` alone sets it on an existing draft, from "Answer <name>" over the box
+and from Answer in the chat. `Composer::choose` submits an option with no text and no files, so it cannot take a draft's.
+A send whose question is no longer open, or whose project is not loaded, is refused with the draft kept and never goes
+out unlinked. `submit` keeps a `Sent`, the text and files that went, and on success `take_out` removes only those, so an
+edit or an upload made while waiting stays. `Fault::of_send` says "Not sent" only for an error that proves it; a
+lost connection or a timeout is "Not confirmed".
+
+A press belongs to the card it began on. The dock's elements are keyed by its item, so a button held down while the card
+changes presses nothing, the second press of a double click is dropped, and a digit is taken only from the message
+input, and after `DECIDE_AFTER` on a card that came by itself. In the thread, `say_each_answer_once` drops the
+choices of an answered question and the stored `free-form:` prefix from what is drawn, unless the answer is exactly one of
+the question's labels. `question_answered` finds the question named over the builder's answer.
+
+A question takes one answer. A client's snapshot can be behind, so the daemon decides: `chat.send` checks the
+question inside the commit that writes the answer, under the project's writer lock. Of two clients that answer at
+once, the first writes its message and the other gets `wrong_state`, with nothing written. The check reads the
+folded reply, so it holds after a restart. A reply to any other message, and a message with no target, are taken as
+before, so a builder who wants to add to an answer sends an ordinary message.
 
 **The approval stack.** One list holds what waits for the builder to decide in the open project: held approvals,
 held merges and the lead's questions. `x100_client::stack::items` makes it from `waiting()`, in its order (oldest

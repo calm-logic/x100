@@ -375,6 +375,7 @@ impl IntegrationsPart {
                 div()
                     .debug_selector(|| "homebox-status".into())
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .justify_end()
                     .gap(px(6.))
@@ -384,7 +385,7 @@ impl IntegrationsPart {
                         way == HomeboxWay::Local && local.is_some() && !self.confirming,
                         |d| {
                             d.child(
-                                ui::primary_button("homebox-use-local", "Use local")
+                                ui::primary_button("homebox-use-local", "Connect\u{2026}")
                                     .debug_selector(|| "homebox-use-local".into())
                                     .on_click(cx.listener(|this, _, _, cx| this.use_local(cx))),
                             )
@@ -399,13 +400,15 @@ impl IntegrationsPart {
                 rows.push(
                     div()
                         .flex()
+                        .flex_wrap()
                         .items_center()
+                        .justify_end()
                         .gap(px(8.))
                         .py(px(7.))
                         .child(
                             div()
                                 .flex_1()
-                                .min_w_0()
+                                .min_w(px(200.))
                                 .text_size(px(theme::TINY))
                                 .text_color(theme::muted())
                                 .child(format!(
@@ -437,6 +440,7 @@ impl IntegrationsPart {
                         )),
                         div()
                             .flex()
+                            .flex_wrap()
                             .items_center()
                             .justify_end()
                             .gap(px(6.))
@@ -572,6 +576,7 @@ impl IntegrationsPart {
                 div()
                     .debug_selector(|| "github-status".into())
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .justify_end()
                     .gap(px(6.))

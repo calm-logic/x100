@@ -5,6 +5,40 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A draft moves only when told to (2026-12-15).** On `t3/desktop-ui-polish` after 13ffdfb2. Seen in the app: with a
+  draft for Shipping, clicking Express on Carrier threw the draft's text away, and would have sent its files with Express.
+  - An option sends itself alone. Paging, the project's orb and a card leaving no longer move a draft. Only
+    "Answer <name>" and Answer in the chat do. The line over the box names the question, and is the one warning when it
+    is already answered.
+  - A send removes only what it sent, so later edits and uploads stay. A lost connection says "Not confirmed". A press
+    begun on one card, a second press of a double click, and a digit on a card that has just come by itself answer
+    nothing. Digits typed in the model search or the file path field choose nothing.
+  - An answer names its question ("Re: ..."), and an option whose own label starts with `free-form: ` keeps it. Shared
+    controls have accessible names, and Tab reaches the message box's and the dock's.
+  - Checked on Linux under WSL2, `x100-app` only. One full run had 202 of 206 pass. Two of the four failures were tests that now
+    wait a second before a digit, one was a digit refused right after Answer, since fixed, and one was a test whose window was
+    too short. `questions`, `narrow`, `held` and `held_merge` then passed, 40 of 40. Clippy passed before that last fix. Not
+    run on the final code: clippy and the other app tests. The check that each new test fails with its bug put back was
+    stopped for lack of disk before any result. Not run: `real_e2e` (it spends money), other crates and the workspace.
+    Not seen: the app on a screen, a screen reader, macOS and Windows.
+  - Open: the terminal interface still cuts `free-form: ` from such a label in its "Answered:" line.
+- **Answers in the app, desktop polish and Geist (2026-12-15).** On `t3/desktop-ui-polish` after 5276b6a3.
+  - A typed answer could leave its question open. The cross on "Answering" turned answering off for the whole
+    message box, and pressing Answer on the question did not turn it on again. A draft could also answer the wrong question:
+    when another client answered first, the dock moved on and Enter sent the draft to the next card. What a message
+    answers now belongs to its draft (`chat::composer`, `Aim`), and a draft whose question closed is kept, not sent.
+    An answered question keeps no choices in the chat, and its answer is there once, without `free-form:`.
+  - Send, the model list and the dock's actions stay in reach in a 220 px chat. One send control, one tooltip and one
+    set of line icons replace several copies, Unicode glyphs and worded buttons. The lightbox's second set of video buttons, repeated
+    settings titles and the model picker's colours are gone.
+  - Geist and Geist Mono replace Inter and the system's monospaced fonts. A terminal row is 16 px high, where DejaVu
+    Sans Mono gave 14, so a pane shows fewer rows; a cell's width is the same to within 0.03 px.
+  - Checked on Linux under WSL2: clippy and fmt for `x100-app`, and its tests, 197 of 197, with `real_e2e` not run because it
+    spends money. `narrow` and `typography` lay text out with the real fonts. Two `questions` tests were seen to fail with each
+    answer bug put back. Not run here: the other crates' tests and the workspace build. Not seen: the app on a screen, the
+    picker's two desktop dialog icons (not drawn under WSL), macOS and Windows.
+  - Known and not changed: the chat's 220 px minimum holds while its edge is dragged, but making the window narrower
+    can leave it thinner.
 - **Desktop status and harness alerts (owner, 2026-12-15).** The Projects heading has a New project icon.
   Project rows and the Lead header share green, yellow and grey orbs. The sidebar orb finds the oldest card
   or dock item that needs attention. Acknowledgements are local to the device, project and block occurrence.
@@ -29,6 +63,24 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     desktop tests cover a shared login across connection edits and project settings, same-reason retries
     without repeat notifications, and fresh alerts after recovery or a change of reason. The payment text
     now makes fallback conditional on the project allowing another working connection.
+- **A question takes one answer (2026-12-15).** Found in review: the daemon took any number of answers to one
+  question, and `questions::prepare` and `terminal_answer` sent typed text for a closed question on, the second
+  with its target dropped, as an unrelated message.
+  - `chat.send` now checks the question inside the commit that writes the answer. The second of two answers gets
+    `wrong_state` and nothing is written. `prepare` and `terminal_answer` refuse text as well as a choice for a
+    closed question and keep the target they were given. Replies to other messages and messages with no target are
+    taken as before. No stored shape changed.
+  - Tests: answers held behind the writer lock while another is written; two clients sending eight answers at once
+    to each of two questions through a real daemon, then a restart; and the inbox over two projects whose questions
+    have different times. The first failed in five of five runs with the check moved outside the commit, the last
+    with one rollback place shared by both projects.
+  - Checked on Linux under WSL2 only, not verified on macOS: all tests of `x100-client` and `x100-proto`, the unit
+    tests and `fernleaf` of `x100-orch`, `questions`, `waiting` and `protocol` of `x100d`, `builder` of `x100-mcp`,
+    `questions` and `held` of `x100-tui`, and clippy on the first four crates. The app's tests and the workspace
+    checks are still to do.
+  - Open: the terminal picks the card on screen again when Enter is pressed (`App::shown_question`), so a draft typed
+    for a question that closed since the last draw goes to the next one. It also drops the attachments of a send
+    the daemon refuses.
 - **Questions wait in the order they were asked (2026-12-15).** Seen in the desktop app: Shipping was asked before
   Carrier in the same millisecond, the stack showed Carrier first, and MCP's `send` with no id answered Shipping.
   - `waiting()`, `waiting::open` and `waiting::inbox` sorted by time and then by message id, while

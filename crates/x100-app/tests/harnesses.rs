@@ -48,6 +48,7 @@ fn connecting_multiple_distinct_provider_accounts_shows_one_row_per_account() {
     assert!(before >= 1, "scripted harness is shown");
 
     run.cx.update(|cx| cx.set_global(FileDialog::System));
+    icon_with_tip(&mut vcx, "harness-add-open", "Connect an account");
     for (label, dir) in [("Work Max", &work_dir), ("Personal Pro", &max_dir)] {
         click(&mut vcx, "harness-add-open");
         click(&mut vcx, "connect-label");

@@ -209,7 +209,10 @@ Each item is tagged:
   button in the app, and its old words are its tooltip: Show housekeeping and Audit in the Log, Raw terminal in
   a run's thread, Copy on a message, a review's Show all and its previous and next page, the pause button, the
   Tasks tab's search, its close, filter and back, the dock's fold, the message box's size, the picker's close,
-  the clear of the search in Settings for every project, and the button that opens those settings. A button
+  the clear of the search in Settings for every project, the button that opens those settings, the file picker's
+  Up, the next part of a long file, the choice of a folder or file in Settings, and the plus that opens a form to
+  add an account, a provider, a credential or an address. Every box that sends a message has the same arrow,
+  whose tooltip says what it sends and where; it is quiet and does nothing while a message is on its way. A button
   whose press changes something beyond the view (Approve, Send back, Check again, a card's actions, Start
   preview, Open in Agents) keeps its words. The sidebar's "Archived (N)" keeps its words on purpose: it is the
   archived list's only label and its count, as the other disclosure headers keep theirs. A control that pages
@@ -226,6 +229,14 @@ Each item is tagged:
   100% (Cmd on macOS). Zoom steps from 50% to 200% and scales text and layout together. The app remembers it
   for the user on this machine, in the platform's local config folder. A thread's run boundary lines wrap
   their words inside the column at any zoom, with a short rule kept on each side.
+- **v1** When the window is too narrow for the desktop split at the current zoom, Projects, Lead and Tabs
+  switch between full-width panes. New project and Settings for every project are in Projects. Following
+  a task or file opens its pane. The split restores the divider settings when there is room again, and
+  switching panes keeps the draft. In a short window, the open alert and a tall composer can scroll
+  independently.
+- **v1** The project picker keeps its search, Back control and keyboard shortcuts in view while the source
+  list scrolls if needed. Settings for every project puts search and categories above its settings in a
+  narrow window or at high zoom, with the settings scrolling below.
 - **later** Theming: accent colour, corner radius, sidebar side, density.
 
 ### Chat
@@ -276,6 +287,8 @@ Each item is tagged:
   Clicking a row or pressing its number sends its label as a reply to that question. Typing instead sends
   `free-form: <text>`. Cards show in the order they were asked, one at a time with a count, in the same
   stack as held actions (Settings, below), and fold to reveal the chat.
+  A question takes one answer. An answer to one that was already answered, from another window or client, is
+  refused and says so. It is never sent as an ordinary message.
   Plain questions still work. The terminal shows the same numbered choices; MCP `inbox` includes them and
   `send` accepts `choice` or `message` with `in_reply_to`. Each open card counts separately in waiting marks
   and notifications. The project lead and leads are instructed to ask one decision per card with a recommendation.
@@ -287,7 +300,8 @@ Each item is tagged:
     wakes it, as anything else that reaches it does.
   - **proposed (project lead, 2026-11-28)** Which open question a builder's message answers is one rule in the app, the
     terminal interface and the builder's MCP server: a message sent as a reply answers the question it replies to;
-    one sent with none answers the question on screen in the app and the terminal interface, and nothing while an
+    one sent with none answers the question on screen in the app and the terminal interface (in the app, the one that
+    was on screen when the draft was begun, unless the builder moved the draft, below), and nothing while an
     approval is on screen, where it goes to the project lead as an ordinary message. The builder's MCP server and the `x100 send`
     command have no screen, so a message sent there with none answers the project lead's oldest open question. The builder can
     still send a message that answers nothing.
@@ -328,7 +342,7 @@ Each item is tagged:
   worktree, as it is now"), with icon buttons that copy the path, show the file in its folder and open it with
   the system's app (on Windows through `\\wsl$`).
   - Code and text are highlighted, with line numbers; a long file scrolls without lag, and a line link marks its
-    line. A large text file is read in parts, and "Read the next part" reads the next.
+    line. A large text file is read in parts, and the arrow under it ("Read the next part") reads the next.
   - Markdown is drawn as it reads, with a button that shows its source.
   - A thumbnail of each image a message names or attaches is drawn under it.
   - A CSV or TSV file is a table with its header fixed, columns as wide as what they hold within limits, cut
@@ -343,7 +357,7 @@ Each item is tagged:
   wheel, pinch, `+` and `-`), pan by dragging without leaving the window, toggle fitted and 100% (`0` or
   double-click), step between gallery images or PDF pages (arrow keys or chevrons), open or show in folder, and
   close (Escape, close button or backdrop click). Videos play in the preview helper's embedded web view when
-  available, or show a fallback card with Open and Show in folder buttons.
+  available. Where there is none, a card says so and the lightbox's own buttons open the file or show it in its folder.
 - **v1 proposed (UI2)** x100 never shows a credential file: a link to `.env`, a key or another credential path
   opens "x100 does not show credential files", and so does a link inside the tree that leads to one. A path
   that climbs out of the project with `..` or through a link is refused, and the refusal says why.
@@ -1075,13 +1089,31 @@ say whether its teams climb better than a lone agent or a team that never change
     - Keys. Alt+Y approves and Alt+N denies, or sends a merge back (Option on macOS). Both are ignored for one
       second after an item comes on screen, so a key meant for the last item never decides the next. Alt+Up and
       Alt+Down move through the stack. Alt+Y and Alt+N do nothing while the card is folded. A digit chooses an option of the question on screen when the box to write
-      in is empty (in the terminal interface an option number and Enter).
+      in is empty (in the terminal interface an option number and Enter). In the app the box must also have the
+      keyboard and hold no file, and a digit is ignored for one second after a card that came on screen by itself.
+      The second press of a double click decides and answers nothing.
     - A message the builder writes answers the question on screen. While an approval is on screen it goes to the
       project lead as an ordinary message and the approval stays held.
+    - In the app a draft, its text and its files, keeps the question it was begun for. A line over the box names it:
+      "Answering Shipping · 1 of 2". A question with no header is named by its own words. Only two things move a draft:
+      "Answer Carrier" on that line, and Answer on a question in the chat, which also opens its card if it was folded.
+      Moving through the stack, the project's orb and a card leaving the dock show another card and move nothing.
+    - A click on an option, or its number, sends that option alone as the answer to its own card. The draft stays,
+      with its files, even when it was for the same question.
+    - When the draft's question is answered, the line says "Already answered: Shipping". Sending is refused, and
+      the line turns red, until the builder picks "Answer Carrier" or "Send separately".
+    - "Send separately" makes the draft an ordinary message and leaves the question open. The choice is for that
+      draft only: the next one answers again.
+    - A sent draft leaves the box once the daemon has taken it. Text edited and files added in the meantime stay. A
+      send that is refused keeps the draft and what it answers. If the connection drops first, the app says the send
+      is not confirmed, not that it failed, since the daemon may have taken it.
     - In an agent's own thread a held action keeps its "held for you" block, with an "Open in chat" link that
       shows it in the dock. The lead's own chat has no such link, since the dock is below it.
     - A question's post in the chat puts its header, the question and each option with its description on their
-      own lines, and says "Answered: <the option or the text>" once it is answered.
+      own lines. Once it is answered, the app keeps only the question, marked "Answered", and the answer is the
+      builder's own message, with its files and without the `free-form:` that is stored with typed text. A line over
+      it says which question it answers: "Re: Which day should we ship?". The terminal
+      interface says "Answered: <the option or the text>" under the question.
     - Not part of this: always allowing an action, a note with a denial, and the project thread's own record rows
       for other agents' holds. Approve and Deny are the only decisions.
 - **v1 (owner, 2026-12-10; K6c)** What waits for the builder and is not in the dock is a card in the project's

@@ -2,12 +2,13 @@ use std::time::Duration;
 
 use crate::zoom::px;
 use gpui::{
-    BoxShadow, Context, Div, ElementId, Rgba, SharedString, Stateful, Window, div, point,
-    prelude::*, relative,
+    App, BoxShadow, ClickEvent, Context, Div, ElementId, MouseButton, Rgba, Role, SharedString,
+    Stateful, Window, div, point, prelude::*, relative,
 };
 use x100_core::effort::{Effort, EffortRange};
 
-use crate::{select, theme};
+use crate::chat::icons;
+use crate::{glass, input, select, theme};
 
 pub fn pips(range: EffortRange, now: Option<Effort>) -> Div {
     div().flex().gap(px(3.)).children(Effort::ALL.map(|e| {
@@ -88,13 +89,16 @@ pub fn segment(
 }
 
 pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
+    let label = label.into();
     clickable(id)
+        .role(Role::Button)
+        .aria_label(label.clone())
         .flex_none()
         .px(px(10.))
         .py(px(5.))
         .rounded_full()
         .text_size(px(theme::SMALL))
-        .child(label.into())
+        .child(label)
 }
 
 pub fn icon_button(
@@ -102,17 +106,56 @@ pub fn icon_button(
     tip: impl Into<SharedString>,
     on: bool,
 ) -> Stateful<Div> {
-    let tip: SharedString = tip.into();
-    clickable_active(id, on)
+    let button = clickable_active(id, on)
         .flex_none()
         .size(px(24.))
         .rounded(px(7.))
         .flex()
         .items_center()
         .justify_center()
-        .when(on, |d| d.bg(theme::selected()))
+        .when(on, |d| d.bg(theme::selected()));
+    tipped(button, tip.into())
+}
+
+pub const CONTROL: &str = "Control";
+
+pub fn reachable(target: Stateful<Div>) -> Stateful<Div> {
+    target
+        .key_context(CONTROL)
+        .tab_index(0)
+        .focus_visible(|s| {
+            s.opacity(1.0).shadow(vec![BoxShadow {
+                color: theme::text().into(),
+                offset: point(px(0.), px(0.)),
+                blur_radius: px(0.),
+                spread_radius: px(1.5),
+                inset: false,
+            }])
+        })
+        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+        .on_action(|_: &input::NextControl, window, cx| window.focus_next(cx))
+        .on_action(|_: &input::PreviousControl, window, cx| window.focus_prev(cx))
+}
+
+pub fn tipped(target: Stateful<Div>, tip: SharedString) -> Stateful<Div> {
+    target
+        .role(Role::Button)
+        .aria_label(tip.clone())
         .tooltip_show_delay(Duration::from_millis(160))
         .tooltip(move |_, cx| cx.new(|_| HoverTip(tip.clone())).into())
+}
+
+pub fn send_button(
+    id: &'static str,
+    tip: &'static str,
+    busy: bool,
+    send: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> glass::Primary {
+    let button = glass::primary_icon(id, icons::send_arrow(busy))
+        .rim_only()
+        .selector(id)
+        .tip(if busy { "Sending\u{2026}" } else { tip });
+    if busy { button } else { button.on_click(send) }
 }
 
 pub fn round_button(id: impl Into<ElementId>, symbol: &'static str) -> Stateful<Div> {

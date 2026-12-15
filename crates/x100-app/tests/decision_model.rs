@@ -48,6 +48,7 @@ fn a_decision_model_is_connected_with_a_key_and_disconnected_from_settings() {
     assert_eq!(vcx.read(|cx| dm.read(cx).shown().connected), None);
 
     scroll_down(&mut vcx);
+    icon_with_tip(&mut vcx, "decision-add-open", "Add a provider");
     click(&mut vcx, "decision-add-open");
     scroll_down(&mut vcx);
     click(&mut vcx, "decision-providers");

@@ -361,8 +361,10 @@ methods! {
     /// project lead, becomes the project's pick (`project.chat_pick`) from this message on, the project lead's
     /// only pin; an empty pick is Auto, and no `pick` leaves it as it is. With `fix_subagents` and
     /// a model, every other agent of the project runs on that model too, each at its own effort;
-    /// left out, it is off. A model no allowed harness offers is `rejected`.
-    SendChat, "chat.send", SendChat => ChatSent, [NotFound, Rejected];
+    /// left out, it is off. A model no allowed harness offers is `rejected`. A question of the project
+    /// lead's takes one answer: with `in_reply_to` naming one already answered, it is `wrong_state` and
+    /// the message is not sent.
+    SendChat, "chat.send", SendChat => ChatSent, [NotFound, WrongState, Rejected];
 
     /// The builder takes back a path given to the project's agents, named as the grant names it.
     /// Answered once every connection of the project that might see it has ended, a turn under way
