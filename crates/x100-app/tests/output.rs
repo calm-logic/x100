@@ -448,7 +448,11 @@ fn wheel(vcx: &mut VisualTestContext, list: &'static str, lines: f32) {
 #[test]
 fn a_long_thread_follows_its_newest_row_and_the_latest_is_one_click_away() {
     let says: String = (0..60)
-        .map(|i| format!("  {{ text = \"Working on part {i}.\" }},\n"))
+        .map(|i| {
+            format!(
+                "  {{ text = \"Working on part {i}.\" }},\n  {{ call = {{ task = {{ search = {{ status = [\"open\"] }} }} }} }},\n"
+            )
+        })
         .collect();
     let script = format!(
         r#"
