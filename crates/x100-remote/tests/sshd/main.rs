@@ -10,7 +10,7 @@ use common::*;
 use server::Server;
 use x100_remote::standin::quoted;
 use x100_remote::{
-    Chunk, Found, KeyError, NotRun, Outcome, RunError, Survivors, Target, Unreachable,
+    Chunk, Found, KeyError, NotRun, Outcome, Programs, RunError, Survivors, Target, Unreachable,
 };
 
 macro_rules! on_a_server {
@@ -38,6 +38,9 @@ on_a_server!(
     more_runs_at_once_than_one_connection_allows,
     runs_beyond_one_connections_sessions_are_out_of_reach_of_a_disconnect,
     an_unreadable_process_list_is_reported_and_made_good,
+    a_reason_to_end_that_comes_before_the_holder_still_ends_the_command,
+    the_ticker_ends_what_the_killed_supervisor_had_found,
+    the_ticker_ends_what_a_killed_holder_left_while_the_list_was_unreadable,
     a_timeout_leaves_no_process,
     a_killed_client_is_found_out_later,
     a_lost_connection_is_reported_and_found_out_later,
@@ -481,5 +484,83 @@ async fn an_unreadable_process_list_is_reported_and_made_good(server: Server) {
     assert_eq!(
         server.ssh.find(&target, &slow.operation).await.unwrap(),
         ended_as(Outcome::TimedOut)
+    );
+}
+
+async fn a_reason_to_end_that_comes_before_the_holder_still_ends_the_command(server: Server) {
+    let target = confirmed(&server.ssh, server.address("box")).await;
+    let before = server.processes();
+    let folder = tempfile::tempdir().unwrap();
+    for (sends, why) in [
+        (STOPS_AT_ONCE, Outcome::Stopped),
+        (BEATS_THEN_STOPS, Outcome::Stopped),
+        (ENDS_AT_ONCE, Outcome::LinkDropped),
+    ] {
+        for _ in 0..3 {
+            let programs = right_behind_the_script(folder.path(), &Programs::default(), sends);
+            let ssh = server.another_client().with_programs(programs);
+            let long = command("sleep 3611 & sleep 3612");
+            let ended = run(&ssh, &target, &long).await;
+            server.until_only(&before).await;
+            assert_eq!(ended.unwrap().0, why, "{sends}");
+            assert_eq!(
+                server.ssh.find(&target, &long.operation).await.unwrap(),
+                ended_as(why),
+                "{sends}"
+            );
+        }
+    }
+}
+
+const ORPHAN_IN_ITS_OWN_GROUP: &str = "(timeout 3700 sleep 3613 & sleep 2); sleep 2;";
+
+async fn the_ticker_ends_what_the_killed_supervisor_had_found(server: Server) {
+    let ssh = server.another_client().with_lifeline(QUICK);
+    let target = confirmed(&ssh, server.address("box")).await;
+    let before = server.processes();
+    let long = command(&format!("{ORPHAN_IN_ITS_OWN_GROUP} sleep 3614"));
+    let kills = async {
+        server.until_it_runs("sleep 3614").await;
+        let look = || {
+            let shown = server.inside("ps -A -ww -o pid= -o args=");
+            marked_in(&shown, &long.operation)
+        };
+        let mine = x100s_own(look).await;
+        server.inside(&format!("kill -9 {}", mine[SUPERVISOR]));
+    };
+    let (ended, ()) = tokio::join!(run(&ssh, &target, &long), kills);
+    server.until_only(&before).await;
+    assert_eq!(ended.unwrap().0, Outcome::Unwatched);
+}
+
+async fn the_ticker_ends_what_a_killed_holder_left_while_the_list_was_unreadable(server: Server) {
+    let target = confirmed(&server.ssh, server.address("box")).await;
+    let before = server.processes();
+    server.inside("cp /bin/ps /bin/ps.kept");
+    let long = command(&format!(
+        "{ORPHAN_IN_ITS_OWN_GROUP} touch ready; while [ ! -e go ]; do sleep 0.1; done; \
+         kill -9 $PPID; sleep 3615"
+    ));
+    let breaks = async {
+        while server
+            .inside("ls /home/builder")
+            .lines()
+            .all(|name| name != "ready")
+        {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        server.inside("printf '#!/bin/sh\\nexit 1\\n' >/bin/ps; touch /home/builder/go");
+    };
+    let mut unheard = |_: Chunk<'_>| {};
+    let never = std::future::pending();
+    let (ended, ()) = tokio::join!(server.ssh.run(&target, &long, &mut unheard, never), breaks);
+    let (ending, _) = ended.unwrap();
+    assert_eq!(ending.outcome, Outcome::Unwatched);
+    assert_eq!(ending.survivors, Survivors::Unknown);
+    server.inside("cat /bin/ps.kept >/bin/ps");
+    server.until_only(&before).await;
+    assert_eq!(
+        server.ssh.find(&target, &long.operation).await.unwrap(),
+        ended_as(Outcome::Unwatched)
     );
 }

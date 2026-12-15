@@ -24,7 +24,7 @@ trap : HUP INT QUIT ABRT ALRM TERM USR1 USR2 PIPE
 [ "$(ps -o pgid= -p $$)" -eq $$ ] || exit
 echo "holder $$"
 found=$(accounts_path 3>&- 4>&- | first_path 3>&- 4>&-)
-echo starts
+echo starts || exit
 PATH=${found:-$PATH} /bin/sh -c " $command" >&3 2>&4 3>&- 4>&- </dev/null
 echo "exit $?"
 exec >/dev/null 3>&- 4>&-

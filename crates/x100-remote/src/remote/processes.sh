@@ -1,6 +1,6 @@
 ready_to_look() {
   me=$(exec /bin/sh -c 'echo $PPID')
-  base=1 tries=20
+  base=1 tries=20 left_list=
   [ -n "$(ps -o etime= -p 1)" ] || base=$me
 }
 
@@ -11,9 +11,22 @@ still_there() {
   return 1
 }
 
+leave_a_list() {
+  [ "$base$knows_all" = 1yes ] || return
+  list="$holder $ours"
+  [ "$list" = "$left_list" ] && return
+  if put list "$list"; then left_list=$list; else forget_the_list; fi
+}
+
+forget_the_list() {
+  left_list=
+  printf '' >"$record/list"
+}
+
 gather() {
+  [ -z "$group" ] || still_there "-$group" || group=
   seen=$({ LC_ALL=C ps -A -o pid= -o ppid= -o pgid= -o stat= -o etime= && echo whole; } |
-    awk -v known="$ours" -v holder="$holder" -v base="$base" -v me="$me" '
+    awk -v known="$ours" -v holder="$holder" -v led="$group" -v base="$base" -v me="$me" '
       function seconds(text, part, n) {
         n = split(text, part, /[-:]/)
         return part[n] + 60 * part[n - 1] + (n > 2 ? 3600 * part[n - 2] : 0) + (n > 3 ? 86400 * part[n - 3] : 0)
@@ -34,7 +47,7 @@ gather() {
           if (was[2] == "") was[2] = born
           if (born - was[2] <= 1 && was[2] - born <= 1) mine[was[1]] = was[2]
         }
-        if ((holder in mine) || !(holder in age)) groups[holder] = 1
+        if ((holder in mine) || !(holder in age)) groups[led] = 1
         do {
           more = 0
           for (pid in mine) if (group[pid] != group[me]) groups[group[pid]] = 1
@@ -52,6 +65,8 @@ gather() {
     still_there "$pid" && return 1
   done
   ours=${seen%%whole*}
+  leave_a_list
+  return 0
 }
 
 others_are_left() {
@@ -88,16 +103,41 @@ end_the_others() {
   done
 }
 
+end_the_holder() {
+  for nap in 0 0.1 0.2 0.5 1 1; do
+    [ "$left" = unknown ] && return
+    case " $ours" in *" $holder:"*) ;; *) return ;; esac
+    kill -KILL "$holder"
+    sleep "$nap"
+    others_are_left
+  done
+  case " $ours" in *" $holder:"*) left=unknown ;; esac
+}
+
+put() {
+  printf '%s\n' "$2" >"$record/$1.new" && mv "$record/$1.new" "$record/$1"
+}
+
 write_down() {
   umask 077
   mkdir -p "$record"
-  printf '%s\n' "$1" >"$record/over.new" && mv "$record/over.new" "$record/over"
+  put over "$1"
 }
 
 end_it_all() {
+  if [ -z "$started" ]; then
+    others_are_left
+    end_the_holder
+  fi
   end_the_others
+  before=$left
+  end_the_holder
+  case $before$left in
+    00 | *unknown) ;;
+    0*) end_the_others ;;
+  esac
+  [ -n "$knows_all" ] || left=unknown
   word="over $left $1"
   write_down "$word"
-  [ "$left" = unknown ] && return
-  case " $ours" in *" $holder:"*) kill -KILL "$holder" ;; esac
+  [ "$left" = unknown ] || forget_the_list
 }

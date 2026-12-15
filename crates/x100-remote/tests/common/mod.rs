@@ -2,14 +2,15 @@
 
 use std::fs;
 use std::future::pending;
-use std::path::PathBuf;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use x100_remote::standin::Standin;
+use x100_remote::standin::{Standin, quoted};
 use x100_remote::{
-    Address, Chunk, Directory, Ending, Found, Lifeline, Limit, OperationId, Outcome, Output, Run,
-    RunError, Ssh, Stream, Survivors, Target,
+    Address, Chunk, Directory, Ending, Found, Lifeline, Limit, OperationId, Outcome, Output,
+    Programs, Run, RunError, Ssh, Stream, Survivors, Target,
 };
 
 pub fn operation() -> OperationId {
@@ -115,6 +116,36 @@ pub async fn drop_once_heard(ssh: &Ssh, target: &Target, run: &Run, word: &str) 
     }
 }
 
+pub const STOPS_AT_ONCE: &str = "printf 'stop\\n'; cat";
+pub const BEATS_THEN_STOPS: &str = "printf 'beat\\nstop\\n'; cat";
+pub const ENDS_AT_ONCE: &str = "true";
+
+pub fn right_behind_the_script(folder: &Path, programs: &Programs, sends: &str) -> Programs {
+    let ssh = folder.join(format!("ssh-{}", operation()));
+    let real = quoted(&programs.ssh.display().to_string());
+    let script = format!(
+        "#!/bin/sh\nall=\"$*\"\ncase $all in *ibs=1*) ;; *) exec {real} \"$@\" ;; esac\n\
+         count=${{all##*ibs=1 count=}}\n\
+         {{ dd ibs=1 count=\"${{count%% *}}\" 2>/dev/null; {sends}; }} | {real} \"$@\"\n"
+    );
+    fs::write(&ssh, script).unwrap();
+    fs::set_permissions(&ssh, fs::Permissions::from_mode(0o755)).unwrap();
+    Programs {
+        ssh,
+        keyscan: programs.keyscan.clone(),
+    }
+}
+
+pub async fn ended_by_itself(look: impl Fn() -> Vec<String>) -> Vec<String> {
+    for _ in 0..60 {
+        if look().is_empty() {
+            return Vec::new();
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    look()
+}
+
 pub fn text_of(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
@@ -154,6 +185,19 @@ impl Mac {
 
     pub fn home(&self) -> PathBuf {
         self.standin.home()
+    }
+
+    pub fn alive_in(&self, names: &[&str]) -> Vec<String> {
+        let pids = names.iter().filter(|name| self.home().join(name).exists());
+        pids.map(|name| self.pid_in(name))
+            .filter(|pid| is_alive(pid))
+            .collect()
+    }
+
+    pub async fn until_there_is(&self, name: &str) {
+        while !self.home().join(name).exists() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
     }
 
     pub fn pid_in(&self, name: &str) -> String {

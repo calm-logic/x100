@@ -3,7 +3,7 @@ mod common;
 use std::process::Command;
 
 use common::*;
-use x100_remote::standin::Standin;
+use x100_remote::standin::{Standin, quoted};
 
 const PROCESSES: &str = include_str!("../src/remote/processes.sh");
 
@@ -32,8 +32,9 @@ fn shell(tools: &[(&str, &str)], script: &str) -> String {
     }
     let own = standin.tools().display().to_string();
     let path = format!("{own}:{}", std::env::var("PATH").unwrap());
+    let record = quoted(&folder.path().display().to_string());
     let output = Command::new("/bin/sh")
-        .args(["-c", &format!("{PROCESSES}\n{script}")])
+        .args(["-c", &format!("record={record}\n{PROCESSES}\n{script}")])
         .env("PATH", path)
         .output()
         .unwrap();
@@ -44,8 +45,8 @@ fn look(tools: &[(&str, &str)], known: &str, alive: &str) -> Look {
     let said = shell(
         tools,
         &format!(
-            "kill() {{ case ' {alive} ' in *\" $2 \"*) ;; *) return 1 ;; esac; }}\n\
-             export OWN=$$\nme=$$ base=1 holder=40 ours='{known}'\n\
+            "kill() {{ case ' -40 {alive} ' in *\" $2 \"*) ;; *) return 1 ;; esac; }}\n\
+             export OWN=$$\nme=$$ base=1 holder=40 group=40 ours='{known}'\n\
              if gather; then echo whole; else echo failed; fi\necho \"$ours\""
         ),
     );
@@ -180,8 +181,63 @@ fn one_that_died_is_let_go() {
 
 #[test]
 fn the_holder_is_told_from_one_whose_number_ends_like_its_own() {
-    let ends = "kill() { echo \"$@\"; }\nend_the_others() { left=0; }\nwrite_down() { :; }\n\
-                holder=40 ours='140:5 '\nend_it_all stopped\n\
-                echo then\nours='140:5 40:6 '\nend_it_all stopped";
+    let ends = "kill() { echo \"$@\"; }\n\
+                others_are_left() { left=0; ours='140:5 '; }\n\
+                left=0 holder=40 ours='140:5 '\nend_the_holder\n\
+                echo then\nours='140:5 40:6 '\nend_the_holder";
     assert_eq!(shell(&[], ends), "then\n-KILL 40\n");
+}
+
+#[test]
+fn nothing_is_counted_as_gone_while_the_holder_could_still_start_it() {
+    let looks = "kill() { [ \"$1\" = -0 ] || echo \"$@\"; [ \"$1 $2\" != '-TERM 50' ] || fifty=; }\nsleep() { :; }\n\
+                 ready_to_look() { :; }\ntries=3 holder=40 group=40 started=yes knows_all=yes look=0\n\
+                 gather() { look=$((look + 1)); case $look in 1) ours='40:1 ' ;; 2) ours='40:1 50:2 ' ;; \
+                 3) ours='50:2 ' fifty='50:2 ' ;; *) ours=$fifty ;; esac; }\n\
+                 end_it_all stopped\necho \"$word\"";
+    assert_eq!(
+        shell(&[], looks),
+        "-KILL 40\n-KILL 40\n-TERM 50\nover 0 stopped\n"
+    );
+}
+
+#[test]
+fn a_holder_that_will_not_die_leaves_the_count_unknown() {
+    let stays = "kill() { :; }\nsleep() { :; }\ngather() { ours='40:1 '; }\n\
+                 tries=3 holder=40 group=40 started=yes knows_all=yes\nend_it_all stopped\necho \"$word\"";
+    assert_eq!(shell(&[], stays), "over unknown stopped\n");
+}
+
+#[test]
+fn a_group_that_was_once_empty_is_never_searched_again() {
+    let known = format!("40:{}", started(90));
+    let gone = ORDINARY.replace("   40  OWN   40 S     01:30\n", "");
+    let script = |alive: &str| {
+        format!(
+            "kill() {{ [ {alive} = yes ]; }}\nexport OWN=$$\nme=$$ base=1 holder=40 group=40 ours='{known}'\n\
+             gather\nkill() {{ :; }}\ngather\necho $ours"
+        )
+    };
+    let tools = [("ps", prints(&gone))];
+    let tools: Vec<(&str, &str)> = tools.iter().map(|(n, t)| (*n, t.as_str())).collect();
+    assert_ne!(shell(&tools, &script("yes")), "\n");
+    assert_eq!(shell(&tools, &script("no")), "\n");
+}
+
+#[test]
+fn the_list_left_for_the_ticker_is_the_last_one_or_none() {
+    let table = prints(ORDINARY);
+    let leaves = "kill() { [ \"$2\" = -40 ]; }\nexport OWN=$$\nme=$$ base=1 holder=40 group=40 ours=40 knows_all=yes\n\
+                  gather\nread -r first rest <\"$record/list\"\necho \"$first:\" $rest\n\
+                  ours=\nchmod 500 \"$record\"\ngather\necho \"$(cat \"$record/list\")\"\nchmod 700 \"$record\"\n\
+                  knows_all= ours=40\nrm \"$record/list\"\ngather\n[ -e \"$record/list\" ] || echo none";
+    let said = shell(&[("ps", &table)], leaves);
+    let lines: Vec<&str> = said.lines().collect();
+    let mut listed: Vec<&str> = lines[0].split_ascii_whitespace().collect();
+    listed.sort();
+    let mut all = each(&[(40, 90), (41, 89), (42, 88), (43, 87), (44, 86)]);
+    all.insert(0, "40:".to_owned());
+    all.sort();
+    assert_eq!(listed, all);
+    assert_eq!(lines[1..], ["", "none"]);
 }

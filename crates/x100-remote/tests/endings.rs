@@ -4,7 +4,7 @@ use std::fs;
 use std::time::{Duration, Instant};
 
 use common::*;
-use x100_remote::{Found, NotRun, Outcome, RunError};
+use x100_remote::{Ending, Found, NotRun, Outcome, RunError, Ssh, Survivors};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_process_in_a_group_of_its_own_is_ended_too() {
@@ -246,7 +246,10 @@ async fn an_end_that_cannot_be_checked_says_so_and_is_made_good_later() {
     let (ending, _) = ended.unwrap();
     assert_eq!(ending.outcome, Outcome::TimedOut);
     assert!(alive, "a process was signalled without a look");
-    assert!(ending.to_string().contains("could not be read"), "{ending}");
+    assert!(
+        ending.to_string().contains("could not all be checked"),
+        "{ending}"
+    );
     assert_eq!(left, Vec::<&String>::new());
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert_eq!(
@@ -361,4 +364,231 @@ async fn one_runs_processes_never_end_another_runs() {
     assert!(unharmed, "the other run's holder was ended");
     assert_eq!(left, Vec::<String>::new());
     assert_eq!(ended.unwrap().0, Outcome::Unwatched);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reason_to_end_that_comes_before_the_holder_still_ends_the_command() {
+    for (sends, why) in [
+        (STOPS_AT_ONCE, Outcome::Stopped),
+        (BEATS_THEN_STOPS, Outcome::Stopped),
+        (ENDS_AT_ONCE, Outcome::LinkDropped),
+    ] {
+        for perl in ["", "sleep 1; "] {
+            let mac = Mac::new().await;
+            mac.standin
+                .replace_tool("perl", &format!("{perl}exec /usr/bin/perl \"$@\""));
+            let programs =
+                right_behind_the_script(mac.folder.path(), &mac.standin.programs(), sends);
+            let ssh = Ssh::open(&mac.folder.path().join("data"))
+                .unwrap()
+                .with_programs(programs);
+            let long = command(&format!("{LEAVES_A_CHILD} sleep 300"));
+            let ended = run(&ssh, &mac.target, &long).await;
+            let left = ended_by_itself(|| marked(&long.operation)).await;
+            let alive = mac.alive_in(&["own", "child"]);
+            for pid in alive.iter().chain(&left) {
+                let _ = std::process::Command::new("kill")
+                    .args(["-9", pid])
+                    .status();
+            }
+            assert_eq!((&alive, &left), (&vec![], &vec![]), "{sends} {perl}");
+            assert_eq!(ended.unwrap().0, why, "{sends} {perl}");
+            assert_eq!(
+                mac.ssh.find(&mac.target, &long.operation).await.unwrap(),
+                ended_as(why),
+                "{sends} {perl}"
+            );
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_command_stopped_before_it_starts_never_starts() {
+    let mac = Mac::new().await;
+    fs::write(mac.home().join(".profile"), "touch asked; sleep 2\n").unwrap();
+    let late = command("touch ran; sleep 300");
+    let mut unheard = |_: x100_remote::Chunk<'_>| {};
+    let stop = mac.until_there_is("asked");
+    let ended = mac.ssh.run(&mac.target, &late, &mut unheard, stop).await;
+    assert_eq!(whole(ended.unwrap().0), Outcome::Stopped);
+    assert!(!mac.home().join("ran").exists());
+    let left = ended_by_itself(|| marked(&late.operation)).await;
+    assert_eq!(left, Vec::<String>::new());
+}
+
+const ORPHAN_IN_ITS_OWN_GROUP: &str = "(perl -e 'setpgrp(0, 0); exec \"sleep\", \"290\"' & \
+                                       echo $! >child; sleep 2); echo $$ >own; sleep 2;";
+
+async fn until_ended(mac: &Mac) -> Vec<String> {
+    let left = ended_by_itself(|| mac.alive_in(&["own", "child"])).await;
+    for pid in &left {
+        kill(pid);
+    }
+    left
+}
+
+async fn found_once_counted(mac: &Mac, run: &x100_remote::Run) -> Found {
+    let uncounted = |found: &Found| matches!(found, Found::Over(ending) if ending.survivors == Survivors::Unknown);
+    let mut found = over(&mac.ssh, &mac.target, &run.operation).await;
+    for _ in 0..20 {
+        if !uncounted(&found) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        found = over(&mac.ssh, &mac.target, &run.operation).await;
+    }
+    found
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_ticker_ends_what_the_killed_supervisor_had_found() {
+    let mac = Mac::with(QUICK).await;
+    let long = command(&format!("{ORPHAN_IN_ITS_OWN_GROUP} touch ready; sleep 300"));
+    let kills = async {
+        mac.until_there_is("ready").await;
+        kill(&x100s_own(|| marked(&long.operation)).await[SUPERVISOR]);
+    };
+    let (ended, ()) = tokio::join!(run(&mac.ssh, &mac.target, &long), kills);
+    assert_eq!(until_ended(&mac).await, Vec::<String>::new());
+    assert_eq!(ended.unwrap().0, Outcome::Unwatched);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_unknown_count_becomes_a_number_only_once_everything_found_is_ended() {
+    for (last, why) in [
+        ("sleep 300", Outcome::TimedOut),
+        ("kill -9 $PPID; sleep 300", Outcome::Unwatched),
+    ] {
+        let mac = Mac::new().await;
+        mac.standin.replace_tool("ps", &format!("{LOOKS}exit 1"));
+        let mut long = command(&format!("{ORPHAN_IN_ITS_OWN_GROUP} touch broken; {last}"));
+        long.limit = seconds(6);
+        let mut unheard = |_: x100_remote::Chunk<'_>| {};
+        let never = std::future::pending();
+        let ended = mac.ssh.run(&mac.target, &long, &mut unheard, never).await;
+        let alive = mac.alive_in(&["own", "child"]).len();
+        fs::remove_file(mac.home().join("broken")).unwrap();
+        let left = until_ended(&mac).await;
+        assert_eq!((alive, left), (2, vec![]), "{last}");
+        let unknown = Ending {
+            outcome: why,
+            survivors: Survivors::Unknown,
+        };
+        assert_eq!(ended.unwrap().0, unknown, "{last}");
+        assert_eq!(found_once_counted(&mac, &long).await, ended_as(why));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_ticker_that_was_left_no_list_gives_no_count() {
+    let mac = Mac::with(QUICK).await;
+    let long = command(&format!(
+        "{ORPHAN_IN_ITS_OWN_GROUP} rm -rf .x100-remote; touch ready; sleep 300"
+    ));
+    let kills = async {
+        mac.until_there_is("ready").await;
+        kill(&x100s_own(|| marked(&long.operation)).await[SUPERVISOR]);
+    };
+    let mut unheard = |_: x100_remote::Chunk<'_>| {};
+    let never = std::future::pending();
+    let run = mac.ssh.run(&mac.target, &long, &mut unheard, never);
+    let (ended, ()) = tokio::join!(run, kills);
+    let own = ended_by_itself(|| mac.alive_in(&["own"])).await;
+    let child = mac.alive_in(&["child"]);
+    for pid in own.iter().chain(&child) {
+        kill(pid);
+    }
+    assert_eq!(own, Vec::<String>::new());
+    assert_eq!(
+        child.len(),
+        1,
+        "the test needs a process that cannot be found"
+    );
+    assert_eq!(
+        ended.unwrap().0,
+        Ending {
+            outcome: Outcome::Unwatched,
+            survivors: Survivors::Unknown,
+        }
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_second_start_never_says_that_a_command_still_running_did_not_run() {
+    for (removes, answer) in [
+        ("rm -rf .x100-remote; touch broken", RunError::Unchecked),
+        (
+            "rm -rf .x100-remote; touch .x100-remote",
+            RunError::AlreadyStarted,
+        ),
+    ] {
+        let mac = Mac::new().await;
+        mac.standin.replace_tool("ps", &format!("{LOOKS}exit 1"));
+        let once = command(&format!(
+            "echo ran >>runs; {removes}; touch ready; while [ ! -e go ]; do sleep 0.1; done"
+        ));
+        let second = async {
+            mac.until_there_is("ready").await;
+            let second = run(&mac.ssh, &mac.target, &once).await;
+            let _ = fs::remove_file(mac.home().join("broken"));
+            fs::write(mac.home().join("go"), "").unwrap();
+            second
+        };
+        let (first, second) = tokio::join!(run(&mac.ssh, &mac.target, &once), second);
+        assert_eq!(first.unwrap().0, Outcome::Exited(0), "{removes}");
+        let runs = fs::read_to_string(mac.home().join("runs")).unwrap();
+        assert_eq!(runs, "ran\n", "{removes}");
+        assert_eq!(second, Err(answer), "{removes}");
+    }
+}
+
+const SHOWS_THE_HOLDER_ALONE: &str = "case \"$*\" in *-A*etime=*) ;; *) exec /bin/ps \"$@\" ;; esac\n\
+    holder=$(/bin/ps -A -ww -o pid= -o pgid= -o args= |\n\
+      awk -v mark=\"x100-remote:$(cat \"$HOME/operation\");holder\" '$1 == $2 && index($0, mark) { print $1; exit }')\n\
+    /bin/ps \"$@\" | awk -v holder=\"${holder:-none}\" '$3 != holder || $1 == holder'";
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_command_that_starts_after_the_last_look_is_not_counted_as_gone() {
+    let mac = Mac::new().await;
+    mac.standin.replace_tool("ps", SHOWS_THE_HOLDER_ALONE);
+    let long = command(&format!("{LEAVES_A_CHILD} sleep 300"));
+    fs::write(mac.home().join("operation"), long.operation.as_str()).unwrap();
+    let ended = run_until_heard(&mac.ssh, &mac.target, &long, "ready").await;
+    let left = mac.alive_in(&["own", "child"]);
+    for pid in &left {
+        kill(pid);
+    }
+    assert_eq!(left, Vec::<String>::new());
+    assert_eq!(ended.unwrap().0, Outcome::Stopped);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_holder_no_one_waits_for_any_more_starts_nothing() {
+    let mac = Mac::new().await;
+    mac.standin.replace_tool(
+        "perl",
+        "echo $PPID >launcher.new; mv launcher.new launcher; sleep 16; touch late; exec /usr/bin/perl \"$@\"",
+    );
+    let long = command("echo $$ >own; sleep 300");
+    let kills = async {
+        mac.until_there_is("launcher").await;
+        kill(&mac.pid_in("launcher"));
+    };
+    let mut unheard = |_: x100_remote::Chunk<'_>| {};
+    let never = std::future::pending();
+    let run = mac.ssh.run(&mac.target, &long, &mut unheard, never);
+    let (ended, ()) = tokio::join!(run, kills);
+    mac.until_there_is("late").await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let left = ended_by_itself(|| marked(&long.operation)).await;
+    for pid in left.iter().chain(&mac.alive_in(&["own"])) {
+        kill(pid);
+    }
+    assert_eq!(left, Vec::<String>::new());
+    assert!(!mac.home().join("own").exists());
+    let unknown = Ending {
+        outcome: Outcome::Unwatched,
+        survivors: Survivors::Unknown,
+    };
+    assert_eq!(ended.unwrap().0, unknown);
 }

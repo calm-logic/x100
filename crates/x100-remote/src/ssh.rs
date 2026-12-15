@@ -531,8 +531,10 @@ fn how_it_ended(heard: Heard) -> Result<(Ending, Output), RunError> {
         }
         return Err(lost(heard));
     };
-    if word == "already-started" {
-        return Err(RunError::AlreadyStarted);
+    match word.as_str() {
+        "already-started" => return Err(RunError::AlreadyStarted),
+        "unchecked" => return Err(RunError::Unchecked),
+        _ => {}
     }
     match Found::from_word(word) {
         Found::Over(ending) => Ok((ending, heard.output)),

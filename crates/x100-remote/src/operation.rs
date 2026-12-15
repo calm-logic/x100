@@ -179,7 +179,7 @@ impl fmt::Display for Ending {
         match self.survivors {
             Survivors::Counted(0) => Ok(()),
             Survivors::Unknown => f.write_str(
-                ", but the machine's list of processes could not be read, so what it started may still run there",
+                ", but the processes it started could not all be checked there, so some may still run",
             ),
             Survivors::Counted(left) => write!(
                 f,
@@ -219,6 +219,11 @@ pub enum RunError {
         "this operation was started before and is never started twice, so look up how that run ended"
     )]
     AlreadyStarted,
+    #[error(
+        "the machine's list of processes could not be read, so nothing was started now, and whether an earlier start of \
+         this operation still runs there is not known"
+    )]
+    Unchecked,
     #[error("the link was lost, so how the command ended is not known yet: {said}")]
     Lost { said: String, output: Output },
 }

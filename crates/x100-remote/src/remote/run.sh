@@ -30,18 +30,20 @@ find_my_holder() {
 }
 
 take_over() {
-  left=unknown
+  started=yes left=unknown why= knows_all= holder=
+  [ -s "$record/list" ] && read -r holder ours <"$record/list" && knows_all=yes
+  group=$holder
   while [ "$left" = unknown ]; do
-    why=
     [ -s "$record/over" ] && read -r _ left why <"$record/over"
     [ "$left" = unknown ] || return
-    holder=$(find_my_holder)
-    [ "$holder" = none ] && return
-    if [ -n "$holder" ]; then
-      ready_to_look
-      ours=$holder
-      end_it_all "${why:-unwatched}"
+    ready_to_look
+    if [ -n "$knows_all" ]; then
+      base=1
+    else
+      holder=$(find_my_holder) ours=$holder group=$holder
     fi
+    [ "$holder" = none ] && return
+    [ -z "$holder" ] || end_it_all "${why:-unwatched}"
     sleep 1 || return
   done
 }
@@ -60,6 +62,10 @@ all_are_alive() {
   done
 }
 
+it_ends_by() {
+  why=${why:-$1}
+}
+
 count_the_tick() {
   now=${1:-$last}
   step=$((now - last))
@@ -69,37 +75,47 @@ count_the_tick() {
   elapsed=$((elapsed + step))
   quiet=$((quiet + 1))
   if [ -e "$record/end" ]; then
-    why=stopped
+    it_ends_by stopped
   elif [ "$elapsed" -ge "$limit" ]; then
-    why=timeout
+    it_ends_by timeout
   elif [ "$quiet" -ge "$silence" ]; then
-    why=link
+    it_ends_by link
   else
-    why=$ended
+    it_ends_by "$ended"
   fi
 }
 
 hear_why_it_ends() {
-  helpers= holder= ours= ended= why= elapsed=0 quiet=0 last=$(date +%s)
-  while [ -z "$why" ]; do
-    read -r event value || why=unwatched
+  helpers= holder= ours= group= ended= why= started= knows_all= elapsed=0 quiet=0 last=$(date +%s)
+  until [ -n "$why" ] && [ -n "$holder" ]; do
+    if ! read -r event value; then
+      it_ends_by unwatched
+      return
+    fi
     case $event in
       helper) helpers="$helpers $value" ;;
-      holder) holder=$value ours=$value ;;
-      starts) elapsed=0 ;;
+      holder) holder=$value ours=$value group=$value knows_all=yes ;;
+      starts) elapsed=0 started=yes ;;
       beat) quiet=0 ;;
-      stop) why=stopped ;;
+      stop) it_ends_by stopped ;;
       tick) count_the_tick "$value" ;;
-      exit) if [ "$value" = 141 ]; then ended="exit 141"; else why="exit $value"; fi ;;
-      link) if all_are_alive $$; then why=link; else why=unwatched; fi ;;
+      exit) if [ "$value" = 141 ]; then ended="exit 141"; else it_ends_by "exit $value"; fi ;;
+      link) if all_are_alive $$; then it_ends_by link; else it_ends_by unwatched; fi ;;
       gone)
+        if [ -z "$holder" ]; then
+          why=no-group
+          return
+        fi
         [ "$ours" = "$holder" ] && ours=
-        if [ -n "$holder" ]; then why=unwatched; else why=no-group; fi
+        it_ends_by unwatched
         ;;
     esac
-    [ -z "$why" ] || return
-    all_are_alive $$ $helpers || { [ -z "$holder" ] && [ "$elapsed" -lt 10 ]; } || why=unwatched
-    [ -z "$holder" ] || gather
+    if ! all_are_alive $$ $helpers; then
+      [ -n "$holder" ] || [ "$elapsed" -ge 10 ] || continue
+      it_ends_by unwatched
+      return
+    fi
+    [ -z "$holder" ] || [ -n "$why" ] || gather
   done
 }
 
@@ -116,14 +132,15 @@ supervise() {
 }
 
 start() {
-  trap : HUP INT QUIT ABRT ALRM TERM USR1 USR2
+  trap : HUP INT QUIT ABRT ALRM TERM USR1 USR2 PIPE
   echo "helper $(exec /bin/sh -c 'echo $PPID')"
   (on_its_own; listen <&5 3>&- 4>&- 5<&-) &
   echo "helper $!"
   (on_its_own; tick 3>&- 4>&- 5<&-) &
-  echo "helper $!"
+  ticker=$!
+  echo "helper $ticker"
   in_its_own_group /bin/sh -c "$hold" "${marker}holder $$ " "$command" 5<&-
-  echo gone
+  echo gone || wait "$ticker"
 }
 
 begin
@@ -135,13 +152,13 @@ if ! mkdir "$record"; then
   [ -e "$record/barred" ] || sleep 1
   [ -e "$record/barred" ] && finish barred
   [ -d "$record" ] && finish already-started
-  finish no-record
 fi
 if ! read_the_table; then
   rmdir "$record"
-  finish no-group
+  finish unchecked
 fi
 case $table in *"${marker}holder"*) finish already-started ;; esac
+[ -d "$record" ] || finish no-record
 umask "$mask"
 case $directory in
   /*) ;;
