@@ -101,12 +101,7 @@ fn a_merge_is_reviewed_commented_on_sent_back_and_approved_in_the_terminal() {
     let question = run
         .client
         .project(project)
-        .and_then(|p| {
-            p.chat().iter().rev().find_map(|e| match e.item {
-                x100_core::fold::ChatItem::Message(m) => Some(m),
-                _ => None,
-            })
-        })
+        .and_then(|p| p.open_questions().next().map(|q| q.message.id))
         .expect("the project lead's question");
     run.rt
         .block_on(client.send_chat(project, "Go ahead", vec![], Some(question)))

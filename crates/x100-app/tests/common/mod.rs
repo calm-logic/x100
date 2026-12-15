@@ -583,10 +583,7 @@ fn held_merge_with(script: &str) -> (Run, Client, ProjectId, x100_core::id::Task
             .wait_for(WAIT, |s| {
                 let p = s.projects.get(&project)?;
                 p.agent(p.project()?.lead)?.waits.values().next()?;
-                p.chat().iter().rev().find_map(|e| match e.item {
-                    x100_core::fold::ChatItem::Message(m) => Some(m),
-                    _ => None,
-                })
+                p.open_questions().next().map(|q| q.message.id)
             })
             .await
             .expect("the project lead asks to be told to go");
