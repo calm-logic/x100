@@ -120,15 +120,73 @@ fn what_the_lead_writes_once_it_turns_to_a_reflection_answers_no_message_before_
 }
 
 #[test]
-fn what_follows_the_report_on_a_reflection_answers_no_message_given_with_it() {
+fn what_follows_the_report_on_a_reflection_answers_no_message_and_what_came_before_does() {
     let (mut b, lead, f) = lead_at_rest();
     let reflection = reflects(&mut b, &f);
+    b.turn(lead, 1_000, |_| {});
     b.builder_says("What colour is the footer?", None);
     b.turn(lead, 1_000, |b| {
         let before = head(b);
         b.report(lead, reflection, "Nothing to change.");
         assert_eq!(b.state().lead_answers(head(b), None), None);
         assert_eq!(b.state().lead_answers(before, None), Some(before));
+        assert!(b.state().lead_ends_reflecting());
+    });
+}
+
+fn waiting(b: &LogBuilder, f: &Fernleaf) -> Vec<InboxItemId> {
+    let lead = b.state().agent(f.lead).expect("the project lead");
+    lead.inbox.waiting().collect()
+}
+
+#[test]
+fn a_message_and_a_reflection_are_never_taken_together_however_often_the_turn_is_lost() {
+    let (mut b, lead, f) = lead_at_rest();
+    let reflection = reflects(&mut b, &f);
+    b.turn(lead, 1_000, |_| {});
+    b.builder_says("What colour is the footer?", None);
+    let public = waiting(&b, &f);
+    let what = InboxItem::Comment {
+        on: Target::Task(reflection),
+        comment: CommentId::from_u128(1),
+    };
+    let private = vec![b.deliver(f.lead, what)];
+    for _ in 0..2 {
+        let both = waiting(&b, &f);
+        assert_eq!(both.len(), public.len() + private.len());
+        let given = b.state().taken_at_a_start(f.lead, both);
+        assert_eq!(given, public);
+        let event = LeaseEvent::TurnStarted { given };
+        b.push(Actor::Daemon, ProjectEvent::Lease { lease: lead, event });
+        let left = waiting(&b, &f);
+        assert_eq!(left, private);
+        assert!(b.state().taken_in_a_turn(f.lead, left).is_empty());
+        let event = LeaseEvent::TurnInterrupted;
+        b.push(Actor::Daemon, ProjectEvent::Lease { lease: lead, event });
+    }
+    let given = waiting(&b, &f);
+    let event = LeaseEvent::TurnStarted { given };
+    b.push(Actor::Daemon, ProjectEvent::Lease { lease: lead, event });
+    assert_eq!(
+        b.state().lead_answers(head(&b), None),
+        None,
+        "a turn that was given both is private"
+    );
+}
+
+#[test]
+fn in_a_turn_on_a_reflection_a_message_waits_for_the_next_one() {
+    let (mut b, lead, f) = lead_at_rest();
+    reflects(&mut b, &f);
+    b.turn(lead, 1_000, |b| {
+        b.builder_says("What colour is the footer?", None);
+        let asked = waiting(b, &f);
+        assert!(b.state().taken_in_a_turn(f.lead, asked).is_empty());
+    });
+    let asked = waiting(&b, &f);
+    assert_eq!(b.state().taken_at_a_start(f.lead, asked.clone()), asked);
+    b.turn(lead, 1_000, |b| {
+        assert_eq!(b.state().lead_answers(head(b), None), Some(head(b)));
     });
 }
 

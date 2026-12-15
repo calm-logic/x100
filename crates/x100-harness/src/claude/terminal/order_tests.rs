@@ -126,11 +126,14 @@ fn shown(out: &ConnectionOutput) -> Option<String> {
 #[test]
 fn text_the_session_file_shows_after_its_calls_hook_still_stands_before_the_call() {
     let mut s = Session::new();
+    assert!(s.claude.settled());
     s.hook("PreToolUse", "a");
     s.says("The footer is blue.");
     s.waits(1);
+    assert!(!s.claude.settled(), "the file does not show the call yet");
     s.calls("a");
     s.waits(1);
+    assert!(s.claude.settled());
     s.hook("PostToolUse", "a");
     s.says("Anything else?");
     s.hook("Stop", "");

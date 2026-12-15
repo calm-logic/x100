@@ -12,7 +12,7 @@ use x100_core::party::Actor;
 use x100_core::project::SettingChange;
 use x100_core::run::LeaseState;
 use x100_core::task::TaskState;
-use x100_core::thread::{ItemBody, ThreadItem, ThreadKind};
+use x100_core::thread::{InputKind, ItemBody, ThreadItem, ThreadKind};
 use x100_core::time::Clock;
 use x100_core::tool::ToolCall;
 use x100_store::ItemFilter;
@@ -752,6 +752,83 @@ async fn the_approval_of_a_reflections_report_lets_nothing_private_out() {
         .unwrap();
     wrote(&w, "Private: the cache skill is wrong.").await;
     w.settle().await;
+    assert_nothing_private(&w);
+    w.orch.shutdown().await;
+}
+
+fn inputs(w: &World) -> Vec<String> {
+    let found = rows(w, ThreadKind::Run).into_iter();
+    found
+        .filter(|r| r.agent_id == Some(w.lead))
+        .filter_map(|r| match r.body {
+            ItemBody::Input { kind, text, .. } if kind != InputKind::InitialContext => Some(text),
+            _ => None,
+        })
+        .collect()
+}
+
+async fn reflects_behind_a_message(w: &World, words: &str) {
+    w.say("Say hello.").await;
+    w.until("the project lead works", |s| working(s, w.lead).is_some())
+        .await;
+    w.say(words).await;
+    w.orch.reflect(w.project).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_redone_beside_a_reflection_never_shares_its_turn() {
+    let w = world(&[
+        on("You were cut off", &[&say("Blue it is.")]),
+        on("Say hello.", &["{ sleep_ms = 1500 }", &say("Hello.")]),
+        on("Make it blue.", &[&say("Blue it is."), "{ crash = 3 }"]),
+        on(
+            "Reflection: ",
+            &[&private("the cache skill is wrong."), REFLECTED],
+        ),
+    ])
+    .await;
+    reflects_behind_a_message(&w, "Make it blue.").await;
+    w.until("the reflection is over", |s| {
+        !s.reflections().is_empty() && s.open_reflection().is_none() && quiet(s)
+    })
+    .await;
+    assert_eq!(bodies(&w), ["Hello.", "Blue it is."]);
+    assert_nothing_private(&w);
+    let inputs = inputs(&w);
+    let with = |text: &str| inputs.iter().filter(|i| i.contains(text)).count();
+    assert!(with("Make it blue.") >= 2, "{inputs:#?}");
+    assert!(with("Reflection: ") >= 1, "{inputs:#?}");
+    let mixed = |i: &String| i.contains("Make it blue.") && i.contains("Reflection: ");
+    assert!(!inputs.iter().any(mixed), "{inputs:#?}");
+    w.orch.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_answer_before_the_report_on_a_reflection_is_sent_and_the_words_after_it_are_not() {
+    let w = world(&[
+        on(
+            "Make it blue.",
+            &[&say("Blue it is."), REPORT, &private("reflected.")],
+        ),
+        on(
+            "Reflection: ",
+            &["{ sleep_ms = 1500 }", &private("looking back.")],
+        ),
+        on(
+            "neither reported nor waited on",
+            &[&private("done already.")],
+        ),
+    ])
+    .await;
+    w.orch.reflect(w.project).await.unwrap();
+    w.until("the project lead reflects", |s| {
+        s.open_reflection().is_some() && working(s, w.lead).is_some()
+    })
+    .await;
+    w.say("Make it blue.").await;
+    wrote(&w, "Private: reflected.").await;
+    w.settle().await;
+    assert_eq!(bodies(&w), ["Blue it is."]);
     assert_nothing_private(&w);
     w.orch.shutdown().await;
 }

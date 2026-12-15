@@ -358,7 +358,10 @@ impl Actor_ {
                     Some(Cmd::Resize(size, ack)) => {
                         let _ = ack.send(control.resize(size).await.is_ok());
                     }
-                    Some(Cmd::CaughtUp { ack }) => {
+                    Some(Cmd::CaughtUp { settled, ack }) => {
+                        if settled {
+                            control.settled().await;
+                        }
                         if let Some(exit) = self.catch_up(&control, &mut handle, msgs).await {
                             return exit;
                         }
@@ -376,9 +379,6 @@ impl Actor_ {
                     Some(out) => {
                         if let Some(exit) = self.take(&control, out, msgs).await {
                             return exit;
-                        }
-                        if !handle.has_next() {
-                            self.say_what_waited().await;
                         }
                     }
                     None => return self.fail(Failure::StreamBroke).await,

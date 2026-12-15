@@ -82,6 +82,7 @@ struct Supervisor {
     tools: HashSet<String>,
     last_activity: Timestamp,
     wake_at: Option<Instant>,
+    settling: Vec<oneshot::Sender<()>>,
     chunks: u64,
 }
 
@@ -140,6 +141,7 @@ pub(crate) async fn launch(
         tools: HashSet::new(),
         last_activity: now,
         wake_at: None,
+        settling: Vec::new(),
         chunks: 0,
     };
     tokio::spawn(supervisor.run(commands_rx, replies_rx));
@@ -201,6 +203,7 @@ impl Supervisor {
                     self.apply(fx)
                 },
             };
+            self.tell_settled();
         }
         self.finish(end.expect("the loop ends with an end")).await;
     }
@@ -384,6 +387,11 @@ impl Supervisor {
                 let _ = reply.send(end.is_some());
                 end
             }
+            Command::Settled(reply) => {
+                let ended = self.read_what_waits().await;
+                self.settling.push(reply);
+                ended
+            }
             Command::LastWords(reply) => {
                 let ended = self.read_what_waits().await;
                 let closed = self.last_words();
@@ -391,6 +399,15 @@ impl Supervisor {
                 ended.or(closed)
             }
             Command::Stop(reply) => Some(End::Stopped(Some(reply))),
+        }
+    }
+
+    fn tell_settled(&mut self) {
+        if !self.protocol.settled() {
+            return;
+        }
+        for reply in self.settling.drain(..) {
+            let _ = reply.send(());
         }
     }
 

@@ -46,6 +46,7 @@ pub(crate) enum Ctl {
     },
     CaughtUp {
         lease: Lease,
+        settled: bool,
         ack: oneshot::Sender<()>,
     },
     Halt {
@@ -352,8 +353,9 @@ impl Loop {
                     Ctl::Interrupt { agent, task, ack } => self.interrupt(agent, task, ack),
                     Ctl::CaughtUp {
                         lease,
+                        settled,
                         ack,
-                    } => self.caught_up(lease, ack),
+                    } => self.caught_up(lease, settled, ack),
                     Ctl::Halt { agents, ack } => self.halt(agents.as_deref(), ack),
                     Ctl::Fired { job, at, ack } => {
                         self.fired(job, at).await;

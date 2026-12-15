@@ -7,9 +7,7 @@ mod turn;
 
 pub(crate) use end::{Exit, checkpoint_since, checkpointed};
 pub(crate) use lifecycle::run;
-#[cfg(test)]
-pub(crate) use prose::Words;
-pub(crate) use prose::{Block, cut_off_after};
+pub(crate) use prose::{Block, Words, cut_off_after};
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -49,6 +47,7 @@ pub(crate) enum Cmd {
     Resize(Size, oneshot::Sender<bool>),
     Interrupt(oneshot::Sender<bool>),
     CaughtUp {
+        settled: bool,
         ack: oneshot::Sender<()>,
     },
 }

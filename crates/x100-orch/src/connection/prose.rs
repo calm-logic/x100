@@ -20,6 +20,7 @@ pub(crate) struct Words {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Block {
     pub words: Vec<Words>,
+    pub earlier: Vec<Vec<Words>>,
     pub waits_before: Option<usize>,
 }
 
@@ -32,6 +33,7 @@ struct WaitRow {
 #[derive(Debug, Default)]
 pub(crate) struct Prose {
     words: Vec<Words>,
+    earlier: Vec<Vec<Words>>,
     unfinished: bool,
     called: bool,
     calls: HashSet<String>,
@@ -103,8 +105,8 @@ impl Prose {
     }
 
     fn wrote(&mut self, row: &ThreadItem, text: &str) {
-        if std::mem::take(&mut self.called) {
-            self.words.clear();
+        if std::mem::take(&mut self.called) && !self.words.is_empty() {
+            self.earlier.push(std::mem::take(&mut self.words));
         }
         self.unfinished = row.streaming;
         if !row.streaming && !text.trim().is_empty() {
@@ -128,6 +130,7 @@ impl Prose {
         let words = std::mem::take(&mut self.words);
         Block {
             words: if self.unfinished { Vec::new() } else { words },
+            earlier: std::mem::take(&mut self.earlier),
             waits_before: Some(self.waits),
         }
     }
@@ -341,6 +344,20 @@ mod tests {
                 (Some(1), vec!["Three.".to_owned()])
             ]
         );
+    }
+
+    #[test]
+    fn the_blocks_a_later_one_replaced_are_kept_until_a_wait_takes_them() {
+        let rows = [text("One."), call("task"), result(), text("Two.")];
+        let mut prose = Prose::default();
+        for row in &rows {
+            prose.saw(row, &[]);
+        }
+        let block = prose.cut_off();
+        let earlier: Vec<&str> = block.earlier[0].iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(earlier, ["One."]);
+        assert_eq!(texts(block), ["Two."]);
+        assert!(prose.cut_off().earlier.is_empty());
     }
 
     #[test]

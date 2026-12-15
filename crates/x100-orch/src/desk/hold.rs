@@ -98,6 +98,13 @@ impl Desk {
             if past {
                 break Held::OverShare;
             }
+            if ctx
+                .store
+                .log
+                .with_state(|s| something_is_for_another_turn(s, agent))
+            {
+                break Held::EndTurn;
+            }
             match self
                 .take(&ctx, (agent, lease, turn), task, Take::Everything)
                 .await
@@ -208,10 +215,11 @@ impl Desk {
             if which == Take::Everything && !a.inbox.has_waking_item() {
                 return Vec::new();
             }
-            a.inbox
-                .waiting()
+            let waiting = a.inbox.waiting();
+            let wanted = waiting
                 .filter(|i| which == Take::Everything || is_steer(s, agent, a.items.get(i)))
-                .collect()
+                .collect();
+            s.taken_in_a_turn(agent, wanted)
         };
         let items = ctx.store.log.with_state(pick);
         if items.is_empty() {
@@ -313,6 +321,14 @@ impl Desk {
 enum Take {
     Everything,
     Steers,
+}
+
+fn something_is_for_another_turn(s: &ProjectState, agent: AgentId) -> bool {
+    let Some(a) = s.agent(agent).filter(|_| !s.is_paused()) else {
+        return false;
+    };
+    let waking: Vec<InboxItemId> = a.inbox.waiting().filter(|i| a.inbox.wakes(*i)).collect();
+    s.taken_in_a_turn(agent, waking.clone()) != waking
 }
 
 fn is_steer(s: &ProjectState, agent: AgentId, item: Option<&InboxItem>) -> bool {
