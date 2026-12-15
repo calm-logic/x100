@@ -16,8 +16,8 @@ mod runs;
 pub use fold::{Fold, folded, stands_alone, summary};
 
 pub use group::{
-    Group, Kind, Part, call_input, call_line, call_output, clip_chars, first_line, kind, notable,
-    one_line, outcome_line,
+    FileRead, Group, Kind, Part, call_input, call_line, call_output, clip_chars, first_line, kind,
+    notable, one_line, outcome_line,
 };
 pub(crate) use runs::run_title;
 pub use runs::{

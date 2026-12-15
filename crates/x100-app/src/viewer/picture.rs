@@ -102,7 +102,7 @@ pub fn gif(name: &str, bytes: &[u8], shared: Option<Arc<Image>>) -> Result<Pictu
 }
 
 fn svg(name: &str, bytes: &[u8]) -> Result<Picture, String> {
-    let tree = resvg::usvg::Tree::from_data(bytes, &resvg::usvg::Options::default())
+    let tree = resvg::usvg::Tree::from_data_nested(bytes, &resvg::usvg::Options::default())
         .map_err(|e| format!("could not read {name}: {e}"))?;
     let size = tree.size();
     let scale = SVG_SCALE.min(LARGEST as f32 / size.width().max(size.height()).max(1.));
@@ -145,5 +145,20 @@ mod tests {
         let s = decode("box.svg", "image/svg+xml", svg).unwrap();
         assert_eq!((s.width, s.height), (20, 10));
         assert!(decode("bad.png", "image/png", b"nope").is_err());
+    }
+
+    #[test]
+    fn an_svg_preview_does_not_read_an_external_image() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = dir.path().join("outside.png");
+        image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 0, 0, 255]))
+            .save(&outside)
+            .unwrap();
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><image href="{}" width="2" height="2"/></svg>"#,
+            outside.display(),
+        );
+        let picture = decode("preview.svg", "image/svg+xml", svg.as_bytes()).unwrap();
+        assert!(picture.image.as_bytes(0).unwrap().iter().all(|&b| b == 0));
     }
 }

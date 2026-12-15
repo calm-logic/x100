@@ -1,4 +1,5 @@
 use serde_json::Value;
+use x100_core::id::{EvidenceId, FileId};
 use x100_core::thread::{ActionBlock, Step, Tool};
 use x100_core::time::Timestamp;
 
@@ -93,9 +94,8 @@ pub fn kind(tool: &str) -> Kind {
         | "commandExecution" | "command_execution" | "execute_command" | "BashOutput" => {
             Kind::Command
         }
-        "Read" | "read_file" | "view_file" | "LS" | "list_dir" | "list_directory" | "readFile" => {
-            Kind::Read
-        }
+        "Read" | "read_file" | "view_file" | "view_image" | "LS" | "list_dir"
+        | "list_directory" | "readFile" => Kind::Read,
         "Grep" | "Glob" | "grep_search" | "find_by_name" | "WebSearch" | "WebFetch"
         | "search_files" | "codebase_search" => Kind::Search,
         _ => Kind::Other,
@@ -107,6 +107,10 @@ fn short_name(tool: &str) -> &str {
 }
 
 impl Group {
+    pub fn file_reads(&self) -> impl Iterator<Item = FileRead> + '_ {
+        self.parts.iter().filter_map(file_read)
+    }
+
     pub fn tools(&self) -> impl Iterator<Item = &Tool> {
         self.parts.iter().filter_map(|p| match p {
             Part::Call { tool, .. } => Some(tool),
@@ -240,6 +244,65 @@ impl Group {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileRead {
+    Path { path: String, image: bool },
+    Upload(FileId),
+    Evidence(EvidenceId),
+}
+
+fn file_read(part: &Part) -> Option<FileRead> {
+    let Part::Call { tool, outcome } = part else {
+        return None;
+    };
+    let Some((output, false)) = &tool.result else {
+        return None;
+    };
+    if outcome.as_ref().is_some_and(|a| {
+        matches!(
+            a.standing(),
+            Step::Held | Step::Denied | Step::Failed { .. }
+        )
+    }) {
+        return None;
+    }
+    let name = tool.name.as_str();
+    if name == "mcp__x100__read_file" {
+        let id = tool.input.get("id")?.as_str()?.trim();
+        return id
+            .parse()
+            .map(FileRead::Upload)
+            .or_else(|_| id.parse().map(FileRead::Evidence))
+            .ok();
+    }
+    if name == "Read" && claude_read_skipped(output) {
+        return None;
+    }
+    let keys: &[&str] = match name {
+        "Read" => &["file_path"],
+        "view_file" => &["AbsolutePath", "path"],
+        "view_image" | "read_file" => &["path"],
+        "readFile" => &["filePath", "path"],
+        _ => return None,
+    };
+    let path = keys.iter().find_map(|key| tool.input.get(key)?.as_str())?;
+    if path.is_empty() || path.contains("://") || path.starts_with("file:") {
+        return None;
+    }
+    Some(FileRead::Path {
+        path: path.to_owned(),
+        image: name == "view_image",
+    })
+}
+
+fn claude_read_skipped(output: &str) -> bool {
+    output.starts_with("Wasted call — file unchanged since your last Read.")
+        || output.starts_with("File unchanged since last read.")
+        || (output.starts_with('{')
+            && serde_json::from_str::<Value>(output)
+                .is_ok_and(|result| result["type"] == "file_unchanged"))
+}
+
 fn answers(outcome: &ActionBlock, tool: &Tool) -> bool {
     match outcome.brief.kind.as_str() {
         "tool" => short_name(&tool.name) == outcome.brief.text,
@@ -295,7 +358,14 @@ pub(super) fn join_and(parts: &[String]) -> String {
 }
 
 fn path_of(input: &Value) -> Option<String> {
-    for key in ["file_path", "path", "filePath", "filename", "file"] {
+    for key in [
+        "file_path",
+        "path",
+        "filePath",
+        "AbsolutePath",
+        "filename",
+        "file",
+    ] {
         if let Some(p) = input.get(key).and_then(Value::as_str) {
             return Some(p.to_owned());
         }

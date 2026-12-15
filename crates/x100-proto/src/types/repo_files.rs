@@ -53,6 +53,8 @@ pub struct FindPaths {
     pub project: ProjectId,
     pub from: FileFrom,
     pub paths: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub readable: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

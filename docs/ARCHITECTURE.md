@@ -2001,6 +2001,13 @@ shared thread for evidence recordings, or the file's own thread for non-evidence
   `x100-tui/src/files.rs` and `views/file.rs` handle link selection, text/Markdown/CSV previews and system-app
   opening. When a desktop file preview refreshes, it reads through all previously loaded pages again.
   Following a Markdown heading reads enough pages to find its anchor and scrolls to that heading.
+  The desktop thread view takes automatic previews from completed file-reading tool calls and their inputs.
+  Codex supplies image-view items and completed commands with a single structured file read. The x100
+  `read_file` tool names a project attachment or its evidence by id. The preview strip sits below the outer
+  fold summary when there is one. Repository paths go through the same `files.find` cache with `readable`
+  enabled, starting in the reading agent's worktree. The daemon checks credential paths and resolves safe
+  symlinks before offering links. The strip deduplicates resolved targets and reuses the app's picture cache.
+  SVG previews render their own content and embedded data images. External image references are ignored.
 - **Chosen crates (all allowed by `deny.toml`, pure Rust, no prebuilt native libraries).**
   `syntect` 5.3 (MIT, `default-features = false`, `regex-fancy` pure-Rust regex) for syntax highlighting;
   `hayro` 0.10 (Apache-2.0 OR MIT) for pure-Rust PDF page rendering; `resvg` 0.46 (Apache-2.0 OR MIT, already in

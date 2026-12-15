@@ -42,6 +42,7 @@ pub(super) fn samples(prj: ProjectId, agt: AgentId, fil: FileId) -> Vec<Sample> 
         ),
         s(
             FindPaths {
+                readable: false,
                 project: prj,
                 from: FileFrom::Main,
                 paths: vec!["src/main.rs".into(), "src/gone.rs".into()],

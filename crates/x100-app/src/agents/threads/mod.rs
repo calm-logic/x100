@@ -13,6 +13,7 @@ use x100_proto::ListThreads;
 
 mod card;
 mod draw;
+mod read_files;
 
 pub use card::CardShown;
 
@@ -109,6 +110,7 @@ impl Adapter for Io<'_, '_> {
 struct Drawn {
     shown: Shown,
     open: Vec<String>,
+    in_fold: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -601,11 +603,20 @@ impl ThreadPane {
             }
             keys
         };
+        let mut folded_rows = 0usize;
         let next: Vec<Drawn> = rows
             .iter()
-            .map(|s| Drawn {
-                shown: s.clone(),
-                open: open_in(s),
+            .map(|s| {
+                let in_fold = folded_rows > 0;
+                folded_rows = match &s.item {
+                    Item::Fold(fold) if fold.open => fold.rows,
+                    _ => folded_rows.saturating_sub(1),
+                };
+                Drawn {
+                    shown: s.clone(),
+                    open: open_in(s),
+                    in_fold,
+                }
             })
             .collect();
         let same = self

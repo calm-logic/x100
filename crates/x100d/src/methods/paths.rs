@@ -246,21 +246,24 @@ fn content(
 fn at_main(
     git: &Git,
     commit: &str,
-    mut rel: String,
+    rel: String,
     asked: &str,
 ) -> Result<(String, Vec<u8>), RpcError> {
+    let rel = main_file(git, commit, rel, asked)?;
+    let bytes = git
+        .blob(commit, &rel)
+        .map_err(|e| not_found(e.to_string()))?
+        .ok_or_else(|| not_found(format!("main has no {asked}")))?;
+    Ok((rel, bytes))
+}
+
+fn main_file(git: &Git, commit: &str, mut rel: String, asked: &str) -> Result<String, RpcError> {
     for _ in 0..LINKS_FOLLOWED {
         let entries = git
             .entries(commit, std::slice::from_ref(&rel))
             .map_err(|e| not_found(e.to_string()))?;
         match entries.get(&rel) {
-            Some(Entry::File { .. }) => {
-                let bytes = git
-                    .blob(commit, &rel)
-                    .map_err(|e| not_found(e.to_string()))?
-                    .ok_or_else(|| not_found(format!("main has no {asked}")))?;
-                return Ok((rel, bytes));
-            }
+            Some(Entry::File { .. }) => return Ok(rel),
             Some(Entry::Link) => {
                 let target = git
                     .blob(commit, &rel)
@@ -331,7 +334,13 @@ fn find_at(place: &Place, p: FindPaths) -> Result<FoundPaths, RpcError> {
     let named: Vec<Option<FoundPath>> = p
         .paths
         .iter()
-        .map(|path| named(place, p.from, path))
+        .map(|path| {
+            if p.readable {
+                readable_path(place, p.from, path)
+            } else {
+                named(place, p.from, path)
+            }
+        })
         .collect();
     let at_main: Vec<String> = named
         .iter()
@@ -339,17 +348,34 @@ fn find_at(place: &Place, p: FindPaths) -> Result<FoundPaths, RpcError> {
         .filter(|f| f.from == FileFrom::Main)
         .map(|f| f.path.clone())
         .collect();
-    let main = match place.git.resolve("HEAD") {
-        Ok(commit) => place
+    let head = place.git.resolve("HEAD").ok();
+    let main = match &head {
+        Some(commit) => place
             .git
             .entries(&commit.0, &at_main)
             .map_err(|e| not_found(e.to_string()))?,
-        Err(_) => Default::default(),
+        None => Default::default(),
     };
     let found = named
         .into_iter()
         .map(|f| {
             let f = f?;
+            if p.readable {
+                return match f.from {
+                    FileFrom::Worktree { .. } => Some(f),
+                    FileFrom::Main => match main.get(&f.path)? {
+                        Entry::File { .. } => Some(f),
+                        Entry::Link => {
+                            let path =
+                                main_file(&place.git, &head.as_ref()?.0, f.path.clone(), &f.path)
+                                    .ok()?;
+                            let path = preview_path(&path)?;
+                            Some(FoundPath { path, ..f })
+                        }
+                        _ => None,
+                    },
+                };
+            }
             let there = match f.from {
                 FileFrom::Main => {
                     matches!(main.get(&f.path), Some(Entry::File { .. } | Entry::Link))
@@ -364,6 +390,44 @@ fn find_at(place: &Place, p: FindPaths) -> Result<FoundPaths, RpcError> {
         })
         .collect();
     Ok(FoundPaths { found })
+}
+
+fn preview_path(path: &str) -> Option<String> {
+    let path = repo_file::relative(path).ok()?;
+    let first = path.split('/').next()?;
+    (!first.eq_ignore_ascii_case(".x100")).then_some(path)
+}
+
+fn readable_path(place: &Place, from: FileFrom, asked: &str) -> Option<FoundPath> {
+    let path = Path::new(asked);
+    if let Some(dir) = &place.worktree
+        && let Some(rel) = (if path.is_absolute() {
+            path.strip_prefix(dir).ok()
+        } else {
+            Some(path)
+        })
+    {
+        let rel = preview_path(rel.to_str()?)?;
+        match in_worktree(dir, &rel, asked) {
+            Ok((path, _)) => {
+                return Some(FoundPath {
+                    path: preview_path(&path)?,
+                    from,
+                });
+            }
+            Err(e) if e.code == ErrorCode::NotFound && !path.is_absolute() => {}
+            Err(_) => return None,
+        }
+    }
+    let rel = if path.is_absolute() {
+        path.strip_prefix(place.git.project_dir()).ok()?.to_str()?
+    } else {
+        asked
+    };
+    Some(FoundPath {
+        path: preview_path(rel)?,
+        from: FileFrom::Main,
+    })
 }
 
 fn by_lead(place: &Place, path: String) -> Option<FoundPath> {
