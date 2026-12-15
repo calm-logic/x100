@@ -890,7 +890,7 @@ fn acknowledging_payment_leaves_the_card_and_other_needs_and_remembers_only_that
         .replace(
             "\n]\n\n[[turn]]\nrepeat = true",
             r#"
-  { call = { post = { to = "lead", text = "Which font?", question = { header = "Font", options = [ { label = "Serif", description = "With serifs" }, { label = "Sans", description = "Without serifs" } ] } } } },
+  { call = { ask = { text = "Which font?", header = "Font", options = [ { label = "Serif", description = "With serifs" }, { label = "Sans", description = "Without serifs" } ] } } },
 ]
 
 [[turn]]
@@ -1463,8 +1463,8 @@ fn an_acknowledged_login_alert_keeps_its_occurrence_when_the_project_switches_co
 #[test]
 fn the_project_and_lead_orbs_turn_green_during_work_and_grey_while_warm() {
     let script = SCRIPT.replace(
-        "steps = [{ call = { post = { to = \"lead\", text = \"Noted.\", attachments = [] } } }]",
-        "steps = [{ sleep_ms = 2500 }, { call = { post = { to = \"lead\", text = \"Noted.\", attachments = [] } } }]",
+        "steps = [{ text = \"Noted.\" }]",
+        "steps = [{ sleep_ms = 2500 }, { text = \"Noted.\" }]",
     );
     assert_ne!(script, SCRIPT);
     let mut run = Run::scripted(&script);
