@@ -77,6 +77,7 @@ pub struct Drafts {
     pub(crate) waiting: Vec<Draft>,
     pub(crate) sending: usize,
     came_back: Option<Timestamp>,
+    hold_send: Option<Timestamp>,
 }
 
 impl Drafts {
@@ -158,6 +159,7 @@ impl App {
         let now = self.clock.now();
         if let Some(d) = self.drafts_mut() {
             d.open = Draft::default();
+            d.hold_send = None;
             d.bring_back(now);
         }
     }
@@ -167,19 +169,21 @@ impl App {
         if let Some(d) = self.drafts_mut()
             && !d.open.is_empty()
         {
-            d.came_back = Some(now);
+            d.hold_send = Some(now);
         }
     }
 
-    pub(crate) fn just_came_back(&self) -> bool {
-        let chat = self
-            .project_ui()
-            .is_some_and(|ui| ui.tab == Tab::Chat && ui.prompt.is_none());
-        let since = self
-            .drafts()
-            .and_then(|d| d.came_back)
-            .map(|at| self.clock.now().since(at));
-        chat && since.is_some_and(|s| s < DECIDE_AFTER)
+    pub(crate) fn protect_draft(&self, sending: bool) -> bool {
+        let Some(ui) = self.project_ui() else {
+            return false;
+        };
+        if ui.tab != Tab::Chat || ui.prompt.is_some() || ui.shown_file().is_some() {
+            return false;
+        }
+        let Some(d) = self.drafts() else { return false };
+        let now = self.clock.now();
+        let recent = |at| now.since(at) < DECIDE_AFTER;
+        d.came_back.is_some_and(recent) || (sending && d.hold_send.is_some_and(recent))
     }
 
     pub(crate) fn send_draft(&mut self) {
@@ -267,6 +271,7 @@ impl App {
             };
             let open = std::mem::replace(&mut drafts.open, chosen_in);
             drafts.came_back = None;
+            drafts.hold_send = None;
             drafts.waiting.insert(0, open);
         }
         drafts.open.edit(to, |d| d.uploading += 1);
@@ -300,8 +305,8 @@ impl App {
     ) {
         let now = self.clock.now();
         let drafts = self.drafts.entry(project).or_default();
-        if result.is_err() {
-            drafts.came_back = Some(now);
+        if result.is_err() && drafts.open.token == Some(token) {
+            drafts.hold_send = Some(now);
         }
         let draft = drafts.with_token(token);
         let kept = draft.is_some();

@@ -712,3 +712,22 @@ fn a_refused_answer_is_back_when_the_text_typed_since_is_erased() {
     a.shows_the_refused_answer();
     a.sent(&[]);
 }
+
+#[test]
+fn a_failed_upload_and_reopening_allow_immediate_corrections_but_hold_enter() {
+    let mut a = Asked::new();
+    a.screen.type_text("Tues");
+    a.screen.ctrl('a');
+    a.screen.type_text("/no/such/file");
+    a.screen.press(KeyCode::Enter);
+    a.told("/no/such/file: ");
+    for typo in ["z", "x"] {
+        a.screen.type_text(typo);
+        a.screen.press(KeyCode::Backspace);
+        a.screen.press(KeyCode::Enter);
+        assert_eq!(a.screen.tui.app.drafts().unwrap().open.input.text(), "Tues");
+        a.screen.ctrl('o');
+        a.screen.tui.app.open_project(a.project);
+    }
+    a.sent(&[]);
+}

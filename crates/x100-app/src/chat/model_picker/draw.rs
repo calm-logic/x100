@@ -380,7 +380,7 @@ impl Render for ModelPicker {
                     ),
             );
 
-        div()
+        crate::widgets::confined(div(), &self.root)
             .id("model-picker-popover")
             .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
                 if event.keystroke.key == "escape"

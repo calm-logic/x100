@@ -48,7 +48,7 @@ impl App {
             KeyCode::Char('u' | 'w') => key.modifiers.contains(KeyModifiers::CONTROL),
             _ => false,
         };
-        if guarded && self.just_came_back() {
+        if guarded && self.protect_draft(key.code == KeyCode::Enter) {
             return;
         }
         self.notice = None;

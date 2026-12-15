@@ -354,15 +354,29 @@ fn a_page_follows_the_window_and_hides_under_all_that_covers_it() {
         "the picker covers the native page",
         Command::Hide,
     );
+    let composer = selected_composer(o.window, &o.vcx);
     click(&mut o.vcx, "model-picker");
     assert!(bounds(&mut o.vcx, "model-picker-popover").is_none());
+    helper.wait_for_last(
+        &mut o.vcx,
+        0,
+        "the button restores the page",
+        smaller.clone(),
+    );
+    o.vcx.simulate_input("a");
+    assert_eq!(o.vcx.read(|cx| composer.read(cx).input_text(cx)), "a");
     click(&mut o.vcx, "model-picker");
     assert!(bounds(&mut o.vcx, "model-picker-popover").is_some());
-    o.vcx.simulate_keystrokes("escape");
+    helper.wait_for_last(&mut o.vcx, 0, "reopening covers the page", Command::Hide);
+    o.vcx.simulate_keystrokes("tab escape");
     pump(&mut o.vcx);
     assert!(bounds(&mut o.vcx, "model-picker-popover").is_none());
+    helper.wait_for_last(&mut o.vcx, 0, "Escape restores the page", smaller.clone());
+    o.vcx.simulate_input("b");
+    assert_eq!(o.vcx.read(|cx| composer.read(cx).input_text(cx)), "ab");
     click(&mut o.vcx, "model-picker");
     assert!(bounds(&mut o.vcx, "model-picker-popover").is_some());
+    helper.wait_for_last(&mut o.vcx, 0, "the picker hides it again", Command::Hide);
     click(&mut o.vcx, "composer-input");
     helper.wait_for_last(
         &mut o.vcx,

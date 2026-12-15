@@ -232,6 +232,7 @@ pub struct ModelPicker {
     project: Option<ProjectId>,
     selection: ModelSelection,
     rail: Rail,
+    root: gpui::FocusHandle,
     search: Entity<TextInput>,
     _search_obs: Subscription,
 }
@@ -259,6 +260,7 @@ impl ModelPicker {
             project,
             selection,
             rail,
+            root: cx.focus_handle(),
             search,
             _search_obs,
         }

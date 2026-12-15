@@ -301,6 +301,7 @@ Each item is tagged:
   message, and back. A refused send returns with its text and files, and waits its turn if the builder has begun
   another draft or left the project. For one second after a draft comes back, Enter cannot send it and
   Backspace, Delete, Escape, Ctrl-U and Ctrl-W cannot erase it. Moving the cursor keeps this protection.
+  After reopening a project or a failed upload, only sending pauses. Corrections still work.
   Each project keeps its draft while the builder is in another project or in Settings. A file still uploading stays
   with the draft it was chosen for. If that draft is cleared, the terminal says the file was not attached.
   The terminal shows the same numbered choices. MCP `inbox` includes them and
