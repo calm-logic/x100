@@ -444,7 +444,7 @@ fn the_lead_run_focuses_chat_in_both_views_and_answers_the_open_question() {
     let response = app.request();
     assert!(
         matches!(&response.call, Call::SendChat(p)
-        if p.project == FERNLEAF && p.body == "Forest greens, please."
+        if p.project == FERNLEAF && p.body == "free-form: Forest greens, please."
             && p.in_reply_to == Some(f.question)),
         "{:?}",
         response.call

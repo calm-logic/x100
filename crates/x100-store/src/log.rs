@@ -223,11 +223,11 @@ fn lead_report(
         report.outcome,
         Outcome::Failed(TaskFailure::ConnectionFailures(_) | TaskFailure::NoProgress { .. })
     );
-    let from_builder = state
-        .task(task)
-        .and_then(|r| r.state.assignment())
-        .is_some_and(|a| a.delegator == Party::Builder);
-    if automatic || !from_builder || state.reflection_of(task).is_some() {
+    let public = state
+        .chat()
+        .last()
+        .is_some_and(|entry| entry.seq == envelope.seq);
+    if automatic || !public {
         return None;
     }
     let project_lead = state.project().map(|p| p.lead);

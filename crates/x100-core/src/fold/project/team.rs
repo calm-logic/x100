@@ -406,11 +406,15 @@ impl ProjectState {
                 .collect();
             self.builder_read(&read, ch);
         }
-        if matches!(event, LeaseEvent::TurnStarted { .. }) && self.is_lead(agent) {
+        let lead_started = matches!(event, LeaseEvent::TurnStarted { .. }) && self.is_lead(agent);
+        if lead_started {
             self.lead_turn.started();
         }
         if let Some(read) = event.read() {
             self.lead_read(seq, agent, read);
+        }
+        if lead_started {
+            self.resume_lead_chat(seq);
         }
         let current = self
             .agents

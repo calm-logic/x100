@@ -306,6 +306,14 @@ fn the_chat_skips_private_run_text_through_a_reflections_end_and_resumes_after_r
         }),
     );
     rows.push(said(b.state().seq().unwrap(), at, "Private plan"));
+    b.builder_says("An interruption", None);
+    b.turn(lease, 20, |b| {
+        rows.push(said(
+            b.state().seq().unwrap(),
+            at,
+            "Private after interruption",
+        ));
+    });
     b.report(lease, task, "Internal summary");
     rows.push(said(b.state().seq().unwrap(), at, "Private ending"));
     b.builder_says("What happened?", None);
