@@ -243,11 +243,14 @@ impl MainPanel {
             .relative()
             .map(|d| match id {
                 TabId::Core(_) => d.flex_none(),
-                TabId::Item(_) => d
-                    .min_w(px(LEAST))
-                    .max_w(px(MOST))
-                    .tooltip_show_delay(Duration::from_millis(500))
-                    .tooltip(move |_, cx| cx.new(|_| HoverTip(tip.clone())).into()),
+                TabId::Item(_) => {
+                    d.min_w(px(LEAST))
+                        .max_w(px(MOST))
+                        .when(!self.bar.is_dragging(), |d| {
+                            d.tooltip_show_delay(Duration::from_millis(500))
+                                .tooltip(move |_, cx| cx.new(|_| HoverTip(tip.clone())).into())
+                        })
+                }
             })
             .on_mouse_down(
                 MouseButton::Left,
