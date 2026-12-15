@@ -1,3 +1,4 @@
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
 use gpui::{Image, ImageFormat, RenderImage};
@@ -7,7 +8,7 @@ use crate::found::FileTarget;
 #[derive(Clone)]
 pub struct Picture {
     pub name: String,
-    pub(crate) source: Option<FileTarget>,
+    pub(crate) source: Option<(FileTarget, u64)>,
     pub image: Arc<RenderImage>,
     pub animated: Option<Arc<Image>>,
     pub width: u32,
@@ -39,7 +40,7 @@ impl Picture {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Resolution {
     Thumbnail,
-    Full,
+    Full(u64),
 }
 
 pub(crate) async fn load(
@@ -72,11 +73,17 @@ pub(crate) async fn load(
     };
     background
         .spawn(async move {
-            if resolution == Resolution::Full {
+            let mut hash = DefaultHasher::new();
+            bytes.hash(&mut hash);
+            let version = hash.finish();
+            if let Resolution::Full(expected) = resolution {
+                if version != expected {
+                    return Err("The file has changed since this preview was loaded.".into());
+                }
                 return decode(&name, &media_type, &bytes);
             }
             let mut picture = thumbnail(&name, &media_type, &bytes)?;
-            picture.source = Some(target);
+            picture.source = Some((target, version));
             Ok(picture)
         })
         .await
@@ -89,7 +96,7 @@ const THUMB_HEIGHT: u32 = 360;
 
 fn thumbnail(name: &str, media_type: &str, bytes: &[u8]) -> Result<Picture, String> {
     if media_type == "image/svg+xml" {
-        return svg(name, bytes, Resolution::Thumbnail);
+        return svg(name, bytes, Some((THUMB_WIDTH, THUMB_HEIGHT)));
     }
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
@@ -114,7 +121,7 @@ fn thumbnail(name: &str, media_type: &str, bytes: &[u8]) -> Result<Picture, Stri
 
 pub fn decode(name: &str, media_type: &str, bytes: &[u8]) -> Result<Picture, String> {
     if media_type == "image/svg+xml" {
-        return svg(name, bytes, Resolution::Full);
+        return svg(name, bytes, None);
     }
     if media_type == "image/gif" {
         return gif(name, bytes, None);
@@ -149,7 +156,7 @@ pub fn gif(name: &str, bytes: &[u8], shared: Option<Arc<Image>>) -> Result<Pictu
     Ok(picture.with_animated(Some(animated)))
 }
 
-fn svg(name: &str, bytes: &[u8], resolution: Resolution) -> Result<Picture, String> {
+fn svg(name: &str, bytes: &[u8], bounds: Option<(u32, u32)>) -> Result<Picture, String> {
     let tree = resvg::usvg::Tree::from_data_nested(bytes, &resvg::usvg::Options::default())
         .map_err(|e| format!("could not read {name}: {e}"))?;
     let size = tree.size();
@@ -161,12 +168,11 @@ fn svg(name: &str, bytes: &[u8], resolution: Resolution) -> Result<Picture, Stri
         )
     };
     let original = dimensions(scale);
-    let scale = match resolution {
-        Resolution::Thumbnail => scale
-            .min(THUMB_WIDTH as f32 / size.width())
-            .min(THUMB_HEIGHT as f32 / size.height()),
-        Resolution::Full => scale,
-    };
+    let scale = bounds.map_or(scale, |(width, height)| {
+        scale
+            .min(width as f32 / size.width())
+            .min(height as f32 / size.height())
+    });
     let (width, height) = dimensions(scale);
     let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height)
         .ok_or_else(|| format!("{name} is too large to draw"))?;

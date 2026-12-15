@@ -72,40 +72,65 @@ pub fn strip(
         })
         .collect();
     let loaded: Vec<Picture> = pictures.iter().filter_map(|(_, p)| p.clone()).collect();
-    let thumbs = pictures.into_iter().enumerate().map(|(i, (_, picture))| {
-        let selector = format!("thumb-{id}-{i}");
-        let frame = div()
-            .id(SharedString::from(selector.clone()))
-            .flex_none()
-            .w(px(96.))
-            .h(px(72.))
-            .rounded(px(8.))
-            .overflow_hidden()
-            .bg(gpui::rgb(0x0a0a0b))
-            .border_1()
-            .border_color(gpui::rgba(0xffffff14));
-        let Some(picture) = picture else {
-            return frame.into_any_element();
-        };
-        let at = loaded
-            .iter()
-            .position(|p| p.image.id == picture.image.id)
-            .unwrap_or(0);
-        let (session, all) = (session.clone(), loaded.clone());
-        frame
-            .debug_selector(move || selector.clone())
-            .cursor_pointer()
-            .hover(|s| s.border_color(gpui::rgba(0xffffff40)))
-            .child(
-                img(picture.image.clone())
-                    .size_full()
-                    .object_fit(ObjectFit::Cover),
-            )
-            .on_click(move |_, window, cx| {
-                crate::lightbox::open(&session, all.clone(), at, window, cx)
-            })
-            .into_any_element()
-    });
+    let thumbs = pictures
+        .into_iter()
+        .enumerate()
+        .map(|(i, (target, picture))| {
+            let selector = format!("thumb-{id}-{i}");
+            let frame = div()
+                .id(SharedString::from(selector.clone()))
+                .flex_none()
+                .w(px(96.))
+                .h(px(72.))
+                .rounded(px(8.))
+                .overflow_hidden()
+                .bg(gpui::rgb(0x0a0a0b))
+                .border_1()
+                .border_color(gpui::rgba(0xffffff14));
+            let Some(picture) = picture else {
+                let session = session.clone();
+                let name = target.display_name(&session, cx);
+                let failed = session.read(cx).thumbnail_failed(&target);
+                return frame
+                    .debug_selector(move || {
+                        format!("{selector}-{}", if failed { "failed" } else { "fallback" })
+                    })
+                    .cursor_pointer()
+                    .hover(|s| s.border_color(gpui::rgba(0xffffff40)))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(theme::TINY))
+                    .text_color(theme::link())
+                    .tooltip(move |_, cx| {
+                        cx.new(|_| crate::widgets::HoverTip(name.clone().into()))
+                            .into()
+                    })
+                    .child("Open image")
+                    .on_click(move |_, _, cx| {
+                        crate::lightbox::open_target(&session, target.clone(), cx)
+                    })
+                    .into_any_element();
+            };
+            let at = loaded
+                .iter()
+                .position(|p| p.image.id == picture.image.id)
+                .unwrap_or(0);
+            let (session, all) = (session.clone(), loaded.clone());
+            frame
+                .debug_selector(move || selector.clone())
+                .cursor_pointer()
+                .hover(|s| s.border_color(gpui::rgba(0xffffff40)))
+                .child(
+                    img(picture.image.clone())
+                        .size_full()
+                        .object_fit(ObjectFit::Cover),
+                )
+                .on_click(move |_, window, cx| {
+                    crate::lightbox::open(&session, all.clone(), at, window, cx)
+                })
+                .into_any_element()
+        });
     let chips = others.into_iter().map(|file| {
         let selector = format!("attachment-{}", file.id);
         let found = session.read(cx).upload_ref(project, file.id);

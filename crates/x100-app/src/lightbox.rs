@@ -5,12 +5,13 @@ use gpui::{
     size,
 };
 use x100_client::file_links;
+use x100_client::found_files::Moved;
 use x100_core::repo_file::{self, FileKind};
 use x100_proto::ReadPath;
 
 use crate::chat::icons;
 use crate::found::FileTarget;
-use crate::session::Session;
+use crate::session::{Session, SessionEvent};
 use crate::viewer::picture::{self, Picture, Resolution};
 use crate::viewer::reveal::{self, Way};
 use crate::viewer::video::VideoPlayer;
@@ -152,9 +153,16 @@ enum Media {
     },
 }
 
+enum Full {
+    Idle,
+    Loading,
+    Ready(Picture),
+    Failed(String),
+}
+
 pub struct Lightbox {
     media: Media,
-    full: Option<Picture>,
+    full: Full,
     frame: Option<Frame>,
     pointer: Point<f32>,
     drag: Option<(Point<f32>, bool)>,
@@ -182,7 +190,7 @@ pub fn open(
                 kind: PicturesKind::Image,
                 absolute: None,
             },
-            full: None,
+            full: Full::Idle,
             frame: None,
             pointer: point(0., 0.),
             drag: None,
@@ -192,6 +200,15 @@ pub fn open(
         };
         cx.on_release(|lb: &mut Lightbox, cx| lb.release_full(cx))
             .detach();
+        cx.subscribe(&lb.session, |lb, _, event, cx| {
+            if matches!(event, SessionEvent::FilesMoved(Moved::Anywhere))
+                && matches!(lb.full, Full::Failed(_))
+            {
+                lb.load_current(cx);
+                cx.notify();
+            }
+        })
+        .detach();
         lb.load_current(cx);
         lb
     });
@@ -206,7 +223,7 @@ pub fn open_target(session: &Entity<Session>, target: FileTarget, cx: &mut App) 
     let lightbox = cx.new(|cx| {
         let mut lb = Lightbox {
             media: Media::Loading { name },
-            full: None,
+            full: Full::Idle,
             frame: None,
             pointer: point(0., 0.),
             drag: None,
@@ -226,7 +243,7 @@ pub fn open_loaded(session: &Entity<Session>, loaded: Loaded, cx: &mut App) {
     let lightbox = cx.new(|cx| {
         let mut lb = Lightbox {
             media: Media::Loading { name },
-            full: None,
+            full: Full::Idle,
             frame: None,
             pointer: point(0., 0.),
             drag: None,
@@ -341,12 +358,12 @@ impl Lightbox {
     }
 
     pub fn is_loading(&self) -> bool {
-        matches!(&self.media, Media::Loading { .. })
+        matches!(&self.media, Media::Loading { .. }) || matches!(self.full, Full::Loading)
     }
 
     pub fn error(&self) -> Option<&str> {
-        match &self.media {
-            Media::Error { message, .. } => Some(message),
+        match (&self.media, &self.full) {
+            (Media::Error { message, .. }, _) | (_, Full::Failed(message)) => Some(message),
             _ => None,
         }
     }
@@ -512,8 +529,13 @@ impl Lightbox {
 
     fn release_full(&mut self, cx: &mut App) {
         self._load = None;
-        if let Some(full) = self.full.take() {
-            cx.defer(move |cx| cx.drop_image(full.image, None));
+        if let Full::Ready(full) = std::mem::replace(&mut self.full, Full::Idle) {
+            cx.defer(move |cx| {
+                if let Some(gif) = full.animated {
+                    gif.remove_asset(cx);
+                }
+                cx.drop_image(full.image, None);
+            });
         }
     }
 
@@ -522,24 +544,26 @@ impl Lightbox {
         let Media::Pictures { items, at, .. } = &self.media else {
             return;
         };
-        let Some(target) = items[*at].source.clone() else {
+        let Some((target, version)) = items[*at].source.clone() else {
             return;
         };
+        self.full = Full::Loading;
         let client = self.session.read(cx).client().clone();
         self._load = Some(cx.spawn(async move |this, cx| {
             let loaded = picture::load(
                 client,
                 target,
-                Resolution::Full,
+                Resolution::Full(version),
                 cx.background_executor().clone(),
             )
             .await;
-            if let Ok(picture) = loaded {
-                let _ = this.update(cx, |lb, cx| {
-                    lb.full = Some(picture);
-                    cx.notify();
-                });
-            }
+            let _ = this.update(cx, |lb, cx| {
+                lb.full = match loaded {
+                    Ok(picture) => Full::Ready(picture),
+                    Err(message) => Full::Failed(message),
+                };
+                cx.notify();
+            });
         }));
     }
 
@@ -547,11 +571,18 @@ impl Lightbox {
         let Media::Pictures { items, at, .. } = &mut self.media else {
             return;
         };
-        let Some(index) = items.iter().position(|p| p.source == thumbnail.source) else {
+        let Some((target, _)) = &thumbnail.source else {
             return;
         };
+        let Some(index) = items
+            .iter()
+            .position(|p| p.source.as_ref().is_some_and(|(file, _)| file == target))
+        else {
+            return;
+        };
+        let changed = items[index].source != thumbnail.source;
         items[index] = thumbnail;
-        if *at == index {
+        if *at == index && (changed || matches!(self.full, Full::Failed(_))) {
             self.load_current(cx);
             cx.notify();
         }
@@ -1097,7 +1128,10 @@ impl Render for Lightbox {
                 let at = *at;
                 let kind = *kind;
                 let absolute = absolute.clone();
-                let picture = self.full.as_ref().unwrap_or(&items[at]);
+                let picture = match &self.full {
+                    Full::Ready(full) => full,
+                    _ => &items[at],
+                };
                 let image = size(picture.width as f32, picture.height as f32);
                 let frame = match self.frame {
                     Some(f) if f.viewport == viewport && f.image == image => f,
@@ -1111,6 +1145,8 @@ impl Render for Lightbox {
                     PicturesKind::Image => ICON_IMAGE,
                 };
                 let meta = Some(match (kind, count > 1) {
+                    _ if matches!(self.full, Full::Loading) => "Loading full image…".into(),
+                    _ if matches!(self.full, Full::Failed(_)) => "Thumbnail only".into(),
                     (PicturesKind::Pdf, true) => format!("Page {} of {count}", at + 1),
                     (PicturesKind::Pdf, false) => "1 page".into(),
                     (PicturesKind::Image, true) => {
@@ -1176,6 +1212,32 @@ impl Render for Lightbox {
                             .child(media_el),
                     )
                     .child(self.header_bar(icon, picture.name.clone(), meta, absolute, cx))
+                    .when_some(self.error(), |d, message| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .top(px(68.))
+                                .left_0()
+                                .right_0()
+                                .flex()
+                                .justify_center()
+                                .child(stop_mouse(
+                                    widgets::clickable("lightbox-retry")
+                                        .debug_selector(|| "lightbox-retry".into())
+                                        .rounded(px(8.))
+                                        .px(px(12.))
+                                        .py(px(8.))
+                                        .bg(gpui::rgba(0x18181bf2))
+                                        .text_size(px(theme::SMALL))
+                                        .text_color(theme::text())
+                                        .child(format!("{message}  Retry"))
+                                        .on_click(cx.listener(|lb, _, _, cx| {
+                                            lb.load_current(cx);
+                                            cx.notify();
+                                        })),
+                                )),
+                        )
+                    })
                     .children(self.nav_arrows(count, cx))
                     .child(self.zoom_toolbar(frame, kind, at, count, cx))
                     .into_any_element()

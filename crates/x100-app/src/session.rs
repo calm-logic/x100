@@ -103,6 +103,7 @@ struct Thumbnail {
     visible: bool,
     loading: bool,
     pending: bool,
+    failed: bool,
     picture: Option<Picture>,
 }
 
@@ -118,6 +119,7 @@ impl Pictures {
                     visible: false,
                     loading: false,
                     pending: true,
+                    failed: false,
                     picture: None,
                 });
                 self.entries.last_mut().unwrap()
@@ -155,13 +157,20 @@ impl Pictures {
         targets
     }
 
-    fn finish(&mut self, target: &FileTarget, loaded: Option<Picture>) -> Option<Picture> {
+    fn finish(
+        &mut self,
+        target: &FileTarget,
+        loaded: Option<Picture>,
+    ) -> Option<(Picture, Option<Picture>)> {
         let entry = self.entries.iter_mut().find(|e| &e.target == target)?;
         entry.loading = false;
         if entry.pending {
             return None;
         }
-        std::mem::replace(&mut entry.picture, loaded)
+        entry.failed = loaded.is_none();
+        let thumbnail = loaded?;
+        let old = entry.picture.replace(thumbnail.clone());
+        Some((thumbnail, old))
     }
 }
 
@@ -445,7 +454,7 @@ impl Session {
         let moved = Moved::by(&change);
         if moved == Moved::Anywhere {
             for entry in &mut self.pictures.entries {
-                entry.pending |= entry.picture.is_none() && !entry.loading;
+                entry.pending |= entry.failed && !entry.loading;
             }
         }
         self.found.get_mut().look_again(moved);
@@ -645,6 +654,13 @@ impl Session {
         crate::markdown::Ref::Path(self.found.borrow_mut().intern(target))
     }
 
+    pub fn thumbnail_failed(&self, target: &FileTarget) -> bool {
+        self.pictures
+            .entries
+            .iter()
+            .any(|entry| &entry.target == target && entry.failed)
+    }
+
     pub fn picture(&mut self, target: &FileTarget, cx: &mut Context<Self>) -> Option<Picture> {
         self.thumbnail(target, None, cx)
     }
@@ -675,10 +691,11 @@ impl Session {
                 )
                 .await;
                 let _ = this.update(cx, |s, cx| {
-                    let thumbnail = loaded.ok();
-                    if let Some(old) = s.pictures.finish(&target, thumbnail.clone()) {
-                        cx.drop_image(old.image, None);
-                        if let (Some(lb), Some(thumbnail)) = (s.lightbox(), thumbnail) {
+                    if let Some((thumbnail, old)) = s.pictures.finish(&target, loaded.ok()) {
+                        if let Some(old) = old {
+                            cx.drop_image(old.image, None);
+                        }
+                        if let Some(lb) = s.lightbox() {
                             cx.defer(move |cx| lb.update(cx, |lb, cx| lb.refresh(thumbnail, cx)));
                         }
                     }
@@ -824,8 +841,9 @@ mod tests {
         let before = cache.request(&target, later).unwrap();
         assert_eq!(before.image.as_bytes(0).unwrap(), &[0, 0, 10, 255]);
         assert_eq!(cache.plan(drop), std::slice::from_ref(&target));
-        let replaced = cache.finish(&target, Some(pixel(30))).unwrap();
-        assert_eq!(replaced.image.id, before.image.id);
+        let (updated, replaced) = cache.finish(&target, Some(pixel(30))).unwrap();
+        assert_eq!(replaced.unwrap().image.id, before.image.id);
+        assert_eq!(updated.image.as_bytes(0).unwrap(), &[0, 0, 30, 255]);
         for read in [first, again, later, None] {
             let current = cache.request(&target, read).unwrap();
             assert_eq!(current.image.as_bytes(0).unwrap(), &[0, 0, 30, 255]);
