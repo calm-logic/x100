@@ -687,7 +687,7 @@ impl Session {
         self.pictures.request(target, read)
     }
 
-    pub(crate) fn retry_thumbnail(&mut self, target: &FileTarget, cx: &mut Context<Self>) {
+    pub(crate) fn retry_thumbnail(&mut self, target: &FileTarget, cx: &mut Context<Self>) -> bool {
         self.thumbnail(target, None, cx);
         if let Some(entry) = self
             .pictures
@@ -697,7 +697,9 @@ impl Session {
         {
             entry.priority = true;
             entry.pending = true;
+            return true;
         }
+        false
     }
 
     fn load_thumbnails(&mut self, cx: &mut Context<Self>) {
@@ -712,6 +714,7 @@ impl Session {
                 )
                 .await;
                 let _ = this.update(cx, |s, cx| {
+                    let error = loaded.as_ref().err().cloned();
                     if let Some((thumbnail, old)) = s.pictures.finish(&target, loaded.ok()) {
                         if let Some(old) = old {
                             cx.drop_image(old.image, None);
@@ -719,6 +722,17 @@ impl Session {
                         if let Some(lb) = s.lightbox() {
                             cx.defer(move |cx| lb.update(cx, |lb, cx| lb.refresh(thumbnail, cx)));
                         }
+                    } else if let Some(error) = error
+                        && !s
+                            .pictures
+                            .entries
+                            .iter()
+                            .any(|e| e.target == target && e.pending)
+                        && let Some(lb) = s.lightbox()
+                    {
+                        cx.defer(move |cx| {
+                            lb.update(cx, |lb, cx| lb.retry_failed(&target, error, cx))
+                        });
                     }
                     if s.pictures.entries.iter().any(|e| e.priority && !e.loading) {
                         s.load_thumbnails(cx);

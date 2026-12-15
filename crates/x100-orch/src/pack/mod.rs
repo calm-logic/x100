@@ -100,9 +100,12 @@ pub(crate) fn build_split(
     let (window_tokens, share_percent) = (for_.window_tokens, for_.share_percent);
     let state = store.log.state();
     let task = for_.task(&state, agent).map(|t| t.task.id);
-    let history = task
+    let mut history = task
         .map(|t| history::history(store, agent, t))
         .unwrap_or_default();
+    history
+        .calls
+        .retain(|c| state.action(c.action).is_some_and(|a| !a.reflects));
     let (system, mut initial) = head_split(
         &state,
         agent,
@@ -140,7 +143,7 @@ pub(crate) fn build_split(
         None => budget,
     };
     assemble(system, initial, &history.calls, budget, |room| {
-        transcript_tail(store, agent, room)
+        transcript_tail(store, &state, agent, room)
     })
 }
 

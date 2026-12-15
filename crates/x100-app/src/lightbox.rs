@@ -155,6 +155,7 @@ enum Media {
 
 enum Full {
     Idle,
+    Retrying,
     Loading,
     Ready(Picture, Option<std::sync::Arc<gpui::RenderImage>>),
     Failed(String),
@@ -358,7 +359,8 @@ impl Lightbox {
     }
 
     pub fn is_loading(&self) -> bool {
-        matches!(&self.media, Media::Loading { .. }) || matches!(self.full, Full::Loading)
+        matches!(&self.media, Media::Loading { .. })
+            || matches!(self.full, Full::Loading | Full::Retrying)
     }
 
     pub fn error(&self) -> Option<&str> {
@@ -571,14 +573,42 @@ impl Lightbox {
     }
 
     fn retry(&mut self, cx: &mut Context<Self>) {
+        if !matches!(self.full, Full::Failed(_)) {
+            return;
+        }
         let Media::Pictures { items, at, .. } = &self.media else {
             return;
         };
         let Some((target, _)) = items[*at].source.clone() else {
             return;
         };
-        self.session
-            .update(cx, |s, cx| s.retry_thumbnail(&target, cx));
+        self.full = if self
+            .session
+            .update(cx, |s, cx| s.retry_thumbnail(&target, cx))
+        {
+            Full::Retrying
+        } else {
+            Full::Failed("Too many previews are loading. Try again shortly.".into())
+        };
+        cx.notify();
+    }
+
+    pub(crate) fn retry_failed(
+        &mut self,
+        target: &FileTarget,
+        error: String,
+        cx: &mut Context<Self>,
+    ) {
+        if matches!(self.full, Full::Retrying)
+            && let Media::Pictures { items, at, .. } = &self.media
+            && items[*at]
+                .source
+                .as_ref()
+                .is_some_and(|(file, _)| file == target)
+        {
+            self.full = Full::Failed(error);
+            cx.notify();
+        }
     }
 
     pub(crate) fn refresh(&mut self, thumbnail: Picture, cx: &mut Context<Self>) {
@@ -596,7 +626,7 @@ impl Lightbox {
         };
         let changed = items[index].source != thumbnail.source;
         items[index] = thumbnail;
-        if *at == index && (changed || matches!(self.full, Full::Failed(_))) {
+        if *at == index && (changed || matches!(self.full, Full::Failed(_) | Full::Retrying)) {
             self.load_current(cx);
             cx.notify();
         }
@@ -1170,6 +1200,7 @@ impl Render for Lightbox {
                     PicturesKind::Image => ICON_IMAGE,
                 };
                 let meta = Some(match (kind, count > 1) {
+                    _ if matches!(self.full, Full::Retrying) => "Reloading preview…".into(),
                     _ if matches!(self.full, Full::Loading) => "Loading full image…".into(),
                     _ if matches!(self.full, Full::Failed(_)) => "Thumbnail only".into(),
                     (PicturesKind::Pdf, true) => format!("Page {} of {count}", at + 1),

@@ -1,16 +1,26 @@
 use std::fmt::Write as _;
 
+use x100_core::fold::ProjectState;
 use x100_core::id::AgentId;
 use x100_core::thread::{ItemBody, ThreadItem};
 use x100_store::ProjectStore;
 
 use super::{RESULT_CHARS, TEXT_CHARS, TRANSCRIPT_ENTRIES, cut};
 
-pub(super) fn transcript_tail(store: &ProjectStore, agent: AgentId, room: usize) -> String {
+pub(super) fn transcript_tail(
+    store: &ProjectStore,
+    state: &ProjectState,
+    agent: AgentId,
+    room: usize,
+) -> String {
     let wanted = TRANSCRIPT_ENTRIES as usize;
     let Ok(mut entries) = store.threads.read_agent_tail(agent, wanted + 1) else {
         return String::new();
     };
+    if state.is_lead(agent) {
+        entries
+            .retain(|entry| Some(entry.after) <= state.seq() && state.shows_narration(entry.after));
+    }
     let earlier = (entries.len() > wanted).then(|| entries.remove(0));
     if entries.is_empty() {
         return String::new();

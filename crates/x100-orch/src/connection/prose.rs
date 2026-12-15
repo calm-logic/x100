@@ -149,7 +149,10 @@ impl Prose {
         }
     }
 
-    pub(super) fn ended(&mut self) -> Block {
+    pub(super) fn ended(&mut self, waits: &[LeadWait]) -> Block {
+        if let Some(block) = self.paired(waits) {
+            return block;
+        }
         Block {
             waits_before: None,
             ..self.cut_off()
@@ -334,7 +337,7 @@ mod tests {
         assert!(prose.saw(&waited(1, false), &held).is_none(), "once");
         let after = prose.cut_off();
         assert_eq!((after.words.len(), after.waits_before), (0, Some(1)));
-        assert_eq!(prose.ended().waits_before, None);
+        assert_eq!(prose.ended(&held).waits_before, None);
     }
 
     #[test]
@@ -417,7 +420,7 @@ mod tests {
             blocks.extend(prose.saw(row, waits));
             blocks.extend(prose.waited(waits));
         }
-        (blocks, prose.cut_off())
+        (blocks, prose.ended(rows.last().unwrap().1))
     }
 
     fn retried() -> [ThreadItem; 6] {

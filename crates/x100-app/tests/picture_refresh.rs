@@ -235,6 +235,19 @@ fn a_replaced_file_cannot_silently_replace_the_clicked_image_and_the_retry_works
         o.vcx.read(|cx| lb.read(cx).frame().unwrap().image),
         size(800., 400.)
     );
+    std::fs::write(&path, b"not a picture").unwrap();
+    commit_files(&dir, &[], "Break the screenshot");
+    click(&mut o.vcx, "lightbox-retry");
+    pump_until(&mut o.vcx, "the retry reports its own failure", |vcx| {
+        bounds(vcx, "lightbox-retry").is_some()
+            && vcx.read(|cx| {
+                lb.read(cx)
+                    .error()
+                    .is_some_and(|e| !e.is_empty() && !e.contains("changed"))
+            })
+    });
+    png(&path, 400, 800);
+    commit_files(&dir, &[], "Repair the screenshot");
     click(&mut o.vcx, "lightbox-retry");
     full_size(&mut o.vcx, &lb, 400., 800.);
     assert!(bounds(&mut o.vcx, "lightbox-retry").is_none());

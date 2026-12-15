@@ -377,3 +377,69 @@ fn the_earlier_entries_hint_names_the_thread_of_an_earlier_connection() {
         split.initial
     );
 }
+
+#[test]
+fn a_public_start_pack_omits_private_schedules_from_calls_and_the_transcript() {
+    let mut f = fernleaf();
+    let mut b = x100_core::testing::LogBuilder::after(f.log);
+    let lead = b
+        .state()
+        .live_leases()
+        .find(|d| d.run.agent == f.lead)
+        .unwrap()
+        .lease;
+    b.turn(lead, 1000, |b| {
+        b.lead_writes(lead, "All read.");
+    });
+    let task = b.open_delegated(
+        Party::Builder,
+        f.lead,
+        "Reflect",
+        "Look back.",
+        x100_core::effort::Effort::High,
+    );
+    b.push(
+        Actor::Builder,
+        ProjectEvent::ReflectionStarted(x100_core::signal::Reflection {
+            task,
+            trigger: x100_core::signal::Trigger::Builder,
+        }),
+    );
+    b.turn(lead, 1000, |b| {
+        b.schedule(
+            lead,
+            x100_core::job::Schedule::Once {
+                at: x100_core::time::Timestamp::from_millis(4_102_444_800_000),
+            },
+            x100_core::tool::JobRequest::Wake {
+                agent: f.lead,
+                note: "PRIVATE-ACTION".into(),
+            },
+        );
+        b.report(lead, task, "Done.");
+    });
+    b.builder_says("Public next step?", None);
+    f.log = b.finish();
+    let (_dir, store) = store_of(&f);
+    let row = NewThreadItem::for_run(
+        &ThreadKey::run(f.lead, lead.run),
+        lead,
+        lead.run,
+        "private",
+        f.log.last().unwrap().at,
+        ItemBody::Text {
+            text: "PRIVATE-TRANSCRIPT".into(),
+        },
+    );
+    store.threads.upsert(row).unwrap();
+    assert!(
+        history::history(&store, f.lead, f.site)
+            .calls
+            .iter()
+            .any(|c| c.line(500, 500).contains("PRIVATE-ACTION"))
+    );
+    let initial = build_split(&store, None, None, f.lead, &million(&f, Some(f.site))).initial;
+    assert!(initial.contains("Public next step?"), "{initial}");
+    assert!(!initial.contains("PRIVATE-ACTION"), "{initial}");
+    assert!(!initial.contains("PRIVATE-TRANSCRIPT"), "{initial}");
+}

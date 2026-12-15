@@ -269,6 +269,11 @@ impl Actor_ {
         }));
         let (ctx, agent, lease, task) = (Arc::clone(&self.ctx), self.agent, self.lease, self.task);
         let shared = Arc::clone(&self.shared);
+        let waits = if turn.prose.waits_open() {
+            self.read(ProjectState::lead_waits).await
+        } else {
+            Vec::new()
+        };
         let mut close = turns::Close {
             agent,
             lease,
@@ -277,7 +282,7 @@ impl Actor_ {
             given: turn.given,
             waits_before: turn.waits_before,
             last_text: turn.last_text,
-            last_block: turn.prose.ended(),
+            last_block: turn.prose.ended(&waits),
             checkpoint: None,
             limit: (self.shared.settings)().turns_without_progress,
             observed_cache_ttl: self.observed_cache_ttl,
