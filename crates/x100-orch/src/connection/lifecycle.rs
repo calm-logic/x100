@@ -2,9 +2,13 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use tokio::sync::mpsc;
+use x100_core::capacity::Account;
+use x100_core::fold::{DaemonState, LeaseRecord, Project};
+use x100_core::harness::{Harness, HarnessKind, HarnessModel, ModelChoice, ModelName};
 use x100_core::inbox::InboxItem;
 use x100_core::run::{Failure, LeaseEvent, LeaseGrant, LeaseStart, Run, RunPurpose, View};
 use x100_core::thread::{InputKind, ItemBody};
+use x100_core::time::Timestamp;
 use x100_harness::{ConnectionOutput, Entry};
 
 use crate::Shared;
@@ -456,6 +460,7 @@ impl Actor_ {
     async fn start_pack(&self, why: LeaseStart, workspace: String) -> pack::Split {
         let (ctx, agent, shared) = (Arc::clone(&self.ctx), self.agent, Arc::clone(&self.shared));
         let task = self.task;
+        let lease = self.lease;
         let window = self.window();
         let cap = self
             .too_long
@@ -467,7 +472,12 @@ impl Actor_ {
             .as_ref()
             .map(|d| (d.model.clone(), self.offer.as_ref().map(|o| o.tier)));
         blocking(move || {
-            let allowed_models = format_allowed_models(&ctx, &shared);
+            let allowed_models = ctx.store.log.with_state(|s| {
+                let (Some(project), Some(current)) = (s.project(), s.lease(lease)) else {
+                    return String::new();
+                };
+                format_allowed_models(&shared, project, current)
+            });
             let pack = pack::Pack {
                 why,
                 workspace,
@@ -490,18 +500,19 @@ impl Actor_ {
     }
 }
 
-fn format_allowed_models(ctx: &ProjectCtx, shared: &Shared) -> String {
-    let allowed = ctx
-        .store
-        .log
-        .with_state(|s| s.project().map(|p| p.settings.allowed.clone()))
-        .unwrap_or_default();
-    if allowed.is_empty() {
-        return String::new();
-    }
+fn format_allowed_models(shared: &Shared, project: &Project, current: &LeaseRecord) -> String {
+    let allowed = &project.settings.allowed;
+    let installed = shared.installed();
+    let now = shared.clock.now();
+    let fixed = project.chat_pick.as_ref().and_then(|p| p.fixed_model());
     shared.daemon.with_state(|d| {
+        let mut images = Vec::new();
         let mut lines = Vec::new();
         for h in d.harnesses().filter(|h| allowed.contains(&h.id)) {
+            if installed.harnesses.contains(&h.id) && codex_login(h) && d.is_blocked(h.id).is_none()
+            {
+                images.extend(image_choice(d, h, project.settings.effort, fixed, now));
+            }
             let models: Vec<_> = h
                 .models
                 .iter()
@@ -523,6 +534,77 @@ fn format_allowed_models(ctx: &ProjectCtx, shared: &Shared) -> String {
                 models.join(", ")
             ));
         }
+        if current.run.purpose != RunPurpose::Review {
+            let on_login = current.run.agent != project.lead
+                && d.harness(current.grant.harness).is_some_and(codex_login);
+            lines.push(image_generation(on_login, &images, fixed));
+        }
         lines.join("\n")
     })
+}
+
+fn codex_login(h: &Harness) -> bool {
+    h.kind == HarnessKind::CodexTerminal && h.login.is_some() && h.credential.is_none()
+}
+
+fn image_choice(
+    d: &DaemonState,
+    h: &Harness,
+    range: x100_core::effort::EffortRange,
+    fixed: Option<&ModelName>,
+    now: Timestamp,
+) -> Option<ModelChoice> {
+    let windows = d.windows(&Account::of(h));
+    let settings = d.settings();
+    h.models.iter().find_map(|m| {
+        if fixed.is_some_and(|model| *model != m.model) {
+            return None;
+        }
+        let of = HarnessModel {
+            harness: h.id,
+            model: m.model.clone(),
+        };
+        if d.cooling_off(&of).is_some()
+            || windows.iter().any(|w| {
+                w.window.covers(&m.model)
+                    && w.used_at(now, settings.limit_fallback) >= settings.new_work_below
+            })
+        {
+            return None;
+        }
+        let effort = m
+            .levels
+            .iter()
+            .map(|(level, _)| *level)
+            .filter(|level| fixed.is_some() || range.contains(*level))
+            .min()?;
+        Some(ModelChoice {
+            harness: Some(h.id),
+            model: of.model,
+            effort,
+        })
+    })
+}
+
+fn image_generation(on_login: bool, choices: &[ModelChoice], fixed: Option<&ModelName>) -> String {
+    let here = if on_login {
+        "You are on a Codex login. If assigned image generation, use `image_gen` directly. "
+    } else {
+        ""
+    };
+    let route = if choices.is_empty() {
+        "No eligible Codex login for delegation.".to_owned()
+    } else if let Some(model) = fixed {
+        format!(
+            "A Codex login offers `{}`. Fix subagents selects that model and x100 chooses \
+             the harness. Omit `models`.",
+            model.0
+        )
+    } else {
+        let models = serde_json::to_string(choices).expect("model choices serialize");
+        format!(
+            "For a new image task use only these Codex login entries in `delegate.models`: {models}"
+        )
+    };
+    format!("\nCODEX IMAGE GENERATION. {here}{route}")
 }
