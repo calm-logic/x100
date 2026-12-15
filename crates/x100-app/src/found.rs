@@ -125,12 +125,12 @@ impl FileTarget {
     }
 }
 
-type Ask = (ProjectId, Asked);
+type Ask = (ProjectId, bool, Asked);
 
 pub struct Found {
     targets: Vec<FileTarget>,
     ids: HashMap<FileTarget, u32>,
-    lookups: HashMap<ProjectId, Lookups>,
+    lookups: HashMap<(ProjectId, bool), Lookups>,
     ask: UnboundedSender<Ask>,
 }
 
@@ -160,13 +160,19 @@ impl Found {
         self.targets.get(id as usize)
     }
 
-    pub fn link(&mut self, project: ProjectId, from: FileFrom, link: &FileLink) -> Option<u32> {
+    pub fn link(
+        &mut self,
+        project: ProjectId,
+        from: FileFrom,
+        link: &FileLink,
+        readable: bool,
+    ) -> Option<u32> {
         let asked = (from, link.path.clone());
-        let lookups = self.lookups.entry(project).or_default();
+        let lookups = self.lookups.entry((project, readable)).or_default();
         let found = lookups.found(&asked).cloned();
         if lookups.wants(&asked) {
             lookups.sent(asked.clone());
-            let _ = self.ask.send((project, asked));
+            let _ = self.ask.send((project, readable, asked));
         }
         Some(self.intern(FileTarget::Repo {
             project,
@@ -176,7 +182,7 @@ impl Found {
     }
 
     pub fn look_again(&mut self, moved: Moved) {
-        for (project, lookups) in &mut self.lookups {
+        for ((project, _), lookups) in &mut self.lookups {
             if moved.reaches(*project) {
                 lookups.files_may_have_moved();
             }
@@ -186,12 +192,13 @@ impl Found {
     fn learn(
         &mut self,
         project: ProjectId,
+        readable: bool,
         from: FileFrom,
         paths: Vec<String>,
         found: Option<Vec<Option<FoundPath>>>,
     ) -> bool {
         self.lookups
-            .entry(project)
+            .entry((project, readable))
             .or_default()
             .learn(from, paths, found)
     }
@@ -211,11 +218,14 @@ pub async fn answer(
         {
             batch.push(more);
         }
-        let mut groups: HashMap<(ProjectId, FileFrom), Vec<String>> = HashMap::new();
-        for (project, (from, path)) in batch {
-            groups.entry((project, from)).or_default().push(path);
+        let mut groups: HashMap<(ProjectId, bool, FileFrom), Vec<String>> = HashMap::new();
+        for (project, readable, (from, path)) in batch {
+            groups
+                .entry((project, readable, from))
+                .or_default()
+                .push(path);
         }
-        for ((project, from), paths) in groups {
+        for ((project, readable, from), paths) in groups {
             for chunk in paths.chunks(BATCH) {
                 let paths = chunk.to_vec();
                 let found = match client
@@ -223,6 +233,7 @@ pub async fn answer(
                         project,
                         from,
                         paths: paths.clone(),
+                        readable,
                     })
                     .await
                 {
@@ -234,7 +245,7 @@ pub async fn answer(
                 };
                 if !learned(
                     project,
-                    Box::new(move |f| f.learn(project, from, paths, found)),
+                    Box::new(move |f| f.learn(project, readable, from, paths, found)),
                 ) {
                     return;
                 }

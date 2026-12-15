@@ -281,6 +281,7 @@ async fn paths_named_in_text_are_found_in_one_call_and_unknown_ones_are_not() {
     let found = o
         .client
         .request(FindPaths {
+            readable: false,
             project: o.project,
             from: FileFrom::Worktree { agent: lead },
             paths: paths.clone(),
@@ -312,6 +313,7 @@ async fn paths_named_in_text_are_found_in_one_call_and_unknown_ones_are_not() {
     let on_main = o
         .client
         .request(FindPaths {
+            readable: false,
             project: o.project,
             from: FileFrom::Main,
             paths: ["logo.png", "src/new.rs", "src/gone.rs", "../etc/passwd"]
@@ -334,6 +336,7 @@ async fn paths_named_in_text_are_found_in_one_call_and_unknown_ones_are_not() {
         let found = o
             .client
             .request(FindPaths {
+                readable: false,
                 project: o.project,
                 from: FileFrom::Main,
                 paths: vec![path.into()],
@@ -344,5 +347,50 @@ async fn paths_named_in_text_are_found_in_one_call_and_unknown_ones_are_not() {
         assert_eq!(found, [at(path, wt_from)]);
         o.refused(path, wt_from).await;
     }
+
+    symlink("src/new.rs", wt.join("alias.rs")).unwrap();
+    symlink(".env.local", wt.join("private.txt")).unwrap();
+    let readable = o
+        .client
+        .request(FindPaths {
+            readable: true,
+            project: o.project,
+            from: wt_from,
+            paths: [
+                "alias.rs",
+                "guide",
+                &wt.join("src/new.rs").display().to_string(),
+                &o.dir.join("src/main.rs").display().to_string(),
+                &wt.join("docs/guide.md").display().to_string(),
+                "src",
+                "web/.env",
+                "private.txt",
+                "notes.txt",
+                "away.txt",
+                "out",
+                "/outside.txt",
+            ]
+            .map(String::from)
+            .into(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        readable.found,
+        [
+            at("src/new.rs", wt_from),
+            at("docs/guide.md", FileFrom::Main),
+            at("src/new.rs", wt_from),
+            at("src/main.rs", FileFrom::Main),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        ]
+    );
     o.finish().await;
 }

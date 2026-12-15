@@ -529,8 +529,29 @@ impl Session {
     ) -> Option<crate::markdown::Ref> {
         self.found
             .borrow_mut()
-            .link(project, from, link)
+            .link(project, from, link, false)
             .map(crate::markdown::Ref::Path)
+    }
+
+    pub(crate) fn read_file_target(
+        &self,
+        project: ProjectId,
+        from: x100_proto::FileFrom,
+        path: &str,
+    ) -> Option<crate::found::FileTarget> {
+        let mut found = self.found.borrow_mut();
+        let id = found.link(
+            project,
+            from,
+            &x100_client::file_links::FileLink {
+                path: path.into(),
+                line: None,
+                col: None,
+                heading: None,
+            },
+            true,
+        )?;
+        found.target(id).cloned()
     }
 
     pub fn upload_ref(&self, project: ProjectId, file: FileId) -> crate::markdown::Ref {

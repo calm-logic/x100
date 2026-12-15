@@ -355,6 +355,9 @@ Each item is tagged:
     line. A large text file is read in parts, and the arrow under it ("Read the next part") reads the next.
   - Markdown is drawn as it reads, with a button that shows its source.
   - A thumbnail of each image a message names or attaches is drawn under it.
+  - In Lead chat and run threads, successful file reads appear under the work summary even when it is
+    folded. Images keep their full aspect ratio, fit the pane and open in the lightbox. Other files appear
+    as compact links to their existing views. Each file appears once per summary.
   - A CSV or TSV file is a table with its header fixed, columns as wide as what they hold within limits, cut
     cells that show the whole text on hover, its row and column counts, and later rows read in parts.
   - An HTML page is drawn in the preview helper's web view with no network, with a button that shows its

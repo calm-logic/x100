@@ -521,6 +521,7 @@ fn a_saved_main_tab_is_dropped_if_only_the_leads_worktree_has_the_file() {
         .run
         .rt
         .block_on(o.client.request(FindPaths {
+            readable: false,
             project,
             from: FileFrom::Main,
             paths: vec![path.into()],

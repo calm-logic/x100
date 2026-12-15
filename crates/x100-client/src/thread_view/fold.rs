@@ -2,7 +2,7 @@ use x100_core::thread::Step;
 use x100_core::time::Timestamp;
 
 use super::group::{join_and, tail};
-use super::{By, Group, Item, Part, RunStart, Separator, Shown, SubState, sub_state};
+use super::{By, FileRead, Group, Item, Part, RunStart, Separator, Shown, SubState, sub_state};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fold {
@@ -12,6 +12,7 @@ pub struct Fold {
     pub open: bool,
     pub failed: bool,
     pub flip: Vec<String>,
+    pub file_reads: Vec<FileRead>,
 }
 
 const OPENED: &str = "fold:";
@@ -58,6 +59,7 @@ fn close(out: &mut Vec<Shown>, run: Vec<Shown>, live: bool, is_open: &impl Fn(&s
             open,
             failed: tally.failed(),
             flip,
+            file_reads: tally.work.file_reads().collect(),
         }),
     });
     if open {

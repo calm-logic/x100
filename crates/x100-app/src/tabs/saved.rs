@@ -92,6 +92,7 @@ impl MainPanel {
             cx.spawn(async move |this, cx| {
                 let found = client
                     .request(FindPaths {
+                        readable: false,
                         project,
                         from,
                         paths,

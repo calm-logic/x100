@@ -455,6 +455,14 @@ impl CodexRpc {
                     .map(str::to_owned)
                     .or_else(|| prev.and_then(|(_, c)| c));
                 let exit = item["exitCode"].as_i64();
+                if status == "completed"
+                    && exit == Some(0)
+                    && let Some([action]) = item["commandActions"].as_array().map(Vec::as_slice)
+                    && action["type"] == "read"
+                    && let Some(path) = action["path"].as_str()
+                {
+                    self.show_file_read(&format!("{id}:read"), "read_file", path, fx);
+                }
                 let output = item["aggregatedOutput"]
                     .as_str()
                     .map(str::to_owned)
@@ -472,6 +480,11 @@ impl CodexRpc {
                     }
                     .placed(None, source),
                 );
+            }
+            (Some("imageView"), true) if status.is_empty() || status == "completed" => {
+                if let Some(path) = item["path"].as_str() {
+                    self.show_file_read(&id, "view_image", path, fx);
+                }
             }
             (Some("fileChange"), false) => {
                 let changes = item["changes"].clone();
@@ -533,13 +546,35 @@ impl CodexRpc {
                     ConnectionOutput::ToolResult {
                         id,
                         output,
-                        is_error: status != "completed",
+                        is_error: status != "completed" || item["result"]["isError"] == true,
                     }
                     .placed(None, source),
                 );
             }
             _ => {}
         }
+    }
+
+    fn show_file_read(&self, id: &str, name: &str, path: &str, fx: &mut Effects) {
+        if id.is_empty() || path.is_empty() {
+            return;
+        }
+        fx.emit(
+            ConnectionOutput::ToolCall {
+                id: id.into(),
+                name: name.into(),
+                input: json!({ "path": path }),
+            }
+            .placed(None, self.item_source("call", id)),
+        );
+        fx.emit(
+            ConnectionOutput::ToolResult {
+                id: id.into(),
+                output: String::new(),
+                is_error: false,
+            }
+            .placed(None, self.item_source("result", id)),
+        );
     }
 
     fn on_delta(&mut self, kind: Streamed, params: &Value, fx: &mut Effects) {
@@ -1040,6 +1075,65 @@ mod tests {
             ]
         );
         assert!(!format!("{:?}", fx.emit).contains("ENCRYPTED-BLOB"));
+    }
+
+    #[test]
+    fn only_completed_image_views_and_successful_single_read_actions_record_files() {
+        let mut rpc = rpc();
+        let mut fx = Effects::default();
+        let image = json!({ "type": "imageView", "id": "picture", "path": "/work/shot.png" });
+        rpc.on_item(&image, false, &mut fx);
+        assert!(fx.emit.is_empty());
+        rpc.on_item(&image, true, &mut fx);
+        let read = json!({ "type": "read", "path": "/work/notes.md", "name": "notes.md", "command": "cat notes.md" });
+        let mut command = json!({ "type": "commandExecution", "id": "command", "status": "completed",
+            "exitCode": 0, "command": "cat notes.md", "cwd": "/work", "commandActions": [read.clone()] });
+        rpc.on_item(&command, true, &mut fx);
+        command["exitCode"] = 1.into();
+        rpc.on_item(&command, true, &mut fx);
+        command["exitCode"] = 0.into();
+        command["commandActions"] = json!([{ "type": "unknown", "command": "true" }, read]);
+        rpc.on_item(&command, true, &mut fx);
+        command["commandActions"] = json!([{ "type": "listFiles", "path": "/work" }]);
+        rpc.on_item(&command, true, &mut fx);
+        let tools: Vec<_> = fx
+            .emit
+            .iter()
+            .filter_map(|out| match out {
+                ConnectionOutput::Placed { output, .. } => match output.as_ref() {
+                    ConnectionOutput::ToolCall { name, input, .. } => {
+                        Some((name.as_str(), input["path"].as_str().unwrap()))
+                    }
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            tools,
+            [
+                ("view_image", "/work/shot.png"),
+                ("read_file", "/work/notes.md")
+            ]
+        );
+        assert_eq!(
+            fx.emit
+                .iter()
+                .filter(|out| matches!(out, ConnectionOutput::Placed { output, .. }
+            if matches!(output.as_ref(), ConnectionOutput::ToolResult { is_error: false, .. })))
+                .count(),
+            2
+        );
+        rpc.on_item(
+            &json!({ "type": "mcpToolCall", "id": "bad", "status": "completed",
+            "result": { "isError": true, "content": [{ "type": "text", "text": "missing" }] } }),
+            true,
+            &mut fx,
+        );
+        assert!(
+            matches!(fx.emit.last(), Some(ConnectionOutput::Placed { output, .. })
+            if matches!(output.as_ref(), ConnectionOutput::ToolResult { is_error: true, .. }))
+        );
     }
 
     #[test]

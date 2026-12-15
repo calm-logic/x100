@@ -2641,7 +2641,7 @@ Errors: not_found, rejected
 
 ### `files.find`
 
-Which of some paths named in text are files of the project, in one call: each a path relative to the repository or absolute inside the project's folder or one of its worktrees. A relative path is looked for in `from`'s worktree first, at main's head next, and then in the project lead's worktree. Each answer is the path relative to where it was found, or null. Nothing is read.
+Which of some paths named in text are files of the project, in one call: each a path relative to the repository or absolute inside the project's folder or one of its worktrees. A relative path is looked for in `from`'s worktree first, at main's head next, and then in the project lead's worktree. Each answer is the path relative to where it was found, or null. With `readable: true`, used for automatic previews, a relative path is looked for in the requested worktree and at main. An absolute path is confined to that worktree or the main repository. Each match is checked for project boundaries and credential locations, and a safe symlink resolves to its target. No file contents are returned.
 
 Params type `FindPaths`, result type `FoundPaths`.
 

@@ -246,7 +246,7 @@ impl ThreadPane {
         if i == 0 {
             self.read_older(cx);
         }
-        let Some(shown) = self.drawn.get(i).map(|d| d.shown.clone()) else {
+        let Some((shown, in_fold)) = self.drawn.get(i).map(|d| (d.shown.clone(), d.in_fold)) else {
             return div().into_any_element();
         };
         let live = self
@@ -389,10 +389,16 @@ impl ThreadPane {
                     .when(open, |d| d.child(text_block(&text, theme::body())))
                     .into_any_element()
             }
-            Item::Group(group) => self.group(i, &key, &group, open, cx),
+            Item::Group(group) => {
+                let previews = (!in_fold)
+                    .then(|| self.read_previews(&place, group.file_reads(), cx))
+                    .flatten();
+                self.group(i, &key, &group, open, previews, cx)
+            }
             Item::Fold(fold) => {
                 let flip = fold.flip.clone();
-                row(format!("fold-{i}").into(), fold.open)
+                let previews = self.read_previews(&place, fold.file_reads, cx);
+                let summary = row(format!("fold-{i}").into(), fold.open)
                     .debug_selector(move || format!("fold-{i}"))
                     .when(fold.failed, |d| {
                         d.text_color(theme::error())
@@ -401,7 +407,13 @@ impl ThreadPane {
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_all(&flip, cx)))
                     .child(glyph("\u{2261}"))
                     .child(line(fold.summary))
-                    .child(chevron(fold.open))
+                    .child(chevron(fold.open));
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .child(summary)
+                    .children(previews)
                     .into_any_element()
             }
             Item::Delegated(t, None) => div()
@@ -598,6 +610,7 @@ impl ThreadPane {
         key: &str,
         group: &Group,
         open: bool,
+        previews: Option<AnyElement>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let failures = group.failures();
@@ -628,6 +641,7 @@ impl ThreadPane {
                     })
                     .child(chevron(open)),
             )
+            .children(previews)
             .children(parts)
             .into_any_element()
     }

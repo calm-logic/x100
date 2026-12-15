@@ -135,6 +135,7 @@ impl App {
             self.handle.spawn(async move {
                 let found = client
                     .request(FindPaths {
+                        readable: false,
                         project,
                         from,
                         paths: paths.clone(),
