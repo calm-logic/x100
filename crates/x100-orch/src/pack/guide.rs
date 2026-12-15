@@ -287,7 +287,7 @@ const COVERAGE: &str = "Before you report work completed, check it yourself agai
 const LEAD_QUESTIONS: &str = "Ask decisions as cards with a recommendation, one decision per \
      card. Use `ask` with the question in `text`, a short `header` and 2 to 4 `options`, each \
      with a label and description, and recommended:true on the first option when recommending \
-     it.";
+     it. The card is already in chat. Do not repeat the question in prose.";
 
 const QUESTIONS: &str = "A decision only the builder can make goes up your task's thread with \
      `comment`: the project lead asks the builder.";

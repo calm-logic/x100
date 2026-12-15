@@ -624,9 +624,13 @@ fn a_reflection_makes_no_signals_of_its_own_and_covers_those_since_the_last() {
     );
     assert!(p.state().open_reflection().is_none());
     assert!(
-        in_chat(&p, first),
-        "the builder's own Reflect now answers in the chat"
+        !in_chat(&p, first),
+        "a requested reflection keeps its report private too"
     );
+    assert!(p.state().task(first).unwrap().thread.iter().any(|entry| {
+        matches!(&entry.said, x100_core::comment::Said::Report { report, .. }
+            if report.summary == "Stuck." && matches!(report.outcome, Outcome::Failed(TaskFailure::NoProgress { turns: 3 })))
+    }));
     p.report(dw, task, 1_000);
     p.send_back(task, "Still unsorted.");
     assert_eq!(p.state().new_signals().count(), 1);

@@ -552,7 +552,9 @@ fn answer(call: &ToolCall, events: &[ProjectEvent], to_builder: bool) -> String 
                 }
             )
         });
-    let next = if reports && to_builder {
+    let next = if matches!(call, ToolCall::Ask { .. }) {
+        "The builder can see the question and its choices. Do not repeat it in prose. If you need the answer to continue, wait for the reply before writing again.".to_owned()
+    } else if reports && to_builder {
         let then = on_main.then_some(ON_MAIN);
         then.into_iter()
             .chain([THE_BUILDER_HAS_IT])

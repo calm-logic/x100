@@ -1309,7 +1309,8 @@ say whether its teams climb better than a lone agent or a team that never change
 - **v1** Reflect now. On request, the project lead reads the log and the signals of the work since it last reflected,
   across all leads and workers, then improves project skills, writes new project skills, and proposes changes to the
   team. **decided (owner, 2026-11-28; R2)** It runs beside the project lead's other work and is refused only while
-  another reflection is open. Before R2 it waited until the project lead had finished the builder's task.
+  another reflection is open. Its report stays on that task, including when it fails. It never answers a chat message.
+  Before R2 it waited until the project lead had finished the builder's task.
 - **v1 (owner, 2026-11-17; objective removed (owner, 2026-12-09))** Outcome signals. x100 names what reflection
   learns from: a report sent back, work redone, an action the builder denied, a correction or steering comment
   from the builder, and cost against the effort stated.

@@ -109,7 +109,7 @@ async fn wrote(w: &World, words: &str) -> ThreadItem {
     panic!("the project lead never wrote {words:?}");
 }
 
-fn told_after_reports(w: &World) -> Vec<String> {
+fn tool_guidance(w: &World) -> Vec<String> {
     rows(w, ThreadKind::Run)
         .into_iter()
         .filter(|r| r.agent_id == Some(w.lead))
@@ -118,6 +118,40 @@ fn told_after_reports(w: &World) -> Vec<String> {
             _ => None,
         })
         .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn asking_once_returns_the_visible_card_id_and_waits_for_the_builders_choice() {
+    let w = world(&[
+        on("Pick a colour.", &[ASK]),
+        on("Green", &[&say("I will use green.")]),
+    ])
+    .await;
+    w.say("Pick a colour.").await;
+    w.settle().await;
+    let state = w.state();
+    let questions: Vec<_> = state.open_questions().collect();
+    assert_eq!(questions.len(), 1);
+    let id = questions[0].message.id;
+    let replies = tool_guidance(&w);
+    assert_eq!(replies.len(), 1);
+    let result: serde_json::Value = serde_json::from_str(&replies[0]).unwrap();
+    assert_eq!(result["message"], serde_json::json!(id));
+    assert!(
+        result["next"]
+            .as_str()
+            .unwrap()
+            .contains("Do not repeat it in prose")
+    );
+    assert!(said(&w).is_empty());
+    w.orch
+        .send_chat(w.project, "Green".into(), vec![], Some(id))
+        .await
+        .unwrap();
+    w.settle().await;
+    assert_eq!(w.state().open_questions().count(), 0);
+    assert_eq!(bodies(&w), ["I will use green."]);
+    w.orch.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -179,7 +213,7 @@ async fn a_closing_line_after_the_report_on_the_builders_task_is_no_second_messa
     w.send("Build the waitlist").await;
     w.settle().await;
     assert_eq!(bodies(&w), ["Tech is building the form."]);
-    let told = told_after_reports(&w);
+    let told = tool_guidance(&w);
     let last = told.last().expect("the report was answered");
     assert!(
         last.contains("The builder has your summary") && !last.contains("should hear of"),
@@ -257,7 +291,7 @@ async fn a_reflection_sends_the_builder_nothing() {
     })
     .await;
     assert_eq!(bodies(&w), Vec::<String>::new());
-    let told = told_after_reports(&w);
+    let told = tool_guidance(&w);
     assert!(told.iter().all(|t| !t.contains("builder")), "{told:?}");
     w.orch.shutdown().await;
 }
