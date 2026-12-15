@@ -1,5 +1,6 @@
 use x100_core::thread::Step;
 use x100_core::time::Timestamp;
+use x100_proto::FileFrom;
 
 use super::group::{join_and, tail};
 use super::{By, FileRead, Group, Item, Part, RunStart, Separator, Shown, SubState, sub_state};
@@ -59,7 +60,14 @@ fn close(out: &mut Vec<Shown>, run: Vec<Shown>, live: bool, is_open: &impl Fn(&s
             open,
             failed: tally.failed(),
             flip,
-            file_reads: tally.work.file_reads().collect(),
+            file_reads: run
+                .iter()
+                .filter_map(|row| match &row.item {
+                    Item::Group(group) => Some(group),
+                    _ => None,
+                })
+                .flat_map(Group::file_reads)
+                .collect(),
         }),
     });
     if open {
@@ -108,7 +116,10 @@ impl Tally {
     fn of(rows: &[Shown], live: bool) -> Self {
         let mut t = Tally {
             buckets: Vec::new(),
-            work: Group { parts: Vec::new() },
+            work: Group {
+                parts: Vec::new(),
+                from: FileFrom::Main,
+            },
             running: false,
             working: 0,
             broke: false,

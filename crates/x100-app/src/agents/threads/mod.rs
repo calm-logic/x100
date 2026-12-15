@@ -532,7 +532,9 @@ impl ThreadPane {
                     (self.controller.loaded_key(), self.controller.view())
                     && key.is_child()
                 {
-                    return tv::folded(tv::items(view), live, |k| self.controller.is_open(k));
+                    return tv::folded(tv::items_for_run(view, key), live, |k| {
+                        self.controller.is_open(k)
+                    });
                 }
                 let mut older_unread = false;
                 let items = self

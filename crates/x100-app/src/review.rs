@@ -430,15 +430,19 @@ impl ReviewView {
     }
 
     fn file_from(&self, cx: &gpui::App) -> FileFrom {
-        let agent = self.candidate.as_ref().and_then(|candidate| {
-            self.session
-                .read(cx)
-                .project(self.project, |p, _| {
-                    p.run(candidate.key.run).map(|r| r.run.agent)
+        let Some(run) = self.candidate.as_ref().map(|candidate| candidate.key.run) else {
+            return FileFrom::Main;
+        };
+        self.session
+            .read(cx)
+            .project(self.project, |p, _| {
+                p.run(run).map(|r| FileFrom::Run {
+                    agent: r.run.agent,
+                    run,
                 })
-                .flatten()
-        });
-        agent.map_or(FileFrom::Main, |agent| FileFrom::Worktree { agent })
+            })
+            .flatten()
+            .unwrap_or(FileFrom::Main)
     }
 
     fn current_file(&self, path: &str, cx: &gpui::App) -> Option<(FileTarget, SharedString)> {
@@ -467,10 +471,10 @@ impl ReviewView {
         };
         let tip = match found.from {
             FileFrom::Main => "Open the current file on main.".into(),
-            FileFrom::Worktree { agent } => {
+            FileFrom::Run { agent, .. } | FileFrom::Worktree { agent } => {
                 let name = session.project(self.project, |p, _| p.name_of(agent))?;
                 format!(
-                    "Open the current file in {name}’s latest worktree, with main as a fallback."
+                    "Open the current file in {name}’s worktree for this review, with main as a fallback."
                 )
             }
         };

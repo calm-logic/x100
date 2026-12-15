@@ -79,7 +79,13 @@ fn tool(call: &str, name: &str) -> Tool {
 }
 
 fn work(key: &str, parts: Vec<Part>) -> Shown {
-    row(key, Item::Group(Group { parts }))
+    row(
+        key,
+        Item::Group(Group {
+            parts,
+            from: x100_proto::FileFrom::Main,
+        }),
+    )
 }
 
 fn call(call: &str, name: &str) -> Part {
@@ -87,6 +93,51 @@ fn call(call: &str, name: &str) -> Part {
         tool: tool(call, name),
         outcome: None,
     }
+}
+
+#[test]
+fn a_fold_keeps_each_file_reads_run_even_when_both_runs_name_the_same_path() {
+    use crate::fixtures::run_item;
+    use x100_core::thread::ItemBody;
+    use x100_proto::FileFrom;
+
+    let agent = AgentId::from_u128(1);
+    let keys = [RunId::from_u128(2), RunId::from_u128(3)].map(|run| ThreadKey::run(agent, run));
+    let mut view = View::default();
+    view.push(run_item(
+        1,
+        1_000,
+        "call".into(),
+        ItemBody::ToolCall {
+            call: "read".into(),
+            name: "Read".into(),
+            input: serde_json::json!({"file_path": "shot.png"}),
+        },
+    ));
+    view.push(run_item(
+        2,
+        1_001,
+        "result".into(),
+        ItemBody::ToolResult {
+            call: "read".into(),
+            output: String::new(),
+            is_error: false,
+        },
+    ));
+    let rows = keys
+        .iter()
+        .flat_map(|key| items_for_run(&view, key))
+        .collect();
+    let folded = folded(rows, false, |_| false);
+    let expected = keys.map(|key| FileRead::Path {
+        path: "shot.png".into(),
+        image: false,
+        from: FileFrom::Run {
+            agent,
+            run: key.run,
+        },
+    });
+    assert_eq!(fold_of(&folded).file_reads, expected);
 }
 
 fn thought(n: usize) -> Part {

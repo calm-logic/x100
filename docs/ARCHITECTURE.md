@@ -1974,6 +1974,10 @@ shared thread for evidence recordings, or the file's own thread for non-evidence
 - **Methods (`x100-proto`, `x100d/src/methods/paths.rs`, `x100-store/src/git/blob.rs`, `x100-core/src/repo_file.rs`).**
   `files.read_path { project, path, from, offset }` reads a file at `main` (`HEAD` through git blobs, following
   in-tree symlinks up to 8 hops) or in an agent's active run worktree as it stands on disk (`FileFrom::Worktree`).
+  `FileFrom::Run` identifies the exact worktree by project, agent and run. Runs without their own branch use
+  the shared agent worktree. The daemon verifies the run belongs to the agent in the project. When a task run's
+  worktree is swept, its absolute and relative paths can resolve to main. File tabs and picture lookups keep
+  distinct origins for runs that have a file at the same path.
   `files.find { project, paths, from }` checks a batch of candidate paths from a message in one call (worktree
   first when an agent is given, then main, then the project lead's worktree) so only paths that resolve become
   links, never on each frame. `x100-client::found_files` keeps the answers for both clients. When the chat or
@@ -2005,7 +2009,8 @@ shared thread for evidence recordings, or the file's own thread for non-evidence
   Codex supplies image-view items and completed commands with a single structured file read. The x100
   `read_file` tool names a project attachment or its evidence by id. The preview strip sits below the outer
   fold summary when there is one. Repository paths go through the same `files.find` cache with `readable`
-  enabled, starting in the reading agent's worktree. The daemon checks credential paths and resolves safe
+  enabled, starting in the worktree of the run that made each read. Review file links use the candidate run's
+  worktree. The daemon checks credential paths and resolves safe
   symlinks before offering links. The strip deduplicates resolved targets and reuses the app's picture cache.
   SVG previews render their own content and embedded data images. External image references are ignored.
 - **Chosen crates (all allowed by `deny.toml`, pure Rust, no prebuilt native libraries).**

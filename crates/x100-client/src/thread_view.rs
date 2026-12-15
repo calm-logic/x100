@@ -6,6 +6,7 @@ use x100_core::thread::{
     ActionBlock, Block, Partial, Stamp, Step, Subagent, ThreadInfo, ThreadKey, Tool, TurnEnd, View,
 };
 use x100_core::time::Timestamp;
+use x100_proto::FileFrom;
 
 use crate::words;
 
@@ -428,7 +429,7 @@ pub fn run_items(project: &ProjectState, info: &ThreadInfo, view: &View) -> Vec<
         title.push_str(" · ");
         title.push_str(&words::moment(at));
     }
-    let mut own = items(view);
+    let mut own = items_for_run(view, &info.key);
     enrich_posted(project, &mut own);
     let head = project.seq().unwrap_or_default();
     let mut rows = vec![Shown {
@@ -444,6 +445,19 @@ pub fn run_items(project: &ProjectState, info: &ThreadInfo, view: &View) -> Vec<
         row.key = format!("{}:{}", info.key, row.key);
         row
     }));
+    rows
+}
+
+pub fn items_for_run(view: &View, key: &ThreadKey) -> Vec<Shown> {
+    let mut rows = items(view);
+    for row in &mut rows {
+        if let Item::Group(group) = &mut row.item {
+            group.from = FileFrom::Run {
+                agent: key.agent,
+                run: key.run,
+            };
+        }
+    }
     rows
 }
 
@@ -697,7 +711,10 @@ fn work(out: &mut Vec<Shown>, after: Seq, part: Part) {
     out.push(Shown {
         after,
         key: format!("work:{}", part.key()),
-        item: Item::Group(Group { parts: vec![part] }),
+        item: Item::Group(Group {
+            parts: vec![part],
+            from: FileFrom::Main,
+        }),
     });
 }
 

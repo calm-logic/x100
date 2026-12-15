@@ -87,7 +87,10 @@ impl Lookups {
 
     pub fn files_may_have_moved(&mut self) {
         self.answers.retain(|(from, _), answer| {
-            answer.old |= answer.found.as_ref().is_some_and(|f| f.from != *from);
+            answer.old |= answer
+                .found
+                .as_ref()
+                .is_some_and(|f| f.from != *from || matches!(from, FileFrom::Run { .. }));
             answer.found.is_some()
         });
         for again in self.flying.values_mut() {

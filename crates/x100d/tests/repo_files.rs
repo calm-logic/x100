@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use common::*;
 use x100_client::{Client, ClientError, Options};
-use x100_core::id::{AgentId, ProjectId};
+use x100_core::id::{AgentId, ProjectId, RunId};
 use x100_core::repo_file::{CREDENTIAL_REFUSAL, FileKind, TEXT_PAGE};
 use x100_proto::*;
 
@@ -16,6 +16,7 @@ struct Opened {
     client: Client,
     project: ProjectId,
     dir: PathBuf,
+    log: x100_store::ProjectLog,
 }
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
@@ -46,12 +47,14 @@ async fn open() -> Opened {
         .await
         .expect("the daemon starts");
     let stop = daemon.stop_handle();
+    let handle = daemon.handle();
     let task = tokio::spawn(daemon.run());
     let mut o = Options::new(env.socket(), "test");
     o.startup_timeout = WAIT;
     let client = Client::connect(o).await.unwrap();
     uncontained_if_no_sandbox(&client).await;
     let project = create_project(&client, &env, "files").await;
+    let log = handle.project_log(project).unwrap();
     Opened {
         env,
         stop,
@@ -59,6 +62,7 @@ async fn open() -> Opened {
         client,
         project,
         dir,
+        log,
     }
 }
 
@@ -111,6 +115,138 @@ fn worktree(dir: &Path, agent: AgentId) -> PathBuf {
         .join(x100_store::short_id(agent));
     std::fs::create_dir_all(wt.join("src")).unwrap();
     wt
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_run_worktrees_for_one_worker_stay_distinct_and_a_swept_run_follows_main() {
+    use x100_core::agent::Agent;
+    use x100_core::effort::Effort;
+    use x100_core::event::ProjectEvent;
+    use x100_core::id::TaskId;
+    use x100_core::party::{Actor, Party};
+    use x100_core::run::{Run, RunPurpose};
+    use x100_core::task::{Assignment, Opening, Task};
+
+    let o = open().await;
+    let agent = AgentId::from_u128(80);
+    let runs = [RunId::from_u128(81), RunId::from_u128(82)];
+    let mut events = vec![(
+        Actor::Daemon,
+        ProjectEvent::AgentAdded(Agent {
+            id: agent,
+            name: "Files worker".into(),
+        }),
+    )];
+    for (i, id) in runs.into_iter().enumerate() {
+        let task = TaskId::from_u128(83 + i as u128);
+        events.extend([
+            (
+                Actor::Builder,
+                ProjectEvent::TaskOpened {
+                    task: Task {
+                        id: task,
+                        title: format!("Files task {i}"),
+                        ask: "Inspect a file".into(),
+                        part: None,
+                        raised_by: Party::Builder,
+                        attachments: vec![],
+                        parent: None,
+                        specs: vec![],
+                        codebases: vec![],
+                    },
+                    opening: Opening::Delegated(Assignment::new(
+                        Party::Builder,
+                        agent,
+                        Effort::Medium,
+                    )),
+                },
+            ),
+            (
+                Actor::Daemon,
+                ProjectEvent::RunOpened(Run {
+                    id,
+                    agent,
+                    task: Some(task),
+                    purpose: RunPurpose::Work,
+                    parent: None,
+                    continues: None,
+                }),
+            ),
+        ]);
+    }
+    o.log.append_all(events).unwrap();
+    let git = x100_store::Git::new(o.dir.clone());
+    let [first, second] = runs.map(|run| git.run_worktree_path(agent, run));
+    let path = "src/main.rs";
+    for (dir, text) in [(&first, "first run\n"), (&second, "second run\n")] {
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join(path), text).unwrap();
+    }
+    let shared = worktree(&o.dir, agent);
+    std::fs::write(shared.join(path), "shared worktree\n").unwrap();
+
+    let source = |run| FileFrom::Run { agent, run };
+    let abs = [&first, &second].map(|root| root.join(path).to_str().unwrap().to_owned());
+    let find = |run, paths, readable| {
+        o.client.request(FindPaths {
+            project: o.project,
+            from: source(run),
+            paths,
+            readable,
+        })
+    };
+    let found = |from| {
+        Some(FoundPath {
+            path: path.into(),
+            from,
+        })
+    };
+    for (i, run) in runs.into_iter().enumerate() {
+        let inputs = vec![path.into(), abs[i].clone(), abs[1 - i].clone()];
+        for readable in [true, false] {
+            let links = find(run, inputs.clone(), readable).await.unwrap();
+            assert_eq!(links.found, [found(source(run)), found(source(run)), None]);
+        }
+        let file = o.read(path, source(run)).await.unwrap();
+        let real = std::fs::canonicalize(&abs[i]).unwrap();
+        assert_eq!(file.absolute, real.to_str().unwrap());
+        assert_eq!(file.read_from.place(), source(run));
+        assert_eq!(
+            file.data.0,
+            [b"first run\n".as_slice(), b"second run\n".as_slice()][i]
+        );
+    }
+    std::fs::remove_dir_all(&first).unwrap();
+    let links = find(
+        runs[0],
+        vec![path.into(), abs[0].clone(), abs[1].clone()],
+        true,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        links.found,
+        [found(FileFrom::Main), found(FileFrom::Main), None]
+    );
+    let file = o.read(path, source(runs[0])).await.unwrap();
+    assert_eq!(file.read_from.place(), FileFrom::Main);
+    assert_eq!(file.data.0, b"fn main() {}\n");
+    assert!(matches!(
+        o.read_at(path, source(runs[0]), 1).await,
+        Err(ClientError::Rpc(e)) if e.code == ErrorCode::NotFound
+    ));
+    assert_eq!(
+        o.read(path, source(runs[1])).await.unwrap().data.0,
+        b"second run\n"
+    );
+    let wrong_agent = FileFrom::Run {
+        agent: o.lead(),
+        run: runs[1],
+    };
+    assert!(
+        matches!(o.read(path, wrong_agent).await, Err(ClientError::Rpc(e)) if e.code == ErrorCode::NotFound)
+    );
+    o.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

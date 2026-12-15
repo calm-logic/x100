@@ -968,13 +968,16 @@ fn review_links_open_current_files_full_logs_recordings_and_report_references() 
     assert!(
         bounds(
             &mut app.vcx,
-            "hover-tip: Open the current file in Frontend’s latest worktree, with main as a fallback."
+            "hover-tip: Open the current file in Frontend’s worktree for this review, with main as a fallback."
         )
         .is_some()
     );
     click(&mut app.vcx, "review-file-site.txt");
     let file_request = app.request();
-    let from = FileFrom::Worktree { agent: f.frontend };
+    let from = FileFrom::Run {
+        agent: f.frontend,
+        run,
+    };
     assert!(
         matches!(&file_request.call, Call::ReadPath(p)
         if p.project == FERNLEAF && p.path == "site.txt" && p.from == from && p.offset == 0),
@@ -985,7 +988,10 @@ fn review_links_open_current_files_full_logs_recordings_and_report_references() 
     file_request.reply(PathContent {
         path: "site.txt".into(),
         absolute: "/fixture/site.txt".into(),
-        read_from: ReadFrom::Worktree { agent: f.frontend },
+        read_from: ReadFrom::Run {
+            agent: f.frontend,
+            run,
+        },
         size: file.len() as u64,
         kind: FileKind::Text,
         media_type: "text/plain".into(),
