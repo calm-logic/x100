@@ -24,6 +24,7 @@ pub(crate) const OPEN: &str =
 pub(crate) const REPLY: &str = r#"<path d="m10 5-7 6 7 6M3 11h9c5 0 8 2 9 8"/>"#;
 pub(crate) const WORK: &str =
     r#"<path d="m10 12-7 7a1.5 1.5 0 0 0 2 2l7-7M7 5l4-2 3 1 6 6-3 3-2-2-2 2-4-4 2-2z"/>"#;
+pub(crate) const TERMINAL: &str = r#"<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M7 9.5l3 2.5-3 2.5M12.5 15h4.5"/>"#;
 pub(crate) const SOURCE: &str = r#"<path d="m8 6-6 6 6 6M16 6l6 6-6 6"/>"#;
 const MAXIMIZE: &str = r#"<path d="M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5"/>"#;
 const RESTORE: &str = r#"<path d="M20 10h-6V4M4 14h6v6M14 10l6.5-6.5M10 14l-6.5 6.5"/>"#;

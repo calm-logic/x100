@@ -95,7 +95,7 @@ fn a_project_whose_spec_folder_is_empty() -> Open {
     run.settle(&client, project);
     let (window, mut vcx) = run.open(client.clone());
     pump_until(&mut vcx, "the main panel opens", |vcx| {
-        bounds(vcx, "tab-Agents").is_some()
+        bounds(vcx, "tab-Tasks").is_some()
     });
     Open {
         run,
@@ -126,7 +126,7 @@ fn go_ahead(o: &Open) {
 }
 
 #[test]
-fn the_specs_tab_is_hidden_until_a_spec_file_lands_on_main_and_falls_back_to_agents() {
+fn the_specs_tab_is_hidden_until_a_spec_file_lands_on_main_and_falls_back_to_tasks() {
     let mut o = a_project_whose_spec_folder_is_empty();
     let kept = tempfile::tempdir().unwrap();
     o.vcx
@@ -188,7 +188,7 @@ fn the_specs_tab_is_hidden_until_a_spec_file_lands_on_main_and_falls_back_to_age
     });
     assert_eq!(
         o.open_tab(),
-        Some(Tab::Agents),
+        Some(Tab::Tasks),
         "the open Specs tab falls back"
     );
     o.set(SettingChange::SpecDir("design".into()));
@@ -216,7 +216,7 @@ fn the_specs_tab_is_hidden_until_a_spec_file_lands_on_main_and_falls_back_to_age
     o.client = o.run.client();
     (o.window, o.vcx) = o.run.open(o.client.clone());
     pump_until(&mut o.vcx, "the main panel opens again", |vcx| {
-        bounds(vcx, "tab-Agents").is_some()
+        bounds(vcx, "tab-Tasks").is_some()
     });
     assert_eq!(items(&o), [Item::File(site)], "its file is still there");
     assert!(bounds(&mut o.vcx, "tab-Specs").is_none());

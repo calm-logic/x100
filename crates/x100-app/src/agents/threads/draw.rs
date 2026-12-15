@@ -15,40 +15,12 @@ use crate::status::Status;
 use crate::tabs::{Open, opens_refs};
 use crate::{select, theme, widgets};
 
-const TERMINAL: &str = r#"<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M7 9.5l3 2.5-3 2.5M12.5 15h4.5"/>"#;
-
 impl ThreadPane {
     pub(super) fn place(&self) -> &'static str {
         match self.host {
             Host::Chat => "chat",
-            Host::Agents => "agent",
             Host::Tab => "run",
         }
-    }
-
-    fn dismiss(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        (self.host == Host::Agents).then(|| {
-            widgets::icon_button("run-dismiss", "Back to every run", false)
-                .debug_selector(|| "run-dismiss".into())
-                .size(px(20.))
-                .on_click(cx.listener(|_, _, _, cx| cx.emit(crate::agents::Dismiss)))
-                .child("\u{2715}")
-                .into_any_element()
-        })
-    }
-
-    fn untitled(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let dismiss = self.dismiss(cx)?;
-        Some(
-            div()
-                .flex_none()
-                .flex()
-                .justify_end()
-                .px(px(16.))
-                .py(px(8.))
-                .child(dismiss)
-                .into_any_element(),
-        )
     }
 
     fn title(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -138,10 +110,9 @@ impl ThreadPane {
                             let on = !this.raw_on;
                             this.set_raw(on, cx);
                         }))
-                        .child(crate::chat::icons::drawn(TERMINAL, 15.)),
+                        .child(crate::chat::icons::drawn(icons::TERMINAL, 15.)),
                 )
-            })
-            .children(self.dismiss(cx));
+            });
         Some(
             div()
                 .flex_none()
@@ -962,7 +933,7 @@ impl Render for ThreadPane {
             .flex_col()
             .bg(theme::bg())
             .overflow_hidden()
-            .children(self.title(window, cx).or_else(|| self.untitled(cx)))
+            .children(self.title(window, cx))
             .children(
                 self.controller
                     .history_error()

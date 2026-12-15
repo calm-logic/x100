@@ -112,7 +112,7 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked() {
     run.settle(&client, project);
     let (window, mut vcx) = run.open(client.clone());
     pump_until(&mut vcx, "the main panel opens", |vcx| {
-        bounds(vcx, "tab-Agents").is_some()
+        bounds(vcx, "tab-Tasks").is_some()
     });
     click(&mut vcx, "tab-Settings");
     let main = vcx.read(|cx| {

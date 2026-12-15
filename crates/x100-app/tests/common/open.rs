@@ -1,5 +1,5 @@
 use gpui::{Entity, VisualTestContext, WindowHandle};
-use x100_app::agents::{AgentsView, ThreadPane};
+use x100_app::agents::{RunView, ThreadPane};
 use x100_app::shell::Shell;
 use x100_app::tabs::{self, Item, MainPanel, Tab};
 use x100_client::Client;
@@ -28,7 +28,7 @@ pub fn settled() -> Open {
     run.settle(&client, project);
     let (window, mut vcx) = run.open(client.clone());
     pump_until(&mut vcx, "the main panel opens", |vcx| {
-        bounds(vcx, "agents-tree").is_some()
+        bounds(vcx, "tab-Tasks").is_some()
     });
     Open {
         run,
@@ -100,16 +100,11 @@ impl Open {
         })
     }
 
-    pub fn agents(&self) -> Entity<AgentsView> {
-        let main = self.main();
-        self.vcx.read(|cx| main.read(cx).agents().clone())
-    }
-
-    pub fn open_agent(&mut self, agent: AgentId) {
-        let agents = self.agents();
-        agents.update(&mut self.vcx, |a, cx| a.open_agent(agent, cx));
+    pub fn open_agent(&mut self, agent: AgentId) -> Entity<RunView> {
+        self.follow(tabs::Open::Agent(agent));
         pump_until(&mut self.vcx, "the agent's thread is drawn", |vcx| {
-            bounds(vcx, "thread-list-agent").is_some() && bounds(vcx, "thread-input").is_some()
+            bounds(vcx, "thread-list-run").is_some() && bounds(vcx, "thread-input").is_some()
         });
+        self.view()
     }
 }

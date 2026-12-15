@@ -20,7 +20,7 @@ use x100_core::id::{AgentId, FileId, ProjectId, TaskId};
 use x100_core::spec::{SpecLink, SpecList};
 use x100_core::thread::ThreadKey;
 
-use crate::agents::{AgentsView, Drafts};
+use crate::agents::Drafts;
 use crate::found::FileTarget;
 use crate::markdown::{OnRef, Ref};
 use crate::session::{Session, SessionEvent};
@@ -35,7 +35,6 @@ use views::Held;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Tab {
-    Agents,
     Specs,
     Tasks,
     Budget,
@@ -46,8 +45,7 @@ pub enum Tab {
 }
 
 impl Tab {
-    pub const ALL: [Tab; 8] = [
-        Tab::Agents,
+    pub const ALL: [Tab; 7] = [
         Tab::Specs,
         Tab::Tasks,
         Tab::Budget,
@@ -59,7 +57,6 @@ impl Tab {
 
     pub fn name(self) -> &'static str {
         match self {
-            Tab::Agents => "Agents",
             Tab::Specs => "Specs",
             Tab::Tasks => "Tasks",
             Tab::Budget => "Budget",
@@ -72,14 +69,14 @@ impl Tab {
 
     pub fn showing(part: ProjectPart) -> Option<Tab> {
         Some(match part {
-            ProjectPart::Team => Tab::Agents,
             ProjectPart::Specs => Tab::Specs,
             ProjectPart::Tasks | ProjectPart::Files => Tab::Tasks,
             ProjectPart::Budget => Tab::Budget,
             ProjectPart::Log => Tab::Log,
             ProjectPart::Preview => Tab::Preview,
             ProjectPart::Settings => Tab::Settings,
-            ProjectPart::Chat
+            ProjectPart::Team
+            | ProjectPart::Chat
             | ProjectPart::HeldActions
             | ProjectPart::Sidebar
             | ProjectPart::Looks => return None,
@@ -137,7 +134,7 @@ pub struct MainPanel {
     titles: HashMap<TabId, Title>,
     unseen: BTreeSet<Tab>,
     drafts: Entity<Drafts>,
-    agents: Entity<AgentsView>,
+    lead: Option<AgentId>,
     views: HashMap<TabId, Held>,
     drawn: Option<TabId>,
     unchecked: bool,
@@ -175,7 +172,6 @@ impl MainPanel {
         });
         let keys = cx.observe_keystrokes(Self::pressed);
         let drafts = cx.new(|_| Drafts::default());
-        let agents = cx.new(|cx| AgentsView::new(session.clone(), project, drafts.clone(), cx));
         let saved = saved::read(project, cx);
         let strip = saved.clone().map_or_else(Strip::default, Strip::restore);
         let mut panel = Self {
@@ -192,7 +188,7 @@ impl MainPanel {
             titles: HashMap::new(),
             unseen: BTreeSet::new(),
             drafts,
-            agents,
+            lead: None,
             views: HashMap::new(),
             drawn: None,
             pausing: None,
@@ -203,12 +199,9 @@ impl MainPanel {
         };
         panel.read_spec_files(cx);
         panel.check_restored(cx);
+        panel.find_lead(cx);
         panel.settle(cx);
         panel
-    }
-
-    pub fn agents(&self) -> &Entity<AgentsView> {
-        &self.agents
     }
 
     pub fn strip(&self) -> &Strip {
@@ -254,6 +247,19 @@ impl MainPanel {
         self.session.read(cx).project(self.project, |p, _| f(p))
     }
 
+    fn find_lead(&mut self, cx: &mut Context<Self>) {
+        let lead = self
+            .state(cx, |p| {
+                let lead = p.project()?.lead;
+                p.latest_run(lead).map(|_| lead)
+            })
+            .flatten();
+        if lead != self.lead {
+            self.lead = lead;
+            cx.notify();
+        }
+    }
+
     fn is_paused(&self, cx: &gpui::App) -> bool {
         self.state(cx, |p| p.is_paused()).unwrap_or(false)
     }
@@ -289,7 +295,7 @@ impl MainPanel {
                     .state(cx, |p| p.latest_run(agent).map(|r| r.run.id))
                     .flatten();
                 self.follow(
-                    run.map_or(Open::Tab(Tab::Agents), |run| {
+                    run.map_or(Open::Tab(Tab::Tasks), |run| {
                         Open::Run(ThreadKey::run(agent, run))
                     }),
                     cx,
@@ -368,11 +374,14 @@ impl MainPanel {
 
     fn retitle(&mut self, cx: &mut Context<Self>) {
         let (ids, items): (Vec<TabId>, Vec<&Item>) = self.strip.items().unzip();
-        let Some(titles) = self.state(cx, |p| item::titles(&items, p)) else {
+        let titles = self.session.read(cx).project(self.project, |p, d| {
+            item::titles(&items, p, d.settings().build_output_cap)
+        });
+        let Some(titles) = titles else {
             return;
         };
         let mut titles: HashMap<TabId, Title> = ids.into_iter().zip(titles).collect();
-        self.name_pages(&mut titles, cx);
+        self.name_from_views(&mut titles, cx);
         if titles != self.titles {
             self.titles = titles;
             cx.notify();
@@ -412,9 +421,13 @@ impl MainPanel {
             self.spec_files.forget();
             self.read_spec_files(cx);
             self.check_restored(cx);
+            self.find_lead(cx);
             self.retitle(cx);
             cx.notify();
             return;
+        }
+        if matches!(change, Change::Daemon(_)) {
+            return self.retitle(cx);
         }
         let Change::Project { project, changes } = change else {
             return;
@@ -424,6 +437,7 @@ impl MainPanel {
         }
         self.read_spec_files(cx);
         self.check_restored(cx);
+        self.find_lead(cx);
         self.retitle(cx);
         let before = self.unseen.len();
         let open = self.open_tab();

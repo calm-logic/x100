@@ -8,7 +8,7 @@ use alacritty_terminal::term::{Config, Term};
 use alacritty_terminal::vte::ansi::Processor;
 use gpui::{TestAppContext, prelude::*};
 use serde_json::json;
-use x100_app::agents::{Host, ThreadPane};
+use x100_app::agents::ThreadPane;
 use x100_app::session::Session;
 use x100_app::term::{Size, screen_text};
 use x100_client::{Client, Options};
@@ -239,7 +239,7 @@ fn the_leads_view_shows_its_terminal_connections_screen_as_recorded() {
         let session =
             cx.new(|cx| Session::with_notifier(session_client, std::sync::Arc::new(|_, _| {}), cx));
         let key = x100_core::thread::ThreadKey::run(lead, lease.run);
-        ThreadPane::run(session, project, key, Host::Agents, cx)
+        ThreadPane::run(session, project, key, cx)
     });
     let mut vcx = vcx.clone();
     let until = Instant::now() + PATIENCE;

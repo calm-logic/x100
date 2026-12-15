@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 use alacritty_terminal::event::VoidListener;
 use alacritty_terminal::term::{Config, Term};
 use alacritty_terminal::vte::ansi::Processor;
-use gpui::{TestAppContext, VisualTestContext};
-use x100_app::agents::{RawState, RunView};
-use x100_app::tabs;
+use gpui::{Entity, TestAppContext, VisualTestContext};
+use x100_app::agents::{RawState, RunView, ThreadPane};
+use x100_app::tabs::{self, MainPanel};
 use x100_app::term::{FONT, SETTLE, Size, screen_text};
 use x100_core::effort::Effort;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
@@ -488,7 +488,7 @@ fn starting_run(cx: &mut TestAppContext, width: f32) -> Pane {
         "{texts:#?}"
     );
     p.until("the start is drawn", |p| {
-        bounds(&mut p.vcx, "notice-agent-1").is_some()
+        bounds(&mut p.vcx, "notice-run-1").is_some()
     });
     p
 }
@@ -498,9 +498,9 @@ fn drawn(p: &mut Pane, selector: &'static str) -> gpui::Bounds<gpui::Pixels> {
 }
 
 const DETAILS: [&str; 3] = [
-    "notices-detail-agent-1-0",
-    "notices-detail-agent-1-1",
-    "notices-detail-agent-1-2",
+    "notices-detail-run-1-0",
+    "notices-detail-run-1-1",
+    "notices-detail-run-1-2",
 ];
 
 fn details(p: &Pane) -> Vec<String> {
@@ -520,9 +520,9 @@ fn a_runs_start_is_one_line_at_the_left_that_opens_on_its_exact_details() {
         .unwrap_or_else(|| panic!("{line}"))
         .to_owned();
     assert!(p.has("separator", "Warning: The disk is slow."));
-    let list = drawn(&mut p, "thread-list-agent");
-    let block = drawn(&mut p, "notice-agent-1");
-    let warning = drawn(&mut p, "notice-agent-2");
+    let list = drawn(&mut p, "thread-list-run");
+    let block = drawn(&mut p, "notice-run-1");
+    let warning = drawn(&mut p, "notice-run-2");
     assert!(
         block.left() - list.left() <= gpui::px(24.) && block.right() < list.center().x,
         "{block:?} hugs its words at the left of {list:?}"
@@ -536,7 +536,7 @@ fn a_runs_start_is_one_line_at_the_left_that_opens_on_its_exact_details() {
     assert!(details(&p).is_empty());
     assert!(DETAILS.into_iter().all(|d| bounds(&mut p.vcx, d).is_none()));
 
-    click(&mut p.vcx, "notices-head-agent-1");
+    click(&mut p.vcx, "notices-head-run-1");
     assert_eq!(
         details(&p),
         [
@@ -545,8 +545,8 @@ fn a_runs_start_is_one_line_at_the_left_that_opens_on_its_exact_details() {
             "The agent's first connection, on gpt-6.3-astra",
         ]
     );
-    let block = drawn(&mut p, "notice-agent-1");
-    let mut above = drawn(&mut p, "notices-head-agent-1");
+    let block = drawn(&mut p, "notice-run-1");
+    let mut above = drawn(&mut p, "notices-head-run-1");
     for selector in DETAILS {
         let detail = drawn(&mut p, selector);
         assert!(detail.top() >= above.bottom(), "{selector} is in order");
@@ -555,7 +555,7 @@ fn a_runs_start_is_one_line_at_the_left_that_opens_on_its_exact_details() {
     }
     assert!(above.bottom() <= block.bottom());
 
-    click(&mut p.vcx, "notices-head-agent-1");
+    click(&mut p.vcx, "notices-head-run-1");
     assert!(details(&p).is_empty());
     assert!(bounds(&mut p.vcx, DETAILS[0]).is_none());
 }
@@ -564,16 +564,16 @@ fn a_runs_start_is_one_line_at_the_left_that_opens_on_its_exact_details() {
 fn a_runs_start_stays_one_line_inside_a_narrow_thread_at_200_percent() {
     let mut cx = TestAppContext::single();
     let mut p = starting_run(&mut cx, 2400.);
-    let full = drawn(&mut p, "notices-line-agent-1").size;
+    let full = drawn(&mut p, "notices-line-run-1").size;
     for zoom in [1., 2.] {
         p.vcx
             .simulate_resize(gpui::size(gpui::px(420.), gpui::px(1600.)));
         p.vcx.update(|_, cx| x100_app::zoom::set(cx, zoom));
         p.vcx.run_until_parked();
-        let list = drawn(&mut p, "thread-list-agent");
-        let block = drawn(&mut p, "notice-agent-1");
-        let head = drawn(&mut p, "notices-head-agent-1");
-        let line = drawn(&mut p, "notices-line-agent-1");
+        let list = drawn(&mut p, "thread-list-run");
+        let block = drawn(&mut p, "notice-run-1");
+        let head = drawn(&mut p, "notices-head-run-1");
+        let line = drawn(&mut p, "notices-line-run-1");
         assert!(
             block.left() >= list.left() && block.right() <= list.right(),
             "at {zoom}: {block:?} in {list:?}"
@@ -589,9 +589,9 @@ fn a_runs_start_stays_one_line_inside_a_narrow_thread_at_200_percent() {
         );
     }
 
-    click(&mut p.vcx, "notices-head-agent-1");
-    let block = drawn(&mut p, "notice-agent-1");
-    let list = drawn(&mut p, "thread-list-agent");
+    click(&mut p.vcx, "notices-head-run-1");
+    let block = drawn(&mut p, "notice-run-1");
+    let list = drawn(&mut p, "thread-list-run");
     assert!(block.right() <= list.right(), "{block:?} in {list:?}");
     for selector in DETAILS {
         let detail = drawn(&mut p, selector);
@@ -785,117 +785,205 @@ fn a_run_named_before_the_client_knows_it_is_named_by_its_label_once_it_does() {
     });
 }
 
-#[test]
-fn a_native_subagent_in_the_lead_chat_opens_in_a_tab() {
-    let cx = TestAppContext::single();
-    cx.update(x100_app::init);
-    let mut w = world();
-    let project = w.snapshot.projects[&FERNLEAF].clone();
+struct App {
+    vcx: VisualTestContext,
+    main: Entity<MainPanel>,
+    chat: Entity<ThreadPane>,
+    _cx: TestAppContext,
+    _rt: tokio::runtime::Runtime,
+    _dir: tempfile::TempDir,
+}
+
+impl App {
+    fn open(w: World) -> Self {
+        let cx = TestAppContext::single();
+        cx.update(x100_app::init);
+        let rt = test_runtime::runtime();
+        let dir = tempfile::tempdir().unwrap();
+        let client = connect(&rt, &dir, &Arc::new(w), &Asked::default());
+        let window = cx
+            .update(|cx| x100_app::open_window_with(cx, client, Arc::new(|_, _| {})))
+            .expect("a window");
+        let mut vcx = VisualTestContext::from_window(window.into(), &cx);
+        vcx.simulate_resize(gpui::size(gpui::px(1400.), gpui::px(900.)));
+        let mut views = None;
+        until(&mut vcx, "the lead's chat opens", |vcx| {
+            views = vcx.read(|cx| {
+                let shell = window.read(cx).unwrap();
+                let v = shell.project(FERNLEAF)?;
+                Some((v.main.clone(), v.chat.read(cx).thread()?))
+            });
+            views.is_some()
+        });
+        let (main, chat) = views.unwrap();
+        Self {
+            vcx,
+            main,
+            chat,
+            _cx: cx,
+            _rt: rt,
+            _dir: dir,
+        }
+    }
+
+    fn shown(&self) -> Option<tabs::Item> {
+        self.main
+            .read_with(&self.vcx, |m, _| m.shown_item().cloned())
+    }
+
+    fn run_pane(&self) -> Entity<ThreadPane> {
+        self.main
+            .read_with(&self.vcx, |m, _| m.shown_view::<RunView>())
+            .expect("the run's tab")
+            .read_with(&self.vcx, |r, _| r.pane().clone())
+    }
+
+    fn click_card(&mut self, description: &str) {
+        let chat = self.chat.clone();
+        let mut card = None;
+        until(&mut self.vcx, "the subagent's card is drawn", |vcx| {
+            let at = chat.read_with(vcx, |t, cx| {
+                t.items_shown(cx)
+                    .iter()
+                    .position(|i| i.kind == "subagent" && i.text.contains(description))
+            });
+            card = at
+                .map(|i| leak(format!("subagent-{i}")))
+                .filter(|&selector| bounds(vcx, selector).is_some());
+            card.is_some()
+        });
+        click(&mut self.vcx, card.unwrap());
+    }
+
+    fn until_run_says(&mut self, text: &str) {
+        let pane = self.run_pane();
+        until(&mut self.vcx, text, |vcx| {
+            pane.read_with(vcx, |t, cx| {
+                t.items_shown(cx).iter().any(|i| i.text.contains(text))
+            })
+        });
+    }
+
+    fn titles(&self) -> Vec<(String, String)> {
+        self.main.read_with(&self.vcx, |m, _| {
+            m.strip()
+                .items()
+                .map(|(id, _)| m.title(id).expect("a title"))
+                .map(|t| (t.text.clone(), t.tip.clone()))
+                .collect()
+        })
+    }
+}
+
+fn until(
+    vcx: &mut VisualTestContext,
+    what: &str,
+    mut done: impl FnMut(&mut VisualTestContext) -> bool,
+) {
+    let end = Instant::now() + WAIT;
+    loop {
+        vcx.run_until_parked();
+        if done(vcx) {
+            return;
+        }
+        assert!(Instant::now() < end, "never: {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn lead_run(w: &World) -> ThreadKey {
+    let project = &w.snapshot.projects[&FERNLEAF];
     let lead = project.project().unwrap().lead;
-    let lead_run = ThreadKey::run(lead, project.latest_run(lead).unwrap().run.id);
-    let child = lead_run.child("toolu_l");
-    w.infos.push(info(
-        lead_run.clone(),
-        0,
-        ThreadState::Ended,
-        false,
-        &project,
-    ));
-    let mut helper = info(child.clone(), 2, ThreadState::Ended, false, &project);
-    helper.kind = Some("Explore".into());
-    helper.description = Some("check the brief".into());
-    w.infos.push(helper);
-    let mut rows = second_run("toolu_l");
-    for r in &mut rows {
-        if let Item::SubagentStart { description, .. } = &mut r.body {
-            *description = Some("check the brief".into());
-        }
-        if let Item::ToolCall { input, .. } = &mut r.body {
-            *input = serde_json::json!({"description": "check the brief"});
-        }
-    }
-    w.rows.insert(lead_run, rows);
-    w.rows.insert(
-        child.clone(),
-        vec![row(
-            1,
-            22,
-            Item::Text {
-                text: "The brief asks for a waitlist.".into(),
-            },
-        )],
-    );
-    let w = Arc::new(w);
-    let rt = test_runtime::runtime();
-    let asked = Asked::default();
-    let dir = tempfile::tempdir().unwrap();
-    let client = connect(&rt, &dir, &w, &asked);
-    let window = cx
-        .update(|cx| x100_app::open_window_with(cx, client, Arc::new(|_, _| {})))
-        .expect("a window");
-    let mut vcx = VisualTestContext::from_window(window.into(), &cx);
-    vcx.simulate_resize(gpui::size(gpui::px(1400.), gpui::px(900.)));
-    let views = |vcx: &VisualTestContext| {
-        vcx.read(|cx| {
-            window
-                .read(cx)
-                .unwrap()
-                .project(FERNLEAF)
-                .map(|v| (v.main.clone(), v.chat.read(cx).thread()))
-        })
-    };
-    let until = Instant::now() + WAIT;
-    let (main, chat) = loop {
-        vcx.run_until_parked();
-        if let Some((main, Some(chat))) = views(&vcx) {
-            break (main, chat);
-        }
-        assert!(Instant::now() < until, "the lead's chat never opened");
-        std::thread::sleep(Duration::from_millis(5));
-    };
-    main.update(&mut vcx, |m, cx| {
-        m.follow(tabs::Open::Tab(tabs::Tab::Tasks), cx)
-    });
-    let card = |vcx: &VisualTestContext| {
-        chat.read_with(vcx, |t, cx| {
-            t.items_shown(cx)
-                .iter()
-                .position(|i| i.kind == "subagent" && i.text.contains("check the brief"))
-        })
-    };
-    let until = Instant::now() + WAIT;
-    let i = loop {
-        vcx.run_until_parked();
-        if let Some(i) = card(&vcx) {
-            let selector = leak(format!("subagent-{i}"));
-            if bounds(&mut vcx, selector).is_some() {
-                break selector;
+    ThreadKey::run(lead, project.latest_run(lead).unwrap().run.id)
+}
+
+fn helpers(w: &mut World, lead: &ThreadKey, called: &[(&str, &str, &str)]) -> Vec<ThreadKey> {
+    let project = w.snapshot.projects[&FERNLEAF].clone();
+    w.infos.retain(|i| i.key != *lead);
+    w.infos
+        .push(info(lead.clone(), 0, ThreadState::Ended, false, &project));
+    let mut said = Vec::new();
+    let mut children = Vec::new();
+    for (call, description, text) in called {
+        let child = lead.child(*call);
+        let mut helper = info(child.clone(), 2, ThreadState::Ended, false, &project);
+        helper.kind = Some("Explore".into());
+        helper.description = Some((*description).into());
+        w.infos.push(helper);
+        for mut r in second_run(call) {
+            if let Item::SubagentStart { description: d, .. } = &mut r.body {
+                *d = Some((*description).into());
             }
+            if let Item::ToolCall { input, .. } = &mut r.body {
+                *input = serde_json::json!({ "description": description });
+            }
+            let at = said.len() as u64 + 1;
+            said.push(row(at, 10 * at, r.body));
         }
-        assert!(Instant::now() < until, "the subagent's card is never drawn");
-        std::thread::sleep(Duration::from_millis(5));
-    };
-    click(&mut vcx, i);
-    assert_eq!(
-        main.read_with(&vcx, |m, _| m.shown_item().cloned()),
-        Some(tabs::Item::Run(child))
-    );
-    let pane = main
-        .read_with(&vcx, |m, _| m.shown_view::<RunView>())
-        .expect("the run's tab")
-        .read_with(&vcx, |r, _| r.pane().clone());
-    let until = Instant::now() + WAIT;
-    while !pane.read_with(&vcx, |t, cx| {
-        t.items_shown(cx)
-            .iter()
-            .any(|i| i.text.contains("The brief asks for a waitlist."))
-    }) {
-        vcx.run_until_parked();
-        assert!(
-            Instant::now() < until,
-            "the subagent's thread is never shown"
-        );
-        std::thread::sleep(Duration::from_millis(5));
+        let text = Item::Text {
+            text: (*text).into(),
+        };
+        w.rows.insert(child.clone(), vec![row(1, 22, text)]);
+        children.push(child);
     }
-    assert!(bounds(&mut vcx, "thread-list-run").is_some());
+    w.rows.insert(lead.clone(), said);
+    children
+}
+
+#[test]
+fn each_native_subagent_in_the_lead_chat_opens_in_a_tab_named_by_its_work() {
+    let mut w = world();
+    let lead = lead_run(&w);
+    let called = [
+        (
+            "toolu_l",
+            "check the brief",
+            "The brief asks for a waitlist.",
+        ),
+        ("toolu_m", "price the plants", "Ferns sell for nine pounds."),
+    ];
+    let children = helpers(&mut w, &lead, &called);
+    let mut app = App::open(w);
+    for ((_, description, text), child) in called.iter().zip(&children) {
+        app.click_card(description);
+        assert_eq!(app.shown(), Some(tabs::Item::Run(child.clone())));
+        app.until_run_says(text);
+        assert!(bounds(&mut app.vcx, "thread-list-run").is_some());
+    }
+    app.click_card(called[0].1);
+    assert_eq!(app.shown(), Some(tabs::Item::Run(children[0].clone())));
+    let titles = app.titles();
+    assert_eq!(titles.len(), called.len(), "one tab each: {titles:?}");
+    for ((_, description, _), (text, tip)) in called.iter().zip(&titles) {
+        assert_eq!(text, description);
+        assert_eq!(*tip, format!("Subagent of Lead: {description}"));
+    }
+}
+
+#[test]
+fn the_tab_bar_opens_the_leads_run_whose_raw_terminal_is_shown() {
+    let mut w = world();
+    let lead = lead_run(&w);
+    let project = w.snapshot.projects[&FERNLEAF].clone();
+    let lease = project.run(lead.run).unwrap().latest().unwrap();
+    w.live = (lead.agent, lease);
+    w.infos.retain(|i| i.key != lead);
+    w.infos
+        .push(info(lead.clone(), 0, ThreadState::Ended, true, &project));
+    let mut app = App::open(w);
+    until(&mut app.vcx, "the lead's button is drawn", |vcx| {
+        bounds(vcx, "lead-run").is_some()
+    });
+    click(&mut app.vcx, "lead-run");
+    assert_eq!(app.shown(), Some(tabs::Item::Run(lead)));
+    until(&mut app.vcx, "its raw terminal is offered", |vcx| {
+        bounds(vcx, "raw-terminal").is_some()
+    });
+    click(&mut app.vcx, "raw-terminal");
+    let pane = app.run_pane();
+    until(&mut app.vcx, "its screen is drawn", |vcx| {
+        let raw = pane.read_with(vcx, |t, cx| t.raw_shown(cx));
+        raw.is_some_and(|raw| raw.lease == lease && !raw.screen.is_empty())
+            && bounds(vcx, "raw-terminal-pane").is_some()
+    });
 }

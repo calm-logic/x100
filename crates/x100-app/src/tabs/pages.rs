@@ -4,6 +4,7 @@ use gpui::{App, Context, Entity, prelude::*};
 
 use super::views::Held;
 use super::{Item, MainPanel, Tab, TabId, Title};
+use crate::agents::RunView;
 use crate::preview::PreviewView;
 use crate::web::{self, BrowserTab, PageEvent};
 
@@ -38,13 +39,28 @@ impl MainPanel {
         held
     }
 
-    pub(super) fn name_pages(&self, titles: &mut HashMap<TabId, Title>, cx: &App) {
+    pub(super) fn name_from_views(&self, titles: &mut HashMap<TabId, Title>, cx: &App) {
         for (id, title) in titles {
-            let tab: Option<Entity<BrowserTab>> = self.held(*id);
-            let Some(tab) = tab else { continue };
-            if let Some(name) = tab.read(cx).page().read(cx).title() {
+            if let Some(name) = self.page_name(*id, cx) {
                 title.text = name.split_whitespace().collect::<Vec<_>>().join(" ");
+            } else if let Some(name) = self.subagent_name(*id, cx) {
+                title.tip = format!("{}: {name}", title.tip);
+                title.text = name;
             }
         }
+    }
+
+    fn page_name(&self, id: TabId, cx: &App) -> Option<String> {
+        let tab: Entity<BrowserTab> = self.held(id)?;
+        tab.read(cx).page().read(cx).title().map(Into::into)
+    }
+
+    fn subagent_name(&self, id: TabId, cx: &App) -> Option<String> {
+        let run: Entity<RunView> = self.held(id)?;
+        let pane = run.read(cx).pane().read(cx);
+        pane.opened()?
+            .is_child()
+            .then(|| pane.header(cx))?
+            .map(|h| h.title)
     }
 }

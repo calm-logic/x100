@@ -4,131 +4,86 @@ use std::collections::BTreeSet;
 
 use common::open::{Open, settled};
 use common::*;
-use x100_app::agents::INDENT;
+use x100_app::agents::RunView;
 use x100_app::markdown::Ref;
-use x100_app::tabs::{self, Item};
+use x100_app::tabs::{self, Item, Title};
 use x100_app::thread::ThreadView;
-use x100_client::team_view::{RunNode, tree};
+use x100_client::team_view::tree;
 use x100_core::id::AgentId;
 use x100_core::message::Route;
 use x100_core::run::RunPurpose;
 use x100_core::thread::ThreadKey;
 
-fn row(node: &RunNode) -> &'static str {
-    leak(format!("run-{}", node.run))
-}
-
-fn label_left(o: &mut Open, node: &RunNode) -> gpui::Pixels {
-    bounds(&mut o.vcx, leak(format!("node-{}", node.run)))
-        .unwrap_or_else(|| panic!("{} is not drawn", node.label))
-        .left()
+fn title(o: &Open, key: &ThreadKey) -> Title {
+    let main = o.main();
+    o.vcx.read(|cx| {
+        let main = main.read(cx);
+        let id = main.strip().find(&Item::Run(key.clone()));
+        main.title(id.expect("the run's tab")).unwrap().clone()
+    })
 }
 
 #[test]
-fn the_agents_tab_is_the_lineage_from_the_lead_named_by_task_and_a_collapsed_node_stays_collapsed()
-{
+fn each_run_opens_in_a_tab_named_by_its_task_with_its_state_and_a_header_of_one_line() {
     let mut o = settled();
     let p = o.state();
     let nodes = tree(&p, &BTreeSet::new());
     assert!(nodes.len() >= 3, "{} nodes", nodes.len());
-    assert_eq!(nodes[0].depth, 0);
     assert!(p.is_lead(nodes[0].agent));
     assert_eq!(nodes[0].label, "Lead");
     assert!(
         nodes.iter().any(|n| n.depth >= 2),
         "three levels of lineage"
     );
-    for (i, node) in nodes.iter().enumerate().skip(1) {
-        let run = &p.run(node.run).unwrap().run;
-        let parent = nodes[..i]
-            .iter()
-            .rev()
-            .find(|n| n.depth + 1 == node.depth)
-            .unwrap_or_else(|| panic!("{} has no node above it", node.label));
-        assert_eq!(run.parent, Some(parent.run), "{}", node.label);
-        let task = run.task.and_then(|t| p.task(t)).unwrap();
-        match run.purpose {
-            RunPurpose::Review => assert!(node.label.starts_with("Review of T-"), "{}", node.label),
-            _ => assert_eq!(node.label, task.task.title),
-        }
-    }
-    let base = label_left(&mut o, &nodes[0]);
     for node in &nodes {
-        let at = f32::from(label_left(&mut o, node) - base);
-        assert!(
-            (at - node.depth as f32 * INDENT).abs() < 0.5,
-            "{} is {at}px in at depth {}",
-            node.label,
-            node.depth
-        );
+        o.follow(tabs::Open::Run(node.key()));
+        let title = title(&o, &node.key());
+        let run = &p.run(node.run).unwrap().run;
+        match (run.task.and_then(|t| p.task(t)), run.purpose) {
+            (None, _) => assert_eq!(title.text, "Lead"),
+            (Some(_), RunPurpose::Review) => {
+                assert!(title.text.starts_with("Review of T-"), "{title:?}")
+            }
+            (Some(task), _) => assert_eq!(title.text, task.task.title),
+        }
+        let state = x100_client::team_view::phase_word(node.phase);
+        assert_eq!(title.tip, format!("{}, {state}", node.label));
+        assert!(title.dot.is_some(), "{title:?}");
     }
-    for gone in [
-        "pane-Skills",
-        "pane-Events",
-        "drill-name",
-        "team-table",
-        "idle-agents",
-    ] {
-        assert!(bounds(&mut o.vcx, gone).is_none(), "{gone} is drawn");
-    }
-
-    let shut = nodes
-        .iter()
-        .find(|n| n.depth == 1 && n.children > 0)
-        .expect("a delegated run that delegated")
-        .clone();
-    let below: Vec<RunNode> = nodes
-        .iter()
-        .filter(|n| p.run(n.run).unwrap().run.parent == Some(shut.run))
-        .cloned()
-        .collect();
-    assert!(below.iter().all(|n| bounds(&mut o.vcx, row(n)).is_some()));
-    click(&mut o.vcx, leak(format!("toggle-{}", shut.run)));
-    assert!(below.iter().all(|n| bounds(&mut o.vcx, row(n)).is_none()));
-    assert!(bounds(&mut o.vcx, row(&shut)).is_some());
-    click(&mut o.vcx, "tab-Tasks");
-    assert!(bounds(&mut o.vcx, "agents-tree").is_none());
-    click(&mut o.vcx, "tab-Agents");
-    pump_until(&mut o.vcx, "the tree is back", |vcx| {
-        bounds(vcx, "agents-tree").is_some()
-    });
-    assert!(below.iter().all(|n| bounds(&mut o.vcx, row(n)).is_none()));
-    let agents = o.agents();
-    assert!(o.vcx.read(|cx| agents.read(cx).is_collapsed(shut.run)));
-    click(&mut o.vcx, leak(format!("toggle-{}", shut.run)));
-    assert!(below.iter().all(|n| bounds(&mut o.vcx, row(n)).is_some()));
+    let opened: Vec<Item> = nodes.iter().map(|n| Item::Run(n.key())).collect();
+    assert_eq!(o.items(), opened, "one tab for each run");
 
     let worker = nodes.iter().rev().find(|n| n.depth >= 2).expect("a worker");
-    click(&mut o.vcx, row(worker));
+    o.follow(tabs::Open::Run(worker.key()));
     pump_until(&mut o.vcx, "the worker's run thread is drawn", |vcx| {
-        bounds(vcx, "thread-list-agent").is_some() && bounds(vcx, "thread-header").is_some()
+        bounds(vcx, "thread-list-run").is_some() && bounds(vcx, "thread-task-run").is_some()
     });
-    assert_eq!(
-        o.vcx.read(|cx| agents.read(cx).opened(cx)),
-        Some(worker.key())
-    );
+    assert_eq!(o.items().len(), nodes.len(), "its tab is shown again");
     let header = bounds(&mut o.vcx, "thread-header").unwrap();
     assert!(header.size.height < gpui::px(40.), "one line: {header:?}");
-    for part in ["thread-title", "thread-status", "thread-task-agent"] {
+    for part in ["thread-title", "thread-status"] {
         let b = bounds(&mut o.vcx, part).unwrap_or_else(|| panic!("{part}"));
         assert!(header.contains(&b.center()), "{part} {b:?} in {header:?}");
     }
-    let pane = o.vcx.read(|cx| agents.read(cx).pane(cx)).unwrap();
-    let line = o.vcx.read(|cx| pane.read(cx).title_text(cx)).unwrap();
+    let view = o.view::<RunView>();
+    let line = o
+        .vcx
+        .read(|cx| view.read(cx).pane().read(cx).title_text(cx))
+        .unwrap();
     assert!(line.starts_with(&worker.label), "{line}");
     for gone in [
+        "agents-tree",
+        "run-dismiss",
         "pane-Skills",
         "pane-Events",
-        "drill-name",
         "agent-pane",
-        "thread-bar",
     ] {
         assert!(bounds(&mut o.vcx, gone).is_none(), "{gone} is drawn");
     }
 }
 
 #[test]
-fn a_run_whose_agent_has_build_output_names_it_at_the_end_of_its_tree_row() {
+fn a_run_whose_agent_has_build_output_says_so_in_its_tabs_tooltip() {
     let mut o = settled();
     let p = o.state();
     let worker = tree(&p, &BTreeSet::new())
@@ -157,35 +112,24 @@ fn a_run_whose_agent_has_build_output_names_it_at_the_end_of_its_tree_row() {
     );
     o.client = o.run.client();
     (o.window, o.vcx) = o.run.open(o.client.clone());
-    pump_until(&mut o.vcx, "the tree is drawn", |vcx| {
-        bounds(vcx, "agents-tree").is_some()
+    pump_until(&mut o.vcx, "the main panel opens", |vcx| {
+        bounds(vcx, "tab-Tasks").is_some()
     });
     let p = o.state();
     let cap = o
         .client
         .with_state(|s| s.daemon.settings().build_output_cap);
-    let nodes = tree(&p, &BTreeSet::new());
-    for node in &nodes {
-        let builds = x100_client::team_view::builds(&p, cap, node);
+    let builds = format!(", builds 45.0 GB (over the {cap} cap)");
+    for node in tree(&p, &BTreeSet::new()) {
+        o.follow(tabs::Open::Run(node.key()));
+        let tip = title(&o, &node.key()).tip;
         assert_eq!(
-            builds.is_some(),
+            tip.ends_with(&builds),
             node.agent == worker.agent,
-            "{}",
+            "{}: {tip}",
             node.label
         );
-        let drawn = bounds(&mut o.vcx, leak(format!("node-builds-{}", node.run)));
-        assert_eq!(drawn.is_some(), builds.is_some(), "{}", node.label);
-        let Some(drawn) = drawn else { continue };
-        let state = bounds(&mut o.vcx, leak(format!("node-state-{}", node.run))).unwrap();
-        let line = bounds(&mut o.vcx, row(node)).unwrap();
-        assert!(drawn.left() >= state.right(), "{}", node.label);
-        assert!(drawn.right() <= line.right(), "{}", node.label);
-        assert!(drawn.size.width > gpui::px(0.), "{}", node.label);
     }
-    assert_eq!(
-        x100_client::team_view::builds(&p, cap, &worker).as_deref(),
-        Some(format!("builds 45.0 GB (over the {cap} cap)").as_str())
-    );
 }
 
 fn delegated_rows(o: &mut Open) -> Vec<(usize, ThreadKey)> {
@@ -261,7 +205,7 @@ fn a_run_or_agent_reference_in_a_thread_opens_that_runs_tab() {
     pump(&mut o.vcx);
     assert_eq!(o.item(), Some(Item::Run(run.clone())));
     let latest = ThreadKey::run(product, p.latest_run(product).unwrap().run.id);
-    let shown = o.view::<x100_app::agents::RunView>();
+    let shown = o.view::<RunView>();
     shown.update(&mut o.vcx, |_, cx| {
         cx.emit(tabs::Open::Ref(Ref::Agent(product)));
     });
@@ -337,14 +281,18 @@ fn type_and_send(o: &mut Open, text: &str) {
 fn a_workers_page_is_its_header_over_its_thread_with_its_task_linked_and_sends_two_ways() {
     let mut o = settled();
     let (agent, task) = product(&o);
-    o.open_agent(agent);
-    let team = o.agents();
+    let page = o.open_agent(agent);
 
     let head = bounds(&mut o.vcx, "thread-header").expect("the header line");
-    let link = bounds(&mut o.vcx, "thread-task-agent").expect("the link to the task");
-    let list = bounds(&mut o.vcx, "thread-list-agent").expect("the thread");
+    let link = bounds(&mut o.vcx, "thread-task-run").expect("the link to the task");
+    let list = bounds(&mut o.vcx, "thread-list-run").expect("the thread");
     let input = bounds(&mut o.vcx, "thread-input").expect("the composer");
-    assert!(head.contains(&link.center()), "{head:?} {link:?}");
+    assert!(
+        link.top() >= head.bottom() - gpui::px(1.)
+            && link.bottom() <= list.top() + gpui::px(1.)
+            && link.size.height < gpui::px(40.),
+        "{head:?} {link:?}"
+    );
     assert!(
         head.bottom() <= list.top() + gpui::px(1.),
         "{head:?} {list:?}"
@@ -361,11 +309,11 @@ fn a_workers_page_is_its_header_over_its_thread_with_its_task_linked_and_sends_t
         ..Default::default()
     });
     pump(&mut o.vcx);
-    assert_eq!(bounds(&mut o.vcx, "thread-task-agent"), Some(link));
+    assert_eq!(bounds(&mut o.vcx, "thread-task-run"), Some(link));
     let state = o.state();
     let lead = state.project().unwrap().lead;
     assert_eq!(state.latest_run(lead).unwrap().run.task, None);
-    team.update(&mut o.vcx, |t, cx| t.open_agent(lead, cx));
+    o.follow(tabs::Open::Agent(lead));
     pump(&mut o.vcx);
     assert!(bounds(&mut o.vcx, "message-target").is_none());
     assert!(bounds(&mut o.vcx, "thread-send").is_none());
@@ -374,8 +322,7 @@ fn a_workers_page_is_its_header_over_its_thread_with_its_task_linked_and_sends_t
         "focus-lead-composer",
         "Focus the Lead chat composer",
     );
-    team.update(&mut o.vcx, |t, cx| t.open_agent(agent, cx));
-    pump(&mut o.vcx);
+    assert_eq!(o.open_agent(agent).entity_id(), page.entity_id());
 
     icon_with_tip(&mut o.vcx, "thread-send", "Send to agent");
     type_and_send(&mut o, "Check the new copy.");
@@ -386,7 +333,7 @@ fn a_workers_page_is_its_header_over_its_thread_with_its_task_linked_and_sends_t
             m.message.body == want && m.message.route == Route::BuilderToAgent { to: agent }
         })
     });
-    let pane = o.vcx.read(|cx| team.read(cx).pane(cx)).unwrap();
+    let pane = page.read_with(&o.vcx, |run, _| run.pane().clone());
     pump_until(
         &mut o.vcx,
         "the thread shows the delivered message",
@@ -413,11 +360,7 @@ fn a_workers_page_is_its_header_over_its_thread_with_its_task_linked_and_sends_t
                 if text.starts_with("A message from the builder.") && text.contains(want))),
         "the message reached the agent's run thread once delivered: {delivered:#?}"
     );
-    assert_eq!(
-        o.vcx
-            .read(|cx| team.read(cx).run().unwrap().read(cx).draft(cx)),
-        ""
-    );
+    assert_eq!(page.read_with(&o.vcx, |run, cx| run.draft(cx)), "");
 
     click(&mut o.vcx, "message-target");
     icon_with_tip(&mut o.vcx, "thread-send", "Comment on this run's task");
@@ -460,7 +403,7 @@ fn chat_task_and_agent_threads_are_drawn_by_one_list_of_message_blocks() {
     assert!(bounds(&mut o.vcx, "thread-list-chat").is_some(), "chat");
     assert!(bounds(&mut o.vcx, "thread-message").is_some());
     o.open_agent(agent);
-    assert!(bounds(&mut o.vcx, "thread-list-agent").is_some(), "agent");
+    assert!(bounds(&mut o.vcx, "thread-list-run").is_some(), "agent");
 
     o.follow(tabs::Open::Task(task));
     pump_until(&mut o.vcx, "the task's thread is drawn", |vcx| {
@@ -558,7 +501,7 @@ fn a_tasks_run_opens_in_its_own_tab_and_keeps_that_run_as_it_is_scrolled() {
     assert_eq!(o.items(), [Item::Task(task), Item::Run(key.clone())]);
 
     let pane = o
-        .view::<x100_app::agents::RunView>()
+        .view::<RunView>()
         .read_with(&o.vcx, |r, _| r.pane().clone());
     for lines in [-5., 5., -50.] {
         let at = bounds(&mut o.vcx, "thread-list-run").unwrap().center();

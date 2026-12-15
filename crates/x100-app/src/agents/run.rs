@@ -1,13 +1,13 @@
 use std::collections::HashMap;
 
 use crate::zoom::px;
-use gpui::{Context, Entity, EventEmitter, Focusable, Subscription, Window, div, prelude::*};
+use gpui::{Context, Entity, EventEmitter, Subscription, Window, div, prelude::*};
 use x100_client::Change;
 use x100_core::fold::ProjectPart;
 use x100_core::id::{AgentId, ProjectId, TaskId};
 use x100_core::thread::ThreadKey;
 
-use super::{Dismiss, Host, ThreadPane};
+use super::ThreadPane;
 use crate::chat::Composer;
 use crate::chat::icons::drawn;
 use crate::input::TextInput;
@@ -29,18 +29,16 @@ pub struct RunView {
 }
 
 impl EventEmitter<Open> for RunView {}
-impl EventEmitter<Dismiss> for RunView {}
 
 impl RunView {
     pub fn new(
         session: Entity<Session>,
         project: ProjectId,
         key: ThreadKey,
-        host: Host,
         drafts: Entity<Drafts>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let pane = cx.new(|cx| ThreadPane::run(session.clone(), project, key.clone(), host, cx));
+        let pane = cx.new(|cx| ThreadPane::run(session.clone(), project, key.clone(), cx));
         let composer = drafts.update(cx, |drafts, cx| {
             drafts
                 .0
@@ -53,7 +51,6 @@ impl RunView {
         let input = composer.read(cx).input().clone();
         let subscriptions = vec![
             cx.subscribe(&pane, |_, _, open: &Open, cx| cx.emit(open.clone())),
-            cx.subscribe(&pane, |_, _, _: &Dismiss, cx| cx.emit(Dismiss)),
             cx.subscribe(&session, |this, _, event, cx| {
                 if let SessionEvent::Changed(change) = event {
                     this.changed(change, cx);
@@ -93,14 +90,6 @@ impl RunView {
 
     pub fn is_sending(&self, cx: &gpui::App) -> bool {
         self.composer.read(cx).is_sending()
-    }
-
-    pub fn has_focus(&self, window: &Window, cx: &gpui::App) -> bool {
-        self.input.focus_handle(cx).is_focused(window)
-    }
-
-    pub fn is_writing(&self, window: &Window, cx: &gpui::App) -> bool {
-        self.has_focus(window, cx) && !self.draft(cx).is_empty()
     }
 
     fn is_lead(&self, cx: &gpui::App) -> Option<bool> {

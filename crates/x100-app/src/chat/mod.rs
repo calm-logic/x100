@@ -132,7 +132,7 @@ impl ChatView {
             Go::Review(task) => self.follow(Open::Review(task), cx),
             Go::Chat => self.composer.update(cx, |c, cx| c.focus(window, cx)),
             Go::Budget => self.follow(Open::Tab(Tab::Budget), cx),
-            Go::Agent(agent) => self.follow(agent.map_or(Open::Tab(Tab::Agents), Open::Agent), cx),
+            Go::Agent(agent) => self.follow(agent.map_or(Open::Tab(Tab::Tasks), Open::Agent), cx),
         }
     }
 

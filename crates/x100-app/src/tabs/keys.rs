@@ -1,6 +1,6 @@
 use gpui::{Context, KeystrokeEvent, Window};
 
-use super::{MainPanel, Tab};
+use super::MainPanel;
 
 const CLOSE_WITH: (bool, bool) = if cfg!(target_os = "macos") {
     (false, true)
@@ -45,9 +45,6 @@ impl MainPanel {
         {
             return;
         }
-        if is_escape {
-            return self.escape(typing, window, cx);
-        }
         if typing {
             return;
         }
@@ -66,12 +63,6 @@ impl MainPanel {
         };
         if let Some(to) = to {
             self.show(to, cx);
-        }
-    }
-
-    fn escape(&mut self, typing: bool, window: &Window, cx: &mut Context<Self>) {
-        if self.open_tab() == Some(Tab::Agents) {
-            self.agents.update(cx, |a, cx| a.escape(typing, window, cx));
         }
     }
 }

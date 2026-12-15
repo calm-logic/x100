@@ -7,14 +7,14 @@ use gpui::{
     Entity, ExternalPaths, FileDropEvent, Modifiers, MouseButton, VisualTestContext, WindowHandle,
     point, px,
 };
-use x100_app::agents::AgentsView;
 use x100_app::platform::FileDialog;
 use x100_app::shell::Shell;
-use x100_app::tabs::{MainPanel, Tab};
+use x100_app::tabs::{Item, MainPanel, Open, Tab};
 use x100_client::Client;
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, ProjectId};
 use x100_core::message::Route;
+use x100_core::thread::ThreadKey;
 
 const PNG: &[u8] = &[
     0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
@@ -40,15 +40,6 @@ fn main_panel(
     })
 }
 
-fn agents(
-    window: WindowHandle<Shell>,
-    vcx: &VisualTestContext,
-    project: ProjectId,
-) -> Entity<AgentsView> {
-    let main = main_panel(window, vcx, project);
-    vcx.read(|cx| main.read(cx).agents().clone())
-}
-
 fn state(client: &Client, project: ProjectId) -> ProjectState {
     client
         .project(project)
@@ -62,27 +53,35 @@ fn role(p: &ProjectState, name: &str) -> AgentId {
         .id
 }
 
-fn table_rows(vcx: &mut VisualTestContext, project: &ProjectState) -> Vec<String> {
-    x100_client::team_view::tree(project, &Default::default())
-        .into_iter()
-        .map(|node| {
-            let selector = leak(format!("run-{}", node.run));
-            assert!(
-                bounds(vcx, selector).is_some(),
-                "{} missing from the Agents tree",
-                node.label
-            );
-            node.label
-        })
-        .collect()
+fn run_tabs(
+    vcx: &mut VisualTestContext,
+    main: &Entity<MainPanel>,
+    project: &ProjectState,
+) -> Vec<String> {
+    let nodes = x100_client::team_view::tree(project, &Default::default());
+    for node in &nodes {
+        main.update(vcx, |m, cx| m.follow(Open::Run(node.key()), cx));
+    }
+    pump(vcx);
+    let titles: Vec<String> = vcx.read(|cx| {
+        let main = main.read(cx);
+        let opened = main.strip().items();
+        opened
+            .map(|(id, _)| main.title(id).expect("a title").text.clone())
+            .collect()
+    });
+    let labels: Vec<String> = nodes.into_iter().map(|node| node.label).collect();
+    assert_eq!(titles, labels, "a tab for each run, named by its task");
+    titles
 }
 
-fn latest(p: &ProjectState, name: &str) -> x100_core::id::RunId {
-    p.latest_run(role(p, name)).expect("a run").run.id
+fn latest(p: &ProjectState, name: &str) -> ThreadKey {
+    let agent = role(p, name);
+    ThreadKey::run(agent, p.latest_run(agent).expect("a run").run.id)
 }
 
 #[test]
-fn the_first_message_starts_work_and_the_agents_tab_follows_the_lineage() {
+fn the_first_message_starts_work_and_each_run_opens_in_a_tab_of_its_own() {
     let mut run = Run::start();
     let client = run.client();
     run.long_waits(&client);
@@ -209,7 +208,7 @@ fn the_first_message_starts_work_and_the_agents_tab_follows_the_lineage() {
         "the project lead's start pack names the files by their ids, {line:?}: {packs:#?}"
     );
     pump_until(&mut vcx, "the main panel opens", |vcx| {
-        bounds(vcx, "tab-Agents").is_some()
+        bounds(vcx, "tab-Tasks").is_some()
     });
 
     let chat_before = bounds(&mut vcx, "chat-panel").expect("chat panel");
@@ -252,25 +251,22 @@ fn the_first_message_starts_work_and_the_agents_tab_follows_the_lineage() {
         "double-click should reset chat width: {chat_before:?} vs {chat_reset:?}"
     );
 
-    let agents = agents(window, &vcx, project);
-    let p = state(&client, project);
-    assert!(table_rows(&mut vcx, &p).len() > 1);
-
     let main = main_panel(window, &vcx, project);
     let unseen = vcx.read(|cx| main.read(cx).unseen().clone());
     assert!(
-        unseen.contains(&Tab::Budget) && unseen.contains(&Tab::Tasks),
+        unseen.contains(&Tab::Budget) && unseen.contains(&Tab::Log),
         "{unseen:?}"
     );
-    assert!(!unseen.contains(&Tab::Agents));
+    assert!(!unseen.contains(&Tab::Tasks), "the tab shown at first");
     click(&mut vcx, "tab-Budget");
     let (open, unseen) = vcx.read(|cx| (main.read(cx).open_tab(), main.read(cx).unseen().clone()));
     assert_eq!(open, Some(Tab::Budget));
     assert!(
-        !unseen.contains(&Tab::Budget) && unseen.contains(&Tab::Tasks),
+        !unseen.contains(&Tab::Budget) && unseen.contains(&Tab::Log),
         "{unseen:?}"
     );
-    click(&mut vcx, "tab-Agents");
+    let p = state(&client, project);
+    assert!(run_tabs(&mut vcx, &main, &p).len() > 1);
 
     let initial_sidebar = vcx.read(|cx| window.read(cx).unwrap().sidebar_width());
     let handle = bounds(&mut vcx, "sidebar-resize-handle").expect("sidebar resize handle");
@@ -321,26 +317,19 @@ fn the_first_message_starts_work_and_the_agents_tab_follows_the_lineage() {
         .expect("the answer reached the daemon");
     run.settle(&client, project);
     let p = state(&client, project);
-    let marketing = leak(format!("run-{}", latest(&p, "Marketing")));
-    pump_until(
-        &mut vcx,
-        "the newly minted agent's run is in the tree",
-        |vcx| bounds(vcx, marketing).is_some(),
-    );
-    assert!(vcx.read(|cx| agents.read(cx).pane(cx)).is_none());
-    let panel = bounds(&mut vcx, "main-panel").unwrap();
-    let tree = bounds(&mut vcx, "agents-tree").unwrap();
+    let marketing = latest(&p, "Marketing");
+    main.update(&mut vcx, |m, cx| m.follow(Open::Agent(marketing.agent), cx));
+    let shown = |vcx: &VisualTestContext| vcx.read(|cx| main.read(cx).shown_item().cloned());
     assert_eq!(
-        tree.size.width, panel.size.width,
-        "nothing is selected, so the list is full width"
+        shown(&vcx),
+        Some(Item::Run(marketing)),
+        "the newly minted agent's run"
     );
-    assert!(bounds(&mut vcx, "drill-name").is_none());
+    assert_run_fills_the_view(&mut vcx);
     for name in ["Tech", "Backend", "Migrations"] {
-        click(&mut vcx, leak(format!("run-{}", latest(&p, name))));
-        assert_eq!(
-            vcx.read(|cx| agents.read(cx).focus(cx)),
-            Some(role(&p, name))
-        );
+        let run = latest(&p, name);
+        main.update(&mut vcx, |m, cx| m.follow(Open::Agent(run.agent), cx));
+        assert_eq!(shown(&vcx), Some(Item::Run(run)));
         assert_run_fills_the_view(&mut vcx);
         assert!(bounds(&mut vcx, "stop-agent").is_none(), "no stop button");
     }
@@ -352,16 +341,17 @@ fn the_first_message_starts_work_and_the_agents_tab_follows_the_lineage() {
 
 fn assert_run_fills_the_view(vcx: &mut VisualTestContext) {
     pump_until(vcx, "the run's thread is drawn", |vcx| {
-        bounds(vcx, "thread-list-agent").is_some() && bounds(vcx, "thread-header").is_some()
+        bounds(vcx, "thread-list-run").is_some() && bounds(vcx, "thread-header").is_some()
     });
     let head = bounds(vcx, "thread-header").expect("the header line");
     let output = bounds(vcx, "thread-list").expect("the thread list");
     let composer = bounds(vcx, "thread-input").expect("the worker composer");
-    let tree = bounds(vcx, "agents-tree").expect("the tree beside it");
+    let panel = bounds(vcx, "main-panel").expect("the main panel");
     assert!(head.size.height < gpui::px(40.), "one line: {head:?}");
-    assert!(
-        tree.right() <= head.left() + gpui::px(1.),
-        "{tree:?} {head:?}"
+    assert_eq!(
+        (head.left(), head.size.width),
+        (panel.left(), panel.size.width),
+        "nothing is beside the run"
     );
     assert!(
         head.bottom() <= output.top() + gpui::px(4.),
@@ -390,10 +380,11 @@ fn a_new_client_shows_the_same_project() {
         .expect("the first message is sent");
     run.settle(&client, project);
     let (window, mut vcx) = run.open(client.clone());
-    pump_until(&mut vcx, "the tree is drawn", |vcx| {
-        bounds(vcx, "agents-tree").is_some()
+    pump_until(&mut vcx, "the main panel opens", |vcx| {
+        bounds(vcx, "tab-Tasks").is_some()
     });
-    let seen = table_rows(&mut vcx, &state(&client, project));
+    let main = main_panel(window, &vcx, project);
+    let seen = run_tabs(&mut vcx, &main, &state(&client, project));
     let sidebar = |window: WindowHandle<Shell>, vcx: &VisualTestContext| {
         vcx.read(|cx| {
             let shell = window.read(cx).unwrap();
@@ -412,14 +403,13 @@ fn a_new_client_shows_the_same_project() {
         vcx.read(|cx| window.read(cx).unwrap().session().read(cx).selected()) == Some(project)
     });
     assert_eq!(sidebar(window, &vcx), listed);
-    pump_until(&mut vcx, "the tree is drawn", |vcx| {
-        bounds(vcx, "agents-tree").is_some()
-    });
-    assert_eq!(table_rows(&mut vcx, &state(&client, project)), seen);
-    assert!(
-        bounds(&mut vcx, "tab-Agents").is_some(),
-        "past the first run"
+    pump_until(
+        &mut vcx,
+        "the main panel opens, past the first run",
+        |vcx| bounds(vcx, "tab-Tasks").is_some(),
     );
+    let main = main_panel(window, &vcx, project);
+    assert_eq!(run_tabs(&mut vcx, &main, &state(&client, project)), seen);
 }
 
 fn listed(window: WindowHandle<Shell>, vcx: &VisualTestContext) -> (Vec<String>, String) {
@@ -561,13 +551,17 @@ fn a_project_keeps_its_chosen_name_and_another_waits_for_its_first_message() {
     );
 
     pump_until(&mut vcx, "the main panel opens", |vcx| {
-        bounds(vcx, "tab-Agents").is_some()
+        bounds(vcx, "tab-Tasks").is_some()
     });
-    let agents = agents(window, &vcx, project);
-    pump_until(&mut vcx, "the Agents tree is drawn", |vcx| {
-        bounds(vcx, "agents-tree").is_some()
+    let main = main_panel(window, &vcx, project);
+    pump_until(&mut vcx, "the Tasks tab is shown", |vcx| {
+        bounds(vcx, "tasks-bar").is_some()
     });
-    assert_eq!(vcx.read(|cx| agents.read(cx).focus(cx)), None);
+    let (open, runs) = vcx.read(|cx| {
+        let main = main.read(cx);
+        (main.open_tab(), main.strip().items().count())
+    });
+    assert_eq!((open, runs), (Some(Tab::Tasks), 0));
     assert!(bounds(&mut vcx, "crumb-0").is_none());
     assert!(bounds(&mut vcx, "stop-agent").is_none());
 
@@ -583,7 +577,7 @@ fn a_project_keeps_its_chosen_name_and_another_waits_for_its_first_message() {
 
     assert!(bounds(&mut vcx, "pane-Skills").is_none());
     assert!(bounds(&mut vcx, "pane-Events").is_none());
-    assert!(bounds(&mut vcx, "agents-tree").is_some());
+    assert!(bounds(&mut vcx, "tasks-bar").is_some());
     click(&mut vcx, "new-project");
     pump_until(
         &mut vcx,

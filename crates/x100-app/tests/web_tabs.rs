@@ -256,7 +256,7 @@ fn a_link_in_the_chat_opens_its_page_here_once_mail_goes_out_and_the_preview_has
         format!("args --parent {WINDOW} --pages web")
     );
 
-    click(&mut o.vcx, "tab-Agents");
+    click(&mut o.vcx, "tab-Tasks");
     follow(&mut o, 0x702);
     assert_eq!(o.items(), [item("one")], "one tab for one address");
     assert_eq!(o.item(), Some(item("one")));
@@ -478,8 +478,8 @@ fn a_full_pool_waits_for_an_evicted_process_without_blocking_tab_selection() {
     assert_eq!(helper.started(), web::LIVE);
     assert!(!helper.has_ended(0));
 
-    o.follow(tabs::Open::Tab(Tab::Agents));
-    assert_eq!(o.tab(), Some(Tab::Agents));
+    o.follow(tabs::Open::Tab(Tab::Tasks));
+    assert_eq!(o.tab(), Some(Tab::Tasks));
     helper.release(0);
     pump_until(&mut o.vcx, "the evicted helper has exited", |_| {
         helper.has_ended(0)

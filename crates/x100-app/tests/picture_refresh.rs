@@ -72,7 +72,7 @@ fn fixture(file: &str) -> (Open, ThreadKey, PathBuf, Entity<Session>) {
     (o.window, o.vcx) = o.run.open(o.client.clone());
     o.vcx.simulate_resize(size(px(1500.), px(1000.)));
     pump_until(&mut o.vcx, "the project opens", |vcx| {
-        bounds(vcx, "agents-tree").is_some()
+        bounds(vcx, "tab-Tasks").is_some()
     });
     let session = o
         .vcx
