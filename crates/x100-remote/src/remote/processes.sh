@@ -13,9 +13,18 @@ still_there() {
 
 leave_a_list() {
   [ "$base$knows_all" = 1yes ] || return
-  list="$holder $ours"
+  list="$holder ${group:-none} $ours"
   [ "$list" = "$left_list" ] && return
   if put list "$list"; then left_list=$list; else forget_the_list; fi
+}
+
+read_list() {
+  [ -s "$record/list" ] && read -r holder group ours <"$record/list" || return 1
+  case $group in
+    none) group= ;;
+    "$holder") ;;
+    *) return 1 ;;
+  esac
 }
 
 forget_the_list() {
@@ -24,7 +33,10 @@ forget_the_list() {
 }
 
 gather() {
-  [ -z "$group" ] || still_there "-$group" || group=
+  if [ -n "$group" ] && ! still_there "-$group"; then
+    group=
+    [ -z "$left_list" ] || leave_a_list
+  fi
   seen=$({ LC_ALL=C ps -A -o pid= -o ppid= -o pgid= -o stat= -o etime= && echo whole; } |
     awk -v known="$ours" -v holder="$holder" -v led="$group" -v base="$base" -v me="$me" '
       function seconds(text, part, n) {

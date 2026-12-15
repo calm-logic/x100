@@ -225,10 +225,27 @@ fn a_group_that_was_once_empty_is_never_searched_again() {
 }
 
 #[test]
+fn the_ticker_does_not_revive_a_group_the_supervisor_saw_empty() {
+    let table = prints(&without(ORDINARY, "40"));
+    let script = format!(
+        "kill() {{ return 1; }}\nexport OWN=$$\nme=$$ base=1 holder=40 group=40 knows_all=yes ours='42:{}'\n\
+         gather || exit 1\nholder= group= ours=\nread_list || exit 1\n\
+         kill() {{ :; }}\ngather || exit 1\necho \"$holder:$group\" $ours",
+        started(88)
+    );
+    let said = shell(&[("ps", &table)], &script);
+    let (saved, ours) = said.split_once(' ').unwrap();
+    assert_eq!(saved, "40:");
+    let mut found: Vec<_> = ours.split_ascii_whitespace().collect();
+    found.sort();
+    assert_eq!(found, each(&[(42, 88), (43, 87)]));
+}
+
+#[test]
 fn the_list_left_for_the_ticker_is_the_last_one_or_none() {
     let table = prints(ORDINARY);
     let leaves = "kill() { [ \"$2\" = -40 ]; }\nexport OWN=$$\nme=$$ base=1 holder=40 group=40 ours=40 knows_all=yes\n\
-                  gather\nread -r first rest <\"$record/list\"\necho \"$first:\" $rest\n\
+                  gather\nread -r first group rest <\"$record/list\"\necho \"$first:$group\" $rest\n\
                   ours=\nchmod 500 \"$record\"\ngather\necho \"$(cat \"$record/list\")\"\nchmod 700 \"$record\"\n\
                   knows_all= ours=40\nrm \"$record/list\"\ngather\n[ -e \"$record/list\" ] || echo none";
     let said = shell(&[("ps", &table)], leaves);
@@ -236,7 +253,7 @@ fn the_list_left_for_the_ticker_is_the_last_one_or_none() {
     let mut listed: Vec<&str> = lines[0].split_ascii_whitespace().collect();
     listed.sort();
     let mut all = each(&[(40, 90), (41, 89), (42, 88), (43, 87), (44, 86)]);
-    all.insert(0, "40:".to_owned());
+    all.insert(0, "40:40".to_owned());
     all.sort();
     assert_eq!(listed, all);
     assert_eq!(lines[1..], ["", "none"]);

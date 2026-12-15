@@ -31,8 +31,7 @@ find_my_holder() {
 
 take_over() {
   started=yes left=unknown why= knows_all= holder=
-  [ -s "$record/list" ] && read -r holder ours <"$record/list" && knows_all=yes
-  group=$holder
+  read_list && knows_all=yes
   while [ "$left" = unknown ]; do
     [ -s "$record/over" ] && read -r _ left why <"$record/over"
     [ "$left" = unknown ] || return

@@ -471,8 +471,12 @@ async fn an_unknown_count_becomes_a_number_only_once_everything_found_is_ended()
         let never = std::future::pending();
         let ended = mac.ssh.run(&mac.target, &long, &mut unheard, never).await;
         let alive = mac.alive_in(&["own", "child"]).len();
-        fs::remove_file(mac.home().join("broken")).unwrap();
+        let restored = fs::remove_file(mac.home().join("broken"));
         let left = until_ended(&mac).await;
+        assert!(
+            restored.is_ok(),
+            "{last}: the run ended before disabling the process table: {ended:?}, {restored:?}"
+        );
         assert_eq!((alive, left), (2, vec![]), "{last}");
         let unknown = Ending {
             outcome: why,
