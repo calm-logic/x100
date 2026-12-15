@@ -53,7 +53,7 @@ impl Default for Strip {
             slots: Tab::ALL.into_iter().map(Slot::Core).collect(),
             closed: BTreeSet::new(),
             absent: BTreeSet::new(),
-            shown: Some(TabId::Core(Tab::Agents)),
+            shown: Some(TabId::Core(Tab::Tasks)),
             next: 0,
         }
     }
@@ -241,10 +241,10 @@ impl Strip {
             return;
         }
         let tabs = self.tabs();
-        let agents = TabId::Core(Tab::Agents);
+        let tasks = TabId::Core(Tab::Tasks);
         self.shown = tabs
             .iter()
-            .find(|id| **id == agents)
+            .find(|id| **id == tasks)
             .or(tabs.first())
             .copied();
     }

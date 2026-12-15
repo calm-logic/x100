@@ -28,7 +28,6 @@ const OPEN_CHARS: usize = 6_000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Host {
     Chat,
-    Agents,
     Tab,
 }
 
@@ -140,7 +139,6 @@ pub struct ThreadPane {
 }
 
 impl gpui::EventEmitter<Open> for ThreadPane {}
-impl gpui::EventEmitter<super::Dismiss> for ThreadPane {}
 
 impl ThreadPane {
     pub fn lead(
@@ -167,10 +165,10 @@ impl ThreadPane {
         session: Entity<Session>,
         project: ProjectId,
         key: ThreadKey,
-        host: Host,
         cx: &mut Context<Self>,
     ) -> Self {
-        Self::with(session, project, ThreadController::for_run(key), host, cx)
+        let controller = ThreadController::for_run(key);
+        Self::with(session, project, controller, Host::Tab, cx)
     }
 
     fn with(

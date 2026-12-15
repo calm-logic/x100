@@ -632,7 +632,8 @@ its Gemini API key harness and its local Google login harness.
 
 **decided (owner, 2026-11-12)** x100 runs the builder's local agents on their own subscriptions, the way Orca,
 herdr and T3 Code do. Such a connection is the harness's own terminal interface, run in a terminal of its own. The
-builder reaches that terminal from the Agents tab by opening the run.
+builder reaches that terminal by opening the run: in a tab of its own in the app, where an icon before Pause opens
+the project lead's, and from the Agents tab in the terminal interface.
 
 **proposed** So each harness can be run in two ways, and the router treats them as two harnesses with their own
 models and prices. The terminal way is the default where a local login exists.
@@ -3478,8 +3479,9 @@ daemon watches what each agent's builds leave, in three steps.
 - **Measured after every turn.** When an agent's turn ends the project loop walks its build output off the
   project's writer lock, on the blocking pool, and records the result as `BuildOutputMeasured` when it changed.
   It is a fact folded into the agent's record (`AgentRecord::build_output`): its cargo target directories with
-  the disk each takes, largest first. Each of the agent's runs in the Agents tree, in the app and the terminal
-  (`team_view::builds`, a dim suffix on the run's line), and the builder MCP's `team` say `builds 12.3 GB`, and
+  the disk each takes, largest first. Each of the agent's runs in the terminal's Agents tree
+  (`team_view::builds`, a dim suffix on the run's line), the tooltip of each of its runs' tabs in the app
+  (`words::builds`), and the builder MCP's `team` say `builds 12.3 GB`, and
   `over the 30.0 GB cap` past the cap. The walk covers the agent's worktrees
   (`.x100/worktrees/<a>` and one for each task it ran at once) and each of its sandboxes' home and `/tmp`,
   to six levels, reading at most 4 million entries; past that the figure says `at least`. A cargo target is a
@@ -4750,9 +4752,7 @@ box and kept inside the window. At the narrowest chat (220 px) the model's label
 header and actions wrap, as do a setting's label and its control. The sidebar is resizable by dragging
 between it and the chat panel. The Projects heading has a New project icon. Each project row has its name and a
 status orb whose tooltip holds the agent count. A gear in the bottom-left corner opens Settings for every
-project. The Agents tab reads its tree from `x100_client::team_view::tree`: the lineage of runs from the project
-lead, one node per run, named by `team_view::label`. A node acts when pressed rather than on release: the tree
-moves as runs open and close, and gpui drops a click whose element moved between press and release. Worker and project lead
+project. The app has no list of runs of its own: each run is a tab, named by `team_view::label`. Worker and project lead
 conversations assemble run blocks and project messages with `x100_client::thread_view`. Task
 discussions use the same message block and scrolling list in the app. A run's header is one line,
 `thread_view::header(..).line()`, with its task a link. In chat the header reads Lead and the run details are
@@ -4938,14 +4938,15 @@ Neither interface holds logic of its own beyond drawing and input.
   30 s. The interfaces keep drawing, input mapping, invalidation and the raw terminal, and each adds one guard
   before an older page: the app reads none after a failed read until the reader scrolls to the top again, the
   terminal none while the raw terminal is shown.
-- **As built (K6b, 2026-12-10).** The Agents tab replaces the Team tab in both clients. `x100-client::team_view`
+- **As built (K6b, 2026-12-10; the app's Agents tab removed 2026-12-15).** The Agents tab replaced the Team tab in
+  both clients, and only the terminal still has it. `x100-client::team_view`
   builds the tree (`tree`, with the set of folded runs the client keeps for the session) from the fold's run rows,
   the same rows `runs.list` returns, and names each run (`label`, `run_label`). `ThreadController::for_run` scopes
   a controller to one run: its listing keeps only that run's threads and it never moves to another run, so a
   node, a run's tab and a terminal view each show exactly the run they opened. `thread_view::Item::Delegated`
   carries the run an x100 `delegate` call started (`delegated_run`, read from the call's result), so the row
-  links to it. In the app, `ThreadPane` has three hosts: the lead's chat (agent-scoped, following the lead), a
-  run's tab and the Agents tab (run-scoped). It emits `PaneEvent`s (open a run, a task or a reference) that its
+  links to it. In the app, `ThreadPane` has two hosts: the lead's chat (agent-scoped, following the lead) and a
+  run's tab (run-scoped). It emits `PaneEvent`s (open a run, a task or a reference) that its
   host turns into a `tabs::Open`. `refs::resolve` is the one place a found reference becomes a
   `Place`. An `agt_` id is a
   link only when the agent has a run. A pane drops its parsed messages when the project's team or tasks change,
@@ -4967,6 +4968,13 @@ Neither interface holds logic of its own beyond drawing and input.
     makes two of them the same, and their titles.
   - Every opening is a `tabs::Open` that goes through `MainPanel::follow`, which emits `tabs::Opened`, so a shell that
     shows one panel at a time knows when to turn to this one. A view emits `Open` and never opens a tab itself.
+  - `Item::Run` holds a `ThreadKey`, so each run, and each subagent a harness started inside one (`ThreadKey::call`),
+    has a tab of its own, and `Open::Run` is how any view opens one. A subagent's title comes from its pane's header
+    (`MainPanel::name_from_views`), since the fold does not hold it: until its tab is first shown after a restart it
+    reads "Subagent of" and its run's name. Unsent messages are kept per run in `agents::Drafts`, outside the views,
+    so they outlive a closed tab, and the tabs of one run and its subagents share one. `Open::Agent` opens the
+    agent's latest run, and shows Tasks when it has none. The `lead-run` icon follows it for the project lead.
+  - Tasks is the core tab shown at first, and the one shown when the shown core tab is hidden.
   - A core tab's view is made when it is first shown and kept when the tab closes. An item's view is dropped with its
     tab. Only the shown view is drawn.
   - `saved` writes the strip as JSON under the user's config folder, `x100/tabs/<project>.json`, when it changes. On

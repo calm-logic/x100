@@ -9,7 +9,7 @@ use gpui::{Bounds, Entity, Pixels, TestAppContext, VisualTestContext, prelude::*
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixListener;
 use tokio::sync::mpsc;
-use x100_app::agents::{Host, ThreadPane};
+use x100_app::agents::ThreadPane;
 use x100_app::session::Session;
 use x100_client::{Client, Options};
 use x100_core::event::{DaemonEvent, Envelope, ProjectEvent};
@@ -643,7 +643,7 @@ pub(crate) fn open(cx: &mut TestAppContext, w: &Arc<World>, key: ThreadKey) -> P
     let (pane, vcx) = cx.add_window_view(move |_, cx| {
         let session =
             cx.new(|cx| Session::with_notifier(client, std::sync::Arc::new(|_, _| {}), cx));
-        ThreadPane::run(session, FERNLEAF, key, Host::Agents, cx)
+        ThreadPane::run(session, FERNLEAF, key, cx)
     });
     let vcx = vcx.clone();
     vcx.simulate_resize(gpui::size(gpui::px(900.), gpui::px(700.)));

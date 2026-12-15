@@ -2,33 +2,33 @@ mod common;
 
 use common::*;
 use gpui::{Entity, VisualTestContext, WindowHandle};
-use x100_app::agents::{AgentsView, ItemShown, RunView, ThreadPane};
+use x100_app::agents::{ItemShown, RunView, ThreadPane};
 use x100_app::shell::Shell;
-use x100_app::tabs::Open;
+use x100_app::tabs::{Item, MainPanel, Open};
 use x100_app::thread::ThreadView;
 use x100_app::zoom::{self, Zoom};
 use x100_client::Client;
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, ProjectId};
+use x100_core::thread::ThreadKey;
 use x100_proto::SetClock;
 
 const BRIEF: &str = "Launch Fernleaf\nA landing page for Fernleaf, a plant shop, with a waitlist.";
 const HOUR: std::time::Duration = std::time::Duration::from_secs(3600);
 
-fn team(
+fn main_panel(
     window: WindowHandle<Shell>,
     vcx: &VisualTestContext,
     project: ProjectId,
-) -> Entity<AgentsView> {
+) -> Entity<MainPanel> {
     vcx.read(|cx| {
-        let main = window
+        window
             .read(cx)
             .unwrap()
             .project(project)
             .unwrap()
             .main
-            .clone();
-        main.read(cx).agents().clone()
+            .clone()
     })
 }
 
@@ -51,33 +51,24 @@ fn role(p: &ProjectState, name: &str) -> AgentId {
         .id
 }
 
-fn pane(vcx: &VisualTestContext, team: &Entity<AgentsView>) -> Entity<ThreadPane> {
-    vcx.read(|cx| team.read(cx).pane(cx))
-        .expect("the agent's thread is shown")
-}
-
 fn items(vcx: &mut VisualTestContext, pane: &Entity<ThreadPane>) -> Vec<ItemShown> {
     open_folds(vcx, pane);
     vcx.read(|cx| pane.read(cx).items_shown(cx))
 }
 
-fn row_of(client: &Client, project: ProjectId, name: &str) -> &'static str {
-    let p = state(client, project);
-    let run = p.latest_run(role(&p, name)).expect("a run").run.id;
-    leak(format!("run-{run}"))
-}
-
-fn open(vcx: &mut VisualTestContext, client: &Client, project: ProjectId, name: &str) {
-    let row = row_of(client, project, name);
-    let until = std::time::Instant::now() + WAIT;
-    while bounds(vcx, row).is_none() {
-        vcx.run_until_parked();
-        std::thread::sleep(std::time::Duration::from_millis(1));
-        assert!(std::time::Instant::now() < until, "{row} was never listed");
-    }
-    let at = bounds(vcx, row).unwrap().center();
-    vcx.simulate_click(at, gpui::Modifiers::none());
-    vcx.run_until_parked();
+fn open(
+    vcx: &mut VisualTestContext,
+    main: &Entity<MainPanel>,
+    agent: AgentId,
+) -> Entity<ThreadPane> {
+    main.update(vcx, |m, cx| m.follow(Open::Agent(agent), cx));
+    pump_until(vcx, "the agent's thread is drawn", |vcx| {
+        bounds(vcx, "thread-list-run").is_some()
+    });
+    vcx.read(|cx| {
+        let run = main.read(cx).shown_view::<RunView>();
+        run.expect("the run's tab").read(cx).pane().clone()
+    })
 }
 
 fn started(run: &mut Run) -> (Client, ProjectId, WindowHandle<Shell>, VisualTestContext) {
@@ -88,7 +79,7 @@ fn started(run: &mut Run) -> (Client, ProjectId, WindowHandle<Shell>, VisualTest
         .block_on(client.send_chat(project, BRIEF, vec![], None))
         .expect("the first message is sent");
     pump_until(&mut vcx, "the main panel opens", |vcx| {
-        bounds(vcx, "tab-Agents").is_some()
+        bounds(vcx, "tab-Tasks").is_some()
     });
     (client, project, window, vcx)
 }
@@ -101,9 +92,9 @@ fn an_agent_three_levels_down_shows_its_thread_as_it_works() {
         .block_on(until(&client, project, "the Migrations agent joins", |p| {
             p.agents().any(|a| a.name == "Migrations").then_some(())
         }));
-    open(&mut vcx, &client, project, "Migrations");
-    let team = team(window, &vcx, project);
-    let pane = pane(&vcx, &team);
+    let main = main_panel(window, &vcx, project);
+    let migrations = role(&state(&client, project), "Migrations");
+    let pane = open(&mut vcx, &main, migrations);
 
     let mut seen: Vec<Vec<String>> = Vec::new();
     pump_until(&mut vcx, "Migrations' turn is shown", |vcx| {
@@ -120,8 +111,6 @@ fn an_agent_three_levels_down_shows_its_thread_as_it_works() {
         seen.len()
     );
 
-    let p = state(&client, project);
-    let migrations = role(&p, "Migrations");
     assert_eq!(vcx.read(|cx| pane.read(cx).agent()), migrations);
     let shown = items(&mut vcx, &pane);
     let kinds: Vec<&str> = shown.iter().map(|i| i.kind).collect();
@@ -150,9 +139,7 @@ fn an_agent_three_levels_down_shows_its_thread_as_it_works() {
         "work is folded until it is opened"
     );
     let key = vcx.read(|cx| pane.read(cx).item_keys())[work].clone();
-    team.update(&mut vcx, |_, cx| {
-        pane.update(cx, |t, cx| t.toggle(&key, cx));
-    });
+    pane.update(&mut vcx, |t, cx| t.toggle(&key, cx));
     let opened = items(&mut vcx, &pane);
     assert!(
         opened[work]
@@ -164,47 +151,13 @@ fn an_agent_three_levels_down_shows_its_thread_as_it_works() {
 }
 
 #[test]
-fn a_run_row_that_moves_while_it_is_pressed_still_opens_its_agent() {
-    let mut run = Run::start();
-    let (client, project, window, mut vcx) = started(&mut run);
-    run.settle(&client, project);
-    let row = row_of(&client, project, "Research");
-    pump_until(&mut vcx, "Research is listed", |vcx| {
-        bounds(vcx, row).is_some()
-    });
-    let at = bounds(&mut vcx, row).unwrap().center();
-    vcx.simulate_event(gpui::MouseDownEvent {
-        position: at,
-        modifiers: gpui::Modifiers::none(),
-        button: gpui::MouseButton::Left,
-        click_count: 1,
-        first_mouse: false,
-    });
-    vcx.update(|_, cx| zoom::set(cx, 2.0));
-    vcx.run_until_parked();
-    assert!(
-        bounds(&mut vcx, row).is_none_or(|b| !b.contains(&at)),
-        "the row moved from under the pointer while it was pressed"
-    );
-    vcx.simulate_event(gpui::MouseUpEvent {
-        position: at,
-        modifiers: gpui::Modifiers::none(),
-        button: gpui::MouseButton::Left,
-        click_count: 1,
-    });
-    let research = role(&state(&client, project), "Research");
-    let team = team(window, &vcx, project);
-    assert_eq!(vcx.read(|cx| team.read(cx).focus(cx)), Some(research));
-}
-
-#[test]
 fn research_carries_on_in_the_same_run_after_a_change_of_connection() {
     let mut run = Run::start();
     let (client, project, window, mut vcx) = started(&mut run);
     run.settle(&client, project);
-    open(&mut vcx, &client, project, "Research");
-    let team = team(window, &vcx, project);
-    let pane = pane(&vcx, &team);
+    let main = main_panel(window, &vcx, project);
+    let research = role(&state(&client, project), "Research");
+    let pane = open(&mut vcx, &main, research);
     pump_until(&mut vcx, "Research's first turn is shown", |vcx| {
         turn_done(vcx, &pane)
     });
@@ -229,9 +182,7 @@ fn research_carries_on_in_the_same_run_after_a_change_of_connection() {
         .rposition(|i| i.kind == "work")
         .unwrap();
     let key = vcx.read(|cx| pane.read(cx).item_keys())[work].clone();
-    team.update(&mut vcx, |_, cx| {
-        pane.update(cx, |t, cx| t.toggle(&key, cx));
-    });
+    pane.update(&mut vcx, |t, cx| t.toggle(&key, cx));
     assert!(
         items(&mut vcx, &pane)[work]
             .open
@@ -349,15 +300,18 @@ fn a_run_that_delegated_shows_its_own_thread_with_no_skills_or_events_buttons() 
     let mut run = Run::start();
     let (client, project, window, mut vcx) = started(&mut run);
     run.settle(&client, project);
-    let team = team(window, &vcx, project);
-    pump_until(&mut vcx, "the Agents tree is shown", |vcx| {
-        bounds(vcx, "agents-tree").is_some()
-    });
-    let tech = role(&state(&client, project), "Tech");
-    team.update(&mut vcx, |team, cx| team.open_agent(tech, cx));
-    pump_until(&mut vcx, "a lead opens on its own thread", |vcx| {
-        bounds(vcx, "thread-list").is_some()
-    });
+    let main = main_panel(window, &vcx, project);
+    let p = state(&client, project);
+    let tech = role(&p, "Tech");
+    let pane = open(&mut vcx, &main, tech);
+    assert_eq!(vcx.read(|cx| pane.read(cx).agent()), tech);
+    assert_eq!(
+        vcx.read(|cx| main.read(cx).shown_item().cloned()),
+        Some(Item::Run(ThreadKey::run(
+            tech,
+            p.latest_run(tech).unwrap().run.id
+        )))
+    );
     assert!(bounds(&mut vcx, "thread-input").is_some());
     assert!(bounds(&mut vcx, "thread-strip").is_none());
     for gone in [
@@ -482,7 +436,7 @@ steps = [
 
     let (window, mut vcx) = run.open(client.clone());
     pump_until(&mut vcx, "the main panel opens", |vcx| {
-        bounds(vcx, "tab-Agents").is_some()
+        bounds(vcx, "tab-Tasks").is_some()
     });
     let pane = vcx
         .read(|cx| {

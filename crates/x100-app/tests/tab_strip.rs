@@ -111,6 +111,12 @@ fn leave_the_text_box(o: &mut Open) {
     pump(&mut o.vcx);
 }
 
+fn specs_are_listed(o: &mut Open) {
+    pump_until(&mut o.vcx, "main's specs are listed", |vcx| {
+        bounds(vcx, "tab-Specs").is_some()
+    });
+}
+
 fn reopen(o: &mut Open) {
     o.vcx.update(|window, _| window.remove_window());
     o.client = o.run.client();
@@ -224,11 +230,11 @@ fn closing_shows_the_right_neighbour_then_the_left_and_an_item_is_gone() {
     assert!(o.vcx.read(|cx| main.read(cx).strip().icons().is_empty()));
 
     let third = open(&mut o, tabs::Open::Task(a));
-    click(&mut o.vcx, "tab-Agents");
+    click(&mut o.vcx, "tab-Tasks");
     let at = bounds(&mut o.vcx, name(third)).unwrap().center();
     middle_click(&mut o, at);
     assert_eq!(o.items(), []);
-    assert_eq!(shown(&o), Some(TabId::Core(Tab::Agents)), "the shown stays");
+    assert_eq!(shown(&o), Some(TabId::Core(Tab::Tasks)), "the shown stays");
 }
 
 #[test]
@@ -256,7 +262,7 @@ fn a_closed_core_tab_is_an_icon_before_pause_with_its_dot_and_a_click_brings_it_
             click(&mut o.vcx, unseen);
         }
     }
-    click(&mut o.vcx, "tab-Agents");
+    click(&mut o.vcx, "tab-Log");
     o.run
         .rt
         .block_on(o.client.comment(
@@ -304,9 +310,10 @@ fn a_drag_shows_its_place_and_only_moves_the_tab() {
     let mut o = settled();
     let [a, _] = two_tasks(&o);
     let item = open(&mut o, tabs::Open::Task(a));
-    click(&mut o.vcx, "tab-Agents");
+    specs_are_listed(&mut o);
+    click(&mut o.vcx, "tab-Specs");
     let before = order(&mut o);
-    let agents = bounds(&mut o.vcx, "tab-Agents").unwrap();
+    let first = bounds(&mut o.vcx, "tab-Specs").unwrap();
 
     let at = press(&mut o, item);
     drag_to(&mut o, at + point(px(2.), px(0.)));
@@ -314,20 +321,20 @@ fn a_drag_shows_its_place_and_only_moves_the_tab() {
         bounds(&mut o.vcx, "tab-place").is_none(),
         "a press that barely moves is not a drag"
     );
-    let left = point(agents.left() + px(2.), at.y);
+    let left = point(first.left() + px(2.), at.y);
     drag_to(&mut o, left);
     let place = bounds(&mut o.vcx, "tab-place").expect("where it would land");
     let dragged = bounds(&mut o.vcx, "tab-dragged").expect("the tab being dragged");
-    assert_eq!(place.left(), agents.left());
+    assert_eq!(place.left(), first.left());
     assert_eq!(place.size.width, dragged.size.width);
-    let moved = bounds(&mut o.vcx, "tab-Agents").unwrap();
+    let moved = bounds(&mut o.vcx, "tab-Specs").unwrap();
     assert!(moved.left() >= place.right(), "the others make room");
     release(&mut o, left);
     let mut want = before.clone();
     want.retain(|t| *t != item);
     want.insert(0, item);
     assert_eq!(order(&mut o), want);
-    assert_eq!(o.tab(), Some(Tab::Agents), "a drag does not select");
+    assert_eq!(o.tab(), Some(Tab::Specs), "a drag does not select");
     assert!(bounds(&mut o.vcx, "tab-place").is_none());
 
     let tasks = TabId::Core(Tab::Tasks);
@@ -339,7 +346,7 @@ fn a_drag_shows_its_place_and_only_moves_the_tab() {
     o.vcx.simulate_keystrokes("escape");
     release(&mut o, point(end, at.y));
     assert_eq!(order(&mut o), want, "Escape leaves the order as it was");
-    assert_eq!(o.tab(), Some(Tab::Agents));
+    assert_eq!(o.tab(), Some(Tab::Specs));
 
     let at = press(&mut o, tasks);
     drag_to(&mut o, point(end, at.y));
@@ -380,15 +387,15 @@ fn tabs_shrink_to_a_readable_width_then_scroll_with_the_shown_one_in_view() {
     let least = bounds(&mut o.vcx, name(last)).unwrap().size.width;
     assert!(least < wide && least >= px(76.), "{least:?} {wide:?}");
     let strip = bounds(&mut o.vcx, "tab-strip").unwrap();
-    assert!(bounds(&mut o.vcx, "tab-Agents").unwrap().right() < strip.left());
+    assert!(bounds(&mut o.vcx, "tab-Tasks").unwrap().right() < strip.left());
     assert!(
         bounds(&mut o.vcx, "pause").is_some_and(|p| p.left() >= strip.right()),
         "the buttons stay"
     );
 
-    o.follow(tabs::Open::Tab(Tab::Agents));
+    o.follow(tabs::Open::Tab(Tab::Tasks));
     pump(&mut o.vcx);
-    assert!(bounds(&mut o.vcx, "tab-Agents").unwrap().left() >= strip.left());
+    assert!(bounds(&mut o.vcx, "tab-Tasks").unwrap().left() >= strip.left());
 }
 
 #[test]
@@ -569,7 +576,7 @@ fn a_narrow_window_still_reaches_every_tab_icon_and_the_way_back_from_a_run() {
     let closed: Vec<Tab> = tabs
         .iter()
         .filter_map(|id| match id {
-            TabId::Core(Tab::Agents) | TabId::Item(_) => None,
+            TabId::Core(Tab::Tasks) | TabId::Item(_) => None,
             TabId::Core(tab) => Some(*tab),
         })
         .collect();
@@ -578,8 +585,6 @@ fn a_narrow_window_still_reaches_every_tab_icon_and_the_way_back_from_a_run() {
         main.update(&mut o.vcx, |m, cx| m.close(TabId::Core(*tab), cx));
     }
     let agent = o.state().run_rows().last().unwrap().run.agent;
-    click(&mut o.vcx, "tab-Agents");
-    o.open_agent(agent);
     for (width, zoom) in [(1400., 1.), (760., 1.), (900., 1.5), (900., 2.)] {
         o.vcx.update(|_, cx| x100_app::zoom::set(cx, zoom));
         o.vcx.simulate_resize(gpui::size(px(width), px(700.)));
@@ -587,6 +592,8 @@ fn a_narrow_window_still_reaches_every_tab_icon_and_the_way_back_from_a_run() {
         if bounds(&mut o.vcx, "pane-tabs").is_some() {
             click(&mut o.vcx, "pane-tabs");
         }
+        o.open_agent(agent);
+        let run = shown(&o).unwrap();
         let inside = |o: &mut Open, what: &'static str| {
             let b = bounds(&mut o.vcx, what).unwrap_or_else(|| panic!("{what} at {width}"));
             assert!(
@@ -598,24 +605,24 @@ fn a_narrow_window_still_reaches_every_tab_icon_and_the_way_back_from_a_run() {
         for tab in &closed {
             inside(&mut o, icon(*tab));
         }
+        inside(&mut o, "lead-run");
         inside(&mut o, "pause");
         let strip = inside(&mut o, "tab-strip");
         assert!(
             strip.size.width >= px(76.),
             "a tab fits at {width}: {strip:?}"
         );
-        let tree = inside(&mut o, "agents-tree");
-        let back = inside(&mut o, "run-dismiss");
-        assert!(back.left() >= tree.right());
-        assert!(inside(&mut o, "thread-title").right() <= back.left());
-        click(&mut o.vcx, "run-dismiss");
-        assert!(bounds(&mut o.vcx, "run-dismiss").is_none());
-        o.open_agent(agent);
+        inside(&mut o, "thread-title");
+        let close = inside(&mut o, close_of(run));
+        assert!(
+            close.left() >= strip.left() && close.right() <= strip.right() + px(1.),
+            "{close:?} in {strip:?} at {width}"
+        );
+        click(&mut o.vcx, close_of(run));
+        assert!(!matches!(o.item(), Some(Item::Run(_))), "at {width}");
         click(&mut o.vcx, icon(closed[0]));
         assert_eq!(o.tab(), Some(closed[0]), "at {width}");
         main.update(&mut o.vcx, |m, cx| m.close(TabId::Core(closed[0]), cx));
-        o.follow(tabs::Open::Tab(Tab::Agents));
-        pump(&mut o.vcx);
     }
 }
 
@@ -680,9 +687,10 @@ fn a_restart_keeps_order_closed_tabs_items_and_the_shown_one_and_drops_what_is_g
     }
     click(&mut o.vcx, "tab-Budget");
     click(&mut o.vcx, "tab-Budget-close");
-    let agents = bounds(&mut o.vcx, "tab-Agents").unwrap();
+    specs_are_listed(&mut o);
+    let first = bounds(&mut o.vcx, "tab-Specs").unwrap();
     let at = press(&mut o, task);
-    let left = point(agents.left() + px(2.), at.y);
+    let left = point(first.left() + px(2.), at.y);
     drag_to(&mut o, left);
     release(&mut o, left);
     click(&mut o.vcx, name(task));
@@ -882,7 +890,7 @@ fn at_twice_the_size_the_strip_turns_to_every_tab_and_icons_and_pause_stay_in_th
             TabId::Item(_) => None,
         })
         .collect();
-    assert_eq!(core.len(), 7);
+    assert_eq!(core.len(), 6);
     for tab in &core {
         main.update(&mut o.vcx, |m, cx| m.close(TabId::Core(*tab), cx));
     }
@@ -890,6 +898,7 @@ fn at_twice_the_size_the_strip_turns_to_every_tab_and_icons_and_pause_stay_in_th
     for tab in &core {
         assert!(inside(&mut o, icon(*tab)).size.width >= px(48.), "{tab:?}");
     }
+    inside(&mut o, "lead-run");
     inside(&mut o, "pause");
     assert!(inside(&mut o, "tab-strip").size.width >= px(76.));
     click(&mut o.vcx, icon(Tab::Tasks));

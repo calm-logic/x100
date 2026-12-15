@@ -194,7 +194,7 @@ fn a_link_in_a_document_opens_the_file_beside_it_or_its_own_heading() {
     click_first_words(&mut o, "a heading elsewhere", |o| {
         is_shown(o, "docs/here.md") && is_at_heading(o)
     });
-    o.follow(tabs::Open::Tab(Tab::Agents));
+    o.follow(tabs::Open::Tab(Tab::Tasks));
     open(&mut o, "docs/cross.md");
     click_first_words(&mut o, "the open tab again", |o| {
         is_shown(o, "docs/here.md") && is_at_heading(o)
@@ -294,7 +294,7 @@ fn a_spec_tab_goes_when_the_last_spec_leaves_main() {
     pump_until(&mut o.vcx, "the Specs tab goes", |vcx| {
         bounds(vcx, "tab-Specs").is_none()
     });
-    assert_eq!(o.tab(), Some(Tab::Agents));
+    assert_eq!(o.tab(), Some(Tab::Tasks));
 }
 
 #[test]

@@ -377,7 +377,7 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
     );
     models.script(task);
     common::pump_until(&mut vcx, "the main panel opens", |vcx| {
-        bounds(vcx, "tab-Agents").is_some()
+        bounds(vcx, "tab-Tasks").is_some()
     });
 
     let seen = watch(

@@ -21,7 +21,7 @@ fn settings_show_the_project_and_the_builder_renames_it() {
     run.settle(&client, project);
     let (window, mut vcx) = run.open(client.clone());
     pump_until(&mut vcx, "the main panel opens", |vcx| {
-        bounds(vcx, "tab-Agents").is_some()
+        bounds(vcx, "tab-Tasks").is_some()
     });
     click(&mut vcx, "tab-Settings");
     let main = vcx.read(|cx| {

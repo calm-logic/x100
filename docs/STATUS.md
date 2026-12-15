@@ -5,6 +5,22 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The app's Agents page is gone, and each agent's thread is a tab (2026-12-15).** On
+  `t3/subagent-thread-pane-navigation` after 44b366b29, by the owner's words of that day (`PRODUCT.md`, "Agents").
+  This is the navigation half. The count of subagents and its popup are a separate change.
+  - Any number of runs, and of subagents a harness started inside a run, are open at once, one tab for each exact
+    thread. A subagent's tab is named by the work it was given. Tasks is the tab shown at first.
+  - An icon before Pause opens the project lead's run, where its raw terminal is. The disk an agent's builds take
+    moved from the tree's rows to the tooltip of its runs' tabs.
+  - `AgentsView`, its tree, the (x) and the Escape that unselected a run are deleted. A saved set of tabs that
+    names the Agents tab no longer reads, and that project starts with the tabs of a new one.
+  - Tests that went through the tree now open runs by link, and `agents_tab.rs` became `run_tabs.rs`. One test went
+    with the tree: that a row of it which moved while pressed still opened its run.
+  - The terminal interface is unchanged and keeps its Agents tab.
+  - Checked by its builder: `rustfmt --check` on the changed files and `git diff --check`. Nothing was compiled, no
+    test was run, Clippy was not run and the window was not looked at. `README.md` and
+    `screenshots/capture-threads.sh` still show the Agents tab. Not verified on macOS.
+
 - **Desktop, terminal and Lead chat together (2026-12-15).** The combined checks below supersede the earlier
   branch-only results. The release is 947a043c6. The only later change before the workspace run was a test in
   d7f1f9f0a. The new daemon needs fresh project histories. It does not migrate the old post tool, thread rows or

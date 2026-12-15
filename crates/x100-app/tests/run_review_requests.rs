@@ -17,7 +17,7 @@ use x100_app::agents::RunView;
 use x100_app::found::FileTarget;
 use x100_app::review::ReviewView;
 use x100_app::shell::Shell;
-use x100_app::tabs::{MainPanel, Open, TabId};
+use x100_app::tabs::{Item, MainPanel, Open, TabId};
 use x100_app::viewer::FileView;
 use x100_client::{Client, Options};
 use x100_core::action::{ActionEvent, ActionKind, ClassifiedBy, Decision, Request};
@@ -177,7 +177,7 @@ impl App {
             .unwrap();
         let mut vcx = VisualTestContext::from_window(window.into(), &cx);
         pump_until(&mut vcx, "the project panel is drawn", |vcx| {
-            bounds(vcx, "tab-Agents").is_some()
+            bounds(vcx, "tab-Tasks").is_some()
         });
         let main = vcx.read(|cx| {
             window
@@ -220,8 +220,7 @@ impl App {
     fn run_view(&self) -> Entity<RunView> {
         self.vcx.read(|cx| {
             let main = self.main.read(cx);
-            main.shown_view::<RunView>()
-                .unwrap_or_else(|| main.agents().read(cx).run().unwrap().clone())
+            main.shown_view::<RunView>().expect("a run's tab is shown")
         })
     }
 
@@ -318,32 +317,30 @@ fn run_sends_keep_their_recipient_and_revision_when_views_disappear() {
     );
     assert_eq!(log.state().current_task(f.backend).unwrap().task.id, task);
     let mut app = App::open(log.state());
-    let old_row = leak(format!("run-{}", old.run));
-    let new_row = leak(format!("run-{}", new.run));
+    let subagent = old.child("toolu_helper");
 
-    click(&mut app.vcx, old_row);
+    app.open_tab(Open::Run(old.clone()));
     click(&mut app.vcx, "message-target");
     click(&mut app.vcx, "thread-input");
     app.vcx.simulate_input("To the earlier assignment");
-    click(&mut app.vcx, "run-dismiss");
-    click(&mut app.vcx, old_row);
+    app.close_tab();
+    app.open_tab(Open::Run(old.clone()));
     assert_eq!(app.run_draft(), "To the earlier assignment");
 
-    app.open_tab(Open::Run(old.clone()));
+    app.open_tab(Open::Run(subagent));
     assert_eq!(app.run_draft(), "To the earlier assignment");
     app.submit();
     let earlier = app.request();
     assert_task_message(&earlier, f.api, "To the earlier assignment");
 
     app.close_tab();
-    click(&mut app.vcx, "tab-Agents");
+    app.open_tab(Open::Run(old.clone()));
     app.submit();
     app.no_request();
     assert_eq!(app.run_draft(), "To the earlier assignment");
 
-    click(&mut app.vcx, new_row);
-    assert_eq!(app.run_draft(), "");
     app.open_tab(Open::Run(new.clone()));
+    assert_eq!(app.run_draft(), "");
     click(&mut app.vcx, "thread-input");
     app.vcx.simulate_input("A message to Backend");
     click(&mut app.vcx, "thread-send");
@@ -355,8 +352,6 @@ fn run_sends_keep_their_recipient_and_revision_when_views_disappear() {
         later.call
     );
     app.close_tab();
-    click(&mut app.vcx, "tab-Agents");
-    click(&mut app.vcx, "run-dismiss");
     app.open_tab(Open::Run(new.clone()));
     assert_eq!(app.run_draft(), "A message to Backend");
     app.submit();
@@ -409,7 +404,7 @@ fn run_sends_keep_their_recipient_and_revision_when_views_disappear() {
 }
 
 #[test]
-fn the_lead_run_focuses_chat_in_both_views_and_answers_the_open_question() {
+fn the_lead_run_focuses_chat_each_time_it_opens_and_answers_the_open_question() {
     let f = fernleaf();
     let at = f
         .log
@@ -424,7 +419,11 @@ fn the_lead_run_focuses_chat_in_both_views_and_answers_the_open_question() {
     assert!(state.open_questions().any(|q| q.message.id == f.question));
 
     let mut app = App::open(&state);
-    click(&mut app.vcx, leak(format!("run-{}", lead.run)));
+    click(&mut app.vcx, "lead-run");
+    assert_eq!(
+        app.vcx.read(|cx| app.main.read(cx).shown_item().cloned()),
+        Some(Item::Run(lead.clone()))
+    );
     assert!(bounds(&mut app.vcx, "thread-input").is_none());
     icon_with_tip(
         &mut app.vcx,
@@ -434,6 +433,7 @@ fn the_lead_run_focuses_chat_in_both_views_and_answers_the_open_question() {
     click(&mut app.vcx, "focus-lead-composer");
     app.vcx.simulate_input("Forest");
 
+    app.close_tab();
     app.open_tab(Open::Run(lead.clone()));
     assert!(bounds(&mut app.vcx, "thread-input").is_none());
     click(&mut app.vcx, "focus-lead-composer");
@@ -505,8 +505,7 @@ fn composition_survives_the_other_view_acknowledging_a_send_and_commits_on_unmar
     let other_send = app.request();
     assert!(matches!(&other_send.call, Call::SteerAgent(s) if s.agent == f.tech));
     let other_view = app.run_view();
-    click(&mut app.vcx, "tab-Agents");
-    click(&mut app.vcx, leak(format!("run-{}", key.run)));
+    app.open_tab(Open::Run(key.child("toolu_helper")));
     click(&mut app.vcx, "thread-input");
     app.vcx.simulate_input("Hello ");
     app.vcx.simulate_keystrokes("enter");

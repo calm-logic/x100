@@ -59,7 +59,7 @@ Every client is a view onto the same daemon, so each shows the same projects, ch
 | Project | One body of work with one project lead. Projects are separate from each other. |
 | Agent | An id and a name. The project lead is one; every other agent is minted fresh by `delegate` for one task, with the name its delegator gives it (owner's plan of record, 2026-12-05, section 15). It keeps its sandbox and work while its runs' connections come and go. Stored logs keep the wire id `agt_` and field name `agent`. |
 | Project lead | The agent a builder talks to in main chat. It owns the outcome, keeps the project's spec files, curates tasks, and delegates work. Not "CEO". |
-| Lineage | Where an agent sits: the run that delegated its task is its parent run, back to the project lead. The Agents tab and the MCP `team` tool show it. **Decided by the owner, 2026-12-05:** the top agent is the project lead; the standing team leads it formed went in K5b1, when any agent became able to delegate (owner's plan of record, 2026-12-05, section 15). |
+| Lineage | Where an agent sits: the run that delegated its task is its parent run, back to the project lead. The terminal interface's Agents tab and the MCP `team` tool show it. **Decided by the owner, 2026-12-05:** the top agent is the project lead; the standing team leads it formed went in K5b1, when any agent became able to delegate (owner's plan of record, 2026-12-05, section 15). |
 | Run | A durable piece of an agent's work: one for each task it holds, and one for the project lead's whole conversation. Its thread carries on across its leases. Its wire id is `run_`. |
 | Lease | One start of a run, numbered by generation (`run_<ulid>/N`). A takeover, a handoff, a wake or a restart starts the run's next generation, and a call from an older one is refused. |
 | Connection | The swappable harness and model runtime behind a lease, on a local or remote environment: the harness process and its provider conversation. Not pinned 1:1 to a worker: when a connection fails or hands off, the run's next lease takes over on another. |
@@ -207,9 +207,10 @@ Each item is tagged:
   ("Usage" is the Budget tab.) This replaces the owner's decision of 2026-12-10, "Opening a run from the lead's
   chat (a subagent's row, a delegation's row or a link) shows it in a side panel beside the chat, which another
   opening replaces." There is no side panel.
-  - The core tabs are, in their first order, Agents, Specs, Tasks, Budget, Log, Preview, Infra and Settings. The
-    Infra tab is hidden while the project has no Homebox link or non-local environments, and the Specs tab while
-    the project's `specs` setting is off.
+  - The core tabs are, in their first order, Specs, Tasks, Budget, Log, Preview, Infra and Settings. Tasks is shown
+    at first. The app has no Agents tab (owner, 2026-12-15; see [Agents](#agents)). The Infra tab is
+    hidden while the project has no Homebox link or non-local environments, and the Specs tab while the project's
+    `specs` setting is off.
   - A task, a file or spec, a run, a file's discussion, a merge to review and a web page each open in a tab of
     their own. A click on a link or row that names one opens its tab and shows it. When it is open already its tab
     is shown, at the new line or heading. Pictures, GIFs, PDFs and videos open in the lightbox instead.
@@ -220,8 +221,10 @@ Each item is tagged:
   - Evidence and attachments live inline inside task comment threads rather than in a separate Files tab.
 - **v1 proposed (UI3)** How the tabs behave where the owner's words leave it open:
   - A new tab goes to the end. Two files of one name show enough of their paths to tell them apart, two uploads
-    of one name are numbered, and a run's tab has the dot of its state. A file read from a worktree and the same
-    path on main are one tab.
+    of one name are numbered, and a run's tab has the dot of its state. Its tooltip adds the state as a word and
+    the disk its agent's builds take. A harness subagent's tab is named by the work it was given, and its tooltip
+    names the run it came from. A file read from a worktree and the same path on main are one tab.
+  - An icon before Pause opens the project lead's run in a tab, where its raw terminal is.
   - Dragging a tab shows the place it would take and only moves it. Escape drops the drag.
   - Tabs shrink to a width that can still be read, then the strip scrolls with the shown tab in view, and an arrow
     at each end turns to the tabs past it. Closed tabs' icons wrap when there is no room, so each tab, each icon
@@ -238,10 +241,10 @@ Each item is tagged:
   interface follows the same rule.
 - **v1 proposed (UI1)** The Specs tab is also hidden while main holds no Markdown file under the spec folder, in
   the app and in the terminal interface. It appears once a spec file lands on main, with no restart. An open
-  Specs tab that hides gives way to Agents. A spec link followed while it is hidden changes nothing and says
-  "Main has no spec files yet."; one followed while the first read of main is still out opens its file once
-  the read finds it, and says the same otherwise. In the terminal interface the number keys keep their numbers
-  and a hidden tab's key, and Tab and Shift+Tab, pass it by.
+  Specs tab that hides gives way to Tasks in the app and to Agents in the terminal interface. A spec link followed
+  while it is hidden changes nothing and says "Main has no spec files yet."; one followed while the first read of
+  main is still out opens its file once the read finds it, and says the same otherwise. In the terminal interface
+  the number keys keep their numbers and a hidden tab's key, and Tab and Shift+Tab, pass it by.
 - **v1 proposed (UI1)** An inline control that shows, hides, expands, collapses, pages or copies is a small icon
   button in the app, and its old words are its tooltip: Show housekeeping and Audit in the Log, Raw terminal in
   a run's thread, Copy on a message, a review's Show all and its previous and next page, the pause button, the
@@ -251,7 +254,7 @@ Each item is tagged:
   add an account, a provider, a credential or an address. Every box that sends a message has the same arrow,
   whose tooltip says what it sends and where; it is quiet and does nothing while a message is on its way. A button
   whose press changes something beyond the view (Approve, Send back, Check again, a card's actions, Start
-  preview, Open in Agents) keeps its words. The sidebar's "Archived (N)" keeps its words on purpose: it is the
+  preview) keeps its words. The sidebar's "Archived (N)" keeps its words on purpose: it is the
   archived list's only label and its count, as the other disclosure headers keep theirs. A control that pages
   shows only when there is more: previous past the first page, next before the last, Show all on a cut line,
   and a picker's "and N more" past what it lists.
@@ -425,17 +428,28 @@ Each item is tagged:
 
 - **v1** **decided (owner, 2026-11-28; changed by the owner's plan of record, 2026-12-05, section 15)** The project lead names each
   agent it delegates to for the work it does; there is no list of roles to choose from.
-- **v1** **decided (owner, 2026-12-05; plan of record section 19.2; owner, 2026-12-10)** The Agents tab is
-  execution and the Tasks tab is planning. The Agents tab is the lineage of runs as a tree that starts at the
-  project lead, expanded at first. Each node is a run, under the run that delegated it, named by its task's title
-  ("Review of T-4" for a review run; **proposed (K6b)** "Lead" for the project lead's own run) with its state as a word and a dot.
-  There are no faces or shapes. A node with runs under it folds and unfolds, and stays as it was left until the
-  window closes. Selecting a node opens that run's thread beside the tree, under a single line that names the run,
-  links its task, gives its model and state, and ends in an (x). **decided (owner, 2026-12-15: "we should have an
-  (x) in the corner to unselect the current agent so you can see the entire list")** With no run selected the tree
-  takes the whole panel. **proposed (UI3)** Escape unselects too, unless a message is being written, and a message
-  not yet sent is kept for its agent. There are no Skills or Events panes. The run's raw terminal is
-  offered only for a run that has one. A task's row in the Tasks tab opens the task in its own tab.
+- **v1** **decided (owner, 2026-12-15)** In the app each agent's thread is a tab of its own, and there is no Agents
+  page:
+
+  > lets remove the agents page and instead add a subagent page type that represents a single subagent as a pane.
+  > and to represent teh subagents for any given pane, lets add a new subagent indicator in the bottom right (in the
+  > row of the current thinking block, but right-aligned instead of left) which says e.g. "3 <agent icon>", clicking
+  > on this opens a popup of subagents that were used by the current agent thread (active + see more for the list of
+  > the inactive ones), and clicking on one of them opens it in its own pane. this way, you can have any number of
+  > subagent panes open
+
+  This replaces the app's tree of runs, and with it the (x) that unselected a run (owner, 2026-12-15).
+  - A tab holds one exact thread: one run, or one subagent a harness started inside a run. Any number can be open.
+    Opening one that is open already shows its tab. A run's tab is named by its task's title ("Review of T-4" for a
+    review run; **proposed (K6b)** "Lead" for the project lead's own run).
+  - The thread is under a single line that names the run, links its task and gives its model and state. There are no
+    faces, and no Skills or Events panes. The run's raw terminal is offered only for a run that has one.
+  - **proposed** A link to an agent that has no run yet shows Tasks. Escape leaves a run's tab open.
+- **v1** **decided (owner, 2026-12-05; plan of record section 19.2; owner, 2026-12-10)** In the terminal interface
+  the Agents tab is execution and the Tasks tab is planning. The Agents tab is the lineage of runs as a tree that
+  starts at the project lead, expanded at first. Each node is a run, under the run that delegated it, named as a
+  run's tab is in the app, with its state as a word and a dot. A node with runs under it folds and unfolds, and
+  stays as it was left until the program closes. In both, a task's row in the Tasks tab opens the task.
 - **v1 (UI3)** A run's message draft and destination stay together when switching tabs or closing the run.
   A message to the run's task goes to the task named by that run, including an earlier run. A send in progress
   can finish after the run closes. A successful send clears the draft and preserves edits made during the send.
@@ -503,12 +517,12 @@ Each item is tagged:
   what a run did. A thread whose capture is partial says so, and says how: a subagent whose call could not be told,
   a gap, or a harness that gives only a summary. Two runs of one agent on two tasks are two threads, and a run's thread carries on across its leases. **Built:**
   the builder's MCP server reads threads (`thread`, and the threads of a task at the end of `task`), the protocol
-  carries them (`threads.list`, `threads.read`, `threads.subscribe`), the Agents view of the app and of the terminal
-  interface shows them as above, and a task's discussion lists the runs that acted for it, each a link that opens
+  carries them (`threads.list`, `threads.read`, `threads.subscribe`), a run's tab in the app and the Agents tab of the
+  terminal interface show them as above, and a task's discussion lists the runs that acted for it, each a link that opens
   that run's thread in its own tab.
 - **v1** The skills available to the project (from the machine-wide library, project overrides and shipped defaults) are listed with each skill's origin, revision, shadowing and any read-only assets. The builder reads and writes them with `x100 skills` and the builder's MCP server (`skills`, `read_skill`, `write_skill`).
-- **v1** The Agents tab can list connections instead of runs: every live and warm connection in the project, with its
-  agent, harness, model, effort, machine, state, how full its context is, and what it has cost.
+- **v1** The terminal interface's Agents tab can list connections instead of runs: every live and warm connection in
+  the project, with its agent, harness, model, effort, machine, state, how full its context is, and what it has cost.
 - **later** Richer per-agent views: a live browser view for an agent driving a browser, an editor view with the
   file and line being changed.
 
@@ -1069,8 +1083,9 @@ say whether its teams climb better than a lone agent or a team that never change
 
 - **v1** x100 runs the agent harnesses the builder already has, each as a connection, on the builder's existing logins,
   subscriptions included. Each such connection runs in a terminal of its own, which the builder sees by opening its
-  run in the Agents tab. First targets are Claude Code, Codex and Antigravity. Others, including a custom harness around any
-  LLM, plug in through one harness interface.
+  run: from any link to it, from the icon before Pause in the app for the project lead's, or in the terminal
+  interface's Agents tab. First targets are Claude Code, Codex and Antigravity. Others, including a custom
+  harness around any LLM, plug in through one harness interface.
 - **v1** Agents use the builder's own tools and accounts: git hosting, cloud, databases.
 - **v1** Runs on the builder's operating system. `ARCHITECTURE.md` says which come first.
 - **page only** The fifty-odd logos are illustrative. They are not a list of integrations to build.
@@ -1256,7 +1271,7 @@ say whether its teams climb better than a lone agent or a team that never change
   what another trigger would have reflected on waits for the next reflection. Reflect now says the project is
   paused.
 - **v1** The builder stops a task or agent via the terminal interface (S) or CLI (`x100 stop`); in the desktop app,
-  Stop buttons are omitted from the Agents and Tasks views. Every connection working under a stopped target ends at
+  Stop buttons are omitted from a run's tab and the Tasks view. Every connection working under a stopped target ends at
   once, its work stays on its branch and in its worktree, its delegator is told, and it waits until the builder
   starts it again, which the same agents do. **proposed (K6c)** Stop everything, on the daemon settings page (X twice on the
   terminal interface's projects list), pauses every project and ends every connection at once; resuming a

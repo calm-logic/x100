@@ -29,7 +29,7 @@ fn a_decision_model_is_connected_with_a_key_and_disconnected_from_settings() {
     let (mut run, client, project) = Run::settings_project();
     let (window, mut vcx) = run.open(client.clone());
     pump_until(&mut vcx, "the main panel opens", |vcx| {
-        bounds(vcx, "tab-Agents").is_some()
+        bounds(vcx, "tab-Tasks").is_some()
     });
     click(&mut vcx, "tab-Settings");
     let main = vcx.read(|cx| {
@@ -136,7 +136,7 @@ fn the_threshold_is_shown_changed_and_gemini_is_preselected() {
     let (mut run, client, project) = Run::settings_project();
     let (window, mut vcx) = run.open(client.clone());
     pump_until(&mut vcx, "the main panel opens", |vcx| {
-        bounds(vcx, "tab-Agents").is_some()
+        bounds(vcx, "tab-Tasks").is_some()
     });
     click(&mut vcx, "tab-Settings");
     let main = vcx.read(|cx| {

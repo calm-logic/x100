@@ -58,7 +58,7 @@ fn script() -> Open {
     run.settle(&client, project);
     let (window, mut vcx) = run.open(client.clone());
     pump_until(&mut vcx, "the main panel opens", |vcx| {
-        bounds(vcx, "tab-Agents").is_some()
+        bounds(vcx, "tab-Tasks").is_some()
     });
     Open {
         run,
@@ -182,7 +182,7 @@ fn fernleaf_tabs_show_and_change_the_daemons_state() {
             o.vcx.update(|window, _| window.remove_window());
             (o.window, o.vcx) = o.run.open(o.client.clone());
             pump_until(&mut o.vcx, "the main panel opens", |vcx| {
-                bounds(vcx, "tab-Agents").is_some()
+                bounds(vcx, "tab-Tasks").is_some()
             });
         }
         eprintln!("checking {name}");
@@ -584,7 +584,7 @@ fn running_without_a_sandbox_is_shown_and_set_from_settings() {
     let (mut run, client, project) = Run::settings_project();
     let (window, mut vcx) = run.open(client.clone());
     pump_until(&mut vcx, "the main panel opens", |vcx| {
-        bounds(vcx, "tab-Agents").is_some()
+        bounds(vcx, "tab-Tasks").is_some()
     });
     let mut o = Open {
         run,
@@ -705,7 +705,7 @@ fn a_log_of_many_pages_is_read_by_the_page_and_laid_out_by_the_screenful(o: &mut
     o.client = o.run.client();
     (o.window, o.vcx) = o.run.open(o.client.clone());
     pump_until(&mut o.vcx, "the main panel opens", |vcx| {
-        bounds(vcx, "tab-Agents").is_some()
+        bounds(vcx, "tab-Tasks").is_some()
     });
     let seq = o.state().seq().unwrap().0;
     assert!(

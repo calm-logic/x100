@@ -2,7 +2,7 @@ use gpui::{AnyView, Context, Entity, EventEmitter, Subscription, prelude::*};
 use x100_core::comment::Target;
 
 use super::{Item, MainPanel, Open, Tab, TabId};
-use crate::agents::{Host, RunView};
+use crate::agents::RunView;
 use crate::budget::BudgetTab;
 use crate::found::FileTarget;
 use crate::infra::InfraView;
@@ -72,7 +72,6 @@ impl MainPanel {
             TabId::Item(_) => return self.make_item(id, cx),
         };
         match tab {
-            Tab::Agents => Self::hold(self.agents.clone(), cx),
             Tab::Specs => Self::hold(
                 cx.new(|_| SpecsView::new(session, project, self.spec_list.clone())),
                 cx,
@@ -101,10 +100,12 @@ impl MainPanel {
             }
             Item::Run(key) => {
                 let drafts = self.drafts.clone();
-                Self::hold(
-                    cx.new(|cx| RunView::new(session, project, key, Host::Tab, drafts, cx)),
-                    cx,
-                )
+                let view = cx.new(|cx| RunView::new(session, project, key, drafts, cx));
+                let pane = view.read(cx).pane().clone();
+                let named = cx.observe(&pane, |this, _, cx| this.retitle(cx));
+                let mut held = Self::hold(view, cx);
+                held.also(named);
+                held
             }
             Item::File(target) => self.file(id, target, cx),
             Item::Page(address) => self.browser(id, address, cx),

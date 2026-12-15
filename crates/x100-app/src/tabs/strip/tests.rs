@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
 
 use proptest::prelude::*;
-use x100_core::id::TaskId;
+use x100_core::id::{AgentId, RunId, TaskId};
+use x100_core::thread::ThreadKey;
 
 use super::*;
 
@@ -22,6 +23,32 @@ fn an_open_item_is_shown_again_and_not_opened_twice() {
     assert_eq!(strip.open(task(1)), first);
     assert_eq!(strip.shown(), Some(first));
     assert_eq!(strip.items().count(), 2);
+}
+
+#[test]
+fn a_new_strip_shows_tasks_and_opens_a_tab_for_each_thread() {
+    let mut strip = Strip::default();
+    assert_eq!(strip.shown(), Some(core(Tab::Tasks)));
+    let run = ThreadKey::run(AgentId::from_u128(1), RunId::from_u128(2));
+    let threads = [
+        run.clone(),
+        run.child("toolu_a"),
+        run.child("toolu_b"),
+        ThreadKey::run(run.agent, RunId::from_u128(3)),
+    ]
+    .map(Item::Run);
+    let ids = threads.clone().map(|thread| strip.open(thread));
+    assert_eq!(strip.items().count(), threads.len());
+    assert_eq!(threads.clone().map(|thread| strip.open(thread)), ids);
+
+    strip.show(ids[1]);
+    let restored = Strip::restore(strip.saved());
+    let items: Vec<&Item> = restored.items().map(|(_, item)| item).collect();
+    assert_eq!(items, threads.iter().collect::<Vec<_>>());
+    assert_eq!(
+        restored.shown().and_then(|id| restored.item(id)),
+        Some(&threads[1])
+    );
 }
 
 #[test]
@@ -67,14 +94,14 @@ fn every_tab_may_be_closed_and_any_icon_brings_one_back() {
 }
 
 #[test]
-fn a_tab_that_goes_absent_gives_way_to_agents_and_is_no_icon() {
+fn a_tab_that_goes_absent_gives_way_to_tasks_and_is_no_icon() {
     let mut strip = Strip::default();
     strip.show(core(Tab::Infra));
     strip.set_absent(BTreeSet::from([Tab::Infra]));
-    assert_eq!(strip.shown(), Some(core(Tab::Agents)));
+    assert_eq!(strip.shown(), Some(core(Tab::Tasks)));
     assert!(strip.icons().is_empty());
     strip.show(core(Tab::Infra));
-    assert_eq!(strip.shown(), Some(core(Tab::Agents)));
+    assert_eq!(strip.shown(), Some(core(Tab::Tasks)));
     strip.set_absent(BTreeSet::new());
     strip.close(core(Tab::Infra));
     strip.set_absent(BTreeSet::from([Tab::Infra]));
@@ -87,10 +114,10 @@ fn a_tab_moves_before_another_or_to_the_end_and_stays_as_shown_as_it_was() {
     let mut strip = Strip::default();
     let item = strip.open(task(1));
     strip.show(core(Tab::Budget));
-    strip.move_before(item, Some(core(Tab::Agents)));
-    assert_eq!(strip.tabs()[..2], [item, core(Tab::Agents)]);
-    strip.move_before(core(Tab::Agents), None);
-    assert_eq!(strip.tabs().last(), Some(&core(Tab::Agents)));
+    strip.move_before(item, Some(core(Tab::Specs)));
+    assert_eq!(strip.tabs()[..2], [item, core(Tab::Specs)]);
+    strip.move_before(core(Tab::Specs), None);
+    assert_eq!(strip.tabs().last(), Some(&core(Tab::Specs)));
     assert_eq!(strip.shown(), Some(core(Tab::Budget)));
 }
 
@@ -98,9 +125,9 @@ fn a_tab_moves_before_another_or_to_the_end_and_stays_as_shown_as_it_was() {
 fn next_and_previous_go_round() {
     let mut strip = Strip::default();
     let last = strip.open(task(1));
-    assert_eq!(strip.beyond(1), Some(core(Tab::Agents)));
+    assert_eq!(strip.beyond(1), Some(core(Tab::Specs)));
     assert_eq!(strip.beyond(-1), Some(core(Tab::Settings)));
-    strip.show(core(Tab::Agents));
+    strip.show(core(Tab::Specs));
     assert_eq!(strip.beyond(-1), Some(last));
 }
 
@@ -113,7 +140,7 @@ fn a_saved_strip_with_a_tab_missing_twice_or_unknown_still_holds_every_core_tab(
     let strip = Strip::restore(saved);
     assert_eq!(strip.icons(), [Tab::Tasks]);
     assert_eq!(strip.tabs().len(), Tab::ALL.len() - 1);
-    assert_eq!(strip.shown(), Some(core(Tab::Agents)));
+    assert_eq!(strip.shown(), Some(core(Tab::Specs)));
 }
 
 #[test]
@@ -156,7 +183,7 @@ fn an_op() -> impl Strategy<Value = Op> {
         2 => a_tab().prop_map(Op::ShowCore),
         4 => (0..20usize).prop_map(Op::Close),
         3 => (0..20usize, prop::option::of(0..20usize)).prop_map(|(a, b)| Op::Move(a, b)),
-        1 => prop::collection::btree_set(a_tab(), 0..8).prop_map(Op::Absent),
+        1 => prop::collection::btree_set(a_tab(), 0..7).prop_map(Op::Absent),
         1 => (-3..4isize).prop_map(Op::Beyond),
         1 => (0..20usize, 6..9u128).prop_map(|(a, b)| Op::Change(a, b)),
         1 => (0..9u128).prop_map(Op::Drop),

@@ -3,7 +3,8 @@ use std::collections::HashMap;
 use gpui::Rgba;
 use serde::{Deserialize, Serialize};
 use x100_client::roadmap::{self, Status};
-use x100_client::team_view;
+use x100_client::{team_view, words};
+use x100_core::capacity::ByteCount;
 use x100_core::fold::{ProjectState, RunPhase};
 use x100_core::id::{FileId, ProjectId, TaskId};
 use x100_core::thread::ThreadKey;
@@ -70,19 +71,20 @@ impl Title {
     }
 }
 
-pub fn titles(items: &[&Item], p: &ProjectState) -> Vec<Title> {
+pub fn titles(items: &[&Item], p: &ProjectState, cap: ByteCount) -> Vec<Title> {
     let numbers = roadmap::task_numbers(p);
     let paths: Vec<&str> = items.iter().filter_map(|i| i.path()).collect();
     let names = short_names(&paths);
     items
         .iter()
-        .map(|item| title(item, p, &numbers, &names))
+        .map(|item| title(item, p, cap, &numbers, &names))
         .collect()
 }
 
 fn title(
     item: &Item,
     p: &ProjectState,
+    cap: ByteCount,
     numbers: &HashMap<TaskId, usize>,
     names: &HashMap<&str, String>,
 ) -> Title {
@@ -120,8 +122,14 @@ fn title(
             if key.is_child() {
                 return Title::of(format!("Subagent of {label}"));
             }
+            let output = p.agent(key.agent).and_then(|a| a.build_output.as_ref());
+            let parts = [
+                Some(label.clone()),
+                Some(team_view::phase_word(row.phase).to_owned()),
+                words::builds(output, cap),
+            ];
             Title {
-                tip: format!("{label}, {}", team_view::phase_word(row.phase)),
+                tip: parts.into_iter().flatten().collect::<Vec<_>>().join(", "),
                 dot: Some(phase_colour(row.phase)),
                 ..Title::of(label)
             }
@@ -214,7 +222,7 @@ mod tests {
         let p = ProjectState::fold(&f.log).expect("folds");
         let run = p.latest_run(f.tech).unwrap().run.id;
         let items = [Item::Task(f.site), Item::Run(ThreadKey::run(f.tech, run))];
-        let titles = titles(&items.iter().collect::<Vec<_>>(), &p);
+        let titles = titles(&items.iter().collect::<Vec<_>>(), &p, ByteCount::gib(30));
         let code = roadmap::task_code(roadmap::task_numbers(&p)[&f.site]);
         let task = &p.task(f.site).unwrap().task.title;
         assert_eq!(titles[0].text, format!("{code} {task}"));

@@ -7,7 +7,7 @@ use gpui::{
 };
 
 use super::strip::landing;
-use super::{MainPanel, Tab, TabId, Title};
+use super::{MainPanel, Open, Tab, TabId, Title};
 use crate::chat::icons;
 use crate::widgets::{self, HoverTip};
 use crate::{notice, theme};
@@ -435,6 +435,19 @@ impl MainPanel {
         })
     }
 
+    fn lead_run(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let lead = self.lead?;
+        let button = widgets::reachable(widgets::icon_button(
+            "lead-run",
+            "Lead's run and raw terminal",
+            false,
+        ))
+        .debug_selector(|| "lead-run".into())
+        .on_click(cx.listener(move |this, _, _, cx| this.follow(Open::Agent(lead), cx)))
+        .child(icons::drawn(icons::TERMINAL, 14.));
+        Some(button.into_any_element())
+    }
+
     pub(super) fn draw_bar(
         &mut self,
         window: &mut Window,
@@ -458,6 +471,7 @@ impl MainPanel {
             .child(Self::measured(cx))
             .children(self.end(Way::On, cx))
             .children(self.icons(cx))
+            .children(self.lead_run(cx))
             .children(
                 (self.spec_notice.as_ref())
                     .map(|n| aside(notice::line(n)).debug_selector(|| "spec-notice".into())),
@@ -502,9 +516,6 @@ const CLOSE: &str = r#"<path d="M6 6l12 12M18 6L6 18"/>"#;
 
 fn drawing(tab: Tab) -> &'static str {
     match tab {
-        Tab::Agents => {
-            r#"<circle cx="12" cy="5.5" r="2.5"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/><path d="M12 8v4M5.5 16v-4h13v4"/>"#
-        }
         Tab::Specs => {
             r#"<path d="M6 3.5h8.5L19 8v12.5H6z"/><path d="M14 3.5V8.5h5M9 13h7M9 16.5h5"/>"#
         }
