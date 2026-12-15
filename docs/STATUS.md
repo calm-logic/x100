@@ -18,7 +18,8 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   - Harnesses: Claude Code in a terminal holds a call until its session file shows it, 5 seconds at most, so the text
     before it keeps its place. Measured with the installed `claude` and a fake provider, the file shows a call about
     100 ms after its hook. The session file and the subagents' files are now followed from the first turn: the 60 s
-    limit for showing the prompt stayed set after the prompt came and kept them from being read. An Antigravity update that is not a call no longer splits a sentence in two.
+    limit for showing the prompt stayed set after the prompt came and kept them from being read. An Antigravity
+    update that is not a call no longer splits a sentence in two.
   - Tools: `ask` (the project lead's decision card) and `comment` (on a task or a file) replace the agents' `post`.
     The builder's own MCP server keeps its `post`.
   - Words: no text an agent reads mentions turns or a `post` tool, the guide says how to talk to the builder, and the
@@ -28,17 +29,26 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   - Consequences: at "Ask me about: Every decision" the project lead's words are no longer held, because they are on
     the screen already; `ask` and `comment` are. The reminder about an unanswered message now comes only when the
     project lead wrote nothing. A log stored by 26388daf that holds an agent's `post` call does not open
-    (`unknown variant post`); the fixture is regenerated as `stored_logs/20f67084`.
+    (`unknown variant post`); the fixture `stored_logs/20f67084` was
+    made before `after` existed and is regenerated when this is integrated; until then `x100-store --test
+    stored_logs` fails.
   - Order: the lead chat keeps the order of the log, and clients merge it with the run by `after`, never by time.
   - A question card comes only from `ask`; prose that ends in a question mark is words.
+  - Privacy of reflections, after the second review (`po1-delivery-second.md`): the decision on an action proposed
+    while reflecting stays private, a reflection's report is no row of the lead chat, and the summary of a task the
+    lead was given up on quotes none of its prose. A `wait` row is paired with the `wait` carried out with the same
+    call, so a refused one shifts nothing; a redo repeats none of its answers; a stop reads every line already
+    received before the last words. Each has a test that failed without its fix.
   - `x100d/tests/waiting.rs` had a race: a project lead woken for the second SPEND could be without room before the
     next message was sent, which makes two cards. 26388daf fails the same way, 5 of 5, with 400 ms added before that
     message. The test now waits for both answers, and passed 40 of 40.
   - Screenshots in `crates/x100-app/screenshots/`, each looked at: `lead-words-answer.png`,
     `lead-words-approval.png` and `lead-words-question.png` by `capture-lead-words.sh`, and every set whose lead chat
     changed taken again. The committed `previews-*.png` showed only a build mismatch and now show the previews.
-  - Checked on Linux under WSL2, one crate at a time with nextest: every crate's tests pass, with no prerequisite
-    skipped. `scripts/test.sh` was not run by the builder. No real provider was called, so how real models word their
+  - Checked on Linux under WSL2 with nextest after the repairs: core, orch, harness, client, proto, mcp and skills
+    whole, the tests of x100d, the app, the terminal and bench that read the lead's words, and clippy, with no
+    prerequisite skipped. The screenshots were not taken again after the repairs, and `scripts/test.sh` was not run
+    by the builder. No real provider was called, so how real models word their
     messages under the new guide was not observed. Not verified on macOS.
 
 - **App crash and file links (2026-12-15).** Seen in the owner's Windows app at 26388daf.

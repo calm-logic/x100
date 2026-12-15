@@ -106,8 +106,8 @@ fn the_specs_tab_is_hidden_until_a_spec_file_lands_and_no_key_reaches_it_before(
     let question = client
         .project(project)
         .unwrap()
-        .open_questions()
-        .next()
+        .messages()
+        .find(|m| m.message.written.is_some())
         .expect("the lead waits for go")
         .message
         .id;
