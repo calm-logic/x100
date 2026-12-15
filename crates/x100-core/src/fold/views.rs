@@ -7,10 +7,10 @@ use super::records::{
 };
 use crate::action::{ActionState, Permit};
 use crate::agent::AgentState;
+use crate::comment::{Said, ThreadEntry};
 use crate::event::Seq;
 use crate::id::{ActionId, AgentId, FileId, JobId, MessageId, RunId, TaskId};
 use crate::job::{JobState, ProjectJob};
-use crate::message::Route;
 use crate::money::{Money, Percent, Usage};
 
 use crate::run::{Lease, LeaseGrant, LeaseStart, LeaseState, Run, RunPurpose};
@@ -212,7 +212,7 @@ impl ProjectState {
             t.thread
                 .iter()
                 .rev()
-                .find(|e| matches!(e.said, crate::comment::Said::Report { .. }))
+                .find(|e| matches!(e.said, Said::Report { .. }))
                 .map(|e| e.seq)
         });
         self.review_runs_on(task)
@@ -340,6 +340,25 @@ impl ProjectState {
 
     pub fn files(&self) -> impl Iterator<Item = &FileRecord> {
         self.files.values()
+    }
+
+    pub fn file_in_use(&self, id: FileId) -> bool {
+        let said = |thread: &[ThreadEntry]| {
+            thread.iter().any(|e| match &e.said {
+                Said::Comment(c) => c.attachments.contains(&id),
+                Said::Evidence { file, .. } => *file == id,
+                _ => false,
+            })
+        };
+        self.messages().any(|m| m.message.attachments.contains(&id))
+            || self
+                .tasks()
+                .any(|t| t.task.attachments.contains(&id) || said(&t.thread))
+            || self
+                .files()
+                .any(|f| said(&f.thread) || (f.file.id == id && !f.thread.is_empty()))
+            || self.evidences().any(|e| e.item.file == Some(id))
+            || self.file(id).is_some_and(|f| f.file.evidence.is_some())
     }
 
     pub fn file(&self, id: FileId) -> Option<&FileRecord> {
@@ -726,27 +745,13 @@ impl ProjectState {
     }
 
     pub fn open_questions(&self) -> impl Iterator<Item = &MessageRecord> {
-        let mut open: Vec<MessageId> = Vec::new();
-        for e in &self.chat {
-            let super::records::ChatItem::Message(id) = e.item else {
-                continue;
-            };
-            let Some(m) = self.messages.get(&id) else {
-                continue;
-            };
-            match m.message.route {
-                Route::LeadToBuilder if m.message.is_builder_question() => open.push(id),
-                Route::BuilderToLead => {
-                    if let Some(q) = m.message.in_reply_to {
-                        open.retain(|o| *o != q);
-                    }
-                }
-                _ => {}
-            }
-        }
-        open.into_iter()
-            .filter_map(|id| self.messages.get(&id))
-            .filter(|m| m.reply.is_none())
+        self.chat
+            .iter()
+            .filter_map(|e| match e.item {
+                super::records::ChatItem::Message(id) => self.messages.get(&id),
+                super::records::ChatItem::Report { .. } => None,
+            })
+            .filter(|m| m.message.is_builder_question() && m.reply.is_none())
     }
 
     pub fn held_actions(&self) -> impl Iterator<Item = &ActionRecord> {

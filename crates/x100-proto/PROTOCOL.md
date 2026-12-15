@@ -2676,7 +2676,7 @@ Errors: not_found
 
 ### `files.remove`
 
-Removes a file to save space. The removal is logged.
+Removes a file to save space. The removal is logged. With `unless_used`, a file that a message, a task, a comment or evidence names is `wrong_state` and stays. The stored bytes go when no other file has the same.
 
 Params type `RemoveFile`, result type `Done`.
 
@@ -2685,7 +2685,8 @@ Errors: not_found, wrong_state
 ```json params
 {
   "file": "fil_01M74XBRM00000000000000003",
-  "project": "prj_01M74XBRM00000000000000001"
+  "project": "prj_01M74XBRM00000000000000001",
+  "unless_used": true
 }
 ```
 

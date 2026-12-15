@@ -1,9 +1,10 @@
 use x100_core::action::{ActionKind, ActionState, AskMeAbout, ClassifiedBy, Risk};
 use x100_core::agent::AgentState;
+use x100_core::comment::{Comment, Target};
 use x100_core::effort::Effort;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{ChatItem, ProjectPart, ProjectState, Record, RunPhase};
-use x100_core::id::AgentId;
+use x100_core::id::{AgentId, CommentId, FileId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::JobState;
 use x100_core::money::Money;
@@ -15,7 +16,7 @@ use x100_core::run::{
     TakeoverCause,
 };
 use x100_core::task::TaskState;
-use x100_core::testing::{Fernleaf, MACHINE, fernleaf, gpt, opus, sonnet};
+use x100_core::testing::{Fernleaf, LogBuilder, MACHINE, fernleaf, gpt, opus, sonnet};
 
 fn scenario() -> (Fernleaf, ProjectState) {
     let f = fernleaf();
@@ -450,4 +451,35 @@ fn each_event_says_which_parts_of_the_interface_it_changed() {
         }
     }
     assert!(seen_builder_message);
+}
+
+#[test]
+fn a_file_is_in_use_once_a_message_or_a_comment_names_it() {
+    let f = fernleaf();
+    let (sketch, brief) = (f.sketch, f.brief);
+    let mut b = LogBuilder::after(f.log);
+    assert!(b.state().file_in_use(sketch), "the first message has it");
+    let mut upload = b.state().file(sketch).unwrap().file.clone();
+    upload.id = FileId::from_u128(9001);
+    let file = upload.id;
+    b.push(Actor::Builder, ProjectEvent::FileAdded(upload));
+    assert!(
+        !b.state().file_in_use(file),
+        "the same content is not a use"
+    );
+    b.push(
+        Actor::Builder,
+        ProjectEvent::Commented(Comment {
+            id: CommentId::from_u128(9002),
+            on: Target::Task(brief),
+            by: Party::Builder,
+            body: "As drawn".into(),
+            in_reply_to: None,
+            at: None,
+            attachments: vec![file],
+            mentions: vec![],
+            evidence: vec![],
+        }),
+    );
+    assert!(b.state().file_in_use(file));
 }

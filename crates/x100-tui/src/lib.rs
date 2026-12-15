@@ -7,6 +7,7 @@ pub mod clipboard;
 mod clock;
 mod control;
 pub mod daemon_settings;
+pub mod draft;
 mod draw;
 pub mod files;
 pub mod input;

@@ -9,6 +9,7 @@ use x100_core::time::Timestamp;
 use x100_proto::ErrorCode;
 
 use crate::app::App;
+use crate::draft::To;
 use crate::msg::Msg;
 use crate::page::{BAD, BOLD, DIM, Page, WARN, span, spans};
 
@@ -19,7 +20,13 @@ pub struct Dock {
     pub body: Vec<Line<'static>>,
 }
 
-pub fn dock(item: &Item, at: (usize, usize), width: usize, now: Timestamp) -> Dock {
+pub fn dock(
+    item: &Item,
+    at: (usize, usize),
+    width: usize,
+    now: Timestamp,
+    draft_elsewhere: bool,
+) -> Dock {
     let word = match &item.body {
         Body::Question(_) => "Decision",
         Body::Approval(_) => item.heading(),
@@ -36,7 +43,11 @@ pub fn dock(item: &Item, at: (usize, usize), width: usize, now: Timestamp) -> Do
     match &item.body {
         Body::Question(card) => {
             page.paragraph(&card.numbered(), "", width);
-            page.text("Answer with an option number or write your own answer.");
+            page.text(if draft_elsewhere {
+                "Ctrl-T makes what you have typed the answer to this question."
+            } else {
+                "Answer with an option number or write your own answer."
+            });
         }
         Body::Approval(a) => {
             let task = a
@@ -85,9 +96,11 @@ impl App {
         };
         let Some(at) = stack::position(&items, ui.stack.shown) else {
             ui.stack.hint = None;
+            ui.stack.on_screen = To::Lead;
             return Vec::new();
         };
         let item = &items[at];
+        ui.stack.on_screen = stack::reply_target(&items, ui.stack.shown).into();
         ui.stack.hint = Some(match &item.body {
             Body::Question(_) => "Alt+\u{2191}/\u{2193} next",
             Body::Approval(a) if a.merge => {
@@ -97,7 +110,8 @@ impl App {
                 "Alt+\u{2191}/\u{2193} next \u{b7} Alt+Y approve \u{b7} Alt+N deny"
             }
         });
-        let mut card = dock(item, (at + 1, items.len()), width, now);
+        let elsewhere = ui.addressee() != ui.stack.on_screen;
+        let mut card = dock(item, (at + 1, items.len()), width, now, elsewhere);
         let (height, visible) = rows_for(card.body.len(), avail * 2 / 5);
         let height = height.min(avail.saturating_sub(2).max(1));
         let visible = visible.min(height.saturating_sub(1));
@@ -148,22 +162,17 @@ impl App {
         items
     }
 
-    pub(crate) fn show_in_stack(&mut self, key: Key) {
+    fn show_in_stack(&mut self, items: &[Item], key: Key) {
         let now = self.clock.now();
         let Some(ui) = self.project_ui_mut() else {
             return;
         };
         if ui.stack.shown != Some(key) {
             ui.stack.shown = Some(key);
+            ui.stack.on_screen = stack::reply_target(items, Some(key)).into();
             ui.stack.appeared = Some(now);
             ui.stack.scroll = 0;
         }
-    }
-
-    pub(crate) fn shown_question(&mut self) -> Option<x100_core::id::MessageId> {
-        let items = self.refresh_stack();
-        let shown = self.project_ui()?.stack.shown;
-        stack::reply_target(&items, shown)
     }
 
     pub(crate) fn stack_key(&mut self, key: ratatui::crossterm::event::KeyEvent) -> bool {
@@ -193,7 +202,7 @@ impl App {
     fn move_in_stack(&mut self, items: &[Item], by: isize) {
         let Some(ui) = self.project_ui() else { return };
         if let Some(key) = stack::step(items, ui.stack.shown, by) {
-            self.show_in_stack(key);
+            self.show_in_stack(items, key);
         }
     }
 

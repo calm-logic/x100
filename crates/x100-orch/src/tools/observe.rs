@@ -135,7 +135,7 @@ fn message_state(at: &At, message: MessageId) -> Result<Observed, Refusal> {
     let reply = at
         .state
         .messages()
-        .find(|m| m.message.in_reply_to == Some(message) && at.party_to(&m.message.route))
+        .find(|m| m.message.replies_to(&rec.message) && at.party_to(&m.message.route))
         .map(|m| m.message.id);
     let (finished, ends) = match (reply, sent) {
         (Some(_), _) => (true, "it has been answered".to_owned()),

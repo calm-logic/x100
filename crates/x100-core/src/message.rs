@@ -40,6 +40,11 @@ impl Message {
         }
     }
 
+    pub fn replies_to(&self, original: &Message) -> bool {
+        self.in_reply_to == Some(original.id)
+            && (original.route != Route::LeadToBuilder || self.route == Route::BuilderToLead)
+    }
+
     pub fn is_builder_question(&self) -> bool {
         self.route == Route::LeadToBuilder && self.question.is_some()
     }

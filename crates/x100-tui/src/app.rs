@@ -3,11 +3,11 @@ use std::future::Future;
 
 use tokio::sync::mpsc::UnboundedSender;
 use x100_client::{Change, Client, ClientError};
-use x100_core::file::FileRef;
 use x100_core::fold::ProjectPart;
 use x100_core::id::{AgentId, CredentialRef, ProjectId};
 use x100_core::spec::{SpecList, SpecText};
 
+use crate::draft::{Draft, Outgoing, To};
 use crate::input::Input;
 use crate::logfeed::{CATCH_UP, LogFeed, PAGE, Read};
 use crate::msg::Msg;
@@ -80,7 +80,7 @@ pub struct Prompt {
 #[derive(Debug, Clone)]
 pub enum Then {
     NewProjectDir,
-    AttachPath,
+    AttachPath(To),
     ProjectBudget,
     ProjectEffort,
     MaxDelegationDepth,
@@ -138,6 +138,7 @@ pub struct StackUi {
     pub scroll: usize,
     pub visible: usize,
     pub hint: Option<&'static str>,
+    pub on_screen: To,
 }
 
 pub struct ReviewUi {
@@ -174,8 +175,8 @@ pub struct ProjectUi {
     pub held: HashMap<Tab, (usize, crate::page::Target)>,
     pub off: HashMap<Tab, usize>,
     pub dots: BTreeSet<Tab>,
-    pub input: Input,
-    pub attachments: Vec<FileRef>,
+    pub draft: Draft,
+    pub out: Outgoing,
     pub specs: SpecsUi,
     pub leases: bool,
     pub runs: Vec<RunUi>,
@@ -204,8 +205,8 @@ impl ProjectUi {
             held: HashMap::new(),
             off: HashMap::new(),
             dots: BTreeSet::new(),
-            input: Input::default(),
-            attachments: Vec::new(),
+            draft: Draft::default(),
+            out: Outgoing::default(),
             specs: SpecsUi::default(),
             leases: false,
             runs: Vec::new(),
@@ -282,6 +283,7 @@ pub struct App {
     pub roadmaps: HashMap<ProjectId, x100_client::roadmap::Folding>,
     pub collapsed: HashMap<ProjectId, BTreeSet<x100_core::id::RunId>>,
     pub copies: Vec<String>,
+    pub(crate) unsent: Vec<(ProjectId, Draft)>,
     pub clock: std::sync::Arc<dyn x100_core::time::Clock>,
 }
 
@@ -311,6 +313,7 @@ impl App {
             roadmaps: HashMap::new(),
             collapsed: HashMap::new(),
             copies: Vec::new(),
+            unsent: Vec::new(),
             clock: std::sync::Arc::new(crate::clock::WallClock),
         };
         app.refresh_open();
@@ -347,6 +350,7 @@ impl App {
     pub fn open_project(&mut self, id: ProjectId) {
         let ui = ProjectUi::new(id, Tab::Chat);
         self.at = Where::Project(Box::new(ui));
+        self.bring_back();
         self.ensure_lead();
         self.saved();
         self.sync_log_for(id);
@@ -491,18 +495,11 @@ impl App {
 
     pub fn on_msg(&mut self, msg: Msg) {
         match msg {
-            Msg::Unsent {
+            Msg::Sent {
                 project,
-                body,
-                error,
-            } => {
-                if let Some(ui) = self.project_ui_mut().filter(|u| u.id == project)
-                    && ui.input.is_empty()
-                {
-                    ui.input.insert_str(&body);
-                }
-                self.fail(format!("Not sent: {error}"));
-            }
+                draft,
+                result,
+            } => self.sent(project, *draft, result),
             Msg::Notice(text) => match text.strip_prefix("! ") {
                 Some(e) => self.fail(e.to_owned()),
                 None => self.info(text),
@@ -516,12 +513,11 @@ impl App {
                 self.picker.busy = false;
                 self.picker.error = Some(e.to_string());
             }
-            Msg::Uploaded(file) => {
-                self.info(format!("Attached {}", file.name));
-                if let Some(ui) = self.project_ui_mut() {
-                    ui.attachments.push(file);
-                }
-            }
+            Msg::Uploaded {
+                project,
+                to,
+                result,
+            } => self.uploaded(project, to, result),
             Msg::Log {
                 project,
                 read,

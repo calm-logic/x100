@@ -51,7 +51,7 @@ fn check_reply(state: &ProjectState, to: Option<MessageId>) -> Result<(), Refuse
     let Some(original) = state.message(to) else {
         return Err(Refused::NotFound("no such message to reply to".into()));
     };
-    if original.message.is_builder_question() && original.reply.is_some() {
+    if original.is_answered_question() {
         return Err(Refused::WrongState(
             "this question has already been answered, so your answer was not sent".into(),
         ));
@@ -566,56 +566,113 @@ pub(crate) fn review(
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
-    use std::time::Duration;
 
     use x100_core::id::ProjectId;
-    use x100_core::testing::fernleaf;
+    use x100_core::testing::{Fernleaf, fernleaf};
     use x100_core::time::FakeClock;
     use x100_jobs::Scheduler;
     use x100_store::ProjectStore;
 
     use super::*;
 
+    struct Desk {
+        f: Fernleaf,
+        ctx: Arc<ProjectCtx>,
+        daemon: x100_store::DaemonLog,
+        _dir: tempfile::TempDir,
+    }
+
+    impl Desk {
+        fn new() -> Desk {
+            let mut f = fernleaf();
+            let dir = tempfile::tempdir().unwrap();
+            let clock: Arc<dyn Clock> = Arc::new(FakeClock::new(f.log[0].at));
+            let store = ProjectStore::open(dir.path(), Arc::clone(&clock)).unwrap();
+            let daemon = x100_store::open_daemon_log(dir.path(), Arc::clone(&clock)).unwrap();
+            let jobs = Scheduler::new(store.log.clone(), Arc::clone(&clock));
+            let history = std::mem::take(&mut f.log)
+                .into_iter()
+                .map(|e| (e.by, e.event))
+                .collect();
+            store.log.commit_with_items(history, vec![]).unwrap();
+            let ctx = ProjectCtx::new(
+                ProjectId::from_u128(1),
+                store,
+                dir.path().to_path_buf(),
+                clock,
+                Arc::new(x100_core::settings::DaemonSettings::default),
+                jobs,
+            );
+            Desk {
+                f,
+                ctx,
+                daemon,
+                _dir: dir,
+            }
+        }
+
+        fn answer(&self, body: &str) -> Result<Sent, Refused> {
+            let private = Private(Vec::new());
+            let question = Some(self.f.budget_question);
+            let body = body.to_owned();
+            send_chat(
+                &self.ctx,
+                &self.daemon,
+                &private,
+                body,
+                vec![],
+                question,
+                None,
+            )
+        }
+
+        fn reply(&self, id: u128, route: Route, body: &str) -> (Actor, ProjectEvent) {
+            let by = match route {
+                Route::BuilderToLead => Actor::Builder,
+                _ => Actor::Agent(self.f.lead),
+            };
+            let reply = Message {
+                id: MessageId::from_u128(id),
+                route,
+                body: body.into(),
+                attachments: vec![],
+                in_reply_to: Some(self.f.budget_question),
+                question: None,
+            };
+            (by, ProjectEvent::MessageSent(reply))
+        }
+
+        fn answers(&self) -> Vec<String> {
+            self.ctx.store.log.with_state(|s| {
+                assert!(
+                    s.open_questions()
+                        .all(|m| m.message.id != self.f.budget_question)
+                );
+                s.messages()
+                    .filter(|m| {
+                        m.message.in_reply_to == Some(self.f.budget_question)
+                            && m.message.route == Route::BuilderToLead
+                    })
+                    .map(|m| m.message.body.clone())
+                    .collect()
+            })
+        }
+    }
+
     #[test]
     fn answers_waiting_for_the_writer_are_refused_once_another_answer_is_written() {
-        let f = fernleaf();
-        let dir = tempfile::tempdir().unwrap();
-        let clock: Arc<dyn Clock> = Arc::new(FakeClock::new(f.log[0].at));
-        let store = ProjectStore::open(dir.path(), Arc::clone(&clock)).unwrap();
-        let daemon = x100_store::open_daemon_log(dir.path(), Arc::clone(&clock)).unwrap();
-        let jobs = Scheduler::new(store.log.clone(), Arc::clone(&clock));
-        let history = f.log.into_iter().map(|e| (e.by, e.event)).collect();
-        store.log.commit_with_items(history, vec![]).unwrap();
-        let ctx = ProjectCtx::new(
-            ProjectId::from_u128(1),
-            store,
-            dir.path().to_path_buf(),
-            clock,
-            Arc::new(x100_core::settings::DaemonSettings::default),
-            jobs,
-        );
-        let question = f.budget_question;
-        let first = Message {
-            id: MessageId::from_u128(9001),
-            route: Route::BuilderToLead,
-            body: "First".into(),
-            attachments: vec![],
-            in_reply_to: Some(question),
-            question: None,
-        };
-        let send = |body: &str| {
-            let private = Private(Vec::new());
-            let body = body.to_owned();
-            send_chat(&ctx, &daemon, &private, body, vec![], Some(question), None)
-        };
+        let desk = Desk::new();
         std::thread::scope(|threads| {
-            let writer = ctx.writer();
+            let writer = desk.ctx.writer();
+            let (arrived, arrivals) = std::sync::mpsc::channel();
+            desk.ctx.at_the_writer.set(arrived).unwrap();
             let late =
-                ["Later", "free-form: Tomorrow"].map(|body| threads.spawn(move || send(body)));
-            std::thread::sleep(Duration::from_millis(200));
-            assert!(late.iter().all(|sent| !sent.is_finished()));
+                ["Later", "free-form: Tomorrow"].map(|body| threads.spawn(|| desk.answer(body)));
+            for _ in &late {
+                arrivals.recv().unwrap();
+            }
             writer
-                .append(vec![(Actor::Builder, ProjectEvent::MessageSent(first))])
+                .append(vec![desk.reply(9001, Route::BuilderToLead, "First")])
                 .unwrap();
             drop(writer);
             for sent in late {
@@ -626,13 +683,23 @@ mod tests {
                 );
             }
         });
-        let answers: Vec<_> = ctx.store.log.with_state(|s| {
-            assert!(s.open_questions().all(|m| m.message.id != question));
-            s.messages()
-                .filter(|m| m.message.in_reply_to == Some(question))
-                .map(|m| m.message.body.clone())
-                .collect()
-        });
-        assert_eq!(answers, ["First"]);
+        assert_eq!(desk.answers(), ["First"]);
+    }
+
+    #[test]
+    fn the_builder_still_answers_a_question_the_lead_added_to() {
+        let desk = Desk::new();
+        desk.ctx
+            .writer()
+            .append(vec![desk.reply(
+                9001,
+                Route::LeadToBuilder,
+                "The quote runs out on Friday.",
+            )])
+            .unwrap();
+        desk.answer("Spend what it needs.").unwrap();
+        assert_eq!(desk.answers(), ["Spend what it needs."]);
+        let again = desk.answer("And more.");
+        assert!(matches!(again, Err(Refused::WrongState(_))), "{again:?}");
     }
 }

@@ -497,7 +497,9 @@ methods! {
     /// it was found, or null. Nothing is read.
     FindPaths, "files.find", FindPaths => FoundPaths, [NotFound];
 
-    /// Removes a file to save space. The removal is logged.
+    /// Removes a file to save space. The removal is logged. With `unless_used`, a file that a message, a
+    /// task, a comment or evidence names is `wrong_state` and stays. The stored bytes go when no other
+    /// file has the same.
     RemoveFile, "files.remove", RemoveFile => Done, [NotFound, WrongState];
 
     /// Cancels a scheduled job. A job that has fired, or was cancelled, is `wrong_state`.

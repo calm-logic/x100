@@ -6,6 +6,7 @@ use x100_core::run::Lease;
 use x100_core::terminal::Chunk;
 use x100_core::thread::{ThreadInfo, ThreadItem, ThreadKey};
 
+use crate::draft::{Draft, To};
 use crate::logfeed::Read;
 
 pub enum Msg {
@@ -21,10 +22,10 @@ pub enum Msg {
         offset: u64,
         result: Result<x100_proto::PathContent, ClientError>,
     },
-    Unsent {
+    Sent {
         project: ProjectId,
-        body: String,
-        error: String,
+        draft: Box<Draft>,
+        result: Result<(), ClientError>,
     },
     Diff {
         project: ProjectId,
@@ -94,7 +95,11 @@ pub enum Msg {
         result: Result<x100_core::spec::SpecText, ClientError>,
     },
     Started(Result<ProjectId, ClientError>),
-    Uploaded(FileRef),
+    Uploaded {
+        project: ProjectId,
+        to: To,
+        result: Result<FileRef, String>,
+    },
     Notice(String),
     DaemonSetting {
         field: x100_client::daemon_settings::Field,

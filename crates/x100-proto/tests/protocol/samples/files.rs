@@ -60,6 +60,7 @@ pub(super) fn samples(prj: ProjectId, agt: AgentId, fil: FileId) -> Vec<Sample> 
             RemoveFile {
                 project: prj,
                 file: fil,
+                unless_used: true,
             },
             Done {},
         ),

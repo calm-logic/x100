@@ -238,8 +238,8 @@ impl App {
         let chat = matches!(self.project_ui(), Some(u) if u.tab == Tab::Chat);
         let input_height: u16 = if chat {
             let ui = self.project_ui().expect("a project is open");
-            let (lines, _) = layout(&ui.input, width.saturating_sub(2), false);
-            (lines.len() as u16 + 2).min(7) + u16::from(!ui.attachments.is_empty())
+            let (lines, _) = layout(&ui.draft.input, width.saturating_sub(2), false);
+            (lines.len() as u16 + 2).min(7) + u16::from(!ui.draft.files.is_empty())
         } else {
             0
         };
@@ -408,9 +408,10 @@ impl App {
     fn draw_input(&self, frame: &mut Frame, area: Rect) -> Position {
         let ui = self.project_ui().expect("a project is open");
         let mut area = area;
-        if !ui.attachments.is_empty() {
+        if !ui.draft.files.is_empty() {
             let names = ui
-                .attachments
+                .draft
+                .files
                 .iter()
                 .map(|f| format!("[{}]", f.name))
                 .collect::<Vec<_>>()
@@ -425,11 +426,21 @@ impl App {
             area.y += 1;
             area.height = area.height.saturating_sub(1);
         }
-        let (lines, (cx, cy)) = layout(&ui.input, (area.width as usize).saturating_sub(2), false);
+        let (lines, (cx, cy)) = layout(
+            &ui.draft.input,
+            (area.width as usize).saturating_sub(2),
+            false,
+        );
+        let title = crate::draft::title(
+            self.client.project(ui.id).as_ref(),
+            ui.addressee(),
+            self.unsent(ui.id),
+            (area.width as usize).saturating_sub(2),
+        );
         let block = Block::default()
             .borders(Borders::ALL)
             .border_style(ACCENT)
-            .title("Message the project lead");
+            .title(title);
         let inner = block.inner(area);
         let skip = (cy as usize).saturating_sub(inner.height.saturating_sub(1) as usize);
         frame.render_widget(

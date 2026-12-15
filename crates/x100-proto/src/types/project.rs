@@ -247,6 +247,8 @@ pub struct FileContent {
 pub struct RemoveFile {
     pub project: ProjectId,
     pub file: FileId,
+    #[serde(default)]
+    pub unless_used: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

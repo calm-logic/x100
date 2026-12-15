@@ -75,7 +75,7 @@ fn paths_completed_after_at_are_granted_listed_in_settings_and_taken_back_with_x
             .tui
             .app
             .project_ui()
-            .map(|u| u.input.text().to_owned())
+            .map(|u| u.draft.input.text().to_owned())
             .unwrap()
     };
 
@@ -83,7 +83,7 @@ fn paths_completed_after_at_are_granted_listed_in_settings_and_taken_back_with_x
     screen.press(KeyCode::Tab);
     let text = screen.text();
     assert!(text.contains("note-12.txt and 2 more"), "{text}");
-    screen.tui.app.project_ui_mut().unwrap().input.clear();
+    screen.tui.app.project_ui_mut().unwrap().draft.input.clear();
 
     let at = album.display().to_string();
     screen.type_text(&format!("@{at}/in"));
@@ -219,7 +219,7 @@ fn a_folder_with_a_space_completed_after_at_is_quoted_and_granted_as_chosen() {
     screen.tui.app.set_tab(Tab::Chat);
     let typed = |screen: &mut Screen| {
         let ui = screen.tui.app.project_ui().unwrap();
-        (ui.input.text().to_owned(), ui.input.cursor())
+        (ui.draft.input.text().to_owned(), ui.draft.input.cursor())
     };
     let at = out.display().to_string();
     let length = |s: &str| s.chars().count();

@@ -117,6 +117,16 @@ pub enum ClientError {
     Timeout,
 }
 
+impl ClientError {
+    pub fn refused(&self) -> bool {
+        use x100_proto::ErrorCode::{InvalidParams, NotFound, Rejected, WrongState};
+        matches!(
+            self,
+            ClientError::Rpc(e) if matches!(e.code, InvalidParams | NotFound | Rejected | WrongState)
+        )
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Awaiting {
     Connection,

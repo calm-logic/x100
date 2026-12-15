@@ -129,7 +129,7 @@ impl ServerHandler for Server {
             return Ok(result(
                 match answer {
                     Ok(text) => format!("{why}\nThe call had answered, before that: {text}"),
-                    Err(_) => why,
+                    Err(failed) => format!("{failed}\n{why}"),
                 },
                 true,
             ));
