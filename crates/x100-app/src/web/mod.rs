@@ -1,6 +1,7 @@
 mod browser;
 mod helper;
 
+use std::sync::{Arc, mpsc::Sender};
 use std::time::Duration;
 
 use gpui::{
@@ -8,7 +9,8 @@ use gpui::{
     MouseDownEvent, Pixels, SharedString, Subscription, Task, WeakEntity, Window, canvas, div,
     prelude::*,
 };
-use x100_preview::{Command, Event, Helper, Page, Pages, Rect, Refusal};
+use tokio::sync::Semaphore;
+use x100_preview::{Command, Event, Page, Pages, Rect, Refusal};
 
 use crate::chat::icons;
 use crate::tabs::Open;
@@ -22,11 +24,22 @@ pub use helper::{PageHelper, embedder};
 pub const LIVE: usize = 4;
 const SAID_FOR: Duration = Duration::from_secs(6);
 
-#[derive(Default)]
 struct Placed {
+    slots: Arc<Semaphore>,
     live: Vec<WeakEntity<PageView>>,
     drawn: Vec<EntityId>,
     covered: bool,
+}
+
+impl Default for Placed {
+    fn default() -> Self {
+        Self {
+            slots: Arc::new(Semaphore::new(LIVE)),
+            live: Vec::new(),
+            drawn: Vec::new(),
+            covered: false,
+        }
+    }
 }
 
 impl Global for Placed {}
@@ -40,12 +53,21 @@ pub fn frame(covered: bool, cx: &mut App) {
     }
     cx.defer(|cx| {
         let placed = cx.global::<Placed>();
-        let left: Vec<_> = (placed.live.iter())
-            .filter(|page| !placed.drawn.contains(&page.entity_id()))
-            .cloned()
+        let live: Vec<_> = placed
+            .live
+            .iter()
+            .map(|page| (page.clone(), placed.drawn.contains(&page.entity_id())))
             .collect();
-        for page in left {
-            let _ = page.update(cx, |p, _| p.hide());
+        for (page, drawn) in live {
+            let _ = page.update(cx, |p, cx| {
+                if !drawn {
+                    p.hide();
+                } else if let Shown::On(live) = &mut p.shown
+                    && let Some(url) = live.opens.take()
+                {
+                    cx.emit(PageEvent::Opens(url));
+                }
+            });
         }
     });
 }
@@ -69,23 +91,36 @@ enum Shown {
 }
 
 struct Live {
-    helper: Helper,
+    commands: Sender<Command>,
     focused: bool,
     placed: Option<Rect>,
+    opens: Option<String>,
     _events: Task<()>,
 }
 
 impl Live {
-    fn send(&mut self, command: Command) {
-        if let Err(e) = self.helper.send(&command) {
-            log::warn!("the preview helper did not take {command:?}: {e}");
-        }
+    fn send(&self, command: Command) {
+        let _ = self.commands.send(command);
     }
 
     fn blur(&mut self) {
         if std::mem::take(&mut self.focused) {
             self.send(Command::Blur);
         }
+    }
+
+    fn hide(&mut self) {
+        self.opens = None;
+        if self.placed.take().is_some() {
+            self.blur();
+            self.send(Command::Hide);
+        }
+    }
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        self.hide();
     }
 }
 
@@ -103,6 +138,7 @@ pub struct PageView {
     address: String,
     page: Option<Page>,
     shown: Shown,
+    waiting: Option<Task<()>>,
     said: Option<(Refusal, Task<()>)>,
 }
 
@@ -114,6 +150,7 @@ impl PageView {
             address: address.into(),
             page: None,
             shown: Shown::Off,
+            waiting: None,
             said: None,
         }
     }
@@ -162,7 +199,10 @@ impl PageView {
         self.address = address;
         let url = self.address.clone();
         match &mut self.shown {
-            Shown::On(live) => live.send(Command::Load { url }),
+            Shown::On(live) => {
+                live.opens = None;
+                live.send(Command::Load { url });
+            }
             shown => *shown = Shown::Off,
         }
         cx.notify();
@@ -179,11 +219,8 @@ impl PageView {
     }
 
     fn hide(&mut self) {
-        if let Shown::On(live) = &mut self.shown
-            && live.placed.take().is_some()
-        {
-            live.blur();
-            live.send(Command::Hide);
+        if let Shown::On(live) = &mut self.shown {
+            live.hide();
         }
     }
 
@@ -196,36 +233,53 @@ impl PageView {
     }
 
     fn start(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.waiting.is_some() || (cx.default_global::<Placed>().covered && !self.is_above) {
+            return;
+        }
         let (program, parent) = match embedder(window, cx) {
             Ok(found) => found,
             Err(why) => return self.shown = Shown::Unable(why),
         };
+        let slots = cx.global::<Placed>().slots.clone();
+        let Ok(slot) = slots.clone().try_acquire_owned() else {
+            retire_oldest(cx);
+            self.waiting = Some(cx.spawn(async move |this, cx| {
+                drop(slots.acquire_owned().await);
+                let _ = this.update(cx, |p, cx| {
+                    p.waiting = None;
+                    cx.notify();
+                });
+            }));
+            return;
+        };
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let helper = Helper::start(&program, parent, self.pages, move |event| {
-            let _ = tx.send(event);
-        });
-        let helper = match helper {
-            Ok(helper) => helper,
+        let commands = match helper::run(program, parent, self.pages, slot, tx) {
+            Ok(commands) => commands,
             Err(e) => {
-                log::warn!(
-                    "the preview helper {} did not start: {e}",
-                    program.display()
-                );
+                log::warn!("the preview helper's command thread did not start: {e}");
                 return self.shown = Shown::Ended;
             }
         };
+        let window = window.window_handle();
         let events = cx.spawn(async move |this, cx| {
             while let Some(event) = rx.recv().await {
                 let is_over = event.is_none();
-                if this.update(cx, |v, cx| v.heard(event, cx)).is_err() || is_over {
+                let Ok(opens) = this.update(cx, |v, cx| v.heard(event, cx)) else {
                     return;
+                };
+                if opens {
+                    let _ = window.update(cx, |_, window, _| window.refresh());
+                }
+                if is_over {
+                    break;
                 }
             }
         });
-        let mut live = Live {
-            helper,
+        let live = Live {
+            commands,
             focused: false,
             placed: None,
+            opens: None,
             _events: events,
         };
         live.send(Command::Load {
@@ -233,24 +287,37 @@ impl PageView {
         });
         self.shown = Shown::On(live);
         let this = cx.entity().downgrade();
-        cx.defer(move |cx| keep_few(this, cx));
+        let placed = cx.global_mut::<Placed>();
+        placed.live.retain(|p| p.upgrade().is_some());
+        placed.live.push(this);
     }
 
-    fn heard(&mut self, event: Option<Event>, cx: &mut Context<Self>) {
+    fn heard(&mut self, event: Option<Event>, cx: &mut Context<Self>) -> bool {
         let Shown::On(live) = &mut self.shown else {
-            return;
+            return false;
         };
         match event {
             Some(Event::Page(page)) => {
                 self.page = Some(page);
                 cx.emit(PageEvent::Moved);
             }
-            Some(Event::Focused) => live.focused = true,
-            Some(Event::Open { url }) => cx.emit(PageEvent::Opens(url)),
+            Some(Event::Focused) => live.focused = live.placed.is_some(),
+            Some(Event::Open { url }) => {
+                if live.placed.is_none() {
+                    return false;
+                }
+                live.opens.get_or_insert(url);
+                return true;
+            }
             Some(Event::Refused { what }) => self.say(what, cx),
-            None => self.shown = Shown::Ended,
+            None => {
+                self.shown = Shown::Ended;
+                let this = cx.entity().downgrade();
+                cx.global_mut::<Placed>().live.retain(|page| *page != this);
+            }
         }
         cx.notify();
+        false
     }
 
     fn say(&mut self, what: Refusal, cx: &mut Context<Self>) {
@@ -376,27 +443,23 @@ fn draw(this: &WeakEntity<PageView>, rect: Rect, cx: &mut App) {
         v.place(rect);
         let placed = cx.default_global::<Placed>();
         placed.drawn.push(this.entity_id());
-        if placed.live.last() != Some(this) {
+        if v.is_live() && placed.live.last() != Some(this) {
             placed.live.retain(|page| page != this);
             placed.live.push(this.clone());
         }
     });
 }
 
-fn keep_few(started: WeakEntity<PageView>, cx: &mut App) {
-    let placed = cx.default_global::<Placed>();
-    placed.live.retain(|page| *page != started);
-    placed.live.push(started);
-    let pages = std::mem::take(&mut placed.live);
-    let is_live = |page: &WeakEntity<PageView>, cx: &App| {
-        page.upgrade().is_some_and(|p| p.read(cx).is_live())
-    };
-    let mut pages: Vec<_> = pages.into_iter().filter(|p| is_live(p, cx)).collect();
-    let extra = pages.len().saturating_sub(LIVE);
-    for page in pages.drain(..extra) {
-        let _ = page.update(cx, |p, _| p.rest());
+fn retire_oldest(cx: &mut App) {
+    let placed = cx.global_mut::<Placed>();
+    placed.live.retain(|p| p.upgrade().is_some());
+    if placed.live.len() == LIVE {
+        let oldest = placed.live.remove(0);
+        let _ = oldest.update(cx, |p, cx| {
+            p.rest();
+            cx.notify();
+        });
     }
-    cx.global_mut::<Placed>().live = pages;
 }
 
 pub fn passes_on<V: EventEmitter<Open>>(

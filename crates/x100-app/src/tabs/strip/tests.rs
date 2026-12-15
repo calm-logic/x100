@@ -198,6 +198,27 @@ fn run(strip: &mut Strip, op: Op) {
 
 proptest! {
     #[test]
+    fn restore_selects_the_surviving_page_when_redirects_share_an_address(
+        count in 1..8u32,
+        shown in 0..8usize,
+    ) {
+        let mut strip = Strip::default();
+        let first = Item::Page("https://example.test/".into());
+        strip.open(first.clone());
+        let duplicates: Vec<_> = (0..count)
+            .map(|n| strip.open(Item::Page(format!("https://example.test/{n}"))))
+            .collect();
+        for id in &duplicates {
+            strip.change(*id, Item::Page("https://EXAMPLE.test:443".into()));
+        }
+        strip.show(duplicates[shown % duplicates.len()]);
+
+        let restored = Strip::restore(strip.saved());
+        prop_assert_eq!(restored.items().count(), 1);
+        prop_assert_eq!(restored.shown().and_then(|id| restored.item(id)), Some(&first));
+    }
+
+    #[test]
     fn no_sequence_of_operations_loses_a_core_tab_or_shows_a_tab_that_is_not_there(
         ops in prop::collection::vec(an_op(), 0..60)
     ) {

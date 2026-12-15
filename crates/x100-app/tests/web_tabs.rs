@@ -4,6 +4,7 @@ use common::helper::{FakeHelper, WINDOW};
 use common::open::{Open, settled};
 use common::*;
 use gpui::{Entity, Modifiers, point, px, size};
+use x100_app::preview::PreviewView;
 use x100_app::session::Session;
 use x100_app::tabs::saved::TabsFolder;
 use x100_app::tabs::{self, Item, Tab, TabId};
@@ -45,6 +46,28 @@ fn open_page(o: &mut Open, path: &str) {
 fn page(o: &Open) -> Entity<PageView> {
     let tab = o.view::<BrowserTab>();
     o.vcx.read(|cx| tab.read(cx).page().clone())
+}
+
+fn set_preview(o: &mut Open, path: &str) {
+    let lead = o.state().project().unwrap().lead;
+    reopen_with(
+        o,
+        vec![(
+            Actor::Agent(lead),
+            ProjectEvent::PreviewSet { url: at(path) },
+        )],
+    );
+}
+
+fn preview_page(o: &Open) -> Entity<PageView> {
+    let tab = o.view::<PreviewView>();
+    o.vcx.read(|cx| tab.read(cx).page().unwrap().clone())
+}
+
+fn wait_for_page_title(o: &mut Open, view: &Entity<PageView>, name: &str) {
+    pump_until(&mut o.vcx, name, |vcx| {
+        vcx.read(|cx| view.read(cx).title() == Some(name))
+    });
 }
 
 fn shown(o: &Open) -> TabId {
@@ -105,7 +128,11 @@ fn follow(o: &mut Open, n: u128) {
 fn compact_lead_opens_a_web_link_in_tabs_and_hides_it_again_on_return() {
     let (mut o, helper) = with_helper();
     let lead = o.state().project().unwrap().lead;
-    let message = Message::new(MessageId::from_u128(0x705), Route::LeadToBuilder, at("one"));
+    let message = Message::new(
+        MessageId::from_u128(0x705),
+        Route::LeadToBuilder,
+        at("late-open"),
+    );
     reopen_with(
         &mut o,
         vec![(Actor::Agent(lead), ProjectEvent::MessageSent(message))],
@@ -117,15 +144,55 @@ fn compact_lead_opens_a_web_link_in_tabs_and_hides_it_again_on_return() {
     assert!(bounds(&mut o.vcx, "tab-strip").is_none());
     follow(&mut o, 0x705);
     assert_eq!(o.vcx.opened_url(), None);
-    assert_eq!(o.item(), Some(item("one")));
+    assert_eq!(o.item(), Some(item("late-open")));
     assert!(bounds(&mut o.vcx, "browser").is_some());
+    let view = page(&o);
     let placed = place(&mut o);
     helper.wait_for_last(&mut o.vcx, 0, "web page appears", placed);
     click(&mut o.vcx, "pane-lead");
     helper.wait_for_last(&mut o.vcx, 0, "Lead covers the page", Command::Hide);
+    wait_for_page_title(&mut o, &view, "Hidden report");
+    assert!(bounds(&mut o.vcx, "tab-strip").is_none());
+    assert_eq!(o.item(), Some(item("late-open")));
+    assert_eq!(o.items(), [item("late-open")]);
     follow(&mut o, 0x705);
-    assert_eq!(o.items(), [item("one")]);
+    assert_eq!(o.items(), [item("late-open")]);
     assert!(bounds(&mut o.vcx, "browser").is_some());
+    assert_eq!(helper.started(), 1);
+}
+
+#[test]
+fn a_closed_preview_cannot_open_a_page_from_a_delayed_event() {
+    let (mut o, helper) = with_helper();
+    set_preview(&mut o, "late-open");
+    open_page(&mut o, "late-open");
+    let view = preview_page(&o);
+    let placed = place(&mut o);
+    helper.wait_for_last(&mut o.vcx, 0, "the preview is placed", placed);
+    let id = shown(&o);
+    o.main().update(&mut o.vcx, |m, cx| m.close(id, cx));
+    let selected = shown(&o);
+    assert_ne!(selected, id);
+    wait_for_page_title(&mut o, &view, "Hidden report");
+    assert_eq!(shown(&o), selected);
+    assert!(o.items().is_empty());
+}
+
+#[test]
+fn a_late_preview_report_cannot_cancel_a_follow_to_the_reported_address() {
+    let (mut o, helper) = with_helper();
+    set_preview(&mut o, "a");
+    open_page(&mut o, "a");
+    let view = preview_page(&o);
+    wait_for_page_title(&mut o, &view, "Page a");
+    open_page(&mut o, "slow-b");
+    wait_for_page_title(&mut o, &view, "Late report");
+    assert_eq!(o.vcx.read(|cx| view.read(cx).address().to_owned()), at("a"));
+
+    open_page(&mut o, "a");
+    helper.wait_for_last(&mut o.vcx, 0, "the newer follow is sent", load("a"));
+    wait_for_page_title(&mut o, &view, "Page a");
+    assert_eq!(o.tab(), Some(Tab::Preview));
     assert_eq!(helper.started(), 1);
 }
 
@@ -192,11 +259,10 @@ fn a_page_names_its_tab_goes_back_opens_tabs_and_says_what_is_refused() {
     let (mut o, helper) = with_helper();
     open_page(&mut o, "start/");
     let tab = shown(&o);
-    pump_until(&mut o.vcx, "the page says where it is", |_| {
-        helper.commands(0).len() == 2
+    let main = o.main();
+    pump_until(&mut o.vcx, "the tab follows the page", |vcx| {
+        vcx.read(|cx| main.read(cx).title(tab).is_some_and(|t| t.text == "About"))
     });
-    pump_until(&mut o.vcx, "the tab follows the page", |_| true);
-    assert_eq!(title(&o, tab), "About");
     assert_eq!(o.item(), Some(item("start/about")));
 
     let view = page(&o);
@@ -208,6 +274,7 @@ fn a_page_names_its_tab_goes_back_opens_tabs_and_says_what_is_refused() {
     let mut want = vec![load("start/"), place(&mut o)];
     want.extend([Command::Blur, Command::Back, Command::Reload]);
     helper.wait_for(&mut o.vcx, 0, "back, then reload", &want);
+    wait_for_page_title(&mut o, &view, "Home");
     assert_eq!(title(&o, tab), "Home");
     click(&mut o.vcx, "page-open");
     assert_eq!(o.vcx.opened_url(), Some(at("start/")));
@@ -324,10 +391,49 @@ fn few_pages_stay_live_and_one_that_rested_comes_back_where_it_was() {
         helper.has_ended(2)
     });
     assert_eq!(o.vcx.read(web::live), web::LIVE);
-    pump_until(&mut o.vcx, "the page says its name", |_| {
-        helper.commands(6).len() == 2
-    });
+    let view = page(&o);
+    wait_for_page_title(&mut o, &view, "Page about");
     assert_eq!(title(&o, ids[0]), "Page about");
+}
+
+#[test]
+fn a_full_pool_waits_for_an_evicted_process_without_blocking_tab_selection() {
+    let (mut o, helper) = with_helper();
+    for (n, path) in ["slow-exit", "2", "3", "4"].into_iter().enumerate() {
+        open_page(&mut o, path);
+        let placed = place(&mut o);
+        helper.wait_for_last(&mut o.vcx, n, "the page is placed", placed);
+    }
+    assert_eq!(o.vcx.read(web::live), web::LIVE);
+    open_page(&mut o, "5");
+    pump_until(&mut o.vcx, "the evicted helper is closing", |_| {
+        helper.is_retiring(0)
+    });
+    assert_eq!(o.item(), Some(item("5")));
+    assert_eq!(helper.started(), web::LIVE);
+    assert!(!helper.has_ended(0));
+
+    o.follow(tabs::Open::Tab(Tab::Agents));
+    assert_eq!(o.tab(), Some(Tab::Agents));
+    helper.release(0);
+    pump_until(&mut o.vcx, "the evicted helper has exited", |_| {
+        helper.has_ended(0)
+    });
+    assert_eq!(
+        helper.started(),
+        web::LIVE,
+        "the hidden page waits to be shown"
+    );
+
+    open_page(&mut o, "5");
+    let placed = place(&mut o);
+    helper.wait_for_last(
+        &mut o.vcx,
+        web::LIVE,
+        "the selected page gets the slot",
+        placed,
+    );
+    assert_eq!(o.vcx.read(web::live), web::LIVE);
 }
 
 #[test]
@@ -364,9 +470,9 @@ fn a_restart_keeps_page_tabs_and_starts_only_the_shown_one() {
     let tabs = TabsFolder::at(folder.path().to_path_buf());
     o.vcx.update(|_, cx| cx.set_global(tabs));
     open_page(&mut o, "start/");
-    pump_until(&mut o.vcx, "the first is where it landed", |_| {
-        helper.commands(0).len() == 2
-    });
+    let view = page(&o);
+    wait_for_page_title(&mut o, &view, "About");
+    drop(view);
     open_page(&mut o, "two");
     pump_until(&mut o.vcx, "the second is placed", |_| {
         helper.commands(1).len() == 2
@@ -378,7 +484,35 @@ fn a_restart_keeps_page_tabs_and_starts_only_the_shown_one() {
     assert_eq!(o.items(), [item("start/about"), item("two")]);
     assert_eq!(o.item(), Some(item("two")));
     assert_eq!(helper.started(), 3, "the hidden one waits to be shown");
-    assert!(helper.has_ended(0) && helper.has_ended(1));
+    pump_until(&mut o.vcx, "the old helpers have exited", |_| {
+        helper.has_ended(0) && helper.has_ended(1)
+    });
+}
+
+#[test]
+fn a_selected_page_survives_deduplication_after_a_redirect_and_restart() {
+    let (mut o, helper) = with_helper();
+    let folder = tempfile::tempdir().unwrap();
+    let tabs = TabsFolder::at(folder.path().to_path_buf());
+    o.vcx.update(|_, cx| cx.set_global(tabs));
+
+    open_page(&mut o, "start/about");
+    let view = page(&o);
+    wait_for_page_title(&mut o, &view, "Page about");
+    drop(view);
+    open_page(&mut o, "start/");
+    let view = page(&o);
+    wait_for_page_title(&mut o, &view, "About");
+    assert_eq!(o.items(), [item("start/about"), item("start/about")]);
+    assert_eq!(o.item(), Some(item("start/about")));
+    drop(view);
+
+    reopen_with(&mut o, vec![]);
+    assert_eq!(o.items(), [item("start/about")]);
+    assert_eq!(o.item(), Some(item("start/about")));
+    let placed = place(&mut o);
+    helper.wait_for_last(&mut o.vcx, 2, "the restored page is placed", placed);
+    assert_eq!(helper.commands(2).first(), Some(&load("start/about")));
 }
 
 #[test]
