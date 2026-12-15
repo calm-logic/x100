@@ -118,3 +118,15 @@ click() {
   settled
   drive click "$1" "$2"
 }
+
+# Moves the fake clock of the daemon on $1, started at $2, by $3 milliseconds every $4 seconds until
+# clock_stops, so what happens one after another has one time after another, as in a real run.
+clock_runs() {
+  python3 -I "$here/clock.py" "$1" "$2" "$3" "$4" "$work/clock.stop" >"$work/clock.log" 2>&1 &
+  clock=$!
+}
+
+clock_stops() {
+  touch "$work/clock.stop"
+  wait "$clock" || { echo "the clock stopped early: $(cat "$work/clock.log")" >&2; exit 1; }
+}

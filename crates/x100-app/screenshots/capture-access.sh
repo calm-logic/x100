@@ -58,6 +58,7 @@ listed() { x100 waiting | grep -qF "$1"; }
 
 # A new project's first message: @ opens the picker on the home, photos/ opens, and Choose this
 # folder names it in the box.
+clock_runs "$sock" 1794387600000 1000 0.1
 create_from_picker "Photos"
 within 240 "the project" made
 photos=$(project)

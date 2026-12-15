@@ -43,6 +43,7 @@ python3 -I "$here/run-uncontained.py" "$sock"
 questions() { [[ $(x100 waiting | awk -F'\t' -v p="$project" '$1 == p && $3 == "Question"' | wc -l) == "$1" ]]; }
 answered() { x100 chat --project "$project" | grep -qF -- "$1"; }
 
+clock_runs "$sock" 1794387600000 1000 0.1
 project=$(x100 new --name "Asks")
 request_spec "$work/projects/asks"
 x100 send --project "$project" "Ask me three things" >/dev/null
@@ -67,3 +68,4 @@ drive click 380 820 type 'Tomorrow at noon' key Return
 within 120 "the answer in words" answered 'Tomorrow at noon'
 within 120 "the last question settled" questions 0
 shot questions-freeform
+clock_stops

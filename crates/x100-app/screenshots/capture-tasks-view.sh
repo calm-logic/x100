@@ -56,15 +56,12 @@ task() {
 
 # A minute of the fake clock every quarter second while the shop runs, stopped once Ops waits on
 # its job a day away, long before that job is due.
-python3 -I "$here/clock.py" "$sock" "$start" 60000 0.25 "$work/clock.stop" \
-  >"$work/clock.log" 2>&1 &
-clock=$!
+clock_runs "$sock" "$start" 60000 0.25
 shop=$(x100 new --name "Fernleaf")
 request_spec "$work/projects/fernleaf"
 x100 send --project "$shop" "Launch the Fernleaf shop" >/dev/null
 x100 log --project "$shop" --all -f --until "Ops: Waiting on inbox" --timeout 120 >/dev/null
-touch "$work/clock.stop"
-wait "$clock" || fail "the clock stopped early: $(cat "$work/clock.log")"
+clock_stops
 clock=
 task "$shop" "Launch copy" done >/dev/null
 task "$shop" "Add a newsletter link" open >/dev/null

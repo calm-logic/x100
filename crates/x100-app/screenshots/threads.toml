@@ -33,4 +33,4 @@ steps = [
 # Whatever else the daemon asks of the project lead, such as reflecting on the finished task, it takes quietly.
 [[turn]]
 repeat = true
-steps = [{ text = "Noted." }]
+steps = [{ thinking = "Nothing here is for the builder." }]

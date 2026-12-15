@@ -1,0 +1,37 @@
+# The lead chat for capture-lead-words.sh: the project lead answers a question after a look at the tasks,
+# asks for a job the builder must approve, writes nothing once it is approved, and asks a question.
+
+[harness]
+name = "fake-lead-words"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { input_contains = "Where does the shop name show?" }
+steps = [
+  { text = "Looking at the open tasks and the pages." },
+  { call = { task = { search = { status = ["open"] } } } },
+  { text = "The shop name shows in two places: the page header and the browser tab. Both read it from `site.json`, so one edit changes both." },
+]
+
+[[turn]]
+when = { input_contains = "Check the stock every five minutes" }
+steps = [
+  { call = { schedule = { when = { every = { first = 1900000000000, every = { secs = 300, nanos = 0 } } }, does = { wake = { agent = "{{pack:Your id}}", note = "Check the stock." } } } } },
+  { text = "The stock check is set up for every five minutes. It starts once you approve it." },
+]
+
+[[turn]]
+when = { input_contains = "Pick a palette" }
+steps = [
+  { call = { ask = { text = "Forest greens or ocean blues for the shop?", header = "Palette", options = [ { label = "Forest", description = "Greens, as the logo has", recommended = true }, { label = "Ocean", description = "Blues, as the old site had" } ] } } },
+]
+
+[[turn]]
+repeat = true
+steps = [{ thinking = "Nothing here is for the builder." }]
