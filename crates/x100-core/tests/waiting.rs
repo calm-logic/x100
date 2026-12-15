@@ -1307,3 +1307,145 @@ fn a_review_run_that_cannot_see_the_work_waits_on_the_builder_until_it_looks_aga
         "nothing waits on the builder any more"
     );
 }
+
+#[derive(Clone, Copy)]
+enum Opens {
+    Question(u128),
+    Hold,
+}
+
+fn opened_at(opens: &[(Opens, u64)]) -> (Vec<x100_core::event::Envelope<ProjectEvent>>, Vec<Key>) {
+    let f = fernleaf();
+    let mut b = LogBuilder::after(f.log);
+    let lease = b
+        .state()
+        .live_leases()
+        .find(|d| d.run.agent == f.lead)
+        .expect("the project lead is connected")
+        .lease;
+    let base = b.now() + Duration::from_secs(3_600);
+    let opened: Vec<Key> = opens
+        .iter()
+        .map(|(what, _)| match what {
+            Opens::Question(id) => {
+                let id = x100_core::id::MessageId::from_u128(*id);
+                b.push(
+                    Actor::Agent(f.lead),
+                    ProjectEvent::MessageSent(Message {
+                        id,
+                        route: Route::LeadToBuilder,
+                        body: "Which one?".into(),
+                        attachments: vec![],
+                        in_reply_to: None,
+                        question: None,
+                    }),
+                );
+                Key::Question(id)
+            }
+            Opens::Hold => Key::Action(b.held(
+                f.lead,
+                Request::Command {
+                    lease,
+                    command: "mail --to all".into(),
+                },
+                ActionKind::SendOutside,
+                ClassifiedBy::Rules,
+                "It sends mail.",
+            )),
+        })
+        .collect();
+    let mut log = b.finish();
+    for e in &mut log {
+        let key = match &e.event {
+            ProjectEvent::MessageSent(m) => Key::Question(m.id),
+            ProjectEvent::ActionProposed(a) => Key::Action(a.id),
+            _ => continue,
+        };
+        if let Some(i) = opened.iter().position(|k| *k == key) {
+            e.at = base + Duration::from_millis(opens[i].1);
+        }
+    }
+    (log, opened)
+}
+
+fn order_of(s: &ProjectState, among: &[Key]) -> Vec<Key> {
+    let mut order = keys(s);
+    order.retain(|k| among.contains(k));
+    order
+}
+
+fn answer(log: Vec<x100_core::event::Envelope<ProjectEvent>>, question: Key) -> ProjectState {
+    let Key::Question(question) = question else {
+        panic!("only a question is answered: {question:?}");
+    };
+    let mut b = LogBuilder::after(log);
+    b.builder_says("The first.", Some(question));
+    b.state().clone()
+}
+
+#[test]
+fn questions_asked_in_the_same_moment_wait_in_the_order_they_were_asked() {
+    let (log, asked) = opened_at(&[
+        (Opens::Question(900), 0),
+        (Opens::Question(800), 0),
+        (Opens::Question(850), 0),
+    ]);
+    let s = ProjectState::fold(&log).unwrap();
+    assert_eq!(order_of(&s, &asked), asked);
+    let s = answer(log, asked[0]);
+    assert_eq!(order_of(&s, &asked), asked[1..]);
+}
+
+#[test]
+fn a_clock_set_back_keeps_questions_in_the_order_asked_and_holds_in_theirs() {
+    let (log, opened) = opened_at(&[
+        (Opens::Hold, 7),
+        (Opens::Question(900), 10),
+        (Opens::Question(800), 5),
+        (Opens::Hold, 12),
+        (Opens::Hold, 6),
+        (Opens::Question(700), 20),
+    ]);
+    let [hold_7, first, set_back, hold_12, hold_6, last] = opened[..] else {
+        panic!("six items open: {opened:?}");
+    };
+    let s = ProjectState::fold(&log).unwrap();
+    assert_eq!(
+        order_of(&s, &opened),
+        [hold_6, hold_7, first, set_back, hold_12, last]
+    );
+    let since = |key| {
+        s.waiting()
+            .into_iter()
+            .find(|w| w.key() == key)
+            .unwrap()
+            .since
+    };
+    assert!(
+        since(set_back) < since(first),
+        "each item still says when the clock read it opened"
+    );
+    let s = answer(log, first);
+    assert_eq!(
+        order_of(&s, &opened),
+        [set_back, hold_6, hold_7, hold_12, last]
+    );
+}
+
+#[test]
+fn a_question_asked_after_the_clock_was_set_back_moves_nothing_already_waiting() {
+    let opens = [
+        (Opens::Hold, 7),
+        (Opens::Question(900), 10),
+        (Opens::Hold, 12),
+        (Opens::Question(800), 5),
+    ];
+    let before = {
+        let (log, opened) = opened_at(&opens[..3]);
+        order_of(&ProjectState::fold(&log).unwrap(), &opened)
+    };
+    let (log, opened) = opened_at(&opens);
+    let mut after = order_of(&ProjectState::fold(&log).unwrap(), &opened);
+    after.retain(|k| *k != opened[3]);
+    assert_eq!(after, before);
+}
