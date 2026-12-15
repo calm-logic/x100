@@ -4,7 +4,7 @@ use std::fs;
 
 use common::*;
 use proptest::prelude::*;
-use x100_remote::standin::Standin;
+use x100_remote::standin::{Standin, quoted};
 use x100_remote::{Address, Outcome, Ssh};
 
 fn awkward() -> impl Strategy<Value = String> {
@@ -54,15 +54,25 @@ proptest! {
             let directory = standin.home().join(&name);
             fs::create_dir(&directory).unwrap();
 
-            let mut shows = command(&format!("cat <<'x100 end'\n{text}\nx100 end\n: >here"));
+            let mut shows = command(&format!("printf '%s\\n' {}\n: >here", quoted(&text)));
             shows.directory = name.parse().unwrap();
             let (outcome, output) = run(&ssh, &target, &shows).await.unwrap();
-            assert_eq!(text_of(&output.stdout.bytes), format!("{text}\n"));
+            assert_eq!(output.stdout.bytes, format!("{text}\n").as_bytes());
             assert_eq!(outcome, Outcome::Exited(0));
             assert!(directory.join("here").exists(), "it did not run in {name:?}");
             assert_eq!(standin.wrong_calls(), Vec::<String>::new());
         });
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_quoted_here_document_preserves_unicode_and_shell_punctuation() {
+    let mac = Mac::new().await;
+    let body = "x¡ it's \"$HOME\" $(id) \\\nsecond line\n";
+    let shows = command(&format!("cat <<'END'\n{body}END\n"));
+    let (outcome, output) = run(&mac.ssh, &mac.target, &shows).await.unwrap();
+    assert_eq!(outcome, Outcome::Exited(0));
+    assert_eq!(output.stdout.bytes, body.as_bytes());
 }
 
 fn command_that_may_start_like_an_option() -> impl Strategy<Value = String> {

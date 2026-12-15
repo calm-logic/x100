@@ -35,6 +35,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     subprocess helper. At 2c2ff46b with the question order and test fixes, the locked workspace build, all 2,106
     selected tests, three doctests, clippy with warnings denied, formatting and the separate solo benchmark
     boundary test passed. No missing prerequisites. Not verified on macOS.
+  - A later run found that the local dash drops a byte from `x¡` at the start of a line in a here document
+    delimited by `x100 end`. Running the same script directly under `/bin/sh` reproduced it. The command
+    property now compares raw bytes from a quoted argument. A separate multiline here document checks raw
+    bytes with a delimiter that shares no prefix with either line. On WSL2 the four exact tests passed with
+    the failing seed replayed, along with the crate's clippy check and workspace formatting.
 - **App crash and file links (2026-12-15).** Seen in the owner's Windows app at 26388daf.
   - Scrolling an opened run closed the app: the scroll handler called back into the list that was calling it, and
     gpui panicked ("RefCell already borrowed", `list.rs:609`, read from the crash dump and reproduced by
