@@ -329,6 +329,50 @@ fn a_link_in_the_chat_opens_the_leads_own_file_and_follows_it_to_main() {
 }
 
 #[test]
+fn later_pages_come_from_where_the_first_was_read_whatever_the_link_says() {
+    let mut o = opened();
+    let lead = o.client.project(o.project).unwrap().project().unwrap().lead;
+    let dir = o.run.rt.block_on(code_dir(&o.client, o.project));
+    let path = "docs/long.txt";
+    let landed = "main's line\n".repeat(250_000);
+    commit_files(&dir, &[(path, &landed)], "A long file");
+    let target = FileTarget::Repo {
+        project: o.project,
+        found: FoundPath {
+            path: path.into(),
+            from: FileFrom::Worktree { agent: lead },
+        },
+        line: None,
+    };
+    let side = o.side();
+    side.update(&mut o.vcx, |s, cx| s.push(Entry::File(target), cx));
+    pump(&mut o.vcx);
+    let file = o.file();
+    let read = |vcx: &mut VisualTestContext| {
+        vcx.read(|cx| {
+            file.read(cx)
+                .loaded()
+                .map(|l| (l.data.len(), l.next.is_some()))
+        })
+    };
+    pump_until(&mut o.vcx, "the first page is read at main", |vcx| {
+        read(vcx).is_some_and(|(len, more)| len < landed.len() && more)
+    });
+
+    let worktree = x100_store::Git::new(dir).worktree_path(lead).join(path);
+    std::fs::create_dir_all(worktree.parent().unwrap()).unwrap();
+    std::fs::write(&worktree, "another run's\n".repeat(250_000)).unwrap();
+    file.update(&mut o.vcx, |f, cx| f.load_more(cx));
+    pump_until(&mut o.vcx, "the last page is read", |vcx| {
+        read(vcx).is_some_and(|(_, more)| !more)
+    });
+    let whole = o
+        .vcx
+        .read(|cx| file.read(cx).loaded().unwrap().data.clone());
+    assert!(whole == landed.as_bytes(), "the pages are one file's");
+}
+
+#[test]
 fn each_kind_of_file_gets_its_own_preview_and_a_credential_file_is_refused() {
     let mut o = opened();
     let csv = o.show("data/rows.csv");

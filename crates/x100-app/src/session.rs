@@ -18,7 +18,7 @@ pub enum SessionEvent {
     Waiting,
     Stack(ProjectId, x100_core::fold::Key),
     Reveal(ProjectId),
-    FilesMoved,
+    FilesMoved(Moved),
     Lightbox,
 }
 
@@ -214,10 +214,10 @@ impl Session {
         let finder = cx.spawn({
             let client = client.clone();
             async move |this, cx| {
-                crate::found::answer(client, asks, |learn| {
+                crate::found::answer(client, asks, |project, learn| {
                     this.update(cx, |s, cx| {
                         if learn(&mut s.found.borrow_mut()) {
-                            cx.emit(SessionEvent::FilesMoved);
+                            cx.emit(SessionEvent::FilesMoved(Moved::In(project)));
                         }
                     })
                     .is_ok()
@@ -360,7 +360,7 @@ impl Session {
         }
         cx.emit(SessionEvent::Changed(change));
         if moved != Moved::Nowhere {
-            cx.emit(SessionEvent::FilesMoved);
+            cx.emit(SessionEvent::FilesMoved(moved));
         }
         if selection_changed {
             cx.emit(SessionEvent::Selected);

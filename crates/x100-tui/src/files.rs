@@ -182,17 +182,18 @@ impl App {
             next: 0,
             back,
         });
-        self.read_file(project, found, 0);
+        let from = found.from;
+        self.read_file(project, found, from, 0);
     }
 
-    fn read_file(&self, project: ProjectId, found: FoundPath, offset: u64) {
+    fn read_file(&self, project: ProjectId, found: FoundPath, from: FileFrom, offset: u64) {
         let (client, tx) = (self.client.clone(), self.tx.clone());
         self.handle.spawn(async move {
             let result = client
                 .request(ReadPath {
                     project,
                     path: found.path.clone(),
-                    from: found.from,
+                    from,
                     offset,
                 })
                 .await;
@@ -262,13 +263,17 @@ impl App {
             return false;
         };
         let (project, found, next, more) = (ui.id, file.at.found.clone(), file.next, file.more());
+        let from = match &file.read {
+            Some(Ok(first)) => first.read_from.place(),
+            _ => found.from,
+        };
         match key.code {
             KeyCode::Esc => self.close_file(),
             KeyCode::Up | KeyCode::Down | KeyCode::Home | KeyCode::End => {
                 self.navigate(key);
             }
             KeyCode::Enter if more && self.selected() == Some(Target::FileMore) => {
-                self.read_file(project, found, next)
+                self.read_file(project, found, from, next)
             }
             KeyCode::Char('o') => self.open_with_system(),
             KeyCode::Char('y') => self.copy_path(found.path),

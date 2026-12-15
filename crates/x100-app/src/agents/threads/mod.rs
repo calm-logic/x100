@@ -181,7 +181,7 @@ impl ThreadPane {
                 SessionEvent::Reveal(project) if *project == this.project => {
                     return cx.notify();
                 }
-                SessionEvent::FilesMoved => {
+                SessionEvent::FilesMoved(moved) if moved.reaches(this.project) => {
                     this.markdown.clear();
                     return cx.notify();
                 }

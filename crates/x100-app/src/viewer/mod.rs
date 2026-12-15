@@ -12,7 +12,7 @@ use gpui::{
 };
 use x100_client::file_links::{self, origin};
 use x100_core::repo_file::{self, FileKind};
-use x100_proto::ReadPath;
+use x100_proto::{FileFrom, PathContent, ReadPath};
 
 use crate::found::FileTarget;
 use crate::markdown::Markdown;
@@ -30,7 +30,22 @@ pub struct Loaded {
     pub kind: FileKind,
     pub media_type: String,
     pub data: Vec<u8>,
-    pub next: Option<u64>,
+    pub next: Option<NextPage>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct NextPage {
+    from: FileFrom,
+    offset: u64,
+}
+
+impl NextPage {
+    fn after(c: &PathContent) -> Option<Self> {
+        c.cut.then(|| Self {
+            from: c.read_from.place(),
+            offset: c.offset + c.data.0.len() as u64,
+        })
+    }
 }
 
 pub enum FileEvent {
@@ -137,6 +152,7 @@ impl FileView {
         let project = self.target.project();
         let loaded = match read {
             Read::Path(c) => Loaded {
+                next: NextPage::after(&c),
                 origin: self
                     .session
                     .read(cx)
@@ -147,7 +163,6 @@ impl FileView {
                 size: c.size,
                 kind: c.kind,
                 media_type: c.media_type,
-                next: c.cut.then_some(c.offset + c.data.0.len() as u64),
                 data: c.data.0,
             },
             Read::Upload(file, data) => {
@@ -203,7 +218,7 @@ impl FileView {
         else {
             return;
         };
-        let Some(offset) = loaded.next else { return };
+        let Some(next) = loaded.next else { return };
         let (client, project, found) = (
             self.session.read(cx).client().clone(),
             *project,
@@ -214,8 +229,8 @@ impl FileView {
                 .request(ReadPath {
                     project,
                     path: found.path,
-                    from: found.from,
-                    offset,
+                    from: next.from,
+                    offset: next.offset,
                 })
                 .await;
             let _ = this.update(cx, |v, cx| {
@@ -232,11 +247,11 @@ impl FileView {
         }
     }
 
-    fn more(&mut self, c: x100_proto::PathContent, cx: &mut Context<Self>) {
+    fn more(&mut self, c: PathContent, cx: &mut Context<Self>) {
         let State::Ready(loaded, body) = &mut self.state else {
             return;
         };
-        loaded.next = c.cut.then_some(c.offset + c.data.0.len() as u64);
+        loaded.next = NextPage::after(&c);
         let still = loaded.next.is_some();
         match body {
             Body::Table(view) => {

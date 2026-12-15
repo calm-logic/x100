@@ -150,7 +150,7 @@ const BATCH: usize = 200;
 pub async fn answer(
     client: Client,
     mut asks: UnboundedReceiver<Ask>,
-    mut learned: impl FnMut(Box<dyn FnOnce(&mut Found) -> bool>) -> bool,
+    mut learned: impl FnMut(ProjectId, Box<dyn FnOnce(&mut Found) -> bool>) -> bool,
 ) {
     while let Some(first) = asks.recv().await {
         let mut batch = vec![first];
@@ -180,7 +180,10 @@ pub async fn answer(
                         None
                     }
                 };
-                if !learned(Box::new(move |f| f.learn(project, from, paths, found))) {
+                if !learned(
+                    project,
+                    Box::new(move |f| f.learn(project, from, paths, found)),
+                ) {
                     return;
                 }
             }
