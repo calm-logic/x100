@@ -71,17 +71,19 @@ impl Daemon {
     }
 
     pub fn scripted_with(script: &str, env: &[(&str, String)]) -> Daemon {
-        Daemon::start(Some(script), env)
+        Daemon::start(Some(&[("fake.toml", script)]), env)
     }
 
-    fn start(script: Option<&str>, env: &[(&str, String)]) -> Daemon {
+    fn start(scripts: Option<&[(&str, &str)]>, env: &[(&str, String)]) -> Daemon {
         let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a temporary directory");
-        let scripts = match script {
-            Some(script) => {
-                let scripts = dir.path().join("scripts");
-                std::fs::create_dir_all(&scripts).expect("the scripts directory");
-                std::fs::write(scripts.join("fake.toml"), script).expect("the script is written");
-                scripts
+        let scripts = match scripts {
+            Some(scripts) => {
+                let dir = dir.path().join("scripts");
+                std::fs::create_dir_all(&dir).expect("the scripts directory");
+                for (file, script) in scripts {
+                    std::fs::write(dir.join(file), script).expect("the script is written");
+                }
+                dir
             }
             None => PathBuf::from(SCRIPTS),
         };
@@ -124,6 +126,10 @@ impl Daemon {
 
     pub fn projects_root(&self) -> PathBuf {
         self.dir.path().join("projects")
+    }
+
+    pub fn replace_script(&self, name: &str, script: &str) {
+        std::fs::write(self.scripts.join(name), script).expect("the replacement script");
     }
 }
 
@@ -185,6 +191,10 @@ impl Run {
         Run::with_daemon(Daemon::scripted(script))
     }
 
+    pub fn scripted_many(scripts: &[(&str, &str)]) -> Run {
+        Run::with_daemon(Daemon::start(Some(scripts), &[]))
+    }
+
     pub fn scripted_with(script: &str, env: &[(&str, String)]) -> Run {
         Run::with_daemon(Daemon::scripted_with(script, env))
     }
@@ -242,6 +252,24 @@ steps = [{ text = "Noted." }]
         events: Vec<(x100_core::party::Actor, x100_core::event::ProjectEvent)>,
     ) {
         self.while_stopped(at, |data| held_command::append(data, project, at, events));
+    }
+
+    pub fn seed_daemon_events(
+        &mut self,
+        at: Timestamp,
+        events: impl IntoIterator<Item = x100_core::event::DaemonEvent>,
+    ) {
+        self.while_stopped(at, |data| {
+            let clock = std::sync::Arc::new(x100_core::time::FakeClock::new(at));
+            let log = x100_store::open_daemon_log(data, clock).expect("the daemon's log");
+            log.append_all(
+                events
+                    .into_iter()
+                    .map(|event| (x100_core::party::Actor::Daemon, event))
+                    .collect(),
+            )
+            .expect("the fixture event is stored");
+        });
     }
 
     pub fn seed_thread(

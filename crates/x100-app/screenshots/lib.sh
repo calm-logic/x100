@@ -118,3 +118,9 @@ click() {
   settled
   drive click "$1" "$2"
 }
+
+project_row_y() {
+  local row
+  row=$(x100 projects | cut -f1 | grep -nxF "$1" | cut -d: -f1)
+  echo $((68 + 34 * (row - 1)))
+}

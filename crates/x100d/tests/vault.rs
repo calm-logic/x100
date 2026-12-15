@@ -149,28 +149,24 @@ fn holding(dir: &Path, forms: &[Vec<u8>]) -> Vec<(PathBuf, String)> {
     found
 }
 
-fn spawn(env: &Env) -> DaemonProc {
+fn spawn(env: &Env, clock: Option<u64>) -> DaemonProc {
     let resolve = format!("{ALLOWED}=127.0.0.1,{OTHER}=127.0.0.1");
-    DaemonProc::spawn_adding(
-        env.daemon_args(Path::new(env!("CARGO_BIN_EXE_x100d-fake-harness"))),
-        &[(x100d::PROXY_RESOLVE_ENV, resolve)],
-    )
+    let mut args = env.daemon_args(Path::new(env!("CARGO_BIN_EXE_x100d-fake-harness")));
+    if let Some(at) = clock {
+        args.extend(["--fake-clock".into(), at.to_string().into()]);
+    }
+    DaemonProc::spawn_adding(args, &[(x100d::PROXY_RESOLVE_ENV, resolve)])
 }
 
 async fn call(client: &Client, project: ProjectId, reference: CredentialRef, port: u16) {
-    let before = client.project(project).unwrap().messages().count();
     let body = format!("CALL\nRef: {reference}\nPort: {port}");
-    client
+    let sent = client
         .send_chat(project, &body, vec![], None)
         .await
         .unwrap();
     client
         .wait_for(WAIT, |s| {
-            let p = s.projects.get(&project)?;
-            (p.messages()
-                .skip(before)
-                .any(|m| m.message.body == "called"))
-            .then_some(())
+            common::lead_replied_after(s.projects.get(&project)?, sent, |body| body == "called")
         })
         .await
         .expect("the connection called");
@@ -215,7 +211,7 @@ async fn a_reference_works_only_where_allowed_and_the_value_is_found_nowhere() {
     let env = Env::new();
     std::fs::write(env.scripts.join("fake.toml"), SCRIPT).unwrap();
     let (port, seen) = server().await;
-    let mut daemon = spawn(&env);
+    let mut daemon = spawn(&env, None);
     let client = env.client().await;
 
     let added = client
@@ -336,13 +332,15 @@ async fn a_reference_works_only_where_allowed_and_the_value_is_found_nowhere() {
         assert_eq!(mode & 0o077, 0, "{file} is {mode:o}");
     }
 
+    let before_restart = client.project(project).unwrap().chat()[0].at;
     daemon.terminate();
     for dir in [env.data.clone(), PathBuf::from(env.project_dir("calls"))] {
         let found = holding(&dir, &forms);
         assert!(found.is_empty(), "after the daemon stopped: {found:?}");
     }
     seen.lock().unwrap().clear();
-    let mut daemon = spawn(&env);
+    let earlier = before_restart - std::time::Duration::from_secs(1);
+    let mut daemon = spawn(&env, Some(earlier.as_millis()));
     let client = env.client().await;
     let listed = client
         .wait_for(WAIT, |s| s.daemon.credentials().next().cloned())
@@ -375,6 +373,7 @@ async fn a_reference_works_only_where_allowed_and_the_value_is_found_nowhere() {
     seen.lock().unwrap().clear();
     call(&client, project, reference, port).await;
     let got = seen.lock().unwrap().clone();
+    assert_eq!(got.len(), 2, "both hosts were contacted after removal");
     assert!(
         got.iter().all(|(_, a)| a == &format!("Bearer {reference}")),
         "{got:?}"
@@ -388,7 +387,7 @@ async fn a_reference_works_only_where_allowed_and_the_value_is_found_nowhere() {
 async fn a_credential_added_for_one_project_is_kept_in_that_projects_vault() {
     let env = Env::new();
     std::fs::write(env.scripts.join("fake.toml"), SCRIPT).unwrap();
-    let _daemon = spawn(&env);
+    let _daemon = spawn(&env, None);
     let client = env.client().await;
     let project = create_project(&client, &env, "alone").await;
 

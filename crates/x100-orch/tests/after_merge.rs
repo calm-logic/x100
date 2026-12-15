@@ -221,12 +221,12 @@ async fn ended(w: &World, n: usize) {
     }
 }
 
-async fn written(path: &Path) {
+async fn line_written(path: &Path) {
     let until = std::time::Instant::now() + WAIT;
-    while !path.exists() {
+    while !std::fs::read_to_string(path).is_ok_and(|text| text.ends_with('\n')) {
         assert!(
             std::time::Instant::now() < until,
-            "{} was never written",
+            "no complete line in {}",
             path.display()
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
@@ -357,7 +357,7 @@ async fn merges_during_a_run_are_run_once_after_it_on_the_newest() {
     let t = w.clock.now();
     w.clock_to(t + QUIET).await;
     w.until("the first run is under way", running).await;
-    written(&ran).await;
+    line_written(&ran).await;
 
     merge(&w, 2).await;
     let newest = merge(&w, 3).await;
@@ -398,14 +398,16 @@ async fn a_workers_task_its_delegator_accepts_lands_on_main_and_runs_the_command
     );
     w.clock_to(w.clock.now() + QUIET * 12).await;
     w.settle().await;
-    let commits: Vec<CommitId> = starts(&w).into_iter().map(|s| s.commit).collect();
-    assert!(!commits.is_empty(), "the command ran after main was quiet");
-    written(&ran).await;
+    ended(&w, 1).await;
+    let (commit, outcome, output) = ends(&w).remove(0);
+    assert_eq!(outcome, AfterMergeOutcome::Passed, "{output}");
+    assert_eq!(starts(&w)[0].commit, commit);
+    assert_eq!(lines(&ran)[0], commit.0);
     assert!(
-        lines(&ran)
-            .iter()
-            .any(|l| *l == site.0 || commits.iter().any(|c| c.0 == *l)),
-        "it ran on main with the landing in it"
+        x100_store::Git::new(w.project_dir())
+            .is_ancestor(&site, &commit)
+            .unwrap(),
+        "the command ran on {commit:?} without the worker's landing {site:?}"
     );
     w.finish().await;
 }
@@ -472,7 +474,7 @@ async fn a_run_past_its_limit_is_stopped_with_what_it_started() {
         }),
     );
     w.orch.run_after_merge(w.project).await.expect("it runs");
-    written(&child).await;
+    line_written(&child).await;
     let pid: u32 = lines(&child)[0].parse().unwrap();
     assert!(alive(pid));
     let started = w

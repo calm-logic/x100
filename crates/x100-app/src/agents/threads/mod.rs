@@ -5,7 +5,7 @@ use x100_client::chrome::Chrome;
 use x100_client::thread_controller::{self as tc, Adapter, Delivery, Synced, ThreadController};
 use x100_client::thread_view::{self as tv, Item, Part, Shown, call_input, call_line, call_output};
 use x100_client::{Change, Client};
-use x100_core::fold::{ProjectPart, ProjectState};
+use x100_core::fold::{DaemonPart, ProjectPart, ProjectState};
 use x100_core::id::{AgentId, MessageId, ProjectId, TaskId};
 use x100_core::thread::{ThreadAddress, ThreadInfo, ThreadItem, ThreadKey};
 use x100_proto::ListThreads;
@@ -78,13 +78,20 @@ impl Adapter for Io<'_, '_> {
     fn follow_lead(&mut self) -> Task<()> {
         let (client, project) = (self.client.clone(), self.project);
         self.cx.spawn(async move |this, cx| {
+            let timer = cx.background_executor().clone();
             let lead = ThreadAddress::lead();
-            tc::follow(&client, project, lead, tokio::time::sleep, |delivery| {
-                let Delivery::Rows(rows) = delivery else {
-                    return true;
-                };
-                this.update(cx, |t, cx| t.lead_rows(rows, cx)).is_ok()
-            })
+            tc::follow(
+                &client,
+                project,
+                lead,
+                |wait| timer.timer(wait),
+                |delivery| {
+                    let Delivery::Rows(rows) = delivery else {
+                        return true;
+                    };
+                    this.update(cx, |t, cx| t.lead_rows(rows, cx)).is_ok()
+                },
+            )
             .await;
         })
     }
@@ -181,6 +188,7 @@ impl ThreadPane {
                 SessionEvent::Reveal(project) if *project == this.project => {
                     return cx.notify();
                 }
+                SessionEvent::Open if this.host == Host::Chat => return cx.notify(),
                 SessionEvent::FilesMoved(moved) if moved.reaches(this.project) => {
                     this.markdown.clear();
                     return cx.notify();
@@ -190,6 +198,12 @@ impl ThreadPane {
             };
             let parts = match change {
                 Change::Reset => None,
+                Change::Daemon(changes)
+                    if this.host == Host::Chat
+                        && changes.parts.contains(&DaemonPart::Harnesses) =>
+                {
+                    return cx.notify();
+                }
                 Change::Project { project, changes } if *project == this.project => {
                     Some(&changes.parts)
                 }
@@ -591,13 +605,15 @@ impl ThreadPane {
     }
 
     fn reveal(&mut self, cx: &mut Context<Self>) {
-        if self.chat.is_none() || self.session.read(cx).revealing() != Some(self.project) {
+        let session = self.session.read(cx);
+        if self.chat.is_none() || session.revealing() != Some(self.project) {
             return;
         }
-        let oldest_open = self
-            .drawn
-            .iter()
-            .position(|d| matches!(&d.shown.item, Item::Need(need) if need.is_open()));
+        let attention = session.attention_cards(self.project);
+        let oldest_open = self.drawn.iter().position(|d| {
+            matches!(&d.shown.item, Item::Need(need) if need.is_open()
+                && attention.iter().any(|w| w.kind == need.waiting.kind))
+        });
         let Some(at) = oldest_open else {
             return;
         };

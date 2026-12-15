@@ -3,8 +3,8 @@
 # private Xvfb: x100d on the fake clock with cards.toml, beside this script, and x100-app, driven through
 # that X server (xtest.py) and grabbed with xwd. Orchard's lead chat holds a pause the builder resumed (a
 # settled card), a stopped task and a pause (two open cards); Meadow's question waits in the dock and Grove
-# is paused. The shots are Orchard's lead chat (cards.png) and, after a click on Meadow's number in the
-# sidebar, every project's count with Meadow's chat showing its question in the dock (sidebar-count.png).
+# has finished its turn. The shots are Orchard's lead chat (cards.png) and the project status orbs with Meadow's
+# question in the dock after a click on its yellow orb (sidebar-status.png).
 # Each step waits on the daemon, read through the terminal interface's commands, and each shot on a
 # settled screen.
 # Builds nothing: run `cargo build -p x100d -p x100-app -p x100-tui --bins` first. Coordinates assume the
@@ -64,18 +64,13 @@ within 240 "Meadow's question" waits "$meadow" "Question "
 grove=$(x100 new --name "Grove")
 x100 send --project "$grove" "Hello." >/dev/null
 within 240 "Grove's answer" answered "$grove" "Noted."
-x100 pause --project "$grove" >/dev/null
-within 120 "Grove's pause" waits "$grove" "Paused "
 
 RUST_LOG=info "$bin/x100-app" --socket "$sock" >>"$work/app.log" 2>&1 &
 app=$!
 app_shown
 
-# The sidebar lists the projects in the order `x100 projects` prints them, a row every 41 pixels. A
-# project's open count sits at the row's right end.
-row() { x100 projects | cut -f1 | grep -n "$1" | cut -d: -f1; }
-click 50 $((66 + 41 * ($(row "$orchard") - 1)))
+click 50 "$(project_row_y "$orchard")"
 shot cards
-click 145 $((66 + 41 * ($(row "$meadow") - 1)))
-shot sidebar-count
+click 142 "$(project_row_y "$meadow")"
+shot sidebar-status
 x100 waiting

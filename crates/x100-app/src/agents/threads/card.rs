@@ -1,7 +1,7 @@
 use gpui::{AnyElement, Context, FontWeight, div, prelude::*};
 use x100_client::waiting::{self, Go};
 use x100_client::words;
-use x100_core::fold::{Act, Waiting};
+use x100_core::fold::{Act, Waiting, WaitingKind};
 use x100_core::need::Need;
 
 use super::ThreadPane;
@@ -19,6 +19,8 @@ pub struct CardShown {
     pub detail: Option<String>,
     pub acts: Vec<Act>,
     pub settled: Option<String>,
+    pub acknowledged: bool,
+    pub needs_attention: bool,
 }
 
 impl CardShown {
@@ -37,22 +39,31 @@ impl gpui::EventEmitter<Go> for ThreadPane {}
 impl ThreadPane {
     pub(super) fn card_shown(&self, key: &str, need: &Need, cx: &gpui::App) -> Option<CardShown> {
         let w = &need.waiting;
-        self.session
-            .read(cx)
-            .project(self.project, |p, d| CardShown {
+        let session = self.session.read(cx);
+        session.project(self.project, |p, d| {
+            let current = need.is_open()
+                && (w.kind.harness_occurrence().is_none()
+                    || d.waiting([p]).iter().any(|active| active.kind == w.kind));
+            let attention = session
+                .acknowledgements
+                .needs_attention(self.project, &w.kind);
+            CardShown {
                 key: key.to_owned(),
                 waiting: w.clone(),
                 label: waiting::label(w),
                 when: words::when(w.since, words::now(), &words::local_zone()),
                 title: waiting::title(Some(p), d, w),
                 detail: waiting::detail(Some(p), d, w),
-                acts: if need.is_open() {
+                acts: if current {
                     w.acts().to_vec()
                 } else {
                     Vec::new()
                 },
                 settled: need.settled.as_ref().map(|s| waiting::settled(p, d, s)),
-            })
+                acknowledged: current && !attention,
+                needs_attention: current && attention,
+            }
+        })
     }
 
     pub fn cards(&self, cx: &gpui::App) -> Vec<CardShown> {
@@ -99,6 +110,9 @@ impl ThreadPane {
         let outcome = self.pressing.get(key).filter(|_| card.settled.is_none());
         let busy = outcome == Some(&Outcome::Working);
         let open = card.settled.is_none();
+        let needs_attention = card.needs_attention;
+        let harness = matches!(card.waiting.kind, WaitingKind::Harness { .. });
+        let acknowledge = (harness && needs_attention).then(|| self.acknowledge_button(&card, cx));
         let buttons: Vec<AnyElement> = card
             .acts
             .iter()
@@ -132,7 +146,11 @@ impl ThreadPane {
                     .py(px(10.))
                     .rounded(px(12.))
                     .border_1()
-                    .border_color(if open { theme::ask() } else { theme::line() })
+                    .border_color(if needs_attention {
+                        theme::ask()
+                    } else {
+                        theme::line()
+                    })
                     .bg(theme::raised())
                     .child(
                         div()
@@ -142,7 +160,11 @@ impl ThreadPane {
                             .text_size(px(theme::TINY))
                             .child(
                                 div()
-                                    .text_color(if open { theme::ask() } else { theme::dim() })
+                                    .text_color(if needs_attention {
+                                        theme::ask()
+                                    } else {
+                                        theme::dim()
+                                    })
                                     .font_weight(FontWeight::MEDIUM)
                                     .child(select::label(card.label.to_uppercase())),
                             )
@@ -150,7 +172,12 @@ impl ThreadPane {
                                 div()
                                     .text_color(theme::dim())
                                     .child(select::label(card.when)),
-                            ),
+                            )
+                            .child(div().flex_1())
+                            .when(open && card.acknowledged, |d| {
+                                d.child(div().text_color(theme::muted()).child("Acknowledged"))
+                            })
+                            .children(acknowledge),
                     )
                     .child(
                         div()
@@ -173,6 +200,42 @@ impl ThreadPane {
                     }),
             )
             .into_any_element()
+    }
+
+    fn acknowledge_button(
+        &self,
+        card: &CardShown,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let selector = format!("{}-acknowledge", card.selector());
+        let (key, need) = (card.key.clone(), card.waiting.kind.clone());
+        let (_, occurrence) = need.harness_occurrence().expect("a harness alert");
+        widgets::icon_button(
+            gpui::SharedString::from(format!("{selector}-{}", occurrence.0)),
+            "Acknowledge alert",
+            false,
+        )
+        .debug_selector(move || selector.clone())
+        .bg(theme::selected())
+        .text_size(px(theme::TEXT))
+        .child("✓")
+        .on_click(cx.listener(move |this, _, _, cx| {
+            let result = this.session.update(cx, |session, cx| {
+                session.acknowledge(this.project, &need, cx)
+            });
+            match result {
+                Ok(()) => {
+                    this.pressing.remove(&key);
+                }
+                Err(error) => {
+                    this.pressing.insert(
+                        key.clone(),
+                        Outcome::Failed(format!("Could not remember the acknowledgement: {error}")),
+                    );
+                }
+            }
+            cx.notify();
+        }))
     }
 
     fn button(

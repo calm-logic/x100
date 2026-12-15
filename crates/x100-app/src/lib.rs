@@ -1,3 +1,4 @@
+pub mod acknowledgement;
 pub mod agents;
 pub mod budget;
 pub mod chat;
@@ -24,6 +25,7 @@ pub mod shell;
 pub mod side;
 pub mod sidebar;
 pub mod specs;
+pub mod status;
 pub mod tabs;
 pub mod tasks;
 pub mod term;

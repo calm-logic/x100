@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use crate::zoom::px;
 use gpui::{
     Bounds, Context, Entity, FontWeight, PathBuilder, Pixels, SharedString, Subscription, Window,
@@ -11,6 +9,7 @@ use x100_core::id::ProjectId;
 
 use crate::select;
 use crate::session::{Session, SessionEvent};
+use crate::status::Status;
 use crate::{theme, widgets, words};
 
 fn settings_icon() -> impl IntoElement {
@@ -82,11 +81,11 @@ fn settings_icon() -> impl IntoElement {
 pub struct ProjectLine {
     pub id: ProjectId,
     pub name: String,
-    pub live: bool,
     pub agents: usize,
     pub paused: bool,
     pub archived: bool,
     pub open: usize,
+    pub status: Status,
 }
 
 pub struct Sidebar {
@@ -129,14 +128,15 @@ impl Sidebar {
                 .projects()
                 .map(|(id, entry)| {
                     let p = s.projects.get(&id);
+                    let open = session.open_count(id);
                     ProjectLine {
                         id,
                         name: words::project_name(p),
-                        live: p.is_some_and(|p| p.is_live()),
                         agents: p.map_or(0, |p| p.agent_count()),
                         paused: p.is_some_and(|p| p.is_paused()),
                         archived: entry.archived,
-                        open: session.open_count(id),
+                        open,
+                        status: Status::of(open > 0, p.is_some_and(|p| p.is_live())),
                     }
                 })
                 .collect()
@@ -162,56 +162,39 @@ impl Sidebar {
     }
 }
 
-fn open_count(line: &ProjectLine, cx: &Context<Sidebar>) -> Option<gpui::Stateful<gpui::Div>> {
-    if line.open == 0 {
-        return None;
-    }
-    let (id, name) = (line.id, line.name.clone());
-    Some(
-        widgets::clickable_active(SharedString::from(format!("open-{id}")), true)
-            .debug_selector(move || format!("project-open-{name}"))
-            .flex_none()
-            .min_w(px(16.))
-            .px(px(5.))
-            .py(px(1.))
-            .rounded_full()
-            .bg(theme::ask())
-            .text_size(px(theme::TINY))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(theme::bg())
-            .flex()
-            .justify_center()
-            .on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                this.session.update(cx, |s, cx| s.reveal(id, cx));
-            }))
-            .child(line.open.to_string()),
-    )
-}
-
-fn status_dot(line: &ProjectLine) -> gpui::Stateful<gpui::Div> {
-    let (state, colour) = if line.paused {
-        ("Paused", theme::ask())
-    } else if line.live {
-        ("Working", theme::live())
-    } else {
-        ("Idle", gpui::rgb(0x3a3a3d))
-    };
+fn status_orb(line: &ProjectLine, cx: &Context<Sidebar>) -> gpui::Stateful<gpui::Div> {
     let agents = match line.agents {
         1 => "1 agent".to_owned(),
         n => format!("{n} agents"),
     };
-    let tip = SharedString::from(format!("{state} \u{b7} {agents}"));
-    let selector = format!(
-        "project-{}-{}",
-        if line.paused { "paused" } else { "dot" },
-        line.name
-    );
-    widgets::dot(7., colour)
-        .id(SharedString::from(format!("dot-{}", line.id)))
-        .debug_selector(move || selector.clone())
-        .tooltip_show_delay(Duration::from_millis(180))
-        .tooltip(move |_, cx| cx.new(|_| widgets::HoverTip(tip.clone())).into())
+    let pending = line.open > 0;
+    let (id, name) = (line.id, line.name.clone());
+    line.status
+        .orb(
+            SharedString::from(format!("status-{id}")),
+            &[
+                &agents,
+                if line.paused { "Paused" } else { "" },
+                if pending {
+                    "Show what needs your attention"
+                } else {
+                    ""
+                },
+            ],
+            format!("project-status-{}-{name}", line.status.label()),
+            true,
+        )
+        .debug_selector(move || format!("project-orb-{name}"))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            this.session.update(cx, |s, cx| {
+                if pending {
+                    s.reveal(id, cx)
+                } else {
+                    s.select(id, cx)
+                }
+            });
+        }))
 }
 
 impl Render for Sidebar {
@@ -224,8 +207,10 @@ impl Render for Sidebar {
         let rows = active_lines.into_iter().map(|line| {
             let on = Some(line.id) == selected;
             let id = line.id;
-            let count = open_count(&line, cx);
-            widgets::clickable_active(SharedString::from(id.to_string()), on)
+            let status = status_orb(&line, cx);
+            div()
+                .id(SharedString::from(id.to_string()))
+                .cursor_pointer()
                 .debug_selector({
                     let name = line.name.clone();
                     move || format!("project-{name}")
@@ -233,13 +218,14 @@ impl Render for Sidebar {
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .p(px(8.))
+                .px(px(8.))
+                .py(px(4.))
                 .rounded(px(8.))
                 .when(on, |d| d.bg(theme::selected()))
+                .when(!on, |d| d.hover(|s| s.bg(theme::hover())))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.session.update(cx, |s, cx| s.select(id, cx))
                 }))
-                .child(status_dot(&line))
                 .child(
                     div()
                         .debug_selector({
@@ -251,9 +237,10 @@ impl Render for Sidebar {
                         .whitespace_nowrap()
                         .overflow_hidden()
                         .text_ellipsis()
+                        .text_color(if on { theme::text() } else { theme::muted() })
                         .child(select::label(line.name)),
                 )
-                .children(count)
+                .child(status)
         });
         let archived_count = archived_lines.len();
         let show_archive = self.show_archive;
@@ -329,26 +316,26 @@ impl Render for Sidebar {
             .text_size(px(theme::TEXT))
             .child(
                 div()
+                    .debug_selector(|| "projects-heading".into())
+                    .flex()
+                    .items_center()
+                    .justify_between()
                     .px(px(8.))
                     .pt(px(4.))
                     .pb(px(8.))
                     .text_size(px(theme::TINY))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme::dim())
-                    .child("PROJECTS"),
+                    .child("PROJECTS")
+                    .child(
+                        widgets::icon_button("new-project", "New project", new_active)
+                            .debug_selector(|| "new-project".into())
+                            .text_size(px(18.))
+                            .on_click(cx.listener(|this, _, _, cx| this.start_new(cx)))
+                            .child("+"),
+                    ),
             )
             .children(rows)
-            .child(
-                widgets::clickable_active("new-project", new_active)
-                    .debug_selector(|| "new-project".into())
-                    .mt(px(6.))
-                    .px(px(8.))
-                    .py(px(6.))
-                    .rounded(px(8.))
-                    .when(new_active, |d| d.bg(theme::selected()))
-                    .on_click(cx.listener(|this, _, _, cx| this.start_new(cx)))
-                    .child("+ New project"),
-            )
             .when(archived_count > 0, |d| {
                 d.child(
                     widgets::clickable("archive-toggle")

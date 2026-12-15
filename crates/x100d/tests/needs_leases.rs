@@ -336,13 +336,14 @@ async fn a_refusal_that_persists_reaches_the_builder_after_the_limit_and_clears_
             .iter()
             .find(|i| i.1.key() == Key::Harness(harness))
             .expect("listed");
-        assert_eq!(
+        assert!(matches!(
             item.1.kind,
             WaitingKind::Harness {
-                harness,
-                why: Blocked::KeyRefused
-            }
-        );
+                harness: h,
+                why: Blocked::KeyRefused,
+                ..
+            } if h == harness
+        ));
         assert!(item.1.acts().is_empty(), "nothing to press");
     }
     let said = rig
@@ -501,13 +502,14 @@ async fn a_login_refused_for_payment_is_passed_over_by_the_next_agent_and_told_t
     })
     .await;
     assert_eq!(items.len(), 1, "{items:#?}");
-    assert_eq!(
+    assert!(matches!(
         items[0].1.kind,
         WaitingKind::Harness {
-            harness: cheap,
-            why: Blocked::PaymentRefused
-        }
-    );
+            harness,
+            why: Blocked::PaymentRefused,
+            ..
+        } if harness == cheap
+    ));
     assert_eq!(added(&rig, &mut watch).len(), 1, "notified at once");
     let said = rig
         .client

@@ -22,6 +22,52 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     picker's two desktop dialog icons (not drawn under WSL), macOS and Windows.
   - Known and not changed: the chat's 220 px minimum holds while its edge is dragged, but making the window narrower
     can leave it thinner.
+- **Desktop status and harness alerts (owner, 2026-12-15).** The Projects heading has a New project icon.
+  Project rows and the Lead header share green, yellow and grey orbs. The sidebar orb finds the oldest card
+  or dock item that needs attention. Acknowledgements are local to the device, project, harness and block
+  occurrence. A return to the same reason after a different one needs attention, even across a disconnect.
+  Reconnecting chat recovers the latest contents of previously open cards, including settlements. The
+  payment refusal names the account, how to restore access and the hourly retry.
+  - On Linux under WSL2, 12 desktop card tests, two capture script checks, seven daemon harness tests,
+    17 core waiting tests and the store's card and stored log checks passed. The tests cover live and
+    offline changes of reason, a retry with the same reason, a block after recovery, a stale press,
+    a failed acknowledgement write, pending questions and reopening. Formatting passed. Not verified
+    on macOS.
+  - Recaptured and inspected `crates/x100-app/screenshots/cards.png` and `sidebar-status.png` on private
+    Xvfb with the isolated checkout's binaries and fake daemon. They show the Projects button, the compact
+    Lead header, Orchard's open and settled cards, Grove's grey orb and Meadow's yellow orb opening its dock.
+  - The stored log fixture `4ccf4e11/harness` records the occurrences of an open harness card and one cleared
+    after recovery.
+- **Questions wait in the order they were asked (2026-12-15).** Seen in the desktop app: Shipping was asked before
+  Carrier in the same millisecond, the stack showed Carrier first, and MCP's `send` with no id answered Shipping.
+  - `waiting()`, `waiting::open` and `waiting::inbox` sorted by time and then by message id, while
+    `open_questions()` reads the chat's order. All three now use `Waiting::sort_oldest_first`, which keeps
+    questions in the order asked under equal times and a clock set back. No stored shape changed.
+  - Held actions with equal times still sort by action id: their record holds a time and no place in the log.
+    Every client reads that one order, so they agree on it.
+  - Six of seven new tests failed before the fix. The seventh checks that asking a question leaves earlier items
+    in place. On WSL2 at 52a671f8, the workspace build, all 2,021 selected tests, three doctests, clippy with warnings
+    denied and formatting passed. No missing prerequisites. Clippy needed a clean rebuild of x100-core after changing
+    branches. In the desktop, both choosing and typing answered Shipping alone, with Carrier still open after restart.
+    Another client answering while the builder types can still redirect that draft. Not verified on macOS.
+- **Isolated pilot and Homebox fixtures (2026-12-15).** A checkout marker at the top of the machine's temporary
+  folder made the pilot reject its private suite fixture. Isolating the unit test on tmpfs left the end-to-end
+  benchmark exposed. Both tests now choose a writable temporary folder outside a checkout, trying `/var/tmp`
+  if necessary. The pilot still checks the real path and refuses a suite under any checkout.
+  - One terminal run failed to select Host and key after disconnecting. A later event removes a row above that
+    choice. The test now checks that the row's credential is listed while connected and gone before selecting
+    the next option. The original timing was not captured. Both targeted tests, build, clippy and formatting
+    passed on WSL2. Not verified on macOS.
+- **Remote command library (2026-12-15).** The new x100-remote crate runs a command on a confirmed SSH host.
+  The machine settings, agent tool and desktop are separate work. No personal machine was contacted.
+  - The login shell's path lookup no longer uses the command's time allowance. If a supervisor has seen a
+    process group empty, a replacement keeps that fact. A Bash and dash simulation previously picked up a
+    different process after a group number was reused. The same simulation now ignores it. A detached process
+    that loses its parent between scans can still escape observation.
+  - On WSL2 at 945002d4, all 28 selected SSH tests passed against disposable servers. The ignored test is a
+    subprocess helper. At 2c2ff46b with the question order and test fixes, the locked workspace build, all 2,106
+    selected tests, three doctests, clippy with warnings denied, formatting and the separate solo benchmark
+    boundary test passed. No missing prerequisites. Not verified on macOS.
 - **App crash and file links (2026-12-15).** Seen in the owner's Windows app at 26388daf.
   - Scrolling an opened run closed the app: the scroll handler called back into the list that was calling it, and
     gpui panicked ("RefCell already borrowed", `list.rs:609`, read from the crash dump and reproduced by
@@ -40,6 +86,14 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     Each test was seen to fail with its fix taken out. Orchestrator's run on e8b7abd8: build, fmt, doctests and
     `scripts/test.sh` passed, 2014 of 2014, none passed over, the swarm test among them. Clippy asked for one boxed
     value; after that clippy, fmt, the build and all of x100-app's tests passed again.
+- **Daemon and merge test timing (2026-12-15).** The vault test restarts a second before the first
+  message's timestamp. It and the socket test now wait for a matching lead reply logged after the
+  request, so an earlier reply cannot pass the check when the clock moves back. Removing a credential
+  must still leave two observed requests. The merge test waits for completion, checks the command's
+  commit against the log and checks that it includes the worker's change. Tests that read output while
+  a command runs wait for a complete line. Both fixes were independently reviewed. On Linux under WSL2,
+  build, Clippy, formatting, 2,014 workspace tests, three doctests and the separate solo-agent isolation
+  benchmark passed. No prerequisite skips. Not verified on macOS.
 - **UI2 (2026-12-14).** On `t3/52bfda97` after 85e43493, by `brief-ui2.md`.
   - File links, confinement and daemon reads: `x100-core::repo_file` sniffs kinds, sets read caps (2 MiB text,
     Markdown, CSV/TSV or HTML page; 25 MiB image; 50 MiB PDF; 0 bytes for unknown binary) and refuses `.env`,
@@ -157,7 +211,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     opened, no foot); x100-client's `spec_files` and `fold_tests`. The folder picker's "and N more" in both
     clients was already shown only past what it lists; `access` tests now check it both ways.
   - Screenshots in `crates/x100-app/screenshots/`, each looked at: `icons-log.png`, `icons-review-next.png` and
-    `icons-review-previous.png` from the new `capture-icons.sh`; `cards.png` (Specs shown) and `sidebar-count.png`
+    `icons-review-previous.png` from the new `capture-icons.sh`; `cards.png` (Specs shown) and `sidebar-status.png`
     (no spec file, no Specs tab); those of `capture.sh`, `capture-agent-pages.sh`, `capture-threads.sh` and
     `capture-review.sh`, whose clicks moved with the new layout; and the terminal's `tui-agent-thread.png`,
     `tui-agent-thread-open.png`, `tui-agents.png`, `tui-thread-subagent.png`, `tui-cards.png` and
@@ -227,7 +281,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     review_runs tests, x100-mcp `inbox_lists_an_open_card_and_not_once_it_is_settled`, the terminal's
     `tests/cards.rs` (4) and the app's `tests/cards.rs` (5) and stop-everything test. Stored-log fixtures
     regenerated as `570b3aa2` with a `needs` scenario; the round trip passes.
-  - Screenshots from this build: `cards.png`, `sidebar-count.png`, `tui-cards.png`, `tui-projects-count.png`,
+  - Screenshots: `cards.png`, `sidebar-status.png`, `tui-cards.png`, `tui-projects-count.png`,
     and those of `capture.sh`, `capture-agent-pages.sh` and the three terminal agent pages. `needs.png`,
     `needs-notified.png` and `needs-stopped.png` are deleted. Drawn again from this build and each looked at:
     the review, access, activity, chat-pick, daemon-settings, fix-subagents, questions, reflection, roadmap,
