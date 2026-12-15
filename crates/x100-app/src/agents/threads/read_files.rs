@@ -4,7 +4,6 @@ use gpui::{AnyElement, Context, Entity, ObjectFit, SharedString, div, img, prelu
 use x100_client::thread_view::FileRead;
 use x100_core::id::FileId;
 use x100_core::repo_file::{credential_file, named_image};
-use x100_proto::FileFrom;
 
 use super::ThreadPane;
 use crate::found::FileTarget;
@@ -110,10 +109,7 @@ impl ThreadPane {
     fn read_preview(&self, read: FileRead, cx: &gpui::App) -> Option<Preview> {
         let session = self.session.read(cx);
         match read {
-            FileRead::Path { path, image } => {
-                let from = FileFrom::Worktree {
-                    agent: self.controller.agent(),
-                };
+            FileRead::Path { path, image, from } => {
                 let target = session.read_file_target(self.project, from, &path)?;
                 let FileTarget::Repo { found, .. } = &target else {
                     return None;

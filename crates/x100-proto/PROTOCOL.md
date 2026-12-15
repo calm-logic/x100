@@ -2608,7 +2608,7 @@ Errors: not_found
 
 ### `files.read_path`
 
-Reads a file of the project's repository by path: at main's head (`from` is `main`), or in an agent's worktree as it is now (`worktree` with the agent), the one of its latest run when that run has one. A file the worktree does not have, or no longer has because its work landed, is read at main's head, and the answer says where it was read. The path is relative to the repository or the worktree; `..`, a link that leaves it, and a path that is or sits in a credential location (`.env` files, private keys, `.git`, and the credential paths the sandbox hides) are `rejected`, the last saying "x100 does not show credential files". The answer has the size, a kind and media type sniffed from the bytes and the name, and the bytes from `offset` up to the kind's cap: 2 MB a page for text, Markdown, CSV, TSV and HTML, cut at a line's end, 25 MB for an image, 50 MB for a PDF, none for any other kind; `cut` says more follows. Uploaded files are read by id with `files.read`.
+Reads a file of the project's repository by path: at main's head (`from` is `main`), or in an agent's worktree as it is now (`worktree` with the agent), the one of its latest run when that run has one. An exact run origin (`run` with agent and run ids) selects that run's worktree or the shared agent worktree for a run without its own branch. An initial read of a file missing from that worktree looks at main's head. Further pages use the source named in the answer. The path is relative to the repository or the worktree; `..`, a link that leaves it, and a path that is or sits in a credential location (`.env` files, private keys, `.git`, and the credential paths the sandbox hides) are `rejected`, the last saying "x100 does not show credential files". The answer has the size, a kind and media type sniffed from the bytes and the name, and the bytes from `offset` up to the kind's cap: 2 MB a page for text, Markdown, CSV, TSV and HTML, cut at a line's end, 25 MB for an image, 50 MB for a PDF, none for any other kind; `cut` says more follows. Uploaded files are read by id with `files.read`.
 
 Params type `ReadPath`, result type `PathContent`.
 
@@ -2618,7 +2618,8 @@ Errors: not_found, rejected
 {
   "from": {
     "agent": "agt_01M74XBRM00000000000000002",
-    "at": "worktree"
+    "at": "run",
+    "run": "run_01M74XBRM00000000000000004"
   },
   "offset": 0,
   "path": "src/main.rs",
@@ -2628,7 +2629,7 @@ Errors: not_found, rejected
 
 ```json result
 {
-  "absolute": "/home/ada/fernleaf/.x100/worktrees/7xk4n5w1/src/main.rs",
+  "absolute": "/home/ada/fernleaf/.x100/worktrees/0000000002-0000000004/src/main.rs",
   "cut": false,
   "data": "Zm4gbWFpbigpIHt9Cg==",
   "kind": "text",
@@ -2637,7 +2638,8 @@ Errors: not_found, rejected
   "path": "src/main.rs",
   "read_from": {
     "agent": "agt_01M74XBRM00000000000000002",
-    "at": "worktree"
+    "at": "run",
+    "run": "run_01M74XBRM00000000000000004"
   },
   "size": 13
 }
@@ -2645,7 +2647,7 @@ Errors: not_found, rejected
 
 ### `files.find`
 
-Which of some paths named in text are files of the project, in one call: each a path relative to the repository or absolute inside the project's folder or one of its worktrees. A relative path is looked for in `from`'s worktree first, at main's head next, and then in the project lead's worktree. Each answer is the path relative to where it was found, or null. With `readable: true`, used for automatic previews, a relative path is looked for in the requested worktree and at main. An absolute path is confined to that worktree or the main repository. Each match is checked for project boundaries and credential locations, and a safe symlink resolves to its target. No file contents are returned.
+Which of some paths named in text are files of the project, in one call: each a path relative to the repository or absolute inside the project's folder or one of its worktrees. A relative path is looked for in `from`'s worktree first, at main's head next, and then in the project lead's worktree. Each answer is the path relative to where it was found, or null. An exact run origin confines the search to its worktree and main. An absolute path in that run's swept worktree can still resolve to its repository-relative path at main's head. With `readable: true`, used for automatic previews, only the requested worktree and main are searched. Each match is checked for project boundaries and credential locations, and a safe symlink resolves to its target. No file contents are returned.
 
 Params type `FindPaths`, result type `FoundPaths`.
 

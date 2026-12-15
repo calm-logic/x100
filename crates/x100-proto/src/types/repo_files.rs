@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use x100_core::bytes::Bytes;
 use x100_core::git::CommitId;
-use x100_core::id::{AgentId, ProjectId};
+use x100_core::id::{AgentId, ProjectId, RunId};
 use x100_core::repo_file::FileKind;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -9,6 +9,7 @@ use x100_core::repo_file::FileKind;
 pub enum FileFrom {
     Main,
     Worktree { agent: AgentId },
+    Run { agent: AgentId, run: RunId },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -24,6 +25,7 @@ pub struct ReadPath {
 pub enum ReadFrom {
     Main { commit: CommitId },
     Worktree { agent: AgentId },
+    Run { agent: AgentId, run: RunId },
 }
 
 impl ReadFrom {
@@ -31,6 +33,10 @@ impl ReadFrom {
         match self {
             ReadFrom::Main { .. } => FileFrom::Main,
             ReadFrom::Worktree { agent } => FileFrom::Worktree { agent: *agent },
+            ReadFrom::Run { agent, run } => FileFrom::Run {
+                agent: *agent,
+                run: *run,
+            },
         }
     }
 }

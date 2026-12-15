@@ -2,12 +2,14 @@ use serde_json::Value;
 use x100_core::id::FileId;
 use x100_core::thread::{ActionBlock, Step, Tool};
 use x100_core::time::Timestamp;
+use x100_proto::FileFrom;
 
 use super::step_words;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Group {
     pub parts: Vec<Part>,
+    pub(super) from: FileFrom,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,7 +111,9 @@ fn short_name(tool: &str) -> &str {
 
 impl Group {
     pub fn file_reads(&self) -> impl Iterator<Item = FileRead> + '_ {
-        self.parts.iter().filter_map(file_read)
+        self.parts
+            .iter()
+            .filter_map(|part| file_read(part, self.from))
     }
 
     pub fn tools(&self) -> impl Iterator<Item = &Tool> {
@@ -247,11 +251,15 @@ impl Group {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileRead {
-    Path { path: String, image: bool },
+    Path {
+        path: String,
+        image: bool,
+        from: FileFrom,
+    },
     Upload(FileId),
 }
 
-fn file_read(part: &Part) -> Option<FileRead> {
+fn file_read(part: &Part, from: FileFrom) -> Option<FileRead> {
     let Part::Call { tool, outcome } = part else {
         return None;
     };
@@ -293,6 +301,7 @@ fn file_read(part: &Part) -> Option<FileRead> {
     Some(FileRead::Path {
         path: path.to_owned(),
         image: name == "view_image",
+        from,
     })
 }
 

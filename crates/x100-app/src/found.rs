@@ -45,7 +45,13 @@ impl FileTarget {
                     found: other,
                     ..
                 },
-            ) => project == of && found.path == other.path,
+            ) => {
+                project == of
+                    && found.path == other.path
+                    && (found.from == other.from
+                        || (!matches!(found.from, FileFrom::Run { .. })
+                            && !matches!(other.from, FileFrom::Run { .. })))
+            }
             _ => self == other,
         }
     }

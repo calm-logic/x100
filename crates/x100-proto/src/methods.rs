@@ -478,8 +478,10 @@ methods! {
 
     /// Reads a file of the project's repository by path: at main's head (`from` is `main`), or
     /// in an agent's worktree as it is now (`worktree` with the agent), the one of its latest run
-    /// when that run has one. A file the worktree does not have, or no longer has because its
-    /// work landed, is read at main's head, and the answer says where it was read. The path is
+    /// when that run has one. An exact run origin (`run` with agent and run ids) selects that run's
+    /// worktree or the shared agent worktree for a run without its own branch. An initial read of
+    /// a file missing from that worktree looks at main's head. Further pages use the source named
+    /// in the answer. The path is
     /// relative to the repository or the worktree; `..`, a
     /// link that leaves it, and a path that is or sits in a credential location (`.env` files,
     /// private keys, `.git`, and the credential paths the sandbox hides) are `rejected`, the last
@@ -494,11 +496,11 @@ methods! {
     /// relative to the repository or absolute inside the project's folder or one of its
     /// worktrees. A relative path is looked for in `from`'s worktree first, at main's head
     /// next, and then in the project lead's worktree. Each answer is the path relative to where
-    /// it was found, or null. With `readable: true`, used for automatic previews, a relative
-    /// path is looked for in the requested worktree and at main. An absolute path is confined
-    /// to that worktree or the main repository. Each match is checked for project boundaries
-    /// and credential locations, and a safe symlink resolves to its target. No file contents
-    /// are returned.
+    /// it was found, or null. An exact run origin confines the search to its worktree and main.
+    /// An absolute path in that run's swept worktree can still resolve to its repository-relative
+    /// path at main's head. With `readable: true`, used for automatic previews, only the requested
+    /// worktree and main are searched. Each match is checked for project boundaries and credential
+    /// locations, and a safe symlink resolves to its target. No file contents are returned.
     FindPaths, "files.find", FindPaths => FoundPaths, [NotFound];
 
     /// Removes a file to save space. The removal is logged. With `unless_used`, a file that a message, a

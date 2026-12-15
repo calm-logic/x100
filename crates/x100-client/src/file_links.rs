@@ -199,6 +199,10 @@ pub fn origin(read_from: &ReadFrom, p: Option<&ProjectState>) -> String {
             let name = p.map_or_else(|| agent.to_string(), |p| p.name_of(*agent));
             format!("{name}'s worktree, as it is now")
         }
+        ReadFrom::Run { agent, run } => {
+            let name = p.map_or_else(|| agent.to_string(), |p| p.name_of(*agent));
+            format!("{name}'s worktree for {run}, as it is now")
+        }
     }
 }
 

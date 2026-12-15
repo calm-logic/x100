@@ -362,7 +362,8 @@ Each item is tagged:
   - A thumbnail of each image a message names or attaches is drawn under it.
   - In Lead chat and run threads, successful file reads appear under the work summary even when it is
     folded. Images keep their full aspect ratio, fit the pane and open in the lightbox. Other files appear
-    as compact links to their existing views. Each file appears once per summary.
+    as compact links to their existing views. Each file appears once per summary. Files resolve in the
+    worktree of the run that read them, with main as a fallback once the worktree has been swept.
   - A CSV or TSV file is a table with its header fixed, columns as wide as what they hold within limits, cut
     cells that show the whole text on hover, its row and column counts, and later rows read in parts.
   - An HTML page is drawn in the preview helper's web view with no network, with a button that shows its
@@ -729,7 +730,7 @@ Each item is tagged:
   - **v1 (UI3)** Approval and line comments are available after the app reads a diff for the current candidate.
     A new candidate clears the line selection, comment draft, and Send back note. A successful Send back clears
     the note it sent and preserves any later edits. If the diff fails to load, the builder can read it again.
-    The diff shows the candidate. Open current file takes the builder to the agent's latest worktree or main, with
+    The diff shows the candidate. Open current file takes the builder to the candidate run's worktree or main, with
     the source and fallback in its tooltip. Deleted and unavailable paths appear as text. Report links open
     their usual app targets. Full check logs open as files, and recordings open in the lightbox.
   - **decided (owner, 2026-11-28; R7 round 4)** A line longer than the pane wraps under itself, in the

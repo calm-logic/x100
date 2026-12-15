@@ -1,6 +1,7 @@
 use super::*;
 
 pub(super) fn samples(prj: ProjectId, agt: AgentId, fil: FileId) -> Vec<Sample> {
+    let run = id(RunId::new, 4);
     vec![
         s(
             UploadFile {
@@ -25,13 +26,14 @@ pub(super) fn samples(prj: ProjectId, agt: AgentId, fil: FileId) -> Vec<Sample> 
             ReadPath {
                 project: prj,
                 path: "src/main.rs".into(),
-                from: FileFrom::Worktree { agent: agt },
+                from: FileFrom::Run { agent: agt, run },
                 offset: 0,
             },
             PathContent {
                 path: "src/main.rs".into(),
-                absolute: "/home/ada/fernleaf/.x100/worktrees/7xk4n5w1/src/main.rs".into(),
-                read_from: ReadFrom::Worktree { agent: agt },
+                absolute: "/home/ada/fernleaf/.x100/worktrees/0000000002-0000000004/src/main.rs"
+                    .into(),
+                read_from: ReadFrom::Run { agent: agt, run },
                 size: 13,
                 kind: x100_core::repo_file::FileKind::Text,
                 media_type: "text/plain".into(),

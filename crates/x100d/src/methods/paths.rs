@@ -45,6 +45,18 @@ fn place(s: &ProjectState, from: FileFrom) -> Result<Place, RpcError> {
                 .ok_or_else(|| not_found(format!("no agent {agent}")))?;
             Some(worktree_of(&git, s, agent))
         }
+        FileFrom::Run { agent, run } => {
+            let record = s
+                .run(run)
+                .filter(|r| r.run.agent == agent)
+                .ok_or_else(|| not_found(format!("no run {run} for agent {agent}")))?;
+            let exact = git.run_worktree_path(agent, run);
+            Some(if record.run.branched().is_some() || exact.is_dir() {
+                exact
+            } else {
+                git.worktree_path(agent)
+            })
+        }
     };
     let lead = s.project().map(|p| (p.lead, worktree_of(&git, s, p.lead)));
     let worktrees = s
@@ -74,10 +86,15 @@ pub async fn read(hub: &Hub, p: ReadPath) -> Result<PathContent, RpcError> {
 
 fn read_at(place: &Place, p: ReadPath) -> Result<PathContent, RpcError> {
     let rel = repo_file::relative(&p.path).map_err(|e| refused(e, &p.path))?;
-    let (Some(dir), FileFrom::Worktree { agent }) = (&place.worktree, p.from) else {
+    let Some(dir) = &place.worktree else {
         return read_main(place, rel, &p);
     };
-    match read_worktree(dir, agent, &rel, &p) {
+    let from = match p.from {
+        FileFrom::Worktree { agent } => ReadFrom::Worktree { agent },
+        FileFrom::Run { agent, run } => ReadFrom::Run { agent, run },
+        FileFrom::Main => unreachable!("main has no worktree"),
+    };
+    match read_worktree(dir, from, &rel, &p) {
         Err(gone) if gone.code == ErrorCode::NotFound && p.offset == 0 => {
             read_main(place, rel, &p).map_err(|_| gone)
         }
@@ -87,7 +104,7 @@ fn read_at(place: &Place, p: ReadPath) -> Result<PathContent, RpcError> {
 
 fn read_worktree(
     dir: &Path,
-    agent: AgentId,
+    from: ReadFrom,
     rel: &str,
     p: &ReadPath,
 ) -> Result<PathContent, RpcError> {
@@ -98,7 +115,6 @@ fn read_worktree(
     let paged = page(&rel, size, &head, p.offset, |at, len| {
         range(&mut file, at, len)
     })?;
-    let from = ReadFrom::Worktree { agent };
     Ok(content(rel, &real, from, size, paged))
 }
 
@@ -331,12 +347,13 @@ pub async fn find(hub: &Hub, p: FindPaths) -> Result<FoundPaths, RpcError> {
 }
 
 fn find_at(place: &Place, p: FindPaths) -> Result<FoundPaths, RpcError> {
+    let scoped = p.readable || matches!(p.from, FileFrom::Run { .. });
     let named: Vec<Option<FoundPath>> = p
         .paths
         .iter()
         .map(|path| {
-            if p.readable {
-                readable_path(place, p.from, path)
+            if scoped {
+                scoped_path(place, p.from, path, p.readable)
             } else {
                 named(place, p.from, path)
             }
@@ -360,45 +377,37 @@ fn find_at(place: &Place, p: FindPaths) -> Result<FoundPaths, RpcError> {
         .into_iter()
         .map(|f| {
             let f = f?;
-            if p.readable {
-                return match f.from {
-                    FileFrom::Worktree { .. } => Some(f),
-                    FileFrom::Main => match main.get(&f.path)? {
-                        Entry::File { .. } => Some(f),
-                        Entry::Link => {
-                            let path =
-                                main_file(&place.git, &head.as_ref()?.0, f.path.clone(), &f.path)
-                                    .ok()?;
-                            let path = preview_path(&path)?;
-                            Some(FoundPath { path, ..f })
-                        }
-                        _ => None,
-                    },
-                };
+            if f.from != FileFrom::Main {
+                return Some(f);
             }
-            let there = match f.from {
-                FileFrom::Main => {
-                    matches!(main.get(&f.path), Some(Entry::File { .. } | Entry::Link))
+            match main.get(&f.path) {
+                Some(Entry::File { .. }) => Some(f),
+                Some(Entry::Link) if p.readable => {
+                    let path =
+                        main_file(&place.git, &head.as_ref()?.0, f.path.clone(), &f.path).ok()?;
+                    let path = scoped_relative(&path, true)?;
+                    Some(FoundPath { path, ..f })
                 }
-                FileFrom::Worktree { .. } => true,
-            };
-            if there {
-                Some(f)
-            } else {
-                by_lead(place, f.path)
+                Some(Entry::Link) => Some(f),
+                _ if scoped => None,
+                _ => by_lead(place, f.path),
             }
         })
         .collect();
     Ok(FoundPaths { found })
 }
 
-fn preview_path(path: &str) -> Option<String> {
-    let path = repo_file::relative(path).ok()?;
+fn scoped_relative(path: &str, readable: bool) -> Option<String> {
+    let path = if readable {
+        repo_file::relative(path).ok()?
+    } else {
+        plain(path)?
+    };
     let first = path.split('/').next()?;
     (!first.eq_ignore_ascii_case(".x100")).then_some(path)
 }
 
-fn readable_path(place: &Place, from: FileFrom, asked: &str) -> Option<FoundPath> {
+fn scoped_path(place: &Place, from: FileFrom, asked: &str, readable: bool) -> Option<FoundPath> {
     let path = Path::new(asked);
     if let Some(dir) = &place.worktree
         && let Some(rel) = (if path.is_absolute() {
@@ -407,17 +416,26 @@ fn readable_path(place: &Place, from: FileFrom, asked: &str) -> Option<FoundPath
             Some(path)
         })
     {
-        let rel = preview_path(rel.to_str()?)?;
-        match in_worktree(dir, &rel, asked) {
-            Ok((path, _)) => {
-                return Some(FoundPath {
-                    path: preview_path(&path)?,
-                    from,
-                });
+        let rel = scoped_relative(rel.to_str()?, readable)?;
+        if readable {
+            match in_worktree(dir, &rel, asked) {
+                Ok((path, _)) => {
+                    return Some(FoundPath {
+                        path: scoped_relative(&path, true)?,
+                        from,
+                    });
+                }
+                Err(e) if e.code == ErrorCode::NotFound => {}
+                Err(_) => return None,
             }
-            Err(e) if e.code == ErrorCode::NotFound && !path.is_absolute() => {}
-            Err(_) => return None,
+        } else if dir.join(&rel).is_file() {
+            return Some(FoundPath { path: rel, from });
         }
+        let allow_main = !path.is_absolute() || matches!(from, FileFrom::Run { .. });
+        return allow_main.then_some(FoundPath {
+            path: rel,
+            from: FileFrom::Main,
+        });
     }
     let rel = if path.is_absolute() {
         path.strip_prefix(place.git.project_dir()).ok()?.to_str()?
@@ -425,7 +443,7 @@ fn readable_path(place: &Place, from: FileFrom, asked: &str) -> Option<FoundPath
         asked
     };
     Some(FoundPath {
-        path: preview_path(rel)?,
+        path: scoped_relative(rel, readable)?,
         from: FileFrom::Main,
     })
 }
