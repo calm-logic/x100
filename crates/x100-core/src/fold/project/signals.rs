@@ -70,6 +70,7 @@ impl ProjectState {
         let signals = self.signals_after(after).count();
         self.reflections.push(ReflectionRecord {
             reflection: r.clone(),
+            chat_resumed: None,
             seq: s.seq,
             at: s.at,
             after,

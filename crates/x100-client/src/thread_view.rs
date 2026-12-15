@@ -248,6 +248,19 @@ pub fn interleave_lead_chat(
     }
     posts.sort_by_key(|row| row.after);
     let written = draw_messages_where_written(&mut run_rows, &posts, lead, project);
+    let reflections = project.reflections();
+    if !reflections.is_empty() {
+        run_rows.retain(|row| {
+            if !matches!(row.item, Item::Message { .. }) {
+                return true;
+            }
+            let n = reflections.partition_point(|r| r.seq <= row.after);
+            n == 0
+                || reflections[n - 1]
+                    .chat_resumed
+                    .is_some_and(|at| at <= row.after)
+        });
+    }
     let mut merged = Vec::new();
     for post in posts {
         if written.contains(&post.key) {

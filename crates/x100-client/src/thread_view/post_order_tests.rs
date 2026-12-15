@@ -274,3 +274,62 @@ fn an_answer_whose_row_was_stored_late_stands_before_the_message_it_never_saw() 
     let shown = order(&interleave_lead_chat(rows, &lead, &project, false));
     assert_eq!(shown, ["Looking.", "Done.", &you, ""]);
 }
+
+#[test]
+fn the_chat_skips_private_run_text_through_a_reflections_end_and_resumes_after_reading_new_input() {
+    use x100_core::effort::Effort;
+    use x100_core::event::ProjectEvent;
+    use x100_core::party::{Actor, Party};
+    use x100_core::signal::{Reflection, Trigger};
+    let f = x100_core::testing::fernleaf();
+    let mut b = x100_core::testing::LogBuilder::after(f.log);
+    let lease = b
+        .state()
+        .live_leases()
+        .find(|r| r.run.agent == f.lead)
+        .unwrap()
+        .lease;
+    let task = b.open_delegated(
+        Party::Builder,
+        f.lead,
+        "Reflect",
+        "Check the last delivery",
+        Effort::High,
+    );
+    let at = b.now();
+    let mut rows = vec![said(b.state().seq().unwrap(), at, "Before")];
+    b.push(
+        Actor::Daemon,
+        ProjectEvent::ReflectionStarted(Reflection {
+            task,
+            trigger: Trigger::Schedule,
+        }),
+    );
+    rows.push(said(b.state().seq().unwrap(), at, "Private plan"));
+    b.report(lease, task, "Internal summary");
+    rows.push(said(b.state().seq().unwrap(), at, "Private ending"));
+    b.builder_says("What happened?", None);
+    rows.push(said(b.state().seq().unwrap(), at, "Still private"));
+    assert_eq!(
+        order(&interleave_lead_chat(
+            rows.clone(),
+            &View::default(),
+            b.state(),
+            false
+        )),
+        ["Before"]
+    );
+    b.turn(lease, 20, |b| {
+        rows.push(said(b.state().seq().unwrap(), at, "After"))
+    });
+    let replay = ProjectState::fold(&b.finish()).unwrap();
+    assert_eq!(
+        order(&interleave_lead_chat(
+            rows,
+            &View::default(),
+            &replay,
+            false
+        )),
+        ["Before", "After"]
+    );
+}

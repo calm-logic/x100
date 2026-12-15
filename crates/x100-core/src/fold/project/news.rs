@@ -115,6 +115,7 @@ impl ProjectState {
         if !self.is_lead(agent) {
             return;
         }
+        let before = self.lead_turn.news.len();
         let reflects = self.only_reflects(agent);
         for id in items {
             match self.told(agent, *id, reflects) {
@@ -128,6 +129,11 @@ impl ProjectState {
                 }
                 Told::Nothing => {}
             }
+        }
+        if self.lead_turn.news.len() > before
+            && let Some(last) = self.reflections.last_mut()
+        {
+            last.chat_resumed.get_or_insert(at);
         }
         if let Some(a) = self.agents.get(&agent) {
             self.lead_turn.private.retain(|i| a.items.contains_key(i));
