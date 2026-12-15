@@ -5,6 +5,8 @@
 # crates/x100-app/tests/screenshots.rs fails if a script starts x100-app without sourcing this.
 
 export X100_DESKTOP_NOTIFICATIONS=off
+XDG_CONFIG_HOME=$(mktemp -d "${TMPDIR:-/tmp}/x100-home.XXXXXX")
+export XDG_CONFIG_HOME XDG_DATA_HOME=$XDG_CONFIG_HOME/data
 
 # The programs a script starts: X100_BIN names their folder, else the build's debug folder.
 bin=${X100_BIN:-${CARGO_TARGET_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/target}/debug}
@@ -69,6 +71,11 @@ within() {
   exit 1
 }
 
+refuse() {
+  echo "$(basename "$0"): $1" >&2
+  exit 1
+}
+
 window() {
   local w
   for w in $(xwininfo -root -tree | grep '"x100' | awk '{print $1}'); do
@@ -85,18 +92,27 @@ shown() { [[ -n $(window) ]]; }
 app_shown() {
   within 240 "the app's window" shown
   settled
+  app_answers
   id=$(window)
+}
+
+app_answers() {
+  [[ -f $work/app.log ]] || refuse "the app's log is not at $work/app.log"
+  kill -0 "$app" 2>/dev/null || refuse "the app ended: $(tail -3 "$work/app.log")"
+  ! grep '^x100-app: ' "$work/app.log" >&2 || refuse "the app does not show this daemon"
 }
 
 grab() { xwd -root -silent -out "$work/$1.xwd"; }
 
 caret=400
+alike() { [[ -f $1 ]] && (($(cmp -l "$1" "$2" | wc -l) < caret)); }
+
 same() {
   grab settle
-  local changed=$caret
-  [[ -f $work/before.xwd ]] && changed=$(cmp -l "$work/before.xwd" "$work/settle.xwd" | wc -l)
+  local found=0
+  alike "$work/before.xwd" "$work/settle.xwd" || found=1
   mv "$work/settle.xwd" "$work/before.xwd"
-  ((changed < caret))
+  return "$found"
 }
 
 settled() {
@@ -106,9 +122,16 @@ settled() {
 
 drive() { python3 -I "$here/xtest.py" "$id" "$@"; }
 
+taken=()
 shot() {
+  local earlier
   settled
+  app_answers
   grab "$1"
+  for earlier in ${taken[@]+"${taken[@]}"}; do
+    ! alike "$work/$earlier.xwd" "$work/$1.xwd" || refuse "$1 shows the same as $earlier"
+  done
+  taken+=("$1")
   ffmpeg -loglevel error -y -i "$work/$1.xwd" "$out/$1.png"
   echo "captured $out/$1.png"
 }

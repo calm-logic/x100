@@ -57,3 +57,58 @@ fn lib_sh_turns_the_apps_notifications_off_and_the_app_honours_it() {
     assert!(!notifications_allowed(Some("off".as_ref())));
     assert!(notifications_allowed(None));
 }
+
+const TAKES_SHOTS: &str = r#"
+set -euo pipefail
+here=$1 work=$2 out=$2 app=$$
+. "$here/lib.sh"
+settled() { :; }
+grab() { printf '%s' "$next" >"$work/$1.xwd"; }
+ffmpeg() { : >"${!#}"; }
+"#;
+
+fn shots(then: &str) -> (bool, String, Vec<String>) {
+    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("screenshots");
+    let work = tempfile::tempdir().unwrap();
+    std::fs::write(work.path().join("app.log"), "INFO started\n").unwrap();
+    let ran = std::process::Command::new("bash")
+        .args(["-c", &format!("{TAKES_SHOTS}{then}"), "capture"])
+        .args([&here, work.path()])
+        .env("TMPDIR", work.path())
+        .output()
+        .expect("bash runs");
+    let mut taken: Vec<String> = std::fs::read_dir(work.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".png"))
+        .collect();
+    taken.sort();
+    let said = String::from_utf8_lossy(&ran.stderr).into_owned();
+    (ran.status.success(), said, taken)
+}
+
+#[test]
+fn a_shot_is_refused_when_it_repeats_one_or_the_app_does_not_show_the_daemon() {
+    let wide = "next=$(head -c 2000 /dev/zero | tr '\\0' a); shot one\n";
+    let other = "next=$(head -c 2000 /dev/zero | tr '\\0' b); shot two\n";
+    let (ok, said, taken) = shots(&format!("{wide}{other}"));
+    assert!(ok, "{said}");
+    assert_eq!(taken, ["one.png", "two.png"]);
+
+    let (ok, said, taken) = shots(&format!("{wide}{other}shot three\n"));
+    assert!(!ok);
+    assert!(said.contains("three shows the same as two"), "{said}");
+    assert_eq!(taken, ["one.png", "two.png"]);
+
+    let mismatch =
+        "echo 'x100-app: This x100 is build a and the daemon is build b' >>$work/app.log\n";
+    let (ok, said, taken) = shots(&format!("{mismatch}{wide}"));
+    assert!(!ok);
+    assert!(said.contains("does not show this daemon"), "{said}");
+    assert!(taken.is_empty(), "{taken:?}");
+
+    let (ok, said, taken) = shots(&format!("sleep 0 & app=$!; wait $app\n{wide}"));
+    assert!(!ok);
+    assert!(said.contains("the app ended"), "{said}");
+    assert!(taken.is_empty(), "{taken:?}");
+}

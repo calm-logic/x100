@@ -19,5 +19,11 @@ steps = [
 ]
 
 [[turn]]
+when = { input_contains = "Show the site" }
+steps = [
+  { text = "The page is up at http://127.0.0.1:SITE_PORT/ and reads its list from `data/rows.csv`.\n\n`Plant` holds one plant, and `catalogue()` builds the list:\n\n```rust\nlet items = catalogue();\n```" },
+]
+
+[[turn]]
 repeat = true
 steps = [{ text = "Noted." }]
