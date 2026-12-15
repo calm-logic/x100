@@ -234,6 +234,9 @@ Each item is tagged:
   a task or file opens its pane. The split restores the divider settings when there is room again, and
   switching panes keeps the draft. In a short window, the open alert and a tall composer can scroll
   independently.
+- **v1** The project picker keeps its search, Back control and keyboard shortcuts in view while the source
+  list scrolls if needed. Settings for every project puts search and categories above its settings in a
+  narrow window or at high zoom, with the settings scrolling below.
 - **later** Theming: accent colour, corner radius, sidebar side, density.
 
 ### Chat

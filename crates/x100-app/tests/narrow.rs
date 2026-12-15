@@ -122,15 +122,16 @@ fn builder_said(
     })
 }
 
+fn resize(vcx: &mut VisualTestContext, w: f32, h: f32, z: f32) {
+    vcx.simulate_resize(size(px(w), px(h)));
+    vcx.update(|_, cx| zoom::set(cx, z));
+    pump(vcx);
+}
+
 #[test]
 fn zoom_and_resize_keep_the_panes_and_question_reply_reachable() {
     let (mut run, client, project, asked) = three_questions();
     let (window, mut vcx) = run.open(client.clone());
-    let resize = |vcx: &mut VisualTestContext, w, h, z| {
-        vcx.simulate_resize(size(px(w), px(h)));
-        vcx.update(|_, cx| zoom::set(cx, z));
-        pump(vcx);
-    };
 
     resize(&mut vcx, 1400., 900., 1.);
     let composer = selected_composer(window, &vcx);
@@ -268,6 +269,101 @@ fn zoom_and_resize_keep_the_panes_and_question_reply_reachable() {
         ),
         Some(asked[1])
     );
+}
+
+#[test]
+fn the_project_picker_and_daemon_settings_fit_when_resized_and_zoomed() {
+    let mut run = Run::start();
+    run.cx = real_text();
+    let client = run.client();
+    let (_window, mut vcx) = run.open(client.clone());
+    for (w, h) in [(1400., 900.), (900., 560.)] {
+        for z in [1., 1.5, 2.] {
+            resize(&mut vcx, w, h, z);
+            if bounds(&mut vcx, "project-picker").is_none() {
+                click(&mut vcx, "new-project");
+            }
+            for control in [
+                "project-picker",
+                "picker-back",
+                "project-picker-input",
+                "project-picker-shortcuts",
+                "project-source-New project",
+                "project-source-Local folder",
+                "project-source-Repository",
+            ] {
+                in_window(&mut vcx, control);
+            }
+            inside(&mut vcx, "project-picker", "project-picker-shortcuts");
+            inside(
+                &mut vcx,
+                "project-picker-sources",
+                "project-source-New project",
+            );
+
+            vcx.simulate_input("repos");
+            vcx.simulate_keystrokes("enter");
+            pump(&mut vcx);
+            inside(&mut vcx, "project-picker-sources", "project-source-GitHub");
+            in_window(&mut vcx, "project-source-GitHub");
+            in_window(&mut vcx, "project-source-GitLab");
+            vcx.simulate_keystrokes("backspace");
+            pump(&mut vcx);
+            click(&mut vcx, "picker-back");
+            assert!(bounds(&mut vcx, "project-picker").is_none());
+
+            click(&mut vcx, "daemon-settings-open");
+            let nav = if w / z < 720. || h / z < 360. {
+                "daemon-settings-compact"
+            } else {
+                "daemon-settings-sidebar"
+            };
+            for control in [
+                nav,
+                "daemon-settings-modal",
+                "daemon-settings-search",
+                "daemon-settings-close",
+                "daemon-category-agents",
+                "daemon-category-app",
+            ] {
+                in_window(&mut vcx, control);
+            }
+            if nav == "daemon-settings-sidebar" {
+                click(&mut vcx, "daemon-settings-search");
+            }
+            vcx.simulate_input("desktop notifications");
+            pump(&mut vcx);
+            in_window(&mut vcx, "daemon-search-clear");
+            inside(
+                &mut vcx,
+                "daemon-settings-page",
+                "daemon-desktop_notifications-switch",
+            );
+            click(&mut vcx, "daemon-search-clear");
+            click(&mut vcx, "daemon-category-app");
+            inside(
+                &mut vcx,
+                "daemon-settings-page",
+                "daemon-desktop_notifications-switch",
+            );
+            if z == 2. {
+                vcx.simulate_keystrokes("escape");
+                pump(&mut vcx);
+            } else {
+                click(&mut vcx, "daemon-settings-close");
+            }
+            assert!(bounds(&mut vcx, "daemon-settings-modal").is_none());
+        }
+    }
+
+    click(&mut vcx, "new-project");
+    new_from_picker(&mut vcx, "Compact fixture");
+    assert!(client.with_state(|state| {
+        state
+            .projects
+            .values()
+            .any(|p| p.project().is_some_and(|p| p.name() == "Compact fixture"))
+    }));
 }
 
 #[test]

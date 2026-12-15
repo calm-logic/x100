@@ -4695,6 +4695,10 @@ The split clamps rendered columns to their minimum widths and keeps the divider 
 resize and zoom. Below 360 app pixels of height the alert and composer have separate scroll regions,
 leaving space for the lead's thread.
 
+The project picker bounds its panel to the viewport and scrolls only the choices. Moving the selection
+with the keyboard scrolls that choice into view. The daemon settings modal moves its category list above
+the settings on compact viewports and wraps the categories, leaving the settings page its own scroll area.
+
 `agents.steer` records the builder's message and its inbox delivery in one append under the project writer. For the project lead it is a message in the project's chat, with its history, `@` paths and question tracking.
 The recipient's next turn reads the message and its attachment references through its usual inbox path.
 GPUI has no radial gradient, blur or rounded clip, so the glass's inside
