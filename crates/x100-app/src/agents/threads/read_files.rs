@@ -126,11 +126,6 @@ impl ThreadPane {
                 })
             }
             FileRead::Upload(file) => self.upload_preview(file, cx),
-            FileRead::Evidence(evidence) => {
-                let file =
-                    session.project(self.project, |p, _| p.evidence(evidence)?.item.file)??;
-                self.upload_preview(file, cx)
-            }
         }
     }
 

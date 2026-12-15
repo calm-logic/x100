@@ -457,11 +457,21 @@ impl CodexRpc {
                 let exit = item["exitCode"].as_i64();
                 if status == "completed"
                     && exit == Some(0)
-                    && let Some([action]) = item["commandActions"].as_array().map(Vec::as_slice)
-                    && action["type"] == "read"
-                    && let Some(path) = action["path"].as_str()
+                    && let Some(actions) = item["commandActions"].as_array()
+                    && actions
+                        .iter()
+                        .all(|a| a["type"] == "read" && a["path"].is_string())
                 {
-                    self.show_file_read(&format!("{id}:read"), "read_file", path, fx);
+                    for (index, action) in actions.iter().enumerate() {
+                        if let Some(path) = action["path"].as_str() {
+                            self.show_file_read(
+                                &format!("{id}:read:{index}"),
+                                "read_file",
+                                path,
+                                fx,
+                            );
+                        }
+                    }
                 }
                 let output = item["aggregatedOutput"]
                     .as_str()
@@ -1078,7 +1088,7 @@ mod tests {
     }
 
     #[test]
-    fn only_completed_image_views_and_successful_single_read_actions_record_files() {
+    fn only_completed_image_views_and_successful_read_only_actions_record_files() {
         let mut rpc = rpc();
         let mut fx = Effects::default();
         let image = json!({ "type": "imageView", "id": "picture", "path": "/work/shot.png" });
@@ -1095,6 +1105,12 @@ mod tests {
         command["commandActions"] = json!([{ "type": "unknown", "command": "true" }, read]);
         rpc.on_item(&command, true, &mut fx);
         command["commandActions"] = json!([{ "type": "listFiles", "path": "/work" }]);
+        rpc.on_item(&command, true, &mut fx);
+        command["id"] = "two-reads".into();
+        command["commandActions"] = json!([
+            { "type": "read", "path": "/work/first.md" },
+            { "type": "read", "path": "/work/second.md" },
+        ]);
         rpc.on_item(&command, true, &mut fx);
         let tools: Vec<_> = fx
             .emit
@@ -1113,7 +1129,9 @@ mod tests {
             tools,
             [
                 ("view_image", "/work/shot.png"),
-                ("read_file", "/work/notes.md")
+                ("read_file", "/work/notes.md"),
+                ("read_file", "/work/first.md"),
+                ("read_file", "/work/second.md")
             ]
         );
         assert_eq!(
@@ -1122,7 +1140,7 @@ mod tests {
                 .filter(|out| matches!(out, ConnectionOutput::Placed { output, .. }
             if matches!(output.as_ref(), ConnectionOutput::ToolResult { is_error: false, .. })))
                 .count(),
-            2
+            4
         );
         rpc.on_item(
             &json!({ "type": "mcpToolCall", "id": "bad", "status": "completed",

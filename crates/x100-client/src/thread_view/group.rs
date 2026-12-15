@@ -1,5 +1,5 @@
 use serde_json::Value;
-use x100_core::id::{EvidenceId, FileId};
+use x100_core::id::FileId;
 use x100_core::thread::{ActionBlock, Step, Tool};
 use x100_core::time::Timestamp;
 
@@ -103,7 +103,8 @@ pub fn kind(tool: &str) -> Kind {
 }
 
 fn short_name(tool: &str) -> &str {
-    tool.rsplit("__").next().unwrap_or(tool)
+    tool.strip_prefix("mcp_x100_")
+        .unwrap_or_else(|| tool.rsplit("__").next().unwrap_or(tool))
 }
 
 impl Group {
@@ -248,7 +249,6 @@ impl Group {
 pub enum FileRead {
     Path { path: String, image: bool },
     Upload(FileId),
-    Evidence(EvidenceId),
 }
 
 fn file_read(part: &Part) -> Option<FileRead> {
@@ -267,13 +267,14 @@ fn file_read(part: &Part) -> Option<FileRead> {
         return None;
     }
     let name = tool.name.as_str();
-    if name == "mcp__x100__read_file" {
-        let id = tool.input.get("id")?.as_str()?.trim();
-        return id
+    if matches!(name, "mcp__x100__read_file" | "mcp_x100_read_file") {
+        return tool
+            .input
+            .get("file")?
+            .as_str()?
             .parse()
-            .map(FileRead::Upload)
-            .or_else(|_| id.parse().map(FileRead::Evidence))
-            .ok();
+            .ok()
+            .map(FileRead::Upload);
     }
     if name == "Read" && claude_read_skipped(output) {
         return None;
@@ -484,4 +485,50 @@ pub fn first_line(text: &str) -> String {
         .find(|l| !l.is_empty())
         .map(|l| one_line(l.trim_matches(['*', '#', '_', ' ']), 200))
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use x100_core::tool::ToolCall;
+
+    fn read(name: &str, input: Value) -> Part {
+        Part::Call {
+            outcome: None,
+            tool: Tool {
+                at: Timestamp::from_millis(42),
+                turn: Some(1),
+                call: name.to_owned(),
+                name: name.to_owned(),
+                input,
+                live: String::new(),
+                result: Some((String::new(), false)),
+            },
+        }
+    }
+
+    #[test]
+    fn agent_attachment_reads_use_the_agent_schema_across_providers() {
+        let file = FileId::from_u128(7);
+        let call = json!(ToolCall::ReadFile { file });
+        for name in ["mcp__x100__read_file", "mcp_x100_read_file"] {
+            let part = read(name, call["read_file"].clone());
+            assert_eq!(file_read(&part), Some(FileRead::Upload(file)));
+            assert_eq!(kind(name), Kind::Read);
+            assert_eq!(file_read(&read(name, json!({"id": file}))), None);
+        }
+    }
+
+    #[test]
+    fn a_repeated_path_counts_once_in_the_read_summary() {
+        let group = Group {
+            parts: vec![
+                read("Read", json!({"file_path": "one.png"})),
+                read("view_image", json!({"path": "one.png"})),
+                read("read_file", json!({"path": "two.txt"})),
+            ],
+        };
+        assert_eq!(group.summary(), "Read 2 files");
+    }
 }

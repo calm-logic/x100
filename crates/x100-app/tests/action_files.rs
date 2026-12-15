@@ -99,7 +99,9 @@ fn fixture() -> (Open, ThreadKey) {
         json!({ "AbsolutePath": dir.join("inline-guide.txt") }),
         ok,
     );
-    call("mcp__x100__read_file", json!({ "id": upload.id }), ok);
+    let agent_read = json!(x100_core::tool::ToolCall::ReadFile { file: upload.id });
+    call("mcp__x100__read_file", agent_read["read_file"].clone(), ok);
+    call("mcp_x100_read_file", agent_read["read_file"].clone(), ok);
     call(
         "Read",
         json!({ "file_path": "failed.txt" }),
