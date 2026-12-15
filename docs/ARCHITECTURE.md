@@ -4806,9 +4806,16 @@ goes to the lead as an ordinary message while an approval is on screen. MCP acce
 refusing both together and invalid numbers.
 
 Terminal sends resolve the target id and option label from one immutable project snapshot through
-`questions::terminal_answer`, which takes the card on screen. `questions::prepare` rejects a choice when its card has closed, before
-an app send takes the draft or its attachments. A plain question still accepts an attachment alone;
+`questions::terminal_answer`, which takes the card on screen. `questions::prepare` refuses a choice or typed text for
+a question that has closed, before an app send takes the draft or its attachments, and never drops the target or
+picks another. A plain question still accepts an attachment alone;
 a decision with options needs a choice or nonempty text. Numeric shortcuts require unmodified keys.
+
+A question takes one answer. A client's snapshot can be behind, so the daemon decides: `chat.send` checks the
+question inside the commit that writes the answer, under the project's writer lock. Of two clients that answer at
+once, the first writes its message and the other gets `wrong_state`, with nothing written. The check reads the
+folded reply, so it holds after a restart. A reply to any other message, and a message with no target, are taken as
+before, so a builder who wants to add to an answer sends an ordinary message.
 
 **The approval stack.** One list holds what waits for the builder to decide in the open project: held approvals,
 held merges and the lead's questions. `x100_client::stack::items` makes it from `waiting()`, in its order (oldest

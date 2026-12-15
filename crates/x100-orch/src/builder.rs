@@ -44,6 +44,21 @@ pub(crate) fn check_attachments(state: &ProjectState, files: &[FileId]) -> Resul
     }
 }
 
+fn check_reply(state: &ProjectState, to: Option<MessageId>) -> Result<(), Refused> {
+    let Some(to) = to else {
+        return Ok(());
+    };
+    let Some(original) = state.message(to) else {
+        return Err(Refused::NotFound("no such message to reply to".into()));
+    };
+    if original.message.is_builder_question() && original.reply.is_some() {
+        return Err(Refused::WrongState(
+            "this question has already been answered, so your answer was not sent".into(),
+        ));
+    }
+    Ok(())
+}
+
 fn lead(state: &ProjectState) -> Result<AgentId, Refused> {
     state
         .project()
@@ -142,8 +157,8 @@ pub(crate) fn send_chat(
         if let Err(e) = check_attachments(s, &attachments) {
             return refused(e);
         }
-        if in_reply_to.is_some_and(|m| s.message(m).is_none()) {
-            return refused(Refused::NotFound("no such message to reply to".into()));
+        if let Err(e) = check_reply(s, in_reply_to) {
+            return refused(e);
         }
         if let Some(wanted) = pick.as_ref().and_then(|p| p.model.as_ref()) {
             let allowed = s.project().is_some_and(|p| {

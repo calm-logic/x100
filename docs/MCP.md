@@ -149,6 +149,7 @@ Decision cards carry their header, question and numbered options in `inbox`. Ans
 `send {in_reply_to: "msg_…", choice: 1}` or `send {in_reply_to: "msg_…", message: "Another answer"}`.
 Choices start at one. Send one of `choice` and `message`; a choice records its option label and a typed
 card answer records `free-form: <text>`. With no explicit reply, the oldest open card is answered.
+A question takes one answer: `send` to one already answered fails and sends nothing.
 
 ### Direct task edits
 

@@ -272,6 +272,8 @@ Each item is tagged:
   Clicking a row or pressing its number sends its label as a reply to that question. Typing instead sends
   `free-form: <text>`. Cards show in the order they were asked, one at a time with a count, in the same
   stack as held actions (Settings, below), and fold to reveal the chat.
+  A question takes one answer. An answer to one that was already answered, from another window or client, is
+  refused and says so. It is never sent as an ordinary message.
   Plain questions still work. The terminal shows the same numbered choices; MCP `inbox` includes them and
   `send` accepts `choice` or `message` with `in_reply_to`. Each open card counts separately in waiting marks
   and notifications. The project lead and leads are instructed to ask one decision per card with a recommendation.

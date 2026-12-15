@@ -140,7 +140,10 @@ pub fn prepare(
         }
         return card.answer(choice, text).map(|body| (reply, body));
     }
-    if choice.is_some() {
+    let question = reply
+        .and_then(|id| p.message(id))
+        .is_some_and(|m| m.message.is_builder_question());
+    if question || choice.is_some() {
         return Err("This question has already been answered. Your draft is kept.".into());
     }
     Ok((reply, text.to_owned()))
@@ -152,12 +155,11 @@ pub fn terminal_answer(
     text: &str,
     has_attachments: bool,
 ) -> Result<(Option<MessageId>, String), String> {
-    let card = cards(p).into_iter().find(|c| Some(c.id) == shown);
-    let reply = card.as_ref().map(|c| c.id);
-    let choice = card
-        .filter(|c| !c.options.is_empty())
+    let choice = cards(p)
+        .into_iter()
+        .find(|c| Some(c.id) == shown && !c.options.is_empty())
         .and_then(|_| text.parse::<usize>().ok());
-    prepare(p, reply, choice, text, has_attachments)
+    prepare(p, shown, choice, text, has_attachments)
 }
 
 #[cfg(test)]
