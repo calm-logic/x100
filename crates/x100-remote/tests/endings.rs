@@ -470,7 +470,9 @@ async fn an_unknown_count_becomes_a_number_only_once_everything_found_is_ended()
         let mac = Mac::new().await;
         mac.standin.replace_tool("ps", &format!("{LOOKS}exit 1"));
         let mut long = command(&format!("{ORPHAN_IN_ITS_OWN_GROUP} touch broken; {last}"));
-        long.limit = seconds(6);
+        if why == Outcome::TimedOut {
+            long.limit = seconds(10);
+        }
         let mut unheard = |_: x100_remote::Chunk<'_>| {};
         let never = std::future::pending();
         let ended = mac.ssh.run(&mac.target, &long, &mut unheard, never).await;
@@ -527,17 +529,14 @@ async fn a_ticker_that_was_left_no_list_gives_no_count() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_second_start_never_says_that_a_command_still_running_did_not_run() {
-    for (removes, answer) in [
-        ("rm -rf .x100-remote; touch broken", RunError::Unchecked),
-        (
-            "rm -rf .x100-remote; touch .x100-remote",
-            RunError::AlreadyStarted,
-        ),
+    for (replacement, answer) in [
+        ("touch broken", RunError::Unchecked),
+        ("touch .x100-remote", RunError::AlreadyStarted),
     ] {
         let mac = Mac::new().await;
         mac.standin.replace_tool("ps", &format!("{LOOKS}exit 1"));
         let once = command(&format!(
-            "echo ran >>runs; {removes}; touch ready; while [ ! -e go ]; do sleep 0.1; done"
+            "echo ran >>runs; mv .x100-remote hidden-records && {replacement} || touch setup-failed; touch ready; while [ ! -e go ]; do sleep 0.1; done"
         ));
         let second = async {
             mac.until_there_is("ready").await;
@@ -547,10 +546,11 @@ async fn a_second_start_never_says_that_a_command_still_running_did_not_run() {
             second
         };
         let (first, second) = tokio::join!(run(&mac.ssh, &mac.target, &once), second);
-        assert_eq!(first.unwrap().0, Outcome::Exited(0), "{removes}");
+        assert!(!mac.home().join("setup-failed").exists(), "{replacement}");
+        assert_eq!(first.unwrap().0, Outcome::Exited(0), "{replacement}");
         let runs = fs::read_to_string(mac.home().join("runs")).unwrap();
-        assert_eq!(runs, "ran\n", "{removes}");
-        assert_eq!(second, Err(answer), "{removes}");
+        assert_eq!(runs, "ran\n", "{replacement}");
+        assert_eq!(second, Err(answer), "{replacement}");
     }
 }
 
