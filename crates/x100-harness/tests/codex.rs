@@ -198,8 +198,8 @@ async fn codex_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() {
 
     s.provider.reply(Reply::Freeform {
         name: "exec".into(),
-        input: "const r = await tools.mcp__x100__ping({ msg: \"hi\" }); text(JSON.stringify(r));"
-            .into(),
+        input: r#"if (typeof tools.image_gen__imagegen !== "undefined") throw Error("unexpected keyed image tool");
+            const r = await tools.mcp__x100__ping({ msg: "hi" }); text(JSON.stringify(r));"#.into(),
     });
     s.provider.reply(Reply::Text("Second turn.".into()));
     handle

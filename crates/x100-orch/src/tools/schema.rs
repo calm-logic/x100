@@ -77,6 +77,15 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ),
                 ("size", size()),
                 (
+                    "image_generation",
+                    json!({
+                        "type": "boolean",
+                        "description": "Set true for original image generation. Requires an allowed \
+                            Codex login even with Fix subagents. Waits for capacity. The agent \
+                            must check for `image_gen`."
+                    }),
+                ),
+                (
                     "models",
                     array(
                         model_choice(),

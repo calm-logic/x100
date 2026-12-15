@@ -112,7 +112,16 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
         .filter(|a| a.assignee == need.agent)
         .or(reviewed);
     let needs = rules::minimum_effort(assignment, range);
-    let mut ask = Ask::new(*world, project, range, needs, stops_at);
+    let mut ask = Ask::new(
+        *world,
+        project,
+        range,
+        needs,
+        stops_at,
+        world
+            .project
+            .image_assignment(need.agent, need.task, need.purpose),
+    );
     let list = assignment
         .filter(|_| reviewed.is_none())
         .map_or(&[][..], |a| &a.models);
@@ -185,8 +194,8 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
         Chosen::Pick
     });
     let model = need.pick.model.as_ref().filter(|_| picked);
-    let mut decision = allocate(ask, list, target, pick, reuse.as_ref(), &need.avoid)
-        .map_err(|why| not_offered(world, model, why))?;
+    let mut decision = allocate(&mut ask, list, target, pick, reuse.as_ref(), &need.avoid)
+        .map_err(|why| not_offered(&ask, model, why))?;
     if let Decision::Start {
         choice,
         ending: replaced,
@@ -207,18 +216,14 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
     Ok(decision)
 }
 
-fn not_offered(
-    world: &World,
-    model: Option<&ModelName>,
-    why: Vec<Incompatible>,
-) -> Vec<Incompatible> {
+fn not_offered(ask: &Ask, model: Option<&ModelName>, why: Vec<Incompatible>) -> Vec<Incompatible> {
     let Some(model) = model else {
         return why;
     };
-    let allowed = world.project.project().map(|p| &p.settings.allowed);
-    let offered = world.daemon.harnesses().any(|h| {
-        allowed.is_some_and(|a| a.contains(&h.id))
-            && world.installed.harnesses.contains(&h.id)
+    let offered = ask.world.daemon.harnesses().any(|h| {
+        ask.project.settings.allowed.contains(&h.id)
+            && ask.suitable(h)
+            && ask.world.installed.harnesses.contains(&h.id)
             && h.models.iter().any(|m| m.model == *model)
     });
     if offered {
@@ -303,7 +308,7 @@ struct OptionToRun<'a> {
 }
 
 fn allocate(
-    mut ask: Ask,
+    ask: &mut Ask,
     list: &[ModelChoice],
     target: Option<Tier>,
     pick: Option<Chosen>,
@@ -311,7 +316,7 @@ fn allocate(
     avoid: &BTreeSet<HarnessModel>,
 ) -> Result<Decision, Vec<Incompatible>> {
     if let Some(warm) = warm
-        && rules::effort(&ask, &warm.candidate).is_ok()
+        && rules::effort(ask, &warm.candidate).is_ok()
     {
         ask.budget().map_err(|why| vec![why])?;
         if list.is_empty()
@@ -331,9 +336,9 @@ fn allocate(
         let chosen = Chosen::List {
             entry: u32::try_from(i).unwrap_or(u32::MAX),
         };
-        let (mut options, no_level) = options(&ask, warm, None);
+        let (mut options, no_level) = options(ask, warm, None);
         options.retain(|o| entry.is(o.candidate.harness, o.candidate.model));
-        if let Ok(decision) = first_compatible(&ask, &options, no_level, avoid, |_| chosen) {
+        if let Ok(decision) = first_compatible(ask, &options, no_level, avoid, |_| chosen) {
             return Ok(decision);
         }
     }
@@ -341,7 +346,7 @@ fn allocate(
         ask.model = None;
         ask.effort = None;
     }
-    let (options, no_level) = options(&ask, warm, target);
+    let (options, no_level) = options(ask, warm, target);
     let chosen = |actual| match (target, pick) {
         (Some(target), _) => Chosen::Delegated {
             target,
@@ -352,9 +357,9 @@ fn allocate(
         (None, None) if !list.is_empty() => Chosen::PastList,
         (None, None) => Chosen::Router,
     };
-    let first = first_compatible(&ask, &options, no_level, avoid, chosen);
+    let first = first_compatible(ask, &options, no_level, avoid, chosen);
     if !avoid.is_empty() && first.is_err() {
-        return first_compatible(&ask, &options, no_level, &BTreeSet::new(), chosen);
+        return first_compatible(ask, &options, no_level, &BTreeSet::new(), chosen);
     }
     first
 }

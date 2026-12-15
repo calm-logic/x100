@@ -9,6 +9,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   pick for one worker. It survives replay and leaves a running turn alone. New tests cover the typed request,
   rejection before delivery, Auto, handoff, project and task limits, and Fix subagents. Only formatting and
   diff checks ran in this checkout. Integration and macOS verification are pending.
+- **Managed image delegation (2026-12-15).** The delegate tool and assignment carry an explicit image
+  requirement. The router waits for a compatible Codex login even with Fix subagents on. Fresh and resumed
+  agents get current guidance to check for the tool. Tests written cover a full login, a cheaper keyed
+  offer, ordinary fallback, refusal, session reuse and the Codex tool settings and requests. Cargo checks
+  and fixture regeneration are pending integration. Not verified on macOS.
 
 - **Steering a running Codex turn (2026-12-15).** Login and API connections send eligible inbox items with
   `turn/steer` during shell work. The desk shares delivery with the x100 tool path and leaves a held wait

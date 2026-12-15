@@ -202,6 +202,7 @@ fn ancestors_observe_and_comment_and_only_the_tasks_review_run_reviews() {
         task: under(epic, "Ship the handoff"),
         effort: Effort::High,
         priority: Default::default(),
+        image_generation: false,
         models: vec![],
         size: None,
     };
@@ -219,6 +220,7 @@ fn ancestors_observe_and_comment_and_only_the_tasks_review_run_reviews() {
         task: Delegated::Held(story),
         effort: Effort::High,
         priority: Default::default(),
+        image_generation: false,
         models: vec![],
         size: None,
     };
@@ -306,6 +308,7 @@ fn an_identical_report_retry_returns_what_was_recorded_and_a_different_one_says_
         task: under(s.f.site, "Add rate limits"),
         effort: Effort::Low,
         priority: Default::default(),
+        image_generation: false,
         models: vec![],
         size: None,
     };
@@ -489,6 +492,7 @@ fn delegating_a_raised_task_at_the_size_it_has_records_no_second_size() {
         task: Delegated::Raised(raised),
         effort: Effort::Low,
         priority: Default::default(),
+        image_generation: false,
         models: vec![],
         size,
     };
@@ -531,6 +535,7 @@ fn a_parent_is_inferred_only_when_one_candidate_remains_and_otherwise_listed() {
         task: new_task(title),
         effort: Effort::Low,
         priority: Default::default(),
+        image_generation: false,
         models: vec![],
         size: None,
     };

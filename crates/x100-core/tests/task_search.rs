@@ -155,6 +155,7 @@ fn sample() -> Log {
             parent_run: None,
             assignee: WORKER,
             effort: Effort::Medium,
+            image_generation: false,
             models: vec![],
             parent_tier: None,
             handed_from: None,

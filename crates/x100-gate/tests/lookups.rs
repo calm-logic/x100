@@ -240,6 +240,7 @@ impl Run {
             delegator: Party::Builder,
             assignee: agent,
             effort: Effort::Medium,
+            image_generation: false,
             models: vec![],
             parent_tier: None,
             handed_from: None,

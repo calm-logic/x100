@@ -38,6 +38,7 @@ pub(super) fn delegate(
     effort: Effort,
     priority: Priority,
     size: Option<Size>,
+    image_generation: bool,
     models: &[ModelChoice],
 ) -> Result<Plan, Refusal> {
     let me = at.id();
@@ -57,6 +58,13 @@ pub(super) fn delegate(
         None => new_id(at.ctx.clock, AgentId::new),
     };
     let mut assignment = Assignment::new(Party::Agent(me), assignee, range.clamp(effort));
+    if image_generation {
+        let (Some(daemon), Some(installed)) = (at.ctx.daemon, at.ctx.installed) else {
+            return Err("cannot verify an allowed Codex login for image generation".into());
+        };
+        crate::images::check(at.project, daemon, installed, assignment.effort)?;
+    }
+    assignment.image_generation = image_generation;
     assignment.models = super::team::validate_models(at, models, range)?;
     assignment.parent_tier = at.lease_tier();
     assignment.parent_run = at.lease_run();

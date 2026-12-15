@@ -183,6 +183,7 @@ fn task_search_shows_each_status_with_its_review_state() {
         },
         effort: x100_core::effort::Effort::Low,
         priority: Default::default(),
+        image_generation: false,
         models: vec![],
         size: None,
     };

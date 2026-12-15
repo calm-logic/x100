@@ -140,6 +140,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
                 parent_run: None,
                 assignee: lead,
                 effort: Effort::High,
+                image_generation: false,
                 models: vec![],
                 parent_tier: None,
                 handed_from: None,

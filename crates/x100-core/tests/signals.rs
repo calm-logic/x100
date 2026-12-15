@@ -871,6 +871,7 @@ fn the_builders_comment_on_an_upload_a_task_holds_steers_that_task() {
                 parent_run: None,
                 assignee: lead,
                 effort: Effort::High,
+                image_generation: false,
                 models: vec![],
                 parent_tier: None,
                 handed_from: None,

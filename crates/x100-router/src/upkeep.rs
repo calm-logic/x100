@@ -61,7 +61,16 @@ pub fn upkeep(world: &World, warm: &Warm) -> Upkeep {
         return Upkeep::End(RetireReason::AssignmentEnded);
     }
     let range = project.settings.effort;
-    let mut ask = Ask::new(*world, project, range, range.min(), Percent::ALL);
+    let mut ask = Ask::new(
+        *world,
+        project,
+        range,
+        range.min(),
+        Percent::ALL,
+        world
+            .project
+            .image_assignment(run.agent, run.task, run.purpose),
+    );
     let pick = pick_for(world.project, run.agent, run.purpose);
     ask.model = pick.model;
     ask.effort = pick.effort;
@@ -104,7 +113,16 @@ pub fn hand_off(world: &World, lease: Lease) -> Option<PlannedReason> {
         .or_else(|| world.project.current_task(run.agent))
         .and_then(|t| t.state.assignment());
     let needs = crate::rules::minimum_effort(assignment, range);
-    let mut ask = Ask::new(*world, project, range, needs, Percent::ALL);
+    let mut ask = Ask::new(
+        *world,
+        project,
+        range,
+        needs,
+        Percent::ALL,
+        world
+            .project
+            .image_assignment(run.agent, run.task, run.purpose),
+    );
     let listed =
         run.purpose != RunPurpose::Review && assignment.is_some_and(|a| !a.models.is_empty());
     if ask.apply_pick(run.agent, &pick, listed, None).is_err() {

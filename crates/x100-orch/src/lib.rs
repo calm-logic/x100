@@ -19,6 +19,7 @@ mod evidence;
 mod fleet;
 mod gate;
 mod ids;
+mod images;
 mod integrate;
 mod jobs;
 mod mcp;

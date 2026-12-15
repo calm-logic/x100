@@ -79,6 +79,7 @@ impl Log {
                     parent_run: None,
                     assignee,
                     effort: Effort::Medium,
+                    image_generation: false,
                     models: vec![],
                     parent_tier: None,
                     handed_from: None,

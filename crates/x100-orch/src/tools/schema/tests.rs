@@ -55,6 +55,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 },
                 effort: Effort::Medium,
                 priority: Default::default(),
+                image_generation: true,
                 models: vec![
                     x100_core::harness::ModelChoice {
                         harness: Some(x100_core::id::HarnessId::from_u128(1)),
@@ -75,6 +76,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 task: Delegated::Raised(task),
                 effort: Effort::Max,
                 priority: Default::default(),
+                image_generation: false,
                 models: vec![],
                 size: None,
             },
@@ -84,6 +86,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 task: Delegated::Raised(task),
                 effort: Effort::Low,
                 priority: Default::default(),
+                image_generation: false,
                 models: vec![],
                 size: None,
             },
@@ -93,6 +96,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 task: Delegated::Held(task),
                 effort: Effort::Medium,
                 priority: Default::default(),
+                image_generation: false,
                 models: vec![],
                 size: None,
             },

@@ -159,7 +159,8 @@ pub(crate) fn config_toml(provider: &Provider, spec: &ConnectionSpec) -> String 
     {
         toml.push_str(&format!("chatgpt_base_url = {}\n", toml_str(url)));
     }
-    toml.push_str("\n[features]\nimage_generation = true\n");
+    let images = matches!(provider, Provider::Login { .. });
+    toml.push_str(&format!("\n[features]\nimage_generation = {images}\n"));
     for feature in FEATURES_OFF {
         toml.push_str(&format!("{feature} = false\n"));
     }
@@ -354,7 +355,14 @@ mod quiet_tests {
                     "expected top-level key {key} in\n{toml}"
                 );
             }
-            if matches!(provider, super::Provider::Login { .. }) {
+            let login = matches!(provider, super::Provider::Login { .. });
+            assert_eq!(
+                parsed["features"]["image_generation"].as_bool(),
+                Some(login)
+            );
+            assert_eq!(parsed["features"]["multi_agent_v2"].as_bool(), Some(false));
+            assert_eq!(parsed["agents"]["enabled"].as_bool(), Some(false));
+            if login {
                 assert!(
                     parsed.contains_key("cli_auth_credentials_store"),
                     "expected top-level cli_auth_credentials_store in\n{toml}"

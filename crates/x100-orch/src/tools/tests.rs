@@ -85,6 +85,7 @@ impl Scene {
             merge_request: None,
             spec_texts: self.texts.as_ref(),
             daemon: None,
+            installed: None,
             suppress_comment_wake: false,
         };
         plan(&self.state, &ctx, call)
@@ -386,6 +387,7 @@ fn named(name: Option<&str>, title: &str, effort: Effort) -> ToolCall {
         task: new_task(title),
         effort,
         priority: Default::default(),
+        image_generation: false,
         models: vec![],
         size: None,
     }
@@ -618,6 +620,7 @@ fn a_raised_task_is_delegated_only_while_nobody_holds_it() {
         task: Delegated::Raised(task),
         effort: Effort::Low,
         priority: Default::default(),
+        image_generation: false,
         models: vec![],
         size: None,
     };
@@ -681,6 +684,7 @@ fn a_task_its_caller_holds_named_as_raised_is_handed_on_whole() {
         task: Delegated::Raised(task),
         effort: Effort::Low,
         priority: Default::default(),
+        image_generation: false,
         models: vec![],
         size: None,
     };
@@ -749,6 +753,7 @@ fn the_leads_raised_top_level_task_is_pending_with_it_and_no_call_starts_it() {
             },
             effort: Effort::Low,
             priority: Default::default(),
+            image_generation: false,
             models: vec![],
             size: None,
         },
@@ -1042,6 +1047,7 @@ fn a_review_run_changes_no_task_and_works_on_no_task_but_its_own() {
             effort: Effort::Low,
             priority: Default::default(),
             size: None,
+            image_generation: false,
             models: vec![],
         },
         ToolCall::Report {
@@ -1601,6 +1607,7 @@ fn delegate_takes_an_ordered_list_of_models_checked_against_what_is_allowed() {
             merge_request: None,
             spec_texts: None,
             daemon: Some(&daemon),
+            installed: None,
             suppress_comment_wake: false,
         };
         plan(&s.state, &ctx, call)
@@ -1616,6 +1623,7 @@ fn delegate_takes_an_ordered_list_of_models_checked_against_what_is_allowed() {
         task: new_task("A task"),
         effort: Effort::Medium,
         priority: Default::default(),
+        image_generation: false,
         models,
         size: None,
     };
@@ -1803,6 +1811,7 @@ fn first_class_codebases_environments_evidence_and_vault_scopes() {
         merge_request: None,
         spec_texts: None,
         daemon: Some(&daemon),
+        installed: None,
         suppress_comment_wake: false,
     };
     let listed = plan(&s.state, &ctx, &ToolCall::ListSecrets {}).expect("worker can list secrets");
@@ -1882,6 +1891,7 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
         task: under(epic, "Ship the waiting story"),
         effort: Effort::High,
         priority: Default::default(),
+        image_generation: false,
         models: vec![],
         size: None,
     };
@@ -1910,6 +1920,7 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
         task: Delegated::Held(story),
         effort: Effort::High,
         priority: Default::default(),
+        image_generation: false,
         models: vec![],
         size: None,
     };
@@ -2053,6 +2064,7 @@ fn a_task_delegated_is_pending_with_its_fresh_agent_and_the_reply_names_both() {
         task: new_task(title),
         effort: Effort::Low,
         priority,
+        image_generation: false,
         models: vec![],
         size: None,
     };
@@ -2131,6 +2143,7 @@ fn a_hand_on_that_names_the_size_the_task_has_is_accepted_and_another_is_refused
             task: under(epic, "Sized story"),
             effort: Effort::High,
             priority: Default::default(),
+            image_generation: false,
             models: vec![],
             size: Some(two),
         },
@@ -2150,6 +2163,7 @@ fn a_hand_on_that_names_the_size_the_task_has_is_accepted_and_another_is_refused
         task: Delegated::Held(story),
         effort: Effort::High,
         priority: Default::default(),
+        image_generation: false,
         models: vec![],
         size: Some(size),
     };

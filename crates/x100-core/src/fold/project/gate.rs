@@ -230,6 +230,7 @@ mod tests {
                 parent_run: None,
                 assignee: LEAD,
                 effort: Effort::Medium,
+                image_generation: false,
                 models: vec![],
                 parent_tier: None,
                 handed_from: None,

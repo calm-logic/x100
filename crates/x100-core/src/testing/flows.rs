@@ -239,6 +239,7 @@ impl LogBuilder {
             parent_run: None,
             assignee: to,
             effort: o.effort,
+            image_generation: false,
             models: o.models,
             parent_tier: o.parent_tier,
             handed_from: None,
@@ -522,6 +523,7 @@ fn delegate_call(name: &str, title: &str, ask: &str, effort: Effort) -> ToolCall
         },
         effort,
         priority: Default::default(),
+        image_generation: false,
         models: vec![],
         size: None,
     }

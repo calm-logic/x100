@@ -317,6 +317,7 @@ fn a_merge_and_a_tool_call_read_in_plain_words() {
             effort: x100_core::effort::Effort::Max,
             priority: Default::default(),
             size: None,
+            image_generation: false,
             models: vec![],
         },
     );

@@ -108,6 +108,7 @@ fn a_proposal_cites_signals_and_one_made_in_a_reflection_given_signals_must() {
             delegator: x100_core::party::Party::Builder,
             assignee: s.f.lead,
             effort: x100_core::effort::Effort::Medium,
+            image_generation: false,
             models: vec![],
             parent_tier: None,
             parent_run: None,
@@ -155,6 +156,7 @@ fn no_work_is_delegated_under_a_reflection() {
             delegator: x100_core::party::Party::Builder,
             assignee: s.f.lead,
             effort: x100_core::effort::Effort::Medium,
+            image_generation: false,
             models: vec![],
             parent_tier: None,
             parent_run: None,
@@ -197,6 +199,7 @@ fn no_work_is_delegated_under_a_reflection() {
         },
         effort: x100_core::effort::Effort::Low,
         priority: Default::default(),
+        image_generation: false,
         models: vec![],
         size: None,
     };

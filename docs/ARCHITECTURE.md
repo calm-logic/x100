@@ -853,6 +853,15 @@ project, so a run can be held to one model.
   and kept with the assignment (`Assignment::models`). The router starts the first entry every rule passes,
   passing over harness and model pairs that failed on the task. A spent account, a cool-off, a disallowed
   harness or a failure can move the task down the list.
+- **Original images.** `delegate.image_generation` defaults to false. When true, the desk checks for an
+  installed, unblocked Codex terminal login allowed by the project, with a model that meets the task's
+  effort in range or offers the model fixed by the builder. It explains a refusal before opening the task
+  or agent. It leaves temporary capacity checks to the router. `Assignment::image_generation` limits the
+  assignee's work to Codex logins for every choice, including warm reuse, list fallback and handoff.
+  Fix subagents still selects the model and uses the nearest effort offered on a login. A busy login
+  queues the work. The review runs independently and ordinary tasks retain their usual fallback.
+  Both fresh and resumed connections receive the current image guidance in their first turn. A login
+  makes generation possible only if the subagent finds the built-in `image_gen` tool.
 
 **decided (owner, 2026-11-29; one tier below the delegator by the owner's plan of record, 2026-12-05, section 18.1 point 1,
 and the owner's answer Q2, 2026-12-08)** With no eligible list entry, a child targets one tier below its

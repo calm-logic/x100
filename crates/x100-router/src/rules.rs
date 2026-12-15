@@ -3,7 +3,7 @@ use std::cmp::Reverse;
 use x100_core::capacity::Account;
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::fold::{Project, ProjectState};
-use x100_core::harness::{HarnessModel, Login, ModelName, ModelOffer, Tier};
+use x100_core::harness::{Harness, HarnessModel, Login, ModelName, ModelOffer, Tier};
 use x100_core::id::{AgentId, HarnessId, MachineId};
 use x100_core::money::{Money, Percent, Price};
 use x100_core::run::{Incompatible, RunPurpose};
@@ -107,13 +107,18 @@ pub fn pick_for(project: &ProjectState, agent: AgentId, purpose: RunPurpose) -> 
     })
 }
 
-fn levels_of(world: &World, model: &ModelName) -> Vec<Effort> {
-    let allowed = world.project.project().map(|p| &p.settings.allowed);
-    let mut levels: Vec<Effort> = world
+fn levels_of(ask: &Ask, model: Option<&ModelName>) -> Vec<Effort> {
+    let mut levels: Vec<Effort> = ask
+        .world
         .daemon
         .harnesses()
-        .filter(|h| allowed.is_some_and(|a| a.contains(&h.id)))
-        .flat_map(|h| h.models.iter().filter(|m| m.model == *model))
+        .filter(|h| ask.project.settings.allowed.contains(&h.id) && ask.suitable(h))
+        .filter(|h| !ask.image_generation || ask.world.daemon.is_blocked(h.id).is_none())
+        .flat_map(|h| {
+            h.models
+                .iter()
+                .filter(|m| model.is_none_or(|id| m.model == *id))
+        })
         .flat_map(|m| m.levels.iter().map(|(e, _)| *e))
         .collect();
     levels.sort();
@@ -121,17 +126,14 @@ fn levels_of(world: &World, model: &ModelName) -> Vec<Effort> {
     levels
 }
 
-fn offers(world: &World, model: &ModelName, effort: Effort) -> bool {
-    levels_of(world, model).contains(&effort)
+fn offers(ask: &Ask, effort: Effort) -> bool {
+    (!ask.image_generation && ask.model.is_none())
+        || levels_of(ask, ask.model.as_ref()).contains(&effort)
 }
 
-fn picked_model_effort(
-    world: &World,
-    model: &ModelName,
-    range: EffortRange,
-    needs: Effort,
-) -> Option<Effort> {
-    let levels = levels_of(world, model);
+fn picked_model_effort(ask: &Ask, model: &ModelName) -> Option<Effort> {
+    let levels = levels_of(ask, Some(model));
+    let (range, needs) = (ask.range, ask.needs);
     if levels.iter().any(|l| range.admits(*l, needs)) {
         return None;
     }
@@ -167,6 +169,7 @@ pub(crate) struct Ask<'a> {
     pub wider_than: Option<u64>,
     pub resumes: Option<crate::choose::Resumes>,
     pub delegates: bool,
+    pub image_generation: bool,
 }
 
 impl<'a> Ask<'a> {
@@ -176,6 +179,7 @@ impl<'a> Ask<'a> {
         range: EffortRange,
         needs: Effort,
         stops_at: Percent,
+        image_generation: bool,
     ) -> Self {
         Ask {
             world,
@@ -190,6 +194,7 @@ impl<'a> Ask<'a> {
             wider_than: None,
             resumes: None,
             delegates: false,
+            image_generation,
         }
     }
 
@@ -215,19 +220,20 @@ impl<'a> Ask<'a> {
         self.effort = pick.effort.or_else(|| {
             advisory
                 .map(|e| self.range.clamp(e.max(self.needs)))
-                .filter(|e| {
-                    self.model
-                        .as_ref()
-                        .is_none_or(|model| offers(&self.world, model, *e))
-                })
+                .filter(|e| offers(self, *e))
         });
         if !local
             && self.effort.is_none()
             && let Some(model) = &self.model
         {
-            self.effort = picked_model_effort(&self.world, model, self.range, self.needs);
+            self.effort = picked_model_effort(self, model);
         }
         Ok(pick.any())
+    }
+
+    pub fn suitable(&self, h: &Harness) -> bool {
+        !self.image_generation
+            || (h.is_codex_login() && self.world.installed.harnesses.contains(&h.id))
     }
 
     pub fn budget(&self) -> Result<(), Incompatible> {
@@ -267,7 +273,14 @@ pub(crate) fn effort(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
 }
 
 pub(crate) fn allowed(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
-    if ask.project.settings.allowed.contains(&c.harness) {
+    if ask.project.settings.allowed.contains(&c.harness)
+        && (!ask.image_generation
+            || ask
+                .world
+                .daemon
+                .harness(c.harness)
+                .is_some_and(|h| ask.suitable(h)))
+    {
         Ok(())
     } else {
         Err(Incompatible::NothingAllowed)
@@ -387,7 +400,7 @@ pub(crate) fn candidates<'a>(ask: &Ask<'a>) -> (Vec<Candidate<'a>>, bool) {
     let harnesses = world
         .daemon
         .harnesses()
-        .filter(|h| on_machine && installed.harnesses.contains(&h.id));
+        .filter(|h| on_machine && installed.harnesses.contains(&h.id) && ask.suitable(h));
     for h in harnesses {
         let account = Account::of(h);
         for offer in h.models.iter().filter(|m| match &ask.model {

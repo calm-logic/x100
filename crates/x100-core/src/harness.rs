@@ -191,6 +191,10 @@ pub struct Harness {
 }
 
 impl Harness {
+    pub fn is_codex_login(&self) -> bool {
+        self.kind == HarnessKind::CodexTerminal && self.login.is_some() && self.credential.is_none()
+    }
+
     pub fn is_configured(&self) -> bool {
         self.login.is_some()
             || self.credential.is_some()

@@ -41,6 +41,7 @@ fn every_tool_call_round_trips_inside_an_action() {
             task: Delegated::Raised(TaskId::from_u128(3)),
             effort: Effort::Low,
             priority: Default::default(),
+            image_generation: false,
             models: vec![
                 x100_core::harness::ModelChoice {
                     harness: Some(x100_core::id::HarnessId::from_u128(2)),
