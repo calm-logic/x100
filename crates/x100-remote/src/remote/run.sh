@@ -76,7 +76,7 @@ count_the_tick() {
   quiet=$((quiet + 1))
   if [ -e "$record/end" ]; then
     it_ends_by stopped
-  elif [ "$elapsed" -ge "$limit" ]; then
+  elif [ -n "$started" ] && [ "$elapsed" -ge "$limit" ]; then
     it_ends_by timeout
   elif [ "$quiet" -ge "$silence" ]; then
     it_ends_by link

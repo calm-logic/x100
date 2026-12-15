@@ -123,8 +123,12 @@ async fn a_login_shell_that_hangs_or_fails_costs_seconds_and_leaves_nothing() {
         "echo $$ >shell; sleep 300 & echo $! >child; wait\n",
     )
     .unwrap();
+    let mut short = command("echo hi");
+    short.limit = seconds(2);
     let started = Instant::now();
-    assert_eq!(stdout_of(&mac.ssh, &mac.target, "echo hi").await, "hi\n");
+    let (outcome, output) = run(&mac.ssh, &mac.target, &short).await.unwrap();
+    assert_eq!(outcome, Outcome::Exited(0));
+    assert_eq!(text_of(&output.stdout.bytes), "hi\n");
     assert!(started.elapsed() < Duration::from_secs(12));
     assert!(!is_alive(&mac.pid_in("child")));
     assert!(!is_alive(&mac.pid_in("shell")));

@@ -4042,6 +4042,8 @@ with `ps` that it leads its group, and the command is not started if it does not
   of those killed at once, the command goes on until it ends by itself, and the holder is gone an hour after that.
 - **Time** is the sum of what the clock moved between ticks, each at least 1 s and at most 10 s. Naps that run long do
   not stretch the limit, a clock that steps moves it by at most 10 s, and a machine that sleeps is charged 10 s for it.
+  The supervisor checks for a stop or lost link during login setup. It starts the command timer when the holder
+  announces that the command is starting.
 - **A stop pressed while the connection is still being made** does not cancel the start: the run starts there and is
   then ended, and a command that had not begun by then never does.
 - `find` says whether a run is over and how, still goes on, or is `Unknown`, which says that the command may have run. A
