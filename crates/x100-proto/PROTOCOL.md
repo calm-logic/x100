@@ -1992,11 +1992,11 @@ Errors: none
 
 ### `chat.send`
 
-Sends a message to the project lead, with files already uploaded attached. The builder talks to no one else. A message opens no task: the project lead answers it in the chat, adds it to work under way, or opens new work in the task tree. Each path the body names with `@` (`@/a/path`, `@~/a/path`, or quoted, `@"/a path"`) is granted read-write to every sandbox of the project as the message arrives, before the project lead's turn on it, and the answer and a notice in the chat say where each leads. One that does not exist, that is, holds or leads to a credential location, x100's own data or the project's own folder, or that is written without quotes and could be read as a longer path that exists too, is `rejected` naming why, and the message is not sent. `pick`, the model and effort the builder picked for the project lead, becomes the project's pick (`project.chat_pick`) from this message on, the project lead's only pin; an empty pick is Auto, and no `pick` leaves it as it is. With `fix_subagents` and a model, every other agent of the project runs on that model too, each at its own effort; left out, it is off. A model no allowed harness offers is `rejected`.
+Sends a message to the project lead, with files already uploaded attached. The builder talks to no one else. A message opens no task: the project lead answers it in the chat, adds it to work under way, or opens new work in the task tree. Each path the body names with `@` (`@/a/path`, `@~/a/path`, or quoted, `@"/a path"`) is granted read-write to every sandbox of the project as the message arrives, before the project lead's turn on it, and the answer and a notice in the chat say where each leads. One that does not exist, that is, holds or leads to a credential location, x100's own data or the project's own folder, or that is written without quotes and could be read as a longer path that exists too, is `rejected` naming why, and the message is not sent. `pick`, the model and effort the builder picked for the project lead, becomes the project's pick (`project.chat_pick`) from this message on, the project lead's only pin; an empty pick is Auto, and no `pick` leaves it as it is. With `fix_subagents` and a model, every other agent of the project runs on that model too, each at its own effort; left out, it is off. A model no allowed harness offers is `rejected`. A question of the project lead's takes one answer: with `in_reply_to` naming one already answered, it is `wrong_state` and the message is not sent.
 
 Params type `SendChat`, result type `ChatSent`.
 
-Errors: not_found, rejected
+Errors: not_found, wrong_state, rejected
 
 ```json params
 {
