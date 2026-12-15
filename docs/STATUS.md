@@ -17,6 +17,14 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     denied and formatting passed. No missing prerequisites. Clippy needed a clean rebuild of x100-core after changing
     branches. In the desktop, both choosing and typing answered Shipping alone, with Carrier still open after restart.
     Another client answering while the builder types can still redirect that draft. Not verified on macOS.
+- **Isolated pilot and Homebox fixtures (2026-12-15).** A checkout marker at the top of the machine's temporary
+  folder made the pilot reject its private suite fixture. The same test binary failed there and passed under
+  the tmpfs wrapper. The test now runs with that wrapper where available. Other hosts still need a temporary
+  folder outside a checkout. The pilot still checks the real path and refuses a suite under any checkout.
+  - One terminal run failed to select Host and key after disconnecting. A later event removes a row above that
+    choice. The test now checks that the row's credential is listed while connected and gone before selecting
+    the next option. The original timing was not captured. Both targeted tests, build, clippy and formatting
+    passed on WSL2. Not verified on macOS.
 - **App crash and file links (2026-12-15).** Seen in the owner's Windows app at 26388daf.
   - Scrolling an opened run closed the app: the scroll handler called back into the list that was calling it, and
     gpui panicked ("RefCell already borrowed", `list.rs:609`, read from the crash dump and reproduced by

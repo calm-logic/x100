@@ -97,6 +97,10 @@ test-group = "app"
 # Tests that only write to their own temporary folder run it on tmpfs where there is one. A test
 # that hands its folder to a sandbox, a browser or a daemon's disk-space floor stays on disk.
 [[profile.default.scripts]]
+filter = "package(x100-bench) & test(=pilot::tests::the_pilot_refuses_a_suite_an_agent_could_have_seen)"
+run-wrapper = "tmpfs"
+
+[[profile.default.scripts]]
 filter = """
   package(/^x100-(jobs|store|core|gate|skills|router|client|proto|orch|tui)$/) &
   not (package(x100-tui) & binary(=daemon_settings)) &
