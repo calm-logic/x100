@@ -659,6 +659,7 @@ impl App {
                         t.relist();
                     }
                     ui.log.reset();
+                    ui.files.look_again();
                     let id = ui.id;
                     self.sync_log_for(id);
                 }
@@ -677,8 +678,8 @@ impl App {
                         ui.dots.insert(tab);
                     }
                 }
-                if x100_client::file_links::may_bring_files(&changes.parts) {
-                    ui.files.forget_missing();
+                if x100_client::found_files::may_move_files(&changes.parts) {
+                    ui.files.look_again();
                 }
                 let id = ui.id;
                 if changes.parts.contains(&x100_core::fold::ProjectPart::Team) {

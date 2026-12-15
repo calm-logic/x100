@@ -1,7 +1,6 @@
-use std::collections::BTreeSet;
 use std::ops::Range;
 
-use x100_core::fold::{ProjectPart, ProjectState};
+use x100_core::fold::ProjectState;
 use x100_core::repo_file::CREDENTIAL_REFUSAL;
 use x100_proto::ReadFrom;
 
@@ -15,12 +14,6 @@ pub struct FileLink {
 }
 
 const SCHEMES: [&str; 4] = ["http:", "https:", "mailto:", "ftp:"];
-
-pub fn may_bring_files(parts: &BTreeSet<ProjectPart>) -> bool {
-    [ProjectPart::Chat, ProjectPart::Team, ProjectPart::Tasks]
-        .iter()
-        .any(|p| parts.contains(p))
-}
 
 pub fn is_web(target: &str) -> bool {
     target.split_once(':').is_some_and(|(scheme, _)| {

@@ -245,6 +245,87 @@ fn clicking_a_path_in_the_chat_opens_the_file_beside_it_at_the_line() {
     assert!(bounds(&mut o.vcx, "side-promote").is_none());
 }
 
+impl Open {
+    fn chat_target(&mut self, path: &str) -> Option<FileTarget> {
+        let (session, project) = (self.session(), self.project);
+        let link = x100_client::file_links::target(path).unwrap();
+        self.vcx.read(|cx| {
+            let s = session.read(cx);
+            match s.file_ref(project, FileFrom::Main, &link)? {
+                x100_app::markdown::Ref::Path(id) => s.file_target(id),
+                other => panic!("{other:?} is no path"),
+            }
+        })
+    }
+
+    fn say(&mut self, text: &str) {
+        self.run
+            .rt
+            .block_on(self.client.send_chat(self.project, text, vec![], None))
+            .unwrap();
+    }
+
+    fn wait_for_link(&mut self, path: &str, from: FileFrom) -> FileTarget {
+        for _ in 0..400 {
+            pump(&mut self.vcx);
+            if let Some(target) = self.chat_target(path)
+                && matches!(&target, FileTarget::Repo { found, .. } if found.from == from)
+            {
+                return target;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        panic!(
+            "{path} is not found at {from:?}: {:?}",
+            self.chat_target(path)
+        );
+    }
+
+    fn origin_of(&mut self, target: FileTarget) -> String {
+        let side = self.side();
+        side.update(&mut self.vcx, |s, cx| s.push(Entry::File(target), cx));
+        pump(&mut self.vcx);
+        let file = self.file();
+        let drawn = file.clone();
+        pump_until(&mut self.vcx, "the file is read", move |vcx| {
+            vcx.read(|cx| drawn.read(cx).loaded().is_some())
+        });
+        self.vcx
+            .read(|cx| file.read(cx).loaded().unwrap().origin.clone())
+    }
+}
+
+#[test]
+fn a_link_in_the_chat_opens_the_leads_own_file_and_follows_it_to_main() {
+    let mut o = opened();
+    let path = "src/gone.rs";
+    assert_eq!(o.chat_target(path), None, "it is nowhere yet");
+    o.run
+        .rt
+        .block_on(
+            o.client
+                .request(x100_proto::PauseProject { project: o.project }),
+        )
+        .unwrap();
+
+    let lead = o.client.project(o.project).unwrap().project().unwrap().lead;
+    let dir = o.run.rt.block_on(code_dir(&o.client, o.project));
+    let worktree = x100_store::Git::new(dir.clone()).worktree_path(lead);
+    std::fs::create_dir_all(worktree.join("src")).unwrap();
+    std::fs::write(worktree.join(path), "fn back() {}\n").unwrap();
+    o.say("Is it written?");
+    let target = o.wait_for_link(path, FileFrom::Worktree { agent: lead });
+    let origin = o.origin_of(target);
+    assert!(origin.contains("worktree"), "{origin}");
+
+    commit_files(&dir, &[(path, "fn back() {}\n")], "It lands");
+    std::fs::remove_dir_all(&worktree).unwrap();
+    o.say("Has it landed?");
+    let target = o.wait_for_link(path, FileFrom::Main);
+    let origin = o.origin_of(target);
+    assert!(origin.starts_with("main at "), "{origin}");
+}
+
 #[test]
 fn each_kind_of_file_gets_its_own_preview_and_a_credential_file_is_refused() {
     let mut o = opened();

@@ -315,8 +315,8 @@ Each item is tagged:
   paths a message names once, in one call, never on each frame. A path in the project lead's messages and in the
   lead chat is looked for at main; one in an agent's run is looked for in that agent's worktree first, then at
   main. What neither has is looked for in the project lead's worktree, so a file the lead has written but not
-  landed opens from the chat. A path that was not there is looked for again once the chat, the team or the
-  tasks change. Only an `http`, `https` or `mailto` link goes to the browser; a link to anything else that is not
+  landed opens from the chat. A path that was not there, or was only in a worktree, is looked for again when the
+  chat or the tasks change, so a link follows its file onto main. Only an `http`, `https` or `mailto` link goes to the browser; a link to anything else that is not
   a file of the project stays text. A message's attachments are links too. Each agent's guide asks it to link a
   file it names as `[name](path:line)`.
 - **v1 proposed (UI2)** A click on a file link opens it beside the chat, scrolled to its line, in a preview made
