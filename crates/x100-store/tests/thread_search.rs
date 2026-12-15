@@ -672,15 +672,11 @@ fn two_stream_non_leakage_keeps_run_chatter_out_of_task_and_lead_threads() {
         .log
         .append(
             Actor::Agent(f.lead),
-            ProjectEvent::MessageSent(x100_core::message::Message {
-                id: x100_core::id::MessageId::from_u128(91904),
-                route: x100_core::message::Route::LeadToBuilder,
-                body: "deliberate_lead_post_19_3".into(),
-                attachments: vec![],
-                in_reply_to: None,
-                question: None,
-                written: None,
-            }),
+            ProjectEvent::MessageSent(x100_core::message::Message::new(
+                x100_core::id::MessageId::from_u128(91904),
+                x100_core::message::Route::LeadToBuilder,
+                "deliberate_lead_post_19_3",
+            )),
         )
         .unwrap();
 

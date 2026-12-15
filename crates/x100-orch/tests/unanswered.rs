@@ -345,15 +345,11 @@ async fn a_message_no_turn_was_given_is_never_brought_up() {
         .append_all(vec![
             (
                 Actor::Builder,
-                ProjectEvent::MessageSent(Message {
-                    id: message,
-                    route: Route::BuilderToLead,
-                    body: "Thanks, that is all.".into(),
-                    attachments: vec![],
-                    in_reply_to: None,
-                    question: None,
-                    written: None,
-                }),
+                ProjectEvent::MessageSent(Message::new(
+                    message,
+                    Route::BuilderToLead,
+                    "Thanks, that is all.",
+                )),
             ),
             (
                 Actor::Daemon,

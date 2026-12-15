@@ -18,7 +18,7 @@ use x100_core::time::Timestamp;
 use x100_core::tool::{AgentOutcome, Delegated, JobRequest, Proposal, Recipient, TaskOp, ToolCall};
 
 use super::schema;
-use crate::tools::Tool;
+use crate::tools::{Tool, catalogue};
 
 fn agent(n: u128) -> AgentId {
     AgentId::from_u128(n)
@@ -817,11 +817,8 @@ fn descriptions(schema: &Value, out: &mut Vec<String>) {
 #[test]
 fn no_text_a_model_reads_about_its_tools_has_a_run_of_spaces_or_a_line_break() {
     let mut texts: Vec<(String, String)> = vec![
-        (
-            "STOP_HERE".into(),
-            crate::tools::catalogue::STOP_HERE.into(),
-        ),
-        ("ON_MAIN".into(), crate::tools::catalogue::ON_MAIN.into()),
+        ("STOP_HERE".into(), catalogue::STOP_HERE.into()),
+        ("ON_MAIN".into(), catalogue::ON_MAIN.into()),
     ];
     for tool in Tool::ALL {
         texts.push((tool.name().into(), tool.description().into()));

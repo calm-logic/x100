@@ -423,15 +423,11 @@ fn project_events() -> Vec<ProjectEvent> {
                 coverage: Vec::new(),
             }),
         },
-        P::MessageSent(Message {
-            id: MessageId::from_u128(1),
-            route: Route::LeadToBuilder,
-            body: "Which colour?".into(),
-            attachments: vec![],
-            in_reply_to: None,
-            question: None,
-            written: None,
-        }),
+        P::MessageSent(Message::new(
+            MessageId::from_u128(1),
+            Route::LeadToBuilder,
+            "Which colour?",
+        )),
         P::ChatPickSet(Some(x100_core::message::ChatPick {
             model: Some(ModelName("claude-opus-5-5".into())),
             effort: Some(Effort::High),

@@ -630,15 +630,11 @@ fn a_builders_message_is_handled_by_work_the_lead_opens_not_by_a_task_opened_for
     let message = MessageId::from_u128(60);
     let item = InboxItemId::from_u128(61);
     let lease = Lease::first(RunId::from_u128(62));
-    log.push(ProjectEvent::MessageSent(Message {
-        id: message,
-        route: Route::BuilderToLead,
-        body: "Add a chart.".into(),
-        attachments: vec![],
-        in_reply_to: None,
-        question: None,
-        written: None,
-    }));
+    log.push(ProjectEvent::MessageSent(Message::new(
+        message,
+        Route::BuilderToLead,
+        "Add a chart.",
+    )));
     log.push(ProjectEvent::Agent {
         agent: LEAD,
         event: AgentEvent::Delivered {
@@ -707,15 +703,11 @@ fn a_reflections_report_is_no_answer_to_the_builder() {
     let message = MessageId::from_u128(60);
     let item = InboxItemId::from_u128(61);
     let lease = Lease::first(RunId::from_u128(62));
-    log.push(ProjectEvent::MessageSent(Message {
-        id: message,
-        route: Route::BuilderToLead,
-        body: "Add a chart.".into(),
-        attachments: vec![],
-        in_reply_to: None,
-        question: None,
-        written: None,
-    }));
+    log.push(ProjectEvent::MessageSent(Message::new(
+        message,
+        Route::BuilderToLead,
+        "Add a chart.",
+    )));
     log.push(ProjectEvent::Agent {
         agent: LEAD,
         event: AgentEvent::Delivered {

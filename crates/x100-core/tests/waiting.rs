@@ -953,28 +953,20 @@ fn the_builders_own_task_given_up_waits_until_the_builder_writes_to_the_lead() {
     assert!(has(b.state(), gave_up), "{:?}", keys(b.state()));
     b.push(
         Actor::Agent(f.lead),
-        ProjectEvent::MessageSent(Message {
-            id: x100_core::id::MessageId::from_u128(90),
-            route: Route::LeadToBuilder,
-            body: "The brief stalled.".into(),
-            attachments: vec![],
-            in_reply_to: None,
-            question: None,
-            written: None,
-        }),
+        ProjectEvent::MessageSent(Message::new(
+            x100_core::id::MessageId::from_u128(90),
+            Route::LeadToBuilder,
+            "The brief stalled.",
+        )),
     );
     assert!(has(b.state(), gave_up));
     b.push(
         Actor::Builder,
-        ProjectEvent::MessageSent(Message {
-            id: x100_core::id::MessageId::from_u128(91),
-            route: Route::BuilderToLead,
-            body: "Start it over, smaller.".into(),
-            attachments: vec![],
-            in_reply_to: None,
-            question: None,
-            written: None,
-        }),
+        ProjectEvent::MessageSent(Message::new(
+            x100_core::id::MessageId::from_u128(91),
+            Route::BuilderToLead,
+            "Start it over, smaller.",
+        )),
     );
     assert!(!has(b.state(), gave_up), "{:?}", keys(b.state()));
 }
@@ -1104,15 +1096,11 @@ fn a_failed_report_waits_until_its_delegator_reviews_it() {
     );
     b.push(
         Actor::Builder,
-        ProjectEvent::MessageSent(Message {
-            id: x100_core::id::MessageId::from_u128(92),
-            route: Route::BuilderToLead,
-            body: "How is the API going?".into(),
-            attachments: vec![],
-            in_reply_to: None,
-            question: None,
-            written: None,
-        }),
+        ProjectEvent::MessageSent(Message::new(
+            x100_core::id::MessageId::from_u128(92),
+            Route::BuilderToLead,
+            "How is the API going?",
+        )),
     );
     assert!(has(b.state(), Key::GaveUp(f.api)), "{:?}", keys(b.state()));
     b.push(

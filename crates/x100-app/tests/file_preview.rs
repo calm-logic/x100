@@ -104,15 +104,11 @@ pub fn opened() -> Open {
     let lead = client.project(project).unwrap().project().unwrap().lead;
     let message = MessageId::from_u128(0x5ee);
     let sent = |id: u128, route: Route, body: &str| {
-        x100_core::event::ProjectEvent::MessageSent(x100_core::message::Message {
-            id: MessageId::from_u128(id),
+        x100_core::event::ProjectEvent::MessageSent(x100_core::message::Message::new(
+            MessageId::from_u128(id),
             route,
-            body: body.into(),
-            attachments: vec![],
-            in_reply_to: None,
-            question: None,
-            written: None,
-        })
+            body,
+        ))
     };
     run.seed_events(
         project,

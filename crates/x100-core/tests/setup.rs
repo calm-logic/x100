@@ -68,15 +68,7 @@ fn creation_records_the_name_and_lead_before_the_first_message() {
     let message = MessageId::from_u128(2);
     let (state, _) = fold(vec![
         created(),
-        ProjectEvent::MessageSent(Message {
-            id: message,
-            route: Route::BuilderToLead,
-            body: "hi".into(),
-            attachments: vec![],
-            in_reply_to: None,
-            question: None,
-            written: None,
-        }),
+        ProjectEvent::MessageSent(Message::new(message, Route::BuilderToLead, "hi")),
     ])
     .unwrap();
     let project = state.project().unwrap();

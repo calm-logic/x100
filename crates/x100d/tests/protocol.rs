@@ -232,15 +232,11 @@ async fn a_line_over_the_limit_is_refused_and_ends_the_connection() {
 }
 
 fn big(body: usize) -> ChatMessage {
-    ChatMessage {
-        id: x100_core::id::MessageId::from_u128(rand_id()),
-        route: Route::BuilderToLead,
-        body: "x".repeat(body),
-        attachments: vec![],
-        in_reply_to: None,
-        question: None,
-        written: None,
-    }
+    ChatMessage::new(
+        x100_core::id::MessageId::from_u128(rand_id()),
+        Route::BuilderToLead,
+        "x".repeat(body),
+    )
 }
 
 fn rand_id() -> u128 {

@@ -152,7 +152,7 @@ async fn the_leads_last_words_are_one_message_that_answers_the_builder_with_no_t
         "the message names the run's own rows"
     );
     let by = w.log().into_iter().find_map(|e| match &e.event {
-        ProjectEvent::MessageSent(m) if m.id == message.id => Some(e.by.clone()),
+        ProjectEvent::MessageSent(m) if m.id == message.id => Some(e.by),
         _ => None,
     });
     assert_eq!(by, Some(Actor::Agent(w.lead)));
@@ -190,7 +190,6 @@ async fn the_words_before_a_wait_reach_the_builder_and_no_other_agents_words_do(
     let w = world().await;
     w.send("Build the waitlist").await;
     w.settle().await;
-    let s = w.state();
     assert_eq!(
         bodies(&w),
         [

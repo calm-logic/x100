@@ -30,6 +30,18 @@ impl Written {
 }
 
 impl Message {
+    pub fn new(id: MessageId, route: Route, body: impl Into<String>) -> Message {
+        Message {
+            id,
+            route,
+            body: body.into(),
+            attachments: vec![],
+            in_reply_to: None,
+            question: None,
+            written: None,
+        }
+    }
+
     pub fn is_builder_question(&self) -> bool {
         self.route == Route::LeadToBuilder
             && (self.question.is_some() || (asks_in_words(&self.body) && !asks_nothing(&self.body)))

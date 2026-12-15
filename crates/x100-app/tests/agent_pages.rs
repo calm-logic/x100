@@ -431,15 +431,11 @@ fn a_run_link_drawn_in_a_lead_message_opens_its_run_beside_the_chat() {
         START + std::time::Duration::from_secs(3 * 3600),
         vec![(
             x100_core::party::Actor::Agent(p.project().unwrap().lead),
-            x100_core::event::ProjectEvent::MessageSent(x100_core::message::Message {
-                id: message,
-                route: Route::LeadToBuilder,
-                body: row.run.id.to_string(),
-                attachments: vec![],
-                in_reply_to: None,
-                question: None,
-                written: None,
-            }),
+            x100_core::event::ProjectEvent::MessageSent(x100_core::message::Message::new(
+                message,
+                Route::LeadToBuilder,
+                row.run.id.to_string(),
+            )),
         )],
     );
     o.client = o.run.client();
