@@ -893,10 +893,8 @@ impl Render for DaemonSettingsView {
                     .child(content),
             );
 
-        div()
-            .id("daemon-settings-backdrop")
+        crate::widgets::confined(div().id("daemon-settings-backdrop"), &self.focus)
             .debug_selector(|| "daemon-settings-backdrop".into())
-            .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                 if e.keystroke.key == "escape" {
                     this.close(cx);

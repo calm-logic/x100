@@ -14,7 +14,7 @@ use x100_core::fold::{Act, Key, ProjectPart};
 use x100_core::id::{ActionId, MessageId, ProjectId};
 use x100_proto::ErrorCode;
 
-use crate::chat::Composer;
+use crate::chat::{Composer, Press};
 use crate::notice::{self, Outcome};
 use crate::session::{Session, SessionEvent};
 use crate::tabs::MainPanel;
@@ -169,12 +169,20 @@ impl Dock {
         stack::shown(&self.items, self.shown).and_then(Item::approval)
     }
 
-    pub fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub fn key(
+        &mut self,
+        e: &KeyDownEvent,
+        press: Press,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let m = e.keystroke.modifiers;
-        if !m.alt || m.control || m.platform || m.shift || self.items.is_empty() {
+        if !m.alt || m.control || m.platform || m.shift {
             return false;
         }
         match e.keystroke.key.as_str() {
+            "y" | "n" if press == Press::Repeated => {}
+            _ if self.items.is_empty() => return false,
             "down" => self.step(1, cx),
             "up" => self.step(-1, cx),
             "y" => self.decide_by_key(Decision::Approved, window, cx),

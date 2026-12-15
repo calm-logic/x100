@@ -4,9 +4,9 @@ use std::rc::Rc;
 
 use crate::zoom::px;
 use gpui::{
-    Bounds, Context, CursorStyle, DispatchPhase, Div, Entity, FocusHandle, KeyDownEvent,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Role, StyleRefinement,
-    Subscription, Window, canvas, div, prelude::*, relative,
+    Bounds, Context, CursorStyle, DispatchPhase, Div, Entity, EntityId, FocusHandle, Focusable,
+    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Role,
+    StyleRefinement, Subscription, Window, canvas, div, prelude::*, relative,
 };
 use x100_client::Change;
 use x100_core::fold::ProjectPart;
@@ -36,6 +36,12 @@ struct Pending {
     tab: Option<crate::tabs::Tab>,
     agent: Option<x100_core::id::AgentId>,
     review: Option<x100_core::id::TaskId>,
+}
+
+struct Modal {
+    view: EntityId,
+    root: FocusHandle,
+    first: FocusHandle,
 }
 
 const MIN_SIDEBAR_WIDTH: f32 = 120.;
@@ -90,7 +96,7 @@ pub struct Shell {
     resizing_chat: Rc<Cell<bool>>,
     body_bounds: Rc<RefCell<Bounds<Pixels>>>,
     title: String,
-    focused_lightbox: Option<gpui::EntityId>,
+    focused_modal: Option<EntityId>,
     _subscription: Subscription,
 }
 
@@ -157,7 +163,7 @@ impl Shell {
             resizing_chat: Rc::new(Cell::new(false)),
             body_bounds: Rc::new(RefCell::new(Bounds::default())),
             title: String::new(),
-            focused_lightbox: None,
+            focused_modal: None,
             _subscription: subscription,
         }
     }
@@ -551,13 +557,6 @@ impl Render for Shell {
         }
 
         let lightbox = self.session.read(cx).lightbox();
-        let lightbox_id = lightbox.as_ref().map(Entity::entity_id);
-        if lightbox_id != self.focused_lightbox {
-            if let Some(lb) = &lightbox {
-                window.focus(&lb.read(cx).focus(), cx);
-            }
-            self.focused_lightbox = lightbox_id;
-        }
         let lightbox_open = lightbox.is_some();
         let drawn = selected.filter(|_| {
             self.started && show_main && !settings_open && !choosing_project && !lightbox_open
@@ -644,7 +643,7 @@ impl Render for Shell {
         let picker = choosing_project.then(|| {
             let session = self.session.clone();
             self.start
-                .get_or_insert_with(|| cx.new(|cx| StartView::new(session, window, cx)))
+                .get_or_insert_with(|| cx.new(|cx| StartView::new(session, cx)))
                 .clone()
         });
         let modal = settings_open.then(|| {
@@ -653,6 +652,27 @@ impl Render for Shell {
                 .get_or_insert_with(|| cx.new(|cx| DaemonSettingsView::new(session, shell, cx)))
                 .clone()
         });
+        let top = if let Some(lightbox) = &lightbox {
+            let root = lightbox.read(cx).focus();
+            Some(Modal {
+                view: lightbox.entity_id(),
+                first: root.clone(),
+                root,
+            })
+        } else if let Some(picker) = &picker {
+            Some(Modal {
+                view: picker.entity_id(),
+                first: picker.focus_handle(cx),
+                root: picker.read(cx).root(),
+            })
+        } else {
+            modal.as_ref().map(|settings| Modal {
+                view: settings.entity_id(),
+                first: settings.focus_handle(cx),
+                root: settings.focus_handle(cx),
+            })
+        };
+        self.keep_focus_in(top, window, cx);
 
         select::scope(
             div()
@@ -726,6 +746,19 @@ impl Render for Shell {
 }
 
 impl Shell {
+    fn keep_focus_in(&mut self, top: Option<Modal>, window: &mut Window, cx: &mut Context<Self>) {
+        let before = std::mem::replace(&mut self.focused_modal, top.as_ref().map(|m| m.view));
+        let Some(Modal { view, root, first }) = top else {
+            return;
+        };
+        let outside = window
+            .focused(cx)
+            .is_none_or(|f| f.is_rendered(window) && !root.contains(&f, window));
+        if before != Some(view) || outside {
+            window.focus(&first, cx);
+        }
+    }
+
     fn reveal_main(&mut self, project: ProjectId, cx: &mut Context<Self>) {
         if Some(project) == self.session.read(cx).selected() && self.pane != Pane::Main {
             self.pane = Pane::Main;

@@ -1091,7 +1091,10 @@ say whether its teams climb better than a lone agent or a team that never change
       Alt+Down move through the stack. Alt+Y and Alt+N do nothing while the card is folded. A digit chooses an option of the question on screen when the box to write
       in is empty (in the terminal interface an option number and Enter). In the app the box must also have the
       keyboard and hold no file, and a digit is ignored for one second after a card that came on screen by itself.
-      The second press of a double click decides and answers nothing.
+      The second press of a double click decides and answers nothing. In the app one press of Alt+Y, Alt+N or a digit
+      decides one item: a key held down does nothing more until it is let go, and a held digit is not typed either.
+    - In the app, while New project, Settings or a file opened large is over the chat, it has the keyboard. Tab and
+      Shift+Tab stay inside it, and Escape closes it whatever was last clicked in it.
     - A message the builder writes answers the question on screen. While an approval is on screen it goes to the
       project lead as an ordinary message and the approval stays held.
     - In the app a draft, its text and its files, keeps the question it was begun for. A line over the box names it:

@@ -15,7 +15,8 @@ use crate::tabs::{MainPanel, Tab};
 use crate::zoom::px;
 pub use composer::Composer;
 use gpui::{
-    AnyElement, Context, Entity, Subscription, WeakEntity, Window, div, prelude::*, relative,
+    AnyElement, Context, Entity, KeyDownEvent, KeyUpEvent, Subscription, WeakEntity, Window, div,
+    prelude::*, relative,
 };
 pub use model_picker::{ModelCatalog, ModelOption, ModelPicker, ModelSelection, ProviderGroup};
 pub use pick::{PickEvent, PickFrom, Picker};
@@ -45,6 +46,32 @@ pub(crate) fn has_card(p: &ProjectState, d: &x100_core::fold::DaemonState) -> bo
         .any(|w| x100_core::need::is_card(&w.kind))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Press {
+    Fresh,
+    Repeated,
+}
+
+#[derive(Default)]
+struct HeldKey(Option<String>);
+
+impl HeldKey {
+    fn press(&mut self, e: &KeyDownEvent) -> Press {
+        let before = self.0.replace(e.keystroke.key.clone());
+        if e.is_held || before == self.0 {
+            Press::Repeated
+        } else {
+            Press::Fresh
+        }
+    }
+
+    fn release(&mut self, e: &KeyUpEvent) {
+        if self.0.as_ref() == Some(&e.keystroke.key) {
+            self.0 = None;
+        }
+    }
+}
+
 pub struct ChatView {
     session: Entity<Session>,
     project: ProjectId,
@@ -52,6 +79,7 @@ pub struct ChatView {
     side: WeakEntity<SidePanel>,
     composer: Entity<Composer>,
     dock: Entity<Dock>,
+    held: HeldKey,
     thread: Option<Entity<ThreadPane>>,
     _thread: Vec<Subscription>,
     _subscription: Subscription,
@@ -83,6 +111,7 @@ impl ChatView {
             side,
             composer,
             dock,
+            held: HeldKey::default(),
             thread: None,
             _thread: Vec::new(),
             _subscription: subscription,
@@ -96,6 +125,17 @@ impl ChatView {
     }
     pub fn dock(&self) -> &Entity<Dock> {
         &self.dock
+    }
+
+    fn key_down(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let press = self.held.press(e);
+        let dock = self.dock.clone();
+        let composer = self.composer.clone();
+        if dock.update(cx, |dock, cx| dock.key(e, press, window, cx))
+            || composer.update(cx, |composer, cx| composer.key(e, press, window, cx))
+        {
+            cx.stop_propagation();
+        }
     }
 
     fn pane_event(&mut self, event: &PaneEvent, cx: &mut Context<Self>) {
@@ -191,11 +231,8 @@ impl Render for ChatView {
             .size_full()
             .flex()
             .flex_col()
-            .capture_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, window, cx| {
-                if this.dock.update(cx, |dock, cx| dock.key(e, window, cx)) {
-                    cx.stop_propagation();
-                }
-            }))
+            .capture_key_down(cx.listener(Self::key_down))
+            .capture_key_up(cx.listener(|this, e: &KeyUpEvent, _, _| this.held.release(e)))
             .child(
                 div()
                     .debug_selector(|| "chat-thread".into())

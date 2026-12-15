@@ -29,7 +29,10 @@ mod until;
 #[allow(unused_imports)]
 pub use until::{HUNG, until, until_while, working};
 
-use gpui::{Bounds, Modifiers, Pixels, TestAppContext, VisualTestContext, WindowHandle};
+use gpui::{
+    Bounds, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, Pixels, TestAppContext,
+    VisualTestContext, WindowHandle,
+};
 use x100_app::shell::Shell;
 use x100_client::{Client, Options};
 use x100_core::action::AskMeAbout;
@@ -682,6 +685,38 @@ pub fn leak(s: String) -> &'static str {
 
 pub fn bounds(vcx: &mut VisualTestContext, selector: &'static str) -> Option<Bounds<Pixels>> {
     vcx.debug_bounds(selector)
+}
+
+pub fn let_go(vcx: &mut VisualTestContext, key: &str) {
+    vcx.simulate_event(KeyUpEvent {
+        keystroke: Keystroke::parse(key).unwrap(),
+    });
+}
+
+pub fn press(vcx: &mut VisualTestContext, key: &str) {
+    vcx.simulate_keystrokes(key);
+    let_go(vcx, key);
+    pump(vcx);
+}
+
+pub fn repeat_marked_as_held(vcx: &mut VisualTestContext, key: &str) {
+    vcx.simulate_event(KeyDownEvent {
+        keystroke: Keystroke::parse(key).unwrap(),
+        is_held: true,
+        prefer_character_input: false,
+    });
+}
+
+pub fn keep_holding(vcx: &mut VisualTestContext, key: &str) {
+    for _ in 0..2 {
+        vcx.executor()
+            .advance_clock(x100_app::dock::DECIDE_AFTER * 2);
+        vcx.simulate_keystrokes(key);
+        repeat_marked_as_held(vcx, key);
+        pump(vcx);
+        std::thread::sleep(Duration::from_millis(200));
+        pump(vcx);
+    }
 }
 
 pub fn new_from_picker(vcx: &mut VisualTestContext, name: &str) {

@@ -116,6 +116,7 @@ struct PaintedLayout {
 pub struct TextInput {
     focus: FocusHandle,
     text: String,
+    revision: u64,
     selection: Range<usize>,
     selection_reversed: bool,
     marked: Option<Range<usize>>,
@@ -146,6 +147,7 @@ impl TextInput {
         Self {
             focus: cx.focus_handle().tab_stop(true),
             text: String::new(),
+            revision: 0,
             selection: 0..0,
             selection_reversed: false,
             marked: None,
@@ -167,6 +169,10 @@ impl TextInput {
 
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     pub fn cursor(&self) -> usize {
@@ -218,6 +224,7 @@ impl TextInput {
 
     pub fn set_text(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
         self.text = text.into();
+        self.revision += 1;
         let end = self.text.len();
         self.selection = end..end;
         self.selection_reversed = false;
@@ -230,6 +237,7 @@ impl TextInput {
         let start = select::clamp_char_boundary(&self.text, range.start);
         let end = select::clamp_char_boundary(&self.text, range.end);
         self.text.replace_range(start..end, new);
+        self.revision += 1;
         let at = start + new.len();
         self.selection = at..at;
         self.selection_reversed = false;

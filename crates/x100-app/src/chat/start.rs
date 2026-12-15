@@ -2,8 +2,8 @@ use std::time::Instant;
 
 use crate::zoom::px;
 use gpui::{
-    Context, Entity, Focusable, KeyDownEvent, Role, ScrollHandle, Subscription, Window, div,
-    prelude::*,
+    App, Context, Entity, FocusHandle, Focusable, KeyDownEvent, Role, ScrollHandle, Subscription,
+    Window, div, prelude::*,
 };
 use x100_client::project_picker::{Choice, ProjectPicker};
 
@@ -14,6 +14,7 @@ use crate::{theme, widgets};
 pub struct StartView {
     session: Entity<Session>,
     picker: ProjectPicker,
+    root: FocusHandle,
     input: Entity<TextInput>,
     sources_scroll: ScrollHandle,
     _changes: Subscription,
@@ -21,10 +22,15 @@ pub struct StartView {
     opening: Option<Instant>,
 }
 
+impl Focusable for StartView {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.input.focus_handle(cx)
+    }
+}
+
 impl StartView {
-    pub fn new(session: Entity<Session>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(session: Entity<Session>, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| TextInput::new("Search...", false, cx));
-        input.read(cx).focus_handle(cx).focus(window, cx);
         let changes = cx.subscribe(&input, |this: &mut Self, input, change, cx| {
             if *change == InputEvent::Changed {
                 this.picker.text = input.read(cx).text().to_owned();
@@ -54,11 +60,16 @@ impl StartView {
             opening,
             session,
             picker: Default::default(),
+            root: cx.focus_handle(),
             input,
             sources_scroll: ScrollHandle::new(),
             _changes: changes,
             available: (false, false),
         }
+    }
+
+    pub fn root(&self) -> FocusHandle {
+        self.root.clone()
     }
 
     fn refresh_connections(&mut self, cx: &mut Context<Self>) {
@@ -194,7 +205,7 @@ impl Render for StartView {
             .items_center()
             .justify_center();
         let (gh, gl) = self.available;
-        let panel = div()
+        let panel = widgets::confined(div(), &self.root)
             .debug_selector(|| "project-picker".into())
             .w(px(560.))
             .max_w_full()
