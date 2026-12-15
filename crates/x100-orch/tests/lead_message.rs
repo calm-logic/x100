@@ -521,6 +521,24 @@ async fn a_redo_that_says_the_same_again_sends_it_once() {
     w.orch.shutdown().await;
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_same_words_to_two_messages_are_two_answers() {
+    let w = world(&[
+        on("Make it blue.", &["{ sleep_ms = 700 }", &say("Done.")]),
+        on("Make it bold.", &[&say("Done.")]),
+    ])
+    .await;
+    let first = w.say("Make it blue.").await;
+    w.until("the first turn runs", |s| {
+        s.message(first).is_some_and(|m| m.answer == Answer::Read)
+    })
+    .await;
+    w.say("Make it bold.").await;
+    w.settle().await;
+    assert_eq!(bodies(&w), ["Done.", "Done."]);
+    w.orch.shutdown().await;
+}
+
 const REFLECTED: &str = r#"{ call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Nothing to change." } } }"#;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

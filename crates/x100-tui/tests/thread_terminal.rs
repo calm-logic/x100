@@ -93,6 +93,7 @@ fn world() -> (World, x100_core::id::AgentId, Lease) {
         item_id: format!("row-{pos}"),
         streaming: false,
         read_state: None,
+        after: x100_core::event::Seq(pos),
         body,
     };
     let rows = vec![

@@ -675,16 +675,19 @@ async fn a_crashed_connection_is_reaped_before_its_runs_next_lease_takes_its_mes
         failed,
         LeaseState::Failed(Failure::ProcessExited { code: Some(3) })
     );
-    let reply = client
+    let replies = client
         .wait_for(WAIT, |s| {
-            s.projects[&project]
+            let p = &s.projects[&project];
+            let said: Vec<String> = p
                 .messages()
-                .find(|m| m.message.route == Route::LeadToBuilder)
+                .filter(|m| m.message.route == Route::LeadToBuilder)
                 .map(|m| m.message.body.clone())
+                .collect();
+            (said.len() > 1).then_some(said)
         })
         .await
         .expect("the message went to the run's next lease");
-    assert_eq!(reply, "taken over");
+    assert_eq!(replies, ["falling over", "taken over"]);
     let second = client.with_state(|s| lead_lease(&s.projects[&project]).unwrap().lease);
     assert_eq!(
         second,

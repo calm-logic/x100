@@ -24,7 +24,7 @@ async fn a_message_the_lead_leaves_unanswered_brings_a_reminder_then_a_notice_in
     client
         .request(SendChat {
             project,
-            body: "TOOL".into(),
+            body: "SAY NOTHING".into(),
             attachments: vec![],
             in_reply_to: None,
             pick: None,
@@ -46,7 +46,7 @@ async fn a_message_the_lead_leaves_unanswered_brings_a_reminder_then_a_notice_in
         .expect("the chat tells the builder");
     assert_eq!(
         notice,
-        "The project lead ended its turns without answering \"TOOL\". Ask again, or see the Log for \
+        "The project lead ended its turns without answering \"SAY NOTHING\". Ask again, or see the Log for \
          what it did."
     );
     let page = client

@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::action;
+use crate::comment::Target;
 use crate::event::Seq;
 use crate::fold::Answer;
 use crate::id::{ActionId, AgentId, InboxItemId, MessageId};
@@ -18,11 +19,13 @@ pub(in crate::fold) struct LeadTurn {
     news: Vec<News>,
     waits: Vec<WaitCall>,
     private: BTreeSet<InboxItemId>,
+    answered: BTreeSet<InboxItemId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct News {
     read: Seq,
+    item: InboxItemId,
     builder: Vec<MessageId>,
 }
 
@@ -46,6 +49,8 @@ impl LeadTurn {
     }
 
     pub(super) fn answered(&mut self, written: Seq) {
+        let answered = self.news.iter().filter(|n| n.read <= written);
+        self.answered.extend(answered.map(|n| n.item));
         self.news.retain(|n| n.read > written);
     }
 
@@ -73,6 +78,12 @@ impl ProjectState {
             .iter()
             .any(|n| n.read <= written && Some(n.read) > waited)
             .then_some(written)
+    }
+
+    pub fn lead_answers_again(&self, written: Seq) -> bool {
+        let turn = &self.lead_turn;
+        let mut read = turn.news.iter().filter(|n| n.read <= written);
+        read.all(|n| turn.answered.contains(&n.item))
     }
 
     pub(super) fn lead_waits(&mut self, at: Seq, proposed: &action::Action) {
@@ -107,7 +118,11 @@ impl ProjectState {
         let reflects = self.only_reflects(agent);
         for id in items {
             match self.told(agent, *id, reflects) {
-                Told::News(builder) => self.lead_turn.news.push(News { read: at, builder }),
+                Told::News(builder) => self.lead_turn.news.push(News {
+                    read: at,
+                    item: *id,
+                    builder,
+                }),
                 Told::Private => {
                     self.lead_turn.private.insert(*id);
                 }
@@ -116,6 +131,7 @@ impl ProjectState {
         }
         if let Some(a) = self.agents.get(&agent) {
             self.lead_turn.private.retain(|i| a.items.contains_key(i));
+            self.lead_turn.answered.retain(|i| a.items.contains_key(i));
         }
     }
 
@@ -134,9 +150,34 @@ impl ProjectState {
                     ..
                 },
             ) => Told::Nothing,
-            Some(InboxItem::Task { task }) if self.reflection_of(*task).is_some() => Told::Private,
-            _ if reflects || self.lead_turn.private.contains(&id) => Told::Private,
-            _ => Told::News(Vec::new()),
+            Some(
+                InboxItem::Task { task }
+                | InboxItem::Report { task }
+                | InboxItem::Reviewed { task, .. }
+                | InboxItem::Raised { task }
+                | InboxItem::LookAgain { task, .. }
+                | InboxItem::Stopped { task }
+                | InboxItem::NotMerged { task, .. }
+                | InboxItem::CouldNotStart { task, .. }
+                | InboxItem::Comment {
+                    on: Target::Task(task),
+                    ..
+                },
+            ) if self.reflection_of(*task).is_none() => Told::News(Vec::new()),
+            Some(InboxItem::Comment {
+                on: Target::File(_),
+                ..
+            }) => Told::News(Vec::new()),
+            Some(
+                InboxItem::Message { .. }
+                | InboxItem::Decision { .. }
+                | InboxItem::Finished { .. }
+                | InboxItem::Job { .. }
+                | InboxItem::WaitEnded { .. }
+                | InboxItem::NoRoom { .. }
+                | InboxItem::Stuck { .. },
+            ) if !reflects && !self.lead_turn.private.contains(&id) => Told::News(Vec::new()),
+            Some(_) => Told::Private,
         }
     }
 

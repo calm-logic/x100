@@ -371,7 +371,7 @@ pub(crate) fn lead_said(
     let (items, texts): (Vec<String>, Vec<String>) =
         block.words.into_iter().map(|w| (w.row, w.text)).unzip();
     let body = texts.join("\n\n").trim().to_owned();
-    if is_the_last_message(state, &body) {
+    if state.lead_answers_again(after) && last_written(state) == Some(&body) {
         return None;
     }
     let written = Written {
@@ -399,12 +399,14 @@ fn is_sent(state: &ProjectState, run: RunId, block: &Block) -> bool {
         .any(|w| w.run == run && block.words.iter().any(|b| w.items.contains(&b.row)))
 }
 
-fn is_the_last_message(state: &ProjectState, body: &str) -> bool {
-    let last = match state.chat().last().map(|entry| &entry.item) {
-        Some(ChatItem::Message(m)) => state.message(*m),
+fn last_written(state: &ProjectState) -> Option<&String> {
+    let mut messages = state.chat().iter().rev().filter_map(|e| match &e.item {
+        ChatItem::Message(m) => state.message(*m),
         _ => None,
-    };
-    last.is_some_and(|m| m.message.written.is_some() && m.message.body == body)
+    });
+    messages
+        .find(|m| m.message.written.is_some())
+        .map(|m| &m.message.body)
 }
 
 pub(crate) fn steers_unread(
