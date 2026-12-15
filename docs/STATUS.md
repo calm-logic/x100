@@ -26,11 +26,12 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     memory of about 91 MB. Idle processor time does not change with the tabs. For the same 100 pointer moves it was
     1.5 to 2.5 s with no file tabs, 1.7 to 2.0 s with ten and 2.1 to 3.0 s with thirty: ten cost nothing that shows
     over the spread, and thirty may cost some. A release build was not measured.
-  - Checked by the builder on Linux under WSL2, a crate at a time: clippy with no warning on `x100-app`,
-    `x100-client` and `x100-preview`; `x100-client` 162 and `x100-tui` 99 tests; `x100-preview --features webkit` 11
-    tests, with the real WebKit helper on an X display of its own; and the `x100-app` test files this touches. The web
-    tab tests of the app use a fake helper, and `tabs-browser.png` shows the real one. `scripts/test.sh` was not run
-    by the builder. The Windows web view was only type-checked by the builder. Not verified on macOS.
+  - Checked by the builder on Linux under WSL2, a crate at a time: the locked workspace build and
+    clippy with no warning; `x100-client` 162 and `x100-tui` 99 tests; `x100-preview --features webkit` 11
+    tests, with the real WebKit helper on an X display of its own; and all 244 tests of `x100-app`, none passed over.
+    The web tab tests of the app use a fake helper, and `tabs-browser.png` shows the real one. Each behaviour of the
+    web tabs and the narrow strip was seen to fail its test with its code taken out; the review fixes of `260c14cb`
+    were not checked that way. `scripts/test.sh` was not run whole by the builder. The Windows web view was only type-checked by the builder. Not verified on macOS.
   - The helper's own tests need WebKitGTK and are run with
     `cargo nextest run -p x100-preview --features webkit`. The workspace build leaves them out, and CI
     builds and lints them without running them.
