@@ -577,29 +577,8 @@ impl Lightbox {
         let Some((target, _)) = items[*at].source.clone() else {
             return;
         };
-        self.full = Full::Loading;
-        let client = self.session.read(cx).client().clone();
-        self._load = Some(cx.spawn(async move |this, cx| {
-            let loaded = picture::load(
-                client,
-                target.clone(),
-                Resolution::Thumbnail,
-                cx.background_executor().clone(),
-            )
-            .await;
-            let _ = this.update(cx, |lb, cx| {
-                match loaded {
-                    Ok(thumbnail) => {
-                        lb.session
-                            .update(cx, |s, cx| s.replace_thumbnail(&target, &thumbnail, cx));
-                        lb.refresh(thumbnail, cx);
-                    }
-                    Err(message) => lb.full = Full::Failed(message),
-                }
-                cx.notify();
-            });
-        }));
-        cx.notify();
+        self.session
+            .update(cx, |s, cx| s.retry_thumbnail(&target, cx));
     }
 
     pub(crate) fn refresh(&mut self, thumbnail: Picture, cx: &mut Context<Self>) {
@@ -617,7 +596,7 @@ impl Lightbox {
         };
         let changed = items[index].source != thumbnail.source;
         items[index] = thumbnail;
-        if *at == index && (changed || !matches!(self.full, Full::Ready(..))) {
+        if *at == index && (changed || matches!(self.full, Full::Failed(_))) {
             self.load_current(cx);
             cx.notify();
         }
@@ -1163,14 +1142,15 @@ impl Render for Lightbox {
                 let at = *at;
                 let kind = *kind;
                 let absolute = absolute.clone();
-                let (picture, animated) = match &mut self.full {
+                if let Full::Ready(full, animation) = &mut self.full
+                    && animation.is_none()
+                    && let Some(gif) = &full.animated
+                {
+                    *animation = gif.clone().use_render_image(window, cx);
+                }
+                let (picture, animated) = match &self.full {
                     Full::Ready(full, animation) => {
-                        if animation.is_none()
-                            && let Some(gif) = &full.animated
-                        {
-                            *animation = gif.clone().use_render_image(window, cx);
-                        }
-                        (&*full, animation.clone().map(gpui::ImageSource::from))
+                        (full, animation.clone().map(gpui::ImageSource::from))
                     }
                     _ => (
                         &items[at],

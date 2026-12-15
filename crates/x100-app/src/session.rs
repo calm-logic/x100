@@ -101,6 +101,7 @@ struct Thumbnail {
     target: FileTarget,
     reads: HashMap<String, usize>,
     visible: bool,
+    priority: bool,
     loading: bool,
     pending: bool,
     failed: bool,
@@ -117,6 +118,7 @@ impl Pictures {
                     target: target.clone(),
                     reads: HashMap::new(),
                     visible: false,
+                    priority: false,
                     loading: false,
                     pending: true,
                     failed: false,
@@ -138,7 +140,8 @@ impl Pictures {
 
     fn plan(&mut self, mut release: impl FnMut(Picture)) -> Vec<FileTarget> {
         self.scheduled = false;
-        self.entries.sort_by_key(|e| (!e.loading, !e.visible));
+        self.entries
+            .sort_by_key(|e| (!e.loading, !e.priority, !e.visible));
         for entry in self.entries.drain(self.entries.len().min(THUMBNAILS)..) {
             if let Some(picture) = entry.picture {
                 release(picture);
@@ -147,7 +150,11 @@ impl Pictures {
         let mut slots = PARALLEL_LOADS - self.entries.iter().filter(|e| e.loading).count();
         let mut targets = Vec::new();
         for entry in &mut self.entries {
-            if std::mem::take(&mut entry.visible) && entry.pending && !entry.loading && slots > 0 {
+            if (std::mem::take(&mut entry.visible) || entry.priority)
+                && entry.pending
+                && !entry.loading
+                && slots > 0
+            {
                 slots -= 1;
                 entry.loading = true;
                 entry.pending = false;
@@ -167,6 +174,7 @@ impl Pictures {
         if entry.pending {
             return None;
         }
+        entry.priority = false;
         entry.failed = loaded.is_none();
         let thumbnail = loaded?;
         let old = entry.picture.replace(thumbnail.clone());
@@ -679,28 +687,17 @@ impl Session {
         self.pictures.request(target, read)
     }
 
-    pub(crate) fn replace_thumbnail(
-        &mut self,
-        target: &FileTarget,
-        picture: &Picture,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(entry) = self
+    pub(crate) fn retry_thumbnail(&mut self, target: &FileTarget, cx: &mut Context<Self>) {
+        self.thumbnail(target, None, cx);
+        if let Some(entry) = self
             .pictures
             .entries
             .iter_mut()
             .find(|e| &e.target == target)
-        else {
-            return;
-        };
-        if entry.loading || entry.pending {
-            return;
+        {
+            entry.priority = true;
+            entry.pending = true;
         }
-        entry.failed = false;
-        if let Some(old) = entry.picture.replace(picture.clone()) {
-            cx.drop_image(old.image, None);
-        }
-        cx.emit(SessionEvent::Preview);
     }
 
     fn load_thumbnails(&mut self, cx: &mut Context<Self>) {
@@ -722,6 +719,9 @@ impl Session {
                         if let Some(lb) = s.lightbox() {
                             cx.defer(move |cx| lb.update(cx, |lb, cx| lb.refresh(thumbnail, cx)));
                         }
+                    }
+                    if s.pictures.entries.iter().any(|e| e.priority && !e.loading) {
+                        s.load_thumbnails(cx);
                     }
                     cx.emit(SessionEvent::Preview);
                 });
