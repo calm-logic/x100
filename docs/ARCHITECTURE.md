@@ -4825,9 +4825,10 @@ A terminal `Draft` is the text, the files and `to`, the lead or one question. `t
 empty draft not empty, from `StackUi::on_screen`, which drawing the dock sets, so a question that closed or came up
 since the last draw cannot change it. `App::drafts` holds each project's `Drafts`, the open one and the refused ones
 that wait for the box to be empty, so a tab, Settings or another project on screen does not touch them. Enter moves
-the whole draft into the send and `Msg::Sent` returns it on an error. An upload belongs to the draft it was started
-in: it gives that draft a token, counts as part of it until it ends, and `Msg::Uploaded` finds the draft by project
-and token. If the draft was cleared, the file joins no other. `ClientError::refused` separates a
+the whole draft into the send and `Msg::Sent` returns it on an error. An upload belongs to the draft in which
+its path was asked for: `App::choose_file` gives that draft a token, the upload counts as part of it until it ends,
+and `Msg::Uploaded` finds the draft by project and token. A draft that came back while the path was typed waits
+again. If the draft was cleared, the file joins no other. `ClientError::refused` separates a
 daemon's refusal, after which nothing was written, from an error that leaves the outcome unknown.
 
 A file's bytes are stored and removed only under the project's writer lock, together with the event that names

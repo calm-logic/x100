@@ -614,22 +614,39 @@ fn a_file_that_arrives_in_another_project_stays_in_its_own() {
     assert!(text.contains("│For the other"), "{text}");
 }
 
-#[test]
-fn a_file_chosen_for_one_question_joins_no_refused_answer_to_another() {
+impl Asked {
+    fn refused_while_choosing(&mut self, path: &str, card: usize) {
+        self.screen.type_text("See @/no/such/path");
+        self.screen.press(KeyCode::Enter);
+        for _ in 0..card {
+            self.screen.alt(KeyCode::Down);
+        }
+        self.screen.ctrl('a');
+        self.screen.type_text(path);
+        self.told("Not sent: ");
+        self.screen.press(KeyCode::Enter);
+    }
+
+    fn shows_the_refused_answer(&mut self) {
+        let text = self.screen.text();
+        assert!(text.contains("│See @/no/such/path"), "{text}");
+        assert!(
+            text.contains(&format!("┌Answering: {}", self.cards[0].body)),
+            "{text}"
+        );
+        assert!(!text.contains("unsent"), "{text}");
+    }
+}
+
+fn a_chosen_file_joins_no_refused_answer(card: usize) {
     let mut a = Asked::new();
     let plan = a.file();
-    a.screen.type_text("See @/no/such/path");
-    a.screen.press(KeyCode::Enter);
-    a.screen.alt(KeyCode::Down);
-    a.screen.ctrl('a');
-    a.screen.type_text(&plan);
-    a.told("Not sent: ");
-    a.screen.press(KeyCode::Enter);
+    a.refused_while_choosing(&plan, card);
     let text = a
         .screen
         .wait_for("the file", |t| t.contains("Attached: [plan.txt]"));
     assert!(
-        text.contains(&format!("┌Answering: {}", a.cards[1].body)),
+        text.contains(&format!("┌Answering: {}", a.cards[card].body)),
         "{text}"
     );
     assert!(!text.contains("│See @/no/such/path"), "{text}");
@@ -640,27 +657,45 @@ fn a_file_chosen_for_one_question_joins_no_refused_answer_to_another() {
         .screen
         .wait_for("the refused answer", |t| t.contains("│See @/no/such/path"));
     assert!(!text.contains("Attached: "), "{text}");
-    a.sent(&[answer(&a.cards[1], "free-form: As in the plan")]);
-    assert_eq!(a.attached(a.cards[1].id), ["plan.txt"]);
+    a.sent(&[answer(&a.cards[card], "free-form: As in the plan")]);
+    assert_eq!(a.attached(a.cards[card].id), ["plan.txt"]);
+}
+
+#[test]
+fn a_file_chosen_for_one_question_joins_no_refused_answer_to_another() {
+    a_chosen_file_joins_no_refused_answer(1);
+}
+
+#[test]
+fn a_file_chosen_for_a_new_answer_joins_no_refused_one_to_the_same_question() {
+    a_chosen_file_joins_no_refused_answer(0);
 }
 
 #[test]
 fn a_refused_answer_is_back_when_the_file_chosen_for_another_question_fails() {
     let mut a = Asked::new();
+    a.refused_while_choosing("/no/such/file", 1);
+    a.told("/no/such/file: ");
+    a.shows_the_refused_answer();
+    a.sent(&[]);
+}
+
+#[test]
+fn a_refused_answer_is_back_when_the_text_typed_since_is_erased() {
+    let mut a = Asked::new();
     a.screen.type_text("See @/no/such/path");
     a.screen.press(KeyCode::Enter);
-    a.screen.alt(KeyCode::Down);
-    a.screen.ctrl('a');
-    a.screen.type_text("/no/such/file");
+    a.screen.type_text("Another thought");
     a.told("Not sent: ");
-    a.screen.press(KeyCode::Enter);
-    a.told("/no/such/file: ");
     let text = a.screen.text();
-    assert!(text.contains("│See @/no/such/path"), "{text}");
-    assert!(
-        text.contains(&format!("┌Answering: {}", a.cards[0].body)),
-        "{text}"
-    );
-    assert!(!text.contains("unsent"), "{text}");
+    assert!(text.contains("│Another thought"), "{text}");
+    assert!(text.contains("1 unsent"), "{text}");
+    a.screen.ctrl('u');
+    a.shows_the_refused_answer();
+    a.screen.press(KeyCode::Backspace);
+    a.shows_the_refused_answer();
+    a.screen.ctrl('o');
+    a.screen.tui.app.open_project(a.project);
+    a.shows_the_refused_answer();
     a.sent(&[]);
 }

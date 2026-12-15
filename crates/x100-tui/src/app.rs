@@ -80,7 +80,7 @@ pub struct Prompt {
 #[derive(Debug, Clone)]
 pub enum Then {
     NewProjectDir,
-    AttachPath(To),
+    AttachPath(To, u64),
     ProjectBudget,
     ProjectEffort,
     MaxDelegationDepth,

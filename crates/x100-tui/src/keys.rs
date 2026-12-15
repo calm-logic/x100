@@ -43,7 +43,7 @@ impl App {
             return;
         }
         let sends = key.code == KeyCode::Enter && !key.modifiers.contains(KeyModifiers::ALT);
-        if sends && self.just_came_back() {
+        if (sends || key.code == KeyCode::Backspace) && self.just_came_back() {
             return;
         }
         if let Some(d) = self.drafts_mut() {
@@ -378,10 +378,7 @@ impl App {
             KeyCode::Enter if drafts.open.is_empty() && drafts.sending > 0 => {}
             KeyCode::Enter if drafts.open.is_empty() => self.open_thread_row(),
             KeyCode::Enter if !key.modifiers.contains(KeyModifiers::ALT) => self.send_draft(),
-            KeyCode::Char('a') if ctrl => {
-                let to = self.addressee();
-                self.ask("File to attach (a path)", Then::AttachPath(to))
-            }
+            KeyCode::Char('a') if ctrl => self.choose_file(),
             KeyCode::Char('t') if ctrl => self.readdress(),
             KeyCode::Char('y') if ctrl => self.copy_selected(),
             KeyCode::Esc => self.clear_draft(),
