@@ -523,15 +523,22 @@ mod tests {
         let call = json!(ToolCall::ReadFile { file });
         for name in ["mcp__x100__read_file", "mcp_x100_read_file"] {
             let part = read(name, call["read_file"].clone());
-            assert_eq!(file_read(&part), Some(FileRead::Upload(file)));
+            assert_eq!(
+                file_read(&part, FileFrom::Main),
+                Some(FileRead::Upload(file))
+            );
             assert_eq!(kind(name), Kind::Read);
-            assert_eq!(file_read(&read(name, json!({"id": file}))), None);
+            assert_eq!(
+                file_read(&read(name, json!({"id": file})), FileFrom::Main),
+                None
+            );
         }
     }
 
     #[test]
     fn a_repeated_path_counts_once_in_the_read_summary() {
         let group = Group {
+            from: FileFrom::Main,
             parts: vec![
                 read("Read", json!({"file_path": "one.png"})),
                 read("view_image", json!({"path": "one.png"})),
