@@ -1,0 +1,191 @@
+{
+  "daemon": {
+    "cool_offs": 0,
+    "credentials": {},
+    "events": 4,
+    "harnesses": {
+      "hns_01M74XBRM0YGXVXA68EFC5CV4Y": {
+        "kind": {
+          "custom": {
+            "name": "fake-anthropic"
+          }
+        },
+        "models": [
+          "fake-small"
+        ],
+        "tiers": [
+          "mid"
+        ]
+      }
+    },
+    "jobs": {},
+    "machines": {
+      "mch_01M74XBRM0J2TAMHCNYMPBGJMH": {
+        "cap": 16,
+        "harnesses": 1,
+        "name": "local"
+      }
+    },
+    "projects": [
+      "prj_01M74XBRM0PCRN2FNQGE7GQ2BW"
+    ],
+    "settings": {
+      "accounts": [],
+      "build_cleanup_margin": 21474836480,
+      "build_memory_floor": 8589934592,
+      "build_output_cap": 32212254720,
+      "build_slots": 2,
+      "build_slots_dir": null,
+      "compact_at_context": 40,
+      "cool_off": {
+        "nanos": 0,
+        "secs": 600
+      },
+      "decision_threshold": 70,
+      "default_wait_deadline": {
+        "nanos": 0,
+        "secs": 86400
+      },
+      "desktop_notifications": true,
+      "disk_floor": 53687091200,
+      "github": null,
+      "gitlab": false,
+      "homebox": null,
+      "last_turn_limit": {
+        "nanos": 0,
+        "secs": 180
+      },
+      "lead_and_delegators_below": 97,
+      "limit_fallback": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "memory_floor": 2147483648,
+      "minimum_repeat": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "new_work_below": 90,
+      "projects_root": null,
+      "retire_after_age": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "retire_after_tasks": 10,
+      "retire_at_context": 50,
+      "run_without_sandbox": false,
+      "sandbox_programs": [],
+      "stall_timeout": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "start_pack_share": 50,
+      "stuck_connection_after": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "stuck_renudge_after": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "stuck_review_after": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "terminal_connections_per_login": 4,
+      "turns_without_progress": 1,
+      "upgrade_wait": {
+        "nanos": 0,
+        "secs": 1200
+      }
+    }
+  },
+  "projects": {
+    "prj_01M74XBRM0PCRN2FNQGE7GQ2BW": {
+      "actions": {},
+      "agents": {
+        "agt_01M74XBRM0J2GARJ0QS0677FAT": {
+          "connections": 1,
+          "cost": 0,
+          "name": "Lead",
+          "open_tasks": 0,
+          "parent": null,
+          "processes": [],
+          "skills": 0,
+          "state": "Planned",
+          "waits": 0
+        }
+      },
+      "chat": [],
+      "code_dir": "/work/test/threads",
+      "connections": {
+        "run_0000000000000000000000000B/1": {
+          "accepted": false,
+          "agent": "agt_01M74XBRM0J2GARJ0QS0677FAT",
+          "cost": 0,
+          "ended": false,
+          "harness": "hns_00000000000000000000000009",
+          "launched": false,
+          "model": "claude-sonnet-5-5",
+          "purpose": "work",
+          "session": false,
+          "state": "Starting",
+          "turns": 0,
+          "why": "wake"
+        }
+      },
+      "events": 5,
+      "files": {},
+      "grants": [],
+      "homebox": false,
+      "intent": "",
+      "jobs": {},
+      "lead": "agt_01M74XBRM0J2GARJ0QS0677FAT",
+      "messages": {},
+      "name": "threads",
+      "preview": null,
+      "reflections": [],
+      "repository": null,
+      "settings": {
+        "allowed": [
+          "hns_01M74XBRM0YGXVXA68EFC5CV4Y"
+        ],
+        "ask_me_about": "high_risk_only",
+        "budget": 100000000,
+        "effort": {
+          "max": "high",
+          "min": "low"
+        },
+        "max_delegation_depth": 4,
+        "max_open_children": 6,
+        "reflection": {
+          "after_accepted": true,
+          "every": "off"
+        },
+        "remote_repo": false,
+        "review": {
+          "check": null,
+          "merges": null
+        },
+        "sandbox": {
+          "build_room": null,
+          "env": {},
+          "show": []
+        },
+        "spec_dir": "specs",
+        "specs": true
+      },
+      "signals": {},
+      "skills": [],
+      "tasks": {},
+      "terminals": {
+        "run_0000000000000000000000000B/1": 1
+      },
+      "thread_items": {
+        "agt_01M74XBRM0J2GARJ0QS0677FAT": {
+          "text": 1
+        }
+      }
+    }
+  }
+}
