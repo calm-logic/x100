@@ -4823,12 +4823,16 @@ agents that names it, keep their `in_reply_to` and leave the question open.
 
 A terminal `Draft` is the text, the files and `to`, the lead or one question. `to` is set by the edit that makes an
 empty draft not empty, from `StackUi::on_screen`, which drawing the dock sets, so a question that closed or came up
-since the last draw cannot change it. Enter moves the whole draft into the send and `Msg::Sent` returns it on an
-error. `App::unsent` holds returned drafts by project until the box is empty. `ClientError::refused` separates a
+since the last draw cannot change it. `App::drafts` holds each project's `Drafts`, the open one and the refused ones
+that wait for the box to be empty, so a tab, Settings or another project on screen does not touch them. Enter moves
+the whole draft into the send and `Msg::Sent` returns it on an error. An upload belongs to the draft it was started
+in: it gives that draft a token, counts as part of it until it ends, and `Msg::Uploaded` finds the draft by project
+and token. If the draft was cleared, the file joins no other. `ClientError::refused` separates a
 daemon's refusal, after which nothing was written, from an error that leaves the outcome unknown.
 
-`files.upload` and `files.remove` run under the project's writer lock, blob and event together, so removing the
-last file with some content cannot take the blob from an upload of the same content. `files.remove` with
+A file's bytes are stored and removed only under the project's writer lock, together with the event that names
+them: `Writer::keep_bytes` and `drop_bytes`, for uploads, recordings and check output. So removing the last file
+with some content cannot take the bytes from another that is being added. `files.remove` with
 `unless_used` refuses a file that `ProjectState::file_in_use` finds named, which is how MCP `send` takes back the
 uploads of a message the daemon refused.
 

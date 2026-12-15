@@ -280,6 +280,8 @@ Each item is tagged:
   "Already answered" and Enter keeps the draft. Ctrl-T makes it the answer to the question on screen, or a plain
   message, and back. A refused send returns with its text and files, and waits its turn if the builder has begun
   another draft or left the project. Enter does nothing in the first second after a draft comes back.
+  Each project keeps its draft while the builder is in another project or in Settings. A file still uploading stays
+  with the draft it was chosen for; if that draft is cleared, the terminal says the file was not attached.
   Plain questions still work. The terminal shows the same numbered choices; MCP `inbox` includes them and
   `send` accepts `choice` or `message` with `in_reply_to`. Each open card counts separately in waiting marks
   and notifications. The project lead and leads are instructed to ask one decision per card with a recommendation.

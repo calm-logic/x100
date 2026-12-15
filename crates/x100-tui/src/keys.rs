@@ -3,7 +3,6 @@ use x100_client::team_view::RUN_STACK_DEPTH;
 use x100_core::thread::ThreadKey;
 
 use crate::app::{App, Prompt, RunUi, TABS, Tab, Then, Where};
-use crate::draft::Draft;
 use crate::input::Input;
 use crate::msg::Msg;
 use crate::page::Target;
@@ -47,8 +46,8 @@ impl App {
         if sends && self.just_came_back() {
             return;
         }
-        if let Some(ui) = self.project_ui_mut() {
-            ui.out.came_back = None;
+        if let Some(d) = self.drafts_mut() {
+            d.came_back = None;
         }
         self.notice = None;
         let stopping = std::mem::take(&mut self.stopping);
@@ -86,7 +85,7 @@ impl App {
             }
             Where::Project(ui) => match &mut ui.prompt {
                 Some(p) => p.input.insert_str(text),
-                None if ui.tab == Tab::Chat => ui.edit_draft(|d| d.input.insert_str(text)),
+                None if ui.tab == Tab::Chat => self.edit_draft(|d| d.input.insert_str(text)),
                 None => {}
             },
             Where::Daemon(ui) => {
@@ -153,11 +152,13 @@ impl App {
         if chat && self.stack_key(key) {
             return;
         }
+        let mentioning = chat
+            && self.drafts().is_some_and(|d| {
+                x100_client::paths::typed_mention(d.open.input.before_cursor()).is_some()
+            });
         let Where::Project(ui) = &mut self.at else {
             return;
         };
-        let mentioning =
-            chat && x100_client::paths::typed_mention(ui.draft.input.before_cursor()).is_some();
         match key.code {
             KeyCode::Char('h') if ui.tab == Tab::Log => {
                 ui.log.housekeeping = !ui.log.housekeeping;
@@ -370,35 +371,32 @@ impl App {
 
     fn key_chat(&mut self, key: KeyEvent) {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-        let Where::Project(ui) = &mut self.at else {
+        let Some(drafts) = self.drafts_mut() else {
             return;
         };
         match key.code {
-            KeyCode::Enter if ui.draft.is_empty() && ui.out.busy() => {}
-            KeyCode::Enter if ui.draft.is_empty() => self.open_thread_row(),
+            KeyCode::Enter if drafts.open.is_empty() && drafts.sending > 0 => {}
+            KeyCode::Enter if drafts.open.is_empty() => self.open_thread_row(),
             KeyCode::Enter if !key.modifiers.contains(KeyModifiers::ALT) => self.send_draft(),
             KeyCode::Char('a') if ctrl => {
-                let to = ui.addressee();
+                let to = self.addressee();
                 self.ask("File to attach (a path)", Then::AttachPath(to))
             }
-            KeyCode::Char('t') if ctrl => ui.readdress(),
+            KeyCode::Char('t') if ctrl => self.readdress(),
             KeyCode::Char('y') if ctrl => self.copy_selected(),
-            KeyCode::Esc => {
-                ui.draft = Draft::default();
-                self.bring_back();
-            }
+            KeyCode::Esc => self.clear_draft(),
             KeyCode::Char(_) if key.modifiers.contains(KeyModifiers::ALT) => self.card_key(key),
-            KeyCode::Up | KeyCode::Down if ui.draft.input.is_empty() => {
+            KeyCode::Up | KeyCode::Down if drafts.open.input.is_empty() => {
                 self.navigate(key);
             }
-            _ => ui.edit_draft(|d| _ = d.input.key(key)),
+            _ => self.edit_draft(|d| _ = d.input.key(key)),
         }
     }
 
     fn complete_mention(&mut self) {
         let Some(typed) = self
-            .project_ui()
-            .and_then(|ui| x100_client::paths::typed_mention(ui.draft.input.before_cursor()))
+            .drafts()
+            .and_then(|d| x100_client::paths::typed_mention(d.open.input.before_cursor()))
             .map(|t| (t.path.to_owned(), t.quoted, t.chars))
         else {
             return;
@@ -409,17 +407,15 @@ impl App {
         let Some(mention) = x100_core::access::mention(std::path::Path::new(&done.text)) else {
             return self.fail(format!("{} cannot be named with @", done.text));
         };
-        let Some(ui) = self.project_ui_mut() else {
+        let Some(input) = self.drafts_mut().map(|d| &mut d.open.input) else {
             return;
         };
         if quoted || mention.starts_with("@\"") {
             let file = matches!(done.candidates.as_slice(), [only] if !only.folder);
-            ui.draft
-                .input
-                .replace_before_cursor(chars, &format!("@\"{}", done.text));
-            ui.draft.input.close_quote(file);
+            input.replace_before_cursor(chars, &format!("@\"{}", done.text));
+            input.close_quote(file);
         } else {
-            ui.draft.input.replace_before_cursor(chars, &mention);
+            input.replace_before_cursor(chars, &mention);
         }
         match done.candidates.len() {
             0 => self.fail(format!("Nothing at {typed}")),

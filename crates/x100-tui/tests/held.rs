@@ -336,7 +336,7 @@ fn there_is_no_held_tab_and_a_and_d_type_letters_in_the_chat() {
     assert_eq!(Tab::from_name("Held"), None);
     screen.type_text("ad");
     assert_eq!(
-        screen.tui.app.project_ui().unwrap().draft.input.text(),
+        screen.tui.app.drafts().unwrap().open.input.text(),
         "ad",
         "the letters went into the input"
     );

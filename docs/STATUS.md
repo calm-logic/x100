@@ -5,6 +5,21 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Late files and shared bytes (2026-12-15).** Found in review of the change below.
+  - A file that finished uploading joined whatever draft was open in the terminal, so one chosen for a closed question
+    could go to the next. One that finished while Settings were open left sending refused for good, and a refused draft
+    was lost when the project was left. Drafts are now kept by project in `App::drafts`, and an upload finds its draft
+    by token.
+  - A recording and a check's output stored their bytes before taking the project's writer, so removing the last upload
+    with the same content in between left their file without bytes. Bytes are now stored and removed only under it.
+  - Tests: five new ones in `drafts` of `x100-tui` hold an upload open with a named pipe or refuse a send, and failed
+    on the old code; a sixth covers a file chosen for one question while an answer to another comes back. A seventh,
+    for that file failing to upload, and its one-line fix in `App::uploaded` were added after the runs below and have
+    not been compiled or run. Two in `x100-orch` `uploads` remove the upload while the other writer waits at the
+    lock, and failed with the old order.
+  - Checked on Linux under WSL2 only, not verified on macOS: all tests of `x100-tui`, the unit tests, `evidence` and
+    `merge_review` of `x100-orch`, `attachments` and `protocol` of `x100d`, the upload tests of `x100-mcp`, and clippy
+    on `x100-orch` and `x100-tui`.
 - **A draft keeps its question, and only the builder answers one (2026-12-15).** Found in review of the change below.
   - The fold took any message that named a question as its answer, so the lead's own follow-up or a message between
     agents closed it and the builder's answer was then refused. `Message::replies_to` now says what answers what.

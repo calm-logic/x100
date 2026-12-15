@@ -6,6 +6,7 @@ use ratatui::widgets::{Block, Borders, Paragraph};
 use x100_client::words;
 
 use crate::app::{App, Prompt, TABS, Tab, Where};
+use crate::draft::Drafts;
 use crate::input::Input;
 use crate::page::{ACCENT, BAD, BOLD, DIM, GOOD, Target, WARN, clip, wrap};
 use crate::pages::follows_end;
@@ -236,12 +237,12 @@ impl App {
             .and_then(|u| u.prompt.as_ref())
             .map_or(0, |p| wrap(&p.title, width).len() as u16 + 1);
         let chat = matches!(self.project_ui(), Some(u) if u.tab == Tab::Chat);
-        let input_height: u16 = if chat {
-            let ui = self.project_ui().expect("a project is open");
-            let (lines, _) = layout(&ui.draft.input, width.saturating_sub(2), false);
-            (lines.len() as u16 + 2).min(7) + u16::from(!ui.draft.files.is_empty())
-        } else {
-            0
+        let input_height: u16 = match self.drafts_mut().filter(|_| chat) {
+            Some(d) => {
+                let (lines, _) = layout(&d.open.input, width.saturating_sub(2), false);
+                (lines.len() as u16 + 2).min(7) + u16::from(d.open.attached().is_some())
+            }
+            None => 0,
         };
         let fixed = 3 + header.len() as u16 + input_height + prompt_height;
         let dock = if chat {
@@ -407,34 +408,26 @@ impl App {
 
     fn draw_input(&self, frame: &mut Frame, area: Rect) -> Position {
         let ui = self.project_ui().expect("a project is open");
+        let none = Drafts::default();
+        let drafts = self.drafts().unwrap_or(&none);
         let mut area = area;
-        if !ui.draft.files.is_empty() {
-            let names = ui
-                .draft
-                .files
-                .iter()
-                .map(|f| format!("[{}]", f.name))
-                .collect::<Vec<_>>()
-                .join(" ");
+        if let Some(attached) = drafts.open.attached() {
             frame.render_widget(
-                Paragraph::new(Line::styled(
-                    clip(&format!("Attached: {names}"), area.width as usize),
-                    DIM,
-                )),
+                Paragraph::new(Line::styled(clip(&attached, area.width as usize), DIM)),
                 Rect { height: 1, ..area },
             );
             area.y += 1;
             area.height = area.height.saturating_sub(1);
         }
         let (lines, (cx, cy)) = layout(
-            &ui.draft.input,
+            &drafts.open.input,
             (area.width as usize).saturating_sub(2),
             false,
         );
         let title = crate::draft::title(
             self.client.project(ui.id).as_ref(),
-            ui.addressee(),
-            self.unsent(ui.id),
+            self.addressee(),
+            drafts.waiting.len(),
             (area.width as usize).saturating_sub(2),
         );
         let block = Block::default()

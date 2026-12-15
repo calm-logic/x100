@@ -7,7 +7,7 @@ use x100_core::fold::ProjectPart;
 use x100_core::id::{AgentId, CredentialRef, ProjectId};
 use x100_core::spec::{SpecList, SpecText};
 
-use crate::draft::{Draft, Outgoing, To};
+use crate::draft::{Drafts, To};
 use crate::input::Input;
 use crate::logfeed::{CATCH_UP, LogFeed, PAGE, Read};
 use crate::msg::Msg;
@@ -175,8 +175,6 @@ pub struct ProjectUi {
     pub held: HashMap<Tab, (usize, crate::page::Target)>,
     pub off: HashMap<Tab, usize>,
     pub dots: BTreeSet<Tab>,
-    pub draft: Draft,
-    pub out: Outgoing,
     pub specs: SpecsUi,
     pub leases: bool,
     pub runs: Vec<RunUi>,
@@ -205,8 +203,6 @@ impl ProjectUi {
             held: HashMap::new(),
             off: HashMap::new(),
             dots: BTreeSet::new(),
-            draft: Draft::default(),
-            out: Outgoing::default(),
             specs: SpecsUi::default(),
             leases: false,
             runs: Vec::new(),
@@ -283,7 +279,7 @@ pub struct App {
     pub roadmaps: HashMap<ProjectId, x100_client::roadmap::Folding>,
     pub collapsed: HashMap<ProjectId, BTreeSet<x100_core::id::RunId>>,
     pub copies: Vec<String>,
-    pub(crate) unsent: Vec<(ProjectId, Draft)>,
+    pub(crate) drafts: HashMap<ProjectId, Drafts>,
     pub clock: std::sync::Arc<dyn x100_core::time::Clock>,
 }
 
@@ -313,7 +309,7 @@ impl App {
             roadmaps: HashMap::new(),
             collapsed: HashMap::new(),
             copies: Vec::new(),
-            unsent: Vec::new(),
+            drafts: HashMap::new(),
             clock: std::sync::Arc::new(crate::clock::WallClock),
         };
         app.refresh_open();
@@ -350,7 +346,7 @@ impl App {
     pub fn open_project(&mut self, id: ProjectId) {
         let ui = ProjectUi::new(id, Tab::Chat);
         self.at = Where::Project(Box::new(ui));
-        self.bring_back();
+        self.reopen_drafts();
         self.ensure_lead();
         self.saved();
         self.sync_log_for(id);
@@ -515,9 +511,9 @@ impl App {
             }
             Msg::Uploaded {
                 project,
-                to,
+                draft,
                 result,
-            } => self.uploaded(project, to, result),
+            } => self.uploaded(project, draft, result),
             Msg::Log {
                 project,
                 read,
