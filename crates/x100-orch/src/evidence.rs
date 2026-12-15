@@ -39,14 +39,12 @@ pub(crate) async fn finish(
         None => Err("this daemon cannot record evidence".into()),
     };
     blocking(move || {
+        let w = ctx.writer();
         let stored = made.and_then(|recording| {
-            ctx.store
-                .files
-                .put(&recording.gif)
+            w.keep_bytes(&recording.gif)
                 .map(|hash| (recording, hash))
                 .map_err(|e| format!("the recording could not be stored: {e}"))
         });
-        let w = ctx.writer();
         let agent = action.agent;
         let mut events = Vec::new();
         let result = match stored {

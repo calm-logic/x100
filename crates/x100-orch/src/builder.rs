@@ -566,11 +566,7 @@ pub(crate) fn review(
 mod tests {
     use std::sync::Arc;
 
-    use x100_core::id::ProjectId;
     use x100_core::testing::{Fernleaf, fernleaf};
-    use x100_core::time::FakeClock;
-    use x100_jobs::Scheduler;
-    use x100_store::ProjectStore;
 
     use super::*;
 
@@ -585,23 +581,8 @@ mod tests {
         fn new() -> Desk {
             let mut f = fernleaf();
             let dir = tempfile::tempdir().unwrap();
-            let clock: Arc<dyn Clock> = Arc::new(FakeClock::new(f.log[0].at));
-            let store = ProjectStore::open(dir.path(), Arc::clone(&clock)).unwrap();
-            let daemon = x100_store::open_daemon_log(dir.path(), Arc::clone(&clock)).unwrap();
-            let jobs = Scheduler::new(store.log.clone(), Arc::clone(&clock));
-            let history = std::mem::take(&mut f.log)
-                .into_iter()
-                .map(|e| (e.by, e.event))
-                .collect();
-            store.log.commit_with_items(history, vec![]).unwrap();
-            let ctx = ProjectCtx::new(
-                ProjectId::from_u128(1),
-                store,
-                dir.path().to_path_buf(),
-                clock,
-                Arc::new(x100_core::settings::DaemonSettings::default),
-                jobs,
-            );
+            let ctx = ProjectCtx::holding(dir.path(), std::mem::take(&mut f.log));
+            let daemon = x100_store::open_daemon_log(dir.path(), Arc::clone(&ctx.clock)).unwrap();
             Desk {
                 f,
                 ctx,
