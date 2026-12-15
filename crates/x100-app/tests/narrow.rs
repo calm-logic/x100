@@ -2,8 +2,8 @@ mod common;
 
 use common::*;
 use gpui::{
-    Bounds, KeyUpEvent, Keystroke, Modifiers, MouseButton, Pixels, ScrollDelta, ScrollEvent,
-    VisualTestContext, point, px, size,
+    Bounds, Modifiers, MouseButton, Pixels, ScrollDelta, ScrollEvent, VisualTestContext, point, px,
+    size,
 };
 use x100_app::found::FileTarget;
 use x100_app::tabs::Tab;
@@ -176,11 +176,7 @@ fn zoom_and_resize_keep_the_panes_and_question_reply_reachable() {
     click(&mut vcx, "pane-projects");
     vcx.simulate_keystrokes("tab");
     pump(&mut vcx);
-    vcx.simulate_keystrokes("enter");
-    vcx.simulate_event(KeyUpEvent {
-        keystroke: Keystroke::parse("enter").unwrap(),
-    });
-    pump(&mut vcx);
+    press(&mut vcx, "enter");
     in_window(&mut vcx, "chat-panel");
     click(&mut vcx, "pane-projects");
     click(&mut vcx, "daemon-settings-open");
@@ -364,6 +360,52 @@ fn the_project_picker_and_daemon_settings_fit_when_resized_and_zoomed() {
             .values()
             .any(|p| p.project().is_some_and(|p| p.name() == "Compact fixture"))
     }));
+}
+
+#[test]
+fn escape_closes_settings_from_every_category_wide_and_compact() {
+    let mut run = Run::start();
+    run.cx = real_text();
+    let client = run.client();
+    let (_window, mut vcx) = run.open(client);
+    pump_until(&mut vcx, "the sidebar is drawn", |vcx| {
+        bounds(vcx, "daemon-settings-open").is_some()
+    });
+    if bounds(&mut vcx, "project-picker").is_some() {
+        click(&mut vcx, "picker-back");
+    }
+    for (w, h, z, form) in [
+        (1400., 900., 1., "daemon-settings-sidebar"),
+        (900., 560., 2., "daemon-settings-compact"),
+    ] {
+        resize(&mut vcx, w, h, z);
+        for category in [
+            "agents",
+            "windows",
+            "room",
+            "scheduling",
+            "stuck",
+            "sandbox",
+            "decision",
+            "app",
+        ] {
+            let button = leak(format!("daemon-category-{category}"));
+            for then in [None, Some("tab"), Some("shift-tab")] {
+                click(&mut vcx, "daemon-settings-open");
+                in_window(&mut vcx, form);
+                click(&mut vcx, "daemon-settings-search");
+                click(&mut vcx, button);
+                if let Some(key) = then {
+                    press(&mut vcx, key);
+                }
+                press(&mut vcx, "escape");
+                assert!(
+                    bounds(&mut vcx, "daemon-settings-modal").is_none(),
+                    "Escape closes {form} from {category} after {then:?}"
+                );
+            }
+        }
+    }
 }
 
 #[test]

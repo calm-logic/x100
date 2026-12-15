@@ -4710,6 +4710,12 @@ The project picker bounds its panel to the viewport and scrolls only the choices
 with the keyboard scrolls that choice into view. The daemon settings modal moves its category list above
 the settings on compact viewports and wraps the categories, leaving the settings page its own scroll area.
 
+What is open over the shell holds the keyboard. `Shell::keep_focus_in` takes the topmost of the lightbox, the project
+picker and the daemon settings, focuses it when it opens, and brings the focus back when a click has left nothing
+focused or something drawn beneath it has taken it, so Escape always reaches it. gpui's Tab order spans the
+whole window, so `widgets::confined`, on the picker's panel and the settings, catches Tab and Shift+Tab and steps past
+every stop outside.
+
 `agents.steer` records the builder's message and its inbox delivery in one append under the project writer. For the project lead it is a message in the project's chat, with its history, `@` paths and question tracking.
 The recipient's next turn reads the message and its attachment references through its usual inbox path.
 GPUI has no radial gradient, blur or rounded clip, so the glass's inside
@@ -5061,12 +5067,17 @@ leaving never touch the aim. `Composer::answer` alone sets it on an existing dra
 and from Answer in the chat. `Composer::choose` submits an option with no text and no files, so it cannot take a draft's.
 A send whose question is no longer open, or whose project is not loaded, is refused with the draft kept and never goes
 out unlinked. `submit` keeps a `Sent`, the text and files that went, and on success `take_out` removes only those, so an
-edit or an upload made while waiting stays. `Fault::of_send` says "Not sent" only for an error that proves it; a
+edit or an upload made while waiting stays. The text is matched by `TextInput::revision`, which every change to it
+raises, and the files by their ids, each apart from the other, so the same words typed again for another question are a
+new draft. `Fault::of_send` says "Not sent" only for an error that proves it; a
 lost connection or a timeout is "Not confirmed".
 
 A press belongs to the card it began on. The dock's elements are keyed by its item, so a button held down while the card
 changes presses nothing, the second press of a double click is dropped, and a digit is taken only from the message
-input, and after `DECIDE_AFTER` on a card that came by itself. In the thread, `say_each_answer_once` drops the
+input, and after `DECIDE_AFTER` on a card that came by itself. `ChatView` sees every key first and calls it `Fresh`
+or `Repeated`, and only a fresh one decides or chooses. gpui marks repeats on macOS, Windows and Wayland but not on X11,
+where it drops the releases between them, so `HeldKey` also remembers the last key until it is released or
+another is pressed. A release that went elsewhere costs one press that does nothing. In the thread, `say_each_answer_once` drops the
 choices of an answered question and the stored `free-form:` prefix from what is drawn, unless the answer is exactly one of
 the question's labels. `question_answered` finds the question named over the builder's answer.
 

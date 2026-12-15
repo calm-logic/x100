@@ -5,9 +5,9 @@ use std::rc::Rc;
 use crate::zoom::px;
 use gpui::{
     AnyElement, App, Bounds, BoxShadow, Context, DispatchPhase, Div, Entity, ExternalPaths,
-    Focusable, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    PlatformInput, SharedString, Stateful, Subscription, WeakEntity, Window, canvas, div, hsla,
-    point, prelude::*,
+    Focusable, KeyDownEvent, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    Pixels, PlatformInput, SharedString, Stateful, Subscription, WeakEntity, Window, canvas, div,
+    hsla, point, prelude::*,
 };
 use x100_client::ClientError;
 use x100_client::questions::{self, Card};
@@ -21,7 +21,7 @@ use super::model_picker::{
     ModelPickEvent, ModelPicker, ModelSelection, read_catalog, trigger_icon, trigger_label,
 };
 use super::pick::{PickEvent, Picker};
-use super::{attach, icons};
+use super::{Press, attach, icons};
 use crate::input::{InputEvent, TextInput};
 use crate::select;
 use crate::session::Session;
@@ -75,6 +75,7 @@ impl Fault {
 #[derive(Default)]
 struct Sent {
     text: String,
+    revision: Option<u64>,
     files: Vec<FileId>,
 }
 
@@ -433,6 +434,7 @@ impl Composer {
 
     fn target_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let aim = self.aim.or_else(|| self.on_screen(cx))?;
+        let red = theme::error();
         let dock = self.dock.as_ref()?.0.upgrade()?;
         let dock = dock.read(cx);
         let (words, about, colour, instead) = match aim {
@@ -450,11 +452,7 @@ impl Composer {
                         dock.shown_question().cloned(),
                     )
                 } else {
-                    let colour = if refused {
-                        theme::error()
-                    } else {
-                        theme::ask()
-                    };
+                    let colour = if refused { red } else { theme::ask() };
                     let words = format!("Already answered: {name}");
                     (words, card.body, colour, dock.next_question().cloned())
                 }
@@ -492,6 +490,9 @@ impl Composer {
                 .min_h(px(20.))
                 .text_size(px(theme::TINY))
                 .text_color(colour)
+                .when(colour == red, |d| {
+                    d.debug_selector(|| "composer-target-red".into())
+                })
                 .child(line)
                 .children(instead)
                 .children(apart)
@@ -562,6 +563,38 @@ impl Composer {
         cx.notify();
     }
 
+    pub fn key(
+        &mut self,
+        e: &KeyDownEvent,
+        press: Press,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let empty = !self.drafting() && self.input.read(cx).text().is_empty();
+        if !empty
+            || !self.input.focus_handle(cx).is_focused(window)
+            || e.keystroke.modifiers.modified()
+        {
+            return false;
+        }
+        let Ok(number) = e.keystroke.key.parse::<usize>() else {
+            return false;
+        };
+        if press == Press::Repeated {
+            return true;
+        }
+        let Some(card) = self
+            .shown_question(cx)
+            .filter(|card| (1..=card.options.len()).contains(&number))
+        else {
+            return false;
+        };
+        if self.dock_takes_a_digit(cx) {
+            self.choose(card.id, number, cx);
+        }
+        true
+    }
+
     pub fn choose(&mut self, question: MessageId, number: usize, cx: &mut Context<Self>) {
         self.submit(Some(question), Some(number), Sent::default(), cx);
     }
@@ -582,6 +615,7 @@ impl Composer {
         };
         let sent = Sent {
             text: self.input_text(cx),
+            revision: Some(self.input.read(cx).revision()),
             files: self.attachments.iter().map(|f| f.id).collect(),
         };
         self.submit(target, None, sent, cx);
@@ -649,7 +683,7 @@ impl Composer {
     }
 
     fn take_out(&mut self, sent: &Sent, cx: &mut Context<Self>) {
-        if self.input.read(cx).text() == sent.text {
+        if sent.revision == Some(self.input.read(cx).revision()) {
             self.input.update(cx, |i, cx| i.set_text("", cx));
             self.has_text = false;
         }
@@ -849,21 +883,6 @@ impl Render for Composer {
             || self.sending;
         div()
             .id("composer")
-            .capture_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, window, cx| {
-                if this.input.focus_handle(cx).is_focused(window)
-                    && this.input.read(cx).text().is_empty()
-                    && !this.drafting()
-                    && e.keystroke.modifiers == gpui::Modifiers::none()
-                    && let Ok(n) = e.keystroke.key.parse::<usize>()
-                    && let Some(card) = this.shown_question(cx)
-                    && (1..=card.options.len()).contains(&n)
-                {
-                    cx.stop_propagation();
-                    if this.dock_takes_a_digit(cx) {
-                        this.choose(card.id, n, cx);
-                    }
-                }
-            }))
             .relative()
             .w_full()
             .flex()

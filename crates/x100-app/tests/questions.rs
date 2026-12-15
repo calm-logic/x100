@@ -4,7 +4,7 @@ use x100_core::message::Route;
 use x100_proto::CreateProject;
 
 use gpui::{
-    Entity, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent,
+    Entity, KeyDownEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent,
     VisualTestContext,
 };
 use x100_app::chat::Composer;
@@ -268,9 +268,24 @@ fn a_draft_whose_question_closes_is_kept_and_goes_nowhere_until_the_builder_says
         bounds(vcx, second).is_some()
     });
     says(&mut vcx, "Already answered: Order");
+    assert!(
+        bounds(&mut vcx, "composer-target-red").is_none(),
+        "nothing was refused yet"
+    );
     vcx.simulate_keystrokes("enter");
     pump(&mut vcx);
-    says(&mut vcx, "Already answered: Order");
+    let warning = bounds(&mut vcx, "composer-target-red").expect("the refusal is said in red");
+    let words = bounds(&mut vcx, "composer-target: Already answered: Order")
+        .expect("the line names the question");
+    let window = vcx.update(|window, _| window.viewport_size());
+    assert!(
+        words.size.width > gpui::px(0.)
+            && warning.contains(&words.center())
+            && words.left() >= gpui::px(0.)
+            && words.right() <= window.width
+            && words.bottom() <= window.height,
+        "the red line says it, in view: {words:?} in {warning:?} in {window:?}"
+    );
     assert!(
         bounds(&mut vcx, "composer-error").is_none(),
         "one line says it, not two"
@@ -285,6 +300,7 @@ fn a_draft_whose_question_closes_is_kept_and_goes_nowhere_until_the_builder_says
     );
     click(&mut vcx, "answer-instead");
     says(&mut vcx, "Answering Alert \u{b7} 1 of 2");
+    assert!(bounds(&mut vcx, "composer-target-red").is_none());
     vcx.simulate_keystrokes("enter");
     assert_eq!(
         reply_to(&mut vcx, &client, project, "free-form: Mine"),
@@ -635,6 +651,137 @@ fn edits_and_files_added_while_an_answer_is_on_its_way_stay_in_the_box() {
 }
 
 #[test]
+fn an_answer_taken_late_leaves_the_same_words_typed_for_another_question() {
+    let (mut run, client, project, cards) = three_cards();
+    let (composer, mut vcx) = open_box(&mut run, &client);
+    type_text(&mut vcx, "Yes");
+    attach(&run, &mut vcx, &composer, "for-order.txt");
+    let second = cards[1].id;
+    vcx.update(|window, cx| {
+        composer.update(cx, |c, cx| {
+            c.send(cx);
+            c.set_text("", cx);
+            c.answer(second, window, cx);
+        })
+    });
+    composer.update(&mut vcx, |c, cx| c.set_text("Yes", cx));
+    assert_eq!(
+        files(&vcx, &composer),
+        ["for-order.txt"],
+        "the first answer is still on its way"
+    );
+
+    pump_until(&mut vcx, "the first answer's file leaves the box", |vcx| {
+        files(vcx, &composer).is_empty()
+    });
+    assert_eq!(text(&vcx, &composer), "Yes", "the new draft stays");
+    pump_until(&mut vcx, "the first card leaves", |_| {
+        open_cards(&client, project) == [cards[1].id, cards[2].id]
+    });
+    card_shows(&mut vcx, &cards[1]);
+    says(&mut vcx, "Answering Alert \u{b7} 1 of 2");
+    click(&mut vcx, "composer-input");
+    vcx.simulate_keystrokes("enter");
+    pump_until(&mut vcx, "the second answer leaves the box", |vcx| {
+        text(vcx, &composer).is_empty()
+    });
+    pump_until(&mut vcx, "both answers are stored", |_| {
+        builder_said(&client, project).len() == 2
+    });
+    let said = builder_said(&client, project);
+    for sent in [
+        ("free-form: Yes".to_owned(), Some(cards[0].id), 1),
+        ("free-form: Yes".to_owned(), Some(cards[1].id), 0),
+    ] {
+        assert!(said.contains(&sent), "{sent:?} in {said:?}");
+    }
+}
+
+#[test]
+fn a_held_digit_answers_one_question_and_the_next_waits_for_a_fresh_press() {
+    let (mut run, client, project, cards) = three_cards();
+    let (composer, mut vcx) = open_box(&mut run, &client);
+    click(&mut vcx, "composer-input");
+    settle(&mut vcx);
+    vcx.simulate_keystrokes("1");
+    card_shows(&mut vcx, &cards[1]);
+    keep_holding(&mut vcx, "1");
+    assert_eq!(open_cards(&client, project), [cards[1].id, cards[2].id]);
+    assert_eq!(text(&vcx, &composer), "", "a held digit is not typed");
+
+    let_go(&mut vcx, "1");
+    repeat_marked_as_held(&mut vcx, "1");
+    pump(&mut vcx);
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    pump(&mut vcx);
+    assert_eq!(
+        open_cards(&client, project),
+        [cards[1].id, cards[2].id],
+        "a press the platform marks as held is never the first"
+    );
+
+    let_go(&mut vcx, "1");
+    press(&mut vcx, "1");
+    card_shows(&mut vcx, &cards[2]);
+    settle(&mut vcx);
+    vcx.simulate_keystrokes("1");
+    pump_until(&mut vcx, "the last card leaves", |vcx| {
+        bounds(vcx, "dock").is_none()
+    });
+    keep_holding(&mut vcx, "1");
+    assert_eq!(
+        text(&vcx, &composer),
+        "",
+        "nor once every question is answered"
+    );
+    assert_eq!(builder_said(&client, project).len(), 3);
+}
+
+#[test]
+fn tab_stays_in_the_project_picker_and_in_settings_over_a_waiting_question() {
+    let (mut run, client, project, _) = three_cards();
+    let (composer, mut vcx) = open_box(&mut run, &client);
+    assert!(
+        bounds(&mut vcx, "compact-panes").is_none(),
+        "the chat shows beside the sidebar, under what opens over it"
+    );
+    settle(&mut vcx);
+    for (button, over) in [
+        ("new-project", "project-picker"),
+        ("daemon-settings-open", "daemon-settings-modal"),
+    ] {
+        click(&mut vcx, button);
+        pump_until(&mut vcx, "it opens", |vcx| bounds(vcx, over).is_some());
+        for step in ["tab", "shift-tab"] {
+            for _ in 0..12 {
+                press(&mut vcx, step);
+                press_space_without_typing(&mut vcx);
+            }
+        }
+        assert_eq!(open_cards(&client, project).len(), 3, "under {over}");
+        assert!(builder_said(&client, project).is_empty(), "under {over}");
+        vcx.simulate_input("repos");
+        pump(&mut vcx);
+        assert_eq!(text(&vcx, &composer), "", "typed under {over}");
+        press(&mut vcx, "escape");
+        assert!(
+            bounds(&mut vcx, over).is_none(),
+            "Escape reaches {over}, so the keys are still in it"
+        );
+    }
+}
+
+fn press_space_without_typing(vcx: &mut VisualTestContext) {
+    vcx.simulate_event(KeyDownEvent {
+        keystroke: Keystroke::parse("space").unwrap(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    let_go(vcx, "space");
+    pump(vcx);
+}
+
+#[test]
 fn a_press_meant_for_the_last_card_does_not_answer_the_next() {
     let (mut run, client, project, cards) = three_cards();
     let (composer, mut vcx) = open_box(&mut run, &client);
@@ -702,11 +849,8 @@ fn digits_typed_in_another_field_of_the_box_choose_nothing_and_tab_reaches_its_b
     click(&mut vcx, "add-files");
 
     click(&mut vcx, "composer-input");
-    vcx.simulate_keystrokes("tab enter");
-    vcx.simulate_event(KeyUpEvent {
-        keystroke: Keystroke::parse("enter").unwrap(),
-    });
-    pump(&mut vcx);
+    vcx.simulate_keystrokes("tab");
+    press(&mut vcx, "enter");
     assert!(
         vcx.read(|cx| composer.read(cx).height().is_some()),
         "Tab reaches the button beside the text, and Enter presses it"

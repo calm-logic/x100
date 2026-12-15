@@ -2,8 +2,8 @@ use std::time::Duration;
 
 use crate::zoom::px;
 use gpui::{
-    App, BoxShadow, ClickEvent, Context, Div, ElementId, MouseButton, Rgba, Role, SharedString,
-    Stateful, Window, div, point, prelude::*, relative,
+    App, BoxShadow, ClickEvent, Context, Div, ElementId, FocusHandle, MouseButton, Rgba, Role,
+    SharedString, Stateful, Window, div, point, prelude::*, relative,
 };
 use x100_core::effort::{Effort, EffortRange};
 
@@ -135,6 +135,40 @@ pub fn reachable(target: Stateful<Div>) -> Stateful<Div> {
         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
         .on_action(|_: &input::NextControl, window, cx| window.focus_next(cx))
         .on_action(|_: &input::PreviousControl, window, cx| window.focus_prev(cx))
+}
+
+pub fn confined<E: InteractiveElement>(target: E, root: &FocusHandle) -> E {
+    let (next, previous) = (root.clone(), root.clone());
+    target
+        .track_focus(root)
+        .key_context(CONTROL)
+        .capture_action(move |_: &input::NextControl, window, cx| {
+            step_within(&next, Window::focus_next, window, cx)
+        })
+        .capture_action(move |_: &input::PreviousControl, window, cx| {
+            step_within(&previous, Window::focus_prev, window, cx)
+        })
+}
+
+fn step_within(
+    root: &FocusHandle,
+    step: fn(&mut Window, &mut App),
+    window: &mut Window,
+    cx: &mut App,
+) {
+    cx.stop_propagation();
+    let mut first_outside = None;
+    loop {
+        step(window, cx);
+        let reached = window.focused(cx);
+        if root.contains_focused(window, cx) {
+            return;
+        }
+        if reached.is_none() || reached == first_outside {
+            return window.focus(root, cx);
+        }
+        first_outside = first_outside.or(reached);
+    }
 }
 
 pub fn tipped(target: Stateful<Div>, tip: SharedString) -> Stateful<Div> {

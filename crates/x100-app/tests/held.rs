@@ -403,8 +403,7 @@ fn alt_y_right_after_moving_to_an_item_does_nothing_until_a_second_has_passed() 
     o.shows(2, 3);
     o.vcx.simulate_keystrokes("alt-up");
     o.shows(1, 3);
-    o.vcx.simulate_keystrokes("alt-y");
-    pump(&mut o.vcx);
+    press(&mut o.vcx, "alt-y");
     std::thread::sleep(Duration::from_millis(200));
     pump(&mut o.vcx);
     let first = o.stack.first;
@@ -423,8 +422,7 @@ fn alt_y_does_nothing_while_the_approval_is_folded() {
     let mut o = open_stacked();
     click(&mut o.vcx, "dock-fold");
     o.vcx.executor().advance_clock(SECOND);
-    o.vcx.simulate_keystrokes("alt-y");
-    pump(&mut o.vcx);
+    press(&mut o.vcx, "alt-y");
     std::thread::sleep(Duration::from_millis(200));
     pump(&mut o.vcx);
     let first = o.stack.first;
@@ -433,6 +431,42 @@ fn alt_y_does_nothing_while_the_approval_is_folded() {
     o.vcx.executor().advance_clock(SECOND);
     o.vcx.simulate_keystrokes("alt-y");
     o.decided(first, ActionState::CarriedOut);
+}
+
+#[test]
+fn a_held_alt_y_approves_one_item_and_the_next_waits_for_a_fresh_press() {
+    let mut o = open_stacked();
+    let (first, last) = (o.stack.first, o.stack.last);
+    click(&mut o.vcx, "dock-next");
+    o.shows(2, 3);
+    click(&mut o.vcx, "question-option-1");
+    o.shows(2, 2);
+    o.type_in_composer();
+    press(&mut o.vcx, "alt-up");
+    o.shows(1, 2);
+
+    o.vcx.executor().advance_clock(SECOND);
+    o.vcx.simulate_keystrokes("alt-y");
+    o.decided(first, ActionState::CarriedOut);
+    o.shows(1, 1);
+    assert!(o.item(last), "the next approval is on screen");
+    keep_holding(&mut o.vcx, "alt-y");
+    assert_eq!(o.state().action(last).unwrap().state, ActionState::Held);
+
+    let_go(&mut o.vcx, "alt-y");
+    repeat_marked_as_held(&mut o.vcx, "alt-y");
+    pump(&mut o.vcx);
+    std::thread::sleep(Duration::from_millis(200));
+    pump(&mut o.vcx);
+    assert_eq!(
+        o.state().action(last).unwrap().state,
+        ActionState::Held,
+        "a press the platform marks as held is never the first"
+    );
+
+    let_go(&mut o.vcx, "alt-y");
+    o.vcx.simulate_keystrokes("alt-y");
+    o.decided(last, ActionState::CarriedOut);
 }
 
 #[test]
@@ -492,8 +526,7 @@ fn alt_y_in_the_first_second_after_an_item_appears_does_nothing() {
     let mut o = open_stacked();
     o.type_in_composer();
     o.vcx.executor().advance_clock(SECOND / 2);
-    o.vcx.simulate_keystrokes("alt-y");
-    pump(&mut o.vcx);
+    press(&mut o.vcx, "alt-y");
     std::thread::sleep(Duration::from_millis(200));
     pump(&mut o.vcx);
     let first = o.stack.first;

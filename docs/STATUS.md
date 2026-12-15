@@ -5,6 +5,17 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **One press decides one item, and what is open over the chat keeps the keyboard (2026-12-15).** On
+  `t3/desktop-ui-polish` after da92a5b1, `x100-app` only.
+  - Holding `1` or Alt+Y went on to answer the next question or approve the next item after its one-second wait. A key now has to be
+    let go first. Tab left New project and Settings for the dock beneath, where Enter could answer a question, and clicking
+    a category in Settings left Escape with nothing to reach. An answer confirmed late could erase the same words
+    typed for another question.
+  - Each has a test, and the refused draft's red line, which no test looked at, is now checked.
+  - Not built and not run when written: the code and its tests were only formatted, because the build folders were in
+    use. They wait for the run on the combined branches.
+  - Open: the app's narrow mode and `side.rs` are left to the tab work. The terminal interface was not looked at for held
+    keys.
 - **A draft moves only when told to (2026-12-15).** On `t3/desktop-ui-polish` after 13ffdfb2. Seen in the app: with a
   draft for Shipping, clicking Express on Carrier threw the draft's text away, and would have sent its files with Express.
   - An option sends itself alone. Paging, the project's orb and a card leaving no longer move a draft. Only
