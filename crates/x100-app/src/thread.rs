@@ -92,7 +92,7 @@ impl ThreadView {
                     this.relist_runs(cx);
                 }
                 SessionEvent::Preview => cx.notify(),
-                SessionEvent::FilesFound => {
+                SessionEvent::FilesMoved => {
                     this.parsed.clear();
                     cx.notify();
                 }

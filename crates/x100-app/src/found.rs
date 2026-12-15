@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use x100_client::Client;
 use x100_client::file_links::FileLink;
-use x100_client::found_files::{Asked, Lookups};
+use x100_client::found_files::{Asked, Lookups, Moved};
 use x100_core::id::{FileId, ProjectId};
 use x100_proto::{FileFrom, FindPaths, FoundPath};
 
@@ -123,11 +123,10 @@ impl Found {
         }))
     }
 
-    pub fn look_again(&mut self, of: Option<ProjectId>) {
+    pub fn look_again(&mut self, moved: Moved) {
         for (project, lookups) in &mut self.lookups {
-            if of.is_none_or(|of| of == *project) {
+            if moved.reaches(*project) {
                 lookups.files_may_have_moved();
-                ask_old(&self.ask, *project, lookups);
             }
         }
     }
@@ -139,17 +138,10 @@ impl Found {
         paths: Vec<String>,
         found: Option<Vec<Option<FoundPath>>>,
     ) -> bool {
-        let lookups = self.lookups.entry(project).or_default();
-        let changed = lookups.learn(from, paths, found);
-        ask_old(&self.ask, project, lookups);
-        changed
-    }
-}
-
-fn ask_old(ask: &UnboundedSender<Ask>, project: ProjectId, lookups: &mut Lookups) {
-    for asked in lookups.old() {
-        lookups.sent(asked.clone());
-        let _ = ask.send((project, asked));
+        self.lookups
+            .entry(project)
+            .or_default()
+            .learn(from, paths, found)
     }
 }
 

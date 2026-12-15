@@ -4,7 +4,7 @@ use std::sync::Arc;
 use gpui::{Context, Entity, EventEmitter, Image, ImageFormat, RenderImage, SharedString, Task};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::oneshot;
-use x100_client::found_files::may_move_files;
+use x100_client::found_files::Moved;
 use x100_client::waiting;
 use x100_client::{Change, Client, ClientError};
 use x100_core::fold::{DaemonState, ProjectPart, ProjectState};
@@ -18,7 +18,7 @@ pub enum SessionEvent {
     Waiting,
     Stack(ProjectId, x100_core::fold::Key),
     Reveal(ProjectId),
-    FilesFound,
+    FilesMoved,
     Lightbox,
 }
 
@@ -217,7 +217,7 @@ impl Session {
                 crate::found::answer(client, asks, |learn| {
                     this.update(cx, |s, cx| {
                         if learn(&mut s.found.borrow_mut()) {
-                            cx.emit(SessionEvent::FilesFound);
+                            cx.emit(SessionEvent::FilesMoved);
                         }
                     })
                     .is_ok()
@@ -342,13 +342,8 @@ impl Session {
         if files_changed {
             self.learn_file_names();
         }
-        match &change {
-            Change::Reset => self.found.get_mut().look_again(None),
-            Change::Project { project, changes } if may_move_files(&changes.parts) => {
-                self.found.get_mut().look_again(Some(*project));
-            }
-            _ => {}
-        }
+        let moved = Moved::by(&change);
+        self.found.get_mut().look_again(moved);
         let mut selection_changed = false;
         if first_snapshot {
             selection_changed = self.selected.is_some();
@@ -364,6 +359,9 @@ impl Session {
             }
         }
         cx.emit(SessionEvent::Changed(change));
+        if moved != Moved::Nowhere {
+            cx.emit(SessionEvent::FilesMoved);
+        }
         if selection_changed {
             cx.emit(SessionEvent::Selected);
         }

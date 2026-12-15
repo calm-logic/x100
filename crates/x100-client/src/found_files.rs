@@ -1,7 +1,10 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 use x100_core::fold::ProjectPart;
+use x100_core::id::ProjectId;
 use x100_proto::{FileFrom, FoundPath};
+
+use crate::Change;
 
 pub type Asked = (FileFrom, String);
 
@@ -17,8 +20,34 @@ pub struct Lookups {
     flying: HashMap<Asked, bool>,
 }
 
-pub fn may_move_files(parts: &BTreeSet<ProjectPart>) -> bool {
-    parts.contains(&ProjectPart::Chat) || parts.contains(&ProjectPart::Tasks)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Moved {
+    Nowhere,
+    In(ProjectId),
+    Anywhere,
+}
+
+impl Moved {
+    pub fn by(change: &Change) -> Self {
+        match change {
+            Change::Reset | Change::Connection { connected: true } => Moved::Anywhere,
+            Change::Project { project, changes }
+                if changes.parts.contains(&ProjectPart::Chat)
+                    || changes.parts.contains(&ProjectPart::Tasks) =>
+            {
+                Moved::In(*project)
+            }
+            _ => Moved::Nowhere,
+        }
+    }
+
+    pub fn reaches(self, project: ProjectId) -> bool {
+        match self {
+            Moved::Nowhere => false,
+            Moved::In(of) => of == project,
+            Moved::Anywhere => true,
+        }
+    }
 }
 
 impl Lookups {
@@ -50,27 +79,20 @@ impl Lookups {
                 Some(answers) => answers.next().flatten(),
                 None => before.clone(),
             };
-            changed |= found != before;
+            changed |= old || found != before;
             self.answers.insert(asked, Answer { found, old });
         }
         changed
     }
 
     pub fn files_may_have_moved(&mut self) {
-        for ((from, _), answer) in &mut self.answers {
-            answer.old |= answer.found.as_ref().is_none_or(|f| f.from != *from);
-        }
+        self.answers.retain(|(from, _), answer| {
+            answer.old |= answer.found.as_ref().is_some_and(|f| f.from != *from);
+            answer.found.is_some()
+        });
         for again in self.flying.values_mut() {
             *again = true;
         }
-    }
-
-    pub fn old(&self) -> Vec<Asked> {
-        self.answers
-            .keys()
-            .filter(|asked| self.wants(asked))
-            .cloned()
-            .collect()
     }
 }
 
@@ -112,7 +134,7 @@ mod tests {
         assert!(!l.wants(&asked()), "a miss is not asked again by itself");
 
         l.files_may_have_moved();
-        assert_eq!(l.old(), [asked()]);
+        assert!(l.answers.is_empty(), "misses do not pile up");
         assert!(answer(&mut l, at(lead())));
 
         l.files_may_have_moved();
@@ -124,19 +146,17 @@ mod tests {
         assert!(answer(&mut l, at(FileFrom::Main)), "it moved to main");
 
         l.files_may_have_moved();
-        assert!(l.old().is_empty(), "found where it was asked for");
-        assert!(!l.wants(&asked()));
+        assert!(!l.wants(&asked()), "found where it was asked for");
     }
 
     #[test]
-    fn an_answer_that_was_on_its_way_when_files_moved_is_asked_again() {
+    fn an_answer_that_was_on_its_way_when_files_moved_is_drawn_and_asked_again() {
         let mut l = Lookups::default();
         l.sent(asked());
         l.files_may_have_moved();
-        l.learn(FileFrom::Main, vec![PATH.into()], Some(vec![None]));
-        assert_eq!(l.old(), [asked()]);
+        assert!(l.learn(FileFrom::Main, vec![PATH.into()], Some(vec![None])));
         assert!(answer(&mut l, at(FileFrom::Main)));
-        assert!(l.old().is_empty());
+        assert!(!l.wants(&asked()));
     }
 
     #[test]
@@ -147,8 +167,33 @@ mod tests {
         l.sent(asked());
         assert!(!l.learn(FileFrom::Main, vec![PATH.into()], None));
         assert_eq!(l.found(&asked()), at(lead()).as_ref());
-        assert!(l.old().is_empty(), "a failure is not asked again at once");
+        assert!(!l.wants(&asked()), "a failure is not asked again at once");
         l.files_may_have_moved();
-        assert_eq!(l.old(), [asked()]);
+        assert!(l.wants(&asked()));
+    }
+
+    #[test]
+    fn chat_tasks_and_a_connection_that_is_back_may_have_moved_files() {
+        let (ours, other) = (ProjectId::from_u128(1), ProjectId::from_u128(2));
+        let change = |part| Change::Project {
+            project: ours,
+            changes: x100_core::fold::Changes {
+                parts: [part].into(),
+                records: Default::default(),
+            },
+        };
+        for part in [ProjectPart::Chat, ProjectPart::Tasks] {
+            let moved = Moved::by(&change(part));
+            assert!(moved.reaches(ours) && !moved.reaches(other), "{part:?}");
+        }
+        for back in [Change::Reset, Change::Connection { connected: true }] {
+            assert!(Moved::by(&back).reaches(ours), "{back:?}");
+        }
+        for quiet in [
+            change(ProjectPart::Team),
+            Change::Connection { connected: false },
+        ] {
+            assert!(!Moved::by(&quiet).reaches(ours), "{quiet:?}");
+        }
     }
 }

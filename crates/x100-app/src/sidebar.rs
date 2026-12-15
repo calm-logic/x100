@@ -108,7 +108,7 @@ impl Sidebar {
                 | SessionEvent::Waiting
                 | SessionEvent::Stack(..)
                 | SessionEvent::Reveal(_)
-                | SessionEvent::FilesFound
+                | SessionEvent::FilesMoved
                 | SessionEvent::Lightbox => false,
             };
             if ours {

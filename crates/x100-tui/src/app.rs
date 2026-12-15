@@ -650,6 +650,10 @@ impl App {
         if let (Change::Reset, Some(ui)) = (change, self.project_ui_mut()) {
             ui.specs.files.forget();
         }
+        let moved = x100_client::found_files::Moved::by(change);
+        if let Some(ui) = self.project_ui_mut().filter(|ui| moved.reaches(ui.id)) {
+            ui.files.look_again();
+        }
         self.read_spec_files();
         match change {
             Change::Reset => {
@@ -659,7 +663,6 @@ impl App {
                         t.relist();
                     }
                     ui.log.reset();
-                    ui.files.look_again();
                     let id = ui.id;
                     self.sync_log_for(id);
                 }
@@ -677,9 +680,6 @@ impl App {
                     if tab != ui.tab && changes.parts.iter().any(|p| tab.shows(*p)) {
                         ui.dots.insert(tab);
                     }
-                }
-                if x100_client::found_files::may_move_files(&changes.parts) {
-                    ui.files.look_again();
                 }
                 let id = ui.id;
                 if changes.parts.contains(&x100_core::fold::ProjectPart::Team) {

@@ -475,7 +475,9 @@ methods! {
 
     /// Reads a file of the project's repository by path: at main's head (`from` is `main`), or
     /// in an agent's worktree as it is now (`worktree` with the agent), the one of its latest run
-    /// when that run has one. The path is relative to the repository or the worktree; `..`, a
+    /// when that run has one. A file the worktree does not have, or no longer has because its
+    /// work landed, is read at main's head, and the answer says where it was read. The path is
+    /// relative to the repository or the worktree; `..`, a
     /// link that leaves it, and a path that is or sits in a credential location (`.env` files,
     /// private keys, `.git`, and the credential paths the sandbox hides) are `rejected`, the last
     /// saying "x100 does not show credential files". The answer has the size, a kind and media
