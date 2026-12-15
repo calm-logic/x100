@@ -34,6 +34,10 @@ impl ConnectionHandle {
         self.output.try_recv().ok()
     }
 
+    pub fn has_next(&self) -> bool {
+        !self.output.is_empty()
+    }
+
     pub fn control(&self) -> ConnectionControl {
         self.control.clone()
     }

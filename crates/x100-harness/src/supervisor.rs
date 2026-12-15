@@ -185,13 +185,7 @@ impl Supervisor {
                     None => Some(End::Failed(Failure::StreamBroke)),
                 },
                 command = commands.recv() => match command {
-                    Some(command) => {
-                        let ended = match command {
-                            Command::LastWords(_) => self.read_what_waits().await,
-                            _ => None,
-                        };
-                        ended.or_else(|| self.on_command(command))
-                    }
+                    Some(command) => self.on_command(command).await,
                     None => Some(End::Stopped(None)),
                 },
                 Some((id, reply)) = replies.recv() => {
@@ -324,7 +318,7 @@ impl Supervisor {
         (silent_for > limit).then_some(Failure::Stalled { silent_for })
     }
 
-    fn on_command(&mut self, command: Command) -> Option<End> {
+    async fn on_command(&mut self, command: Command) -> Option<End> {
         match command {
             Command::Turn(text, reply) => {
                 let checked = if self.phase != Phase::Idle {
@@ -391,9 +385,10 @@ impl Supervisor {
                 end
             }
             Command::LastWords(reply) => {
-                let end = self.last_words();
+                let ended = self.read_what_waits().await;
+                let closed = self.last_words();
                 let _ = reply.send(());
-                end
+                ended.or(closed)
             }
             Command::Stop(reply) => Some(End::Stopped(Some(reply))),
         }
