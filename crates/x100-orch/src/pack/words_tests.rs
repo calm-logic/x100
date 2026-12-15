@@ -9,7 +9,14 @@ use x100_core::testing::{Fernleaf, fernleaf};
 use super::{guide, items, why};
 use crate::tools::Tool;
 
-const NOT_FOR_AGENTS: [&str; 5] = ["connection", "control.rs", "lib.rs", "route.rs", "turns.rs"];
+const SOURCES: [(&str, &[&str]); 3] = [
+    (
+        "x100-orch",
+        &["connection", "control.rs", "lib.rs", "route.rs", "turns.rs"],
+    ),
+    ("x100-gate", &["triage.rs"]),
+    ("x100-core", &["fold/mod.rs", "inbox.rs", "verify"]),
+];
 
 fn says_a_turn_or_the_old_tool(text: &str) -> bool {
     let words = text.split(|c: char| !c.is_alphanumeric() && c != '_');
@@ -83,6 +90,27 @@ fn inbox(f: &Fernleaf) -> Vec<InboxItem> {
     ]
 }
 
+fn of_the_source(package: &Path, not_for_agents: &[&str]) -> Vec<(String, String)> {
+    let src = package.join("src");
+    let mut sources = Vec::new();
+    files(&src, "rs", &mut sources);
+    assert!(!sources.is_empty(), "{} has no source", src.display());
+    let mut texts = Vec::new();
+    for path in sources {
+        let name = path
+            .strip_prefix(&src)
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        if name.contains("test") || not_for_agents.iter().any(|n| name.starts_with(n)) {
+            continue;
+        }
+        let source = std::fs::read_to_string(&path).unwrap();
+        texts.extend(sentences(&source).into_iter().map(|s| (name.clone(), s)));
+    }
+    texts
+}
+
 fn read_by_agents() -> Vec<(String, String)> {
     let mut texts = Vec::new();
     for specs in [true, false] {
@@ -115,20 +143,11 @@ fn read_by_agents() -> Vec<(String, String)> {
         texts.push(("a handoff".into(), why::last_turn(reason, task)));
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let src = root.join("src");
-    let mut sources = Vec::new();
-    files(&src, "rs", &mut sources);
-    for path in sources {
-        let name = path
-            .strip_prefix(&src)
-            .unwrap()
-            .to_string_lossy()
-            .into_owned();
-        if name.contains("test") || NOT_FOR_AGENTS.iter().any(|n| name.starts_with(n)) {
-            continue;
-        }
-        let source = std::fs::read_to_string(&path).unwrap();
-        texts.extend(sentences(&source).into_iter().map(|s| (name.clone(), s)));
+    for (package, not_for_agents) in SOURCES {
+        texts.extend(of_the_source(
+            &root.join("..").join(package),
+            not_for_agents,
+        ));
     }
     let mut skills = Vec::new();
     files(&root.join("../x100-skills/skills"), "md", &mut skills);

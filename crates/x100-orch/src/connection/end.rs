@@ -53,7 +53,8 @@ impl Actor_ {
                     .into(),
                 provider: None,
             });
-        self.say_last_block(|w| failure.is_what(&w.text)).await;
+        self.say_what_was_cut_off(|text| failure.is_what(text))
+            .await;
         if let (Some(why), Some(r)) = (failure.blocks(), &self.grant) {
             if refused_on_a_replaced_login(why, self.login.as_ref()) {
                 eprintln!(
@@ -133,7 +134,7 @@ impl Actor_ {
 
     pub(super) async fn stopped(&mut self, how: How) -> Exit {
         self.flush_streams().await;
-        self.say_last_block(|_| false).await;
+        self.say_what_was_cut_off(|_| false).await;
         let mid_turn = self.turn.take().is_some();
         let mut items = Vec::new();
         if mid_turn
@@ -185,7 +186,6 @@ impl Actor_ {
             waits_before: 0,
             last_text: None,
             prose: Default::default(),
-            waits: Default::default(),
             accepted: false,
         });
         self.turns += 1;

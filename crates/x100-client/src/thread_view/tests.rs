@@ -14,10 +14,11 @@ fn view(items: Vec<ItemBody>) -> View {
     v
 }
 
-fn row(thread: &str, position: u64, at: u64) -> ThreadItem {
+fn row(thread: &str, position: u64, after: u64, at: u64) -> ThreadItem {
     ThreadItem {
         thread: thread.into(),
         position: Pos(position),
+        after: Seq(after),
         thread_kind: ThreadKind::Run,
         run_id: None,
         task_id: None,
@@ -40,11 +41,11 @@ fn row(thread: &str, position: u64, at: u64) -> ThreadItem {
 #[test]
 fn an_agents_rows_keep_each_threads_order_when_the_clock_steps_back() {
     let a = vec![
-        row("a", 1, 10_000),
-        row("a", 2, 20_000),
-        row("a", 3, 19_000),
+        row("a", 1, 10, 10_000),
+        row("a", 2, 14, 9_000),
+        row("a", 3, 14, 8_000),
     ];
-    let b = vec![row("b", 1, 15_000), row("b", 2, 14_500)];
+    let b = vec![row("b", 1, 12, 9_500), row("b", 2, 13, 9_400)];
     let order: Vec<_> = in_thread_order(vec![a, b])
         .into_iter()
         .map(|r| (r.thread, r.position.0))

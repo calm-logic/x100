@@ -2085,16 +2085,14 @@ fn accept_reply(w: &World) -> String {
         .into_iter()
         .map(|(_, e)| e.body)
         .collect();
+    use x100_core::thread::ItemBody;
+    let reviews = |i: &ItemBody| match i {
+        ItemBody::ToolCall { call, name, .. } => name.ends_with("__review").then(|| call.clone()),
+        _ => None,
+    };
     let call = items
         .iter()
-        .find_map(|i| match i {
-            x100_core::thread::ItemBody::ToolCall { call, name, .. }
-                if name == "mcp__x100__review" =>
-            {
-                Some(call.clone())
-            }
-            _ => None,
-        })
+        .find_map(reviews)
         .expect("the Review run reviewed");
     items
         .into_iter()

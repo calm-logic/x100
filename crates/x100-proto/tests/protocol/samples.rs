@@ -7,7 +7,7 @@ use x100_core::action::{AskMeAbout, Decision};
 use x100_core::comment::Target;
 use x100_core::credential::{CredentialScope, Projects};
 use x100_core::effort::{Effort, EffortRange};
-use x100_core::event::Envelope;
+use x100_core::event::{Envelope, Seq};
 use x100_core::file::{ContentHash, FileRef};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::git::CommitId;
@@ -298,7 +298,7 @@ pub fn samples() -> Vec<Sample> {
                         since: at(30),
                     })
                     .item("need:3".into())
-                    .into_stored(Pos(57)),
+                    .into_stored(Pos(57), Seq(912)),
                 ],
             },
         ),
@@ -1033,10 +1033,10 @@ pub fn sample_item(
     item_id: &str,
     body: ItemBody,
 ) -> ThreadItem {
-    let key = ThreadKey::run(agt, drv.run);
     ThreadItem {
-        thread: key.to_string(),
+        thread: ThreadKey::run(agt, drv.run).to_string(),
         position,
+        after: Seq(912),
         thread_kind: ThreadKind::Run,
         run_id: Some(drv.run),
         task_id: None,

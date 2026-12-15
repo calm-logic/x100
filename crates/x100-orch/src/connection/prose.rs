@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use tokio::sync::oneshot;
+use x100_core::event::Seq;
 use x100_core::thread::{ItemBody, ThreadItem};
 use x100_core::time::Timestamp;
 
@@ -12,30 +12,32 @@ pub(crate) struct Words {
     pub row: String,
     pub text: String,
     pub at: Timestamp,
+    pub stored: Seq,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Block {
+    pub words: Vec<Words>,
+    pub waits_before: Option<usize>,
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct Prose {
-    block: Vec<Words>,
+    words: Vec<Words>,
     unfinished: bool,
     called: bool,
     calls: HashSet<String>,
+    waits: usize,
 }
 
 impl Prose {
-    pub(crate) fn of<'a>(rows: impl IntoIterator<Item = &'a ThreadItem>) -> Self {
-        let mut prose = Self::default();
-        for row in rows {
-            prose.saw(row);
-        }
-        prose
-    }
-
-    pub(super) fn saw(&mut self, row: &ThreadItem) -> Option<Vec<Words>> {
+    pub(super) fn saw(&mut self, row: &ThreadItem) -> Option<Block> {
         match &row.body {
             ItemBody::Text { text } => self.wrote(row, text),
             ItemBody::ToolCall { name, .. } if x100_tool(name) == Some(Tool::Wait) => {
-                return Some(self.last_block());
+                let before = self.cut_off();
+                self.waits += 1;
+                return Some(before);
             }
             ItemBody::ToolCall { .. }
             | ItemBody::SubagentStart { .. }
@@ -50,47 +52,41 @@ impl Prose {
 
     fn wrote(&mut self, row: &ThreadItem, text: &str) {
         if std::mem::take(&mut self.called) {
-            self.block.clear();
+            self.words.clear();
         }
         self.unfinished = row.streaming;
         if !row.streaming && !text.trim().is_empty() {
-            self.block.push(Words {
+            self.words.push(Words {
                 row: row.item_id.clone(),
                 text: text.to_owned(),
                 at: row.at,
+                stored: row.after,
             });
         }
     }
 
-    pub(crate) fn last_block(&mut self) -> Vec<Words> {
-        let block = std::mem::take(&mut self.block);
-        if self.unfinished { Vec::new() } else { block }
-    }
-}
-
-#[derive(Debug, Default)]
-pub(super) struct WaitCalls {
-    shown: usize,
-    asked: Vec<oneshot::Sender<()>>,
-}
-
-impl WaitCalls {
-    pub(super) fn shown(&mut self) {
-        self.asked.retain(|ask| !ask.is_closed());
-        match self.asked.pop() {
-            Some(ask) => drop(ask.send(())),
-            None => self.shown += 1,
+    pub(super) fn ended(&mut self) -> Block {
+        Block {
+            waits_before: None,
+            ..self.cut_off()
         }
     }
 
-    pub(super) fn asked(&mut self, ask: oneshot::Sender<()>) {
-        if self.shown == 0 {
-            self.asked.push(ask);
-            return;
+    pub(super) fn cut_off(&mut self) -> Block {
+        let words = std::mem::take(&mut self.words);
+        Block {
+            words: if self.unfinished { Vec::new() } else { words },
+            waits_before: Some(self.waits),
         }
-        self.shown -= 1;
-        let _ = ask.send(());
     }
+}
+
+pub(crate) fn cut_off_after(rows: &[ThreadItem]) -> Vec<Block> {
+    let mut prose = Prose::default();
+    let mut blocks: Vec<Block> = rows.iter().filter_map(|row| prose.saw(row)).collect();
+    blocks.push(prose.cut_off());
+    blocks.retain(|b| !b.words.is_empty());
+    blocks
 }
 
 #[cfg(test)]
@@ -106,7 +102,8 @@ mod tests {
         let run = RunId::from_u128(1);
         let key = ThreadKey::run(AgentId::from_u128(1), run);
         let at = Timestamp::from_millis(1);
-        NewThreadItem::for_run(&key, Lease::first(run), run, id, at, body).into_stored(Pos(1))
+        NewThreadItem::for_run(&key, Lease::first(run), run, id, at, body)
+            .into_stored(Pos(1), Seq(1))
     }
 
     fn text(words: &str) -> ThreadItem {
@@ -152,11 +149,11 @@ mod tests {
     }
 
     fn last(rows: &[ThreadItem]) -> Vec<String> {
-        texts(Prose::of(rows).last_block())
+        cut_off_after(rows).pop().map_or_else(Vec::new, texts)
     }
 
-    fn texts(block: Vec<Words>) -> Vec<String> {
-        block.into_iter().map(|w| w.text).collect()
+    fn texts(block: Block) -> Vec<String> {
+        block.words.into_iter().map(|w| w.text).collect()
     }
 
     #[test]
@@ -193,26 +190,35 @@ mod tests {
     }
 
     #[test]
-    fn a_wait_takes_the_block_and_leaves_none_for_the_end() {
+    fn a_wait_takes_the_block_and_says_how_many_came_before_it() {
         let mut prose = Prose::default();
         assert!(prose.saw(&text("On it.")).is_none());
         assert!(prose.saw(&call("delegate")).is_none());
         let before = prose.saw(&call("wait")).expect("a wait decides");
+        assert_eq!(before.waits_before, Some(0));
         assert_eq!(texts(before), ["On it."]);
-        assert!(prose.last_block().is_empty(), "taken once");
+        let after = prose.cut_off();
+        assert_eq!((after.words.len(), after.waits_before), (0, Some(1)));
+        assert_eq!(prose.ended().waits_before, None);
     }
 
     #[test]
-    fn a_wait_is_answered_once_its_row_is_shown_whichever_comes_first() {
-        let mut calls = WaitCalls::default();
-        let (late, mut late_shown) = oneshot::channel();
-        calls.asked(late);
-        assert!(late_shown.try_recv().is_err());
-        calls.shown();
-        assert!(late_shown.try_recv().is_ok());
-        calls.shown();
-        let (early, mut early_shown) = oneshot::channel();
-        calls.asked(early);
-        assert!(early_shown.try_recv().is_ok());
+    fn a_cut_off_turn_has_the_block_before_each_wait_and_the_last_one() {
+        let rows = [
+            text("One."),
+            call("wait"),
+            text("Two."),
+            result(),
+            text("Three."),
+        ];
+        let blocks = cut_off_after(&rows);
+        assert_eq!(
+            blocks.iter().map(|b| b.waits_before).collect::<Vec<_>>(),
+            [Some(0), Some(1)]
+        );
+        assert_eq!(
+            blocks.into_iter().map(texts).collect::<Vec<_>>(),
+            [vec!["One."], vec!["Two.", "Three."]]
+        );
     }
 }

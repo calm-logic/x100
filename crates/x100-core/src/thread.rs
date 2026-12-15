@@ -650,11 +650,12 @@ impl NewThreadItem {
         }
     }
 
-    pub fn into_stored(self, position: Pos) -> ThreadItem {
+    pub fn into_stored(self, position: Pos, after: Seq) -> ThreadItem {
         ThreadItem {
             thread: self.thread,
             thread_kind: self.thread_kind,
             position,
+            after,
             item_id: self.item_id,
             run_id: self.run_id,
             lease: self.lease,
@@ -677,6 +678,7 @@ pub struct ThreadItem {
     pub thread: String,
     pub thread_kind: ThreadKind,
     pub position: Pos,
+    pub after: Seq,
     pub item_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_id: Option<RunId>,

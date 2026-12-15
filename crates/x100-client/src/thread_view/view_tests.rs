@@ -370,6 +370,7 @@ fn messages_in_an_agents_own_thread_carry_no_author_and_a_report_keeps_its_tag()
         lead.push(ThreadItem {
             thread: "lead".into(),
             position: Pos(1),
+            after: Seq(1),
             thread_kind: ThreadKind::Lead,
             run_id: None,
             task_id: None,
@@ -411,6 +412,7 @@ fn messages_in_an_agents_own_thread_carry_no_author_and_a_report_keeps_its_tag()
         outcome: x100_core::task::Outcome::Completed,
         summary: "Shipped.".into(),
     });
+    report.after.push(Seq(9));
     let Item::Posted(report) = items(&report).remove(0).item else {
         panic!("a report is a posted message");
     };

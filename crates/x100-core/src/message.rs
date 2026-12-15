@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::effort::Effort;
+use crate::event::Seq;
 use crate::harness::ModelName;
 use crate::id::{AgentId, FileId, MessageId, RunId};
 use crate::time::Timestamp;
@@ -23,6 +24,7 @@ pub struct Written {
     pub run: RunId,
     pub items: Vec<String>,
     pub at: Timestamp,
+    pub after: Seq,
 }
 
 impl Message {

@@ -1,4 +1,5 @@
 use x100_core::effort::Effort;
+use x100_core::event::Seq;
 use x100_core::fold::ProjectState;
 use x100_core::run::{Lease, LeaseStart};
 use x100_core::thread::{
@@ -26,6 +27,7 @@ pub use runs::{
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shown {
+    pub after: Seq,
     pub key: String,
     pub item: Item,
 }
@@ -210,7 +212,7 @@ pub fn enrich_posted(project: &ProjectState, shown: &mut [Shown]) {
         } else if let Some(seq_str) = row.key.rsplit_once("report:").map(|(_, rest)| rest)
             && let Ok(seq_num) = seq_str.parse::<u64>()
         {
-            let seq = x100_core::event::Seq(seq_num);
+            let seq = Seq(seq_num);
             if let Some(entry) = project.chat().iter().find(|e| e.seq == seq)
                 && let x100_core::fold::ChatItem::Report { task, report } = &entry.item
             {
@@ -241,10 +243,10 @@ pub fn interleave_lead_chat(
     let mut posts = items(lead);
     enrich_posted(project, &mut posts);
     if older_unread {
-        let floor = run_rows.iter().filter_map(|row| row.item.at()).min();
-        posts.retain(|post| post.item.at() >= floor || post.item.is_open_need());
+        let floor = run_rows.iter().map(|row| row.after).min();
+        posts.retain(|post| floor.is_none_or(|f| post.after >= f) || post.item.is_open_need());
     }
-    posts.sort_by_key(|row| row.item.at());
+    posts.sort_by_key(|row| row.after);
     let written = draw_messages_where_written(&mut run_rows, &posts, lead, project);
     let mut merged = Vec::new();
     for post in posts {
@@ -253,13 +255,10 @@ pub fn interleave_lead_chat(
             merged.extend(run_rows.drain(..own.map_or(0, |i| i + 1)));
             continue;
         }
-        let after_ties = !matches!(&post.item, Item::Posted(p) if p.builder());
-        let posted = post.item.at();
-        let goes_before = |row: &&Shown| {
-            let at = row.item.at();
-            at < posted || (at == posted && after_ties && !written.contains(&row.key))
-        };
-        let before = run_rows.iter().take_while(goes_before).count();
+        let before = run_rows
+            .iter()
+            .take_while(|row| row.after < post.after)
+            .count();
         merged.extend(run_rows.drain(..before));
         merged.push(post);
     }
@@ -355,7 +354,7 @@ fn in_thread_order(
     while let Some(next) = threads
         .iter_mut()
         .filter(|t| !t.is_empty())
-        .min_by_key(|t| t[0].at)
+        .min_by_key(|t| t[0].after)
     {
         rows.extend(next.pop_front());
     }
@@ -416,7 +415,11 @@ pub fn run_items(project: &ProjectState, info: &ThreadInfo, view: &View) -> Vec<
         title.push_str(" · ");
         title.push_str(&words::moment(at));
     }
+    let mut own = items(view);
+    enrich_posted(project, &mut own);
+    let head = project.seq().unwrap_or_default();
     let mut rows = vec![Shown {
+        after: own.first().map_or(head, |row| row.after),
         key: format!("{}:boundary", info.key),
         item: Item::RunBoundary {
             at: info.started,
@@ -424,8 +427,6 @@ pub fn run_items(project: &ProjectState, info: &ThreadInfo, view: &View) -> Vec<
             start,
         },
     }];
-    let mut own = items(view);
-    enrich_posted(project, &mut own);
     rows.extend(own.into_iter().map(|mut row| {
         row.key = format!("{}:{}", info.key, row.key);
         row
@@ -436,11 +437,12 @@ pub fn run_items(project: &ProjectState, info: &ThreadInfo, view: &View) -> Vec<
 pub fn items(view: &View) -> Vec<Shown> {
     let mut out: Vec<Shown> = Vec::new();
     let mut thoughts = 0usize;
-    for block in &view.blocks {
+    for (block, after) in view.blocks.iter().zip(view.after.iter().copied()) {
         match block {
             Block::Tool(t) if t.spawns() => {
                 if view.subagent_of(&t.call).is_none() {
                     out.push(Shown {
+                        after,
                         key: format!("delegated:{}", t.call),
                         item: Item::Delegated(t.clone(), None),
                     });
@@ -448,11 +450,13 @@ pub fn items(view: &View) -> Vec<Shown> {
             }
             Block::Tool(t) => match delegated_run(t) {
                 Some(run) => out.push(Shown {
+                    after,
                     key: format!("delegated:{}", t.call),
                     item: Item::Delegated(t.clone(), Some(run)),
                 }),
                 None => work(
                     &mut out,
+                    after,
                     Part::Call {
                         tool: t.clone(),
                         outcome: None,
@@ -463,6 +467,7 @@ pub fn items(view: &View) -> Vec<Shown> {
                 thoughts += 1;
                 work(
                     &mut out,
+                    after,
                     Part::Thinking {
                         at: at.at,
                         n: thoughts,
@@ -471,22 +476,26 @@ pub fn items(view: &View) -> Vec<Shown> {
                 );
             }
             Block::Action(a) if notable(a) => out.push(Shown {
+                after,
                 key: format!("action:{}", a.action),
                 item: Item::Action(a.clone()),
             }),
             Block::Action(a) if a.brief.text.starts_with("env_http ") => work(
                 &mut out,
+                after,
                 Part::Call {
                     tool: http_call(a),
                     outcome: None,
                 },
             ),
-            Block::Action(a) => work(&mut out, Part::Outcome(a.clone())),
+            Block::Action(a) => work(&mut out, after, Part::Outcome(a.clone())),
             Block::Pack(at, text) => out.push(Shown {
+                after,
                 key: format!("pack:{}", at.at.as_millis()),
                 item: Item::Pack(at.at, text.chars().count()),
             }),
             Block::Input(at, _, text, _) => out.push(Shown {
+                after,
                 key: format!("input:{}:{}", at.at.as_millis(), out.len()),
                 item: Item::Input {
                     at: at.at,
@@ -494,6 +503,7 @@ pub fn items(view: &View) -> Vec<Shown> {
                 },
             }),
             Block::Text { at, item, text } => out.push(Shown {
+                after,
                 key: format!("{TEXT}{item}"),
                 item: Item::Message {
                     at: at.at,
@@ -501,37 +511,56 @@ pub fn items(view: &View) -> Vec<Shown> {
                 },
             }),
             Block::Subagent(s) => out.push(Shown {
+                after,
                 key: format!("{SUBAGENT}{}", s.call),
                 item: Item::Subagent(s.clone()),
             }),
             Block::Compaction(at, detail) => {
                 out.push(separator(
+                    after,
                     at,
                     Separator::Compaction(detail.clone()),
                     out.len(),
                 ));
             }
             Block::Warning(at, text) => {
-                out.push(separator(at, Separator::Warning(plain(text)), out.len()));
+                out.push(separator(
+                    after,
+                    at,
+                    Separator::Warning(plain(text)),
+                    out.len(),
+                ));
             }
             Block::Error(at, text) => {
-                out.push(separator(at, Separator::Error(plain(text)), out.len()));
+                out.push(separator(
+                    after,
+                    at,
+                    Separator::Error(plain(text)),
+                    out.len(),
+                ));
             }
             Block::CaptureGap(at, why) => {
-                out.push(separator(at, Separator::CaptureGap(why.clone()), out.len()));
+                out.push(separator(
+                    after,
+                    at,
+                    Separator::CaptureGap(why.clone()),
+                    out.len(),
+                ));
             }
             Block::TurnStarted(_) | Block::TurnEnded(_, TurnEnd::Completed) => {}
             Block::TurnEnded(at, TurnEnd::Failed { detail }) => {
                 out.push(separator(
+                    after,
                     at,
                     Separator::TurnFailed(plain(detail)),
                     out.len(),
                 ));
             }
             Block::TurnEnded(at, TurnEnd::Interrupted) => {
-                out.push(separator(at, Separator::TurnInterrupted, out.len()));
+                out.push(separator(after, at, Separator::TurnInterrupted, out.len()));
             }
             Block::ConnectionStarted(at, from, model) => out.push(separator(
+                after,
                 at,
                 Separator::ConnectionStarted {
                     first: from.is_none(),
@@ -540,6 +569,7 @@ pub fn items(view: &View) -> Vec<Shown> {
                 out.len(),
             )),
             Block::ModelChanged(at, model, effort) => out.push(separator(
+                after,
                 at,
                 Separator::ModelChanged {
                     model: model.clone(),
@@ -552,6 +582,7 @@ pub fn items(view: &View) -> Vec<Shown> {
                 message,
                 route,
                 text,
+                written,
                 ..
             } => {
                 let by = match route {
@@ -561,6 +592,7 @@ pub fn items(view: &View) -> Vec<Shown> {
                     _ => By::X100,
                 };
                 out.push(Shown {
+                    after: written.as_ref().map_or(after, |w| w.after),
                     key: format!("{MESSAGE}{message}"),
                     item: Item::Posted(Posted {
                         by,
@@ -579,6 +611,7 @@ pub fn items(view: &View) -> Vec<Shown> {
                 summary,
                 ..
             } => out.push(Shown {
+                after,
                 key: format!("report:{}", seq.0),
                 item: Item::Posted(Posted {
                     by: By::Named(format!("Project lead report on {task}")),
@@ -595,6 +628,7 @@ pub fn items(view: &View) -> Vec<Shown> {
                 run,
                 what,
             } => out.push(Shown {
+                after,
                 key: format!("cannot_see:{run}:{}", at.as_millis()),
                 item: Item::Posted(Posted {
                     by: By::Named(format!("Review run of {task}, which cannot see the work")),
@@ -606,6 +640,7 @@ pub fn items(view: &View) -> Vec<Shown> {
                 }),
             }),
             Block::Need { item, need } => out.push(Shown {
+                after,
                 key: item.clone(),
                 item: Item::Need(need.clone()),
             }),
@@ -616,6 +651,7 @@ pub fn items(view: &View) -> Vec<Shown> {
                 text,
                 ..
             } => out.push(Shown {
+                after,
                 key: format!("comment:{comment}"),
                 item: Item::Posted(Posted {
                     by: By::Named(author.clone()),
@@ -636,7 +672,7 @@ pub fn items(view: &View) -> Vec<Shown> {
     out
 }
 
-fn work(out: &mut Vec<Shown>, part: Part) {
+fn work(out: &mut Vec<Shown>, after: Seq, part: Part) {
     if let Some(Shown {
         item: Item::Group(g),
         ..
@@ -646,6 +682,7 @@ fn work(out: &mut Vec<Shown>, part: Part) {
         return;
     }
     out.push(Shown {
+        after,
         key: format!("work:{}", part.key()),
         item: Item::Group(Group { parts: vec![part] }),
     });
@@ -681,8 +718,9 @@ fn http_call(a: &ActionBlock) -> Tool {
     }
 }
 
-fn separator(at: &Stamp, what: Separator, n: usize) -> Shown {
+fn separator(after: Seq, at: &Stamp, what: Separator, n: usize) -> Shown {
     Shown {
+        after,
         key: format!("separator:{n}"),
         item: Item::Separator(at.clone(), what),
     }

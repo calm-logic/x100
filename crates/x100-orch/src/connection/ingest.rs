@@ -17,10 +17,9 @@ use crate::project::Msg;
 use crate::redact;
 use crate::route;
 use crate::store::blocking;
-use crate::tools::Tool;
 use crate::turns;
 
-use super::{Actor_, Exit, Open, Recorded, Words, scrub_environment_request};
+use super::{Actor_, Block, Exit, Open, Recorded, scrub_environment_request};
 
 fn item_author(agent: AgentId, body: &ItemBody) -> String {
     match body {
@@ -260,8 +259,8 @@ impl Actor_ {
             Recorded::Duplicate => return,
             Recorded::Stored(row) if own => {
                 let before_a_wait = self.turn.as_mut().and_then(|t| t.prose.saw(&row));
-                if let Some(words) = before_a_wait {
-                    self.say(words).await;
+                if let Some(block) = before_a_wait {
+                    self.say(block).await;
                 }
             }
             Recorded::Stored(_) | Recorded::Failed => {}
@@ -279,11 +278,6 @@ impl Actor_ {
                 }
             }
             ItemBody::ToolCall { call, name, input } => {
-                if super::x100_tool(&name) == Some(Tool::Wait) {
-                    if let Some(turn) = &mut self.turn {
-                        turn.waits.shown();
-                    }
-                }
                 if self.turns > 0 {
                     self.calls.insert(call.clone(), (self.turns, self.acting));
                 }
@@ -317,23 +311,23 @@ impl Actor_ {
         }
     }
 
-    pub(super) async fn say_last_block(&mut self, unless: impl Fn(&Words) -> bool) {
+    pub(super) async fn say_what_was_cut_off(&mut self, notice: impl Fn(&str) -> bool) {
         let Some(turn) = &mut self.turn else {
             return;
         };
-        let mut words = turn.prose.last_block();
-        words.retain(|w| !unless(w));
-        self.say(words).await;
+        let mut block = turn.prose.cut_off();
+        block.words.retain(|w| !notice(&w.text));
+        self.say(block).await;
     }
 
-    async fn say(&mut self, words: Vec<Words>) {
-        if self.handing_off.is_some() || words.is_empty() {
+    async fn say(&mut self, block: Block) {
+        if self.handing_off.is_some() || block.words.is_empty() {
             return;
         }
         let (ctx, agent, lease) = (Arc::clone(&self.ctx), self.agent, self.lease);
         let said = blocking(move || {
             ctx.commit(|s, clock| {
-                let said = turns::lead_said(s, clock, agent, lease.run, words);
+                let said = turns::lead_said(s, clock, agent, lease.run, block);
                 (said.into_iter().collect(), ())
             })
         })

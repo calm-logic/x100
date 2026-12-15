@@ -652,6 +652,18 @@ pub enum LeaseEvent {
 }
 
 impl LeaseEvent {
+    pub fn read(&self) -> Option<&[InboxItemId]> {
+        match self {
+            LeaseEvent::TurnStarted { given }
+            | LeaseEvent::ItemsGiven {
+                given,
+                via: Via::Wait,
+            } => Some(given),
+            LeaseEvent::SteerRead { items } => Some(items),
+            _ => None,
+        }
+    }
+
     pub fn name(&self) -> &'static str {
         match self {
             LeaseEvent::Launched { .. } => "Launched",

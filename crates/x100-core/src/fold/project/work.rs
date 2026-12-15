@@ -4,6 +4,7 @@ use super::{Ch, ProjectPart, ProjectState, Stamp};
 use crate::action::{self, Action, ActionEvent, RoutineEgress};
 use crate::capacity::Priority;
 use crate::comment::{Said, ThreadEntry};
+use crate::event::Seq;
 use crate::file::FileRef;
 use crate::fold::records::{
     ActionRecord, Answer, ChatEntry, ChatItem, FileRecord, JobRecord, LoadedSkill, MessageRecord,
@@ -65,6 +66,7 @@ impl ProjectState {
             return Err((Some(Record::Action(a.id)), Corrupt::Duplicate));
         }
         self.agent_mut(a.agent)?;
+        self.lead_waits(s.seq, a);
         let proposal = matches!(
             &a.request,
             action::Request::Tool {
@@ -196,7 +198,7 @@ impl ProjectState {
             return Err((Some(record), Corrupt::Duplicate));
         }
         if Some(task.raised_by) == self.project.as_ref().map(|p| Party::Agent(p.lead)) {
-            self.builder_answered(ch);
+            self.builder_answered(s.seq, ch);
         }
         if let Some(parent) = task.parent {
             let whole = self
@@ -350,7 +352,7 @@ impl ProjectState {
             self.lead_reported_to_the_builder();
         }
         if to_builder && matches!(event, TaskEvent::Delegated(_) | TaskEvent::Reported(_)) {
-            self.builder_answered(ch);
+            self.builder_answered(s.seq, ch);
         }
         let automatic = reflection == Some(true);
         let rec = self.tasks.get_mut(&id).ok_or(unknown(record))?;
@@ -503,7 +505,6 @@ impl ProjectState {
             ch.record(Record::Message(to));
         }
         let at = m.written.as_ref().map_or(s.at, |w| w.at);
-        self.lead_news &= m.written.is_none();
         self.messages.insert(
             m.id,
             MessageRecord {
@@ -514,19 +515,20 @@ impl ProjectState {
             },
         );
         if m.route == Route::LeadToBuilder {
-            self.builder_answered(ch);
+            self.builder_answered(m.written.as_ref().map_or(s.seq, |w| w.after), ch);
+        }
+        if let Some(written) = &m.written {
+            self.lead_turn.answered(written.after);
         }
         if !matches!(
             m.route,
             Route::Between { .. } | Route::BuilderToAgent { .. }
         ) {
-            let later = self.chat.iter().rev().take_while(|e| e.at > at).count();
-            let entry = ChatEntry {
+            self.chat.push(ChatEntry {
                 seq: s.seq,
                 at,
                 item: ChatItem::Message(m.id),
-            };
-            self.chat.insert(self.chat.len() - later, entry);
+            });
             ch.part(ProjectPart::Chat);
         }
         ch.record(record);
@@ -559,6 +561,7 @@ impl ProjectState {
                 rec.decided = Some(at);
                 ch.part(ProjectPart::HeldActions);
             }
+            ActionEvent::CarriedOut => self.lead_wait_carried_out(id),
             ActionEvent::Failed { error } => rec.error = Some(error.clone()),
             ActionEvent::Refused { error } => {
                 rec.error = Some(error.clone());
@@ -583,9 +586,10 @@ impl ProjectState {
         Ok(())
     }
 
-    fn builder_answered(&mut self, ch: &mut Ch) {
+    fn builder_answered(&mut self, written: Seq, ch: &mut Ch) {
+        let unread = self.lead_turn.unread_at(written);
         for (id, m) in &mut self.messages {
-            if m.answer == Answer::Read {
+            if m.answer == Answer::Read && !unread.contains(id) {
                 m.answer = Answer::Handled;
                 ch.record(Record::Message(*id));
             }

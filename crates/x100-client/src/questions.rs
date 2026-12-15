@@ -173,9 +173,16 @@ mod reply_tests {
      {
         let f = x100_core::testing::fernleaf();
         let mut b = LogBuilder::after(f.log.clone());
+        let plain = b
+            .state()
+            .messages()
+            .find(|m| m.message.written.is_some())
+            .expect("the project lead wrote to the builder")
+            .message
+            .id;
         assert_eq!(
-            prepare(b.state(), Some(f.budget_question), None, "", true).unwrap(),
-            (Some(f.budget_question), String::new())
+            prepare(b.state(), Some(plain), None, "", true).unwrap(),
+            (Some(plain), String::new())
         );
         assert_eq!(
             prepare(b.state(), None, None, "", true).unwrap(),

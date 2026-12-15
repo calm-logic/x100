@@ -87,6 +87,7 @@ impl LogBuilder {
                 run: lease.run,
                 items: vec![format!("x100:{lease}:{id}")],
                 at: self.now,
+                after: self.state.seq().unwrap_or_default(),
             }),
         };
         self.push(Actor::Agent(from), ProjectEvent::MessageSent(m));

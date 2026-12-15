@@ -158,7 +158,6 @@ impl Actor_ {
             waits_before,
             last_text: None,
             prose: Default::default(),
-            waits: Default::default(),
             accepted: false,
         });
         self.turns = turn_num;
@@ -171,7 +170,7 @@ impl Actor_ {
         &mut self,
         msgs: &mpsc::UnboundedSender<Msg>,
     ) -> Result<(), String> {
-        self.say_last_block(|_| false).await;
+        self.say_what_was_cut_off(|_| false).await;
         if self.turn.take().is_none() {
             return Ok(());
         }
@@ -277,7 +276,7 @@ impl Actor_ {
             given: turn.given,
             waits_before: turn.waits_before,
             last_text: turn.last_text,
-            last_words: turn.prose.last_block(),
+            last_block: turn.prose.ended(),
             checkpoint: None,
             limit: (self.shared.settings)().turns_without_progress,
             observed_cache_ttl: self.observed_cache_ttl,

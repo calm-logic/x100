@@ -419,7 +419,7 @@ async fn the_builder_runs_a_project_over_mcp() {
     .await;
     assert!(answer.contains("lead msg_"), "{answer}");
     assert!(answer.contains("Blue or green?"), "{answer}");
-    assert!(!answer.contains("Setting it up."), "{answer}");
+    wait_for_since(&mcp, "chat", "Setting it up.", Some(after(&sent))).await;
     let question = call(
         &mcp,
         "wait",
@@ -448,8 +448,8 @@ async fn the_builder_runs_a_project_over_mcp() {
     assert!(settings.contains(&dir), "{settings}");
 
     let chat = call(&mcp, "chat", json!({ "project": project })).await;
-    assert!(chat.contains("you msg_"), "{chat}");
     assert!(chat.contains("Build the MCP demo"), "{chat}");
+    assert!(chat.contains("Setting it up."), "{chat}");
     let asked = id_in(&chat, "Blue or green?", "msg_");
     assert!(
         chat.lines()
