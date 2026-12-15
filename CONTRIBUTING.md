@@ -53,7 +53,7 @@ Follow [Getting started](README.md#getting-started) in the README: rustup, a few
   Install the pinned runner with `cargo install cargo-nextest --locked --version 0.9.152`.
   The script runs the default profile and the workspace doctests. Use `scripts/test.sh bench`
   after the workspace build for the end-to-end benchmark, or `scripts/test.sh ci` to run the
-  benchmark and Docker contract together. On Linux, the script starts a systemd user scope and
+  benchmark, the Docker contract and the `sshd` tests together. On Linux, the script starts a systemd user scope and
   uses `TMPDIR=/tmp`. See [AGENTS.md](AGENTS.md) for targeted runs, prerequisite skips and the
   test groups that cap the heavy tests.
 

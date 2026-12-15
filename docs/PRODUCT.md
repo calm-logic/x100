@@ -274,8 +274,8 @@ Each item is tagged:
 - **v1 (owner, 2026-11-29, PRD-94)** Decisions are cards above the composer. Each has a short header,
   the question, and two to four numbered options with labels and descriptions. The first may be recommended.
   Clicking a row or pressing its number sends its label as a reply to that question. Typing instead sends
-  `free-form: <text>`. Cards show oldest first, one at a time with a count, in the same stack as held actions
-  (Settings, below), and fold to reveal the chat.
+  `free-form: <text>`. Cards show in the order they were asked, one at a time with a count, in the same
+  stack as held actions (Settings, below), and fold to reveal the chat.
   Plain questions still work. The terminal shows the same numbered choices; MCP `inbox` includes them and
   `send` accepts `choice` or `message` with `in_reply_to`. Each open card counts separately in waiting marks
   and notifications. The project lead and leads are instructed to ask one decision per card with a recommendation.
@@ -1042,9 +1042,9 @@ say whether its teams climb better than a lone agent or a team that never change
   one.
 - **later** The same project, in step, on more than one device. A message typed on a phone appears on the
   laptop at once.
-- **later** Run connections on any machine the builder has access to: a build server, a cloud GPU, another desktop,
-  a VM. A Machines list shows which connections run where, and a handoff can move an agent's work from one machine
-  to another.
+- **later (owner, 2026-12-15)** Several machines: each runs its own projects, they are linked once with a pairing code,
+  and the app shows the projects of all of them. Nothing is copied between machines, and a project can be reached only
+  while its machine is on.
 
 ### Stay in the loop, or out of it
 

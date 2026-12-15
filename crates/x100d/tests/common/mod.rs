@@ -26,8 +26,9 @@ use std::time::Duration;
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use x100_client::{Client, Options};
-use x100_core::fold::{LeaseRecord, ProjectState};
-use x100_core::id::ProjectId;
+use x100_core::fold::{ChatItem, LeaseRecord, ProjectState};
+use x100_core::id::{MessageId, ProjectId};
+use x100_core::message::Route;
 use x100_core::run::Lease;
 use x100_core::thread::{InputKind, ItemBody, ThreadAddress, ThreadKey};
 use x100_proto::{CreateProject, Snapshot};
@@ -35,6 +36,22 @@ use x100_proto::{CreateProject, Snapshot};
 pub const WAIT: Duration = Duration::from_secs(30);
 
 pub const STARTUP: Duration = Duration::from_secs(120);
+
+pub fn lead_replied_after(
+    project: &ProjectState,
+    sent: MessageId,
+    matches: impl Fn(&str) -> bool,
+) -> Option<()> {
+    let chat = project.chat();
+    let request = chat.iter().find(|e| e.item == ChatItem::Message(sent))?;
+    chat.iter().filter(|e| e.seq > request.seq).find_map(|e| {
+        let ChatItem::Message(id) = e.item else {
+            return None;
+        };
+        let m = &project.message(id)?.message;
+        (m.route == Route::LeadToBuilder && matches(&m.body)).then_some(())
+    })
+}
 
 pub async fn caught_up(client: &Client, project: ProjectId) -> ProjectState {
     let written = client

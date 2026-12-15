@@ -30,7 +30,7 @@ pub fn question_answered(
 pub fn open(project: &ProjectState, daemon: &DaemonState) -> Vec<Waiting> {
     let mut open = project.waiting();
     open.extend(daemon.waiting([project]));
-    open.sort_by_key(|w| (w.since, w.key()));
+    Waiting::sort_oldest_first(&mut open, |w| ((), w));
     open
 }
 
@@ -53,7 +53,7 @@ pub async fn inbox(
                 .map(|w| (project, w)),
         );
     }
-    open.sort_by_key(|(p, w)| (w.since, *p, w.key()));
+    Waiting::sort_oldest_first(&mut open, |(p, w)| (*p, w));
     Ok(open)
 }
 
