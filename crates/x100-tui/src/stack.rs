@@ -91,6 +91,7 @@ impl App {
     pub(crate) fn dock_lines(&mut self, width: usize, avail: usize) -> Vec<Line<'static>> {
         let items = self.refresh_stack();
         let now = self.clock.now();
+        let drafted = self.drafts().and_then(|d| d.open.to);
         let Some(ui) = self.project_ui_mut() else {
             return Vec::new();
         };
@@ -110,7 +111,7 @@ impl App {
                 "Alt+\u{2191}/\u{2193} next \u{b7} Alt+Y approve \u{b7} Alt+N deny"
             }
         });
-        let elsewhere = ui.addressee() != ui.stack.on_screen;
+        let elsewhere = drafted.is_some_and(|to| to != ui.stack.on_screen);
         let mut card = dock(item, (at + 1, items.len()), width, now, elsewhere);
         let (height, visible) = rows_for(card.body.len(), avail * 2 / 5);
         let height = height.min(avail.saturating_sub(2).max(1));

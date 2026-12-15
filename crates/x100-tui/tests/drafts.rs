@@ -425,3 +425,242 @@ fn a_draft_stays_in_the_box_while_the_daemon_is_gone() {
     a.screen.press(KeyCode::Enter);
     a.sent(&[answer(&a.cards[0], "free-form: Tomorrow")]);
 }
+
+struct Held(Option<std::path::PathBuf>);
+
+impl Held {
+    fn upload(a: &mut Asked) -> Held {
+        let plan = a.run.daemon.dir.path().join("plan.txt");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&plan)
+            .status()
+            .expect("mkfifo runs");
+        assert!(made.success(), "mkfifo: {made}");
+        a.screen.ctrl('a');
+        a.screen.type_text(&plan.display().to_string());
+        a.screen.press(KeyCode::Enter);
+        Held(Some(plan))
+    }
+
+    fn finish(mut self) {
+        let plan = self.0.take().unwrap();
+        std::fs::write(plan, "The plan.\n").unwrap();
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        if let Some(plan) = self.0.take() {
+            std::thread::spawn(move || std::fs::write(plan, ""));
+        }
+    }
+}
+
+impl Asked {
+    fn told(&mut self, what: &str) {
+        let until = std::time::Instant::now() + WAIT;
+        loop {
+            self.screen.text();
+            let notice = self.screen.tui.app.notice.clone();
+            if notice.as_ref().is_some_and(|n| n.text.contains(what)) {
+                return;
+            }
+            assert!(
+                std::time::Instant::now() < until,
+                "never told {what}: {notice:?}"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+#[test]
+fn a_file_that_arrives_late_stays_with_the_question_it_was_attached_under() {
+    let mut a = Asked::new();
+    let held = Held::upload(&mut a);
+    a.answered_elsewhere(0);
+    a.screen
+        .wait_for("the next question", |t| t.contains("Decision · 1 of 2"));
+    a.screen.type_text("For the second");
+    let text = a.screen.text();
+    assert!(text.contains("┌Already answered: "), "{text}");
+    a.screen.press(KeyCode::Enter);
+    a.told("still uploading");
+    held.finish();
+    a.told("Attached plan.txt");
+    a.screen.press(KeyCode::Enter);
+    let text = a.screen.text();
+    assert!(text.contains("has already been answered"), "{text}");
+    assert!(text.contains("│For the second"), "{text}");
+    assert!(text.contains("Attached: [plan.txt]"), "{text}");
+    a.sent(&[answer(&a.cards[0], "Decided elsewhere")]);
+}
+
+#[test]
+fn a_file_whose_draft_was_cleared_joins_no_later_draft() {
+    let mut a = Asked::new();
+    let held = Held::upload(&mut a);
+    a.screen.type_text("Never mind");
+    a.screen.press(KeyCode::Esc);
+    a.answered_elsewhere(0);
+    a.screen
+        .wait_for("the next question", |t| t.contains("Decision · 1 of 2"));
+    a.screen.type_text("Tomorrow");
+    held.finish();
+    a.told("plan.txt was not attached");
+    let text = a.screen.text();
+    assert!(text.contains("│Tomorrow"), "{text}");
+    assert!(!text.contains("Attached: "), "{text}");
+    a.screen.press(KeyCode::Enter);
+    a.sent(&[
+        answer(&a.cards[0], "Decided elsewhere"),
+        answer(&a.cards[1], "free-form: Tomorrow"),
+    ]);
+    assert!(a.attached(a.cards[1].id).is_empty());
+}
+
+#[test]
+fn a_file_that_arrives_while_the_settings_are_open_is_attached_and_sending_goes_on() {
+    let mut a = Asked::new();
+    let held = Held::upload(&mut a);
+    a.screen.ctrl('g');
+    held.finish();
+    a.told("Attached plan.txt");
+    a.screen.press(KeyCode::Esc);
+    let text = a.screen.text();
+    assert!(text.contains("Attached: [plan.txt]"), "{text}");
+    a.screen.type_text("As in the plan");
+    a.screen.press(KeyCode::Enter);
+    a.sent(&[answer(&a.cards[0], "free-form: As in the plan")]);
+    assert_eq!(a.attached(a.cards[0].id), ["plan.txt"]);
+}
+
+#[test]
+fn a_draft_refused_while_the_settings_are_open_is_there_after_them() {
+    let mut a = Asked::new();
+    a.screen.type_text("See @/no/such/path");
+    a.screen.press(KeyCode::Enter);
+    a.screen.ctrl('g');
+    a.told("Not sent: ");
+    a.screen.press(KeyCode::Esc);
+    let text = a.screen.text();
+    assert!(text.contains("│See @/no/such/path"), "{text}");
+    for _ in 0..2 {
+        a.screen.ctrl('o');
+        a.screen.tui.app.open_project(a.project);
+        let text = a.screen.text();
+        assert!(text.contains("│See @/no/such/path"), "{text}");
+        assert!(
+            text.contains(&format!("┌Answering: {}", a.cards[0].body)),
+            "{text}"
+        );
+    }
+    a.sent(&[]);
+}
+
+#[test]
+fn a_file_that_arrives_in_another_project_stays_in_its_own() {
+    let mut a = Asked::new();
+    let other = a
+        .run
+        .rt
+        .block_on(a.run.client.request(CreateProject {
+            source: x100_proto::ProjectSource::New {
+                name: "Other".into(),
+            },
+            settings: None,
+        }))
+        .unwrap()
+        .project;
+    a.run
+        .rt
+        .block_on(
+            a.run
+                .client
+                .wait_for(WAIT, |s| s.projects.get(&other).map(|_| ())),
+        )
+        .unwrap();
+    let held = Held::upload(&mut a);
+    a.screen.type_text("As in the plan");
+    a.screen.ctrl('o');
+    a.screen.tui.app.open_project(other);
+    let text = a.screen.text();
+    assert!(text.contains("┌Message the project lead"), "{text}");
+    assert!(!text.contains("As in the plan"), "{text}");
+    a.screen.type_text("For the other");
+    held.finish();
+    a.told("Attached plan.txt");
+    let text = a.screen.text();
+    assert!(text.contains("│For the other"), "{text}");
+    assert!(!text.contains("Attached: "), "{text}");
+
+    a.screen.ctrl('o');
+    a.screen.tui.app.open_project(a.project);
+    let text = a.screen.text();
+    assert!(text.contains("│As in the plan"), "{text}");
+    assert!(text.contains("Attached: [plan.txt]"), "{text}");
+    a.screen.press(KeyCode::Enter);
+    let text = a.screen.text();
+    assert!(
+        text.contains("│As in the plan"),
+        "the Enter that opened the project, pressed again, sends nothing:\n{text}"
+    );
+    a.screen.clock.advance(Duration::from_secs(1));
+    a.screen.press(KeyCode::Enter);
+    a.sent(&[answer(&a.cards[0], "free-form: As in the plan")]);
+    assert_eq!(a.attached(a.cards[0].id), ["plan.txt"]);
+    a.screen.tui.app.open_project(other);
+    let text = a.screen.text();
+    assert!(text.contains("│For the other"), "{text}");
+}
+
+#[test]
+fn a_file_chosen_for_one_question_joins_no_refused_answer_to_another() {
+    let mut a = Asked::new();
+    let plan = a.file();
+    a.screen.type_text("See @/no/such/path");
+    a.screen.press(KeyCode::Enter);
+    a.screen.alt(KeyCode::Down);
+    a.screen.ctrl('a');
+    a.screen.type_text(&plan);
+    a.told("Not sent: ");
+    a.screen.press(KeyCode::Enter);
+    let text = a
+        .screen
+        .wait_for("the file", |t| t.contains("Attached: [plan.txt]"));
+    assert!(
+        text.contains(&format!("┌Answering: {}", a.cards[1].body)),
+        "{text}"
+    );
+    assert!(!text.contains("│See @/no/such/path"), "{text}");
+    assert!(text.contains("1 unsent"), "{text}");
+    a.screen.type_text("As in the plan");
+    a.screen.press(KeyCode::Enter);
+    let text = a
+        .screen
+        .wait_for("the refused answer", |t| t.contains("│See @/no/such/path"));
+    assert!(!text.contains("Attached: "), "{text}");
+    a.sent(&[answer(&a.cards[1], "free-form: As in the plan")]);
+    assert_eq!(a.attached(a.cards[1].id), ["plan.txt"]);
+}
+
+#[test]
+fn a_refused_answer_is_back_when_the_file_chosen_for_another_question_fails() {
+    let mut a = Asked::new();
+    a.screen.type_text("See @/no/such/path");
+    a.screen.press(KeyCode::Enter);
+    a.screen.alt(KeyCode::Down);
+    a.screen.ctrl('a');
+    a.screen.type_text("/no/such/file");
+    a.told("Not sent: ");
+    a.screen.press(KeyCode::Enter);
+    a.told("/no/such/file: ");
+    let text = a.screen.text();
+    assert!(text.contains("│See @/no/such/path"), "{text}");
+    assert!(
+        text.contains(&format!("┌Answering: {}", a.cards[0].body)),
+        "{text}"
+    );
+    assert!(!text.contains("unsent"), "{text}");
+    a.sent(&[]);
+}

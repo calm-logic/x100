@@ -6,7 +6,7 @@ use x100_core::run::Lease;
 use x100_core::terminal::Chunk;
 use x100_core::thread::{ThreadInfo, ThreadItem, ThreadKey};
 
-use crate::draft::{Draft, To};
+use crate::draft::Draft;
 use crate::logfeed::Read;
 
 pub enum Msg {
@@ -97,7 +97,7 @@ pub enum Msg {
     Started(Result<ProjectId, ClientError>),
     Uploaded {
         project: ProjectId,
-        to: To,
+        draft: u64,
         result: Result<FileRef, String>,
     },
     Notice(String),

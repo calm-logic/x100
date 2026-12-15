@@ -143,40 +143,38 @@ async fn run_and_record(shared: &Arc<Shared>, ctx: &Arc<ProjectCtx>, job: CheckJ
     }
     let run = run_result;
     let c = Arc::clone(ctx);
-    let recorded = blocking(move || {
-        let whole = whole.and_then(|bytes| match c.store.files.put(&bytes) {
-            Ok(hash) => Some(WholeOutput {
-                hash,
-                size: bytes.len() as u64,
-            }),
-            Err(e) => {
-                eprintln!("x100: the check output of {key} is not kept whole: {e}");
-                None
-            }
-        });
-        let hash = whole.as_ref().map(|w| w.hash.clone());
-        let kept = c.commit(|s, clock| {
-            let events = merging::checked(s, clock, run, whole).unwrap_or_default();
-            let kept = events
-                .iter()
-                .any(|(_, e)| matches!(e, ProjectEvent::FileAdded(_)));
-            (events, kept)
-        });
-        if let Some(hash) = hash
-            && !matches!(kept, Ok(true))
-            && !c
-                .store
-                .log
-                .with_state(|s| s.files().any(|f| f.file.hash == hash))
-        {
-            let _ = c.store.files.remove(&hash);
-        }
-        kept.map(|_| ())
-    })
-    .await;
+    let recorded = blocking(move || record(&c, run, whole)).await;
     if let Err(e) = recorded {
         eprintln!("x100: the check of {key} is not in the log: {e}");
     }
+}
+
+pub(crate) fn record(
+    ctx: &ProjectCtx,
+    run: CheckRun,
+    whole: Option<Vec<u8>>,
+) -> x100_store::Result<()> {
+    let w = ctx.writer();
+    let key = run.key();
+    let whole = whole.and_then(|bytes| match w.keep_bytes(&bytes) {
+        Ok(hash) => Some(WholeOutput {
+            hash,
+            size: bytes.len() as u64,
+        }),
+        Err(e) => {
+            eprintln!("x100: the check output of {key} is not kept whole: {e}");
+            None
+        }
+    });
+    let hash = whole.as_ref().map(|w| w.hash.clone());
+    let events = w.read(|s| merging::checked(s, w.clock(), run, whole));
+    let recorded = w.append(events.unwrap_or_default()).map(drop);
+    if let Some(hash) = hash
+        && let Err(e) = w.drop_bytes(&hash)
+    {
+        eprintln!("x100: the check output of {key} is not removed: {e}");
+    }
+    recorded
 }
 
 async fn run(

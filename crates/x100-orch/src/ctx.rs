@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use x100_core::event::{Envelope, ProjectEvent};
+use x100_core::file::ContentHash;
 use x100_core::fold::ProjectState;
 use x100_core::id::ProjectId;
 use x100_core::party::Actor;
@@ -50,6 +51,23 @@ impl ProjectCtx {
             #[cfg(test)]
             at_the_writer: std::sync::OnceLock::new(),
         })
+    }
+
+    #[cfg(test)]
+    pub fn holding(dir: &std::path::Path, log: Vec<Envelope<ProjectEvent>>) -> Arc<Self> {
+        let clock: Arc<dyn Clock> = Arc::new(x100_core::time::FakeClock::new(log[0].at));
+        let store = ProjectStore::open(dir, Arc::clone(&clock)).unwrap();
+        let jobs = Scheduler::new(store.log.clone(), Arc::clone(&clock));
+        let history = log.into_iter().map(|e| (e.by, e.event)).collect();
+        store.log.commit_with_items(history, vec![]).unwrap();
+        ProjectCtx::new(
+            ProjectId::from_u128(1),
+            store,
+            dir.to_path_buf(),
+            clock,
+            Arc::new(x100_core::settings::DaemonSettings::default),
+            jobs,
+        )
     }
 
     pub fn interrupt(&self, agent: x100_core::id::AgentId, task: Option<x100_core::id::TaskId>) {
@@ -132,6 +150,17 @@ impl Writer<'_> {
 
     pub fn clock(&self) -> &dyn Clock {
         &*self.ctx.clock
+    }
+
+    pub fn keep_bytes(&self, bytes: &[u8]) -> x100_store::Result<ContentHash> {
+        self.ctx.store.files.put(bytes)
+    }
+
+    pub fn drop_bytes(&self, hash: &ContentHash) -> x100_store::Result<()> {
+        if !self.read(|s| s.files().any(|f| f.file.hash == *hash)) {
+            self.ctx.store.files.remove(hash)?;
+        }
+        Ok(())
     }
 
     pub fn append(&self, events: Events) -> x100_store::Result<Vec<Envelope<ProjectEvent>>> {
