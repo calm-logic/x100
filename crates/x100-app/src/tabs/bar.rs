@@ -16,6 +16,9 @@ const LEAST: f32 = 76.;
 const MOST: f32 = 180.;
 const GAP: f32 = 2.;
 const HEIGHT: f32 = 24.;
+const CLOSED: f32 = 24.;
+const ENDS: f32 = 2. * (END + GAP);
+const END: f32 = 16.;
 const SLACK: f32 = 4.;
 const EDGE: f32 = 28.;
 const NUDGE: f32 = 12.;
@@ -25,6 +28,13 @@ pub struct Bar {
     scroll: ScrollHandle,
     drag: Option<Drag>,
     width: Pixels,
+    overflows: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Way {
+    Back,
+    On,
 }
 
 struct Drag {
@@ -52,6 +62,43 @@ impl Bar {
 
     pub fn is_dragging(&self) -> bool {
         self.drag.as_ref().is_some_and(|d| d.moving)
+    }
+
+    fn overflows_now(&self) -> bool {
+        let beyond = self.scroll.max_offset().x;
+        let own = if self.overflows {
+            px(ENDS)
+        } else {
+            gpui::px(0.)
+        };
+        beyond > own
+    }
+
+    fn has_more(&self, way: Way) -> bool {
+        let (offset, most) = (self.scroll.offset().x, self.scroll.max_offset().x);
+        match way {
+            Way::Back => offset < gpui::px(-1.),
+            Way::On => -offset < most - gpui::px(1.),
+        }
+    }
+
+    fn turn(&self, way: Way) {
+        let (room, offset) = (self.scroll.bounds(), self.scroll.offset());
+        let slack = gpui::px(1.);
+        let mut tabs = (0..self.scroll.children_count())
+            .filter_map(|n| self.scroll.bounds_for_item(n))
+            .map(|tab| (tab.left() + offset.x, tab.right() + offset.x));
+        let by = match way {
+            Way::Back => tabs
+                .rfind(|(left, _)| *left < room.left() - slack)
+                .map(|(left, right)| room.left() - left.min(right - room.size.width)),
+            Way::On => tabs
+                .find(|(left, right)| *right > room.right() + slack && *left > room.left() + slack)
+                .map(|(left, _)| room.left() - left),
+        };
+        let Some(by) = by else { return };
+        let x = (offset.x + by).clamp(-self.scroll.max_offset().x, gpui::px(0.));
+        self.scroll.set_offset(point(x, offset.y));
     }
 
     fn order(&self, tabs: &[TabId]) -> Vec<TabId> {
@@ -318,7 +365,50 @@ impl MainPanel {
             ))
     }
 
-    fn icons(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn end(&self, way: Way, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.bar.overflows {
+            return None;
+        }
+        let (id, tip, drawing) = match way {
+            Way::Back => ("tabs-back", "Earlier tabs", BACK),
+            Way::On => ("tabs-on", "Later tabs", ON),
+        };
+        let has_more = self.bar.has_more(way);
+        let button = widgets::reachable(widgets::icon_button(id, tip, false))
+            .debug_selector(move || id.into())
+            .w(px(END))
+            .h(px(HEIGHT))
+            .when(!has_more, |b| b.opacity(0.3).cursor_default())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.bar.turn(way);
+                cx.notify();
+            }))
+            .child(icons::drawn(drawing, 12.));
+        Some(button.into_any_element())
+    }
+
+    fn measured(cx: &mut Context<Self>) -> impl IntoElement {
+        let this = cx.entity();
+        canvas(
+            move |_, _, cx| {
+                let bar = &this.read(cx).bar;
+                let now = bar.overflows_now();
+                if now != bar.overflows {
+                    cx.defer(move |cx| {
+                        this.update(cx, |this, cx| {
+                            this.bar.overflows = now;
+                            cx.notify();
+                        })
+                    });
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_0()
+    }
+
+    fn icons(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let icon = |tab: Tab| {
             widgets::reachable(widgets::icon_button(
                 ("tab-icon", tab as usize),
@@ -327,14 +417,18 @@ impl MainPanel {
             ))
             .debug_selector(move || format!("tab-icon-{}", tab.name()))
             .relative()
-            .flex_shrink(1.)
-            .min_w(px(14.))
             .on_click(cx.listener(move |this, _, _, cx| this.show(TabId::Core(tab), cx)))
             .child(icons::drawn(drawing(tab), 14.))
             .when(self.unseen.contains(&tab), |d| d.child(changed_dot()))
             .into_any_element()
         };
-        self.strip.icons().into_iter().map(icon).collect()
+        let closed = self.strip.icons();
+        let group = div().flex_initial().min_w(px(CLOSED)).flex().flex_wrap();
+        (!closed.is_empty()).then(|| {
+            (group.gap(px(GAP)).justify_end())
+                .children(closed.into_iter().map(icon))
+                .into_any_element()
+        })
     }
 
     pub(super) fn draw_bar(
@@ -355,7 +449,10 @@ impl MainPanel {
             .px(px(8.))
             .py(px(4.))
             .items_center()
+            .children(self.end(Way::Back, cx))
             .child(self.strip_of_tabs(window, cx))
+            .child(Self::measured(cx))
+            .children(self.end(Way::On, cx))
             .children(self.icons(cx))
             .children(
                 (self.spec_notice.as_ref())
@@ -376,7 +473,7 @@ impl MainPanel {
 
 fn aside(words: impl IntoElement) -> gpui::Div {
     div()
-        .flex_initial()
+        .flex_shrink(1000.)
         .min_w_0()
         .overflow_hidden()
         .whitespace_nowrap()
@@ -395,6 +492,8 @@ fn changed_dot() -> impl IntoElement {
         .child(widgets::dot(5., theme::text()))
 }
 
+const BACK: &str = r#"<path d="M14.5 6l-6 6 6 6"/>"#;
+const ON: &str = r#"<path d="M9.5 6l6 6-6 6"/>"#;
 const CLOSE: &str = r#"<path d="M6 6l12 12M18 6L6 18"/>"#;
 
 fn drawing(tab: Tab) -> &'static str {
