@@ -34,10 +34,6 @@ impl ConnectionHandle {
         self.output.try_recv().ok()
     }
 
-    pub fn has_next(&self) -> bool {
-        !self.output.is_empty()
-    }
-
     pub fn control(&self) -> ConnectionControl {
         self.control.clone()
     }
@@ -84,6 +80,7 @@ pub(crate) enum Command {
     Screen(oneshot::Sender<(TermPos, String)>),
     Attach(Child, Terminal, oneshot::Sender<()>),
     CheckStall(oneshot::Sender<bool>),
+    Settled(oneshot::Sender<()>),
     LastWords(oneshot::Sender<()>),
     Stop(oneshot::Sender<()>),
 }
@@ -141,6 +138,13 @@ impl ConnectionControl {
             return true;
         }
         rx.await.unwrap_or(true)
+    }
+
+    pub async fn settled(&self) {
+        let (tx, rx) = oneshot::channel();
+        if self.commands.send(Command::Settled(tx)).is_ok() {
+            let _ = rx.await;
+        }
     }
 
     pub async fn last_words(&self) {

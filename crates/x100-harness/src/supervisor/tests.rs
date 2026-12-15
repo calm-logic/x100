@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use tokio::sync::mpsc;
 use x100_core::harness::Support;
+use x100_core::run::Failure;
 use x100_core::time::{FakeClock, Timestamp};
 
 use super::{Launch, launch};
@@ -12,7 +13,10 @@ use crate::output::ConnectionOutput;
 use crate::protocol::{Effects, Input, Protocol, Ready};
 use crate::wire::{Incoming, Wire};
 
-struct Echo;
+#[derive(Default)]
+struct Echo {
+    holds: bool,
+}
 
 impl Protocol for Echo {
     fn begin(&mut self, fx: &mut Effects) {
@@ -24,11 +28,16 @@ impl Protocol for Echo {
     }
 
     fn line(&mut self, line: &str, fx: &mut Effects) {
+        self.holds = line == "a call";
         fx.emit(ConnectionOutput::Text(line.to_owned()));
     }
 
     fn input(&mut self, _: Input, _: &mut Effects) -> Result<(), InputError> {
         Ok(())
+    }
+
+    fn settled(&self) -> bool {
+        !self.holds
     }
 
     fn closing(&mut self, fx: &mut Effects) {
@@ -52,29 +61,32 @@ async fn echo() -> (ConnectionHandle, mpsc::UnboundedSender<Incoming>) {
         daemon_call: None,
         cleanup: None,
     };
-    let handle = launch(launched, Box::new(Echo), wire).await.unwrap();
+    let handle = launch(launched, Box::<Echo>::default(), wire)
+        .await
+        .unwrap();
     (handle, lines)
 }
 
-fn texts(handle: &mut ConnectionHandle) -> Vec<String> {
-    std::iter::from_fn(|| handle.try_next())
-        .filter_map(|out| match out {
-            ConnectionOutput::Text(text) => Some(text),
-            _ => None,
-        })
-        .collect()
+fn read(handle: &mut ConnectionHandle) -> Vec<ConnectionOutput> {
+    std::iter::from_fn(|| handle.try_next()).collect()
+}
+
+fn text(words: &str) -> ConnectionOutput {
+    ConnectionOutput::Text(words.to_owned())
 }
 
 #[tokio::test]
 async fn the_last_words_come_after_every_line_that_was_already_read() {
     let (mut handle, lines) = echo().await;
-    let mut want: Vec<String> = (0..50).map(|n| format!("Line {n}.")).collect();
-    for line in &want {
-        lines.send(Incoming::Line(line.clone())).unwrap();
+    let mut want = Vec::new();
+    for n in 0..50 {
+        let line = format!("Line {n}.");
+        want.push(text(&line));
+        lines.send(Incoming::Line(line)).unwrap();
     }
     handle.control().last_words().await;
-    want.push("closing".into());
-    assert_eq!(texts(&mut handle), want);
+    want.push(text("closing"));
+    assert_eq!(read(&mut handle), want);
 }
 
 #[tokio::test]
@@ -85,8 +97,27 @@ async fn the_last_words_are_read_before_they_are_acknowledged_when_the_process_h
         lines.send(Incoming::Exited { code: Some(0) }).unwrap();
         lines.send(Incoming::Closed { broken: false }).unwrap();
         handle.control().last_words().await;
-        let read = texts(&mut handle);
-        let first: Vec<&str> = read.iter().take(2).map(String::as_str).collect();
-        assert_eq!(first, ["Line.", "closing"]);
+        let out = read(&mut handle);
+        assert!(
+            out.starts_with(&[text("Line."), text("closing")]),
+            "{out:?}"
+        );
+        let exited = ConnectionOutput::Failed(Failure::ProcessExited { code: Some(0) });
+        let ending = [text("closing"), exited];
+        assert!(out[2..].iter().all(|o| ending.contains(o)), "{out:?}");
     }
+}
+
+#[tokio::test]
+async fn a_connection_settles_once_every_call_it_holds_back_is_shown() {
+    let (mut handle, lines) = echo().await;
+    let control = handle.control();
+    lines.send(Incoming::Line("a call".into())).unwrap();
+    let settled = control.settled();
+    tokio::pin!(settled);
+    let early = tokio::time::timeout(Duration::from_millis(50), &mut settled).await;
+    assert!(early.is_err(), "it still holds a call back");
+    lines.send(Incoming::Line("its error".into())).unwrap();
+    settled.await;
+    assert_eq!(read(&mut handle), [text("a call"), text("its error")]);
 }

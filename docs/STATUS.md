@@ -231,6 +231,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     that was waiting; recovery does not take a refused `wait` for the same call made again; a redo repeats none of
     the answers before the last one; a stop is acknowledged only once the closing text is read. The tests for these
     were written without a build and had not been run by the builder when committed.
+  - Boundary review (`po1-boundaries.md`): the lead's public and private items are kept apart when they are delivered,
+    at a turn's start, after an interruption, in a steer and in a held `wait`. An answer written before a
+    reflection's report is sent, and what follows the report is not. A `wait` or a `report` is carried out only after
+    every row before it is stored, and nothing is paired because a queue happened to be empty. Written without a
+    build, like the tests for it.
   - `x100d/tests/waiting.rs` had a race: a project lead woken for the second SPEND could be without room before the
     next message was sent, which makes two cards. 26388daf fails the same way, 5 of 5, with 400 ms added before that
     message. The test now waits for both answers, and passed 40 of 40.

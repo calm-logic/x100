@@ -77,6 +77,7 @@ impl Actor_ {
         let budget = pack::turn_budget(window, cap);
         let (text, items, waits_before, kind) = self
             .read(move |s| {
+                let items = s.taken_at_a_start(agent, items);
                 let (text, given) = pack::turn_input_within(s, agent, task, &items, &notes, budget);
                 let kind = input_kind_for(s, agent, &given);
                 (text, given, turns::waits_opened(s, lease), kind)

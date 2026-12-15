@@ -85,9 +85,13 @@ impl LeadTurn {
         self.switches.last().is_some_and(|s| s.reflecting)
     }
 
-    fn reflecting_at(&self, written: Seq) -> bool {
-        let mut before = self.switches.iter().rev().filter(|s| s.at <= written);
+    fn reflecting_at(&self, at: Seq) -> bool {
+        let mut before = self.switches.iter().rev().filter(|s| s.at <= at);
         before.next().is_some_and(|s| s.reflecting)
+    }
+
+    fn is_private(&self, stored: Seq, waits_before: Option<usize>) -> bool {
+        self.reflecting_at(stored) || self.reflecting_at(self.written(stored, waits_before))
     }
 
     fn written(&self, stored: Seq, waits_before: Option<usize>) -> Seq {
@@ -117,7 +121,7 @@ impl ProjectState {
     pub fn lead_answers(&self, stored: Seq, waits_before: Option<usize>) -> Option<Seq> {
         let turn = &self.lead_turn;
         let written = turn.written(stored, waits_before);
-        if turn.reflecting_at(written) {
+        if turn.is_private(stored, waits_before) {
             return None;
         }
         let waited = turn
@@ -132,8 +136,44 @@ impl ProjectState {
     }
 
     pub fn lead_reflected(&self, stored: Seq, waits_before: Option<usize>) -> bool {
-        let turn = &self.lead_turn;
-        turn.reflecting_at(turn.written(stored, waits_before))
+        self.lead_turn.is_private(stored, waits_before)
+    }
+
+    pub fn lead_ends_reflecting(&self) -> bool {
+        self.lead_turn.reflecting()
+    }
+
+    pub fn taken_at_a_start(&self, agent: AgentId, items: Vec<InboxItemId>) -> Vec<InboxItemId> {
+        let public = |i: &InboxItemId| self.is_for_a_reflection(agent, *i) == Some(false);
+        let private = !items.iter().any(public);
+        self.of_one_kind(agent, items, private)
+    }
+
+    pub fn taken_in_a_turn(&self, agent: AgentId, items: Vec<InboxItemId>) -> Vec<InboxItemId> {
+        self.of_one_kind(agent, items, self.lead_turn.reflecting())
+    }
+
+    fn of_one_kind(
+        &self,
+        agent: AgentId,
+        mut items: Vec<InboxItemId>,
+        private: bool,
+    ) -> Vec<InboxItemId> {
+        if self.is_lead(agent) {
+            items.retain(|i| {
+                self.is_for_a_reflection(agent, *i)
+                    .is_none_or(|p| p == private)
+            });
+        }
+        items
+    }
+
+    fn is_for_a_reflection(&self, agent: AgentId, item: InboxItemId) -> Option<bool> {
+        match self.told(agent, item, self.only_reflects(agent)) {
+            Told::News(_) => Some(false),
+            Told::Private => Some(true),
+            Told::Nothing => None,
+        }
     }
 
     pub fn lead_says_again(&self, written: Seq, body: &str) -> bool {
@@ -183,7 +223,22 @@ impl ProjectState {
         let mut waits = self.lead_turn.waits.iter_mut();
         if let Some(wait) = waits.find(|w| w.action == action) {
             let lead = self.project.as_ref().and_then(|p| self.agents.get(&p.lead));
-            wait.held = Some(lead.is_some_and(|a| !a.waits.is_empty()));
+            let observes = self.actions.get(&action).is_some_and(|a| {
+                matches!(
+                    &a.action.request,
+                    action::Request::Tool {
+                        call: ToolCall::Wait {
+                            observe: Some(_),
+                            ..
+                        },
+                        ..
+                    }
+                )
+            });
+            wait.held =
+                Some(lead.is_some_and(|a| {
+                    !a.waits.is_empty() || !observes && a.inbox.has_waking_item()
+                }));
         }
     }
 
@@ -200,13 +255,7 @@ impl ProjectState {
         }
     }
 
-    pub(super) fn lead_read(
-        &mut self,
-        at: Seq,
-        agent: AgentId,
-        items: &[InboxItemId],
-        starting: bool,
-    ) {
+    pub(super) fn lead_read(&mut self, at: Seq, agent: AgentId, items: &[InboxItemId]) {
         if !self.is_lead(agent) {
             return;
         }
@@ -227,20 +276,13 @@ impl ProjectState {
                 Told::Nothing => {}
             }
         }
-        let fresh = self.lead_turn.news.len() > before;
-        if private
-            || items
-                .iter()
-                .any(|id| self.lead_turn.answered.contains_key(id))
-        {
-            self.set_narration(at, false);
-        } else if starting && fresh && self.open_reflection().is_none() {
-            self.set_narration(at, true);
-        }
-        if fresh {
-            self.lead_turn.switched(at, false);
-        } else if private {
-            self.lead_turn.switched(at, true);
+        let news = &self.lead_turn.news[before..];
+        let fresh = news
+            .iter()
+            .any(|n| !self.lead_turn.answered.contains_key(&n.item));
+        if private || !news.is_empty() {
+            self.lead_turn.switched(at, private);
+            self.set_narration(at, fresh && !private && self.open_reflection().is_none());
         }
         if let Some(a) = self.agents.get(&agent) {
             self.lead_turn.private.retain(|i| a.items.contains_key(i));

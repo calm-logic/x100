@@ -348,6 +348,10 @@ impl ClaudeTerminal {
 }
 
 impl Protocol for ClaudeTerminal {
+    fn settled(&self) -> bool {
+        self.held.is_empty()
+    }
+
     fn closing(&mut self, fx: &mut Effects) {
         self.read_text(fx);
         self.held.release(fx);

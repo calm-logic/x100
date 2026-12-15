@@ -55,9 +55,9 @@ impl Loop {
         });
     }
 
-    pub(super) fn caught_up(&self, lease: Lease, ack: oneshot::Sender<()>) {
+    pub(super) fn caught_up(&self, lease: Lease, settled: bool, ack: oneshot::Sender<()>) {
         if let Some(live) = self.pool.live.values().find(|l| l.lease == lease) {
-            let _ = live.cmds.send(Cmd::CaughtUp { ack });
+            let _ = live.cmds.send(Cmd::CaughtUp { settled, ack });
         }
     }
 

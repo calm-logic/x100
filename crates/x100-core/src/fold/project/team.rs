@@ -411,7 +411,7 @@ impl ProjectState {
             self.lead_turn.started();
         }
         if let Some(read) = event.read() {
-            self.lead_read(seq, agent, read, lead_started);
+            self.lead_read(seq, agent, read);
         }
         let current = self
             .agents
