@@ -1,10 +1,13 @@
 #![forbid(unsafe_code)]
 
+mod rules;
+
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command as Process, Stdio};
 use std::time::{Duration, Instant};
 
+pub use rules::{Answer, Pages, Refusal, Rules};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,11 +34,14 @@ pub enum Command {
 pub enum Event {
     Page(Page),
     Focused,
+    Open { url: String },
+    Refused { what: Refusal },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Page {
     pub url: String,
+    pub title: String,
     pub can_go_back: bool,
     pub loading: bool,
 }
@@ -51,12 +57,15 @@ impl Helper {
     pub fn start(
         program: &Path,
         parent: u64,
+        pages: Pages,
         mut heard: impl FnMut(Option<Event>) + Send + 'static,
     ) -> io::Result<Helper> {
         let mut command = Process::new(program);
         command
             .arg("--parent")
             .arg(parent.to_string())
+            .arg("--pages")
+            .arg(pages.name())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
@@ -131,13 +140,14 @@ mod tests {
             r#"{"do":"blur"}"#
         );
         let page: Event = serde_json::from_str(
-            r#"{"event":"page","url":"http://127.0.0.1:5173/","can_go_back":true,"loading":false}"#,
+            r#"{"event":"page","url":"http://127.0.0.1:5173/","title":"Site","can_go_back":true,"loading":false}"#,
         )
         .unwrap();
         assert_eq!(
             page,
             Event::Page(Page {
                 url: "http://127.0.0.1:5173/".into(),
+                title: "Site".into(),
                 can_go_back: true,
                 loading: false,
             })

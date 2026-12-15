@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use x100_preview::{Command, Event, Helper, Page, Rect};
+use x100_preview::{Command, Event, Helper, Page, Pages, Rect};
 
 #[path = "../../x100-sandbox/tests/common/program.rs"]
 mod program;
@@ -21,7 +21,7 @@ echo "args $*" >> '{log}'
 while IFS= read -r line; do
   echo "$line" >> '{log}'
   case "$line" in
-    *'"do":"load"'*) echo '{{"event":"page","url":"http://127.0.0.1:9/","can_go_back":false,"loading":false}}' ;;
+    *'"do":"load"'*) echo '{{"event":"page","url":"http://127.0.0.1:9/","title":"","can_go_back":false,"loading":false}}' ;;
   esac
 done
 echo eof >> '{log}'
@@ -54,7 +54,7 @@ fn the_helper_hears_commands_answers_and_stops_when_dropped() {
     let dir = tempfile::tempdir().unwrap();
     let (program, log) = fake(dir.path(), false);
     let (tx, rx) = mpsc::channel();
-    let mut helper = Helper::start(&program, 4242, move |e| {
+    let mut helper = Helper::start(&program, 4242, Pages::Web, move |e| {
         let _ = tx.send(e);
     })
     .expect("the helper starts");
@@ -75,6 +75,7 @@ fn the_helper_hears_commands_answers_and_stops_when_dropped() {
         rx.recv_timeout(WAIT).expect("an event"),
         Some(Event::Page(Page {
             url: "http://127.0.0.1:9/".into(),
+            title: String::new(),
             can_go_back: false,
             loading: false,
         }))
@@ -83,7 +84,7 @@ fn the_helper_hears_commands_answers_and_stops_when_dropped() {
         heard_lines(&log).len() == 3
     });
     let lines = heard_lines(&log);
-    assert_eq!(lines[0], "args --parent 4242");
+    assert_eq!(lines[0], "args --parent 4242 --pages web");
     assert_eq!(
         serde_json::from_str::<Command>(&lines[2]).unwrap(),
         Command::Place(rect)
@@ -103,7 +104,7 @@ fn a_helper_that_ignores_its_closed_input_is_killed() {
     let dir = tempfile::tempdir().unwrap();
     let (program, log) = fake(dir.path(), true);
     let (tx, rx) = mpsc::channel();
-    let helper = Helper::start(&program, 1, move |e| {
+    let helper = Helper::start(&program, 1, Pages::Document, move |e| {
         let _ = tx.send(e);
     })
     .expect("the helper starts");
