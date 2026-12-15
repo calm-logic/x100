@@ -135,7 +135,7 @@ says it is a link (not "another daemon is running").
 | `x100d` | The daemon binary. Wires the crates together, runs the job clock and serves the protocol. |
 | `x100-client` | What every interface shares: the connection to the daemon and the state each tab draws from, and the approval stack (`stack`) that both interfaces' docks show. |
 | `x100-app` | The desktop interface, in GPUI. Its chat column ends in the approval dock above the composer. |
-| `x100-preview` | The Preview tab's helper process, which shows the project's page in an OS web view, and the protocol the app talks to it in. |
+| `x100-preview` | The helper process that shows a web page in an OS web view, for the Preview tab, browser tabs, HTML files and videos, and the protocol the app talks to it in. |
 | `x100-tui` | The terminal interface. |
 | `x100-mcp` | The builder's MCP server: the builder's tools for an outside agent, over stdio. |
 | `x100-bench` | The benchmark's runner: one arm of a task run to its budget against a daemon, the curve of the best score against dollars, the report, and `x100-bench score`, the program a task's eval runs to play its hidden suite in a browser. |
@@ -749,7 +749,7 @@ was decided. Agents keep it current with `task` `update`, and `wait` cannot be c
   - Since K5d every report on a task an agent delegated is reviewed in a `Review` run x100 opens for it (see [Review runs](#review-runs)), so reviewer isolation holds end to end: the delegator's own `Work` or `Lead` run reads its child's run but no longer reviews.
 - **Protocol and views.** `threads.read` and `threads.subscribe` take a `ThreadAddress` (`Run(ThreadKey)` or `Named("lead" | "tsk_...")`) and stream rows straight from `thread_items`. A run's thread can be followed from the moment its lease is granted, before its first row. The app's `ThreadPane` (`x100-app/src/team/threads/mod.rs`) and the terminal's `ThreadUi` (`x100-tui/src/thread.rs`) follow `ThreadAddress::lead()` alongside the project lead's runs and enrich live question and report state from `ProjectState`.
 - **Accepted exception: the lead chat's merge.** The lead chat keeps its current look until K6, which interleaves the lead stream with the project lead's run rows by time. Each client does that interleave in `x100_client::thread_view::interleave_lead_chat`. Serving it from the daemon would need a cursor across two threads that K6 replaces, so the one client-side merge stays until K6.
-  - **K6c kept it, and that needs the owner.** The K6c brief asked to delete the merge (then `merge_lead_view`, renamed `interleave_lead_chat` in the K6c repair) so the clients read the lead thread as stored. It holds no needs: it puts the project lead's own run rows (its words, its tool calls, and K6b's delegated rows that open the side panel) between the lead thread's posts by time. The lead thread does not store those rows, so deleting it would take the project lead's own run out of its chat, against K6b's decided chat. The orchestrator kept it and reported it to the owner. Removing it needs the run rows written into the lead thread too, or the owner's word that the lead chat drops them.
+  - **K6c kept it, and that needs the owner.** The K6c brief asked to delete the merge (then `merge_lead_view`, renamed `interleave_lead_chat` in the K6c repair) so the clients read the lead thread as stored. It holds no needs: it puts the project lead's own run rows (its words, its tool calls, and K6b's delegated rows that open a run's tab) between the lead thread's posts by time. The lead thread does not store those rows, so deleting it would take the project lead's own run out of its chat, against K6b's decided chat. The orchestrator kept it and reported it to the owner. Removing it needs the run rows written into the lead thread too, or the owner's word that the lead chat drops them.
 
 **proposed** Every fresh connection starts from a **start pack** the daemon builds from those records, split into
 two parts so the provider's prompt cache stays hot across agents and restarts (R17):
@@ -2000,8 +2000,8 @@ shared thread for evidence recordings, or the file's own thread for non-evidence
   image links and attachments, one fullscreen `lightbox.rs` handles all media previews (static images, galleries,
   animated GIFs, rendered PDF pages via `viewer/pdf.rs`, and embedded HTML5 video playback via `viewer/video.rs`
   with a loopback byte-range server and `x100-preview`), and `viewer::FileView` delegates non-media previews to
-  one module per type under `x100-app/src/viewer/` (`text.rs`, `table.rs`, `web.rs`, `reveal.rs`), promoting
-  sniffed media files to `lightbox.rs` via `FileEvent::PromoteMedia`. In the terminal interface,
+  one module per type under `x100-app/src/viewer/` (`text.rs`, `document.rs` for Markdown, `table.rs`, `reveal.rs`),
+  handing sniffed media files to `lightbox.rs` via `FileEvent::Media`. In the terminal interface,
   `x100-tui/src/files.rs` and `views/file.rs` handle link selection, text/Markdown/CSV previews and system-app
   opening. When a desktop file preview refreshes, it reads through all previously loaded pages again.
   Following a Markdown heading reads enough pages to find its anchor and scrolls to that heading.
@@ -2026,8 +2026,8 @@ shared thread for evidence recordings, or the file's own thread for non-evidence
   another read or a reconnect. The lightbox uses the original dimensions for zoom and loads the full
   image, including animation, only for the selected thumbnail. Raster thumbnail decoding asks for a
   128 MiB allocation limit. SVG thumbnails render directly at the smaller size.
-- **Offline HTML preview.** `viewer/web.rs` injects a no-network Content-Security-Policy (`reveal::offline_html`),
-  writes the page to a temporary file, and loads its `file://` URL in the `x100-preview` web view helper with a
+- **Offline HTML preview.** `viewer::html_page` injects a no-network Content-Security-Policy (`reveal::offline_html`),
+  writes the page to a temporary file, and loads its `file://` URL in a `web::PageView` (see [Interface](#interface)) with a
   toggle to show source; where no web view helper is available (Linux without WebKitGTK), it shows the source and
   "Open in your browser". Opening or revealing a file on Windows converts WSL paths to `\\wsl$` (`viewer/reveal.rs`).
 
@@ -2036,10 +2036,10 @@ file's headings with their level, text and anchor and the tasks that link each, 
 under their task (`missing`). `specs.read { project, path }` returns one file's text and the commit it was read
 at (`SpecText`); a path outside `spec_dir`, or one main lacks, is `NotFound`. Both read git, not a worktree, and
 answer `WrongState` while `specs` is off. The app's Specs tab lists the files and headings with each linking
-task's code beside its heading and opens files in the Markdown viewer (`x100-app/src/viewer/document.rs`);
+task's code beside its heading (`x100-app/src/specs.rs`), and a spec file opens in a file tab like any other;
 the terminal's shows the same as rows and the file as text with its heading lines, found by the same parser, as
 rows (`x100-tui/src/views/specs.rs`). A task's links, in its thread's header, open the file there at the linked
-heading: the app scrolls the heading to the top, and the terminal selects its row. Each task
+heading: the app opens the file's tab with the heading at the top, the terminal selects its row. Each task
 view reads `specs.list` for the task and marks a link listed under `missing`. Both reload the list on entering the
 tab and when tasks or the setting change. `missing` leaves out cancelled tasks. Only regular files are listed: a
 symlink under `spec_dir` is not a spec. The tab, every task's links and the `Spec` filter field are hidden while
@@ -2356,7 +2356,7 @@ name, or one the root `.gitattributes` marks `linguist-generated` or `-diff`. A 
 
 - In the app a task's thread says when its merge waits for the builder, with "Review the change", the dock's
   merge item has Review, Approve and Send back, and the chat's card for a check that could not run has Review,
-  Check again and Send back. The review takes the Tasks tab's place: on the left the checks with the end of a failing one's
+  Check again and Send back. The review opens in a tab of its own: on the left the checks with the end of a failing one's
   output, the evidence under the task, the report the merge carries, and the box for a note to Send back; on the
   right the diff a page at a time. A click on a line the merge would leave opens a box to comment on it.
 - A line longer than the pane wraps under itself, its numbers and its added or removed colour on its first row,
@@ -4783,10 +4783,10 @@ are GPUI shadows. The first run opens with a short shape morph into the message 
 
 **decided (owner, 2026-11-14)** The Preview tab shows the project's page inside the panel in v1, at the address
 an agent's server was made reachable at (see [Sandbox](#sandbox)). The operating system's own web view does it,
-in a separate process for that tab only, so no browser engine renders the app's own interface (see
+in a separate process, so no browser engine renders the app's own interface (see
 [Constraints](#constraints)). It waits on installing WebKitGTK's development package, which only the owner can
-do. Until then, and wherever the helper cannot run, the tab is a link that opens the builder's own browser.
-**decided (owner, 2026-11-28)** On Linux it stays a link unless the builder installs `libwebkit2gtk-4.1-dev`
+do. Until then, and wherever the helper cannot run, the tab says why and opens the builder's own browser.
+**decided (owner, 2026-11-28)** On Linux it stays so unless the builder installs `libwebkit2gtk-4.1-dev`
 (`sudo apt-get install libwebkit2gtk-4.1-dev`).
 
 **proposed** How it is built:
@@ -4813,8 +4813,26 @@ do. Until then, and wherever the helper cannot run, the tab is a link that opens
   process to exit. A command thread owns each process and handles input, shutdown and reaping while the app
   keeps drawing. Closing the helper's input requests a graceful exit. The helper library kills it if it has
   yet to exit after one second.
+- `x100-app::web::PageView` is the one page view. The Preview tab, a browser tab (`web::BrowserTab`), an HTML file
+  and the lightbox's video draw it. It starts its helper when it is first drawn and places it whenever its rectangle
+  changes. `web::frame`, called at the start of each of the window's draws, hides each live page that draw did not
+  place, so another tab, another project, a dialog or the lightbox never has a native window over it, whatever hid
+  the page. A video is above the lightbox it is in. The helper quits when its input closes, so it never outlives the
+  app.
+- **proposed (UI3)** What a page may do is one table, `x100-preview::rules`, that both web views ask.
+  `Pages::Web` (Preview's server, browser tabs) goes to `http` and `https` addresses only, with a lasting profile in
+  x100's own folder: `x100/webkit` under the user's data folder on Linux, `%LOCALAPPDATA%\x100\webview2` on Windows.
+  `Pages::Document` (an HTML file, a static build, a video) keeps nothing and stays in its own folder or on its own
+  server. A new window is a tab after a click and refused otherwise. Downloads, permissions and other schemes are
+  refused with a word the app draws over the page. On Linux the file picker is refused as well; WebView2 has no call
+  to refuse it. Nothing of the app is exposed to a page's scripts: no host objects, no web messages, no developer
+  tools. WebKit's own sandbox is on where `bwrap`, `xdg-dbus-proxy` and the display's socket allow it. x100's loopback
+  ports each ask for a secret, so a page that guesses a port gets nothing; the video server's is in its path.
+- A web address that is the recorded preview's server (its scheme and port, with every name of this computer taken as
+  one) goes to the Preview tab. Any other opens a browser tab, whose identity is the address it shows now.
 - The app finds the helper at `X100_PREVIEW_HELPER`, or as `x100-preview` (`x100-preview.exe` on Windows) beside
-  its own executable. It embeds in a Windows HWND and an X11 window; on Wayland and macOS the tab is the link.
+  its own executable. It embeds in a Windows HWND and an X11 window; on Wayland and macOS the tab says why and
+  offers "Open in your browser".
 - Folding `PortExposed` records `preview_command` (`command` and `port`) on the project and keeps it after the
   process ends. When a project has no running preview address but has a recorded `preview_command`, opening the
   Preview tab calls `projects.start_preview` so the daemon starts a dedicated preview server on the project's
@@ -4916,16 +4934,12 @@ Neither interface holds logic of its own beyond drawing and input.
   builds the tree (`tree`, with the set of folded runs the client keeps for the session) from the fold's run rows,
   the same rows `runs.list` returns, and names each run (`label`, `run_label`). `ThreadController::for_run` scopes
   a controller to one run: its listing keeps only that run's threads and it never moves to another run, so a
-  node, a side panel and a terminal view each show exactly the run they opened. `thread_view::Item::Delegated`
+  node, a run's tab and a terminal view each show exactly the run they opened. `thread_view::Item::Delegated`
   carries the run an x100 `delegate` call started (`delegated_run`, read from the call's result), so the row
-  links to it. In the app, `ThreadPane` has three hosts: the lead's chat (agent-scoped, following the lead), the
-  side panel and the Agents tab (run-scoped). It emits `PaneEvent`s (open a run, a task or a reference) that its
-  host routes: the chat to the side panel, the side panel to its own stack, the Agents tab in place.
-  `side::SidePanel` holds a stack of at most `team_view::RUN_STACK_DEPTH` (eight) runs and tasks, each with its
-  own pane so Back returns to where it was scrolled. It is drawn in the main panel's place beside the chat, and
-  the main panel is hidden while it is open; close, "Open in Agents" or anything that opens a tab
-  (`tabs::Opened`) brings the main panel back. `refs::resolve` is the one place a found reference becomes a
-  `Place`, and `ThreadPane::follow_ref` opens a run or task and passes the rest to its host. An `agt_` id is a
+  links to it. In the app, `ThreadPane` has three hosts: the lead's chat (agent-scoped, following the lead), a
+  run's tab and the Agents tab (run-scoped). It emits `PaneEvent`s (open a run, a task or a reference) that its
+  host turns into a `tabs::Open`. `refs::resolve` is the one place a found reference becomes a
+  `Place`. An `agt_` id is a
   link only when the agent has a run. A pane drops its parsed messages when the project's team or tasks change,
   so an id written before its run was known is named once it is. `markdown::Ref::Run` makes a `run_` id a link like an
   `agt_` id; both open the run's thread. The terminal keeps a stack of `RunUi`, each a `ThreadUi` for one run and
@@ -4934,8 +4948,27 @@ Neither interface holds logic of its own beyond drawing and input.
   is dropped and the next keeps its way home. A tab key (a number, Tab or Shift+Tab) clears the stack, so the
   Agents key shows the tree and Esc never jumps to another tab. Folded nodes are kept per project in
   `App::collapsed`.
-  **proposed (K6b)** The stack depth of eight in both clients, the side panel taking the main panel's place, and
-  opening a subagent in the terminal as a new view on the stack rather than in place.
+  **proposed (K6b)** The stack depth of eight in the terminal, and
+  opening a subagent there as a new view on the stack rather than in place.
+- **As built (UI3, 2026-12-15).** The app's main panel is one strip of tabs (`x100-app/src/tabs/`), by the owner's
+  words of 2026-12-15 quoted in `PRODUCT.md`, "The app window". They replace the side panel of 2026-12-10, and
+  `side::SidePanel` is gone.
+  - `strip::Strip` is the state, with no GPUI in it: the core tabs, each open or closed, the opened items, their order
+    and the one shown. A property test holds that no run of operations loses a core tab or shows a tab that is not
+    there. `item::Item` is what an item tab holds (a task, a file, a run, a discussion, a review or a page), what
+    makes two of them the same, and their titles.
+  - Every opening is a `tabs::Open` that goes through `MainPanel::follow`, which emits `tabs::Opened`, so a shell that
+    shows one panel at a time knows when to turn to this one. A view emits `Open` and never opens a tab itself.
+  - A core tab's view is made when it is first shown and kept when the tab closes. An item's view is dropped with its
+    tab. Only the shown view is drawn.
+  - `saved` writes the strip as JSON under the user's config folder, `x100/tabs/<project>.json`, when it changes. On
+    the way back an item whose task, run, upload or file is gone is dropped.
+  - **proposed (UI3)** A link in a document is looked for beside the document, then at the project's root, and `../`
+    goes no further than the project. A link with a line into Markdown or HTML shows the source at that line.
+  - Measured on Linux under WSL2 in a development build, three runs each, by `screenshots/measure-tabs.sh`: ten files
+    of 1,000 lines (63 KB) opened and coloured take the app's private memory from 89 to 95 MB to 121 to 129 MB, and
+    thirty to 163 to 169 MB, so about 3 MB a file. Ten tabs restored and not yet shown cost nothing that shows (92 to
+    95 MB). With thirty tabs the app's processor time over 20 idle seconds is what it is with none (0.2 to 0.3 s).
 - **The clients' modules (K6a).** No source file of `x100-client`, `x100-app` or `x100-tui` is over 1,000 lines.
   `x100-client::thread_view` keeps the rows of a thread and has `group` (work groups and their call lines) and
   `runs` (the run listing, headers, the header's "waiting on N subagents" and subagent states) and `fold` (the

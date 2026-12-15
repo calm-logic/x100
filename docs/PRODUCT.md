@@ -194,11 +194,48 @@ Each item is tagged:
   by its name (`@agt_…` as `@` and the name), a task by its number and title, and a comment, message, file
   or evidence item by a short label. An id the project does not know stays as written. The stored text keeps
   the ids, so agents and the builder's MCP server read them unchanged.
-- **v1** The main panel has tabs, in this order: Agents, Specs, Tasks, Budget, Log, Preview, Infra,
-  Settings. The Infra tab is hidden while the project has no Homebox link or non-local environments, and the
-  Specs tab while the project's `specs` setting is off. Evidence and
-  attachments live inline inside task comment threads rather than a separate Files tab. A tab shows a dot when
-  something in it changed while it was not open.
+- **v1** **decided (owner, 2026-12-15)** Everything opens in tabs of the main panel. In the owner's words:
+
+  > 1) we should have an (x) in the corner to unselect the current agent so you can see the entire list, 2) no
+  > orange text - make it monochrome for `code-text` and other non-link text, make links blue and open inside of the
+  > app. lets change the way links work to dynamic tabs - e.g. Tasks itself is a tab, and clicking on
+  > tasks/files/spec/code/server inside should open the output as task-specific or file-specific tabs or browser (for
+  > a server/URL link). these tabs can be dragged around similar to a browser. for the core tabs e.g.
+  > Settings/Usage/Tasks, they can also be dismissed, but when dismissed they become icons on the RHS of the tabs
+  > area, s.t. clicking on them easily brings up the tab again
+
+  ("Usage" is the Budget tab.) This replaces the owner's decision of 2026-12-10, "Opening a run from the lead's
+  chat (a subagent's row, a delegation's row or a link) shows it in a side panel beside the chat, which another
+  opening replaces." There is no side panel.
+  - The core tabs are, in their first order, Agents, Specs, Tasks, Budget, Log, Preview, Infra and Settings. The
+    Infra tab is hidden while the project has no Homebox link or non-local environments, and the Specs tab while
+    the project's `specs` setting is off.
+  - A task, a file or spec, a run, a file's discussion, a merge to review and a web page each open in a tab of
+    their own. A click on a link or row that names one opens its tab and shows it. When it is open already its tab
+    is shown, at the new line or heading. Pictures, GIFs, PDFs and videos open in the lightbox instead.
+  - A tab has a small close button, and a middle click closes it too. Closing the shown tab shows its right
+    neighbour, else its left. A closed core tab is an icon at the right end, before Pause, named by its tooltip;
+    a click brings it back where it was.
+  - A tab, or a closed tab's icon, shows a dot when something in it changed while it was not shown.
+  - Evidence and attachments live inline inside task comment threads rather than in a separate Files tab.
+- **v1 proposed (UI3)** How the tabs behave where the owner's words leave it open:
+  - A new tab goes to the end. Two files of one name show enough of their paths to tell them apart, two uploads
+    of one name are numbered, and a run's tab has the dot of its state. A file read from a worktree and the same
+    path on main are one tab.
+  - Dragging a tab shows the place it would take and only moves it. Escape drops the drag.
+  - Tabs shrink to a width that can still be read, then the strip scrolls with the shown tab in view, and an arrow
+    at each end turns to the tabs past it. Closed tabs' icons wrap when there is no room, so each tab, each icon
+    and Pause can be reached at the smallest window and the largest text.
+  - Ctrl+W (Cmd+W on macOS) closes the shown tab, and Ctrl+Tab and Ctrl+Shift+Tab show the next and the previous
+    one, only outside a text box or a terminal. Every tab and button can be reached with Tab.
+  - Every tab can be closed. With none shown the panel says how to bring one back.
+  - The order, the closed tabs, the opened things and the shown one are kept per project on this machine, and come
+    back after a restart. What is gone by then is dropped without a word. None of it goes to the daemon.
+  - A tab that is not shown draws nothing and keeps its filters, folds and place.
+- **v1** **decided (owner, 2026-12-15: "no orange text - make it monochrome for `code-text` and other non-link
+  text, make links blue")** Only a link has a colour in text, and it is blue, in code too. Code spans and names take
+  the colour of the text around them. Colour in a file's code, and the colours that say a state, stay. The terminal
+  interface follows the same rule.
 - **v1 proposed (UI1)** The Specs tab is also hidden while main holds no Markdown file under the spec folder, in
   the app and in the terminal interface. It appears once a spec file lands on main, with no restart. An open
   Specs tab that hides gives way to Agents. A spec link followed while it is hidden changes nothing and says
@@ -351,8 +388,8 @@ Each item is tagged:
   `https` links open in the app, in Preview for the project's server or a browser tab for another site.
   The system handles `mailto`. Other links outside the project stay text. A message's attachments are links too. Each agent's guide asks it to link a
   file it names as `[name](path:line)`.
-- **v1 proposed (UI2)** A click on a file link opens it beside the chat, scrolled to its line, in a preview made
-  for its kind. Its header names the path and where it was read from ("main at 1a2b3c4d", or "Product's
+- **v1 proposed (UI2)** A click on a file link opens it in a tab of its own, scrolled to its line, in a preview
+  made for its kind. Its header names the path and where it was read from ("main at 1a2b3c4d", or "Product's
   worktree, as it is now"), with icon buttons that copy the path, show the file in its folder and open it with
   the system's app (on Windows through `\\wsl$`).
   - Code and text are highlighted, with line numbers; a long file scrolls without lag, and a line link marks its
@@ -371,7 +408,7 @@ Each item is tagged:
   - Any other non-media file is a card with its name, size and kind and the open buttons, never its bytes.
 - **v1 proposed (UI2)** One fullscreen lightbox over the whole window handles every media preview: images,
   animated GIFs, recordings, PDFs and videos. A click on any image link, thumbnail, inline recording, composer
-  attachment, PDF link or video link opens it in this lightbox rather than inside a side panel. Images, GIFs and
+  attachment, PDF link or video link opens it in this lightbox rather than in a tab. Images, GIFs and
   rendered PDF pages open fitted to the window, with floating icon controls to zoom around the pointer (also via
   wheel, pinch, `+` and `-`), pan by dragging without leaving the window, toggle fitted and 100% (`0` or
   double-click), step between gallery images or PDF pages (arrow keys or chevrons), open or show in folder, and
@@ -394,8 +431,11 @@ Each item is tagged:
   ("Review of T-4" for a review run; **proposed (K6b)** "Lead" for the project lead's own run) with its state as a word and a dot.
   There are no faces or shapes. A node with runs under it folds and unfolds, and stays as it was left until the
   window closes. Selecting a node opens that run's thread beside the tree, under a single line that names the run,
-  links its task, and gives its model and state. There are no Skills or Events panes. The run's raw terminal is
-  offered only for a run that has one. The Tasks tab is unchanged, and a task's row still opens its run's thread.
+  links its task, gives its model and state, and ends in an (x). **decided (owner, 2026-12-15: "we should have an
+  (x) in the corner to unselect the current agent so you can see the entire list")** With no run selected the tree
+  takes the whole panel. **proposed (UI3)** Escape unselects too, unless a message is being written, and a message
+  not yet sent is kept for its agent. There are no Skills or Events panes. The run's raw terminal is
+  offered only for a run that has one. A task's row in the Tasks tab opens the task in its own tab.
 - **v1 (UI3)** A run's message draft and destination stay together when switching tabs or closing the run.
   A message to the run's task goes to the task named by that run, including an earlier run. A send in progress
   can finish after the run closes. A successful send clears the draft and preserves edits made during the send.
@@ -404,11 +444,8 @@ Each item is tagged:
   target. A lead run with a bound task can still post a comment on that task.
   Text entered through an input method joins the draft when composition ends. If marked text stays after leaving
   the field, Finish composition keeps it in the draft for a separate send.
-- **v1** **decided (owner, 2026-12-10)** Opening a run from the lead's chat (a subagent's row, a delegation's row
-  or a link) shows it in a side panel beside the chat, which another opening replaces. The panel goes back
-  through the runs and tasks it showed, closes, and moves its run into the Agents tab. **proposed (K6b)** The
-  panel takes the main panel's place while it is open, so the chat keeps its width and the run gets the rest;
-  closing it, moving its run into the Agents tab, or opening anything in a tab brings the main panel back. In the terminal interface
+- **v1** Opening a run from the lead's chat (a subagent's row, a delegation's row or a link) opens it in a tab of its
+  own, beside the chat (owner, 2026-12-15; see [The app window](#the-app-window)). In the terminal interface
   the same opening replaces the whole view with the run's thread, and Esc goes back through what was opened, to
   where it started. There is no split screen in the terminal.
 - **v1** Any run or agent id written in a thread is a link that opens that run's thread (an agent's latest run),
@@ -468,7 +505,7 @@ Each item is tagged:
   the builder's MCP server reads threads (`thread`, and the threads of a task at the end of `task`), the protocol
   carries them (`threads.list`, `threads.read`, `threads.subscribe`), the Agents view of the app and of the terminal
   interface shows them as above, and a task's discussion lists the runs that acted for it, each a link that opens
-  that run's thread in the Agents tab.
+  that run's thread in its own tab.
 - **v1** The skills available to the project (from the machine-wide library, project overrides and shipped defaults) are listed with each skill's origin, revision, shadowing and any read-only assets. The builder reads and writes them with `x100 skills` and the builder's MCP server (`skills`, `read_skill`, `write_skill`).
 - **v1** The Agents tab can list connections instead of runs: every live and warm connection in the project, with its
   agent, harness, model, effort, machine, state, how full its context is, and what it has cost.
@@ -519,8 +556,8 @@ Each item is tagged:
   repository and write project-level specs as ordinary work.
 - **v1** The Specs tab, in the app and in the terminal interface, lists the spec files at main's head with their
   headings, each heading's anchor and the tasks that link it, and links main does not have under their task. A
-  file opens rendered as Markdown in the app and as text with its headings marked in the terminal. A task's links
-  open there, at the linked heading, and a task marks a link whose heading main does not have. The builder's MCP
+  file opens in its own tab, rendered as Markdown, in the app, and as text with its headings marked in the terminal.
+  A task's links open it at the linked heading, and a task marks a link whose heading main does not have. The builder's MCP
   has one read-only `specs` tool over the same list and text.
 - **v1** Discussion of a spec happens on a task that serves it or in the project lead's chat; a spec has no thread
   of its own. **(Owner, 2026-12-08, Q7.)**
@@ -586,8 +623,8 @@ Each item is tagged:
   Finished work is an ordinary status filter: the tab opens with the statuses not yet finished chosen, a
   finished task with a follow-up open under it stays in sight with it, and clearing the filter shows finished tasks
   in place in the tree. Task rows do not have Stop buttons. Any branch collapses and opens, and a collapsed one
-  keeps its roll-up and says when something under it needs the builder. Clicking a task opens its detail view
-  covering the entire panel: what it asks, its spec links as `path#anchor` (each opening its file in the Specs tab),
+  keeps its roll-up and says when something under it needs the builder. Clicking a task opens it in
+  a tab of its own: what it asks, its spec links as `path#anchor` (each opening its file's tab at the heading),
   its comments with inline attached evidence, recordings and reports in order, and a box to leave a comment. The
   terminal interface shows the same with keys. How each status shows, and the rest of the how, is in
   `ARCHITECTURE.md`, "The roadmap", and is **decided (owner, 2026-11-28)** as built in R6b.
@@ -803,13 +840,26 @@ audit; `x100 log --housekeeping` and `--raw` select the same views.
   again on the project's main branch automatically, and the toolbar offers Restart.
 - **v1 (owner, 2026-11-14)** The development build shows inside the Preview tab, and the builder can click,
   type and scroll in it. Above it are Back, Reload, Restart (when a preview command is known), the page's address
-  and "Open in your browser". Another tab or another project hides it. This needs the preview helper, which uses
+  and "Open in your browser". Another tab or another project hides it. The buttons are icons, named by their
+  tooltips. This needs the preview helper, which uses
   WebView2 on Windows and WebKitGTK on Linux (X11). Without the helper, or on a system it does not run on yet,
-  the tab is a link that opens the build in the builder's own browser and says why. **decided (owner, 2026-11-28)**
-  On Linux the Preview tab stays a link unless the builder installs `libwebkit2gtk-4.1-dev` (it needs `sudo`),
+  the tab says why, with "Open in your browser". **decided (owner, 2026-11-28)**
+  On Linux pages open in the builder's own browser unless the builder installs `libwebkit2gtk-4.1-dev` (it needs `sudo`),
   which the helper is built against.
 - **v1** With no server or recorded preview command, a static build in the project's folder (`index.html` at its
   root, or in `dist`, `build` or `out`) is offered, and opens in the tab.
+- **v1** **decided (owner, 2026-12-15: "open inside of the app" and "browser (for a server/URL link)")** A click on a
+  web address, in a message, a document, Infra or Preview, opens the page in a browser tab: Back, Reload, its address
+  and "Open in your browser" over the page, shown by the same helper. The project's own preview address shows the
+  Preview tab instead, at that page. The tab is named by the page's title.
+- **v1 proposed (UI3)** A web page is a stranger. It reaches nothing of x100's and no file of this computer, gets no
+  permission (camera, microphone, place, notifications), and downloads nothing; a refusal is said over the page. A
+  link that asks for a new window opens another tab, and only after a click. Sign-ins are kept in x100's own profile
+  folder and nowhere else. An HTML file, a static build and a video keep nothing and stay within their own folder or
+  server. On Windows a page can still ask the builder to pick a file, as a browser does: the web view has no way to
+  refuse it.
+- **v1 proposed (UI3)** Four pages at most stay loaded. The one shown longest ago is let go, and loads again at its
+  address when it is shown. While a page has the keyboard, the app's shortcuts do not reach the app.
 - **later** A view of the running app the project is building, with two selectors: which app (a project may
   hold several, for example a website and a dashboard) and which version (In development, Staging,
   Production). Versions not deployed yet are disabled.
@@ -1109,8 +1159,8 @@ say whether its teams climb better than a lone agent or a team that never change
       move between items and a fold that is kept for each item. A new item never replaces the one on screen: it
       only raises M. When the item on screen is settled, here or by MCP or the other client, the item that followed
       it shows, or the one before it if it was the last.
-    - An approval card says who wants to do what, links the task and the agent's thread (in the app, opening in the
-      side panel) with the time it began, shows the exact request in a box, and says how risky it is and why it
+    - An approval card says who wants to do what, links the task and the agent's thread (in the app, each opening in its
+      own tab) with the time it began, shows the exact request in a box, and says how risky it is and why it
       was flagged. A merge has Review, Approve and Send back; any other action has Approve and Deny. The
       buttons are disabled while a decision is on its way, and come back with the error if it fails, so the builder
       can try again. An action already settled elsewhere leaves with no error. A request of more than about 4,000

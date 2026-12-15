@@ -45,12 +45,11 @@ app_shown
 x100 send --project "$project" "Launch Fernleaf" >/dev/null
 x100 log --project "$project" -f --until "The site is in; the PRD is next." --timeout 180 >/dev/null
 shot agents-tab
-click 720 127
+click 740 139
 shot agents-run
-click 643 127
+click 643 110
 shot agents-folded
-drive move 380 300 scroll 380 300 -60
-settled
-click 300 536
-click 300 448
-shot side-panel
+click 1375 50
+click 320 535
+click 287 448
+shot agents-run-tab
