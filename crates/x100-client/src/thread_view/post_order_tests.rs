@@ -339,6 +339,24 @@ fn the_chat_skips_private_run_text_through_a_reflections_end_and_resumes_after_r
     b.turn(lease, 20, |b| {
         rows.push(said(b.state().seq().unwrap(), at, "After"))
     });
+    b.deliver(
+        f.lead,
+        x100_core::inbox::InboxItem::Comment {
+            on: x100_core::comment::Target::Task(task),
+            comment: x100_core::id::CommentId::from_u128(731),
+        },
+    );
+    b.turn(lease, 20, |b| {
+        rows.push(said(
+            b.state().seq().unwrap(),
+            at,
+            "Private follow-up on the closed reflection",
+        ))
+    });
+    b.builder_says("Continue the delivery", None);
+    b.turn(lease, 20, |b| {
+        rows.push(said(b.state().seq().unwrap(), at, "Continuing"))
+    });
     let replay = ProjectState::fold(&b.finish()).unwrap();
     assert_eq!(
         order(&interleave_lead_chat(
@@ -347,6 +365,6 @@ fn the_chat_skips_private_run_text_through_a_reflections_end_and_resumes_after_r
             &replay,
             false
         )),
-        ["Before", "After"]
+        ["Before", "After", "Continuing"]
     );
 }

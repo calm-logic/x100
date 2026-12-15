@@ -68,9 +68,9 @@ impl ProjectState {
         }
         let after = self.reflections.last().map(|r| r.seq);
         let signals = self.signals_after(after).count();
+        self.set_narration(s.seq, false);
         self.reflections.push(ReflectionRecord {
             reflection: r.clone(),
-            chat_resumed: None,
             seq: s.seq,
             at: s.at,
             after,

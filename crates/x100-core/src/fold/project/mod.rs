@@ -120,6 +120,8 @@ pub struct ProjectState {
     pub(super) room_wait_since: BTreeMap<AgentId, Timestamp>,
     #[serde(default)]
     pub(super) lead_turn: news::LeadTurn,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    narration: BTreeMap<Seq, bool>,
     #[serde(default)]
     pub(super) reminded: std::collections::BTreeSet<MessageId>,
     #[serde(default)]

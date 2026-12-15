@@ -732,7 +732,9 @@ was decided. Agents keep it current with `task` `update`, and `wait` cannot be c
   - **Rows in the harness's order. proposed (PO1)** Claude Code in a terminal gives its text in the session file and its calls through hooks. The program writes that file about 100 ms after the hook, also while the call is still running or held for the daemon. So a call is held until the session file shows it, for 5 seconds at most, and the text before it is stored before it; a stop and an end read the file to date. An Antigravity session update that is not a call, such as usage or a plan, does not end the text it arrives in. A thought parts two whole sentences and never one.
   - **A question card comes only from `ask`. proposed (PO1)** Prose that ends in a question mark is words: it opens no card and waits for no answer.
   - **The gate does not hold it. proposed (PO1)** A post was a tool call, so "Ask me about" at Every decision held the project lead's answers for approval. The words are already on the builder's screen when they are recorded, so there is nothing left to hold. `ask` and `comment` are tool calls and wait at Every decision as every call does.
-  - **Reflection text in the desktop and terminal.** A reflection starts a private interval in the project log.
+  - **Reflection text in the desktop and terminal.** Starting a reflection, reading a private follow-up or
+    retrying an answered input hides unlinked narration. The project records each change of visibility at
+    its log sequence. An equal phrase from a fresh turn has no bearing on earlier rows.
     The interval ends when the lead starts new work with fresh input after the reflection closes. An answer linked to its source
     rows appears once. The merged chat omits other prose in that interval, even after restart. The raw run
     still holds its text. The store projects only reports present in project chat. Both requested and automatic reflections keep their reports in the task, outside project chat.

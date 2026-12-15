@@ -322,7 +322,6 @@ pub struct SkillRecord {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReflectionRecord {
     pub reflection: Reflection,
-    pub chat_resumed: Option<Seq>,
     pub seq: Seq,
     pub at: Timestamp,
     pub after: Option<Seq>,

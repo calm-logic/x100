@@ -411,10 +411,7 @@ impl ProjectState {
             self.lead_turn.started();
         }
         if let Some(read) = event.read() {
-            self.lead_read(seq, agent, read);
-        }
-        if lead_started {
-            self.resume_lead_chat(seq);
+            self.lead_read(seq, agent, read, lead_started);
         }
         let current = self
             .agents

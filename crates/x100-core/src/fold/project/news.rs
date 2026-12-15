@@ -167,6 +167,7 @@ impl ProjectState {
             }
         );
         if self.is_lead(proposed.agent) && self.reports_a_reflection(proposed) {
+            self.set_narration(at, false);
             self.lead_turn.switched(at, true);
         }
         if waits && self.is_lead(proposed.agent) {
@@ -186,16 +187,26 @@ impl ProjectState {
         }
     }
 
-    pub(super) fn resume_lead_chat(&mut self, seq: Seq) {
-        if !self.lead_turn.news.is_empty()
-            && self.open_reflection().is_none()
-            && let Some(last) = self.reflections.last_mut()
-        {
-            last.chat_resumed.get_or_insert(seq);
+    pub fn shows_narration(&self, at: Seq) -> bool {
+        self.narration
+            .range(..=at)
+            .next_back()
+            .is_none_or(|(_, visible)| *visible)
+    }
+
+    pub(super) fn set_narration(&mut self, at: Seq, visible: bool) {
+        if self.shows_narration(at) != visible {
+            self.narration.insert(at, visible);
         }
     }
 
-    pub(super) fn lead_read(&mut self, at: Seq, agent: AgentId, items: &[InboxItemId]) {
+    pub(super) fn lead_read(
+        &mut self,
+        at: Seq,
+        agent: AgentId,
+        items: &[InboxItemId],
+        starting: bool,
+    ) {
         if !self.is_lead(agent) {
             return;
         }
@@ -216,7 +227,17 @@ impl ProjectState {
                 Told::Nothing => {}
             }
         }
-        if self.lead_turn.news.len() > before {
+        let fresh = self.lead_turn.news.len() > before;
+        if private
+            || items
+                .iter()
+                .any(|id| self.lead_turn.answered.contains_key(id))
+        {
+            self.set_narration(at, false);
+        } else if starting && fresh && self.open_reflection().is_none() {
+            self.set_narration(at, true);
+        }
+        if fresh {
             self.lead_turn.switched(at, false);
         } else if private {
             self.lead_turn.switched(at, true);

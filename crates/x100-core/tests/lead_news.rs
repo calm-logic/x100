@@ -145,8 +145,10 @@ fn every_answer_given_before_an_interruption_is_one_the_lead_has_given() {
         b.push(Actor::Daemon, ProjectEvent::Lease { lease: lead, event });
     };
     let answers = ["Blue it is.", "It is blue now."];
+    let mut attempts = Vec::new();
     for words in answers {
         starts(&mut b);
+        attempts.push(head(&b));
         assert!(!b.state().lead_says_again(head(&b), words), "{words}");
         b.lead_writes(lead, words);
         let event = LeaseEvent::TurnInterrupted;
@@ -157,6 +159,15 @@ fn every_answer_given_before_an_interruption_is_one_the_lead_has_given() {
         assert!(b.state().lead_says_again(head(&b), words), "{words}");
     }
     assert!(!b.state().lead_says_again(head(&b), "Bold it is."));
+    attempts.push(head(&b));
+    let replay = ProjectState::fold(&b.finish()).unwrap();
+    assert_eq!(
+        attempts
+            .into_iter()
+            .map(|at| replay.shows_narration(at))
+            .collect::<Vec<_>>(),
+        [true, false, false]
+    );
 }
 
 #[test]
