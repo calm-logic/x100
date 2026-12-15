@@ -649,7 +649,7 @@ interface) and benchmark report display the derived cache hit rate and warm/resu
 
 Rough order, each with its own plan when it comes up:
 
-1. Remote machines as runners for drivers, handoff between machines, and the Machines list.
+1. Several machines, linked once, each with its own projects, shown together in the app (owner, 2026-12-15).
 2. A second device on the same project, and the mobile app.
 3. The database storage engine, with several writers.
 4. The Infra map.
