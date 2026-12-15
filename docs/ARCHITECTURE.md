@@ -4801,12 +4801,12 @@ so existing logs still read. A recommendation is allowed only on the first optio
 counts as open even without punctuation or an explicit reply wait. `x100_client::questions` projects cards
 in chat order, formats numbered history and converts replies to the chosen label or `free-form: <text>`.
 The app, terminal and MCP use that projection. MCP and `x100 send` answer the oldest open question when no id is
-given; the app and the terminal answer the question on screen in the approval stack (below), and a plain message
+given; the app answers the question on screen in the approval stack (below), the terminal the one its draft was begun under, and a plain message
 goes to the lead as an ordinary message while an approval is on screen. MCP accepts either message or choice,
 refusing both together and invalid numbers.
 
 Terminal sends resolve the target id and option label from one immutable project snapshot through
-`questions::terminal_answer`, which takes the card on screen. `questions::prepare` refuses a choice or typed text for
+`questions::terminal_answer`, which takes the question the draft was begun under. `questions::prepare` refuses a choice or typed text for
 a question that has closed, before an app send takes the draft or its attachments, and never drops the target or
 picks another. A plain question still accepts an attachment alone;
 a decision with options needs a choice or nonempty text. Numeric shortcuts require unmodified keys.
@@ -4816,6 +4816,21 @@ question inside the commit that writes the answer, under the project's writer lo
 once, the first writes its message and the other gets `wrong_state`, with nothing written. The check reads the
 folded reply, so it holds after a restart. A reply to any other message, and a message with no target, are taken as
 before, so a builder who wants to add to an answer sends an ordinary message.
+
+`Message::replies_to` says what counts as a reply in the fold: a message from the lead to the builder is answered
+only by one from the builder to the lead. The lead's own post in reply to its question, and a message between
+agents that names it, keep their `in_reply_to` and leave the question open.
+
+A terminal `Draft` is the text, the files and `to`, the lead or one question. `to` is set by the edit that makes an
+empty draft not empty, from `StackUi::on_screen`, which drawing the dock sets, so a question that closed or came up
+since the last draw cannot change it. Enter moves the whole draft into the send and `Msg::Sent` returns it on an
+error. `App::unsent` holds returned drafts by project until the box is empty. `ClientError::refused` separates a
+daemon's refusal, after which nothing was written, from an error that leaves the outcome unknown.
+
+`files.upload` and `files.remove` run under the project's writer lock, blob and event together, so removing the
+last file with some content cannot take the blob from an upload of the same content. `files.remove` with
+`unless_used` refuses a file that `ProjectState::file_in_use` finds named, which is how MCP `send` takes back the
+uploads of a message the daemon refused.
 
 **The approval stack.** One list holds what waits for the builder to decide in the open project: held approvals,
 held merges and the lead's questions. `x100_client::stack::items` makes it from `waiting()`, in its order (oldest

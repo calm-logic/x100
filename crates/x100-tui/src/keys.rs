@@ -3,6 +3,7 @@ use x100_client::team_view::RUN_STACK_DEPTH;
 use x100_core::thread::ThreadKey;
 
 use crate::app::{App, Prompt, RunUi, TABS, Tab, Then, Where};
+use crate::draft::Draft;
 use crate::input::Input;
 use crate::msg::Msg;
 use crate::page::Target;
@@ -42,6 +43,13 @@ impl App {
         if key.kind == KeyEventKind::Release {
             return;
         }
+        let sends = key.code == KeyCode::Enter && !key.modifiers.contains(KeyModifiers::ALT);
+        if sends && self.just_came_back() {
+            return;
+        }
+        if let Some(ui) = self.project_ui_mut() {
+            ui.out.came_back = None;
+        }
         self.notice = None;
         let stopping = std::mem::take(&mut self.stopping);
         if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
@@ -78,7 +86,7 @@ impl App {
             }
             Where::Project(ui) => match &mut ui.prompt {
                 Some(p) => p.input.insert_str(text),
-                None if ui.tab == Tab::Chat => ui.input.insert_str(text),
+                None if ui.tab == Tab::Chat => ui.edit_draft(|d| d.input.insert_str(text)),
                 None => {}
             },
             Where::Daemon(ui) => {
@@ -149,7 +157,7 @@ impl App {
             return;
         };
         let mentioning =
-            chat && x100_client::paths::typed_mention(ui.input.before_cursor()).is_some();
+            chat && x100_client::paths::typed_mention(ui.draft.input.before_cursor()).is_some();
         match key.code {
             KeyCode::Char('h') if ui.tab == Tab::Log => {
                 ui.log.housekeeping = !ui.log.housekeeping;
@@ -366,74 +374,31 @@ impl App {
             return;
         };
         match key.code {
-            KeyCode::Enter if ui.input.is_empty() && ui.attachments.is_empty() => {
-                self.open_thread_row()
+            KeyCode::Enter if ui.draft.is_empty() && ui.out.busy() => {}
+            KeyCode::Enter if ui.draft.is_empty() => self.open_thread_row(),
+            KeyCode::Enter if !key.modifiers.contains(KeyModifiers::ALT) => self.send_draft(),
+            KeyCode::Char('a') if ctrl => {
+                let to = ui.addressee();
+                self.ask("File to attach (a path)", Then::AttachPath(to))
             }
-            KeyCode::Enter if !key.modifiers.contains(KeyModifiers::ALT) => self.send_chat(),
-            KeyCode::Char('a') if ctrl => self.ask("File to attach (a path)", Then::AttachPath),
+            KeyCode::Char('t') if ctrl => ui.readdress(),
             KeyCode::Char('y') if ctrl => self.copy_selected(),
             KeyCode::Esc => {
-                ui.input.clear();
-                ui.attachments.clear();
+                ui.draft = Draft::default();
+                self.bring_back();
             }
             KeyCode::Char(_) if key.modifiers.contains(KeyModifiers::ALT) => self.card_key(key),
-            KeyCode::Up | KeyCode::Down if ui.input.is_empty() => {
+            KeyCode::Up | KeyCode::Down if ui.draft.input.is_empty() => {
                 self.navigate(key);
             }
-            _ => {
-                ui.input.key(key);
-            }
+            _ => ui.edit_draft(|d| _ = d.input.key(key)),
         }
-    }
-
-    fn send_chat(&mut self) {
-        let Where::Project(ui) = &mut self.at else {
-            return;
-        };
-        let body = ui.input.text().trim().to_owned();
-        if body.is_empty() && ui.attachments.is_empty() {
-            return;
-        }
-        let project = ui.id;
-        let unsent = body.clone();
-        let has_attachments = !ui.attachments.is_empty();
-        let shown = self.shown_question();
-        let snapshot = self.client.project(project);
-        let (reply, body) = match snapshot {
-            Some(p) => {
-                match x100_client::questions::terminal_answer(&p, shown, &body, has_attachments) {
-                    Ok(answer) => answer,
-                    Err(error) => {
-                        self.fail(error);
-                        return;
-                    }
-                }
-            }
-            None => (None, body),
-        };
-        let Where::Project(ui) = &mut self.at else {
-            return;
-        };
-        ui.input.clear();
-        ui.off.insert(Tab::Chat, 0);
-        let files: Vec<_> = ui.attachments.drain(..).map(|f| f.id).collect();
-        let (client, tx) = (self.client.clone(), self.tx.clone());
-        self.handle.spawn(async move {
-            if let Err(e) = client.send_chat(project, body.clone(), files, reply).await {
-                let error = e.to_string();
-                let _ = tx.send(Msg::Unsent {
-                    project,
-                    body: unsent,
-                    error,
-                });
-            }
-        });
     }
 
     fn complete_mention(&mut self) {
         let Some(typed) = self
             .project_ui()
-            .and_then(|ui| x100_client::paths::typed_mention(ui.input.before_cursor()))
+            .and_then(|ui| x100_client::paths::typed_mention(ui.draft.input.before_cursor()))
             .map(|t| (t.path.to_owned(), t.quoted, t.chars))
         else {
             return;
@@ -449,11 +414,12 @@ impl App {
         };
         if quoted || mention.starts_with("@\"") {
             let file = matches!(done.candidates.as_slice(), [only] if !only.folder);
-            ui.input
+            ui.draft
+                .input
                 .replace_before_cursor(chars, &format!("@\"{}", done.text));
-            ui.input.close_quote(file);
+            ui.draft.input.close_quote(file);
         } else {
-            ui.input.replace_before_cursor(chars, &mention);
+            ui.draft.input.replace_before_cursor(chars, &mention);
         }
         match done.candidates.len() {
             0 => self.fail(format!("Nothing at {typed}")),

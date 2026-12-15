@@ -273,7 +273,13 @@ Each item is tagged:
   `free-form: <text>`. Cards show in the order they were asked, one at a time with a count, in the same
   stack as held actions (Settings, below), and fold to reveal the chat.
   A question takes one answer. An answer to one that was already answered, from another window or client, is
-  refused and says so. It is never sent as an ordinary message.
+  refused and says so. It is never sent as an ordinary message. Only the builder's reply answers it: a note the
+  project lead adds to its own question leaves it open.
+  In the terminal a draft belongs to what was on screen when it was begun, a question or the project lead, and the
+  box's title says which. The stack can move on and the draft does not: if its question closes, the title says
+  "Already answered" and Enter keeps the draft. Ctrl-T makes it the answer to the question on screen, or a plain
+  message, and back. A refused send returns with its text and files, and waits its turn if the builder has begun
+  another draft or left the project. Enter does nothing in the first second after a draft comes back.
   Plain questions still work. The terminal shows the same numbered choices; MCP `inbox` includes them and
   `send` accepts `choice` or `message` with `in_reply_to`. Each open card counts separately in waiting marks
   and notifications. The project lead and leads are instructed to ask one decision per card with a recommendation.

@@ -5,6 +5,27 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A draft keeps its question, and only the builder answers one (2026-12-15).** Found in review of the change below.
+  - The fold took any message that named a question as its answer, so the lead's own follow-up or a message between
+    agents closed it and the builder's answer was then refused. `Message::replies_to` now says what answers what.
+    No stored shape changed.
+  - The terminal picked the question again at Enter, so a draft typed for a question that closed went to the next one,
+    and a message begun under an approval became an answer. A draft now keeps what it was begun under. Ctrl-T changes
+    it. A refused send returns with its files, also after the project was left, and a repeated Enter sends nothing
+    twice and opens nothing.
+  - MCP `send` uploaded files before it knew the question was closed and left them behind. It now checks first, takes
+    back its own uploads when the daemon refuses, and keeps them when the outcome is unknown. A connection lost during
+    a call used to hide how the call failed. `files.remove` has `unless_used`, and upload and removal run under the
+    project's writer lock.
+  - Tests: eight of the terminal's ten in `drafts` and the three of `x100-mcp` in `builder/uploads.rs` were run on the
+    old code and failed there. The other two cover a lost daemon and an unknown outcome. The writer-lock test no longer
+    sleeps: it waits until both answers are at the lock. `questions` of `x100d` compares every builder message with
+    its exact target. Five deliberate breaks of the fold, the check, the targets, `unless_used` and the shared content
+    each failed a test.
+  - Checked on Linux under WSL2 only, not verified on macOS: all tests of `x100-core`, `x100-client`, `x100-proto`,
+    `x100-mcp` and `x100-tui`, the unit tests and `fernleaf` of `x100-orch`, `stored_logs` of `x100-store`,
+    `questions`, `protocol`, `waiting` and `attachments` of `x100d`, and clippy on those crates but `x100-store`. The
+    app was compiled, not tested. The app's tests and the workspace checks are still to do.
 - **A question takes one answer (2026-12-15).** Found in review: the daemon took any number of answers to one
   question, and `questions::prepare` and `terminal_answer` sent typed text for a closed question on, the second
   with its target dropped, as an unrelated message.
@@ -20,9 +41,6 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     tests and `fernleaf` of `x100-orch`, `questions`, `waiting` and `protocol` of `x100d`, `builder` of `x100-mcp`,
     `questions` and `held` of `x100-tui`, and clippy on the first four crates. The app's tests and the workspace
     checks are still to do.
-  - Open: the terminal picks the card on screen again when Enter is pressed (`App::shown_question`), so a draft typed
-    for a question that closed since the last draw goes to the next one. It also drops the attachments of a send
-    the daemon refuses.
 - **Questions wait in the order they were asked (2026-12-15).** Seen in the desktop app: Shipping was asked before
   Carrier in the same millisecond, the stack showed Carrier first, and MCP's `send` with no id answered Shipping.
   - `waiting()`, `waiting::open` and `waiting::inbox` sorted by time and then by message id, while
