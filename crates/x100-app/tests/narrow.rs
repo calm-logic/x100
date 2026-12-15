@@ -693,19 +693,21 @@ fn a_held_merges_actions_wrap_inside_a_220px_dock_and_keep_their_words_and_keys(
 }
 
 fn short_approval(vcx: &mut VisualTestContext, kind: &'static str) {
-    resize(vcx, 900., 560., 2.);
-    pump_until(vcx, "the dock shows the approval", |vcx| {
-        bounds(vcx, kind).is_some()
-    });
-    for control in [kind, "dock-fold", "dock-body", "composer-actions"] {
-        in_window(vcx, control);
+    for zoom in [1.5, 2.] {
+        resize(vcx, 900., 560., zoom);
+        pump_until(vcx, "the dock shows the approval", |vcx| {
+            bounds(vcx, kind).is_some()
+        });
+        for control in [kind, "dock-fold", "dock-body", "composer-actions"] {
+            in_window(vcx, control);
+        }
+        inside(vcx, "dock-body", "dock-approval-request");
+        let body = drawn(vcx, "dock-body");
+        assert!(
+            body.size.height >= px(60. * zoom),
+            "the approval body is only {body:?}"
+        );
     }
-    inside(vcx, "dock-body", "dock-approval-request");
-    let body = drawn(vcx, "dock-body");
-    assert!(
-        body.size.height >= px(88.),
-        "the approval body is only {body:?}"
-    );
 }
 
 fn approval_controls(vcx: &mut VisualTestContext) {

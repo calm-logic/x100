@@ -26,27 +26,29 @@ fn three_cards() -> (Run, Client, ProjectId, Vec<Card>) {
 fn asked(script: &str) -> (Run, Client, ProjectId, Vec<Card>) {
     let run = Run::scripted(script);
     let client = run.client();
-    let (project, cards) = run.rt.block_on(async {
+    let (project, cards) = add_questions(&run, &client, "Project");
+    (run, client, project, cards)
+}
+
+fn add_questions(run: &Run, client: &Client, name: &str) -> (ProjectId, Vec<Card>) {
+    run.rt.block_on(async {
         let project = client
             .request(CreateProject {
-                source: x100_proto::ProjectSource::New {
-                    name: "Project".into(),
-                },
+                source: x100_proto::ProjectSource::New { name: name.into() },
                 settings: None,
             })
             .await
             .unwrap()
             .project;
-        seed_request(&client, project).await;
+        seed_request(client, project).await;
         client.send_chat(project, ASK, vec![], None).await.unwrap();
-        let cards = until(&client, project, "three decision cards", |p| {
+        let cards = until(client, project, "three decision cards", |p| {
             let cards = questions_in_stack_order(p);
             (cards.len() == 3).then_some(cards)
         })
         .await;
         (project, cards)
-    });
-    (run, client, project, cards)
+    })
 }
 
 fn open_chat(run: &mut Run, client: &Client) -> VisualTestContext {
@@ -528,6 +530,8 @@ fn a_choice_answers_its_own_card_and_leaves_the_draft_and_its_files_alone() {
     attach(&run, &mut vcx, &composer, "notes.txt");
     answered_elsewhere(&run, &mut vcx, &client, project, &cards[0], &cards[1]);
 
+    press(&mut vcx, "enter");
+    assert!(bounds(&mut vcx, "composer-target-red").is_some());
     click(&mut vcx, "question-option-2");
     assert_eq!(
         reply_to(&mut vcx, &client, project, "Later"),
@@ -538,6 +542,7 @@ fn a_choice_answers_its_own_card_and_leaves_the_draft_and_its_files_alone() {
     assert_eq!(files(&vcx, &composer), ["notes.txt"]);
     says(&mut vcx, "Already answered: Order");
 
+    assert!(bounds(&mut vcx, "composer-target-red").is_some());
     click(&mut vcx, "answer-instead");
     says(&mut vcx, "Answering Restart");
     click(&mut vcx, "question-option-1");
@@ -698,6 +703,39 @@ fn an_answer_taken_late_leaves_the_same_words_typed_for_another_question() {
 }
 
 #[test]
+fn a_digit_held_across_another_key_and_a_project_switch_cannot_answer_there() {
+    let (mut run, client, first, cards) = three_cards();
+    let mut vcx = open_chat(&mut run, &client);
+    let (second, more) = add_questions(&run, &client, "Another");
+    pump_until(&mut vcx, "both projects", |vcx| {
+        bounds(vcx, "project-Another").is_some()
+    });
+    click(&mut vcx, "project-Another");
+    card_shows(&mut vcx, &more[0]);
+    click(&mut vcx, "project-Project");
+    card_shows(&mut vcx, &cards[0]);
+    click(&mut vcx, "composer-input");
+    settle(&mut vcx);
+    vcx.simulate_keystrokes("1");
+    card_shows(&mut vcx, &cards[1]);
+    press(&mut vcx, "left");
+    click(&mut vcx, "project-Another");
+    card_shows(&mut vcx, &more[0]);
+    click(&mut vcx, "composer-input");
+    settle(&mut vcx);
+    keep_holding(&mut vcx, "1");
+    assert_eq!(open_cards(&client, first), [cards[1].id, cards[2].id]);
+    assert_eq!(
+        open_cards(&client, second),
+        more.iter().map(|c| c.id).collect::<Vec<_>>()
+    );
+    let_go(&mut vcx, "1");
+    press(&mut vcx, "1");
+    card_shows(&mut vcx, &more[1]);
+    assert_eq!(open_cards(&client, second), [more[1].id, more[2].id]);
+}
+
+#[test]
 fn a_held_digit_answers_one_question_and_the_next_waits_for_a_fresh_press() {
     let (mut run, client, project, cards) = three_cards();
     let (composer, mut vcx) = open_box(&mut run, &client);
@@ -829,7 +867,7 @@ fn digits_typed_in_another_field_of_the_box_choose_nothing_and_tab_reaches_its_b
     settle(&mut vcx);
     click(&mut vcx, "model-picker");
     vcx.simulate_input("1");
-    vcx.simulate_keystrokes("1");
+    press(&mut vcx, "1");
     pump(&mut vcx);
     assert_eq!(open_cards(&client, project).len(), 3, "the model search");
     click(&mut vcx, "composer-input");
@@ -843,7 +881,7 @@ fn digits_typed_in_another_field_of_the_box_choose_nothing_and_tab_reaches_its_b
     pump_until(&mut vcx, "the path field opens", |vcx| {
         bounds(vcx, "attach-path").is_some()
     });
-    vcx.simulate_keystrokes("1");
+    press(&mut vcx, "1");
     pump(&mut vcx);
     assert_eq!(open_cards(&client, project).len(), 3, "the path field");
     click(&mut vcx, "add-files");
@@ -855,7 +893,7 @@ fn digits_typed_in_another_field_of_the_box_choose_nothing_and_tab_reaches_its_b
         vcx.read(|cx| composer.read(cx).height().is_some()),
         "Tab reaches the button beside the text, and Enter presses it"
     );
-    vcx.simulate_keystrokes("1");
+    press(&mut vcx, "1");
     assert_eq!(
         reply_to(&mut vcx, &client, project, "Ready"),
         Some(cards[0].id),
