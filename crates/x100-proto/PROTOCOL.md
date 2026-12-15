@@ -747,6 +747,7 @@ Errors: not_found
   },
   "refreshed": [
     {
+      "after": 912,
       "agent_id": "agt_01M74XBRM00000000000000002",
       "at": 1794387630000,
       "author": "agt_01M74XBRM00000000000000002",
@@ -3062,7 +3063,7 @@ The client resumes an agent thread after row 42 and asks for the current row 41.
 ```
 
 ```json daemon
-{"jsonrpc":"2.0","id":3,"result":{"info":{"capture":{"type":"whole"},"effort":"medium","entries":41,"harness":"hns_01M74XBRM00000000000000003","key":{"agent":"agt_01M74XBRM00000000000000002","run":"run_01M74XBRM00000000000000004"},"model":"claude-sonnet-5-5","run":"run_01M74XBRM00000000000000004","started":1794387620000,"state":"running","task":"tsk_01M74XBRM00000000000000005","terminal":true},"refreshed":[{"agent_id":"agt_01M74XBRM00000000000000002","at":1794387630000,"author":"agt_01M74XBRM00000000000000002","body":{"text":"Reading the migration first.","type":"thinking"},"item_id":"msg_41","lease":"run_01M74XBRM00000000000000004/1","position":41,"run_id":"run_01M74XBRM00000000000000004","streaming":false,"thread":"agt_01M74XBRM00000000000000002/run_01M74XBRM00000000000000004","thread_kind":"run","visibility":"run_private"}],"subscription":4}}
+{"jsonrpc":"2.0","id":3,"result":{"info":{"capture":{"type":"whole"},"effort":"medium","entries":41,"harness":"hns_01M74XBRM00000000000000003","key":{"agent":"agt_01M74XBRM00000000000000002","run":"run_01M74XBRM00000000000000004"},"model":"claude-sonnet-5-5","run":"run_01M74XBRM00000000000000004","started":1794387620000,"state":"running","task":"tsk_01M74XBRM00000000000000005","terminal":true},"refreshed":[{"after":912,"agent_id":"agt_01M74XBRM00000000000000002","at":1794387630000,"author":"agt_01M74XBRM00000000000000002","body":{"text":"Reading the migration first.","type":"thinking"},"item_id":"msg_41","lease":"run_01M74XBRM00000000000000004/1","position":41,"run_id":"run_01M74XBRM00000000000000004","streaming":false,"thread":"agt_01M74XBRM00000000000000002/run_01M74XBRM00000000000000004","thread_kind":"run","visibility":"run_private"}],"subscription":4}}
 ```
 
 ```json daemon
