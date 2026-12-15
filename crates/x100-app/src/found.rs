@@ -10,11 +10,18 @@ use x100_proto::{FileFrom, FindPaths, FoundPath};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum At {
+    Line(u32),
+    Heading(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum FileTarget {
     Repo {
         project: ProjectId,
         found: FoundPath,
-        line: Option<u32>,
+        at: Option<At>,
     },
     Upload {
         project: ProjectId,
@@ -43,21 +50,39 @@ impl FileTarget {
         }
     }
 
-    pub fn without_line(self) -> Self {
+    pub fn whole(self) -> Self {
         match self {
             FileTarget::Repo { project, found, .. } => FileTarget::Repo {
                 project,
                 found,
-                line: None,
+                at: None,
             },
             upload => upload,
         }
     }
 
-    pub fn line(&self) -> Option<u32> {
+    pub fn main(project: ProjectId, path: String, heading: Option<String>) -> Self {
+        FileTarget::Repo {
+            project,
+            found: FoundPath {
+                path,
+                from: FileFrom::Main,
+            },
+            at: heading.map(At::Heading),
+        }
+    }
+
+    pub fn at(&self) -> Option<&At> {
         match self {
-            FileTarget::Repo { line, .. } => *line,
+            FileTarget::Repo { at, .. } => at.as_ref(),
             FileTarget::Upload { .. } => None,
+        }
+    }
+
+    pub fn line(&self) -> Option<u32> {
+        match self.at()? {
+            At::Line(line) => Some(*line),
+            At::Heading(_) => None,
         }
     }
 
@@ -146,7 +171,7 @@ impl Found {
         Some(self.intern(FileTarget::Repo {
             project,
             found: found?,
-            line: link.line,
+            at: (link.line.map(At::Line)).or_else(|| link.heading.clone().map(At::Heading)),
         }))
     }
 

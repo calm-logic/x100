@@ -274,10 +274,7 @@ fn subject(
     about: About,
 ) -> Option<(String, Open)> {
     Some(match about {
-        About::Task(task) => (
-            roadmap::task_code(*numbers.get(&task)?),
-            Open::Task(task),
-        ),
+        About::Task(task) => (roadmap::task_code(*numbers.get(&task)?), Open::Task(task)),
         About::File(file) => (p.file(file)?.file.name.clone(), Open::Discussion(file)),
         About::Run(agent, run) => ("run".into(), Open::Run(ThreadKey::run(agent, run))),
     })
@@ -354,9 +351,8 @@ impl Render for LogView {
                         this.sync(cx);
                     }
                     let mode = this.mode();
-                    let rows: Vec<&Row> = range
-                        .filter_map(|i| this.lines.view_get(mode, i))
-                        .collect();
+                    let rows: Vec<&Row> =
+                        range.filter_map(|i| this.lines.view_get(mode, i)).collect();
                     let subjects = this.session.read(cx).project(this.project, |p, _| {
                         let numbers = roadmap::task_numbers(p);
                         rows.iter()

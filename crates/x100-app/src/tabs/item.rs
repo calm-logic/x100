@@ -18,7 +18,6 @@ pub enum Item {
     Review(TaskId),
     Run(ThreadKey),
     File(FileTarget),
-    Spec(String),
     Discussion(FileId),
 }
 
@@ -39,14 +38,12 @@ impl Item {
                 p.file(*file).is_none()
             }
             Item::File(file) => file.project() != project,
-            Item::Spec(_) => false,
         }
     }
 
     fn path(&self) -> Option<&str> {
         match self {
             Item::File(FileTarget::Repo { found, .. }) => Some(&found.path),
-            Item::Spec(path) => Some(path),
             _ => None,
         }
     }
@@ -126,12 +123,24 @@ fn title(
                 ..Title::of(label)
             }
         }
-        Item::File(FileTarget::Upload { file, .. }) | Item::Discussion(file) => {
-            Title::of(p.file(*file).map_or(GONE, |f| f.file.name.as_str()))
+        Item::File(FileTarget::Upload { file, .. }) => {
+            Title::of(upload_name(*file, p).unwrap_or_else(|| GONE.into()))
+        }
+        Item::Discussion(file) => {
+            Title::of(upload_name(*file, p).map_or(GONE.into(), |name| format!("About {name}")))
         }
         Item::File(FileTarget::Repo { found, .. }) => named(&found.path, names),
-        Item::Spec(path) => named(path, names),
     }
+}
+
+fn upload_name(file: FileId, p: &ProjectState) -> Option<String> {
+    let name = &p.file(file)?.file.name;
+    let mut same = p.files().filter(|f| f.file.name == *name);
+    let at = same.position(|f| f.file.id == file)?;
+    Some(match at {
+        0 => name.clone(),
+        _ => format!("{name} ({})", at + 1),
+    })
 }
 
 fn named(path: &str, names: &HashMap<&str, String>) -> Title {
@@ -202,9 +211,16 @@ mod tests {
         let code = roadmap::task_code(roadmap::task_numbers(&p)[&f.site]);
         let task = &p.task(f.site).unwrap().task.title;
         assert_eq!(titles[0].text, format!("{code} {task}"));
-        assert_eq!(Some(&titles[1].text), team_view::run_label(&p, run).as_ref());
+        assert_eq!(
+            Some(&titles[1].text),
+            team_view::run_label(&p, run).as_ref()
+        );
         assert!(titles.iter().all(|t| t.dot.is_some()));
-        assert!(items.iter().all(|i| !i.is_gone(ProjectId::from_u128(1), &p)));
+        assert!(
+            items
+                .iter()
+                .all(|i| !i.is_gone(ProjectId::from_u128(1), &p))
+        );
         let unknown = Item::Task(TaskId::from_u128(7));
         assert!(unknown.is_gone(ProjectId::from_u128(1), &p));
     }

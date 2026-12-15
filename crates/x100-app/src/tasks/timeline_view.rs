@@ -240,7 +240,9 @@ fn item(
                 .items_center()
                 .hover(|s| s.bg(theme::hover()))
                 .cursor_pointer()
-                .on_click(cx.listener(move |this, _, _, cx| cx.emit(Open::Task(line_id(this, number)))))
+                .on_click(
+                    cx.listener(move |this, _, _, cx| cx.emit(Open::Task(line_id(this, number)))),
+                )
                 .child(title)
                 .child(div().relative().w(px(track)).h_full().children(bar))
                 .into_any_element()

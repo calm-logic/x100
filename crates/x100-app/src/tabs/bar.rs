@@ -2,8 +2,8 @@ use std::time::Duration;
 
 use crate::zoom::px;
 use gpui::{
-    AnyElement, Bounds, ClickEvent, Context, MouseButton, MouseDownEvent, PathBuilder, Pixels, Point,
-    Role, ScrollHandle, SharedString, Stateful, Window, canvas, div, point, prelude::*,
+    AnyElement, Bounds, ClickEvent, Context, MouseButton, MouseDownEvent, PathBuilder, Pixels,
+    Point, Role, ScrollHandle, SharedString, Stateful, Window, canvas, div, point, prelude::*,
 };
 
 use super::strip::landing;
@@ -24,7 +24,6 @@ const NUDGE: f32 = 12.;
 pub struct Bar {
     scroll: ScrollHandle,
     drag: Option<Drag>,
-    dropped: bool,
     width: Pixels,
 }
 
@@ -53,11 +52,6 @@ impl Bar {
 
     pub fn is_dragging(&self) -> bool {
         self.drag.as_ref().is_some_and(|d| d.moving)
-    }
-
-    pub fn cancel(&mut self) {
-        self.drag = None;
-        self.dropped = true;
     }
 
     fn order(&self, tabs: &[TabId]) -> Vec<TabId> {
@@ -100,7 +94,6 @@ fn selector(id: TabId) -> String {
 
 impl MainPanel {
     fn press(&mut self, id: TabId, event: &MouseDownEvent, cx: &mut Context<Self>) {
-        self.bar.dropped = false;
         let tabs = self.strip.tabs();
         let bounds: Vec<(TabId, Bounds<Pixels>)> = tabs
             .iter()
@@ -131,6 +124,12 @@ impl MainPanel {
         cx.notify();
     }
 
+    pub(super) fn cancel_drag(&mut self, cx: &mut Context<Self>) {
+        self.bar.drag = None;
+        self.reveal_shown();
+        cx.notify();
+    }
+
     fn released(&mut self, cx: &mut Context<Self>) {
         let order = self.bar.order(&self.strip.tabs());
         let Some(drag) = self.bar.drag.take() else {
@@ -139,17 +138,11 @@ impl MainPanel {
         if !drag.moving {
             return;
         }
-        self.bar.dropped = true;
         let at = order.iter().position(|id| *id == drag.id);
         let before = at.and_then(|at| order.get(at + 1)).copied();
         self.strip.move_before(drag.id, before);
+        self.reveal_shown();
         self.settle(cx);
-    }
-
-    fn picked(&mut self, id: TabId, event: &ClickEvent, cx: &mut Context<Self>) {
-        if event.is_keyboard() || !self.bar.dropped {
-            self.show(id, cx);
-        }
     }
 
     fn title_of(&self, id: TabId) -> Title {
@@ -213,7 +206,7 @@ impl MainPanel {
                 MouseButton::Left,
                 cx.listener(move |this, e, _, cx| this.press(id, e, cx)),
             )
-            .on_click(cx.listener(move |this, e, _, cx| this.picked(id, e, cx)))
+            .on_click(cx.listener(move |this, _, _, cx| this.show(id, cx)))
             .on_aux_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
                 if e.is_middle_click() {
                     this.close(id, cx);
@@ -302,7 +295,7 @@ impl MainPanel {
             .debug_selector(|| "tab-strip".into())
             .relative()
             .flex_1()
-            .min_w_0()
+            .min_w(px(LEAST))
             .overflow_hidden()
             .child(
                 div()
@@ -327,18 +320,28 @@ impl MainPanel {
 
     fn icons(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let icon = |tab: Tab| {
-            widgets::reachable(widgets::icon_button(("tab-icon", tab as usize), tab.name(), false))
-                .debug_selector(move || format!("tab-icon-{}", tab.name()))
-                .relative()
-                .on_click(cx.listener(move |this, _, _, cx| this.show(TabId::Core(tab), cx)))
-                .child(icons::drawn(drawing(tab), 14.))
-                .when(self.unseen.contains(&tab), |d| d.child(changed_dot()))
-                .into_any_element()
+            widgets::reachable(widgets::icon_button(
+                ("tab-icon", tab as usize),
+                tab.name(),
+                false,
+            ))
+            .debug_selector(move || format!("tab-icon-{}", tab.name()))
+            .relative()
+            .flex_shrink(1.)
+            .min_w(px(14.))
+            .on_click(cx.listener(move |this, _, _, cx| this.show(TabId::Core(tab), cx)))
+            .child(icons::drawn(drawing(tab), 14.))
+            .when(self.unseen.contains(&tab), |d| d.child(changed_dot()))
+            .into_any_element()
         };
         self.strip.icons().into_iter().map(icon).collect()
     }
 
-    pub(super) fn draw_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn draw_bar(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let paused = self.is_paused(cx);
         let tip = if paused {
             "Resume project"
@@ -354,16 +357,13 @@ impl MainPanel {
             .items_center()
             .child(self.strip_of_tabs(window, cx))
             .children(self.icons(cx))
-            .children(self.pausing.as_ref().map(notice::line))
+            .children(
+                (self.spec_notice.as_ref())
+                    .map(|n| aside(notice::line(n)).debug_selector(|| "spec-notice".into())),
+            )
+            .children(self.pausing.as_ref().map(|n| aside(notice::line(n))))
             .when(paused, |d| {
-                d.child(
-                    div()
-                        .flex_none()
-                        .mr(px(4.))
-                        .text_size(px(theme::SMALL))
-                        .text_color(theme::text())
-                        .child("Paused: no turn starts"),
-                )
+                d.child(aside("Paused: no turn starts").debug_selector(|| "paused".into()))
             })
             .child(
                 widgets::reachable(widgets::icon_button("pause", tip, paused))
@@ -372,6 +372,18 @@ impl MainPanel {
                     .child(pause_icon(paused)),
             )
     }
+}
+
+fn aside(words: impl IntoElement) -> gpui::Div {
+    div()
+        .flex_initial()
+        .min_w_0()
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .text_ellipsis()
+        .text_size(px(theme::SMALL))
+        .text_color(theme::text())
+        .child(words)
 }
 
 fn changed_dot() -> impl IntoElement {
@@ -393,11 +405,11 @@ fn drawing(tab: Tab) -> &'static str {
         Tab::Specs => {
             r#"<path d="M6 3.5h8.5L19 8v12.5H6z"/><path d="M14 3.5V8.5h5M9 13h7M9 16.5h5"/>"#
         }
-        Tab::Tasks => {
-            r#"<path d="M4 6.5l1.5 1.5L8.5 5M4 16.5l1.5 1.5 3-3M12 6.5h8M12 16.5h8"/>"#
-        }
+        Tab::Tasks => r#"<path d="M4 6.5l1.5 1.5L8.5 5M4 16.5l1.5 1.5 3-3M12 6.5h8M12 16.5h8"/>"#,
         Tab::Budget => r#"<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>"#,
-        Tab::Log => r#"<path d="M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01"/>"#,
+        Tab::Log => {
+            r#"<path d="M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01"/>"#
+        }
         Tab::Preview => {
             r#"<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M3 9h18M6 6.8h.01"/>"#
         }

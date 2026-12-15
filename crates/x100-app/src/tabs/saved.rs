@@ -3,7 +3,6 @@ use std::path::PathBuf;
 
 use gpui::{App, Context, Global};
 use x100_core::id::ProjectId;
-use x100_core::spec::SpecList;
 use x100_proto::{FileFrom, FindPaths};
 
 use super::strip::{Saved, Strip};
@@ -114,14 +113,5 @@ impl MainPanel {
             })
             .detach();
         }
-    }
-
-    pub(super) fn check_specs(&mut self, list: &SpecList) {
-        if !std::mem::take(&mut self.specs_unchecked) {
-            return;
-        }
-        self.strip.drop_items(|item| {
-            matches!(item, Item::Spec(path) if !list.files.iter().any(|f| f.path == *path))
-        });
     }
 }

@@ -2,9 +2,13 @@ mod common;
 
 use common::*;
 use gpui::{Entity, VisualTestContext, WindowHandle};
+use x100_app::found::FileTarget;
+use x100_app::notice::Outcome;
 use x100_app::shell::Shell;
+use x100_app::tabs::saved::TabsFolder;
 use x100_app::tabs::{self, Item, MainPanel, Tab};
 use x100_client::Client;
+use x100_client::spec_files::NO_SPECS;
 use x100_core::id::ProjectId;
 use x100_core::project::SettingChange;
 use x100_core::spec::SpecLink;
@@ -124,6 +128,9 @@ fn go_ahead(o: &Open) {
 #[test]
 fn the_specs_tab_is_hidden_until_a_spec_file_lands_on_main_and_falls_back_to_agents() {
     let mut o = a_project_whose_spec_folder_is_empty();
+    let kept = tempfile::tempdir().unwrap();
+    o.vcx
+        .update(|_, cx| cx.set_global(TabsFolder::at(kept.path().to_owned())));
     assert!(
         bounds(&mut o.vcx, "tab-Tasks").is_some(),
         "the tab bar is drawn"
@@ -133,9 +140,24 @@ fn the_specs_tab_is_hidden_until_a_spec_file_lands_on_main_and_falls_back_to_age
         "no spec file on main, no Specs tab"
     );
     let main = o.main();
+    let link = SpecLink::parse("design/site.md#fernleaf").unwrap();
     o.vcx
         .update(|_, cx| main.update(cx, |m, cx| m.follow(tabs::Open::Tab(Tab::Tasks), cx)));
-    pump(&mut o.vcx);
+    o.vcx
+        .update(|_, cx| main.update(cx, |m, cx| m.follow(tabs::Open::from(&link), cx)));
+    pump_until(&mut o.vcx, "the link says why it goes nowhere", |vcx| {
+        bounds(vcx, "spec-notice").is_some()
+    });
+    assert_eq!(o.open_tab(), Some(Tab::Tasks), "the open tab stays open");
+    assert_eq!(
+        o.vcx.read(|cx| main.read(cx).spec_notice().cloned()),
+        Some(Outcome::Unavailable(NO_SPECS.into()))
+    );
+    click(&mut o.vcx, "tab-Tasks");
+    assert!(
+        bounds(&mut o.vcx, "spec-notice").is_none(),
+        "the next click takes the notice away"
+    );
     go_ahead(&o);
     pump_until(
         &mut o.vcx,
@@ -150,21 +172,25 @@ fn the_specs_tab_is_hidden_until_a_spec_file_lands_on_main_and_falls_back_to_age
 
     o.vcx
         .update(|_, cx| main.update(cx, |m, cx| m.follow(tabs::Open::Tab(Tab::Tasks), cx)));
-    let link = SpecLink::parse("design/site.md#fernleaf").unwrap();
     o.vcx
         .update(|_, cx| main.update(cx, |m, cx| m.follow(tabs::Open::from(&link), cx)));
     pump_until(&mut o.vcx, "the spec is drawn at the heading", |vcx| {
-        bounds(vcx, "spec-file-at").is_some()
+        bounds(vcx, "file-heading").is_some()
     });
     let item = o.vcx.read(|cx| main.read(cx).shown_item().cloned());
-    assert_eq!(item, Some(Item::Spec("design/site.md".into())));
+    let site = FileTarget::main(o.project, "design/site.md".into(), None);
+    assert_eq!(item, Some(Item::File(site.clone())));
     click(&mut o.vcx, "tab-Specs");
     assert_eq!(o.open_tab(), Some(Tab::Specs));
     o.set(SettingChange::SpecDir("empty".into()));
     pump_until(&mut o.vcx, "an empty spec folder hides the tab", |vcx| {
         bounds(vcx, "tab-Specs").is_none()
     });
-    assert_eq!(o.open_tab(), Some(Tab::Agents), "the open Specs tab falls back");
+    assert_eq!(
+        o.open_tab(),
+        Some(Tab::Agents),
+        "the open Specs tab falls back"
+    );
     o.set(SettingChange::SpecDir("design".into()));
     pump_until(&mut o.vcx, "the folder with a file shows it again", |vcx| {
         bounds(vcx, "tab-Specs").is_some()
@@ -175,6 +201,74 @@ fn the_specs_tab_is_hidden_until_a_spec_file_lands_on_main_and_falls_back_to_age
         "specs off hides it whatever main holds",
         |vcx| bounds(vcx, "tab-Specs").is_none(),
     );
+    let items = |o: &Open| -> Vec<Item> {
+        let main = o.main();
+        o.vcx.read(|cx| {
+            main.read(cx)
+                .strip()
+                .items()
+                .map(|(_, i)| i.clone())
+                .collect()
+        })
+    };
+    assert_eq!(items(&o), [Item::File(site.clone())]);
+    o.vcx.update(|window, _| window.remove_window());
+    o.client = o.run.client();
+    (o.window, o.vcx) = o.run.open(o.client.clone());
+    pump_until(&mut o.vcx, "the main panel opens again", |vcx| {
+        bounds(vcx, "tab-Agents").is_some()
+    });
+    assert_eq!(items(&o), [Item::File(site)], "its file is still there");
+    assert!(bounds(&mut o.vcx, "tab-Specs").is_none());
+}
+
+#[test]
+fn a_spec_link_followed_before_the_specs_are_listed_waits_for_them_and_is_forgotten_for_another() {
+    let mut o = a_project_whose_spec_folder_is_empty();
+    let dir = o.run.rt.block_on(code_dir(&o.client, o.project));
+    commit_files(
+        &dir,
+        &[("design/by-hand.md", "# By hand\n")],
+        "A spec by hand",
+    );
+    let main = o.main();
+    let link = SpecLink::parse("design/by-hand.md#by-hand").unwrap();
+    let item = |o: &Open| o.vcx.read(|cx| main.read(cx).shown_item().cloned());
+    main.update(&mut o.vcx, |m, cx| m.follow(tabs::Open::from(&link), cx));
+    assert_eq!(item(&o), None, "nothing opens before the answer");
+    main.update(&mut o.vcx, |m, cx| m.follow(tabs::Open::Tab(Tab::Log), cx));
+    pump_until(&mut o.vcx, "the specs are listed", |vcx| {
+        bounds(vcx, "tab-Specs").is_some()
+    });
+    assert_eq!(o.open_tab(), Some(Tab::Log), "the later click stands");
+
+    main.update(&mut o.vcx, |m, cx| m.follow(tabs::Open::from(&link), cx));
+    assert_eq!(
+        item(&o),
+        Some(Item::File(FileTarget::main(
+            o.project,
+            "design/by-hand.md".into(),
+            None
+        )))
+    );
+}
+
+#[test]
+fn a_spec_link_opens_a_spec_committed_outside_x100_that_no_one_has_listed() {
+    let mut o = a_project_whose_spec_folder_is_empty();
+    let dir = o.run.rt.block_on(code_dir(&o.client, o.project));
+    commit_files(
+        &dir,
+        &[("design/by-hand.md", "# By hand\n")],
+        "A spec by hand",
+    );
+    let main = o.main();
+    let link = SpecLink::parse("design/by-hand.md#by-hand").unwrap();
+    main.update(&mut o.vcx, |m, cx| m.follow(tabs::Open::from(&link), cx));
+    pump_until(&mut o.vcx, "the spec is drawn at its heading", |vcx| {
+        bounds(vcx, "file-heading").is_some()
+    });
+    assert!(bounds(&mut o.vcx, "spec-notice").is_none());
 }
 
 #[test]
@@ -189,12 +283,10 @@ fn a_spec_committed_outside_x100_shows_the_specs_tab_at_the_next_thing_that_happ
     );
     o.run
         .rt
-        .block_on(o.client.send_chat(
-            o.project,
-            "I wrote design/by-hand.md.",
-            vec![],
-            None,
-        ))
+        .block_on(
+            o.client
+                .send_chat(o.project, "I wrote design/by-hand.md.", vec![], None),
+        )
         .expect("the message is sent");
     pump_until(&mut o.vcx, "the Specs tab appears", |vcx| {
         bounds(vcx, "tab-Specs").is_some()

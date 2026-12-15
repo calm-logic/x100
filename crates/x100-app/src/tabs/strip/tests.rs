@@ -119,7 +119,14 @@ fn a_saved_strip_with_a_tab_missing_twice_or_unknown_still_holds_every_core_tab(
 #[test]
 fn a_dragged_tab_lands_at_the_nearest_edge() {
     let widths = [100., 50., 80.];
-    for (left, at) in [(-30., 0), (49., 0), (52., 1), (130., 2), (190., 2), (900., 3)] {
+    for (left, at) in [
+        (-30., 0),
+        (49., 0),
+        (52., 1),
+        (130., 2),
+        (190., 2),
+        (900., 3),
+    ] {
         assert_eq!(landing(&widths, 2., left), at, "{left}");
     }
 }

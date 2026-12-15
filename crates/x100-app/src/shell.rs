@@ -299,7 +299,8 @@ impl Render for Shell {
                     .child(div().max_w(px(560.)).child(select::text(text))),
             ),
             Some((_, main))
-                if choosing_project && main.read(cx).open_tab() == Some(crate::tabs::Tab::Preview) =>
+                if choosing_project
+                    && main.read(cx).open_tab() == Some(crate::tabs::Tab::Preview) =>
             {
                 body
             }

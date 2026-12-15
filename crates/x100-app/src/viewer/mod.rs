@@ -1,3 +1,4 @@
+pub mod document;
 pub mod pdf;
 pub mod picture;
 pub mod reveal;
@@ -7,20 +8,21 @@ pub mod video;
 pub mod web;
 
 use gpui::{
-    AnyElement, ClipboardItem, Context, Entity, EventEmitter, SharedString, Subscription, Task,
-    Window, div, prelude::*,
+    AnyElement, ClipboardItem, Context, Entity, EventEmitter, Subscription, Task, Window, div,
+    prelude::*,
 };
-use x100_client::ClientError;
 use x100_client::file_links::{self, origin};
+use x100_client::{Client, ClientError};
+use x100_core::id::ProjectId;
 use x100_core::repo_file::{self, FileKind};
-use x100_proto::{FileFrom, PathContent, ReadPath};
+use x100_proto::{FileFrom, FoundPath, PathContent, ReadPath};
 
-use crate::found::FileTarget;
-use crate::markdown::Markdown;
+use crate::found::{At, FileTarget};
 use crate::session::{Session, SessionEvent};
 use crate::tabs::{self, Open};
 use crate::zoom::px;
 use crate::{refs, theme, widgets, words};
+use document::Document;
 use reveal::Way;
 
 #[derive(Clone)]
@@ -51,7 +53,7 @@ impl NextPage {
 }
 
 pub enum FileEvent {
-    PromoteMedia(Loaded),
+    Media,
 }
 
 impl EventEmitter<FileEvent> for FileView {}
@@ -59,7 +61,7 @@ impl EventEmitter<Open> for FileView {}
 
 pub enum Body {
     Text(Entity<text::TextView>),
-    Markdown(Markdown, Entity<text::TextView>),
+    Markdown(Document, Entity<text::TextView>),
     Table(Entity<table::TableView>),
     Html(Entity<web::WebPage>, Entity<text::TextView>),
     Card,
@@ -69,6 +71,7 @@ pub enum Body {
 enum State {
     Loading,
     Refused(String),
+    Media(Box<Loaded>),
     Ready(Box<Loaded>, Body),
 }
 
@@ -78,6 +81,7 @@ pub struct FileView {
     state: State,
     source: bool,
     stale: bool,
+    turning: bool,
     _load: Option<Task<()>>,
     _subscription: Subscription,
 }
@@ -97,6 +101,7 @@ impl FileView {
             target,
             state: State::Loading,
             stale: false,
+            turning: true,
             _load: None,
             _subscription: subscription,
         };
@@ -111,6 +116,13 @@ impl FileView {
     pub fn loaded(&self) -> Option<&Loaded> {
         match &self.state {
             State::Ready(loaded, _) => Some(loaded),
+            _ => None,
+        }
+    }
+
+    pub fn media(&self) -> Option<&Loaded> {
+        match &self.state {
+            State::Media(loaded) => Some(loaded),
             _ => None,
         }
     }
@@ -134,40 +146,46 @@ impl FileView {
     }
 
     pub fn turn_to(&mut self, target: FileTarget, cx: &mut Context<Self>) {
-        let line = target.line();
-        let is_moved = self.target.clone().without_line() != target.clone().without_line();
+        self.turning = target.at().is_some();
+        self.stale = true;
+        match target.at() {
+            Some(At::Line(_)) => self.source = true,
+            Some(At::Heading(_)) => self.source = false,
+            None => {}
+        }
         self.target = target;
-        if line.is_some() {
-            self.source = true;
-            if let State::Ready(
-                _,
-                Body::Text(text) | Body::Markdown(_, text) | Body::Html(_, text),
-            ) = &self.state
-            {
-                text.update(cx, |t, cx| t.go_to(line, cx));
-            }
-        }
-        if is_moved {
-            self.load(cx);
-        }
+        self.arrive(cx);
         cx.notify();
+    }
+
+    fn arrive(&mut self, cx: &mut Context<Self>) {
+        let State::Ready(loaded, body) = &mut self.state else {
+            return;
+        };
+        match (self.target.at(), body) {
+            (
+                Some(At::Line(line)),
+                Body::Text(text) | Body::Markdown(_, text) | Body::Html(_, text),
+            ) => text.update(cx, |t, cx| t.go_to(Some(*line), cx)),
+            (Some(At::Heading(heading)), Body::Markdown(document, _)) => {
+                document.turn_to(&String::from_utf8_lossy(&loaded.data), heading);
+            }
+            _ => {}
+        }
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
         self.stale = false;
         let client = self.session.read(cx).client().clone();
         let target = self.target.clone();
+        let held = self.loaded().map_or(0, |l| l.data.len());
         self._load = Some(cx.spawn(async move |this, cx| {
             let read = match &target {
-                FileTarget::Repo { project, found, .. } => client
-                    .request(ReadPath {
-                        project: *project,
-                        path: found.path.clone(),
-                        from: found.from,
-                        offset: 0,
-                    })
-                    .await
-                    .map(Read::Path),
+                FileTarget::Repo { project, found, .. } => {
+                    read_path(&client, *project, found, held)
+                        .await
+                        .map(Read::Path)
+                }
                 FileTarget::Upload { project, file } => client
                     .read_file(*project, *file)
                     .await
@@ -177,6 +195,9 @@ impl FileView {
                 match read {
                     Ok(read) => v.ready(read, cx),
                     Err(e) => v.refuse(&e),
+                }
+                if std::mem::take(&mut v.turning) {
+                    v.arrive(cx);
                 }
                 cx.notify();
             });
@@ -190,16 +211,18 @@ impl FileView {
         }
     }
 
+    fn origin_of(&self, c: &PathContent, cx: &gpui::App) -> String {
+        self.session
+            .read(cx)
+            .project(self.target.project(), |p, _| origin(&c.read_from, Some(p)))
+            .unwrap_or_else(|| origin(&c.read_from, None))
+    }
+
     fn ready(&mut self, read: Read, cx: &mut Context<Self>) {
-        let project = self.target.project();
         let loaded = match read {
             Read::Path(c) => Loaded {
                 next: NextPage::after(&c),
-                origin: self
-                    .session
-                    .read(cx)
-                    .project(project, |p, _| origin(&c.read_from, Some(p)))
-                    .unwrap_or_else(|| origin(&c.read_from, None)),
+                origin: self.origin_of(&c, cx),
                 path: c.path,
                 absolute: Some(c.absolute),
                 size: c.size,
@@ -222,7 +245,7 @@ impl FileView {
             }
         };
         if loaded.kind.is_media() {
-            cx.emit(FileEvent::PromoteMedia(loaded));
+            self.state = State::Media(Box::new(loaded));
             return;
         }
         if self.keep(&loaded, cx) {
@@ -239,7 +262,7 @@ impl FileView {
         if held.kind != read.kind || held.path != read.path {
             return false;
         }
-        let is_changed = held.size != read.size || !held.data.starts_with(&read.data);
+        let is_changed = held.size != read.size || held.data != read.data;
         if is_changed && !matches!(body, Body::Text(_) | Body::Markdown(..)) {
             return false;
         }
@@ -254,8 +277,11 @@ impl FileView {
         if let (true, Body::Text(source) | Body::Markdown(_, source)) = (is_changed, &*body) {
             source.update(cx, |s, cx| s.replace(&text, cx));
         }
-        if let Body::Markdown(parsed, _) = body {
-            *parsed = markdown(&self.session, &self.target, &held.path, &text, cx);
+        if let Body::Markdown(document, _) = body {
+            let parsed = refs::parse_document(&self.session, &self.target, &text, cx);
+            if *document.markdown() != parsed {
+                document.replace(parsed);
+            }
         }
         true
     }
@@ -271,7 +297,12 @@ impl FileView {
         match loaded.kind {
             FileKind::Text => Body::Text(source(cx, line)),
             FileKind::Markdown => Body::Markdown(
-                markdown(&self.session, &self.target, &loaded.path, &text(), cx),
+                Document::new(refs::parse_document(
+                    &self.session,
+                    &self.target,
+                    &text(),
+                    cx,
+                )),
                 source(cx, line),
             ),
             FileKind::Csv | FileKind::Tsv => {
@@ -325,9 +356,13 @@ impl FileView {
     }
 
     fn more(&mut self, c: PathContent, cx: &mut Context<Self>) {
+        let now = self.origin_of(&c, cx);
         let State::Ready(loaded, body) = &mut self.state else {
             return;
         };
+        if loaded.origin != now {
+            return self.load(cx);
+        }
         loaded.next = NextPage::after(&c);
         let still = loaded.next.is_some();
         match body {
@@ -341,11 +376,11 @@ impl FileView {
                 let text = String::from_utf8_lossy(&loaded.data).into_owned();
                 source.update(cx, |s, cx| s.replace(&text, cx));
             }
-            Body::Markdown(parsed, source) => {
+            Body::Markdown(document, source) => {
                 loaded.data.extend_from_slice(&c.data.0);
                 let text = String::from_utf8_lossy(&loaded.data).into_owned();
                 source.update(cx, |s, cx| s.replace(&text, cx));
-                *parsed = markdown(&self.session, &self.target, &loaded.path, &text, cx);
+                document.replace(refs::parse_document(&self.session, &self.target, &text, cx));
             }
             Body::Html(old_page, _) => {
                 old_page.update(cx, |p, _| p.hide());
@@ -506,9 +541,11 @@ impl FileView {
             .into_any_element()
     }
 
-    fn body_element(&self, cx: &mut Context<Self>) -> AnyElement {
-        let (loaded, body) = match &self.state {
-            State::Loading => return note("Reading the file\u{2026}", theme::muted()),
+    fn body_element(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let (loaded, body) = match &mut self.state {
+            State::Loading | State::Media(_) => {
+                return note("Reading the file\u{2026}", theme::muted());
+            }
             State::Refused(why) => {
                 return div()
                     .debug_selector(|| "file-refused".into())
@@ -520,19 +557,7 @@ impl FileView {
         match body {
             Body::Text(view) => view.clone().into_any_element(),
             Body::Markdown(_, source) if self.source => source.clone().into_any_element(),
-            Body::Markdown(md, _) => div()
-                .id("file-markdown")
-                .debug_selector(|| "file-markdown".into())
-                .size_full()
-                .overflow_y_scroll()
-                .p(px(16.))
-                .text_size(px(theme::TEXT))
-                .text_color(theme::body())
-                .child(md.render_with_refs(
-                    &SharedString::from("file-md"),
-                    tabs::opens_refs(cx),
-                ))
-                .into_any_element(),
+            Body::Markdown(document, _) => document.draw(tabs::opens_refs(cx), cx),
             Body::Table(view) => view.clone().into_any_element(),
             Body::Html(_, source) if self.source => source.clone().into_any_element(),
             Body::Html(page, source) => web::shown(page, source, cx),
@@ -551,18 +576,30 @@ enum Read {
     Upload(x100_core::file::FileRef, Vec<u8>),
 }
 
-fn markdown(
-    session: &Entity<Session>,
-    target: &FileTarget,
-    path: &str,
-    text: &str,
-    cx: &gpui::App,
-) -> Markdown {
-    let from = match target {
-        FileTarget::Repo { found, .. } => found.from,
-        FileTarget::Upload { .. } => FileFrom::Main,
+async fn read_path(
+    client: &Client,
+    project: ProjectId,
+    found: &FoundPath,
+    at_least: usize,
+) -> Result<PathContent, ClientError> {
+    let read = |from, offset| {
+        client.request(ReadPath {
+            project,
+            path: found.path.clone(),
+            from,
+            offset,
+        })
     };
-    refs::parse_document(session, target.project(), from, path, text, cx)
+    let mut whole = read(found.from, 0).await?;
+    while whole.cut && whole.data.0.len() < at_least {
+        let next = read(whole.read_from.place(), whole.data.0.len() as u64).await?;
+        if next.read_from != whole.read_from || next.data.0.is_empty() {
+            break;
+        }
+        whole.data.0.extend(next.data.0);
+        whole.cut = next.cut;
+    }
+    Ok(whole)
 }
 
 fn note(text: &str, colour: gpui::Rgba) -> AnyElement {
@@ -578,6 +615,9 @@ impl Render for FileView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.stale {
             self.load(cx);
+        }
+        if matches!(self.state, State::Media(_)) {
+            cx.emit(FileEvent::Media);
         }
         let more = self.loaded().and_then(|l| l.next).is_some()
             && matches!(

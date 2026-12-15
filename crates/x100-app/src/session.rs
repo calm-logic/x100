@@ -508,7 +508,10 @@ impl Session {
     }
 
     pub fn upload_ref(&self, project: ProjectId, file: FileId) -> crate::markdown::Ref {
-        let target = crate::found::FileTarget::Upload { project, file };
+        self.target_ref(crate::found::FileTarget::Upload { project, file })
+    }
+
+    pub fn target_ref(&self, target: crate::found::FileTarget) -> crate::markdown::Ref {
         crate::markdown::Ref::Path(self.found.borrow_mut().intern(target))
     }
 

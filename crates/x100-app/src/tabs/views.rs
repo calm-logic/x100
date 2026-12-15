@@ -10,7 +10,6 @@ use crate::log::LogView;
 use crate::preview::PreviewView;
 use crate::review::ReviewView;
 use crate::settings::SettingsView;
-use crate::spec_file::SpecFile;
 use crate::specs::SpecsView;
 use crate::tasks::TasksView;
 use crate::thread::ThreadView;
@@ -35,9 +34,16 @@ impl MainPanel {
     pub(super) fn file(&self, id: TabId, target: FileTarget, cx: &mut Context<Self>) -> Held {
         let session = self.session.clone();
         let view = cx.new(|cx| FileView::new(session, target, cx));
-        let media = cx.subscribe(&view, move |this, _, event: &FileEvent, cx| match event {
-            FileEvent::PromoteMedia(loaded) => {
-                crate::lightbox::open_loaded(&this.session, loaded.clone(), cx);
+        let media = cx.subscribe(&view, move |this, view, _: &FileEvent, cx| {
+            let session = this.session.read(cx);
+            let is_free = session.selected() == Some(this.project)
+                && session.lightbox().is_none()
+                && this.strip.shown() == Some(id);
+            if !is_free {
+                return;
+            }
+            if let Some(loaded) = view.read(cx).media().cloned() {
+                crate::lightbox::open_loaded(&this.session, loaded, cx);
                 this.close(id, cx);
             }
         });
@@ -78,10 +84,9 @@ impl MainPanel {
         match item {
             Item::Task(task) => thread(Target::Task(task), cx),
             Item::Discussion(file) => thread(Target::File(file), cx),
-            Item::Review(task) => Self::hold(
-                cx.new(|cx| ReviewView::new(session, project, task, cx)),
-                cx,
-            ),
+            Item::Review(task) => {
+                Self::hold(cx.new(|cx| ReviewView::new(session, project, task, cx)), cx)
+            }
             Item::Run(key) => {
                 let drafts = self.drafts.clone();
                 Self::hold(
@@ -90,9 +95,6 @@ impl MainPanel {
                 )
             }
             Item::File(target) => self.file(id, target, cx),
-            Item::Spec(path) => {
-                Self::hold(cx.new(|cx| SpecFile::new(session, project, path, cx)), cx)
-            }
         }
     }
 

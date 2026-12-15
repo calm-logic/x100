@@ -59,7 +59,10 @@ impl ThreadPane {
         let raw_on = self.raw_on;
         let part = |text: String| {
             div()
-                .flex_none()
+                .flex_initial()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
                 .text_color(theme::muted())
                 .child(select::label(text))
         };
@@ -80,7 +83,8 @@ impl ThreadPane {
             .child(
                 div()
                     .debug_selector(|| "thread-title".into())
-                    .flex_none()
+                    .flex_initial()
+                    .min_w(px(40.))
                     .max_w(relative(0.6))
                     .overflow_hidden()
                     .text_ellipsis()
@@ -145,9 +149,7 @@ impl ThreadPane {
     }
 
     fn crumbs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.controller.child().is_none() {
-            return None;
-        }
+        self.controller.child()?;
         let trail = self.trail(cx);
         let names: Vec<String> = self
             .session
@@ -187,30 +189,32 @@ impl ThreadPane {
                 .py(px(6.))
                 .text_size(px(theme::SMALL))
                 .text_color(theme::dim())
-                .children(names.into_iter().zip(trail).enumerate().flat_map(move |(i, (name, key))| {
-                    let sep = (i > 0).then(|| div().child("\u{203a}").into_any_element());
-                    let crumb = if i == last {
-                        div()
-                            .px(px(6.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme::text())
-                            .child(select::label(name))
-                            .into_any_element()
-                    } else {
-                        widgets::clickable(("thread-crumb", i))
-                            .debug_selector(move || format!("thread-crumb-{i}"))
-                            .px(px(6.))
-                            .py(px(3.))
-                            .rounded(px(6.))
-                            .text_color(theme::link())
-                            .on_click(cx.listener(move |_, _, _, cx| {
-                                cx.emit(Open::Run(key.clone()));
-                            }))
-                            .child(select::label(name))
-                            .into_any_element()
-                    };
-                    sep.into_iter().chain(Some(crumb))
-                }))
+                .children(names.into_iter().zip(trail).enumerate().flat_map(
+                    move |(i, (name, key))| {
+                        let sep = (i > 0).then(|| div().child("\u{203a}").into_any_element());
+                        let crumb = if i == last {
+                            div()
+                                .px(px(6.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme::text())
+                                .child(select::label(name))
+                                .into_any_element()
+                        } else {
+                            widgets::clickable(("thread-crumb", i))
+                                .debug_selector(move || format!("thread-crumb-{i}"))
+                                .px(px(6.))
+                                .py(px(3.))
+                                .rounded(px(6.))
+                                .text_color(theme::link())
+                                .on_click(cx.listener(move |_, _, _, cx| {
+                                    cx.emit(Open::Run(key.clone()));
+                                }))
+                                .child(select::label(name))
+                                .into_any_element()
+                        };
+                        sep.into_iter().chain(Some(crumb))
+                    },
+                ))
                 .into_any_element(),
         )
     }

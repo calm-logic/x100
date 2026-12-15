@@ -757,9 +757,9 @@ impl Render for ThreadView {
                             .child(
                                 glass::primary("thread-review", "Review the change")
                                     .selector("thread-review")
-                                    .on_click(cx.listener(move |_, _, _, cx| {
-                                        cx.emit(Open::Review(task))
-                                    })),
+                                    .on_click(
+                                        cx.listener(move |_, _, _, cx| cx.emit(Open::Review(task))),
+                                    ),
                             ),
                     )
                 }

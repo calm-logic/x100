@@ -1,13 +1,15 @@
 mod bar;
 pub mod item;
+mod keys;
 pub mod saved;
+mod specs;
 pub mod strip;
 mod views;
 
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
-use gpui::{Context, Entity, EventEmitter, KeystrokeEvent, Subscription, Window, div, prelude::*};
+use gpui::{Context, Entity, EventEmitter, Subscription, Window, div, prelude::*};
 use serde::{Deserialize, Serialize};
 use x100_client::Change;
 use x100_client::spec_files::SpecFiles;
@@ -22,7 +24,6 @@ use crate::found::FileTarget;
 use crate::markdown::{OnRef, Ref};
 use crate::preview::PreviewView;
 use crate::session::{Session, SessionEvent};
-use crate::spec_file::SpecFile;
 use crate::theme;
 use crate::viewer::FileView;
 use crate::zoom::px;
@@ -139,8 +140,10 @@ pub struct MainPanel {
     views: HashMap<TabId, Held>,
     drawn: Option<TabId>,
     unchecked: bool,
-    specs_unchecked: bool,
     awaits_specs: bool,
+    spec_waiting: Option<(String, Option<String>)>,
+    spec_notice: Option<crate::notice::Outcome>,
+    specs_moved: bool,
     saved: Option<strip::Saved>,
     pausing: Option<crate::notice::Outcome>,
     spec_files: SpecFiles,
@@ -156,7 +159,10 @@ impl MainPanel {
                 this.spec_files.forget();
                 this.read_spec_files(cx);
             }
-            SessionEvent::FilesMoved(moved) if moved.reaches(this.project) => {
+            SessionEvent::FilesMoved(moved)
+                if moved.reaches(this.project)
+                    && session.read(cx).selected() == Some(this.project) =>
+            {
                 this.look_for_specs(cx);
             }
             _ => {}
@@ -171,7 +177,9 @@ impl MainPanel {
             project,
             awaits_specs: strip.shown() == Some(TabId::Core(Tab::Specs)),
             unchecked: saved.is_some(),
-            specs_unchecked: saved.is_some(),
+            spec_waiting: None,
+            spec_notice: None,
+            specs_moved: false,
             saved,
             strip,
             bar: Bar::default(),
@@ -243,8 +251,18 @@ impl MainPanel {
         self.state(cx, |p| p.is_paused()).unwrap_or(false)
     }
 
-    pub fn follow(&mut self, open: Open, cx: &mut Context<Self>) {
+    fn leave(&mut self) {
         self.awaits_specs = false;
+        self.spec_waiting = None;
+        self.spec_notice = None;
+    }
+
+    pub fn spec_notice(&self) -> Option<&crate::notice::Outcome> {
+        self.spec_notice.as_ref()
+    }
+
+    pub fn follow(&mut self, open: Open, cx: &mut Context<Self>) {
+        self.leave();
         match open {
             Open::Tab(tab) => self.show(TabId::Core(tab), cx),
             Open::Task(task) => self.open_item(Item::Task(task), cx),
@@ -274,6 +292,7 @@ impl MainPanel {
 
     fn open_item(&mut self, item: Item, cx: &mut Context<Self>) {
         self.strip.open(item);
+        self.reveal_shown();
         self.settle(cx);
     }
 
@@ -281,7 +300,8 @@ impl MainPanel {
         if target.is_media(&self.session, cx) {
             return crate::lightbox::open_target(&self.session, target, cx);
         }
-        let id = self.strip.open(Item::File(target.clone().without_line()));
+        let id = self.strip.open(Item::File(target.clone().whole()));
+        self.reveal_shown();
         match self.held::<FileView>(id) {
             Some(view) => view.update(cx, |v, cx| v.turn_to(target, cx)),
             None => {
@@ -292,23 +312,15 @@ impl MainPanel {
         self.settle(cx);
     }
 
-    fn open_spec(&mut self, path: String, heading: Option<String>, cx: &mut Context<Self>) {
-        let id = self.strip.open(Item::Spec(path));
-        let view = self.view(id, cx);
-        if let (Some(heading), Ok(view)) = (heading, view.downcast::<SpecFile>()) {
-            view.update(cx, |v, cx| v.turn_to(heading, cx));
-        }
-        self.settle(cx);
-    }
-
     pub fn show(&mut self, id: TabId, cx: &mut Context<Self>) {
-        self.awaits_specs = false;
+        self.leave();
         self.strip.show(id);
+        self.reveal_shown();
         self.settle(cx);
     }
 
     pub fn close(&mut self, id: TabId, cx: &mut Context<Self>) {
-        self.awaits_specs = false;
+        self.leave();
         self.strip.close(id);
         self.settle(cx);
     }
@@ -365,104 +377,6 @@ impl MainPanel {
         if let Some(file) = self.held::<FileView>(id) {
             file.update(cx, |f, cx| f.hide(cx));
         }
-    }
-
-    fn pressed(&mut self, event: &KeystrokeEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let session = self.session.read(cx);
-        let is_covered = session.selected() != Some(self.project)
-            || session.settings_open()
-            || session.choosing_project
-            || session.lightbox().is_some();
-        if is_covered {
-            return;
-        }
-        let typing = event.context_stack.iter().any(crate::input::takes_text);
-        let keys = &event.keystroke;
-        if keys.key == "escape" && !keys.modifiers.modified() {
-            return self.escape(typing, window, cx);
-        }
-        let in_terminal = |c: &gpui::KeyContext| c.contains(crate::term::TERMINAL);
-        if typing || event.context_stack.iter().any(in_terminal) {
-            return;
-        }
-        let held = (keys.modifiers.control, keys.modifiers.platform);
-        let to = match (keys.key.as_str(), held, keys.modifiers.shift) {
-            ("w", held, false) if held == CLOSE_WITH => {
-                return match self.strip.shown() {
-                    Some(shown) => self.close(shown, cx),
-                    None => {}
-                };
-            }
-            ("tab", (false, false), false) => return window.focus_next(cx),
-            ("tab", (false, false), true) => return window.focus_prev(cx),
-            ("tab", (true, false), back) => self.strip.beyond(if back { -1 } else { 1 }),
-            _ => None,
-        };
-        if let Some(to) = to {
-            self.show(to, cx);
-        }
-    }
-
-    fn escape(&mut self, typing: bool, window: &Window, cx: &mut Context<Self>) {
-        if self.bar.is_dragging() {
-            self.bar.cancel();
-            return cx.notify();
-        }
-        if self.open_tab() == Some(Tab::Agents) {
-            self.agents.update(cx, |a, cx| a.escape(typing, window, cx));
-        }
-    }
-
-    fn look_for_specs(&mut self, cx: &mut Context<Self>) {
-        if self.spec_files.shown() || self.spec_files.reading() {
-            return;
-        }
-        self.spec_files.forget();
-        self.read_spec_files(cx);
-    }
-
-    fn read_spec_files(&mut self, cx: &mut Context<Self>) {
-        let due = self
-            .session
-            .read(cx)
-            .project(self.project, |p, _| self.spec_files.due(p));
-        let Some(Some(at)) = due else {
-            return;
-        };
-        let client = self.session.read(cx).client().clone();
-        let project = self.project;
-        self._spec_read = Some(cx.spawn(async move |this, cx| {
-            let result = client.request(x100_proto::ListSpecs { project }).await;
-            let _ = this.update(cx, |this, cx| {
-                this.spec_files.arrived(&at, result.as_ref());
-                if let Ok(list) = &result {
-                    this.check_specs(list);
-                }
-                this.find_absent(cx);
-                if std::mem::take(&mut this.awaits_specs) {
-                    this.strip.show(TabId::Core(Tab::Specs));
-                }
-                this.settle(cx);
-            });
-        }));
-    }
-
-    fn find_absent(&mut self, cx: &mut Context<Self>) {
-        let specs = self.spec_files.shown();
-        let Some(absent) = self.state(cx, |p| {
-            let mut absent = BTreeSet::new();
-            if !crate::infra::has_infra(p) {
-                absent.insert(Tab::Infra);
-            }
-            if !specs || !p.project().is_some_and(|p| p.settings.specs) {
-                absent.insert(Tab::Specs);
-            }
-            absent
-        }) else {
-            return;
-        };
-        self.strip.set_absent(absent);
-        self.settle(cx);
     }
 
     pub fn toggle_pause(&mut self, cx: &mut Context<Self>) {
@@ -527,12 +441,6 @@ impl MainPanel {
         }
     }
 }
-
-const CLOSE_WITH: (bool, bool) = if cfg!(target_os = "macos") {
-    (false, true)
-} else {
-    (true, false)
-};
 
 impl Render for MainPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

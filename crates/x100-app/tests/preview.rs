@@ -262,7 +262,10 @@ fn the_page_shows_in_the_panel_follows_it_and_stops_with_the_window() {
     o.wait_for_commands("the panel going hides the page", &want);
     assert!(o.vcx.read(|cx| preview.read(cx).showing()));
     let main = o.main();
-    assert_eq!(o.vcx.read(|cx| main.read(cx).open_tab()), Some(Tab::Preview));
+    assert_eq!(
+        o.vcx.read(|cx| main.read(cx).open_tab()),
+        Some(Tab::Preview)
+    );
 
     drop((preview, main, session));
     o.vcx.update(|window, _| window.remove_window());

@@ -6,12 +6,20 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2, ICoreWebView2Controller,
+    COREWEBVIEW2_PERMISSION_STATE_DENY, COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
+    COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+    CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2, ICoreWebView2_4, ICoreWebView2_18,
+    ICoreWebView2Controller, ICoreWebView2CreateCoreWebView2ControllerCompletedHandler,
+    ICoreWebView2Environment, ICoreWebView2Environment10, ICoreWebView2NavigationStartingEventArgs,
+    ICoreWebView2Settings4,
 };
 use webview2_com::{
     CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler,
-    FocusChangedEventHandler, HistoryChangedEventHandler, NavigationCompletedEventHandler,
-    NavigationStartingEventHandler, SourceChangedEventHandler, take_pwstr,
+    DocumentTitleChangedEventHandler, DownloadStartingEventHandler, FocusChangedEventHandler,
+    HistoryChangedEventHandler, LaunchingExternalUriSchemeEventHandler,
+    NavigationCompletedEventHandler, NavigationStartingEventHandler,
+    NewWindowRequestedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler,
+    SourceChangedEventHandler, take_pwstr,
 };
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::HBRUSH;
@@ -27,8 +35,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SWP_SHOWWINDOW, SetWindowPos, ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WM_APP,
     WM_DESTROY, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN,
 };
-use windows_core::{BOOL, HSTRING, PCWSTR, PWSTR};
-use x100_preview::{Command, Event, Page, Rect};
+use windows_core::{BOOL, HSTRING, Interface, PCWSTR, PWSTR};
+use x100_preview::{Answer, Command, Event, Page, Pages, Rect, Refusal, Rules};
 
 const WM_APP_CMD: u32 = WM_APP + 1;
 
@@ -40,25 +48,139 @@ fn emit(event: &Event) {
     }
 }
 
+fn refuse(what: Refusal) {
+    emit(&Event::Refused { what });
+}
+
+fn text(read: impl FnOnce(*mut PWSTR) -> windows_core::Result<()>) -> String {
+    let mut held = PWSTR::null();
+    match read(&mut held) {
+        Ok(()) => take_pwstr(held),
+        Err(_) => String::new(),
+    }
+}
+
+fn flag(read: impl FnOnce(*mut BOOL) -> windows_core::Result<()>) -> bool {
+    let mut held = BOOL::default();
+    read(&mut held).is_ok() && held.as_bool()
+}
+
 fn page_of(webview: &ICoreWebView2, loading: bool) -> Event {
-    let mut uri = PWSTR::null();
-    let url = unsafe {
-        if webview.Source(&mut uri).is_ok() {
-            take_pwstr(uri)
-        } else {
-            String::new()
-        }
-    };
-    let mut can_back = BOOL::default();
-    let can_go_back = unsafe { webview.CanGoBack(&mut can_back).is_ok() && can_back.as_bool() };
+    let url = text(|held| unsafe { webview.Source(held) });
+    let title = text(|held| unsafe { webview.DocumentTitle(held) });
+    let can_go_back = flag(|held| unsafe { webview.CanGoBack(held) });
     Event::Page(Page {
         url,
+        title,
         can_go_back,
         loading,
     })
 }
 
+fn answered(answer: Answer, address: String) -> bool {
+    match answer {
+        Answer::Go => return true,
+        Answer::Tab => emit(&Event::Open { url: address }),
+        Answer::Refuse(what) => refuse(what),
+    }
+    false
+}
+
+fn may_go(rules: &Rules, args: &ICoreWebView2NavigationStartingEventArgs) -> bool {
+    let address = text(|held| unsafe { args.Uri(held) });
+    let by_user = flag(|held| unsafe { args.IsUserInitiated(held) });
+    let goes = answered(rules.page_goes(&address, by_user), address);
+    if !goes {
+        let _ = unsafe { args.SetCancel(true) };
+    }
+    goes
+}
+
+fn close_in(webview: &ICoreWebView2) -> windows_core::Result<()> {
+    unsafe {
+        let settings = webview.Settings()?;
+        settings.SetAreHostObjectsAllowed(false)?;
+        settings.SetIsWebMessageEnabled(false)?;
+        settings.SetAreDevToolsEnabled(false)?;
+        let saving = settings.cast::<ICoreWebView2Settings4>()?;
+        saving.SetIsPasswordAutosaveEnabled(false)?;
+        saving.SetIsGeneralAutofillEnabled(false)
+    }
+}
+
+fn guard(webview: &ICoreWebView2, state: &Rc<RefCell<State>>) -> windows_core::Result<()> {
+    close_in(webview)?;
+    let mut token = 0i64;
+    let held = Rc::clone(state);
+    let frames = NavigationStartingEventHandler::create(Box::new(move |_, args| {
+        if let Some(args) = args {
+            may_go(&held.borrow().rules, &args);
+        }
+        Ok(())
+    }));
+    let held = Rc::clone(state);
+    let windows = NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
+        let Some(args) = args else { return Ok(()) };
+        let address = text(|held| unsafe { args.Uri(held) });
+        let by_user = flag(|held| unsafe { args.IsUserInitiated(held) });
+        unsafe { args.SetHandled(true)? };
+        let answer = held.borrow().rules.page_opens(&address, by_user);
+        answered(answer, address);
+        Ok(())
+    }));
+    let permissions = PermissionRequestedEventHandler::create(Box::new(|_, args| {
+        if let Some(args) = args {
+            unsafe { args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)? };
+            refuse(Refusal::Permission);
+        }
+        Ok(())
+    }));
+    let downloads = DownloadStartingEventHandler::create(Box::new(|_, args| {
+        if let Some(args) = args {
+            unsafe {
+                args.SetCancel(true)?;
+                args.SetHandled(true)?;
+            }
+            refuse(Refusal::Download);
+        }
+        Ok(())
+    }));
+    let programs = LaunchingExternalUriSchemeEventHandler::create(Box::new(|_, args| {
+        if let Some(args) = args {
+            unsafe { args.SetCancel(true)? };
+            refuse(Refusal::Address);
+        }
+        Ok(())
+    }));
+    let failures = ProcessFailedEventHandler::create(Box::new(|_, args| {
+        let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED;
+        if let Some(args) = args {
+            unsafe { args.ProcessFailedKind(&mut kind)? };
+        }
+        let is_over = kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED
+            || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED;
+        if is_over {
+            eprintln!("x100-preview: the page's process ended");
+            unsafe { PostQuitMessage(1) };
+        }
+        Ok(())
+    }));
+    unsafe {
+        webview.add_FrameNavigationStarting(&frames, &mut token)?;
+        webview.add_NewWindowRequested(&windows, &mut token)?;
+        webview.add_PermissionRequested(&permissions, &mut token)?;
+        webview.add_ProcessFailed(&failures, &mut token)?;
+        webview
+            .cast::<ICoreWebView2_4>()?
+            .add_DownloadStarting(&downloads, &mut token)?;
+        webview
+            .cast::<ICoreWebView2_18>()?
+            .add_LaunchingExternalUriScheme(&programs, &mut token)
+    }
+}
+
 struct State {
+    rules: Rules,
     host: HWND,
     parent: HWND,
     controller: Option<ICoreWebView2Controller>,
@@ -73,6 +195,9 @@ impl State {
     fn apply(&mut self, cmd: Command) {
         match cmd {
             Command::Load { url } => {
+                if let Answer::Refuse(what) = self.rules.app_loads(&url) {
+                    return refuse(what);
+                }
                 if let Some(webview) = &self.webview {
                     let wide = HSTRING::from(url);
                     unsafe {
@@ -209,7 +334,24 @@ fn user_data_dir() -> Option<String> {
     Some(dir.to_string_lossy().into_owned())
 }
 
-pub fn run(parent: u64) -> Result<(), String> {
+fn make_controller(
+    env: &ICoreWebView2Environment,
+    host: HWND,
+    pages: Pages,
+    done: &ICoreWebView2CreateCoreWebView2ControllerCompletedHandler,
+) -> windows_core::Result<()> {
+    unsafe {
+        if pages == Pages::Web {
+            return env.CreateCoreWebView2Controller(host, done);
+        }
+        let env = env.cast::<ICoreWebView2Environment10>()?;
+        let options = env.CreateCoreWebView2ControllerOptions()?;
+        options.SetIsInPrivateModeEnabled(true)?;
+        env.CreateCoreWebView2ControllerWithOptions(host, &options, done)
+    }
+}
+
+pub fn run(parent: u64, pages: Pages) -> Result<(), String> {
     let parent_hwnd = HWND(parent as usize as *mut c_void);
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -221,12 +363,12 @@ pub fn run(parent: u64) -> Result<(), String> {
             .map_err(|e| format!("CoInitializeEx failed: {e}"))?;
     }
 
-    let result = run_com(parent_hwnd);
+    let result = run_com(parent_hwnd, pages);
     unsafe { CoUninitialize() };
     result
 }
 
-fn run_com(parent: HWND) -> Result<(), String> {
+fn run_com(parent: HWND, pages: Pages) -> Result<(), String> {
     let class_name = HSTRING::from("x100_preview_host");
     let instance =
         unsafe { GetModuleHandleW(None).map_err(|e| format!("GetModuleHandleW failed: {e}"))? };
@@ -261,6 +403,7 @@ fn run_com(parent: HWND) -> Result<(), String> {
     };
 
     let state = Rc::new(RefCell::new(State {
+        rules: Rules::new(pages),
         host,
         parent,
         controller: None,
@@ -339,11 +482,20 @@ fn run_com(parent: HWND) -> Result<(), String> {
                         }
                     };
 
+                    if let Err(e) = guard(&webview, &state_for_ctrl) {
+                        eprintln!("x100-preview: the page could not be closed in: {e}");
+                        unsafe { PostQuitMessage(1) };
+                        return Ok(());
+                    }
+
                     let mut token = 0i64;
                     let s_start = Rc::clone(&state_for_ctrl);
                     let _ = unsafe {
                         webview.add_NavigationStarting(
-                            &NavigationStartingEventHandler::create(Box::new(move |wv, _| {
+                            &NavigationStartingEventHandler::create(Box::new(move |wv, args| {
+                                if args.is_some_and(|a| !may_go(&s_start.borrow().rules, &a)) {
+                                    return Ok(());
+                                }
                                 s_start.borrow_mut().loading = true;
                                 if let Some(wv) = wv {
                                     emit(&page_of(&wv, true));
@@ -379,6 +531,19 @@ fn run_com(parent: HWND) -> Result<(), String> {
                             &mut token,
                         )
                     };
+                    let s_title = Rc::clone(&state_for_ctrl);
+                    let _ = unsafe {
+                        webview.add_DocumentTitleChanged(
+                            &DocumentTitleChangedEventHandler::create(Box::new(move |wv, _| {
+                                let loading = s_title.borrow().loading;
+                                if let Some(wv) = wv {
+                                    emit(&page_of(&wv, loading));
+                                }
+                                Ok(())
+                            })),
+                            &mut token,
+                        )
+                    };
                     let s_hist = Rc::clone(&state_for_ctrl);
                     let _ = unsafe {
                         webview.add_HistoryChanged(
@@ -406,7 +571,7 @@ fn run_com(parent: HWND) -> Result<(), String> {
                     Ok(())
                 },
             ));
-            if let Err(e) = unsafe { env.CreateCoreWebView2Controller(host, &ctrl_handler) } {
+            if let Err(e) = make_controller(&env, host, pages, &ctrl_handler) {
                 eprintln!("x100-preview: CreateCoreWebView2Controller failed: {e}");
                 unsafe { PostQuitMessage(1) };
             }

@@ -219,12 +219,7 @@ impl Dock {
         self.composer.update(cx, |c, cx| c.focus(window, cx));
     }
 
-    fn open(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-        open: Open,
-    ) {
+    fn open(&mut self, window: &mut Window, cx: &mut Context<Self>, open: Open) {
         self.focus_composer(window, cx);
         if let Some(main) = self.main.upgrade() {
             main.update(cx, |main, cx| main.follow(open, cx));
@@ -369,18 +364,14 @@ impl Dock {
             .text_size(px(theme::TINY))
             .text_color(theme::muted());
         if let Some((task, title)) = a.task.clone() {
-            meta = meta.child(link("dock-task", title).on_click(cx.listener(
-                move |this, _, window, cx| {
-                    this.open(window, cx, Open::Task(task))
-                },
-            )));
+            meta = meta.child(link("dock-task", title).on_click(
+                cx.listener(move |this, _, window, cx| this.open(window, cx, Open::Task(task))),
+            ));
         }
         if let Some(run) = a.run.clone() {
             meta = meta.child(
                 link("dock-thread", format!("{}\u{2019}s thread", a.name)).on_click(cx.listener(
-                    move |this, _, window, cx| {
-                        this.open(window, cx, Open::Run(run.clone()))
-                    },
+                    move |this, _, window, cx| this.open(window, cx, Open::Run(run.clone())),
                 )),
             );
         }

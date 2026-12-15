@@ -1,5 +1,7 @@
 use crate::zoom::px;
-use gpui::{Context, Entity, EventEmitter, FontWeight, Subscription, Task, Window, div, prelude::*};
+use gpui::{
+    Context, Entity, EventEmitter, FontWeight, Subscription, Task, Window, div, prelude::*,
+};
 use x100_client::Change;
 use x100_client::roadmap;
 use x100_core::fold::ProjectPart;
@@ -232,9 +234,13 @@ pub(crate) fn note(text: String) -> gpui::AnyElement {
 impl Render for SpecsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.on(cx) {
-            return div().size_full().p(px(16.)).child(note(
-                "Specs are off in this project. Settings turns them on.".into(),
-            )).into_any_element();
+            return div()
+                .size_full()
+                .p(px(16.))
+                .child(note(
+                    "Specs are off in this project. Settings turns them on.".into(),
+                ))
+                .into_any_element();
         }
         let files = match self.list.clone() {
             Some(Ok(list)) => self.files(&list, cx),
