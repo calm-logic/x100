@@ -25,6 +25,16 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     choice. The test now checks that the row's credential is listed while connected and gone before selecting
     the next option. The original timing was not captured. Both targeted tests, build, clippy and formatting
     passed on WSL2. Not verified on macOS.
+- **Remote command library (2026-12-15).** The new x100-remote crate runs a command on a confirmed SSH host.
+  The machine settings, agent tool and desktop are separate work. No personal machine was contacted.
+  - The login shell's path lookup no longer uses the command's time allowance. If a supervisor has seen a
+    process group empty, a replacement keeps that fact. A Bash and dash simulation previously picked up a
+    different process after a group number was reused. The same simulation now ignores it. A detached process
+    that loses its parent between scans can still escape observation.
+  - On WSL2 at 945002d4, all 28 selected SSH tests passed against disposable servers. The ignored test is a
+    subprocess helper. At 2c2ff46b with the question order and test fixes, the locked workspace build, all 2,106
+    selected tests, three doctests, clippy with warnings denied, formatting and the separate solo benchmark
+    boundary test passed. No missing prerequisites. Not verified on macOS.
 - **App crash and file links (2026-12-15).** Seen in the owner's Windows app at 26388daf.
   - Scrolling an opened run closed the app: the scroll handler called back into the list that was calling it, and
     gpui panicked ("RefCell already borrowed", `list.rs:609`, read from the crash dump and reproduced by

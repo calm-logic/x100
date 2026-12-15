@@ -4034,8 +4034,8 @@ with `ps` that it leads its group, and the command is not started if it does not
   works again it ends the command and puts the count into the record, where `find` sees it. While `ps` never works, the
   command and that ticker go on.
 - **The supervisor leaves the ticker its list.** After each whole look it records the holder, whether its group
-  still exists, and everything found. Once that group is empty the ticker also stops looking for it, even if
-  another group takes its number. The supervisor empties `list` when it cannot write it or the run ends. A ticker that has to take
+  still exists, and everything found. It also updates an existing list as soon as it sees the group empty.
+  The ticker then stops looking for that group, even if another group takes its number. The supervisor empties `list` when it cannot write it or the run ends. A ticker that has to take
   over starts from the list, so it also finds what has left the group and lost its parent. Without a list it ends what
   it finds from the holder, and the count stays unknown. There is also no list where process 1 cannot be seen.
 - The holder carries the number of its own session's first process, so one run never takes over the holder of another.
