@@ -233,6 +233,12 @@ pub struct MessageRecord {
     pub answer: Answer,
 }
 
+impl MessageRecord {
+    pub fn is_answered_question(&self) -> bool {
+        self.message.is_builder_question() && self.reply.is_some()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Answer {

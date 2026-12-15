@@ -24,6 +24,8 @@ pub(crate) struct ProjectCtx {
     pub checking: Mutex<std::collections::HashSet<x100_core::review::MergeKey>>,
     pub check_lane: tokio::sync::Mutex<()>,
     pub ctl: std::sync::OnceLock<tokio::sync::mpsc::WeakUnboundedSender<crate::project::Ctl>>,
+    #[cfg(test)]
+    pub at_the_writer: std::sync::OnceLock<std::sync::mpsc::Sender<()>>,
 }
 
 impl ProjectCtx {
@@ -45,6 +47,8 @@ impl ProjectCtx {
             checking: Mutex::new(Default::default()),
             check_lane: tokio::sync::Mutex::new(()),
             ctl: std::sync::OnceLock::new(),
+            #[cfg(test)]
+            at_the_writer: std::sync::OnceLock::new(),
         })
     }
 
@@ -85,6 +89,10 @@ impl ProjectCtx {
     }
 
     pub fn writer(&self) -> Writer<'_> {
+        #[cfg(test)]
+        if let Some(arrived) = self.at_the_writer.get() {
+            arrived.send(()).unwrap();
+        }
         Writer {
             ctx: self,
             _held: self.jobs.writer(),

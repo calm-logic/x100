@@ -140,10 +140,10 @@ pub fn prepare(
         }
         return card.answer(choice, text).map(|body| (reply, body));
     }
-    let question = reply
+    let answered = reply
         .and_then(|id| p.message(id))
-        .is_some_and(|m| m.message.is_builder_question());
-    if question || choice.is_some() {
+        .is_some_and(|m| m.is_answered_question());
+    if answered || choice.is_some() {
         return Err("This question has already been answered. Your draft is kept.".into());
     }
     Ok((reply, text.to_owned()))

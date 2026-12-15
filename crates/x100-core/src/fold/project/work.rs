@@ -496,8 +496,10 @@ impl ProjectState {
                 .messages
                 .get_mut(&to)
                 .ok_or(unknown(Record::Message(to)))?;
-            original.reply.get_or_insert(m.id);
-            ch.record(Record::Message(to));
+            if m.replies_to(&original.message) {
+                original.reply.get_or_insert(m.id);
+                ch.record(Record::Message(to));
+            }
         }
         self.messages.insert(
             m.id,

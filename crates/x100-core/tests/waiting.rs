@@ -75,6 +75,54 @@ fn a_spent_budget_and_a_question_wait_until_the_budget_is_raised_and_the_builder
 }
 
 #[test]
+fn only_the_builders_reply_answers_a_question_of_the_leads() {
+    let f = fernleaf();
+    let mut b = LogBuilder::after(f.log);
+    let question = f.budget_question;
+    let worker = b.state().agents().find(|a| a.id != f.lead).unwrap().id;
+    let is_open = |s: &ProjectState| {
+        let waits = has(s, Key::Question(question));
+        assert_eq!(
+            s.open_questions().any(|m| m.message.id == question),
+            waits,
+            "one rule for both"
+        );
+        assert_eq!(s.message(question).unwrap().is_answered_question(), !waits);
+        waits
+    };
+    let between = Route::Between {
+        from: f.lead,
+        to: worker,
+    };
+    for (id, by, route, open) in [
+        (91, Actor::Agent(f.lead), Route::LeadToBuilder, true),
+        (92, Actor::Agent(f.lead), between, true),
+        (93, Actor::Builder, Route::BuilderToLead, false),
+        (94, Actor::Agent(f.lead), Route::LeadToBuilder, false),
+    ] {
+        let id = x100_core::id::MessageId::from_u128(id);
+        b.push(
+            by,
+            ProjectEvent::MessageSent(Message {
+                id,
+                route,
+                body: "About the budget.".into(),
+                attachments: vec![],
+                in_reply_to: Some(question),
+                question: None,
+            }),
+        );
+        assert_eq!(is_open(b.state()), open, "after {route:?}");
+        let sent = &b.state().message(id).unwrap().message;
+        assert_eq!(sent.in_reply_to, Some(question), "the reference is kept");
+    }
+    assert_eq!(
+        b.state().message(question).unwrap().reply,
+        Some(x100_core::id::MessageId::from_u128(93))
+    );
+}
+
+#[test]
 fn every_question_of_the_leads_waits_until_the_builder_answers_it() {
     let f = fernleaf();
     let mut b = LogBuilder::after(f.log);
