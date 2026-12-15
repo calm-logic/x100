@@ -57,9 +57,6 @@ pub fn pip_in() -> Rgba {
 pub fn link() -> Rgba {
     rgb(0x58a6ff)
 }
-pub fn code() -> Rgba {
-    rgb(0xffa657)
-}
 pub fn transparent() -> Hsla {
     gpui::transparent_black()
 }

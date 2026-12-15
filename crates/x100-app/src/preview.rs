@@ -496,6 +496,7 @@ impl PreviewView {
                 widgets::clickable("preview-link")
                     .debug_selector(|| "preview-link".into())
                     .text_size(px(15.))
+                    .text_color(theme::link())
                     .on_click(cx.listener(|this, _, _, cx| this.open_in_browser(cx)))
                     .child(address),
             )

@@ -680,7 +680,7 @@ impl Render for ThreadView {
                                             .rounded(px(6.))
                                             .bg(theme::raised())
                                             .text_size(px(theme::TINY))
-                                            .text_color(theme::text())
+                                            .text_color(theme::link())
                                             .on_click(cx.listener(move |_, _, _, cx| {
                                                 cx.emit(ThreadEvent::OpenSpec(open.clone()));
                                             }))
@@ -730,6 +730,7 @@ impl Render for ThreadView {
                                                         .rounded(px(6.))
                                                         .bg(theme::raised())
                                                         .text_size(px(theme::TINY))
+                                                        .text_color(theme::link())
                                                         .on_click(cx.listener(
                                                             move |_, _, _, cx| {
                                                                 cx.emit(ThreadEvent::OpenRun(

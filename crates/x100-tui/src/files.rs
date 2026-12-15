@@ -3,7 +3,6 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
-use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use x100_client::ClientError;
 use x100_client::file_links::{bare, refusal};
@@ -15,9 +14,7 @@ use x100_proto::{FileFrom, FindPaths, FoundPath, FoundPaths, PathContent, ReadPa
 
 use crate::app::{App, Tab};
 use crate::msg::Msg;
-use crate::page::{ACCENT, Page, Target, wrap};
-
-pub const LINK: Style = ACCENT.add_modifier(Modifier::UNDERLINED);
+use crate::page::{LINK, Page, Target, wrap};
 
 #[derive(Debug, Default)]
 pub struct Found {

@@ -6,7 +6,7 @@ use x100_proto::PathContent;
 
 use super::Ctx;
 use crate::files::FileUi;
-use crate::page::{ACCENT, BAD, BOLD, DIM, Page, Target, WARN, cell, clip, span, spans};
+use crate::page::{ACCENT, BAD, BOLD, DIM, LINK, Page, Target, cell, clip, span, spans};
 
 const MAX_COLUMN: usize = 24;
 
@@ -42,7 +42,7 @@ pub fn page(c: &Ctx, f: &FileUi) -> Page {
         page.row(
             spans(vec![span(
                 "More of the file is not shown: Enter reads the next part",
-                WARN,
+                LINK,
             )]),
             Target::FileMore,
         );

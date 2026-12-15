@@ -3,7 +3,9 @@ use x100_core::comment::Target as On;
 use x100_core::task::Phase;
 
 use super::Ctx;
-use crate::page::{ACCENT, BAD, BOLD, DIM, GOOD, Page, Target, WARN, cell, clip, span, spans};
+use crate::page::{
+    ACCENT, BAD, BOLD, DIM, GOOD, LINK, Page, Target, WARN, cell, clip, span, spans,
+};
 
 const STATUS_W: usize = 18;
 
@@ -136,7 +138,7 @@ pub fn thread(
         On::File(_) => false,
     };
     for link in &t.specs {
-        let mut parts = vec![span("  Spec ", DIM), span(link.to_string(), ACCENT)];
+        let mut parts = vec![span("  Spec ", DIM), span(link.to_string(), LINK)];
         if missing(link) {
             parts.push(span("  main has no such heading", WARN));
         }
@@ -169,7 +171,7 @@ pub fn thread(
                         super::role(c.p, info.key.agent),
                         x100_client::thread_view::run_state(info)
                     ),
-                    ACCENT,
+                    LINK,
                 ),
             ]),
             Target::Run(info.key.clone()),
@@ -204,8 +206,7 @@ pub fn thread(
             &mut page,
             format!("{} {did} · {when}", e.who.name()),
             match e.who {
-                Who::Builder => GOOD,
-                Who::Agent { .. } => ACCENT,
+                Who::Builder | Who::Agent { .. } => BOLD,
                 Who::Daemon => DIM,
             },
             "",
@@ -313,5 +314,44 @@ mod tests {
                 .unwrap_or_else(|| panic!("{title} in\n{text}"))
         };
         assert!(at("OPENED-FIRST") < at("OPENED-SECOND"), "{text}");
+    }
+
+    #[test]
+    fn a_task_threads_names_have_no_colour_and_its_links_have_one() {
+        let f = fernleaf();
+        let p = ProjectState::fold(&f.log).expect("the scenario folds");
+        let d = DaemonState::default();
+        let c = Ctx {
+            p: &p,
+            d: &d,
+            width: 120,
+            files: &Default::default(),
+        };
+        let mut links = 0;
+        let mut names = 0;
+        for task in p.tasks() {
+            let t = Thread::read(&p, On::Task(task.task.id)).expect("the thread");
+            let page = thread(&c, On::Task(task.task.id), &[], None);
+            let spans: Vec<_> = page
+                .items
+                .iter()
+                .flat_map(|i| i.line.spans.iter())
+                .collect();
+            for link in &t.specs {
+                let drawn = spans.iter().find(|s| s.content == link.to_string());
+                assert_eq!(drawn.expect("the spec link").style, LINK);
+                links += 1;
+            }
+            for entry in &t.entries {
+                let name = entry.who.name();
+                let mut drawn = spans
+                    .iter()
+                    .filter(|s| s.content.starts_with(name) && s.content.contains(" \u{b7} "));
+                let header = drawn.next().expect("the author's line");
+                assert_eq!(header.style.fg, None, "{name}");
+                names += 1;
+            }
+        }
+        assert!(links > 0 && names > 0, "{links} links, {names} names");
     }
 }

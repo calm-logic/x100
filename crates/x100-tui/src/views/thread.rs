@@ -8,7 +8,7 @@ use x100_core::time::Timestamp;
 use x100_proto::FileFrom;
 
 use super::Ctx;
-use crate::page::{ACCENT, BAD, DIM, GOOD, Page, Target, WARN, clip, span, spans};
+use crate::page::{ACCENT, BAD, BOLD, DIM, GOOD, Page, Target, WARN, clip, span, spans};
 use crate::thread::{ScreenState, ThreadUi};
 
 pub fn header(c: &Ctx, t: &ThreadUi) -> Vec<Line<'static>> {
@@ -25,12 +25,9 @@ pub fn header(c: &Ctx, t: &ThreadUi) -> Vec<Line<'static>> {
     }
     if let Some(info) = root.as_ref().and_then(|r| t.info(r)) {
         let h = tv::header(c.p, c.d, info, root.as_ref().and_then(|r| t.view_of(r)));
-        out.push(spans(vec![span(
-            clip(&h.line(), c.width),
-            crate::page::BOLD,
-        )]));
+        out.push(spans(vec![span(clip(&h.line(), c.width), BOLD)]));
         if let Some(why) = &h.partial {
-            out.push(spans(vec![span(clip(why, c.width), WARN)]));
+            out.push(spans(vec![span(clip(why, c.width), DIM)]));
         }
     }
     if !t.path().is_empty() {
@@ -40,7 +37,7 @@ pub fn header(c: &Ctx, t: &ThreadUi) -> Vec<Line<'static>> {
             if i > 0 {
                 trail.push(span(" › ", DIM));
             }
-            trail.push(span(thread_name(c, t, key), crate::page::BOLD));
+            trail.push(span(thread_name(c, t, key), BOLD));
         }
         trail.push(span("   Esc goes back", DIM));
         out.push(spans(trail));
@@ -236,7 +233,7 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool, from:
             page.row(
                 spans(vec![
                     span("↗ Delegated ", DIM),
-                    span(clip(&name, w.saturating_sub(16)), crate::page::BOLD),
+                    span(clip(&name, w.saturating_sub(16)), BOLD),
                     span(" ›", DIM),
                 ]),
                 Target::Run(run.clone()),
@@ -261,10 +258,7 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool, from:
                 spans(vec![
                     span("┃ ", DIM),
                     span("● ", colour),
-                    span(
-                        clip(&tv::sub_title(sub), w.saturating_sub(34)),
-                        crate::page::BOLD,
-                    ),
+                    span(clip(&tv::sub_title(sub), w.saturating_sub(34)), BOLD),
                     span(format!(" · {}", state.word()), colour),
                     span(
                         format!(" · {}", tv::sub_elapsed(sub, x100_client::words::now())),
@@ -285,10 +279,7 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool, from:
             if !sub.partial.is_empty() {
                 page.line(spans(vec![
                     span("┃   ", DIM),
-                    span(
-                        format!("Partial: {}", tv::partial_words(&sub.partial)),
-                        WARN,
-                    ),
+                    span(format!("Partial: {}", tv::partial_words(&sub.partial)), DIM),
                 ]));
             }
         }
@@ -434,8 +425,7 @@ fn said(page: &mut Page, c: &Ctx, from: FileFrom, head: Said, body: &str) {
         Some(label) => format!("{label} · {when}"),
         None => when,
     };
-    let style = if head.builder { GOOD } else { ACCENT };
-    message_header(page, text, style, head.tag, body);
+    message_header(page, text, BOLD, head.tag, body);
     let indent = if head.builder { "      " } else { "  " };
     crate::files::paragraph(page, c.files, from, body, indent, c.width);
 }
@@ -447,7 +437,7 @@ pub(super) fn message_header(
     tag: &str,
     body: &str,
 ) {
-    let line = spans(vec![span(text, style), span(tag.to_owned(), WARN)]);
+    let line = spans(vec![span(text, style), span(tag.to_owned(), DIM)]);
     if body.is_empty() {
         page.line(line);
     } else {

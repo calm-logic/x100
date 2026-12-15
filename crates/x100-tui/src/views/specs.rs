@@ -3,7 +3,7 @@ use x100_core::spec::{self, SpecLink, SpecList, SpecText};
 
 use super::Ctx;
 use crate::app::SpecsUi;
-use crate::page::{ACCENT, BOLD, DIM, Page, Target, WARN, span, spans};
+use crate::page::{BOLD, DIM, LINK, Page, Target, WARN, span, spans};
 
 pub fn page(c: &Ctx, ui: &SpecsUi) -> Page {
     let mut page = Page::new();
@@ -51,7 +51,7 @@ fn listed(page: &mut Page, c: &Ctx, list: &SpecList) {
     let code = |t: &x100_core::id::TaskId| roadmap::task_code(numbers.get(t).copied().unwrap_or(0));
     for f in &list.files {
         page.row(
-            spans(vec![span(f.path.clone(), ACCENT.patch(BOLD))]),
+            spans(vec![span(f.path.clone(), LINK.patch(BOLD))]),
             Target::SpecFile(f.path.clone()),
         );
         for h in &f.headings {
@@ -62,7 +62,7 @@ fn listed(page: &mut Page, c: &Ctx, list: &SpecList) {
             ];
             if !h.tasks.is_empty() {
                 let codes: Vec<String> = h.tasks.iter().map(code).collect();
-                parts.push(span(format!("  {}", codes.join(", ")), ACCENT));
+                parts.push(span(format!("  {}", codes.join(", ")), LINK));
             }
             let target = match h.tasks.first() {
                 Some(task) => Target::Task(*task),
@@ -79,7 +79,7 @@ fn listed(page: &mut Page, c: &Ctx, list: &SpecList) {
     for m in &list.missing {
         page.row(
             spans(vec![
-                span(format!("  {} ", code(&m.task)), WARN),
+                span(format!("  {} ", code(&m.task)), LINK),
                 span(m.link.to_string(), Default::default()),
             ]),
             Target::Task(m.task),

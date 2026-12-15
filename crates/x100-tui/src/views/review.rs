@@ -97,7 +97,7 @@ pub fn page(c: &Ctx, ui: &ReviewUi) -> Page {
         }
         Some(Ok(d)) => d,
     };
-    page.styled(summary(diff), ACCENT);
+    page.styled(summary(diff), BOLD);
     for row in rows(c.p, diff) {
         match row {
             Row::File {

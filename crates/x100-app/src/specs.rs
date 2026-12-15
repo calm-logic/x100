@@ -262,7 +262,7 @@ impl SpecsView {
                         .on_click(cx.listener(move |_, _, _, cx| cx.emit(task)))
                         .child(
                             div()
-                                .text_color(theme::ask())
+                                .text_color(theme::link())
                                 .child(select::label(code(&task))),
                         )
                         .child(
