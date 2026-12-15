@@ -710,6 +710,19 @@ mod tests {
                 },
             })
             .expect("deliver nudge");
+        state
+            .apply(&Envelope {
+                seq: Seq(seq.0 + 1),
+                at: clock.now(),
+                by: Actor::Daemon,
+                event: ProjectEvent::Lease {
+                    lease,
+                    event: LeaseEvent::TurnStarted {
+                        given: vec![nudge_id],
+                    },
+                },
+            })
+            .expect("start the turn with the nudge");
         let events = ended(
             &state,
             &clock,

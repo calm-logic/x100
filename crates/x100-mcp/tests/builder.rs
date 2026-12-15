@@ -770,6 +770,23 @@ async fn wait_for_since(mcp: &Mcp, until: &str, needle: &str, mut after: Option<
     }
 }
 
+async fn review_question(mcp: &Mcp) -> String {
+    let chat = wait_for(
+        mcp,
+        "chat",
+        "Are the merge review and check settings ready?",
+    )
+    .await;
+    assert!(chat.contains("Go ahead"), "{chat}");
+    id_in(&chat, "open question", "msg_")
+}
+
+async fn approve_setup(mcp: &Mcp, asked: &str) {
+    let go = call(mcp, "send", json!({ "choice": 1 })).await;
+    assert!(go.starts_with("Sent msg_"), "{go}");
+    assert!(go.contains(&format!("answering {asked}")), "{go}");
+}
+
 const REVIEW: &str = include_str!("../../x100-app/screenshots/review.toml");
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -787,7 +804,7 @@ async fn a_merge_is_read_commented_on_sent_back_and_approved_over_mcp() {
     .await;
     let sent = with_request(&mcp, &daemon, "Ship the Fernleaf site").await;
     assert!(sent.starts_with("Sent msg_"), "{sent}");
-    wait_for(&mcp, "chat", "then say Go ahead").await;
+    let asked = review_question(&mcp).await;
     let listed = call(&mcp, "projects", json!({})).await;
     assert!(listed.contains("Fernleaf"), "{listed}");
     let project = id_in(&listed, "Fernleaf", "prj_");
@@ -815,9 +832,7 @@ async fn a_merge_is_read_commented_on_sent_back_and_approved_over_mcp() {
         checked.contains("echo 'test result: ok. 1 passed'"),
         "{checked}"
     );
-    let go = call(&mcp, "send", json!({ "message": "Go ahead" })).await;
-    assert!(go.starts_with("Sent msg_"), "{go}");
-    assert!(!go.contains("answering"), "words open no question: {go}");
+    approve_setup(&mcp, &asked).await;
 
     let waiting = wait_for(&mcp, "inbox", "Merge to review").await;
     assert!(
@@ -1938,7 +1953,7 @@ async fn task_throughput_counts_first_merges_and_reflections_apart_over_mcp_and_
     )
     .await;
     with_request(&mcp, &daemon, "Ship the Fernleaf site").await;
-    wait_for(&mcp, "chat", "then say Go ahead").await;
+    let asked = review_question(&mcp).await;
     let listed = call(&mcp, "projects", json!({})).await;
     let project = id_in(&listed, "Fernleaf", "prj_");
     let id: x100_core::id::ProjectId = project.parse().unwrap();
@@ -1966,7 +1981,7 @@ async fn task_throughput_counts_first_merges_and_reflections_apart_over_mcp_and_
         } } }),
     )
     .await;
-    call(&mcp, "send", json!({ "message": "Go ahead" })).await;
+    approve_setup(&mcp, &asked).await;
     let waiting = wait_for(&mcp, "inbox", "Merge to review").await;
     let task = id_in(&waiting, "verdict=approve", "tsk_");
     call(

@@ -405,7 +405,12 @@ fn command_of(input: &Value) -> Option<String> {
 }
 
 pub fn call_line(t: &Tool) -> String {
-    let short = t.name.rsplit("__").next().unwrap_or(&t.name);
+    let short = short_name(&t.name);
+    if short == "report"
+        && let Some(summary) = t.input.get("summary").and_then(Value::as_str)
+    {
+        return format!("report {}", one_line(summary, 300));
+    }
     if kind(&t.name) == Kind::Command
         && let Some(c) = command_of(&t.input)
     {

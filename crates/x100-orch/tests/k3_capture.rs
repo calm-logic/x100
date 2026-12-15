@@ -331,10 +331,12 @@ async fn a_resumed_session_replayed_from_its_top_is_stored_and_charged_once() {
             },
         )
         .unwrap();
-    w.send("Start: first").await;
-    w.until("the first task is done", |s| {
-        s.tasks()
-            .any(|t| t.task.title == "first" && matches!(t.state, TaskState::Done(..)))
+    let parent = w.send("Start: first").await;
+    w.until("the lead has resumed and reported the finished task", |s| {
+        s.task(parent)
+            .is_some_and(|t| matches!(t.state, TaskState::Done(..)))
+            && s.tasks()
+                .any(|t| t.task.title == "first" && matches!(t.state, TaskState::Done(..)))
     })
     .await;
     w.settle().await;
