@@ -29,6 +29,7 @@ use output::{Output, with_end};
 pub(crate) const REPLY_KEPT: usize = 16 * 1024;
 
 const SHOW_EVERY: Duration = Duration::from_millis(300);
+const SHOW_BACKGROUND_EVERY: Duration = Duration::from_secs(2);
 const LOOK_FOR: Duration = Duration::from_secs(10 * 60);
 const LOOK_AGAIN: Duration = Duration::from_secs(1);
 const LOOK_AGAIN_AT_MOST: Duration = Duration::from_secs(30);
@@ -266,7 +267,10 @@ impl Drive {
         };
         let ran = ssh.run(&target, &run, &mut hear, self.told_to_stop());
         tokio::pin!(ran);
-        let mut tick = interval(SHOW_EVERY);
+        let mut tick = interval(match self.op.is_background() {
+            true => SHOW_BACKGROUND_EVERY,
+            false => SHOW_EVERY,
+        });
         tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let ended = loop {
             tokio::select! {

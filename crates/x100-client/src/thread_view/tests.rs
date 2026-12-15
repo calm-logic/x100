@@ -123,6 +123,62 @@ fn work_between_messages_folds_into_one_summary_row_and_a_message_breaks_it() {
 }
 
 #[test]
+fn a_command_on_another_machine_is_one_block_that_names_the_machine() {
+    let id = x100_core::id::ActionId::from_u128(9);
+    let remote = |exit_code| ItemBody::Command {
+        call: id.to_string(),
+        command: "swift test".into(),
+        cwd: Some("mac:~/work".into()),
+        output: Some("[stderr]\nboom\n[ended] exit code 1".into()),
+        exit_code,
+        is_error: true,
+    };
+    let around = |shown_as: Vec<ItemBody>| {
+        let mut rows = vec![call(
+            "a",
+            "mcp__x100__remote_run",
+            serde_json::json!({"environment": "mac"}),
+        )];
+        rows.extend(shown_as);
+        rows
+    };
+    let action = ItemBody::Action {
+        action: id,
+        brief: x100_core::thread::ActionBrief {
+            kind: "tool".into(),
+            text: "remote_run mac".into(),
+        },
+        steps: vec![],
+    };
+    let v = view(around(vec![action, remote(Some(1)), result("a")]));
+    let shown = items(&v);
+    let [
+        Shown {
+            item: Item::Group(group),
+            ..
+        },
+    ] = shown.as_slice()
+    else {
+        panic!("{shown:#?}");
+    };
+    let [Part::Call { tool, .. }] = group.parts.as_slice() else {
+        panic!("{:#?}", group.parts);
+    };
+    assert_eq!(call_line(tool), "mac:~/work $ swift test");
+    assert_eq!(call_input(tool), "mac:~/work $ swift test");
+    let (output, failed) = tool.result.as_ref().unwrap();
+    assert!(*failed && output.contains("[ended] exit code 1"));
+
+    let refused = ItemBody::ToolResult {
+        call: "a".into(),
+        output: "the machine was removed".into(),
+        is_error: true,
+    };
+    let v = view(around(vec![refused]));
+    assert_eq!(items(&v).len(), 1, "a refusal is still shown");
+}
+
+#[test]
 fn a_call_is_one_line_of_what_it_ran_or_touched() {
     let tool = |name: &str, input: Value| Tool {
         at: Timestamp::from_millis(0),
