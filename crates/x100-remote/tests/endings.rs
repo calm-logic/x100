@@ -166,6 +166,10 @@ async fn a_command_that_ran_is_never_said_not_to_have_run() {
 async fn the_limit_is_kept_by_the_clock_and_not_by_counting_naps() {
     let mac = Mac::new().await;
     mac.standin.replace_tool(
+        "date",
+        "exec perl -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e 'print int(clock_gettime(CLOCK_MONOTONIC))'",
+    );
+    mac.standin.replace_tool(
         "sleep",
         "case $1 in 1) set -- 3 ;; esac; PATH=/usr/bin:/bin; exec sleep \"$@\"",
     );
