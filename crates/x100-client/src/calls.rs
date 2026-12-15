@@ -332,7 +332,26 @@ impl Client {
     }
 
     pub async fn remove_file(&self, project: ProjectId, file: FileId) -> Result<(), ClientError> {
-        self.request(RemoveFile { project, file }).await?;
+        self.request(RemoveFile {
+            project,
+            file,
+            unless_used: false,
+        })
+        .await?;
+        Ok(())
+    }
+
+    pub async fn discard_upload(
+        &self,
+        project: ProjectId,
+        file: FileId,
+    ) -> Result<(), ClientError> {
+        self.request(RemoveFile {
+            project,
+            file,
+            unless_used: true,
+        })
+        .await?;
         Ok(())
     }
 

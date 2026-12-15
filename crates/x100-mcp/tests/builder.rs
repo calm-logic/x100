@@ -64,6 +64,8 @@ mod commit;
 #[path = "builder/inbox.rs"]
 mod inbox;
 use inbox::{mcp_waiting, terminal_waiting};
+#[path = "builder/uploads.rs"]
+mod uploads;
 fn binary(name: &str) -> PathBuf {
     binary_helper::binary(name)
 }
@@ -241,9 +243,18 @@ async fn session(script: &str) -> Session {
             .expect("the setting is taken");
     }
 
+    let (server, mcp) = serve(&daemon.socket()).await;
+    Session {
+        daemon,
+        server,
+        mcp,
+    }
+}
+
+async fn serve(socket: &Path) -> (tokio::process::Child, Mcp) {
     let mut server = tokio::process::Command::new(env!("CARGO_BIN_EXE_x100-mcp"))
         .arg("--socket")
-        .arg(daemon.socket())
+        .arg(socket)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .kill_on_drop(true)
@@ -254,11 +265,7 @@ async fn session(script: &str) -> Session {
         server.stdin.take().expect("its stdin"),
     );
     let mcp: Mcp = ().serve(io).await.expect("the server initializes");
-    Session {
-        daemon,
-        server,
-        mcp,
-    }
+    (server, mcp)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

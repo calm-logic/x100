@@ -47,6 +47,7 @@ mod tools;
 mod tree;
 mod triage;
 mod turns;
+mod uploads;
 mod watchdog;
 mod workdir;
 

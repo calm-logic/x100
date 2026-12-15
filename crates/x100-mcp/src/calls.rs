@@ -682,45 +682,7 @@ async fn message_seq(c: &Client, project: ProjectId, message: MessageId) -> u64 
     .unwrap_or(0)
 }
 
-async fn send(c: &Client, a: &Args) -> Result<String, String> {
-    let id = project(c, a)?;
-    let mut body = a.needed("message").to_owned();
-    if a.number("choice").is_some() && !body.trim().is_empty() {
-        return Err("send either choice or message".into());
-    }
-    if body.trim().is_empty() && a.number("choice").is_none() {
-        return Err("the message is empty".into());
-    }
-    let in_reply_to = match a.text("in_reply_to") {
-        Some(r) => Some(parse::<MessageId>(r)?),
-        None if a.flag("new_thread").unwrap_or(false) => None,
-        None => read(c, a, |p, _| {
-            Ok(x100_client::waiting::question_answered(p, None).map(|m| m.message.id))
-        })?,
-    };
-    if let Some(card) = read(c, a, |p, _| {
-        Ok(x100_client::questions::cards(p)
-            .into_iter()
-            .find(|q| Some(q.id) == in_reply_to))
-    })? {
-        body = card.answer(a.number("choice").map(|n| n as usize), &body)?;
-    } else if a.number("choice").is_some() {
-        return Err("choice requires an open question".into());
-    }
-    let mut attachments = Vec::new();
-    for path in a.list("attach") {
-        let path = PathBuf::from(path);
-        let data = tokio::fs::read(&path)
-            .await
-            .map_err(|e| format!("{}: {e}", path.display()))?;
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .ok_or_else(|| format!("{} names no file", path.display()))?;
-        let media = words::media_type(&name);
-        let file = c.upload_file(id, name, media, data).await.map_err(failed)?;
-        attachments.push(file.id);
-    }
+fn chat_pick(c: &Client, a: &Args) -> Result<Option<ChatPick>, String> {
     let effort = a
         .text("effort")
         .map(|e| serde_json::from_value(Value::from(e)))
@@ -730,7 +692,7 @@ async fn send(c: &Client, a: &Args) -> Result<String, String> {
     let kept = read(c, a, |p, _| {
         Ok(p.project().and_then(|p| p.chat_pick.clone()))
     })?;
-    let pick = match (a.text("model"), effort) {
+    Ok(match (a.text("model"), effort) {
         (Some(m), _) if m.eq_ignore_ascii_case("auto") => {
             if fix == Some(true) {
                 return Err("fix_subagents needs a model: Auto fixes nothing".into());
@@ -762,17 +724,114 @@ async fn send(c: &Client, a: &Args) -> Result<String, String> {
                 fix_subagents,
             })
         }
+    })
+}
+
+async fn take_back(c: &Client, project: ProjectId, files: &[FileId], why: ClientError) -> String {
+    let mut left = Vec::new();
+    for file in files {
+        if let Err(e) = c.discard_upload(project, *file).await
+            && !e.refused()
+        {
+            left.push(file.to_string());
+        }
+    }
+    let why = failed(why);
+    if left.is_empty() {
+        return format!("Not sent: {why}");
+    }
+    format!(
+        "Not sent: {why}. Uploaded for it and not removed: {}",
+        left.join(", ")
+    )
+}
+
+fn outcome_unknown(files: &[FileId], why: ClientError) -> String {
+    let mut out =
+        format!("{why}. The message may have been sent: read `chat` before you send it again.");
+    if !files.is_empty() {
+        let files: Vec<_> = files.iter().map(ToString::to_string).collect();
+        out.push_str(&format!(
+            " The files uploaded for it are kept: {}",
+            files.join(", ")
+        ));
+    }
+    out
+}
+
+async fn send(c: &Client, a: &Args) -> Result<String, String> {
+    let id = project(c, a)?;
+    let mut body = a.needed("message").to_owned();
+    if a.number("choice").is_some() && !body.trim().is_empty() {
+        return Err("send either choice or message".into());
+    }
+    if body.trim().is_empty() && a.number("choice").is_none() {
+        return Err("the message is empty".into());
+    }
+    let in_reply_to = match a.text("in_reply_to") {
+        Some(r) => Some(parse::<MessageId>(r)?),
+        None if a.flag("new_thread").unwrap_or(false) => None,
+        None => read(c, a, |p, _| {
+            Ok(x100_client::waiting::question_answered(p, None).map(|m| m.message.id))
+        })?,
     };
-    let sent = c
-        .request(SendChat {
-            project: id,
-            body: body.to_owned(),
-            attachments,
-            in_reply_to,
-            pick,
-        })
-        .await
-        .map_err(failed)?;
+    let answered = read(c, a, |p, _| {
+        Ok(in_reply_to
+            .and_then(|m| p.message(m))
+            .is_some_and(|m| m.is_answered_question()))
+    })?;
+    if answered {
+        return Err("This question has already been answered, so nothing was sent.".into());
+    }
+    if let Some(card) = read(c, a, |p, _| {
+        Ok(x100_client::questions::cards(p)
+            .into_iter()
+            .find(|q| Some(q.id) == in_reply_to))
+    })? {
+        body = card.answer(a.number("choice").map(|n| n as usize), &body)?;
+    } else if a.number("choice").is_some() {
+        return Err("choice requires an open question".into());
+    }
+    let pick = chat_pick(c, a)?;
+    let mut uploads = Vec::new();
+    for path in a.list("attach") {
+        let path = PathBuf::from(path);
+        let data = tokio::fs::read(&path)
+            .await
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .ok_or_else(|| format!("{} names no file", path.display()))?;
+        uploads.push((name, data));
+    }
+    let mut files = Vec::new();
+    for (name, data) in uploads {
+        let media = words::media_type(&name);
+        match c.upload_file(id, name.clone(), media, data).await {
+            Ok(file) => files.push(file.id),
+            Err(e) => {
+                let unsure = !e.refused();
+                let mut why = take_back(c, id, &files, e).await;
+                if unsure {
+                    why.push_str(&format!(". {name} may be among the project's files"));
+                }
+                return Err(why);
+            }
+        }
+    }
+    let request = SendChat {
+        project: id,
+        body,
+        attachments: files.clone(),
+        in_reply_to,
+        pick,
+    };
+    let sent = match c.request(request).await {
+        Ok(sent) => sent,
+        Err(e) if e.refused() => return Err(take_back(c, id, &files, e).await),
+        Err(e) => return Err(outcome_unknown(&files, e)),
+    };
     let seq = message_seq(c, id, sent.message).await;
     let mut out = format!("Sent {}", sent.message);
     if let Some(q) = in_reply_to {

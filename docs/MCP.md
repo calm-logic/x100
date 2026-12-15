@@ -43,7 +43,7 @@ A tool that takes `project` may leave it out when there is only one project, or 
 No tool answers from what the server held before it lost the daemon. While the connection is down, or the
 daemon now runs another build, every call is refused with what is wrong and how to recover: a daemon that
 stopped is started again (`x100d`), and a daemon of another build means restarting the MCP server so it is the
-daemon's build. A call the connection went down under says so too, with what it had answered. Once a daemon of
+daemon's build. A call the connection went down under says so too, with what it had answered or how it failed. Once a daemon of
 the server's own build answers again, the calls answer from it.
 
 ## Tools
@@ -149,7 +149,11 @@ Decision cards carry their header, question and numbered options in `inbox`. Ans
 `send {in_reply_to: "msg_…", choice: 1}` or `send {in_reply_to: "msg_…", message: "Another answer"}`.
 Choices start at one. Send one of `choice` and `message`; a choice records its option label and a typed
 card answer records `free-form: <text>`. With no explicit reply, the oldest open card is answered.
-A question takes one answer: `send` to one already answered fails and sends nothing.
+A question takes one answer: `send` to one already answered fails before any file is uploaded. `send` reads every
+file in `attach` before it uploads the first. When the daemon refuses the message, `send` says "Not sent" and
+removes the files it had uploaded for it, never one that something else names. When the connection goes down
+before the daemon answers, the message may have been sent: `send` says so, keeps the files and gives their ids.
+Read `chat` before sending it again.
 
 ### Direct task edits
 

@@ -559,12 +559,9 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
         .unwrap_err();
     assert_eq!(rpc_code(missing), ErrorCode::NotFound);
 
-    c.request(RemoveFile {
-        project,
-        file: up.file.id,
-    })
-    .await
-    .unwrap();
+    let used = c.discard_upload(project, up.file.id).await.unwrap_err();
+    assert_eq!(rpc_code(used), ErrorCode::WrongState, "a message names it");
+    c.remove_file(project, up.file.id).await.unwrap();
     let gone = c
         .request(ReadFile {
             project,
