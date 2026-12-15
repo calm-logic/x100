@@ -78,13 +78,20 @@ impl Adapter for Io<'_, '_> {
     fn follow_lead(&mut self) -> Task<()> {
         let (client, project) = (self.client.clone(), self.project);
         self.cx.spawn(async move |this, cx| {
+            let timer = cx.background_executor().clone();
             let lead = ThreadAddress::lead();
-            tc::follow(&client, project, lead, tokio::time::sleep, |delivery| {
-                let Delivery::Rows(rows) = delivery else {
-                    return true;
-                };
-                this.update(cx, |t, cx| t.lead_rows(rows, cx)).is_ok()
-            })
+            tc::follow(
+                &client,
+                project,
+                lead,
+                |wait| timer.timer(wait),
+                |delivery| {
+                    let Delivery::Rows(rows) = delivery else {
+                        return true;
+                    };
+                    this.update(cx, |t, cx| t.lead_rows(rows, cx)).is_ok()
+                },
+            )
             .await;
         })
     }
