@@ -205,7 +205,7 @@ fn collapsed_reads_wrap_in_lead_chat_and_open_the_file_and_image_views() {
                 .all(|s| bounds(vcx, s).is_some())
         },
     );
-    let summary = leak(format!("fold-{i}"));
+    let summary = leak(format!("fold-failed-{i}"));
     let wide_open = bounds(&mut o.vcx, wide).unwrap();
     let tall_open = bounds(&mut o.vcx, tall).unwrap();
     assert!(wide_open.top() >= bounds(&mut o.vcx, summary).unwrap().bottom());

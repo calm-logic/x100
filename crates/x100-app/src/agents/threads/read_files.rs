@@ -42,6 +42,7 @@ impl ThreadPane {
             return None;
         }
 
+        files.sort_by_key(|file| !file.image);
         let mut pictures = Vec::new();
         let tiles: Vec<_> = files
             .into_iter()
@@ -167,12 +168,14 @@ fn preview_image(
         .debug_selector(move || selector.clone())
         .cursor_pointer()
         .flex_none()
-        .w(px(width.min(480.).min(180. * ratio)))
+        .w(px(width.min(288.).min(180. * ratio)))
         .max_w_full()
         .aspect_ratio(ratio)
         .rounded(px(7.))
         .overflow_hidden()
         .bg(theme::raised())
+        .border_1()
+        .border_color(theme::line())
         .tooltip(move |_, cx| cx.new(|_| widgets::HoverTip(tip.clone().into())).into())
         .child(
             img(picture.image.clone())

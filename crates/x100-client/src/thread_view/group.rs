@@ -150,9 +150,9 @@ impl Group {
     pub(super) fn phrases(&self) -> Vec<String> {
         let count = |k: Kind| self.tools().filter(|t| kind(&t.name) == k).count();
         let (files, commands, reads, searches, others) = (
-            self.changed_files(),
+            self.file_count(Kind::Change),
             count(Kind::Command),
-            count(Kind::Read),
+            self.file_count(Kind::Read),
             count(Kind::Search),
             count(Kind::Other),
         );
@@ -192,11 +192,11 @@ impl Group {
         ])
     }
 
-    fn changed_files(&self) -> usize {
+    fn file_count(&self, action: Kind) -> usize {
         let mut paths: Vec<String> = Vec::new();
         let mut unnamed = 0;
         for t in self.tools() {
-            if kind(&t.name) != Kind::Change {
+            if kind(&t.name) != action {
                 continue;
             }
             match path_of(&t.input) {
