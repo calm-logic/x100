@@ -4004,9 +4004,9 @@ with `ps` that it leads its group, and the command is not started if it does not
   that takes a group of its own, as GNU `timeout` does, is ended too. The session's own group is left out.
 - **How a process is known to be ours.** Each one is remembered with its start, counted in seconds from the start of
   process 1, which a step of the clock does not change. A number that now belongs to a process with another start is
-  dropped. The holder stays until last, stopped once the command has ended, so the group keeps its number; if it is
-  killed, the number still cannot be given out while the group has a member. Both systems give out process numbers in
-  turn, so one cannot come round again in the moments between a look and a signal.
+  dropped. The holder stays until last, so the group keeps its number; if it is killed, the number
+  still cannot be given out while the group has a member. Both systems give out process numbers in turn, so one cannot
+  come round again in the moments between a look and a signal.
 - **A look at the process table counts only when it is whole.** `ps` must have ended well, process 1 and the supervisor
   must be in the table, and no process known to be ours may be missing from it while it still exists. Otherwise what was
   known stays, nothing is signalled, and the look is tried again. A single line that makes no sense is passed over. A
@@ -4021,8 +4021,8 @@ with `ps` that it leads its group, and the command is not started if it does not
   Processes found and still alive after the last KILL are counted in `Ending::survivors`, and its words say so.
 - **The loss of any one of x100's processes there ends the run** as `Unwatched`: the exit code is not known then, and
   none is made up. The supervisor notices a dead helper at the next beat or tick, so within about 10 s. If the
-  supervisor is the one killed, the ticker notices within a second, ends the command and writes the record. With several
-  of them killed at once, the command may go on until it ends.
+  supervisor is the one killed, the ticker notices within a second, ends the command and writes the record. With both
+  of those killed at once, the command goes on until it ends by itself, and the holder is gone an hour after that.
 - **Time** is the sum of what the clock moved between ticks, each at least 1 s and at most 10 s. Naps that run long do
   not stretch the limit, a clock that steps moves it by at most 10 s, and a machine that sleeps is charged 10 s for it.
 - **A stop pressed while the connection is still being made** does not cancel the start: the command may still start, and

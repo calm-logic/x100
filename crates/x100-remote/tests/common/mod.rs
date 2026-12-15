@@ -219,6 +219,7 @@ pub async fn x100s_own(look: impl Fn() -> Vec<String>) -> Vec<String> {
 }
 
 pub const SUPERVISOR: usize = 2;
+pub const TICKER: usize = 4;
 
 pub const QUICK: Lifeline = Lifeline {
     beat: Duration::from_millis(500),

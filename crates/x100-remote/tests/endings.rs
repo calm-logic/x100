@@ -271,6 +271,34 @@ async fn a_dropped_link_is_told_from_a_dead_listener_however_slow_the_machine() 
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_holder_left_alone_goes_by_itself() {
+    let mac = Mac::new().await;
+    mac.standin.replace_tool(
+        "perl",
+        "case \"$2\" in 'sleep 3600') shift 2; set -- -e 'sleep 3' \"$@\" ;; esac; exec /usr/bin/perl \"$@\"",
+    );
+    let long = command("echo $$ >own; while [ ! -e go ]; do sleep 0.1; done");
+    let kills = async {
+        while !mac.home().join("own").exists() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let mine = x100s_own(|| marked(&long.operation)).await;
+        for which in [SUPERVISOR, TICKER] {
+            kill(&mine[which]);
+        }
+        fs::write(mac.home().join("go"), "").unwrap();
+        tokio::time::sleep(Duration::from_secs(6)).await;
+        let left = marked(&long.operation);
+        if let Some(holder) = left.last() {
+            kill(holder);
+        }
+        left
+    };
+    let (_, left) = tokio::join!(run(&mac.ssh, &mac.target, &long), kills);
+    assert_eq!(left, Vec::<String>::new());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_operation_whose_record_is_removed_while_it_runs_never_starts_again() {
     let mac = Mac::new().await;
     let once =

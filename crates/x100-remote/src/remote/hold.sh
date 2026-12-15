@@ -28,4 +28,6 @@ echo starts
 PATH=${found:-$PATH} /bin/sh -c " $command" >&3 2>&4 3>&- 4>&- </dev/null
 echo "exit $?"
 exec >/dev/null 3>&- 4>&-
-kill -STOP $$
+trap '' HUP INT QUIT ABRT ALRM TERM USR1 USR2
+command -v perl && exec perl -e 'sleep 3600' "$0" x100
+exec sleep 3600
