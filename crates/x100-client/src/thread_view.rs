@@ -245,31 +245,37 @@ pub fn interleave_lead_chat(
         posts.retain(|post| post.item.at() >= floor || post.item.is_open_need());
     }
     posts.sort_by_key(|row| row.item.at());
-    draw_messages_where_written(&mut run_rows, &mut posts, lead, project);
-    let mut entries = run_rows.drain(..).peekable();
+    let written = draw_messages_where_written(&mut run_rows, &posts, lead, project);
     let mut merged = Vec::new();
     for post in posts {
-        let builder = matches!(&post.item, Item::Posted(p) if p.builder());
-        while entries.peek().is_some_and(|row| {
-            let (at, posted) = (row.item.at(), post.item.at());
-            if builder { at < posted } else { at <= posted }
-        }) {
-            merged.push(entries.next().unwrap());
+        if written.contains(&post.key) {
+            let own = run_rows.iter().position(|row| row.key == post.key);
+            merged.extend(run_rows.drain(..own.map_or(0, |i| i + 1)));
+            continue;
         }
+        let after_ties = !matches!(&post.item, Item::Posted(p) if p.builder());
+        let posted = post.item.at();
+        let goes_before = |row: &&Shown| {
+            let at = row.item.at();
+            at < posted || (at == posted && after_ties && !written.contains(&row.key))
+        };
+        let before = run_rows.iter().take_while(goes_before).count();
+        merged.extend(run_rows.drain(..before));
         merged.push(post);
     }
-    merged.extend(entries);
+    merged.extend(run_rows);
     merged
 }
 
 fn draw_messages_where_written(
     run_rows: &mut Vec<Shown>,
-    posts: &mut Vec<Shown>,
+    posts: &[Shown],
     lead: &View,
     project: &ProjectState,
-) {
+) -> Vec<String> {
+    let mut drawn = Vec::new();
     let Some(agent) = project.project().map(|p| p.lead) else {
-        return;
+        return drawn;
     };
     for block in &lead.blocks {
         let Block::LeadMessage {
@@ -282,7 +288,7 @@ fn draw_messages_where_written(
         };
         let Some(post) = posts
             .iter()
-            .position(|p| p.key == format!("{MESSAGE}{message}"))
+            .find(|p| p.key == format!("{MESSAGE}{message}"))
         else {
             continue;
         };
@@ -295,9 +301,11 @@ fn draw_messages_where_written(
         let Some(last) = run_rows.iter().rposition(|row| keys.contains(&row.key)) else {
             continue;
         };
-        run_rows[last] = posts.remove(post);
+        run_rows[last] = post.clone();
         run_rows.retain(|row| !keys.contains(&row.key));
+        drawn.push(post.key.clone());
     }
+    drawn
 }
 
 pub async fn read_agent_items(

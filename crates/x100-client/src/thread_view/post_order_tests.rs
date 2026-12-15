@@ -237,3 +237,19 @@ fn equal_words_from_another_row_are_their_own_row() {
     let shown = order(&interleave_lead_chat(rows, &lead, &project, false));
     assert_eq!(shown, ["Looking.", "Done.", "", "Done."]);
 }
+
+#[test]
+fn what_the_builder_says_after_an_answer_stays_after_it_in_the_same_millisecond() {
+    let (project, mut lead, rows) = written(&["Done."]);
+    let (_, mut next, _, you) = first_message();
+    let Block::LeadMessage { at: answered, .. } = lead.blocks[0] else {
+        panic!("{:?}", lead.blocks)
+    };
+    if let Block::LeadMessage { at, .. } = &mut next.blocks[0] {
+        *at = answered;
+    }
+    lead.blocks.append(&mut next.blocks);
+    assert!(rows.iter().all(|row| row.item.at() == Some(answered)));
+    let shown = order(&interleave_lead_chat(rows, &lead, &project, false));
+    assert_eq!(shown, ["Looking.", "Done.", &you, ""]);
+}
