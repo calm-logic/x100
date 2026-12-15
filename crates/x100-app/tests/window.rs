@@ -327,8 +327,13 @@ fn the_first_message_starts_work_and_the_agents_tab_follows_the_lineage() {
         "the newly minted agent's run is in the tree",
         |vcx| bounds(vcx, marketing).is_some(),
     );
-    assert!(vcx.read(|cx| agents.read(cx).pane()).is_none());
-    assert!(bounds(&mut vcx, "agents-hint").is_some());
+    assert!(vcx.read(|cx| agents.read(cx).pane(cx)).is_none());
+    let panel = bounds(&mut vcx, "main-panel").unwrap();
+    let tree = bounds(&mut vcx, "agents-tree").unwrap();
+    assert_eq!(
+        tree.size.width, panel.size.width,
+        "nothing is selected, so the list is full width"
+    );
     assert!(bounds(&mut vcx, "drill-name").is_none());
     for name in ["Tech", "Backend", "Migrations"] {
         click(&mut vcx, leak(format!("run-{}", latest(&p, name))));

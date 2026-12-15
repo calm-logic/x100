@@ -49,6 +49,10 @@ actions!(
 
 const CONTEXT: &str = "TextInput";
 
+pub(crate) fn takes_text(context: &gpui::KeyContext) -> bool {
+    context.contains(CONTEXT)
+}
+
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("backspace", Backspace, Some(CONTEXT)),

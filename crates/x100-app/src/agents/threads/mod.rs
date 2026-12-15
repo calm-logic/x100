@@ -136,6 +136,7 @@ pub struct ThreadPane {
 }
 
 impl gpui::EventEmitter<PaneEvent> for ThreadPane {}
+impl gpui::EventEmitter<super::Dismiss> for ThreadPane {}
 
 impl ThreadPane {
     pub fn lead(

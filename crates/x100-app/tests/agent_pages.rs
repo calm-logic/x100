@@ -2,113 +2,17 @@ mod common;
 
 use std::collections::BTreeSet;
 
+use common::open::{Open, settled};
 use common::*;
-use gpui::{Entity, VisualTestContext, WindowHandle};
-use x100_app::agents::{AgentsView, INDENT, ThreadPane};
+use x100_app::agents::INDENT;
 use x100_app::markdown::Ref;
-use x100_app::shell::Shell;
-use x100_app::side::{Entry, SidePanel};
-use x100_app::tabs::{MainPanel, Tab};
-use x100_client::Client;
+use x100_app::side::Entry;
+use x100_app::tabs::Tab;
 use x100_client::team_view::{RunNode, tree};
-use x100_core::fold::ProjectState;
-use x100_core::id::{AgentId, ProjectId};
+use x100_core::id::AgentId;
 use x100_core::message::Route;
 use x100_core::run::RunPurpose;
 use x100_core::thread::ThreadKey;
-
-const BRIEF: &str = "Launch Fernleaf\nA landing page for Fernleaf, a plant shop, with a waitlist.";
-
-struct Open {
-    run: Run,
-    client: Client,
-    project: ProjectId,
-    window: WindowHandle<Shell>,
-    vcx: VisualTestContext,
-}
-
-fn settled() -> Open {
-    let mut run = Run::start();
-    let client = run.client();
-    let project = run.fernleaf_project(&client);
-    run.rt
-        .block_on(client.send_chat(project, BRIEF, vec![], None))
-        .expect("the first message is sent");
-    run.settle(&client, project);
-    let (window, mut vcx) = run.open(client.clone());
-    pump_until(&mut vcx, "the main panel opens", |vcx| {
-        bounds(vcx, "agents-tree").is_some()
-    });
-    Open {
-        run,
-        client,
-        project,
-        window,
-        vcx,
-    }
-}
-
-impl Open {
-    fn state(&self) -> ProjectState {
-        self.client.project(self.project).expect("the project")
-    }
-
-    fn main(&self) -> Entity<MainPanel> {
-        self.vcx.read(|cx| {
-            self.window
-                .read(cx)
-                .unwrap()
-                .project(self.project)
-                .unwrap()
-                .main
-                .clone()
-        })
-    }
-
-    fn side(&self) -> Entity<SidePanel> {
-        self.vcx.read(|cx| {
-            self.window
-                .read(cx)
-                .unwrap()
-                .project(self.project)
-                .unwrap()
-                .side
-                .clone()
-        })
-    }
-
-    fn chat_pane(&self) -> Entity<ThreadPane> {
-        self.vcx.read(|cx| {
-            self.window
-                .read(cx)
-                .unwrap()
-                .project(self.project)
-                .unwrap()
-                .chat
-                .read(cx)
-                .thread()
-                .expect("the lead's chat")
-        })
-    }
-
-    fn agents(&self) -> Entity<AgentsView> {
-        let main = self.main();
-        self.vcx.read(|cx| main.read(cx).agents().clone())
-    }
-
-    fn open_agent(&mut self, agent: AgentId) {
-        let agents = self.agents();
-        agents.update(&mut self.vcx, |a, cx| a.open_agent(agent, cx));
-        pump_until(&mut self.vcx, "the agent's thread is drawn", |vcx| {
-            bounds(vcx, "thread-list-agent").is_some() && bounds(vcx, "thread-input").is_some()
-        });
-    }
-
-    fn stack(&self) -> Vec<Entry> {
-        let side = self.side();
-        self.vcx.read(|cx| side.read(cx).stack().to_vec())
-    }
-}
 
 fn row(node: &RunNode) -> &'static str {
     leak(format!("run-{}", node.run))
@@ -209,7 +113,7 @@ fn the_agents_tab_is_the_lineage_from_the_lead_named_by_task_and_a_collapsed_nod
         let b = bounds(&mut o.vcx, part).unwrap_or_else(|| panic!("{part}"));
         assert!(header.contains(&b.center()), "{part} {b:?} in {header:?}");
     }
-    let pane = o.vcx.read(|cx| agents.read(cx).pane()).unwrap();
+    let pane = o.vcx.read(|cx| agents.read(cx).pane(cx)).unwrap();
     let line = o.vcx.read(|cx| pane.read(cx).title_text(cx)).unwrap();
     assert!(line.starts_with(&worker.label), "{line}");
     for gone in [
@@ -409,7 +313,7 @@ fn a_run_or_agent_reference_in_a_thread_opens_that_runs_thread() {
     click(&mut o.vcx, "side-close");
     o.open_agent(product);
     let agents = o.agents();
-    let opened = o.vcx.read(|cx| agents.read(cx).pane()).unwrap();
+    let opened = o.vcx.read(|cx| agents.read(cx).pane(cx)).unwrap();
     opened.update(&mut o.vcx, |t, cx| t.follow_ref(Ref::Run(row.run.id), cx));
     pump(&mut o.vcx);
     assert_eq!(o.vcx.read(|cx| agents.read(cx).opened(cx)), Some(run));
@@ -523,7 +427,7 @@ fn a_workers_page_is_its_header_over_its_thread_with_its_task_linked_and_sends_t
             m.message.body == want && m.message.route == Route::BuilderToAgent { to: agent }
         })
     });
-    let pane = o.vcx.read(|cx| team.read(cx).pane()).unwrap();
+    let pane = o.vcx.read(|cx| team.read(cx).pane(cx)).unwrap();
     pump_until(
         &mut o.vcx,
         "the thread shows the delivered message",
@@ -550,7 +454,11 @@ fn a_workers_page_is_its_header_over_its_thread_with_its_task_linked_and_sends_t
                 if text.starts_with("A message from the builder.") && text.contains(want))),
         "the message reached the agent's run thread once delivered: {delivered:#?}"
     );
-    assert_eq!(o.vcx.read(|cx| team.read(cx).draft(cx)), "");
+    assert_eq!(
+        o.vcx
+            .read(|cx| team.read(cx).run().unwrap().read(cx).draft(cx)),
+        ""
+    );
 
     click(&mut o.vcx, "message-target");
     type_and_send(&mut o, "Is the audience named?");
@@ -678,7 +586,8 @@ fn a_message_aimed_at_a_task_the_agent_left_is_steering_not_lost() {
         .expect("another task");
     o.open_agent(agent);
     let team = o.agents();
-    team.update(&mut o.vcx, |t, cx| t.aim_at_task(Some(other), cx));
+    let run = o.vcx.read(|cx| team.read(cx).run().cloned()).unwrap();
+    run.update(&mut o.vcx, |r, cx| r.aim_at_task(Some(other), cx));
     type_and_send(&mut o, "Is the audience named?");
     let (client, project) = (o.client.clone(), o.project);
     pump_until(&mut o.vcx, "the message reached the agent", |_| {
@@ -687,8 +596,16 @@ fn a_message_aimed_at_a_task_the_agent_left_is_steering_not_lost() {
                 && m.message.route == Route::BuilderToAgent { to: agent }
         })
     });
-    assert_eq!(o.vcx.read(|cx| team.read(cx).task_target()), None);
-    assert_eq!(o.vcx.read(|cx| team.read(cx).draft(cx)), "");
+    assert_eq!(
+        o.vcx
+            .read(|cx| team.read(cx).run().unwrap().read(cx).task_target()),
+        None
+    );
+    assert_eq!(
+        o.vcx
+            .read(|cx| team.read(cx).run().unwrap().read(cx).draft(cx)),
+        ""
+    );
 }
 
 #[test]
@@ -743,7 +660,7 @@ fn a_task_row_opens_its_runs_thread_in_the_agents_tab_beside_the_tree() {
     );
     assert!(bounds(&mut o.vcx, leak(format!("run-{}", key.run))).is_some());
 
-    let pane = o.vcx.read(|cx| agents.read(cx).pane()).unwrap();
+    let pane = o.vcx.read(|cx| agents.read(cx).pane(cx)).unwrap();
     for lines in [-5., 5., -50.] {
         let at = bounds(&mut o.vcx, "thread-list-agent").unwrap().center();
         o.vcx.simulate_event(gpui::ScrollEvent {

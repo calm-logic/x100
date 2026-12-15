@@ -1,4 +1,5 @@
 mod raw;
+mod run;
 mod threads;
 
 use std::collections::BTreeSet;
@@ -14,6 +15,7 @@ use x100_core::id::{AgentId, ProjectId, RunId, TaskId};
 use x100_core::thread::ThreadKey;
 
 pub use raw::{RawShown, RawState};
+pub use run::{Drafts, RunView};
 pub use threads::{CardShown, Host, ItemShown, PaneEvent, ThreadPane};
 
 use crate::markdown::Ref;
@@ -29,43 +31,48 @@ pub enum AgentsEvent {
     OpenRef(Ref),
 }
 
+pub struct Dismiss;
+
 pub struct AgentsView {
     session: Entity<Session>,
     project: ProjectId,
     collapsed: BTreeSet<RunId>,
-    pane: Option<Entity<ThreadPane>>,
-    _pane_subscriptions: Vec<Subscription>,
-    input: Entity<crate::input::TextInput>,
-    sending: Option<crate::notice::Outcome>,
-    task_target: Option<TaskId>,
-    _subscriptions: Vec<Subscription>,
+    drafts: Entity<Drafts>,
+    run: Option<(Entity<RunView>, Vec<Subscription>)>,
+    _subscription: Subscription,
 }
 
 impl gpui::EventEmitter<AgentsEvent> for AgentsView {}
 
 impl AgentsView {
-    pub fn new(session: Entity<Session>, project: ProjectId, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        session: Entity<Session>,
+        project: ProjectId,
+        drafts: Entity<Drafts>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let subscription = cx.subscribe(&session, |this, _, event, cx| {
-            if let SessionEvent::Changed(change) = event {
-                this.changed(change, cx);
-            }
-        });
-        let input = cx.new(|cx| crate::input::TextInput::new("Message this agent", true, cx));
-        let submit = cx.subscribe(&input, |this, _, event, cx| {
-            if *event == crate::input::InputEvent::Submit {
-                this.send(cx);
+            let SessionEvent::Changed(change) = event else {
+                return;
+            };
+            let ours = match change {
+                Change::Project { project, changes } => {
+                    *project == this.project && changes.parts.contains(&ProjectPart::Team)
+                }
+                Change::Reset | Change::Daemon(_) => true,
+                Change::Connection { .. } => false,
+            };
+            if ours {
+                cx.notify();
             }
         });
         Self {
             session,
             project,
             collapsed: BTreeSet::new(),
-            pane: None,
-            _pane_subscriptions: Vec::new(),
-            input,
-            sending: None,
-            task_target: None,
-            _subscriptions: vec![subscription, submit],
+            drafts,
+            run: None,
+            _subscription: subscription,
         }
     }
 
@@ -84,29 +91,20 @@ impl AgentsView {
         cx.notify();
     }
 
-    pub fn pane(&self) -> Option<Entity<ThreadPane>> {
-        self.pane.clone()
+    pub fn run(&self) -> Option<&Entity<RunView>> {
+        self.run.as_ref().map(|(run, _)| run)
+    }
+
+    pub fn pane(&self, cx: &gpui::App) -> Option<Entity<ThreadPane>> {
+        self.run().map(|r| r.read(cx).pane().clone())
     }
 
     pub fn opened(&self, cx: &gpui::App) -> Option<ThreadKey> {
-        self.pane.as_ref().and_then(|p| p.read(cx).opened())
+        self.pane(cx)?.read(cx).opened()
     }
 
     pub fn focus(&self, cx: &gpui::App) -> Option<AgentId> {
-        self.pane.as_ref().map(|p| p.read(cx).agent())
-    }
-
-    pub fn draft(&self, cx: &gpui::App) -> String {
-        self.input.read(cx).text().to_owned()
-    }
-
-    pub fn task_target(&self) -> Option<TaskId> {
-        self.task_target
-    }
-
-    pub fn aim_at_task(&mut self, task: Option<TaskId>, cx: &mut Context<Self>) {
-        self.task_target = task;
-        cx.notify();
+        self.run().map(|r| r.read(cx).agent())
     }
 
     pub fn open_agent(&mut self, agent: AgentId, cx: &mut Context<Self>) {
@@ -122,22 +120,31 @@ impl AgentsView {
         if self.opened(cx).as_ref() == Some(&key) {
             return;
         }
-        let agent_changed = self.focus(cx) != Some(key.agent);
-        let pane =
-            cx.new(|cx| ThreadPane::run(self.session.clone(), self.project, key, Host::Agents, cx));
-        self._pane_subscriptions = vec![
-            cx.observe(&pane, |_, _, cx| cx.notify()),
-            cx.subscribe(&pane, |this, _, event: &PaneEvent, cx| {
+        let (session, project, drafts) = (self.session.clone(), self.project, self.drafts.clone());
+        let run = cx.new(|cx| RunView::new(session, project, key, Host::Agents, drafts, cx));
+        let subscriptions = vec![
+            cx.observe(&run, |_, _, cx| cx.notify()),
+            cx.subscribe(&run, |this, _, event: &PaneEvent, cx| {
                 this.pane_event(event, cx)
             }),
+            cx.subscribe(&run, |this, _, _: &Dismiss, cx| this.close_run(cx)),
         ];
-        self.pane = Some(pane);
-        if agent_changed {
-            self.task_target = None;
-            self.sending = None;
-            self.input.update(cx, |i, cx| i.set_text("", cx));
-        }
+        self.run = Some((run, subscriptions));
         cx.notify();
+    }
+
+    pub fn close_run(&mut self, cx: &mut Context<Self>) {
+        self.run = None;
+        cx.notify();
+    }
+
+    pub fn escape(&mut self, typing: bool, window: &Window, cx: &mut Context<Self>) {
+        let Some(run) = self.run() else { return };
+        let run = run.read(cx);
+        if run.is_writing(window, cx) || (typing && !run.has_focus(window, cx)) {
+            return;
+        }
+        self.close_run(cx);
     }
 
     fn pane_event(&mut self, event: &PaneEvent, cx: &mut Context<Self>) {
@@ -146,28 +153,6 @@ impl AgentsView {
             PaneEvent::OpenTask(task) => cx.emit(AgentsEvent::OpenTask(*task)),
             PaneEvent::OpenRef(found) => cx.emit(AgentsEvent::OpenRef(*found)),
         }
-    }
-
-    fn changed(&mut self, change: &Change, cx: &mut Context<Self>) {
-        let ours = match change {
-            Change::Project { project, changes } => {
-                *project == self.project && changes.parts.contains(&ProjectPart::Team)
-            }
-            Change::Reset | Change::Daemon(_) => true,
-            Change::Connection { .. } => false,
-        };
-        if !ours {
-            return;
-        }
-        if let Some(agent) = self.focus(cx) {
-            let current = self
-                .state(cx, |p| p.current_task(agent).map(|r| r.task.id))
-                .flatten();
-            if self.task_target.is_some_and(|t| Some(t) != current) {
-                self.task_target = None;
-            }
-        }
-        cx.notify();
     }
 
     fn tree(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -186,13 +171,17 @@ impl AgentsView {
         div()
             .id("agents-tree")
             .debug_selector(|| "agents-tree".into())
-            .flex_none()
-            .w(px(TREE_WIDTH))
             .h_full()
             .py(px(6.))
-            .border_r_1()
-            .border_color(theme::line())
             .overflow_y_scroll()
+            .map(|d| match opened {
+                Some(_) => d
+                    .flex_none()
+                    .w(px(TREE_WIDTH))
+                    .border_r_1()
+                    .border_color(theme::line()),
+                None => d.flex_1().min_w_0(),
+            })
             .children(
                 nodes
                     .into_iter()
@@ -287,103 +276,17 @@ impl AgentsView {
             )
             .into_any_element()
     }
-
-    fn send(&mut self, cx: &mut Context<Self>) {
-        let Some(agent) = self.focus(cx) else { return };
-        let body = self.input.read(cx).text().to_owned();
-        if body.trim().is_empty() || self.sending == Some(crate::notice::Outcome::Working) {
-            return;
-        }
-        let project = self.project;
-        let client = self.session.read(cx).client().clone();
-        let current = self
-            .state(cx, |p| p.current_task(agent).map(|r| r.task.id))
-            .flatten();
-        let target = self.task_target.filter(|t| Some(*t) == current);
-        self.task_target = target;
-        let draft = body.clone();
-        self.sending = Some(crate::notice::Outcome::Working);
-        crate::notice::run(
-            cx,
-            async move {
-                if let Some(task) = target {
-                    client
-                        .comment(project, x100_core::comment::Target::Task(task), body, None)
-                        .await
-                        .map(|_| ())
-                } else {
-                    client.steer(project, agent, body, vec![]).await
-                }
-            },
-            move |this, result, cx| {
-                if this.focus(cx) == Some(agent) {
-                    if result.is_ok() && this.input.read(cx).text() == draft {
-                        this.input.update(cx, |i, cx| i.set_text("", cx));
-                    }
-                    this.sending = result.err();
-                    cx.notify();
-                }
-            },
-        );
-        cx.notify();
-    }
-
-    fn detail(&self, pane: Entity<ThreadPane>, cx: &mut Context<Self>) -> AnyElement {
-        let agent = pane.read(cx).agent();
-        let task_id = self
-            .state(cx, |p| p.current_task(agent).map(|t| t.task.id))
-            .flatten();
-        div()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .flex()
-            .flex_col()
-            .child(div().flex_1().min_h_0().child(pane))
-            .children(task_id.map(|id| {
-                widgets::clickable("message-target")
-                    .debug_selector(|| "message-target".into())
-                    .px(px(16.))
-                    .py(px(4.))
-                    .child(if self.task_target == Some(id) {
-                        "To current task ▾"
-                    } else {
-                        "To agent ▾"
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.task_target = (this.task_target != Some(id)).then_some(id);
-                        cx.notify();
-                    }))
-            }))
-            .child(crate::thread::composer(
-                &self.input,
-                self.sending.as_ref(),
-                "Send",
-                cx.listener(|this, _, _, cx| this.send(cx)),
-            ))
-            .into_any_element()
-    }
 }
 
 impl Render for AgentsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let tree = self.tree(cx);
-        let detail = match self.pane.clone() {
-            Some(pane) => self.detail(pane, cx),
-            None => div()
-                .debug_selector(|| "agents-hint".into())
-                .flex_1()
-                .p(px(16.))
-                .text_size(px(theme::SMALL))
-                .text_color(theme::dim())
-                .child("Select a run to read its thread.")
-                .into_any_element(),
-        };
+        let run = self.run().cloned();
+        let detail = run.map(|run| div().flex_1().min_w_0().h_full().child(run));
         div()
             .id("agents")
             .size_full()
             .flex()
-            .child(tree)
-            .child(detail)
+            .child(self.tree(cx))
+            .children(detail)
     }
 }

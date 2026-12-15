@@ -10,7 +10,7 @@ use x100_client::spec_files::SpecFiles;
 use x100_core::fold::ProjectPart;
 use x100_core::id::ProjectId;
 
-use crate::agents::{AgentsEvent, AgentsView};
+use crate::agents::{AgentsEvent, AgentsView, Drafts};
 use crate::budget::BudgetTab;
 use crate::infra::{self, InfraView};
 use crate::log::LogView;
@@ -131,7 +131,7 @@ pub struct MainPanel {
     spec_waiting: Option<x100_core::spec::SpecLink>,
     spec_notice: Option<crate::notice::Outcome>,
     _spec_read: Option<gpui::Task<()>>,
-    _subscription: Subscription,
+    _subscriptions: [Subscription; 2],
 }
 
 impl MainPanel {
@@ -144,7 +144,9 @@ impl MainPanel {
             }
             _ => {}
         });
-        let agents = cx.new(|cx| AgentsView::new(session.clone(), project, cx));
+        let drafts = cx.new(|_| Drafts::default());
+        let agents = cx.new(|cx| AgentsView::new(session.clone(), project, drafts, cx));
+        let keys = cx.observe_keystrokes(Self::pressed);
         let agents_sub = cx.subscribe(&agents, |this, _, event: &AgentsEvent, cx| match event {
             AgentsEvent::OpenTask(task) => this.open_task(*task, cx),
             AgentsEvent::OpenRef(found) => this.open_ref(*found, cx),
@@ -162,10 +164,30 @@ impl MainPanel {
             spec_waiting: None,
             spec_notice: None,
             _spec_read: None,
-            _subscription: subscription,
+            _subscriptions: [subscription, keys],
         };
         panel.read_spec_files(cx);
         panel
+    }
+
+    fn pressed(
+        &mut self,
+        event: &gpui::KeystrokeEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let session = self.session.read(cx);
+        let drawn = session.selected() == Some(self.project)
+            && !session.settings_open()
+            && !session.choosing_project
+            && session.lightbox().is_none();
+        if !drawn || event.keystroke.modifiers.modified() || event.keystroke.key != "escape" {
+            return;
+        }
+        if self.open == Tab::Agents {
+            let typing = event.context_stack.iter().any(crate::input::takes_text);
+            self.agents.update(cx, |a, cx| a.escape(typing, window, cx));
+        }
     }
 
     fn read_spec_files(&mut self, cx: &mut Context<Self>) {

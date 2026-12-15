@@ -50,7 +50,7 @@ fn role(p: &ProjectState, name: &str) -> AgentId {
 }
 
 fn pane(vcx: &VisualTestContext, team: &Entity<AgentsView>) -> Entity<ThreadPane> {
-    vcx.read(|cx| team.read(cx).pane())
+    vcx.read(|cx| team.read(cx).pane(cx))
         .expect("the agent's thread is shown")
 }
 
@@ -423,7 +423,7 @@ fn a_tasks_discussion_lists_its_runs_and_one_opens_that_runs_thread_on_its_agent
         |vcx| {
             vcx.read(|cx| {
                 team.read(cx)
-                    .pane()
+                    .pane(cx)
                     .is_some_and(|p| p.read(cx).agent() == migrations)
             }) && bounds(vcx, "thread-header").is_some()
         },

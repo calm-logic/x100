@@ -790,7 +790,7 @@ fn an_approval_names_its_time_and_the_open_in_chat_link_of_a_held_row_in_an_agen
         main.read(cx)
             .agents()
             .read(cx)
-            .pane()
+            .pane(cx)
             .expect("the lead's thread is open")
     });
     let held_row = |vcx: &VisualTestContext| -> Option<usize> {
@@ -1013,6 +1013,6 @@ fn the_thread_link_opens_the_agents_run_in_the_agents_tab() {
     pump_until(&mut o.vcx, "the Agents tab opens", |vcx| {
         vcx.read(|cx| main.read(cx).open_tab() == Tab::Agents)
     });
-    let pane = o.vcx.read(|cx| main.read(cx).agents().read(cx).pane());
+    let pane = o.vcx.read(|cx| main.read(cx).agents().read(cx).pane(cx));
     assert!(pane.is_some(), "the lead's thread is open");
 }

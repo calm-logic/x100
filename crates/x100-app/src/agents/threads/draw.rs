@@ -29,6 +29,31 @@ impl ThreadPane {
         })
     }
 
+    fn dismiss(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        (self.host == Host::Agents).then(|| {
+            widgets::icon_button("run-dismiss", "Back to every run", false)
+                .debug_selector(|| "run-dismiss".into())
+                .size(px(20.))
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(crate::agents::Dismiss)))
+                .child("\u{2715}")
+                .into_any_element()
+        })
+    }
+
+    fn untitled(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let dismiss = self.dismiss(cx)?;
+        Some(
+            div()
+                .flex_none()
+                .flex()
+                .justify_end()
+                .px(px(16.))
+                .py(px(8.))
+                .child(dismiss)
+                .into_any_element(),
+        )
+    }
+
     fn title(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let key = self.shown_key(cx)?;
         let info = self.controller.info(&key)?;
@@ -103,7 +128,8 @@ impl ThreadPane {
                         }))
                         .child(crate::chat::icons::drawn(TERMINAL, 15.)),
                 )
-            });
+            })
+            .children(self.dismiss(cx));
         Some(
             div()
                 .flex_none()
@@ -117,7 +143,7 @@ impl ThreadPane {
                         .px(px(16.))
                         .py(px(4.))
                         .text_size(px(theme::TINY))
-                        .text_color(theme::ask())
+                        .text_color(theme::muted())
                         .child(select::label(why))
                 }))
                 .into_any_element(),
@@ -485,7 +511,7 @@ impl ThreadPane {
                                 div()
                                     .pl(px(16.))
                                     .text_size(px(theme::TINY))
-                                    .text_color(theme::ask())
+                                    .text_color(theme::muted())
                                     .child(select::label(format!("Partial: {why}")))
                             })),
                     )
@@ -898,7 +924,7 @@ impl Render for ThreadPane {
             .flex_col()
             .bg(theme::bg())
             .overflow_hidden()
-            .children(self.title(cx))
+            .children(self.title(cx).or_else(|| self.untitled(cx)))
             .children(
                 self.controller
                     .history_error()
