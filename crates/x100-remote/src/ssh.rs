@@ -382,11 +382,11 @@ impl Ssh {
     }
 
     async fn resolved(&self, address: &Address) -> Result<Place, KeyError> {
-        let mut line: Vec<OsString> = vec!["-G".into()];
+        let mut line = Vec::new();
         let config = self.config().map_err(|e| ssh_said(e.to_string()))?;
         line.extend(options::config_arguments(&config));
         line.extend(options::address_arguments(address));
-        let said = self.output(&self.programs.ssh, line).await?;
+        let said = self.ask_ssh_itself(line).await?;
         let value = |name: &str| {
             said.stdout
                 .lines()
@@ -407,11 +407,10 @@ impl Ssh {
     }
 
     async fn ssh_knows_gssapi_key_exchange(&self) -> Result<bool, Unreachable> {
-        let mut line: Vec<OsString> = vec!["-G".into()];
-        line.extend(options::config_arguments(Path::new("/dev/null")));
+        let mut line = options::config_arguments(Path::new("/dev/null"));
         line.extend(options::pin(options::NO_GSSAPI_KEY_EXCHANGE));
         line.extend(["--".into(), "x100".into()]);
-        let said = self.output(&self.programs.ssh, line).await?;
+        let said = self.ask_ssh_itself(line).await?;
         options::knows_gssapi_key_exchange(&said.stdout, &said.stderr).ok_or_else(|| {
             ssh_said(format!(
                 "x100 could not find out whether `ssh` can skip the machine's host key: {}",
@@ -449,6 +448,19 @@ impl Ssh {
             }
             reason => reason,
         }
+    }
+
+    async fn ask_ssh_itself(&self, line: Vec<OsString>) -> Result<Said, Unreachable> {
+        let ssh = &self.programs.ssh;
+        let answer = self.output(ssh, [OsString::from("-G")].into_iter().chain(line));
+        answer.await.map_err(|reason| match reason {
+            Unreachable::TimedOut => ssh_said(format!(
+                "`{} -G`, which only reads the SSH config on this computer, did not end within {} s",
+                ssh.display(),
+                START.as_secs()
+            )),
+            reason => reason,
+        })
     }
 
     async fn output(

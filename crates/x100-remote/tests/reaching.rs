@@ -353,3 +353,29 @@ async fn no_call_is_made_unless_ssh_is_known_to_ask_for_the_host_key() {
     );
     assert_eq!(desk.standin.calls(), calls);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_ssh_that_hangs_before_it_asks_anyone_is_not_blamed_on_the_machine() {
+    let desk = Desk::new();
+    let target = confirmed(&desk.ssh, mini()).await;
+    desk.standin.behave(Behaviour::HangsHere);
+    let refused = command("touch ran");
+    let (probed, scanned, ran) = tokio::join!(
+        desk.ssh.probe(&target),
+        desk.ssh.scan(&target.address),
+        run(&desk.ssh, &target, &refused),
+    );
+    let Err(KeyError::Unreachable(scanned)) = scanned else {
+        panic!("{scanned:?}");
+    };
+    let Err(RunError::NotRun(NotRun::Unreachable(ran))) = ran else {
+        panic!("{ran:?}");
+    };
+    for reason in [probed.unwrap_err(), scanned, ran] {
+        let words = reason.to_string();
+        assert!(!words.contains("machine did not answer"), "{words}");
+        assert!(words.contains("bin/ssh -G"), "{words}");
+        assert!(words.contains("on this computer"), "{words}");
+    }
+    assert!(!desk.standin.home().join("ran").exists());
+}

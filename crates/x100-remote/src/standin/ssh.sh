@@ -50,6 +50,7 @@ done
 
 knows_kerberos=$(cat "$state/kerberos")
 if [ "$resolve" = yes ]; then
+  [ "$(cat "$state/behaviour")" = hangs-here ] && exec sleep 600
   case $options$knows_kerberos in
     *"|GSSAPIKeyExchange=no|known") echo "gssapikeyexchange no" ;;
     *"|GSSAPIKeyExchange=no|unknown")
