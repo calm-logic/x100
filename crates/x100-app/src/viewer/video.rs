@@ -3,29 +3,35 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use gpui::{Context, Window, canvas, div, prelude::*};
-use x100_preview::{Command, Helper, Rect};
+use gpui::{App, Context, Entity, Subscription, Window, div, prelude::*};
+use x100_preview::Pages;
 
-use crate::preview::PageHelper;
+use crate::web::{PageHelper, PageView};
 
 struct MediaServer {
     addr: SocketAddr,
+    secret: String,
     stop: Arc<AtomicBool>,
 }
 
 impl MediaServer {
     fn start(media_type: String, bytes: Arc<Vec<u8>>) -> Option<Self> {
+        let mut secret = [0u8; 16];
+        getrandom::fill(&mut secret).ok()?;
+        let secret: String = secret.iter().map(|b| format!("{b:02x}")).collect();
         let listener = TcpListener::bind("127.0.0.1:0").ok()?;
         let addr = listener.local_addr().ok()?;
         let _ = listener.set_nonblocking(true);
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
+        let key = secret.clone();
         std::thread::spawn(move || {
             while !flag.load(Ordering::Relaxed) {
                 match listener.accept() {
                     Ok((stream, _)) => {
                         let (bytes, media_type) = (bytes.clone(), media_type.clone());
-                        std::thread::spawn(move || serve(stream, &media_type, &bytes));
+                        let key = key.clone();
+                        std::thread::spawn(move || serve(stream, &key, &media_type, &bytes));
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                         std::thread::sleep(std::time::Duration::from_millis(20));
@@ -34,11 +40,11 @@ impl MediaServer {
                 }
             }
         });
-        Some(Self { addr, stop })
+        Some(Self { addr, secret, stop })
     }
 
     fn url(&self) -> String {
-        format!("http://{}/player", self.addr)
+        format!("http://{}/{}/player", self.addr, self.secret)
     }
 }
 
@@ -49,7 +55,7 @@ impl Drop for MediaServer {
     }
 }
 
-fn serve(mut stream: TcpStream, media_type: &str, bytes: &[u8]) {
+fn serve(mut stream: TcpStream, secret: &str, media_type: &str, bytes: &[u8]) {
     let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
     let mut buf = [0u8; 4096];
     let Ok(n) = stream.read(&mut buf) else {
@@ -61,14 +67,15 @@ fn serve(mut stream: TcpStream, media_type: &str, bytes: &[u8]) {
     let mut parts = first.split_whitespace();
     let method = parts.next().unwrap_or("GET");
     let path = parts.next().unwrap_or("/");
-    if path == "/player" || path == "/" {
+    let asked = path.strip_prefix('/').and_then(|p| p.strip_prefix(secret));
+    if asked == Some("/player") {
         let html = format!(
             "<!doctype html><html><head><meta charset=\"utf-8\"><style>\
              html,body{{margin:0;width:100%;height:100%;background:#09090b;display:flex;\
              align-items:center;justify-content:center;overflow:hidden;}}\
              video{{max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain;\
              outline:none;background:#09090b;}}</style></head><body>\
-             <video controls autoplay playsinline src=\"/media\" type=\"{media_type}\"></video>\
+             <video controls autoplay playsinline src=\"media\" type=\"{media_type}\"></video>\
              </body></html>"
         );
         let head = format!(
@@ -82,7 +89,7 @@ fn serve(mut stream: TcpStream, media_type: &str, bytes: &[u8]) {
         }
         return;
     }
-    if path != "/media" {
+    if asked != Some("/media") {
         let _ = stream
             .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
         return;
@@ -145,122 +152,59 @@ fn parse_range(header: &str, total: usize) -> Option<(usize, usize)> {
 }
 
 pub struct VideoPlayer {
-    media_type: String,
-    bytes: Arc<Vec<u8>>,
-    server: Option<MediaServer>,
-    helper: Option<Helper>,
-    placed: Option<Rect>,
-    failed: bool,
+    _server: MediaServer,
+    page: Entity<PageView>,
+    _seen: Subscription,
 }
 
 impl VideoPlayer {
-    pub fn new(media_type: String, bytes: Vec<u8>) -> Self {
-        Self {
-            media_type,
-            bytes: Arc::new(bytes),
-            server: None,
-            helper: None,
-            placed: None,
-            failed: false,
-        }
+    pub fn open(media_type: String, bytes: Vec<u8>, cx: &mut App) -> Option<Entity<Self>> {
+        let server = MediaServer::start(media_type, Arc::new(bytes))?;
+        let page = cx.new(|_| PageView::new(server.url(), Pages::Document).above_all());
+        Some(cx.new(|cx| Self {
+            _server: server,
+            _seen: cx.observe(&page, |_, _, cx| cx.notify()),
+            page,
+        }))
     }
 
-    pub fn is_embedded(&self, cx: &gpui::App) -> bool {
-        cx.try_global::<PageHelper>().is_some() && !self.failed
-    }
-
-    fn start(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let Ok((program, parent)) = crate::preview::embedder(window, cx) else {
-            self.failed = true;
-            cx.notify();
-            return;
-        };
-        let Some(server) = MediaServer::start(self.media_type.clone(), self.bytes.clone()) else {
-            self.failed = true;
-            cx.notify();
-            return;
-        };
-        let url = server.url();
-        match Helper::start(&program, parent, |_| {}) {
-            Ok(mut helper) => {
-                if let Err(e) = helper.send(&Command::Load { url }) {
-                    log::warn!("the preview helper did not take the video: {e}");
-                }
-                self.server = Some(server);
-                self.helper = Some(helper);
-            }
-            Err(e) => {
-                log::warn!(
-                    "the preview helper {} did not start: {e}",
-                    program.display()
-                );
-                self.failed = true;
-                cx.notify();
-            }
-        }
-    }
-
-    pub fn hide(&mut self) {
-        if let Some(helper) = &mut self.helper {
-            let _ = helper.send(&Command::Hide);
-        }
-        self.placed = None;
-    }
-
-    fn place(&mut self, rect: Rect) {
-        if self.placed == Some(rect) {
-            return;
-        }
-        if let Some(helper) = &mut self.helper {
-            let _ = helper.send(&Command::Place(rect));
-            self.placed = Some(rect);
-        }
-    }
-}
-
-impl Drop for VideoPlayer {
-    fn drop(&mut self) {
-        self.hide();
+    pub fn is_embedded(&self, cx: &App) -> bool {
+        cx.try_global::<PageHelper>().is_some() && !self.page.read(cx).is_unable()
     }
 }
 
 impl Render for VideoPlayer {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.helper.is_none() && !self.failed {
-            self.start(window, cx);
-        }
-        let this = cx.entity().downgrade();
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
             .debug_selector(|| "lightbox-video-web".into())
             .size_full()
-            .relative()
             .bg(gpui::rgb(0x09090b))
-            .child(
-                canvas(
-                    move |bounds, window, cx| {
-                        let scale = window.scale_factor();
-                        let device = |p: gpui::Pixels| (f32::from(p) * scale).round();
-                        let rect = Rect {
-                            x: device(bounds.origin.x) as i32,
-                            y: device(bounds.origin.y) as i32,
-                            width: device(bounds.size.width) as u32,
-                            height: device(bounds.size.height) as u32,
-                        };
-                        let _ = this.update(cx, |v, _| v.place(rect));
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
-            )
+            .child(self.page.clone())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ask(server: &MediaServer, path: &str) -> String {
+        let mut stream = TcpStream::connect(server.addr).unwrap();
+        write!(stream, "GET {path} HTTP/1.1\r\n\r\n").unwrap();
+        let mut said = String::new();
+        stream.read_to_string(&mut said).unwrap();
+        said
+    }
+
+    #[test]
+    fn a_video_is_served_only_to_who_knows_its_address() {
+        let server = MediaServer::start("video/mp4".into(), Arc::new(b"moving".to_vec())).unwrap();
+        let own = format!("/{}", server.secret);
+        assert!(ask(&server, &format!("{own}/player")).contains("<video"));
+        assert!(ask(&server, &format!("{own}/media")).ends_with("moving"));
+        for path in ["/", "/player", "/media", "/0/media", &own] {
+            assert!(ask(&server, path).starts_with("HTTP/1.1 404"), "{path}");
+        }
+    }
 
     #[test]
     fn byte_ranges_parse_closed_open_and_suffix_forms() {

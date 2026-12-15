@@ -1,6 +1,7 @@
 mod bar;
 pub mod item;
 mod keys;
+mod pages;
 pub mod saved;
 mod specs;
 pub mod strip;
@@ -22,7 +23,6 @@ use x100_core::thread::ThreadKey;
 use crate::agents::{AgentsView, Drafts};
 use crate::found::FileTarget;
 use crate::markdown::{OnRef, Ref};
-use crate::preview::PreviewView;
 use crate::session::{Session, SessionEvent};
 use crate::theme;
 use crate::viewer::FileView;
@@ -100,6 +100,7 @@ pub enum Open {
         heading: Option<String>,
     },
     Discussion(FileId),
+    Page(String),
     Ref(Ref),
 }
 
@@ -127,6 +128,11 @@ pub fn opens_refs<V: EventEmitter<Open>>(cx: &Context<V>) -> OnRef {
         let _ = view.update(cx, |_, cx| cx.emit(Open::Ref(found)));
     })
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Opened;
+
+impl EventEmitter<Opened> for MainPanel {}
 
 pub struct MainPanel {
     session: Entity<Session>,
@@ -263,7 +269,9 @@ impl MainPanel {
 
     pub fn follow(&mut self, open: Open, cx: &mut Context<Self>) {
         self.leave();
+        cx.emit(Opened);
         match open {
+            Open::Page(url) => self.open_page(url, cx),
             Open::Tab(tab) => self.show(TabId::Core(tab), cx),
             Open::Task(task) => self.open_item(Item::Task(task), cx),
             Open::Review(task) => self.open_item(Item::Review(task), cx),
@@ -328,9 +336,6 @@ impl MainPanel {
     fn settle(&mut self, cx: &mut Context<Self>) {
         let shown = self.strip.shown();
         if shown != self.drawn {
-            if let Some(before) = self.drawn {
-                self.hide(before, cx);
-            }
             self.drawn = shown;
             self.reveal_shown();
         }
@@ -357,25 +362,11 @@ impl MainPanel {
         let Some(titles) = self.state(cx, |p| item::titles(&items, p)) else {
             return;
         };
-        let titles: HashMap<TabId, Title> = ids.into_iter().zip(titles).collect();
+        let mut titles: HashMap<TabId, Title> = ids.into_iter().zip(titles).collect();
+        self.name_pages(&mut titles, cx);
         if titles != self.titles {
             self.titles = titles;
             cx.notify();
-        }
-    }
-
-    pub fn hidden(&mut self, cx: &mut Context<Self>) {
-        if let Some(shown) = self.strip.shown() {
-            self.hide(shown, cx);
-        }
-    }
-
-    fn hide(&mut self, id: TabId, cx: &mut Context<Self>) {
-        if let Some(preview) = self.held::<PreviewView>(id) {
-            preview.update(cx, |p, _| p.hide());
-        }
-        if let Some(file) = self.held::<FileView>(id) {
-            file.update(cx, |f, cx| f.hide(cx));
         }
     }
 

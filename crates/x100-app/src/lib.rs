@@ -29,6 +29,7 @@ pub mod term;
 pub mod theme;
 pub mod thread;
 pub mod viewer;
+pub mod web;
 pub mod widgets;
 pub mod zoom;
 pub use x100_client::words;
@@ -62,7 +63,7 @@ pub fn init(cx: &mut App) {
     input::bind_keys(cx);
     zoom::init(cx);
     cx.set_global(platform::FileDialog::here());
-    if let Some(helper) = preview::PageHelper::here() {
+    if let Some(helper) = web::PageHelper::here() {
         cx.set_global(helper);
     }
 }

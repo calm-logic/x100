@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 #[path = "../../../x100-sandbox/tests/common/available.rs"]
 pub mod available;
+pub mod helper;
 pub mod open;
 
 #[path = "../../../x100-sandbox/tests/common/program.rs"]

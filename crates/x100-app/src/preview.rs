@@ -1,68 +1,18 @@
 use std::path::{Path, PathBuf};
 
 use crate::zoom::px;
-use gpui::{
-    App, Context, DispatchPhase, Entity, Global, MouseDownEvent, SharedString, Subscription, Task,
-    Window, canvas, div, prelude::*,
-};
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use gpui::{Context, Entity, EventEmitter, Subscription, Task, Window, div, prelude::*};
 use x100_client::Change;
 use x100_core::environment::{Environment, EnvironmentKind};
 use x100_core::fold::ProjectPart;
 use x100_core::id::ProjectId;
 use x100_core::process::PreviewCommand;
-use x100_preview::{Command, Event, Helper, Page, Rect};
+use x100_preview::Pages;
 
 use crate::session::{Session, SessionEvent};
+use crate::tabs::Open;
+use crate::web::{self, PageView};
 use crate::{theme, widgets};
-
-pub struct PageHelper {
-    pub program: PathBuf,
-    pub window: Option<u64>,
-}
-
-impl Global for PageHelper {}
-
-impl PageHelper {
-    pub fn here() -> Option<Self> {
-        let program = match std::env::var_os("X100_PREVIEW_HELPER") {
-            Some(path) => PathBuf::from(path),
-            None => {
-                let name = format!("x100-preview{}", std::env::consts::EXE_SUFFIX);
-                std::env::current_exe().ok()?.parent()?.join(name)
-            }
-        };
-        program.is_file().then_some(Self {
-            program,
-            window: None,
-        })
-    }
-}
-
-const NOT_EMBEDDABLE: &str =
-    "Showing the page in this panel works on Windows and on Linux under X11.";
-const NO_HELPER: &str =
-    "To show the page in this panel, install the preview helper, x100-preview, beside the app.";
-
-pub(crate) fn embedder(window: &Window, cx: &App) -> Result<(PathBuf, u64), &'static str> {
-    let helper = cx.try_global::<PageHelper>();
-    let id = helper
-        .and_then(|h| h.window)
-        .or_else(|| native_window(window))
-        .ok_or(NOT_EMBEDDABLE)?;
-    let helper = helper.ok_or(NO_HELPER)?;
-    Ok((helper.program.clone(), id))
-}
-
-fn native_window(window: &Window) -> Option<u64> {
-    match HasWindowHandle::window_handle(window).ok()?.as_raw() {
-        RawWindowHandle::Xcb(h) => Some(h.window.get().into()),
-        #[allow(clippy::useless_conversion)]
-        RawWindowHandle::Xlib(h) => Some(h.window.into()),
-        RawWindowHandle::Win32(h) => Some(h.hwnd.get() as usize as u64),
-        _ => None,
-    }
-}
 
 const STATIC_PAGES: [&str; 4] = [
     "index.html",
@@ -82,28 +32,13 @@ fn file_url(path: &Path) -> Option<String> {
     url::Url::from_file_path(path).ok().map(String::from)
 }
 
-enum Shown {
-    Off,
-    On(Live),
-    Ended,
+struct Page {
+    wanted: String,
+    view: Entity<PageView>,
+    _opens: Subscription,
 }
 
-struct Live {
-    helper: Helper,
-    url: String,
-    page: Option<Page>,
-    focused: bool,
-    placed: Option<Rect>,
-    _events: Task<()>,
-}
-
-impl Live {
-    fn send(&mut self, command: Command) {
-        if let Err(e) = self.helper.send(&command) {
-            log::warn!("the preview helper did not take {command:?}: {e}");
-        }
-    }
-}
+impl EventEmitter<Open> for PreviewView {}
 
 pub struct PreviewView {
     session: Entity<Session>,
@@ -117,7 +52,7 @@ pub struct PreviewView {
     static_build: Option<PathBuf>,
     static_opened: bool,
     environments: Vec<Environment>,
-    shown: Shown,
+    page: Option<Page>,
     _subscription: Subscription,
 }
 
@@ -147,7 +82,7 @@ impl PreviewView {
             static_build: None,
             static_opened: false,
             environments: Vec::new(),
-            shown: Shown::Off,
+            page: None,
             _subscription: subscription,
         };
         view.refresh(cx);
@@ -162,19 +97,38 @@ impl PreviewView {
         self.static_build.as_deref()
     }
 
-    pub fn page(&self) -> Option<&Page> {
-        match &self.shown {
-            Shown::On(live) => live.page.as_ref(),
-            _ => None,
+    pub fn page(&self) -> Option<&Entity<PageView>> {
+        self.page.as_ref().map(|page| &page.view)
+    }
+
+    pub fn go(&mut self, address: String, cx: &mut Context<Self>) {
+        self.follow_wanted(cx);
+        let Some(page) = &self.page else { return };
+        page.view.update(cx, |page, cx| {
+            if !web::is_same_page(page.address(), &address) {
+                page.load(address, cx);
+            }
+        });
+    }
+
+    fn follow_wanted(&mut self, cx: &mut Context<Self>) {
+        let Some(wanted) = self.wanted() else {
+            self.page = None;
+            return;
+        };
+        if self.page.as_ref().is_some_and(|page| page.wanted == wanted) {
+            return;
         }
-    }
-
-    pub fn has_focus(&self) -> bool {
-        matches!(&self.shown, Shown::On(live) if live.focused)
-    }
-
-    pub fn showing(&self) -> bool {
-        matches!(self.shown, Shown::On(_))
+        let pages = match self.address {
+            Some(_) => Pages::Web,
+            None => Pages::Document,
+        };
+        let view = cx.new(|_| PageView::new(wanted.clone(), pages));
+        self.page = Some(Page {
+            wanted,
+            _opens: web::passes_on(&view, cx),
+            view,
+        });
     }
 
     fn wanted(&self) -> Option<String> {
@@ -223,14 +177,7 @@ impl PreviewView {
         self.address = address;
         self.preview_command = preview_command;
         self.static_build = static_build;
-        match (self.wanted(), &mut self.shown) {
-            (None, _) | (Some(_), Shown::Ended) => self.shown = Shown::Off,
-            (Some(url), Shown::On(live)) if live.url != url => {
-                live.send(Command::Load { url: url.clone() });
-                live.url = url;
-            }
-            _ => {}
-        }
+        self.follow_wanted(cx);
         cx.notify();
     }
 
@@ -257,274 +204,45 @@ impl PreviewView {
         cx.notify();
     }
 
-    fn start(&mut self, url: String, window: &Window, cx: &mut Context<Self>) {
-        let Ok((program, parent)) = embedder(window, cx) else {
-            return;
-        };
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let helper = match Helper::start(&program, parent, move |e| {
-            let _ = tx.send(e);
-        }) {
-            Ok(helper) => helper,
-            Err(e) => {
-                log::warn!(
-                    "the preview helper {} did not start: {e}",
-                    program.display()
-                );
-                self.shown = Shown::Ended;
-                return;
-            }
-        };
-        let events = cx.spawn(async move |this, cx| {
-            while let Some(event) = rx.recv().await {
-                let ended = event.is_none();
-                if this.update(cx, |v, cx| v.heard(event, cx)).is_err() || ended {
-                    return;
-                }
-            }
-        });
-        let mut live = Live {
-            helper,
-            url: url.clone(),
-            page: None,
-            focused: false,
-            placed: None,
-            _events: events,
-        };
-        live.send(Command::Load { url });
-        self.shown = Shown::On(live);
-    }
-
-    fn heard(&mut self, event: Option<Event>, cx: &mut Context<Self>) {
-        let Shown::On(live) = &mut self.shown else {
-            return;
-        };
-        match event {
-            Some(Event::Page(page)) => live.page = Some(page),
-            Some(Event::Focused) => live.focused = true,
-            None => self.shown = Shown::Ended,
-        }
-        cx.notify();
-    }
-
-    fn place(&mut self, rect: Rect) {
-        if let Shown::On(live) = &mut self.shown
-            && live.placed != Some(rect)
-        {
-            live.send(Command::Place(rect));
-            live.placed = Some(rect);
-        }
-    }
-
-    pub fn hide(&mut self) {
-        if let Shown::On(live) = &mut self.shown
-            && live.placed.take().is_some()
-        {
-            live.send(Command::Hide);
-        }
-    }
-
-    fn blur(&mut self) {
-        if let Shown::On(live) = &mut self.shown
-            && live.focused
-        {
-            live.send(Command::Blur);
-            live.focused = false;
-        }
-    }
-
-    fn send(&mut self, command: Command) {
-        if let Shown::On(live) = &mut self.shown {
-            live.send(command);
-        }
-    }
-
-    pub fn open_in_browser(&self, cx: &mut Context<Self>) {
-        let url = match &self.shown {
-            Shown::On(live) => live.page.as_ref().map_or(&live.url, |p| &p.url).clone(),
-            _ => match self.wanted() {
-                Some(url) => url,
-                None => return,
-            },
-        };
-        cx.open_url(&url);
-    }
-
     fn open_static(&mut self, window: &Window, cx: &mut Context<Self>) {
         let Some(url) = self.static_build.as_deref().and_then(file_url) else {
             return;
         };
-        if embedder(window, cx).is_ok() {
+        if web::embedder(window, cx).is_ok() {
             self.static_opened = true;
+            self.follow_wanted(cx);
             cx.notify();
         } else {
             cx.open_url(&url);
         }
     }
 
-    fn toolbar(
-        live: &Live,
-        can_restart: bool,
-        starting: bool,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let (address, can_go_back, loading) = match &live.page {
-            Some(p) => (p.url.clone(), p.can_go_back, p.loading),
-            None => (live.url.clone(), false, true),
+    fn restart(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        self.preview_command.as_ref()?;
+        let starting = self.starting;
+        let tip = if starting {
+            "Restarting"
+        } else {
+            "Restart the server"
         };
-        div()
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .px(px(12.))
-            .py(px(8.))
-            .child(
-                widgets::button("preview-back", "Back")
-                    .debug_selector(|| "preview-back".into())
-                    .when(!can_go_back, |b| b.opacity(0.35).cursor_default())
-                    .when(can_go_back, |b| {
-                        b.on_click(cx.listener(|this, _, _, _| this.send(Command::Back)))
-                    }),
-            )
-            .child(
-                widgets::button("preview-reload", "Reload")
-                    .debug_selector(|| "preview-reload".into())
-                    .on_click(cx.listener(|this, _, _, _| this.send(Command::Reload))),
-            )
-            .when(can_restart, |d| {
-                d.child(
-                    widgets::button(
-                        "preview-restart",
-                        if starting { "Restarting…" } else { "Restart" },
-                    )
-                    .debug_selector(|| "preview-restart".into())
-                    .when(starting, |b| b.opacity(0.35).cursor_default())
-                    .when(!starting, |b| {
-                        b.on_click(cx.listener(|this, _, _, cx| this.start_preview(cx)))
-                    }),
-                )
-            })
-            .child(
-                div()
-                    .id("preview-address")
-                    .debug_selector(|| "preview-address".into())
-                    .flex_1()
-                    .min_w_0()
-                    .px(px(10.))
-                    .py(px(5.))
-                    .rounded(px(7.))
-                    .bg(theme::raised())
-                    .text_size(px(theme::SMALL))
-                    .text_color(if loading {
-                        theme::muted()
-                    } else {
-                        theme::text()
-                    })
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .child(address),
-            )
-            .child(
-                widgets::button("preview-open", "Open in your browser")
-                    .debug_selector(|| "preview-open".into())
-                    .on_click(cx.listener(|this, _, _, cx| this.open_in_browser(cx))),
-            )
-    }
-
-    fn page_area(cx: &mut Context<Self>) -> impl IntoElement {
-        let this = cx.entity().downgrade();
-        let blur = this.clone();
-        div()
-            .id("preview-page")
-            .debug_selector(|| "preview-page".into())
-            .flex_1()
-            .min_h_0()
-            .relative()
-            .bg(theme::raised())
-            .child(
-                div()
-                    .p(px(24.))
-                    .text_size(px(theme::TEXT))
-                    .text_color(theme::dim())
-                    .child("Loading the page…"),
-            )
-            .child(
-                canvas(
-                    move |bounds, window, cx| {
-                        let scale = window.scale_factor();
-                        let device = |p: gpui::Pixels| (f32::from(p) * scale).round();
-                        let rect = Rect {
-                            x: device(bounds.origin.x) as i32,
-                            y: device(bounds.origin.y) as i32,
-                            width: device(bounds.size.width) as u32,
-                            height: device(bounds.size.height) as u32,
-                        };
-                        let _ = this.update(cx, |v, _| v.place(rect));
-                    },
-                    move |_, _, window, _| {
-                        let blur = blur.clone();
-                        window.on_mouse_event(move |_: &MouseDownEvent, phase, _, cx| {
-                            if phase == DispatchPhase::Capture {
-                                let _ = blur.update(cx, |v, _| v.blur());
-                            }
-                        });
-                    },
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
-            )
-    }
-
-    fn link(
-        &self,
-        address: String,
-        why: Option<SharedString>,
-        cx: &mut Context<Self>,
-    ) -> gpui::Div {
-        page()
-            .child(
-                div()
-                    .text_size(px(theme::TEXT))
-                    .text_color(theme::muted())
-                    .child("The current development build is at"),
-            )
-            .child(
-                widgets::clickable("preview-link")
-                    .debug_selector(|| "preview-link".into())
-                    .text_size(px(15.))
-                    .text_color(theme::link())
-                    .on_click(cx.listener(|this, _, _, cx| this.open_in_browser(cx)))
-                    .child(address),
-            )
-            .child(
-                div().mt(px(6.)).child(
-                    widgets::button("preview-open", "Open in your browser")
-                        .debug_selector(|| "preview-open".into())
-                        .on_click(cx.listener(|this, _, _, cx| this.open_in_browser(cx))),
-                ),
-            )
-            .when_some(why, |d, why| {
-                d.child(
-                    div()
-                        .mt(px(10.))
-                        .text_size(px(theme::SMALL))
-                        .text_color(theme::dim())
-                        .child(why),
-                )
-            })
+        let button = web::tool("preview-restart", tip, RESTART)
+            .when(starting, |b| b.opacity(0.35).cursor_default())
+            .when(!starting, |b| {
+                b.on_click(cx.listener(|this, _, _, cx| this.start_preview(cx)))
+            });
+        Some(button.into_any_element())
     }
 }
+
+const RESTART: &str =
+    r#"<rect x="4" y="5" width="16" height="6" rx="1.5"/><path d="M9 15.5l6 3.5-6 3.5z"/>"#;
 
 fn page() -> gpui::Div {
     div().size_full().flex().flex_col().gap(px(10.)).p(px(24.))
 }
 
 impl Render for PreviewView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.address.is_none()
             && self.preview_command.is_some()
             && !self.starting
@@ -532,43 +250,23 @@ impl Render for PreviewView {
         {
             self.start_preview(cx);
         }
-        let wanted = self.wanted();
-        if let (Some(url), Shown::Off) = (&wanted, &self.shown) {
-            self.start(url.clone(), window, cx);
-        }
-        let can_restart = self.preview_command.is_some();
-        match (&self.shown, wanted) {
-            (Shown::On(live), _) => div()
+        if let Some(view) = self.page().cloned() {
+            return div()
                 .size_full()
                 .flex()
                 .flex_col()
-                .child(Self::toolbar(live, can_restart, self.starting, cx))
-                .child(Self::page_area(cx))
-                .into_any_element(),
-            (Shown::Ended, Some(url)) => self
-                .link(url, None, cx)
-                .child(
-                    div()
-                        .text_size(px(theme::SMALL))
-                        .text_color(theme::error())
-                        .child("The page view stopped."),
-                )
-                .child(
-                    div().child(
-                        widgets::button("preview-again", "Show it here again")
-                            .debug_selector(|| "preview-again".into())
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.shown = Shown::Off;
-                                cx.notify();
-                            })),
-                    ),
-                )
-                .into_any_element(),
-            (Shown::Off, Some(url)) => {
-                let why = embedder(window, cx).err().map(SharedString::from);
-                self.link(url, why, cx).into_any_element()
-            }
-            (_, None) if self.starting => {
+                .child(web::toolbar(&view, self.restart(cx), cx))
+                .child(div().flex_1().min_h_0().child(view))
+                .into_any_element();
+        }
+        self.without_page(cx)
+    }
+}
+
+impl PreviewView {
+    fn without_page(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        if self.starting {
+            return {
                 let label = self
                     .preview_command
                     .as_ref()
@@ -582,8 +280,10 @@ impl Render for PreviewView {
                             .child(label),
                     )
                     .into_any_element()
-            }
-            (_, None) if self.preview_command.is_some() => {
+            };
+        }
+        if self.preview_command.is_some() {
+            return {
                 let cmd = self
                     .preview_command
                     .as_ref()
@@ -613,8 +313,9 @@ impl Render for PreviewView {
                         ),
                     )
                     .into_any_element()
-            }
-            (_, None) => match self.static_build.clone() {
+            };
+        }
+        match self.static_build.clone() {
                 Some(path) => page()
                     .child(
                         div()
@@ -658,28 +359,28 @@ impl Render for PreviewView {
                                         .text_color(theme::dim())
                                         .child("ENVIRONMENTS"),
                                 )
-                                .children(self.environments.iter().map(|env| {
+                                .children(self.environments.iter().enumerate().map(|(n, env)| {
                                     let kind = match &env.kind {
                                         EnvironmentKind::Local { .. } => "Local",
                                         EnvironmentKind::Homebox { .. } => "Homebox",
                                     };
-                                    let url = env
-                                        .url
-                                        .as_deref()
-                                        .map(|u| format!(" \u{b7} {u}"))
-                                        .unwrap_or_default();
                                     div()
+                                        .flex()
+                                        .flex_wrap()
+                                        .gap(px(6.))
                                         .text_size(px(theme::SMALL))
                                         .text_color(theme::muted())
                                         .child(format!(
-                                            "{} ({kind}, {:?}, {:?}){url}",
+                                            "{} ({kind}, {:?}, {:?})",
                                             env.name, env.purpose, env.status
                                         ))
+                                        .children(env.url.clone().map(|url| {
+                                            web::address_link(("env-url", n), url, cx)
+                                        }))
                                 })),
                         )
                     })
                     .into_any_element(),
-            },
-        }
+            }
     }
 }

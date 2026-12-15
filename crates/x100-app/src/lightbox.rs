@@ -439,14 +439,16 @@ impl Lightbox {
         }
         match loaded.kind {
             FileKind::Video => {
-                let player = cx.new(|_| VideoPlayer::new(loaded.media_type.clone(), loaded.data));
-                cx.observe(&player, |_, _, cx| cx.notify()).detach();
+                let player = VideoPlayer::open(loaded.media_type.clone(), loaded.data, cx);
+                if let Some(player) = &player {
+                    cx.observe(player, |_, _, cx| cx.notify()).detach();
+                }
                 self.media = Media::Video {
                     name: loaded.path,
                     media_type: loaded.media_type,
                     size: loaded.size,
                     absolute: loaded.absolute,
-                    player: Some(player),
+                    player,
                 };
                 self.frame = None;
                 cx.notify();
@@ -525,13 +527,6 @@ impl Lightbox {
     }
 
     pub fn close(&mut self, cx: &mut Context<Self>) {
-        if let Media::Video {
-            player: Some(player),
-            ..
-        } = &self.media
-        {
-            player.update(cx, |p, _| p.hide());
-        }
         self.session.update(cx, |s, cx| s.set_lightbox(None, cx));
     }
 

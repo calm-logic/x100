@@ -1,5 +1,5 @@
 use crate::zoom::px;
-use gpui::{Context, Entity, FontWeight, Subscription, Window, div, prelude::*};
+use gpui::{Context, Entity, EventEmitter, FontWeight, Subscription, Window, div, prelude::*};
 use x100_client::Change;
 use x100_core::environment::{Environment, EnvironmentKind};
 use x100_core::fold::{ProjectPart, ProjectState};
@@ -7,7 +7,8 @@ use x100_core::id::ProjectId;
 use x100_core::integration::HomeboxLink;
 
 use crate::session::{Session, SessionEvent};
-use crate::{select, theme, widgets};
+use crate::tabs::Open;
+use crate::{select, theme, web, widgets};
 
 pub fn has_infra(p: &ProjectState) -> bool {
     let linked = p.project().is_some_and(|pr| pr.homebox.is_some());
@@ -35,6 +36,8 @@ impl InfraModel {
         }
     }
 }
+
+impl EventEmitter<Open> for InfraView {}
 
 pub struct InfraView {
     session: Entity<Session>,
@@ -89,7 +92,7 @@ impl InfraView {
 }
 
 impl Render for InfraView {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .id("infra")
             .size_full()
@@ -145,7 +148,7 @@ impl Render for InfraView {
                                 .text_color(theme::dim())
                                 .child("ENVIRONMENTS"),
                         )
-                        .children(self.model.environments.iter().map(|env| {
+                        .children(self.model.environments.iter().enumerate().map(|(n, env)| {
                             div()
                                 .flex()
                                 .items_center()
@@ -169,14 +172,9 @@ impl Render for InfraView {
                                                 .text_color(theme::text())
                                                 .child(select::text(env.name.clone())),
                                         )
-                                        .when_some(env.url.clone(), |d, url| {
-                                            d.child(
-                                                div()
-                                                    .text_size(px(theme::SMALL))
-                                                    .text_color(theme::muted())
-                                                    .child(select::text(url)),
-                                            )
-                                        }),
+                                        .children(env.url.clone().map(|url| {
+                                            web::address_link(("infra-url", n), url, cx)
+                                        })),
                                 )
                                 .child(widgets::pill(format!("{:?}", env.purpose)))
                         })),

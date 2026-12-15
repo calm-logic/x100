@@ -2,18 +2,19 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
+use common::helper::{FakeHelper, WINDOW};
 use common::*;
 use gpui::{VisualTestContext, WindowHandle};
-use x100_app::preview::{PageHelper, PreviewView};
+use x100_app::preview::PreviewView;
 use x100_app::shell::Shell;
 use x100_app::tabs::{MainPanel, Tab};
+use x100_app::web::PageView;
 use x100_core::fold::ProjectState;
 use x100_core::id::ProjectId;
 use x100_preview::{Command, Page, Rect};
 use x100_proto::CreateProject;
 
-const ADDRESS: &str = "http://127.0.0.1:9/";
-const WINDOW: u64 = 4242;
+const ADDRESS: &str = "http://127.0.0.1:9/start/";
 
 fn script() -> String {
     format!(
@@ -42,52 +43,12 @@ steps = [{{ text = "noted" }}]
     )
 }
 
-fn fake_helper(dir: &Path) -> (PathBuf, PathBuf) {
-    let log = dir.join("heard.log");
-    let program = dir.join("helper.sh");
-    program::write_program(
-        &program,
-        &format!(
-            r#"#!/bin/sh
-echo "args $*" >> '{log}'
-placed=
-while IFS= read -r line; do
-  echo "$line" >> '{log}'
-  case "$line" in
-    *'"do":"load"'*) echo '{{"event":"page","url":"{ADDRESS}about","can_go_back":true,"loading":false}}' ;;
-    *'"do":"back"'*) echo '{{"event":"page","url":"{ADDRESS}","can_go_back":false,"loading":false}}' ;;
-    *'"do":"place"'*) [ -z "$placed" ] && placed=1 && echo '{{"event":"focused"}}' ;;
-  esac
-done
-echo eof >> '{log}'
-"#,
-            log = log.display()
-        ),
-    );
-    (program, log)
-}
-
-fn heard(log: &Path) -> (String, Vec<Command>) {
-    let text = std::fs::read_to_string(log).unwrap_or_default();
-    let mut lines = text.lines();
-    let args = lines.next().unwrap_or_default().to_owned();
-    let commands = lines
-        .take_while(|l| *l != "eof")
-        .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("{l:?}: {e}")))
-        .collect();
-    (args, commands)
-}
-
-fn ended(log: &Path) -> bool {
-    std::fs::read_to_string(log).is_ok_and(|t| t.lines().last() == Some("eof"))
-}
-
 struct Open {
     _run: Run,
     project: ProjectId,
     window: WindowHandle<Shell>,
     vcx: VisualTestContext,
-    log: PathBuf,
+    helper: FakeHelper,
     folder: PathBuf,
 }
 
@@ -129,13 +90,8 @@ impl Open {
             "the project lead did what it was sent"
         );
 
-        let (program, log) = fake_helper(run.daemon.dir.path());
-        run.cx.update(|cx| {
-            cx.set_global(PageHelper {
-                program,
-                window: Some(WINDOW),
-            })
-        });
+        let helper = FakeHelper::new(run.daemon.dir.path());
+        run.cx.update(|cx| cx.set_global(helper.global()));
         let (window, mut vcx) = run.open(client.clone());
         pump_until(&mut vcx, "the main panel opens", |vcx| {
             bounds(vcx, "tab-Preview").is_some()
@@ -145,7 +101,7 @@ impl Open {
             project,
             window,
             vcx,
-            log,
+            helper,
             folder,
         }
     }
@@ -162,6 +118,13 @@ impl Open {
             .expect("the Preview tab has been opened")
     }
 
+    fn page(&mut self) -> gpui::Entity<PageView> {
+        let preview = self.preview();
+        self.vcx
+            .read(|cx| preview.read(cx).page().cloned())
+            .expect("the preview has a page")
+    }
+
     fn main(&mut self) -> gpui::Entity<MainPanel> {
         self.window
             .read_with(&self.vcx, |shell, _| {
@@ -171,7 +134,7 @@ impl Open {
     }
 
     fn page_rect(&mut self) -> Rect {
-        let b = bounds(&mut self.vcx, "preview-page").expect("the page area is drawn");
+        let b = bounds(&mut self.vcx, "page").expect("the page area is drawn");
         let scale = self.vcx.update(|window, _| window.scale_factor());
         let d = |p: gpui::Pixels| (f32::from(p) * scale).round();
         Rect {
@@ -182,13 +145,8 @@ impl Open {
         }
     }
 
-    fn commands(&self) -> Vec<Command> {
-        heard(&self.log).1
-    }
-
     fn wait_for_commands(&mut self, what: &str, want: &[Command]) {
-        let log = self.log.clone();
-        pump_until(&mut self.vcx, what, |_| heard(&log).1 == want);
+        self.helper.wait_for(&mut self.vcx, 0, what, want);
     }
 }
 
@@ -200,18 +158,20 @@ fn the_page_shows_in_the_panel_follows_it_and_stops_with_the_window() {
         |p| p.project().unwrap().preview.as_deref() == Some(ADDRESS),
     );
     assert!(
-        !o.log.exists(),
+        o.helper.started() == 0,
         "nothing starts the helper before the tab opens"
     );
 
     click(&mut o.vcx, "tab-Preview");
-    let preview = o.preview();
+    let page = o.page();
     pump_until(&mut o.vcx, "the helper says where the page is", |vcx| {
-        vcx.read(|cx| preview.read(cx).page().cloned()).is_some()
+        vcx.read(|cx| page.read(cx).page().is_some())
     });
     let rect = o.page_rect();
-    let (args, _) = heard(&o.log);
-    assert_eq!(args, format!("args --parent {WINDOW}"));
+    assert_eq!(
+        o.helper.args(0),
+        format!("args --parent {WINDOW} --pages web")
+    );
     let mut want = vec![
         Command::Load {
             url: ADDRESS.into(),
@@ -220,9 +180,10 @@ fn the_page_shows_in_the_panel_follows_it_and_stops_with_the_window() {
     ];
     o.wait_for_commands("the page is opened and placed over the page area", &want);
     assert_eq!(
-        o.vcx.read(|cx| preview.read(cx).page().cloned()),
+        o.vcx.read(|cx| page.read(cx).page().cloned()),
         Some(Page {
             url: format!("{ADDRESS}about"),
+            title: "About".into(),
             can_go_back: true,
             loading: false,
         }),
@@ -230,20 +191,24 @@ fn the_page_shows_in_the_panel_follows_it_and_stops_with_the_window() {
     );
 
     pump_until(&mut o.vcx, "the page has focus", |vcx| {
-        vcx.read(|cx| preview.read(cx).has_focus())
+        vcx.read(|cx| page.read(cx).has_focus())
     });
-    click(&mut o.vcx, "preview-back");
+    click(&mut o.vcx, "page-back");
     want.extend([Command::Blur, Command::Back]);
     o.wait_for_commands("focus comes back, then Back", &want);
     pump_until(&mut o.vcx, "Back is off on the first page", |vcx| {
-        vcx.read(|cx| preview.read(cx).page().is_some_and(|p| !p.can_go_back))
+        vcx.read(|cx| page.read(cx).page().is_some_and(|p| !p.can_go_back))
     });
-    click(&mut o.vcx, "preview-reload");
+    click(&mut o.vcx, "page-reload");
     want.push(Command::Reload);
     o.wait_for_commands("Reload, with no second Blur", &want);
-    click(&mut o.vcx, "preview-back");
+    click(&mut o.vcx, "page-back");
     pump(&mut o.vcx);
-    assert_eq!(o.commands(), want, "Back does nothing on the first page");
+    assert_eq!(
+        o.helper.commands(0),
+        want,
+        "Back does nothing on the first page"
+    );
 
     click(&mut o.vcx, "tab-Agents");
     want.push(Command::Hide);
@@ -260,18 +225,18 @@ fn the_page_shows_in_the_panel_follows_it_and_stops_with_the_window() {
         .update(|_, cx| session.update(cx, |s, cx| s.start_new(cx)));
     want.push(Command::Hide);
     o.wait_for_commands("the panel going hides the page", &want);
-    assert!(o.vcx.read(|cx| preview.read(cx).showing()));
+    assert!(o.vcx.read(|cx| page.read(cx).is_live()));
     let main = o.main();
     assert_eq!(
         o.vcx.read(|cx| main.read(cx).open_tab()),
         Some(Tab::Preview)
     );
 
-    drop((preview, main, session));
+    drop((page, main, session));
     o.vcx.update(|window, _| window.remove_window());
-    let log = o.log.clone();
+    let helper = &o.helper;
     pump_until(&mut o.vcx, "closing the window stops the helper", |_| {
-        ended(&log)
+        helper.has_ended(0)
     });
 }
 
@@ -290,13 +255,16 @@ fn a_static_build_is_offered_and_opens_in_the_panel() {
             .read(|cx| preview.read(cx).static_build().map(Path::to_path_buf)),
         Some(page.clone())
     );
-    assert!(!o.log.exists(), "nothing shows until the builder asks");
+    assert!(
+        o.helper.started() == 0,
+        "nothing shows until the builder asks"
+    );
 
     click(&mut o.vcx, "preview-open-static");
     let url = url::Url::from_file_path(&page).unwrap().to_string();
     pump_until(
         &mut o.vcx,
         "the static build is opened in the panel",
-        |_| heard(&o.log).1.first() == Some(&Command::Load { url: url.clone() }),
+        |_| o.helper.commands(0).first() == Some(&Command::Load { url: url.clone() }),
     );
 }

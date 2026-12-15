@@ -9,7 +9,7 @@ use x100_core::id::{FileId, ProjectId, TaskId};
 use x100_core::thread::ThreadKey;
 
 use crate::found::FileTarget;
-use crate::theme;
+use crate::{theme, web};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -19,12 +19,14 @@ pub enum Item {
     Run(ThreadKey),
     File(FileTarget),
     Discussion(FileId),
+    Page(String),
 }
 
 impl Item {
     pub fn is_same(&self, other: &Item) -> bool {
         match (self, other) {
             (Item::File(a), Item::File(b)) => a.is_same_file(b),
+            (Item::Page(a), Item::Page(b)) => web::is_same_page(a, b),
             _ => self == other,
         }
     }
@@ -38,6 +40,7 @@ impl Item {
                 p.file(*file).is_none()
             }
             Item::File(file) => file.project() != project,
+            Item::Page(_) => false,
         }
     }
 
@@ -130,6 +133,10 @@ fn title(
             Title::of(upload_name(*file, p).map_or(GONE.into(), |name| format!("About {name}")))
         }
         Item::File(FileTarget::Repo { found, .. }) => named(&found.path, names),
+        Item::Page(address) => Title {
+            tip: address.clone(),
+            ..Title::of(web::short_address(address))
+        },
     }
 }
 
