@@ -711,6 +711,56 @@ fn a_restart_keeps_order_closed_tabs_items_and_the_shown_one_and_drops_what_is_g
 }
 
 #[test]
+fn a_late_specs_tab_keeps_the_last_restored_file_fully_in_view() {
+    let mut o = settled();
+    let kept = tempfile::tempdir().unwrap();
+    o.vcx
+        .update(|_, cx| cx.set_global(TabsFolder::at(kept.path().to_owned())));
+    let dir = o.run.rt.block_on(code_dir(&o.client, o.project));
+    std::fs::remove_dir_all(dir.join("specs")).unwrap();
+    let paths: Vec<_> = (0..24).map(|n| format!("notes/file-{n}.txt")).collect();
+    let files: Vec<_> = paths.iter().map(|p| (p.as_str(), "x\n")).collect();
+    commit_files(&dir, &files, "Files without specs");
+    for path in &paths {
+        let target = file(&o, path, None);
+        o.follow(target);
+    }
+    let last = shown(&o).unwrap();
+
+    reopen(&mut o);
+    let in_view = |vcx: &mut gpui::VisualTestContext| {
+        let strip = bounds(vcx, "tab-strip").unwrap();
+        bounds(vcx, name(last))
+            .is_some_and(|tab| tab.left() >= strip.left() && tab.right() <= strip.right() + px(1.))
+    };
+    pump_until(
+        &mut o.vcx,
+        "the restored strip has scrolled to the last file",
+        in_view,
+    );
+    assert!(bounds(&mut o.vcx, "tab-Specs").is_none());
+    assert!(
+        bounds(&mut o.vcx, "tabs-back").is_some(),
+        "the strip overflows"
+    );
+    assert_eq!(shown(&o), Some(last));
+
+    commit_files(&dir, &[("specs/later.md", "# Later\n")], "Specs arrive");
+    o.run
+        .rt
+        .block_on(
+            o.client
+                .send_chat(o.project, "Specs are on main.", vec![], None),
+        )
+        .unwrap();
+    pump_until(&mut o.vcx, "Specs arrives before the selected tab", |vcx| {
+        bounds(vcx, "tab-Specs").is_some()
+    });
+    assert_eq!(shown(&o), Some(last));
+    assert!(in_view(&mut o.vcx), "the restored file stays fully visible");
+}
+
+#[test]
 fn a_tabs_name_follows_its_task_and_a_hidden_view_is_not_drawn() {
     let mut o = settled();
     let [a, _] = two_tasks(&o);

@@ -1976,6 +1976,8 @@ shared thread for evidence recordings, or the file's own thread for non-evidence
   the tasks change, and after a reconnect, misses are dropped, a file found anywhere but where it was asked for
   is asked about again, and only what is drawn is asked; the old answer stands until the new one comes. A file
   gone from a worktree is read at main, so a link in a run's thread still opens once the work has landed.
+  A restored file tab keeps its saved location when it resolves there. A worktree tab can also read from main
+  after landing. If a main file is now only in a worktree, the saved tab is dropped.
 - **Confinement and caps.** Every path is checked by `repo_file::relative` and resolved inside the repository or
   worktree root; `..`, absolute paths outside the project, and symlinks leaving the tree are refused with
   `Rejected` and a reason. Any path matching the sandbox credential rules (`CREDENTIAL_PATHS`, `.env` files, key
@@ -1993,7 +1995,8 @@ shared thread for evidence recordings, or the file's own thread for non-evidence
   one module per type under `x100-app/src/viewer/` (`text.rs`, `table.rs`, `web.rs`, `reveal.rs`), promoting
   sniffed media files to `lightbox.rs` via `FileEvent::PromoteMedia`. In the terminal interface,
   `x100-tui/src/files.rs` and `views/file.rs` handle link selection, text/Markdown/CSV previews and system-app
-  opening.
+  opening. When a desktop file preview refreshes, it reads through all previously loaded pages again.
+  Following a Markdown heading reads enough pages to find its anchor and scrolls to that heading.
 - **Chosen crates (all allowed by `deny.toml`, pure Rust, no prebuilt native libraries).**
   `syntect` 5.3 (MIT, `default-features = false`, `regex-fancy` pure-Rust regex) for syntax highlighting;
   `hayro` 0.10 (Apache-2.0 OR MIT) for pure-Rust PDF page rendering; `resvg` 0.46 (Apache-2.0 OR MIT, already in
@@ -2009,10 +2012,10 @@ file's headings with their level, text and anchor and the tasks that link each, 
 under their task (`missing`). `specs.read { project, path }` returns one file's text and the commit it was read
 at (`SpecText`); a path outside `spec_dir`, or one main lacks, is `NotFound`. Both read git, not a worktree, and
 answer `WrongState` while `specs` is off. The app's Specs tab lists the files and headings with each linking
-task's code beside its heading, and renders the open file with the Markdown renderer (`x100-app/src/specs.rs`);
+task's code beside its heading and opens files in the Markdown viewer (`x100-app/src/viewer/document.rs`);
 the terminal's shows the same as rows and the file as text with its heading lines, found by the same parser, as
 rows (`x100-tui/src/views/specs.rs`). A task's links, in its thread's header, open the file there at the linked
-heading: the app scrolls the heading to the top (`SpecsView::open_link`), the terminal selects its row. Each task
+heading: the app scrolls the heading to the top, and the terminal selects its row. Each task
 view reads `specs.list` for the task and marks a link listed under `missing`. Both reload the list on entering the
 tab and when tasks or the setting change. `missing` leaves out cancelled tasks. Only regular files are listed: a
 symlink under `spec_dir` is not a spec. The tab, every task's links and the `Spec` filter field are hidden while
@@ -2022,9 +2025,11 @@ methods.
 **proposed (UI1)** Whether the Specs tab shows is one `specs.list` read, kept by
 `x100_client::spec_files::SpecFiles`. `SpecFiles::due` says a read is due when what it last asked about (the spec
 folder and main's last merge, `after_merge.merged`, while `specs` is on) differs from now, or when the last read
-failed. The app's `MainPanel` reads when it is made, each time its project is selected again, on each change to
-its project when a read is due, and after a reconnect. The terminal reads when it opens a project (at start
-too), on each change to the open project when a read is due, and after a reconnect. An answer for a main that
+failed. The app's `MainPanel` uses the same answer for the Specs list and the tab's visibility. It reads when
+it is made, when returning to the project or switching to Specs, on each project change when a read is due,
+when files may have moved, and after a reconnect. When Specs appears, the selected tab stays in view.
+The terminal reads when it opens a project, including at startup, on each change to the open project when a read
+is due, and after a reconnect. An answer for a main that
 has since moved is dropped. A commit made to main outside x100 shows at the next of these reads. A spec link
 followed while the tab is hidden is held while a read is out (`SpecFiles::reading`) and opens once the read
 finds files; otherwise the client says `spec_files::NO_SPECS` and changes nothing.

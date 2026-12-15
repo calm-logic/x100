@@ -64,7 +64,10 @@ impl MainPanel {
         };
         match tab {
             Tab::Agents => Self::hold(self.agents.clone(), cx),
-            Tab::Specs => Self::hold(cx.new(|cx| SpecsView::new(session, project, cx)), cx),
+            Tab::Specs => Self::hold(
+                cx.new(|_| SpecsView::new(session, project, self.spec_list.clone())),
+                cx,
+            ),
             Tab::Tasks => Self::hold(cx.new(|cx| TasksView::new(session, project, cx)), cx),
             Tab::Log => Self::hold(cx.new(|cx| LogView::new(session, project, cx)), cx),
             Tab::Budget => only(cx.new(|cx| BudgetTab::new(session, project, cx)).into()),

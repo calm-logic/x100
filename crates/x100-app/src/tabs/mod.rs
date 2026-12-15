@@ -16,7 +16,7 @@ use x100_client::spec_files::SpecFiles;
 use x100_core::comment::Target;
 use x100_core::fold::{ProjectPart, ProjectState};
 use x100_core::id::{AgentId, FileId, ProjectId, TaskId};
-use x100_core::spec::SpecLink;
+use x100_core::spec::{SpecLink, SpecList};
 use x100_core::thread::ThreadKey;
 
 use crate::agents::{AgentsView, Drafts};
@@ -147,6 +147,7 @@ pub struct MainPanel {
     saved: Option<strip::Saved>,
     pausing: Option<crate::notice::Outcome>,
     spec_files: SpecFiles,
+    spec_list: Option<Rc<Result<SpecList, String>>>,
     _spec_read: Option<gpui::Task<()>>,
     _subscriptions: [Subscription; 2],
 }
@@ -160,8 +161,7 @@ impl MainPanel {
         let subscription = cx.subscribe(&session, |this, session, event, cx| match event {
             SessionEvent::Changed(change) => this.changed(change, cx),
             SessionEvent::Selected if session.read(cx).selected() == Some(this.project) => {
-                this.spec_files.forget();
-                this.read_spec_files(cx);
+                this.look_for_specs(cx);
             }
             SessionEvent::FilesMoved(moved)
                 if moved.reaches(this.project)
@@ -195,6 +195,7 @@ impl MainPanel {
             drawn: None,
             pausing: None,
             spec_files: SpecFiles::default(),
+            spec_list: None,
             _spec_read: None,
             _subscriptions: [subscription, keys],
         };
@@ -323,7 +324,11 @@ impl MainPanel {
 
     pub fn show(&mut self, id: TabId, cx: &mut Context<Self>) {
         self.leave();
+        let before = self.strip.shown();
         self.strip.show(id);
+        if before != self.strip.shown() && self.open_tab() == Some(Tab::Specs) {
+            self.look_for_specs(cx);
+        }
         self.reveal_shown();
         self.settle(cx);
     }

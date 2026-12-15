@@ -101,7 +101,12 @@ impl MainPanel {
                 let gone: Vec<String> = asked
                     .into_iter()
                     .zip(found.found)
-                    .filter_map(|(path, found)| found.is_none().then_some(path))
+                    .filter_map(|(path, found)| {
+                        let readable = found.is_some_and(|found| {
+                            found.from == from || found.from == FileFrom::Main
+                        });
+                        (!readable).then_some(path)
+                    })
                     .collect();
                 let _ = this.update(cx, |this, cx| {
                     this.strip.drop_items(|item| {
