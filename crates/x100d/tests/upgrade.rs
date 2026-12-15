@@ -569,9 +569,9 @@ async fn a_held_wait_ends_its_turn_when_the_daemon_drains() {
         .into_iter()
         .any(|e| {
             matches!(&e.body, x100_core::thread::ItemBody::ToolResult { output, .. }
-                if output.contains("end the turn now"))
+                if output.contains("Stop here: make no more tool calls"))
         });
-    assert!(answered, "the held wait was told to end the turn");
+    assert!(answered, "the held wait was told to stop");
     let p = caught_up(&client, project).await;
     assert_eq!(
         state_of(&p, lease),

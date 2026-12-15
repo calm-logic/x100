@@ -161,7 +161,7 @@ async fn a_killed_connection_is_taken_over_by_the_other_provider_which_finishes_
         .split("DAEMON TOOL CALLS IN THIS TASK")
         .nth(1)
         .expect("the calls are listed");
-    for name in ["- delegate ", "- post ", "- schedule ", "- task "] {
+    for name in ["- delegate ", "- ask ", "- schedule ", "- task "] {
         assert!(calls.contains(name), "{name} in\n{pack}");
     }
     assert!(pack.contains("KILL-NOTE"), "{pack}");

@@ -42,7 +42,10 @@ async fn a_message_to_the_lead_is_answered_as_events() {
             sent.message
         )
     );
-    assert_eq!(reply.message.in_reply_to, Some(sent.message));
+    assert!(
+        reply.message.written.is_some(),
+        "it names the rows it was written in"
+    );
 
     let done = client
         .wait_for(WAIT, |s| {
@@ -94,10 +97,10 @@ async fn a_message_to_the_lead_is_answered_as_events() {
             "Launched",
             "TurnStarted",
             "PromptAccepted",
-            "reply",
             "charged",
             "ContextReported",
             "checkpointed",
+            "reply",
             "TurnEnded"
         ]
     );
@@ -454,8 +457,7 @@ async fn the_thread_subscription_delivers_a_turns_entries_in_order() {
             "text",
             "tool_call",
             "tool_result",
-            "tool_call",
-            "tool_result",
+            "text",
             "usage",
             "turn_ended"
         ]

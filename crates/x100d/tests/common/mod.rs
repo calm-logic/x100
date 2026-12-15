@@ -174,8 +174,8 @@ steps = [
 when = { input_contains = "TOOL" }
 repeat = true
 steps = [
+  { text = "trying a tool" },
   { call = { set_preview = { url = "http://localhost:1" } } },
-  { text = "tried a tool" },
 ]
 
 [[turn]]

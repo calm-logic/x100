@@ -128,7 +128,7 @@ async fn run_brief(
     assert_eq!(record.harness, r.harness());
     assert!(
         s.messages()
-            .any(|m| m.message.route == Route::LeadToBuilder && m.message.body == BRIEF),
+            .any(|m| m.message.route == Route::LeadToBuilder && m.message.body == BRIEF.trim()),
         "the brief, its last words, reached the builder"
     );
     let Some(TaskState::Done(_, report)) = s.task(task).map(|t| &t.state) else {
