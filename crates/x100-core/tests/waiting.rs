@@ -111,6 +111,7 @@ fn only_the_builders_reply_answers_a_question_of_the_leads() {
                 attachments: vec![],
                 in_reply_to: Some(question),
                 question: None,
+                written: None,
             }),
         );
         assert_eq!(is_open(b.state()), open, "after {route:?}");
@@ -1340,7 +1341,8 @@ fn opened_at(opens: &[(Opens, u64)]) -> (Vec<x100_core::event::Envelope<ProjectE
                         body: "Which one?".into(),
                         attachments: vec![],
                         in_reply_to: None,
-                        question: None,
+                        question: Some(x100_core::testing::a_question(["Yes", "No"])),
+                        written: None,
                     }),
                 );
                 Key::Question(id)

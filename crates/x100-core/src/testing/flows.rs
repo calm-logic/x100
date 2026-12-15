@@ -536,7 +536,7 @@ struct Delegation<'a> {
     parent_tier: Option<crate::harness::Tier>,
 }
 
-fn a_question(options: [&str; 2]) -> Question {
+pub fn a_question(options: [&str; 2]) -> Question {
     Question {
         header: "Your choice".into(),
         options: options

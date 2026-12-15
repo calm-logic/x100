@@ -51,6 +51,7 @@ struct ThreadItemRow {
     read_state: Option<String>,
     search_text: String,
     revision: i64,
+    after: i64,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -120,7 +121,7 @@ impl Table {
                     .prepare(
                         "SELECT thread, thread_kind, position, item_id, run_id, lease, thread_run, \
                          parent_call, agent_id, task_id, turn, author, at, kind, visibility, \
-                         streaming, read_state, payload, search_text, revision \
+                         streaming, read_state, payload, search_text, revision, after \
                          FROM thread_items ORDER BY id",
                     )
                     .expect("thread_items table");
@@ -145,6 +146,7 @@ impl Table {
                         read_state: r.get(16)?,
                         search_text: r.get(18)?,
                         revision: r.get(19)?,
+                        after: r.get(20)?,
                     };
                     Ok(Row {
                         key: None,
@@ -224,8 +226,8 @@ impl Table {
                     "INSERT INTO thread_items \
                      (thread, thread_kind, position, item_id, run_id, lease, thread_run, \
                       parent_call, agent_id, task_id, turn, author, at, kind, visibility, \
-                      streaming, read_state, payload, search_text, revision) \
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
+                      streaming, read_state, payload, search_text, revision, after) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
                     params![
                         m.thread,
                         m.thread_kind,
@@ -247,6 +249,7 @@ impl Table {
                         l.payload.get(),
                         m.search_text,
                         m.revision,
+                        m.after,
                     ],
                 )
             }

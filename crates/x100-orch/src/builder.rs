@@ -638,6 +638,7 @@ mod tests {
                 attachments: vec![],
                 in_reply_to: Some(self.f.budget_question),
                 question: None,
+                written: None,
             };
             (by, ProjectEvent::MessageSent(reply))
         }
