@@ -159,7 +159,9 @@ impl ThreadPane {
             .project(self.project, |p, d| {
                 let waiting = x100_client::waiting::open(p, d).iter().any(|w| {
                     w.agent().is_none_or(|a| a == lead)
-                        && !session.acknowledgements.excludes(self.project, &w.kind)
+                        && session
+                            .acknowledgements
+                            .needs_attention(self.project, &w.kind)
                 });
                 let working = p
                     .agent(lead)

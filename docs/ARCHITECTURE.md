@@ -2608,10 +2608,9 @@ every agent at once, and a turn that completes on any of them clears them all (`
 `unblock`). A block already there for a missing program is left as it is. A missing program blocks only its own
 harness. The builder's list shows one item per login, naming the harness and the login's directory.
 
-*A refused payment.* Credit does not come back by itself within seconds, so a payment refusal is listed for the
-builder at once ("Codex, terminal cannot be used: its login at ~/.codex was refused for payment (402 Payment
-Required, or out of credit), so every agent passes it over: add credit to the account, or sign in again ...
-The daemon tries it again every 1h"), and its tries wait `PAYMENT_REFUSED_WAIT`, an hour, every time, where a
+*A refused payment.* The builder sees a payment refusal at once. The warning names the provider account or
+login, says it was refused for payment (out of credit or HTTP 402), gives the recovery steps and says when the
+daemon tries again and that agents use other connections meanwhile. Its tries wait `PAYMENT_REFUSED_WAIT`, an hour, every time, where a
 refused key waits 10 seconds doubling to 5 minutes (`Blocked::retry_floor`). It is cleared by the paths under
 *The log*: in practice by the hourly try, or the next try after the builder signs in again, since a change to the
 login files brings the try forward to now, or by a credential added or replaced. A refusal from a connection whose
@@ -2696,10 +2695,24 @@ that could not run is an item of its own.
 **Across projects.** The clients get the open cards and dock items from the states the events subscription holds
 (`x100_client::waiting::open`, which takes a project's `waiting()` and the daemon's harness needs that project
 allows; `waiting::Open` keeps the counts and says which items are new since it last looked, none on its first).
-The terminal shows the count. The desktop combines the open needs and its local acknowledgements to draw
-the project's status orb.
-`waiting::inbox` lists every project's open items for the MCP's `inbox` and `x100 waiting`: the open cards
-from `needs.open` and the dock's items from the fold, oldest first.
+The terminal shows the count. `waiting::inbox` lists every project's open items for the MCP's `inbox` and
+`x100 waiting`. It reads the open cards from `needs.open` and the dock's items from the fold, oldest first.
+
+**Desktop status and acknowledgement.** **decided (owner, 2026-12-15)** Project rows and the Lead header use
+green for working, grey for inactive and yellow when a card or dock item needs attention. Clicking a yellow
+project orb finds the oldest card that needs attention, or opens the dock when only dock items are waiting.
+The agent count and the Lead's model, effort and run state are in their respective tooltips. The Projects
+heading has a New project button.
+
+A harness block's occurrence is the daemon event sequence of its first block or the latest change of reason.
+A retry with the same reason keeps it. Recovery drops it. The chat card carries that occurrence in its waiting
+kind, including when the store updates the existing card in place. The desktop keeps an acknowledgement per
+project, harness and occurrence in its local config. The card, both orbs, navigation and notifications use the
+same acknowledgement rule on the folded state. The button is tied to the occurrence it showed.
+
+The existing lead thread subscription resumes from before its earliest open row if it disconnects or lags,
+so it receives changes and settlements at positions it already read. It delivers those rows through the
+same path as live rows, in subscription order.
 
 **The notification.** The desktop app uses `notify-rust` 4.19, which GPUI's tree already holds: D-Bus's
 `org.freedesktop.Notifications` on Linux and the notification centre on macOS (built there by hosted CI only;
@@ -2712,8 +2725,8 @@ none at all, whatever the setting: every script that starts the app for a captur
 which sets it, so a capture never reaches the session bus it inherits, the builder's own desktop; a script that
 shows notifications asks lib.sh for a bus of its own. A test reads the scripts and fails on one that starts the
 app without lib.sh. Tests in-process give the window a notifier of their own. Where no notification service answers, nothing is shown and the
-app logs why; the sidebar's count stands by itself. The terminal interface shows the count on its projects list, and no
-system notification.
+app logs why and the sidebar still shows each project's status. The terminal interface shows the count on its
+projects list and sends no system notification.
 
 **Pause.** `ProjectEvent::Paused` and `Resumed`, the builder's alone. While a project is paused:
 

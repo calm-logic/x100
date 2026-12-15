@@ -907,6 +907,8 @@ fn a_blocked_harness_is_the_daemons_item_while_a_project_allows_it() {
         why: Blocked::KeyRefused,
     });
     assert!(keys(&d, &project).is_empty(), "the daemon tries it first");
+    let first = d.is_blocked(harness).unwrap().occurrence;
+    assert_eq!(Some(first), d.seq());
     let d = push(DaemonEvent::HarnessBlocked {
         harness,
         why: Blocked::KeyRefused,
@@ -919,14 +921,31 @@ fn a_blocked_harness_is_the_daemons_item_while_a_project_allows_it() {
         why: Blocked::KeyRefused,
     });
     assert!(d.is_blocked(harness).unwrap().told, "the same reason again");
+    assert_eq!(d.is_blocked(harness).unwrap().occurrence, first);
     let d = push(DaemonEvent::HarnessBlocked {
         harness,
         why: Blocked::LoginNeeded,
     });
     assert!(!d.is_blocked(harness).unwrap().told, "a new reason");
+    assert_eq!(Some(d.is_blocked(harness).unwrap().occurrence), d.seq());
     assert_eq!(keys(&d, &project), vec![Key::Harness(harness)]);
+    let d = push(DaemonEvent::HarnessBlocked {
+        harness,
+        why: Blocked::KeyRefused,
+    });
+    let again = d.is_blocked(harness).unwrap().occurrence;
+    assert_eq!(Some(again), d.seq());
+    assert!(
+        again > first,
+        "returning to the same reason starts an occurrence"
+    );
     let d = push(DaemonEvent::HarnessUnblocked { harness });
     assert!(keys(&d, &project).is_empty(), "a try worked");
+    let d = push(DaemonEvent::HarnessBlocked {
+        harness,
+        why: Blocked::KeyRefused,
+    });
+    assert!(d.is_blocked(harness).unwrap().occurrence > again);
 }
 
 #[test]

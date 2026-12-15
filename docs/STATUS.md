@@ -5,14 +5,20 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
-- **Desktop status and harness alerts (2026-12-15).** The Projects heading has a New project icon, project rows
-  and the Lead header share a green, yellow and grey status palette, and the sidebar orb reveals the next open
-  card or dock item. Acknowledging a passive harness alert keeps it in chat and clears its share of the
-  desktop's attention state. The app remembers the project and card occurrence on this device. The payment
-  refusal names the account, how to restore access and the hourly retry.
-  - On Linux under WSL2, all 10 app card tests passed, including desktop restart, multiple needs, a new card
-    at the same timestamp, a changed block reason on the same card, and the working and warm-idle colors.
-    Formatting passed. Not verified on macOS.
+- **Desktop status and harness alerts (owner, 2026-12-15).** The Projects heading has a New project icon.
+  Project rows and the Lead header share green, yellow and grey orbs. The sidebar orb finds the oldest card
+  or dock item that needs attention. Acknowledgements are local to the device, project, harness and block
+  occurrence. A return to the same reason after a different one needs attention, even across a disconnect.
+  Reconnecting chat recovers the latest contents of previously open cards, including settlements. The
+  payment refusal names the account, how to restore access and the hourly retry.
+  - On Linux under WSL2, 12 desktop card tests, two capture script checks, seven daemon harness tests,
+    17 core waiting tests and the store's card and stored log checks passed. The tests cover live and
+    offline changes of reason, a retry with the same reason, a block after recovery, a stale press,
+    a failed acknowledgement write, pending questions and reopening. Formatting passed. Not verified
+    on macOS.
+  - Recaptured and inspected `crates/x100-app/screenshots/cards.png` and `sidebar-status.png` on private
+    Xvfb with the isolated checkout's binaries and fake daemon. They show the Projects button, the compact
+    Lead header, Orchard's open and settled cards, Grove's grey orb and Meadow's yellow orb opening its dock.
 - **App crash and file links (2026-12-15).** Seen in the owner's Windows app at 26388daf.
   - Scrolling an opened run closed the app: the scroll handler called back into the list that was calling it, and
     gpui panicked ("RefCell already borrowed", `list.rs:609`, read from the crash dump and reproduced by
@@ -148,7 +154,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     opened, no foot); x100-client's `spec_files` and `fold_tests`. The folder picker's "and N more" in both
     clients was already shown only past what it lists; `access` tests now check it both ways.
   - Screenshots in `crates/x100-app/screenshots/`, each looked at: `icons-log.png`, `icons-review-next.png` and
-    `icons-review-previous.png` from the new `capture-icons.sh`; `cards.png` (Specs shown) and `sidebar-count.png`
+    `icons-review-previous.png` from the new `capture-icons.sh`; `cards.png` (Specs shown) and `sidebar-status.png`
     (no spec file, no Specs tab); those of `capture.sh`, `capture-agent-pages.sh`, `capture-threads.sh` and
     `capture-review.sh`, whose clicks moved with the new layout; and the terminal's `tui-agent-thread.png`,
     `tui-agent-thread-open.png`, `tui-agents.png`, `tui-thread-subagent.png`, `tui-cards.png` and
@@ -218,7 +224,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     review_runs tests, x100-mcp `inbox_lists_an_open_card_and_not_once_it_is_settled`, the terminal's
     `tests/cards.rs` (4) and the app's `tests/cards.rs` (5) and stop-everything test. Stored-log fixtures
     regenerated as `570b3aa2` with a `needs` scenario; the round trip passes.
-  - Screenshots from this build: `cards.png`, `sidebar-count.png`, `tui-cards.png`, `tui-projects-count.png`,
+  - Screenshots: `cards.png`, `sidebar-status.png`, `tui-cards.png`, `tui-projects-count.png`,
     and those of `capture.sh`, `capture-agent-pages.sh` and the three terminal agent pages. `needs.png`,
     `needs-notified.png` and `needs-stopped.png` are deleted. Drawn again from this build and each looked at:
     the review, access, activity, chat-pick, daemon-settings, fix-subagents, questions, reflection, roadmap,

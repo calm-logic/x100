@@ -1,6 +1,6 @@
 mod common;
 
-use x100_core::event::{Envelope, ProjectEvent};
+use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::{Key, Waiting, WaitingKind};
 use x100_core::harness::Blocked;
 use x100_core::id::HarnessId;
@@ -50,6 +50,7 @@ fn a_reopened_log_keeps_its_open_cards_and_numbers_new_ones_after_them() {
         kind: WaitingKind::Harness {
             harness,
             why: Blocked::KeyRefused,
+            occurrence: Seq(1),
         },
         since: Timestamp::from_millis(5_000),
     };

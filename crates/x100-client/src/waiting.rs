@@ -61,8 +61,10 @@ pub async fn inbox(
 pub struct Open {
     per_project: BTreeMap<ProjectId, (Option<Seq>, Vec<Waiting>)>,
     counts: BTreeMap<ProjectId, usize>,
-    seen: Option<BTreeSet<(ProjectId, Key)>>,
+    seen: Option<BTreeSet<NoticeKey>>,
 }
+
+type NoticeKey = (ProjectId, Key, Option<Seq>);
 
 impl Open {
     pub fn update(
@@ -70,7 +72,21 @@ impl Open {
         projects: &BTreeMap<ProjectId, ProjectState>,
         daemon: &DaemonState,
     ) -> Vec<(ProjectId, Waiting)> {
+        self.update_visible(projects, daemon, |_, _| true).0
+    }
+
+    pub fn invalidate(&mut self) {
+        self.per_project.clear();
+    }
+
+    pub fn update_visible(
+        &mut self,
+        projects: &BTreeMap<ProjectId, ProjectState>,
+        daemon: &DaemonState,
+        visible: impl Fn(ProjectId, &WaitingKind) -> bool,
+    ) -> (Vec<(ProjectId, Waiting)>, bool) {
         self.per_project.retain(|id, _| projects.contains_key(id));
+        let mut counts = BTreeMap::new();
         let mut now = Vec::new();
         for (id, state) in projects {
             let fresh = self
@@ -82,22 +98,28 @@ impl Open {
             }
             let own = &self.per_project[id].1;
             let daemon_wide = daemon.waiting([state]);
-            now.extend(own.iter().chain(&daemon_wide).map(|w| (*id, w.clone())));
+            let start = now.len();
+            now.extend(
+                own.iter()
+                    .chain(&daemon_wide)
+                    .filter(|w| visible(*id, &w.kind))
+                    .map(|w| (*id, w.clone())),
+            );
+            counts.insert(*id, now.len() - start);
         }
-        self.counts = projects
-            .keys()
-            .map(|id| (*id, now.iter().filter(|(p, _)| p == id).count()))
-            .collect();
-        let keys: BTreeSet<_> = now.iter().map(|(p, w)| (*p, w.key())).collect();
+        let key = |p, w: &Waiting| (p, w.key(), w.kind.harness_occurrence().map(|(_, seq)| seq));
+        let keys = now.iter().map(|(p, w)| key(*p, w)).collect();
         let added = match &self.seen {
             None => Vec::new(),
             Some(seen) => now
                 .into_iter()
-                .filter(|(p, w)| !seen.contains(&(*p, w.key())))
+                .filter(|(p, w)| !seen.contains(&key(*p, w)))
                 .collect(),
         };
         self.seen = Some(keys);
-        added
+        let changed = self.counts != counts;
+        self.counts = counts;
+        (added, changed)
     }
 
     pub fn count(&self, project: ProjectId) -> usize {
@@ -238,7 +260,7 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
             StopTarget::Agent(a) => format!("You stopped {} and its work", n.agent(*a)),
         },
         WaitingKind::Paused => "You paused this project".to_owned(),
-        WaitingKind::Harness { harness, why } => {
+        WaitingKind::Harness { harness, why, .. } => {
             let name = words::harness(daemon, *harness);
             let h = daemon.harness(*harness);
             let login = h.and_then(|h| h.login.as_ref());
@@ -271,7 +293,8 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
                     let interval = words::duration(x100_core::harness::PAYMENT_REFUSED_WAIT);
                     return format!(
                         "{name}: {account} was refused for payment (out of credit or HTTP 402). \
-                         {action} The daemon tries it again every {interval}."
+                         {action} The daemon tries it again every {interval}. Agents use other \
+                         connections meanwhile."
                     );
                 }
                 (Blocked::LoginNeeded, _) => format!("it has no login to run on: {sign_in}"),

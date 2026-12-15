@@ -443,7 +443,9 @@ pub async fn follow<S: Future<Output = ()>>(
     sleep: impl Fn(Duration) -> S,
     deliver: impl FnMut(Delivery) -> bool,
 ) {
-    let open = move |after| client.follow_thread(project, thread.clone(), after);
+    let lead = thread == ThreadAddress::lead();
+    let open =
+        move |after| client.follow_thread(project, thread.clone(), if lead { None } else { after });
     follow_with(open, sleep, deliver).await;
 }
 

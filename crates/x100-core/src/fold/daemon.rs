@@ -65,6 +65,7 @@ pub struct BlockedRecord {
     pub why: Blocked,
     pub since: Timestamp,
     pub told: bool,
+    pub occurrence: Seq,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,7 +119,7 @@ impl DaemonState {
             });
         }
         let mut ch = Changes::new();
-        self.event(e.at, &e.event, &mut ch)
+        self.event(e, &mut ch)
             .map_err(|(record, cause)| FoldError {
                 seq: e.seq,
                 record,
@@ -128,9 +129,10 @@ impl DaemonState {
         Ok(ch)
     }
 
-    fn event(&mut self, at: Timestamp, event: &DaemonEvent, ch: &mut Ch) -> Result<(), Fail> {
+    fn event(&mut self, e: &Envelope<DaemonEvent>, ch: &mut Ch) -> Result<(), Fail> {
         use DaemonEvent as D;
-        match event {
+        let at = e.at;
+        match &e.event {
             D::MachineAdded(m) => {
                 insert_new(&mut self.machines, m.id, m.clone(), Record::Machine(m.id))?;
                 ch.part(DaemonPart::Machines).record(Record::Machine(m.id));
@@ -170,19 +172,17 @@ impl DaemonState {
                 if !self.harnesses.contains_key(harness) {
                     return Err(unknown(record));
                 }
-                let (since, told) = match self.blocked.get(harness) {
-                    Some(b) if b.why == *why => (b.since, b.told),
-                    Some(b) => (b.since, false),
-                    None => (at, false),
-                };
-                self.blocked.insert(
-                    *harness,
-                    BlockedRecord {
-                        why: *why,
-                        since,
-                        told,
-                    },
-                );
+                let block = self.blocked.entry(*harness).or_insert(BlockedRecord {
+                    why: *why,
+                    since: at,
+                    told: false,
+                    occurrence: e.seq,
+                });
+                if block.why != *why {
+                    block.why = *why;
+                    block.told = false;
+                    block.occurrence = e.seq;
+                }
                 ch.part(DaemonPart::Harnesses).record(record);
             }
             D::HarnessUnblocked { harness } => {

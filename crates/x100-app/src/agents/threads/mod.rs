@@ -181,14 +181,7 @@ impl ThreadPane {
                 SessionEvent::Reveal(project) if *project == this.project => {
                     return cx.notify();
                 }
-                SessionEvent::Attention(project, rows)
-                    if this.host == Host::Chat && *project == this.project =>
-                {
-                    if rows.is_empty() {
-                        return cx.notify();
-                    }
-                    return this.lead_rows(rows.clone(), cx);
-                }
+                SessionEvent::Open if this.host == Host::Chat => return cx.notify(),
                 SessionEvent::FilesMoved(moved) if moved.reaches(this.project) => {
                     this.markdown.clear();
                     return cx.notify();
@@ -607,9 +600,10 @@ impl ThreadPane {
         if self.chat.is_none() || session.revealing() != Some(self.project) {
             return;
         }
+        let attention = session.attention_cards(self.project);
         let oldest_open = self.drawn.iter().position(|d| {
             matches!(&d.shown.item, Item::Need(need) if need.is_open()
-                && !session.acknowledgements.contains(self.project, &d.shown.key, &need.waiting.kind))
+                && attention.iter().any(|w| w.kind == need.waiting.kind))
         });
         let Some(at) = oldest_open else {
             return;

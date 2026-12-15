@@ -107,7 +107,6 @@ impl Sidebar {
                 | SessionEvent::Waiting
                 | SessionEvent::Stack(..)
                 | SessionEvent::Reveal(_)
-                | SessionEvent::Attention(..)
                 | SessionEvent::FilesMoved(_)
                 | SessionEvent::Lightbox => false,
             };

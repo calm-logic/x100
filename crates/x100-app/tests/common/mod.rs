@@ -127,6 +127,10 @@ impl Daemon {
     pub fn projects_root(&self) -> PathBuf {
         self.dir.path().join("projects")
     }
+
+    pub fn replace_script(&self, name: &str, script: &str) {
+        std::fs::write(self.scripts.join(name), script).expect("the replacement script");
+    }
 }
 
 impl Drop for Daemon {
@@ -239,12 +243,21 @@ steps = [{ text = "Noted." }]
         self.while_stopped(at, |data| held_command::append(data, project, at, events));
     }
 
-    pub fn seed_daemon_event(&mut self, at: Timestamp, event: x100_core::event::DaemonEvent) {
+    pub fn seed_daemon_events(
+        &mut self,
+        at: Timestamp,
+        events: impl IntoIterator<Item = x100_core::event::DaemonEvent>,
+    ) {
         self.while_stopped(at, |data| {
             let clock = std::sync::Arc::new(x100_core::time::FakeClock::new(at));
             let log = x100_store::open_daemon_log(data, clock).expect("the daemon's log");
-            log.append_all(vec![(x100_core::party::Actor::Daemon, event)])
-                .expect("the fixture event is stored");
+            log.append_all(
+                events
+                    .into_iter()
+                    .map(|event| (x100_core::party::Actor::Daemon, event))
+                    .collect(),
+            )
+            .expect("the fixture event is stored");
         });
     }
 

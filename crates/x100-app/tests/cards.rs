@@ -66,6 +66,16 @@ fn project(run: &Run, client: &Client, name: &str) -> ProjectId {
     project
 }
 
+fn new_project(run: &Run, client: &Client, name: &str) -> ProjectId {
+    run.rt
+        .block_on(client.request(CreateProject {
+            source: x100_proto::ProjectSource::New { name: name.into() },
+            settings: None,
+        }))
+        .expect("a project")
+        .project
+}
+
 fn pause(run: &Run, client: &Client, project: ProjectId) {
     run.rt
         .block_on(client.request(PauseProject { project }))
@@ -876,7 +886,16 @@ fn acknowledging_payment_leaves_the_card_and_other_needs_and_remembers_only_that
     let fallback = SCRIPT
         .replace("fake-anthropic", "fake-openai")
         .replace("fake-small", "fake-fallback")
-        .replace("input = 1.0, output = 5.0", "input = 2.0, output = 8.0");
+        .replace("input = 1.0, output = 5.0", "input = 2.0, output = 8.0")
+        .replace(
+            "\n]\n\n[[turn]]\nrepeat = true",
+            r#"
+  { call = { post = { to = "lead", text = "Which font?", question = { header = "Font", options = [ { label = "Serif", description = "With serifs" }, { label = "Sans", description = "Without serifs" } ] } } } },
+]
+
+[[turn]]
+repeat = true"#,
+        );
     let mut run = Run::scripted_many(&[("cheap.toml", &refused), ("fallback.toml", &fallback)]);
     let client = run.client();
     let ezsign = project(&run, &client, "ezsign");
@@ -906,6 +925,7 @@ fn acknowledging_payment_leaves_the_card_and_other_needs_and_remembers_only_that
     let WaitingKind::Harness {
         harness,
         why: Blocked::PaymentRefused,
+        ..
     } = alert.waiting.kind
     else {
         panic!("{alert:?}");
@@ -917,6 +937,19 @@ fn acknowledging_payment_leaves_the_card_and_other_needs_and_remembers_only_that
     assert!(bounds(&mut vcx, "thread-status").is_none());
     let acknowledge = leak(format!("{}-acknowledge", alert.selector()));
     icon_with_tip(&mut vcx, acknowledge, "Acknowledge alert");
+    let markers_dir = config.path().join(ezsign.to_string());
+    std::fs::File::create(&markers_dir).unwrap();
+    click(&mut vcx, acknowledge);
+    pump_until(
+        &mut vcx,
+        "a write error leaves the card actionable",
+        |vcx| {
+            bounds(vcx, leak(format!("{}-error", alert.selector()))).is_some()
+                && bounds(vcx, acknowledge).is_some()
+                && count(window, vcx, "ezsign") == 1
+        },
+    );
+    std::fs::remove_file(&markers_dir).unwrap();
     click(&mut vcx, acknowledge);
     pump_until(&mut vcx, "the desktop marks the payment card seen", |vcx| {
         bounds(vcx, "project-status-Inactive-ezsign").is_some()
@@ -943,7 +976,7 @@ fn acknowledging_payment_leaves_the_card_and_other_needs_and_remembers_only_that
             .blocked()
             .any(|(id, b)| id == harness && b.why == Blocked::PaymentRefused)
     }));
-    let markers: Vec<_> = std::fs::read_dir(config.path().join(ezsign.to_string()))
+    let markers: Vec<_> = std::fs::read_dir(markers_dir)
         .unwrap()
         .map(|entry| entry.unwrap())
         .collect();
@@ -985,13 +1018,15 @@ fn acknowledging_payment_leaves_the_card_and_other_needs_and_remembers_only_that
     pump_for(
         &mut vcx,
         &client,
-        ("the fallback asks a question", WAIT),
-        |s| s.projects.get(&ezsign)?.open_questions().next().map(|_| ()),
+        ("the fallback asks two questions", WAIT),
+        |s| (s.projects.get(&ezsign)?.open_questions().count() == 2).then_some(()),
     );
     pause(&run, &client, ezsign);
-    pump_until(&mut vcx, "the next two needs light the same orb", |vcx| {
-        count(window, vcx, "ezsign") == 2 && bounds(vcx, pending_orb("ezsign")).is_some()
-    });
+    pump_until(
+        &mut vcx,
+        "the pause and questions light the same orb",
+        |vcx| count(window, vcx, "ezsign") == 3 && bounds(vcx, pending_orb("ezsign")).is_some(),
+    );
     click(&mut vcx, "project-orb-ezsign");
     let paused = drawn_card(
         window,
@@ -1003,8 +1038,8 @@ fn acknowledging_payment_leaves_the_card_and_other_needs_and_remembers_only_that
     assert!(bounds(&mut vcx, leak(alert.selector())).is_none());
     assert!(bounds(&mut vcx, leak(format!("{}-acknowledge", paused.selector()))).is_none());
     click(&mut vcx, leak(paused.button(Act::Resume)));
-    pump_until(&mut vcx, "only the question needs attention", |vcx| {
-        count(window, vcx, "ezsign") == 1
+    pump_until(&mut vcx, "only the questions need attention", |vcx| {
+        count(window, vcx, "ezsign") == 2
     });
     click(&mut vcx, "project-orb-ezsign");
     pump_until(
@@ -1036,74 +1071,260 @@ fn acknowledging_payment_leaves_the_card_and_other_needs_and_remembers_only_that
         },
     );
     allow(true);
-    pump_until(&mut vcx, "the new occurrence lights the orb", |vcx| {
-        count(window, vcx, "ezsign") == 2
-            && cards(window, vcx, ezsign)
-                .iter()
-                .any(|c| open(c, "Harness"))
-    });
-    click(&mut vcx, "project-orb-ezsign");
-    let again = drawn_card(
-        window,
-        &mut vcx,
-        ezsign,
-        "the next harness card asks for attention",
-        |c| open(c, "Harness"),
-    );
-    assert_ne!(again.key, alert.key);
-    assert_eq!(again.waiting.since, alert.waiting.since);
-    assert!(!again.acknowledged);
-    assert!(bounds(&mut vcx, leak(format!("{}-acknowledge", again.selector()))).is_some());
-    assert_eq!(count(window, &mut vcx, "Meadow"), 1);
-    assert!(client.project(meadow).is_some());
-
-    click(&mut vcx, leak(format!("{}-acknowledge", again.selector())));
-    assert_eq!(count(window, &mut vcx, "ezsign"), 1);
-    run.seed_daemon_event(
-        START + std::time::Duration::from_secs(5),
-        x100_core::event::DaemonEvent::HarnessBlocked {
-            harness,
-            why: Blocked::LoginNeeded,
-        },
-    );
-    pump_for(
-        &mut vcx,
-        &client,
-        ("the daemon changes the block reason", WAIT),
-        |s| {
-            s.daemon
-                .blocked()
-                .any(|(id, b)| id == harness && b.why == Blocked::LoginNeeded)
-                .then_some(())
-        },
-    );
     pump_until(
         &mut vcx,
-        "the same card with a new reason lights the orb",
+        "the same block returns to chat acknowledged",
         |vcx| {
             count(window, vcx, "ezsign") == 2
                 && cards(window, vcx, ezsign)
                     .iter()
-                    .any(|c| c.key == again.key && c.title.contains("no login to run on"))
+                    .any(|c| open(c, "Harness") && c.key != alert.key && c.acknowledged)
         },
     );
-    click(&mut vcx, "project-orb-ezsign");
+    assert_eq!(count(window, &mut vcx, "Meadow"), 1);
+    assert!(client.project(meadow).is_some());
+}
+
+fn acknowledge_alert(vcx: &mut VisualTestContext, alert: &CardShown) -> &'static str {
+    let button = leak(format!("{}-acknowledge", alert.selector()));
+    click(vcx, button);
+    button
+}
+
+#[test]
+fn an_offline_reason_round_trip_renews_the_alert_and_reconnect_clears_open_cards() {
+    use x100_core::event::{DaemonEvent, ProjectEvent};
+    use x100_core::harness::Blocked;
+    use x100_core::party::Actor;
+
+    let mut run = Run::scripted(SCRIPT);
+    let client = run.client();
+    let id = project(&run, &client, "Orchard");
+    let other = project(&run, &client, "Meadow");
+    let harness = client.with_state(|s| s.daemon.harnesses().next().unwrap().id);
+    let at = START + std::time::Duration::from_secs(5);
+    let payment = DaemonEvent::HarnessBlocked {
+        harness,
+        why: Blocked::PaymentRefused,
+    };
+    let login = DaemonEvent::HarnessBlocked {
+        harness,
+        why: Blocked::LoginNeeded,
+    };
+    run.seed_daemon_events(at, [payment.clone()]);
+    let config = tempfile::tempdir().unwrap();
+    run.cx
+        .update(|cx| x100_app::acknowledgement::remember(cx, config.path().into()));
+    let (window, mut vcx) = run.open(client.clone());
+    pump_until(&mut vcx, "the first alert is in the sidebar", |vcx| {
+        bounds(vcx, pending_orb("Orchard")).is_some()
+    });
+    click(&mut vcx, "project-orb-Orchard");
+    let first = drawn_card(window, &mut vcx, id, "the first payment alert", |c| {
+        open(c, "Harness")
+    });
+    let button = acknowledge_alert(&mut vcx, &first);
+    pump_until(&mut vcx, "the first alert is acknowledged", |vcx| {
+        bounds(vcx, button).is_none() && count(window, vcx, "Orchard") == 0
+    });
+    let session = vcx.read(|cx| window.read(cx).unwrap().session().clone());
+    session.update(&mut vcx, |s, cx| s.select(other, cx));
+    run.seed_daemon_events(at, [login.clone(), payment.clone()]);
+    pump_until(
+        &mut vcx,
+        "the current payment block lights the orb after reconnect",
+        |vcx| count(window, vcx, "Orchard") == 1 && bounds(vcx, pending_orb("Orchard")).is_some(),
+    );
+    click(&mut vcx, "project-orb-Orchard");
+    let second = drawn_card(
+        window,
+        &mut vcx,
+        id,
+        "the unacknowledged payment card",
+        |c| open(c, "Harness") && c.needs_attention,
+    );
+    assert_eq!(first.key, second.key);
+    assert_eq!(first.waiting.since, second.waiting.since);
+    assert_ne!(first.waiting.kind, second.waiting.kind);
+    assert!(bounds(&mut vcx, button).is_some());
+    assert!(
+        vcx.read(|cx| session.read(cx).sent().iter().any(|(title, body)| {
+            title == "Orchard · Harness" && body.contains("was refused for payment")
+        }))
+    );
+    let down = bounds(&mut vcx, button).unwrap().center();
+    vcx.simulate_mouse_down(down, gpui::MouseButton::Left, gpui::Modifiers::none());
+    run.seed_daemon_events(at, [login, payment.clone()]);
+    let latest = drawn_card(
+        window,
+        &mut vcx,
+        id,
+        "the same card has a newer occurrence",
+        |c| c.key == second.key && c.waiting.kind != second.waiting.kind && c.needs_attention,
+    );
+    let up = bounds(&mut vcx, button).unwrap().center();
+    vcx.simulate_mouse_up(up, gpui::MouseButton::Left, gpui::Modifiers::none());
+    pump(&mut vcx);
+    assert!(
+        bounds(&mut vcx, button).is_some(),
+        "an old press cannot acknowledge the new alert"
+    );
+    acknowledge_alert(&mut vcx, &latest);
+
+    pause(&run, &client, id);
+    let paused = drawn_card(
+        window,
+        &mut vcx,
+        id,
+        "an ordinary card before disconnect",
+        |c| open(c, "Paused"),
+    );
+    run.seed_events(id, at, vec![(Actor::Builder, ProjectEvent::Resumed)]);
+    pump_until(
+        &mut vcx,
+        "the same ordinary card is settled after reconnect",
+        |vcx| {
+            cards(window, vcx, id)
+                .iter()
+                .any(|c| c.key == paused.key && c.settled.is_some())
+                && bounds(vcx, leak(paused.button(Act::Resume))).is_none()
+        },
+    );
+    run.seed_daemon_events(at, [DaemonEvent::HarnessUnblocked { harness }]);
+    pump_until(
+        &mut vcx,
+        "the first harness card now shows how it cleared",
+        |vcx| {
+            count(window, vcx, "Orchard") == 0
+                && cards(window, vcx, id).iter().any(|c| {
+                    c.key == first.key && c.settled.as_ref().is_some_and(|s| s.contains("Cleared"))
+                })
+        },
+    );
+    run.seed_daemon_events(at, [payment]);
+    pump_until(
+        &mut vcx,
+        "a fresh payment occurrence lights the orb",
+        |vcx| count(window, vcx, "Orchard") == 1,
+    );
+    click(&mut vcx, "project-orb-Orchard");
+    let fresh = drawn_card(
+        window,
+        &mut vcx,
+        id,
+        "the fresh harness card has a button",
+        |c| open(c, "Harness") && c.needs_attention,
+    );
+    assert_ne!(fresh.key, first.key);
+    assert_ne!(fresh.waiting.kind, second.waiting.kind);
+    assert!(bounds(&mut vcx, leak(format!("{}-acknowledge", fresh.selector()))).is_some());
+}
+
+#[test]
+fn repeated_payment_keeps_the_acknowledgement_and_live_reason_changes_renew_it() {
+    use x100_core::harness::{Blocked, PAYMENT_REFUSED_WAIT};
+
+    let refused = REFUSED.replace("key_refused", "payment_refused");
+    let mut run = Run::scripted(&refused);
+    let client = run.client();
+    let id = new_project(&run, &client, "Orchard");
+    let sent: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
+    let noted = Arc::clone(&sent);
+    let (window, mut vcx) = run.open_noting(
+        client.clone(),
+        Arc::new(move |title, body| noted.lock().unwrap().push((title, body))),
+    );
+    vcx.deactivate_window();
+    pump(&mut vcx);
+    run.rt
+        .block_on(client.send_chat(id, "Hello.", vec![], None))
+        .unwrap();
+    pump_until(&mut vcx, "the payment orb", |vcx| {
+        bounds(vcx, pending_orb("Orchard")).is_some()
+    });
+    click(&mut vcx, "project-orb-Orchard");
+    let first = drawn_card(window, &mut vcx, id, "the first payment alert", |c| {
+        open(c, "Harness")
+    });
+    let (harness, _) = first.waiting.kind.harness_occurrence().unwrap();
+    let at = first.waiting.since;
+    acknowledge_alert(&mut vcx, &first);
+    vcx.deactivate_window();
+    pump(&mut vcx);
+    run.at(&client, at + PAYMENT_REFUSED_WAIT);
+    pump_for(
+        &mut vcx,
+        &client,
+        ("the same reason was retried", WAIT),
+        |s| {
+            let project = s.projects.get(&id)?;
+            (project.leases().count() >= 2 && project.leases().all(|l| !l.state.is_live()))
+                .then_some(())
+        },
+    );
+    let retried = drawn_card(
+        window,
+        &mut vcx,
+        id,
+        "the same payment alert stays acknowledged",
+        |c| c.key == first.key && c.acknowledged,
+    );
+    assert_eq!(retried.waiting.kind, first.waiting.kind);
+
+    run.daemon.replace_script("fake.toml", REFUSED);
+    let key_retry = at + PAYMENT_REFUSED_WAIT * 2;
+    run.at(&client, key_retry);
+    pump_for(
+        &mut vcx,
+        &client,
+        ("the live retry fails with a different reason", WAIT),
+        |s| (s.daemon.is_blocked(harness)?.why == Blocked::KeyRefused).then_some(()),
+    );
+    run.at(&client, key_retry);
+    pump_until(
+        &mut vcx,
+        "the changed reason is visible and needs attention",
+        |vcx| {
+            cards(window, vcx, id)
+                .iter()
+                .any(|c| c.needs_attention && c.title.contains("still refuses its key"))
+        },
+    );
+    click(&mut vcx, "project-orb-Orchard");
     let changed = drawn_card(
         window,
         &mut vcx,
-        ezsign,
-        "the login alert is in view",
-        |c| c.key == again.key && c.title.contains("no login to run on"),
+        id,
+        "the new reason has its own button",
+        |c| c.needs_attention && c.title.contains("still refuses its key"),
     );
-    assert_eq!(changed.waiting.since, again.waiting.since);
-    assert!(!changed.acknowledged);
-    assert!(
-        bounds(
-            &mut vcx,
-            leak(format!("{}-acknowledge", changed.selector()))
-        )
-        .is_some()
-    );
+    acknowledge_alert(&mut vcx, &changed);
+    vcx.deactivate_window();
+    pump(&mut vcx);
+
+    run.daemon.replace_script("fake.toml", &refused);
+    run.at(&client, at + PAYMENT_REFUSED_WAIT * 3);
+    pump_until(&mut vcx, "payment again needs attention", |vcx| {
+        cards(window, vcx, id).iter().any(|c| {
+            open(c, "Harness") && c.needs_attention && c.title.contains("was refused for payment")
+        })
+    });
+    let again = cards(window, &mut vcx, id)
+        .into_iter()
+        .find(|c| open(c, "Harness") && c.needs_attention)
+        .unwrap();
+    assert_ne!(again.waiting.kind, first.waiting.kind);
+    assert_ne!(again.waiting.kind, changed.waiting.kind);
+    let sent = sent.lock().unwrap();
+    let harness_notices: Vec<_> = sent
+        .iter()
+        .filter(|(t, _)| t == "Orchard · Harness")
+        .map(|(_, body)| body.as_str())
+        .collect();
+    assert_eq!(harness_notices.len(), 3, "{sent:?}");
+    assert!(harness_notices[0].contains("was refused for payment"));
+    assert!(harness_notices[1].contains("still refuses its key"));
+    assert!(harness_notices[2].contains("was refused for payment"));
 }
 
 #[test]
@@ -1153,6 +1374,25 @@ fn the_project_and_lead_orbs_turn_green_during_work_and_grey_while_warm() {
             .any(|l| l.state == x100_core::run::LeaseState::Warm)
     );
     assert_eq!(count(window, &mut vcx, "Orchard"), 0);
+    let lead = client.project(project).unwrap().project().unwrap().lead;
+    let listed = run
+        .rt
+        .block_on(client.request(x100_proto::ListThreads {
+            project,
+            agent: Some(lead),
+            task: None,
+        }))
+        .unwrap();
+    let info = listed.threads.iter().find(|t| !t.key.is_child()).unwrap();
+    let header = client.with_state(|s| {
+        x100_client::thread_view::header(&s.projects[&project], &s.daemon, info, None)
+    });
+    assert!(header.model.contains("fake-small"));
+    icon_with_tip(
+        &mut vcx,
+        "lead-orb",
+        &format!("Inactive · {} · {}", header.model, header.status),
+    );
 }
 
 #[test]

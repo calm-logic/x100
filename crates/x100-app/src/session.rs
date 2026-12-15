@@ -7,7 +7,7 @@ use tokio::sync::oneshot;
 use x100_client::found_files::Moved;
 use x100_client::waiting;
 use x100_client::{Change, Client, ClientError};
-use x100_core::fold::{DaemonState, ProjectPart, ProjectState};
+use x100_core::fold::{DaemonState, ProjectPart, ProjectState, Waiting};
 use x100_core::id::{FileId, ProjectId};
 
 use crate::acknowledgement::Acknowledgements;
@@ -17,7 +17,6 @@ pub enum SessionEvent {
     Selected,
     Preview,
     Open,
-    Attention(ProjectId, Vec<x100_core::thread::ThreadItem>),
     Waiting,
     Stack(ProjectId, x100_core::fold::Key),
     Reveal(ProjectId),
@@ -94,7 +93,6 @@ pub struct Session {
     previews: HashMap<FileId, Preview>,
     file_names: HashMap<FileId, String>,
     open: waiting::Open,
-    counts: HashMap<ProjectId, usize>,
     pub(crate) acknowledgements: Acknowledgements,
     revealing: Option<ProjectId>,
     settings_open: bool,
@@ -115,7 +113,7 @@ impl EventEmitter<SessionEvent> for Session {}
 impl Session {
     pub fn with_notifier(client: Client, notifier: Notifier, cx: &mut Context<Self>) -> Self {
         let mut session = Self::new(client, Link::Connecting, notifier, cx);
-        session.hold(cx);
+        session.hold();
         session
     }
 
@@ -130,7 +128,7 @@ impl Session {
             let why = match ready.await {
                 Ok(Ok(())) => {
                     let _ = this.update(cx, |s, cx| {
-                        if s.hold(cx) {
+                        if s.hold() {
                             s.held(cx);
                         }
                     });
@@ -169,11 +167,11 @@ impl Session {
         })
         .detach();
         let mut session = Self::new(client, Link::Connecting, notifier, cx);
-        session.hold(cx);
+        session.hold();
         session
     }
 
-    fn hold(&mut self, cx: &mut Context<Self>) -> bool {
+    fn hold(&mut self) -> bool {
         if self.link != Link::Connecting || !self.client.is_ready() {
             return false;
         }
@@ -181,7 +179,6 @@ impl Session {
         self.learn_file_names();
         self.select_first();
         self.update_open();
-        self.watch_acknowledgements(cx);
         true
     }
 
@@ -238,7 +235,6 @@ impl Session {
             previews: HashMap::new(),
             file_names: HashMap::new(),
             open: waiting::Open::default(),
-            counts: HashMap::new(),
             acknowledgements: Acknowledgements::load(cx),
             revealing: None,
             settings_open: false,
@@ -292,22 +288,35 @@ impl Session {
 
     pub fn reveal(&mut self, project: ProjectId, cx: &mut Context<Self>) {
         self.select(project, cx);
-        let shown = self.project(project, |p, d| {
-            (
-                waiting::open(p, d).iter().any(|w| {
+        if self.attention_cards(project).is_empty() {
+            self.reveal_dock(project, cx);
+        } else {
+            self.revealing = Some(project);
+            cx.emit(SessionEvent::Reveal(project));
+        }
+    }
+
+    pub(crate) fn attention_cards(&self, project: ProjectId) -> Vec<Waiting> {
+        self.project(project, |p, d| {
+            waiting::open(p, d)
+                .into_iter()
+                .filter(|w| {
                     x100_core::need::is_card(&w.kind)
-                        && !self.acknowledgements.excludes(project, &w.kind)
-                }),
-                x100_client::stack::items(p, d).first().map(|i| i.key),
-            )
-        });
-        match shown {
-            Some((true, _)) => {
-                self.revealing = Some(project);
-                cx.emit(SessionEvent::Reveal(project));
-            }
-            Some((false, Some(key))) => cx.emit(SessionEvent::Stack(project, key)),
-            _ => {}
+                        && self.acknowledgements.needs_attention(project, &w.kind)
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+    }
+
+    fn reveal_dock(&self, project: ProjectId, cx: &mut Context<Self>) {
+        if let Some(key) = self
+            .project(project, |p, d| {
+                x100_client::stack::items(p, d).first().map(|i| i.key)
+            })
+            .flatten()
+        {
+            cx.emit(SessionEvent::Stack(project, key));
         }
     }
 
@@ -339,13 +348,12 @@ impl Session {
     }
 
     fn apply(&mut self, change: Change, cx: &mut Context<Self>) {
-        let first_snapshot = change == Change::Reset && self.hold(cx);
-        let resumed = self.link == Link::Down && change == Change::Connection { connected: true };
+        if change == Change::Reset {
+            self.open.invalidate();
+        }
+        let first_snapshot = change == Change::Reset && self.hold();
         if let Some(link) = self.link.after(&change) {
             self.link = link;
-        }
-        if (change == Change::Reset && !first_snapshot) || resumed {
-            self.watch_acknowledgements(cx);
         }
         let files_changed = match &change {
             Change::Reset => true,
@@ -381,6 +389,12 @@ impl Session {
         if self.update_open() {
             cx.emit(SessionEvent::Open);
         }
+        if let Some(project) = self.revealing
+            && self.attention_cards(project).is_empty()
+        {
+            self.revealing = None;
+            self.reveal_dock(project, cx);
+        }
     }
 
     pub(crate) fn update_open(&mut self) -> bool {
@@ -389,38 +403,29 @@ impl Session {
         }
         let open = &mut self.open;
         let acknowledgements = &self.acknowledgements;
-        let (added, counts, on) = self.client.with_state(|s| {
-            let added = open.update(&s.projects, &s.daemon);
-            let counts = s
-                .projects
-                .iter()
-                .map(|(id, p)| {
-                    let dismissed = acknowledgements.count_excluded(*id, p, &s.daemon);
-                    (*id, open.count(*id) - dismissed)
-                })
-                .collect();
-            (added, counts, s.daemon.settings().desktop_notifications)
-        });
-        for (project, w) in added.iter().filter(|_| on) {
-            if self.active && self.selected == Some(*project) {
-                continue;
-            }
-            let said = self.client.with_state(|s| {
-                let p = s.projects.get(project)?;
-                Some(waiting::notification(p, &s.daemon, w))
+        let (notices, changed) = self.client.with_state(|s| {
+            let (added, changed) = open.update_visible(&s.projects, &s.daemon, |project, kind| {
+                acknowledgements.needs_attention(project, kind)
             });
-            if let Some((title, body)) = said {
-                (self.notifier)(title.clone(), body.clone());
-                self.sent.push((title, body));
-            }
+            let notices = added
+                .into_iter()
+                .filter(|(project, _)| {
+                    s.daemon.settings().desktop_notifications
+                        && !(self.active && self.selected == Some(*project))
+                })
+                .map(|(project, w)| waiting::notification(&s.projects[&project], &s.daemon, &w))
+                .collect::<Vec<_>>();
+            (notices, changed)
+        });
+        for (title, body) in notices {
+            (self.notifier)(title.clone(), body.clone());
+            self.sent.push((title, body));
         }
-        let changed = counts != self.counts;
-        self.counts = counts;
         changed
     }
 
     pub fn open_count(&self, project: ProjectId) -> usize {
-        self.counts.get(&project).copied().unwrap_or_default()
+        self.open.count(project)
     }
 
     pub fn show_in_stack(

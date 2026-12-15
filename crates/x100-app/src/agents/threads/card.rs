@@ -20,6 +20,7 @@ pub struct CardShown {
     pub acts: Vec<Act>,
     pub settled: Option<String>,
     pub acknowledged: bool,
+    pub needs_attention: bool,
 }
 
 impl CardShown {
@@ -39,23 +40,29 @@ impl ThreadPane {
     pub(super) fn card_shown(&self, key: &str, need: &Need, cx: &gpui::App) -> Option<CardShown> {
         let w = &need.waiting;
         let session = self.session.read(cx);
-        session.project(self.project, |p, d| CardShown {
-            key: key.to_owned(),
-            waiting: w.clone(),
-            label: waiting::label(w),
-            when: words::when(w.since, words::now(), &words::local_zone()),
-            title: waiting::title(Some(p), d, w),
-            detail: waiting::detail(Some(p), d, w),
-            acts: if need.is_open() {
-                w.acts().to_vec()
-            } else {
-                Vec::new()
-            },
-            settled: need.settled.as_ref().map(|s| waiting::settled(p, d, s)),
-            acknowledged: matches!(w.kind, WaitingKind::Harness { .. })
-                && session
-                    .acknowledgements
-                    .contains(self.project, key, &w.kind),
+        session.project(self.project, |p, d| {
+            let current = need.is_open()
+                && (w.kind.harness_occurrence().is_none()
+                    || d.waiting([p]).iter().any(|active| active.kind == w.kind));
+            let attention = session
+                .acknowledgements
+                .needs_attention(self.project, &w.kind);
+            CardShown {
+                key: key.to_owned(),
+                waiting: w.clone(),
+                label: waiting::label(w),
+                when: words::when(w.since, words::now(), &words::local_zone()),
+                title: waiting::title(Some(p), d, w),
+                detail: waiting::detail(Some(p), d, w),
+                acts: if current {
+                    w.acts().to_vec()
+                } else {
+                    Vec::new()
+                },
+                settled: need.settled.as_ref().map(|s| waiting::settled(p, d, s)),
+                acknowledged: current && !attention,
+                needs_attention: current && attention,
+            }
         })
     }
 
@@ -103,7 +110,7 @@ impl ThreadPane {
         let outcome = self.pressing.get(key).filter(|_| card.settled.is_none());
         let busy = outcome == Some(&Outcome::Working);
         let open = card.settled.is_none();
-        let needs_attention = open && !card.acknowledged;
+        let needs_attention = card.needs_attention;
         let harness = matches!(card.waiting.kind, WaitingKind::Harness { .. });
         let acknowledge = (harness && needs_attention).then(|| self.acknowledge_button(&card, cx));
         let buttons: Vec<AnyElement> = card
@@ -202,8 +209,9 @@ impl ThreadPane {
     ) -> gpui::Stateful<gpui::Div> {
         let selector = format!("{}-acknowledge", card.selector());
         let (key, need) = (card.key.clone(), card.waiting.kind.clone());
+        let (_, occurrence) = need.harness_occurrence().expect("a harness alert");
         widgets::icon_button(
-            gpui::SharedString::from(selector.clone()),
+            gpui::SharedString::from(format!("{selector}-{}", occurrence.0)),
             "Acknowledge alert",
             false,
         )
@@ -213,7 +221,7 @@ impl ThreadPane {
         .child("✓")
         .on_click(cx.listener(move |this, _, _, cx| {
             let result = this.session.update(cx, |session, cx| {
-                session.acknowledge(this.project, &key, &need, cx)
+                session.acknowledge(this.project, &need, cx)
             });
             match result {
                 Ok(()) => {

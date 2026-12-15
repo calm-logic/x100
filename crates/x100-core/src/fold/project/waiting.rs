@@ -5,7 +5,7 @@ use crate::action::{ActionState, Request};
 use crate::after_merge::AfterMergeOutcome;
 use crate::agent::{AgentEvent, AgentState, Waiting as AgentWaiting};
 use crate::control::StopTarget;
-use crate::event::ProjectEvent;
+use crate::event::{ProjectEvent, Seq};
 use crate::fold::records::ChatItem;
 use crate::fold::{Answer, DaemonState};
 use crate::git::CommitId;
@@ -63,11 +63,25 @@ pub enum WaitingKind {
     Harness {
         harness: HarnessId,
         why: Blocked,
+        occurrence: Seq,
     },
     AfterMerge {
         commit: CommitId,
         outcome: AfterMergeOutcome,
     },
+}
+
+impl WaitingKind {
+    pub fn harness_occurrence(&self) -> Option<(HarnessId, Seq)> {
+        match *self {
+            Self::Harness {
+                harness,
+                occurrence,
+                ..
+            } => Some((harness, occurrence)),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -651,6 +665,7 @@ impl DaemonState {
                 kind: WaitingKind::Harness {
                     harness,
                     why: b.why,
+                    occurrence: b.occurrence,
                 },
                 since: b.since,
             })

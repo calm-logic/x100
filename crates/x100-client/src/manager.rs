@@ -413,12 +413,17 @@ impl Manager {
                 project,
                 thread,
                 last,
+                open_lead_rows,
                 ..
             }) => {
+                let after = match open_lead_rows.as_ref().and_then(|rows| rows.first()) {
+                    Some(first) => first.0.checked_sub(1).map(x100_core::thread::Pos),
+                    None => *last,
+                };
                 let request = SubscribeThread {
                     project: *project,
                     thread: thread.clone(),
-                    after: *last,
+                    after,
                 };
                 self.rpc(conn, request).await.map(|done| done.subscription)
             }
@@ -566,11 +571,22 @@ impl Manager {
             }
             Notice::ThreadRows(t) => {
                 let local = conn.follows.get(&t.subscription);
-                if let Some(Target::Thread { last, items, .. }) =
-                    local.and_then(|l| self.followers.get_mut(l))
+                if let Some(Target::Thread {
+                    last,
+                    open_lead_rows,
+                    items,
+                    ..
+                }) = local.and_then(|l| self.followers.get_mut(l))
                 {
                     for row in t.rows {
                         *last = Some(last.map_or(row.position, |prev| prev.max(row.position)));
+                        if let Some(open) = open_lead_rows {
+                            if row.streaming {
+                                open.insert(row.position);
+                            } else {
+                                open.remove(&row.position);
+                            }
+                        }
                         let _ = items.send((*last, row));
                     }
                 }
