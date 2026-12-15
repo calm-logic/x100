@@ -17,7 +17,7 @@ use crate::gate;
 use crate::ids::new_id;
 use crate::sandbox::Sandboxes;
 use crate::settle::deliver;
-use crate::tools::{self, Ctx, ON_MAIN, STOP_HERE, TELL_THE_BUILDER, Tool};
+use crate::tools::{self, Ctx, ON_MAIN, STOP_HERE, THE_BUILDER_HAS_IT, Tool};
 use crate::{Shared, branches};
 
 pub(super) enum Outcome {
@@ -449,12 +449,12 @@ pub(super) fn execute(
             .into_iter()
             .map(|e| (x100_core::party::Actor::Agent(agent), e)),
     );
-    let lead = w.read(|s| s.is_lead(agent));
+    let to_builder = w.read(|s| s.is_lead(agent) && !reports_a_reflection(s, call));
     let mut own: Vec<ProjectEvent> = events.iter().map(|(_, e)| e.clone()).collect();
     head.extend(events);
     let reply = match plan.merge {
         None => {
-            let reply = reply_override.unwrap_or_else(|| answer(call, &own, lead));
+            let reply = reply_override.unwrap_or_else(|| answer(call, &own, to_builder));
             head.push(gate::finished(action.id, None));
             head.extend(told(Ok(&reply)));
             append(w, head)?;
@@ -491,7 +491,7 @@ pub(super) fn execute(
                 }
                 crate::merging::Next::Rest => false,
             };
-            let mut reply = reply_override.unwrap_or_else(|| answer(call, &own, lead));
+            let mut reply = reply_override.unwrap_or_else(|| answer(call, &own, to_builder));
             if checking {
                 let note = match call {
                     ToolCall::Review { .. } => CHECKING_REVIEWED,
@@ -535,10 +535,14 @@ fn with_note(reply: &str, note: &str) -> String {
     }
 }
 
-fn answer(call: &ToolCall, events: &[ProjectEvent], lead: bool) -> String {
+fn reports_a_reflection(s: &x100_core::fold::ProjectState, call: &ToolCall) -> bool {
+    matches!(call, ToolCall::Report { task, .. } if s.reflection_of(*task).is_some())
+}
+
+fn answer(call: &ToolCall, events: &[ProjectEvent], to_builder: bool) -> String {
     let reply = tools::reply(call, events);
-    let ends_report = matches!(call, ToolCall::Report { .. });
-    let on_main = ends_report
+    let reports = matches!(call, ToolCall::Report { .. });
+    let on_main = reports
         && events.iter().any(|e| {
             matches!(
                 e,
@@ -548,12 +552,14 @@ fn answer(call: &ToolCall, events: &[ProjectEvent], lead: bool) -> String {
                 }
             )
         });
-    let next = if on_main {
-        ON_MAIN
-    } else if ends_report && lead {
-        TELL_THE_BUILDER
-    } else if Tool::of(call).stops() || ends_report {
-        STOP_HERE
+    let next = if reports && to_builder {
+        let then = on_main.then_some(ON_MAIN);
+        then.into_iter()
+            .chain([THE_BUILDER_HAS_IT])
+            .collect::<Vec<_>>()
+            .join(" ")
+    } else if Tool::of(call).stops() || reports {
+        STOP_HERE.to_owned()
     } else {
         return reply;
     };

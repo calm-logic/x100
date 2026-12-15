@@ -306,6 +306,15 @@ impl Failure {
         }
     }
 
+    pub fn is_what(&self, words: &str) -> bool {
+        match self {
+            Failure::Error { detail, .. }
+            | Failure::Unusable { detail, .. }
+            | Failure::PromptTooLong { detail } => detail.trim() == words.trim(),
+            _ => false,
+        }
+    }
+
     pub fn is_prompt_too_long(&self) -> bool {
         matches!(self, Failure::PromptTooLong { .. })
     }

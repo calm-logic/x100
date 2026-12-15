@@ -67,7 +67,7 @@ fn reads(w: &World, reviewer: x100_core::id::AgentId) -> Vec<String> {
         .iter()
         .filter_map(|i| match i {
             x100_core::thread::ItemBody::ToolCall { call, name, .. }
-                if name == "read_merge_request" =>
+                if name == "mcp__x100__read_merge_request" =>
             {
                 Some(call.clone())
             }

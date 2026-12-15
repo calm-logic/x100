@@ -21,6 +21,7 @@ use x100_core::run::RetireReason;
 use x100_router::{Upkeep, Warm};
 
 use crate::Shared;
+use crate::connection::Words;
 use crate::ctx::Events;
 use crate::ids::new_id;
 use crate::route;
@@ -74,7 +75,7 @@ pub(crate) struct Close {
     pub given: Vec<InboxItemId>,
     pub waits_before: usize,
     pub last_text: Option<String>,
-    pub last_words: Vec<(String, String)>,
+    pub last_words: Vec<Words>,
     pub checkpoint: Option<CommitId>,
     pub limit: u32,
     pub observed_cache_ttl: Option<std::time::Duration>,
@@ -358,20 +359,15 @@ pub(crate) fn lead_said(
     clock: &dyn Clock,
     agent: AgentId,
     run: RunId,
-    rows: Vec<(String, String)>,
+    words: Vec<Words>,
 ) -> Option<(Actor, ProjectEvent)> {
-    if rows.is_empty() || !state.is_lead(agent) {
+    if !state.is_lead(agent) || !state.lead_has_news() {
         return None;
     }
-    let (items, texts): (Vec<String>, Vec<String>) = rows.into_iter().unzip();
-    let written = Written { run, items };
-    let recorded = state
-        .messages()
-        .filter_map(|m| m.message.written.as_ref())
-        .any(|w| w.shares_a_row_with(&written));
-    if recorded {
-        return None;
-    }
+    let at = words.last()?.at;
+    let (items, texts): (Vec<String>, Vec<String>) =
+        words.into_iter().map(|w| (w.row, w.text)).unzip();
+    let written = Written { run, items, at };
     let message = Message {
         id: new_id(clock, MessageId::new),
         route: Route::LeadToBuilder,

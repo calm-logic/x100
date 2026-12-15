@@ -346,6 +346,9 @@ impl ProjectState {
             && next
                 .assignment()
                 .is_some_and(|a| a.delegator == Party::Builder);
+        if to_builder && matches!(event, TaskEvent::Reported(_)) {
+            self.lead_reported_to_the_builder();
+        }
         if to_builder && matches!(event, TaskEvent::Delegated(_) | TaskEvent::Reported(_)) {
             self.builder_answered(ch);
         }
@@ -499,11 +502,13 @@ impl ProjectState {
             original.reply.get_or_insert(m.id);
             ch.record(Record::Message(to));
         }
+        let at = m.written.as_ref().map_or(s.at, |w| w.at);
+        self.lead_news &= m.written.is_none();
         self.messages.insert(
             m.id,
             MessageRecord {
                 message: m.clone(),
-                at: s.at,
+                at,
                 reply: None,
                 answer: Answer::Unread,
             },
@@ -515,11 +520,13 @@ impl ProjectState {
             m.route,
             Route::Between { .. } | Route::BuilderToAgent { .. }
         ) {
-            self.chat.push(ChatEntry {
+            let later = self.chat.iter().rev().take_while(|e| e.at > at).count();
+            let entry = ChatEntry {
                 seq: s.seq,
-                at: s.at,
+                at,
                 item: ChatItem::Message(m.id),
-            });
+            };
+            self.chat.insert(self.chat.len() - later, entry);
             ch.part(ProjectPart::Chat);
         }
         ch.record(record);

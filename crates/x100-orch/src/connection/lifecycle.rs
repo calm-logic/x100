@@ -354,16 +354,16 @@ impl Actor_ {
                     Some(Cmd::Resize(size, ack)) => {
                         let _ = ack.send(control.resize(size).await.is_ok());
                     }
-                    Some(Cmd::CaughtUp { before_a_wait, ack }) => {
+                    Some(Cmd::CaughtUp { a_wait, ack }) => {
                         while let Some(out) = handle.try_next() {
                             if let Some(exit) = self.take(&control, out, msgs).await {
                                 return exit;
                             }
                         }
-                        if before_a_wait {
-                            self.say_before_a_wait().await;
+                        match self.turn.as_mut().filter(|_| a_wait) {
+                            Some(turn) => turn.waits.asked(ack),
+                            None => drop(ack.send(())),
                         }
-                        let _ = ack.send(());
                     }
                     Some(Cmd::Interrupt(ack)) => {
                         let running = self.turn.is_some() && self.handing_off.is_none();

@@ -7,7 +7,7 @@ mod why;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use x100_core::fold::{ProjectState, TaskRecord};
+use x100_core::fold::{ChatItem, ProjectState, TaskRecord};
 use x100_core::harness::{ModelName, Tier};
 use x100_core::id::{AgentId, TaskId};
 use x100_core::job::{JobState, ProjectJob};
@@ -789,7 +789,12 @@ fn epics(state: &ProjectState) -> String {
 
 fn chat(state: &ProjectState) -> String {
     let lines: Vec<String> = state
-        .messages()
+        .chat()
+        .iter()
+        .filter_map(|entry| match entry.item {
+            ChatItem::Message(m) => state.message(m),
+            ChatItem::Report { .. } => None,
+        })
         .filter_map(|m| {
             let who = match m.message.route {
                 Route::BuilderToLead => "The builder",

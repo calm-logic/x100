@@ -4,6 +4,7 @@ mod control;
 mod entities;
 mod gate;
 mod lineage;
+mod news;
 mod review;
 mod signals;
 mod team;
@@ -116,6 +117,8 @@ pub struct ProjectState {
     pub(super) budget_spent: Option<Timestamp>,
     #[serde(default)]
     pub(super) room_wait_since: BTreeMap<AgentId, Timestamp>,
+    #[serde(default)]
+    pub(super) lead_news: bool,
     #[serde(default)]
     pub(super) reminded: std::collections::BTreeSet<MessageId>,
     #[serde(default)]

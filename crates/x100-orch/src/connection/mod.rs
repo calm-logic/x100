@@ -7,6 +7,7 @@ mod turn;
 
 pub(crate) use end::{Exit, checkpoint_since, checkpointed};
 pub(crate) use lifecycle::run;
+pub(crate) use prose::{Prose, Words};
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -46,7 +47,7 @@ pub(crate) enum Cmd {
     Resize(Size, oneshot::Sender<bool>),
     Interrupt(oneshot::Sender<bool>),
     CaughtUp {
-        before_a_wait: bool,
+        a_wait: bool,
         ack: oneshot::Sender<()>,
     },
 }
@@ -116,7 +117,8 @@ struct Turn {
     given: Vec<InboxItemId>,
     waits_before: usize,
     last_text: Option<String>,
-    prose: prose::Prose,
+    prose: Prose,
+    waits: prose::WaitCalls,
     accepted: bool,
 }
 

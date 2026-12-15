@@ -40,7 +40,7 @@ steps = [
   { call = { task = { raise = { title = "Build the MCP demo", ask = "Build the MCP demo.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { task = { raise = { title = "Demo page", ask = "One page that says hello.", attachments = [], specs = ["specs/demo.md#brd-1"], size = 3 } } }, save = "page" },
   { call = { comment = { on = "{{page.task}}", text = "Start with the header." } } },
-  { text = "Blue or green?" },
+  { call = { ask = { text = "Blue or green?", header = "Colour", options = [{ label = "Blue", description = "Go with blue." }, { label = "Green", description = "Go with green." }] } } },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on the colour.", done = 10 } } } },
 ]
 

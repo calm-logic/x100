@@ -27,12 +27,11 @@ cache_lifetime_secs = 604800
 efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
-# A project lead that reads a request and writes only before a call, which is no answer, however often
-# it is reminded.
+# A project lead that reads a request and writes nothing, however often it is reminded.
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Add a search box" }
 repeat = true
-steps = [{ text = "Thinking about a search box." }, { call = { task = { search = { status = ["open"] } } } }]
+steps = [{ thinking = "Thinking about a search box." }, { call = { task = { search = { status = ["open"] } } } }]
 
 # An update that asks nothing, which the project lead rightly leaves without a word.
 [[turn]]
@@ -44,12 +43,12 @@ steps = [{ text = "Noted." }]
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Add a footer" }
 repeat = true
-steps = [{ sleep_ms = 1500 }, { text = "Thinking about a footer." }, { call = { task = { search = { status = ["open"] } } } }]
+steps = [{ sleep_ms = 1500 }, { thinking = "Thinking about a footer." }, { call = { task = { search = { status = ["open"] } } } }]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Add a header" }
 repeat = true
-steps = [{ text = "Thinking about a header." }, { call = { task = { search = { status = ["open"] } } } }]
+steps = [{ thinking = "Thinking about a header." }, { call = { task = { search = { status = ["open"] } } } }]
 
 # A question answered in a line, at the end of a turn long enough for a second message to arrive
 # during it.
@@ -70,7 +69,7 @@ steps = [
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Add a banner" }
-steps = [{ text = "Thinking about a banner." }, { call = { task = { search = { status = ["open"] } } } }]
+steps = [{ thinking = "Thinking about a banner." }, { call = { task = { search = { status = ["open"] } } } }]
 
 # The project lead answers the builder's comment, and nothing else.
 [[turn]]

@@ -405,6 +405,7 @@ impl ProjectState {
                 })
                 .collect();
             self.builder_read(&read, ch);
+            self.lead_was_given(agent, given);
         }
         let current = self
             .agents

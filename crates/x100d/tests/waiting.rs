@@ -20,7 +20,7 @@ const TURNS: &str = r##"
 when = { input_contains = "\nSCENARIO ALPHA" }
 steps = [
   { call = { task = { raise = { title = "ALPHA: the work", ask = "ALPHA: the work.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
-  { text = "Forest greens or ocean blues?" },
+  { call = { ask = { text = "Forest greens or ocean blues?", header = "Palette", options = [{ label = "Forest greens", description = "Go with forest greens." }, { label = "Ocean blues", description = "Go with ocean blues." }] } } },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on the palette.", done = 10 } } } },
 ]
 

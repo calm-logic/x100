@@ -29,6 +29,7 @@ use crate::{Settings, Shared};
 use carry::{Done, Outcome, Using, carry_out, execute, plan};
 
 const REFUSALS_KEPT: usize = 256;
+const WAIT_SHOWN_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
 
 struct Pass {
     token: String,
@@ -222,8 +223,10 @@ impl Desk {
 
     async fn carry(&self, ticket: &Ticket, call: ToolCall) -> Result<String, String> {
         let (ctx, lease) = (Arc::clone(&ticket.ctx), ticket.lease);
+        let a_wait = matches!(call, ToolCall::Wait { .. });
         tokio::select! {
-            () = ctx.caught_up(lease, matches!(call, ToolCall::Wait { .. })) => {}
+            () = ctx.caught_up(lease, a_wait) => {}
+            () = tokio::time::sleep(WAIT_SHOWN_WITHIN), if a_wait => {}
             () = self.until_closed(lease) => {}
         }
         blocking(move || ctx.commit(|s, _| (connection::prompt_accepted(s, lease), ())))

@@ -370,7 +370,7 @@ impl Folded for ProjectState {
                     agent_id,
                     None,
                     author,
-                    envelope.at,
+                    m.written.as_ref().map_or(envelope.at, |w| w.at),
                     ItemBody::LeadMessage {
                         message: m.id,
                         route: m.route,

@@ -817,7 +817,7 @@ fn descriptions(schema: &Value, out: &mut Vec<String>) {
 fn no_text_a_model_reads_about_its_tools_has_a_run_of_spaces_or_a_line_break() {
     let mut texts: Vec<(String, String)> = vec![
         ("STOP_HERE".into(), catalogue::STOP_HERE.into()),
-        ("TELL".into(), catalogue::TELL_THE_BUILDER.into()),
+        ("HAS_IT".into(), catalogue::THE_BUILDER_HAS_IT.into()),
         ("ON_MAIN".into(), catalogue::ON_MAIN.into()),
     ];
     for tool in Tool::ALL {

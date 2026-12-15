@@ -166,7 +166,11 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
             Effort::Medium,
         );
         (prd, product) = b.delegate(dc, "Product", "Write the PRD", "From the BRD.", Effort::Low);
-        question = b.lead_writes(dc, "Forest greens or ocean blues?");
+        question = b.lead_asks(
+            dc,
+            "Forest greens or ocean blues?",
+            ["Forest greens", "Ocean blues"],
+        );
         b.wait(
             dc,
             brief,

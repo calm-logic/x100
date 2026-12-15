@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::effort::Effort;
 use crate::harness::ModelName;
 use crate::id::{AgentId, FileId, MessageId, RunId};
+use crate::time::Timestamp;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Message {
@@ -21,12 +22,7 @@ pub struct Message {
 pub struct Written {
     pub run: RunId,
     pub items: Vec<String>,
-}
-
-impl Written {
-    pub fn shares_a_row_with(&self, other: &Written) -> bool {
-        self.run == other.run && self.items.iter().any(|i| other.items.contains(i))
-    }
+    pub at: Timestamp,
 }
 
 impl Message {
@@ -43,8 +39,7 @@ impl Message {
     }
 
     pub fn is_builder_question(&self) -> bool {
-        self.route == Route::LeadToBuilder
-            && (self.question.is_some() || (asks_in_words(&self.body) && !asks_nothing(&self.body)))
+        self.route == Route::LeadToBuilder && self.question.is_some()
     }
 }
 
@@ -77,24 +72,6 @@ const ASKS_NOTHING: [&str; 6] = [
     "no need to answer",
     "no response needed",
 ];
-
-pub(crate) fn asks_in_words(body: &str) -> bool {
-    let mut chars = body.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '?'
-            && chars.peek().is_none_or(|n| {
-                n.is_whitespace()
-                    || matches!(
-                        n,
-                        ')' | ']' | '"' | '\'' | '*' | '_' | '\u{201d}' | '\u{2019}' | '?' | '!'
-                    )
-            })
-        {
-            return true;
-        }
-    }
-    false
-}
 
 pub(crate) fn asks_nothing(body: &str) -> bool {
     let flat = body

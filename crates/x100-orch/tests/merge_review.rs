@@ -2088,7 +2088,9 @@ fn accept_reply(w: &World) -> String {
     let call = items
         .iter()
         .find_map(|i| match i {
-            x100_core::thread::ItemBody::ToolCall { call, name, .. } if name == "review" => {
+            x100_core::thread::ItemBody::ToolCall { call, name, .. }
+                if name == "mcp__x100__review" =>
+            {
                 Some(call.clone())
             }
             _ => None,

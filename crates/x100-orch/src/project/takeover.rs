@@ -7,7 +7,7 @@ use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::git::CommitId;
 use x100_core::harness::{HarnessModel, ProviderFailure};
-use x100_core::id::{AgentId, JobId, TaskId};
+use x100_core::id::{AgentId, JobId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, JobEvent, ProjectJob, ProjectRoutine, Schedule};
 use x100_core::party::{Actor, Party};
@@ -20,12 +20,13 @@ use x100_core::time::Clock;
 
 use super::pool::Resumable;
 use super::{Loop, Slot};
-use crate::connection::{self, Exit};
-use crate::ctx::Events;
+use crate::connection::{self, Exit, Prose, Words};
+use crate::ctx::{Events, ProjectCtx};
 use crate::ids::new_id;
 use crate::settle::deliver;
 use crate::store::blocking;
 
+const LAST_ROWS: usize = 1_000;
 const LONGEST_HOLD: Duration = Duration::from_secs(60 * 60);
 
 pub(super) struct Hold {
@@ -161,9 +162,13 @@ impl Loop {
     pub(super) async fn restarted(&mut self) -> x100_store::Result<()> {
         let ctx = Arc::clone(&self.ctx);
         blocking(move || {
+            let last = last_block_of_the_lead(&ctx)?;
             ctx.commit_with_items(|s, clock| {
                 let (events, items) = ended_by_restart(s, clock);
-                (events, items, ())
+                let said = last.and_then(|(agent, run, words)| {
+                    crate::turns::lead_said(s, clock, agent, run, words)
+                });
+                (said.into_iter().chain(events).collect(), items, ())
             })
         })
         .await?;
@@ -348,6 +353,25 @@ fn could_not_start(
         failure,
     };
     vec![deliver(clock, delegator, item)]
+}
+
+fn last_block_of_the_lead(
+    ctx: &ProjectCtx,
+) -> x100_store::Result<Option<(AgentId, RunId, Vec<Words>)>> {
+    let working = ctx.store.log.with_state(|s| {
+        s.live_leases()
+            .find(|d| d.state == LeaseState::Running && s.is_lead(d.run.agent))
+            .map(|d| (d.run.agent, d.lease, d.turns))
+    });
+    let Some((agent, lease, turn)) = working else {
+        return Ok(None);
+    };
+    let rows = ctx.store.threads.read_agent_tail(agent, LAST_ROWS)?;
+    let of_the_turn = rows
+        .iter()
+        .filter(|r| r.lease == Some(lease) && r.turn == Some(turn));
+    let words = Prose::of(of_the_turn).last_block();
+    Ok(Some((agent, lease.run, words)))
 }
 
 fn ended_by_restart(s: &ProjectState, clock: &dyn Clock) -> (Events, Vec<NewThreadItem>) {

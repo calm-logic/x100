@@ -332,7 +332,7 @@ fn the_builders_message_mid_task_steers_it_unless_it_answers_the_lead() {
     let dc = p.dc;
     let mut question = None;
     p.b.turn(dc, 1_000, |b| {
-        let q = b.lead_writes(dc, "Which payment provider?");
+        let q = b.lead_asks(dc, "Which payment provider?", ["Stripe", "Adyen"]);
         b.wait(dc, task, "Asked about payments.", 10);
         question = Some(q);
     });
