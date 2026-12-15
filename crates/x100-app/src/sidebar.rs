@@ -1,7 +1,7 @@
 use crate::zoom::px;
 use gpui::{
-    Bounds, Context, Entity, FontWeight, PathBuilder, Pixels, SharedString, Subscription, Window,
-    canvas, div, point, prelude::*,
+    Bounds, Context, Entity, EventEmitter, FontWeight, PathBuilder, Pixels, ScrollHandle,
+    SharedString, Subscription, Window, canvas, div, point, prelude::*,
 };
 use x100_client::Change;
 use x100_core::fold::ProjectPart;
@@ -91,8 +91,13 @@ pub struct ProjectLine {
 pub struct Sidebar {
     session: Entity<Session>,
     show_archive: bool,
+    scroll: ScrollHandle,
     _subscription: Subscription,
 }
+
+pub struct ProjectOpened(pub ProjectId);
+
+impl EventEmitter<ProjectOpened> for Sidebar {}
 
 impl Sidebar {
     pub fn new(session: Entity<Session>, cx: &mut Context<Self>) -> Self {
@@ -117,6 +122,7 @@ impl Sidebar {
         Self {
             session,
             show_archive: false,
+            scroll: ScrollHandle::new(),
             _subscription: subscription,
         }
     }
@@ -160,6 +166,17 @@ impl Sidebar {
         self.session.update(cx, |s, cx| s.start_new(cx));
         cx.notify();
     }
+
+    fn open_project(&self, project: ProjectId, reveal: bool, cx: &mut Context<Self>) {
+        self.session.update(cx, |s, cx| {
+            if reveal {
+                s.reveal(project, cx);
+            } else {
+                s.select(project, cx);
+            }
+        });
+        cx.emit(ProjectOpened(project));
+    }
 }
 
 fn status_orb(line: &ProjectLine, cx: &Context<Sidebar>) -> gpui::Stateful<gpui::Div> {
@@ -187,13 +204,7 @@ fn status_orb(line: &ProjectLine, cx: &Context<Sidebar>) -> gpui::Stateful<gpui:
         .debug_selector(move || format!("project-orb-{name}"))
         .on_click(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
-            this.session.update(cx, |s, cx| {
-                if pending {
-                    s.reveal(id, cx)
-                } else {
-                    s.select(id, cx)
-                }
-            });
+            this.open_project(id, pending, cx);
         }))
 }
 
@@ -215,6 +226,7 @@ impl Render for Sidebar {
                     let name = line.name.clone();
                     move || format!("project-{name}")
                 })
+                .flex_none()
                 .flex()
                 .items_center()
                 .gap(px(8.))
@@ -223,9 +235,7 @@ impl Render for Sidebar {
                 .rounded(px(8.))
                 .when(on, |d| d.bg(theme::selected()))
                 .when(!on, |d| d.hover(|s| s.bg(theme::hover())))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.session.update(cx, |s, cx| s.select(id, cx))
-                }))
+                .on_click(cx.listener(move |this, _, _, cx| this.open_project(id, false, cx)))
                 .child(
                     div()
                         .debug_selector({
@@ -253,6 +263,7 @@ impl Render for Sidebar {
                     let unarchive_sel = format!("unarchive-{}", line.name);
                     let row_sel = format!("project-{}", line.name);
                     div()
+                        .flex_none()
                         .flex()
                         .items_center()
                         .gap(px(4.))
@@ -271,9 +282,9 @@ impl Render for Sidebar {
                             .py(px(6.))
                             .rounded(px(8.))
                             .when(on, |d| d.bg(theme::selected()))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.session.update(cx, |s, cx| s.select(id, cx))
-                            }))
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.open_project(id, false, cx)),
+                            )
                             .child(
                                 div()
                                     .flex_1()
@@ -317,6 +328,7 @@ impl Render for Sidebar {
             .child(
                 div()
                     .debug_selector(|| "projects-heading".into())
+                    .flex_none()
                     .flex()
                     .items_center()
                     .justify_between()
@@ -335,27 +347,39 @@ impl Render for Sidebar {
                             .child("+"),
                     ),
             )
-            .children(rows)
-            .when(archived_count > 0, |d| {
-                d.child(
-                    widgets::clickable("archive-toggle")
-                        .debug_selector(|| "archive-toggle".into())
-                        .mt(px(10.))
-                        .px(px(8.))
-                        .py(px(5.))
-                        .rounded(px(8.))
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .text_size(px(theme::TINY))
-                        .text_color(theme::dim())
-                        .on_click(cx.listener(|this, _, _, cx| this.toggle_archive(cx)))
-                        .child(if show_archive { "\u{25be}" } else { "\u{25b8}" })
-                        .child(format!("Archived ({archived_count})")),
-                )
-                .children(archived_rows)
-            })
-            .child(div().flex_1())
+            .child(
+                div()
+                    .id("project-list")
+                    .debug_selector(|| "project-list".into())
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .children(rows)
+                    .when(archived_count > 0, |d| {
+                        d.child(
+                            widgets::clickable("archive-toggle")
+                                .debug_selector(|| "archive-toggle".into())
+                                .flex_none()
+                                .mt(px(10.))
+                                .px(px(8.))
+                                .py(px(5.))
+                                .rounded(px(8.))
+                                .flex()
+                                .items_center()
+                                .gap(px(6.))
+                                .text_size(px(theme::TINY))
+                                .text_color(theme::dim())
+                                .on_click(cx.listener(|this, _, _, cx| this.toggle_archive(cx)))
+                                .child(if show_archive { "\u{25be}" } else { "\u{25b8}" })
+                                .child(format!("Archived ({archived_count})")),
+                        )
+                        .children(archived_rows)
+                    }),
+            )
             .child(
                 widgets::icon_button(
                     "daemon-settings-open",

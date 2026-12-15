@@ -4692,8 +4692,15 @@ The shell measures the viewport in app pixels at the current zoom. Below 710 app
 of Projects, Lead and Tabs at a time. The selected project's views keep their entities, including the
 composer and its draft. Opening main content selects Tabs, and revealing a waiting card selects Lead.
 The split clamps rendered columns to their minimum widths and keeps the divider preferences across
-resize and zoom. Below 360 app pixels of height the alert and composer have separate scroll regions,
-leaving space for the lead's thread.
+resize and zoom. The project list scrolls between its fixed heading and settings button. A sidebar
+activation shows Lead even when the selected project stays the same. Main opens the requested tab
+while a project is unstarted, and the shell keeps Lead visible through its first message.
+
+In windows shorter than 360 app pixels, the dock and composer share the available chat height. The lead's
+thread gets the remaining space. The composer actions stay below a scrollable draft, and the draft scrolls
+when the caret moves out of view. The dock scrolls through approval details and outcomes before reaching
+the actions. Decision shortcuts there require visible action controls. Folding the dock frees space for
+the lead's thread.
 
 The project picker bounds its panel to the viewport and scrolls only the choices. Moving the selection
 with the keyboard scrolls that choice into view. The daemon settings modal moves its category list above

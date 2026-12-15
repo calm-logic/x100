@@ -6,7 +6,7 @@ use crate::zoom::px;
 use gpui::{
     AnyElement, App, Bounds, BoxShadow, Context, DispatchPhase, Entity, ExternalPaths, Focusable,
     Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput,
-    Subscription, WeakEntity, Window, canvas, div, hsla, point, prelude::*,
+    ScrollHandle, Subscription, WeakEntity, Window, canvas, div, hsla, point, prelude::*,
 };
 use x100_core::file::FileRef;
 use x100_core::id::{MessageId, ProjectId};
@@ -59,6 +59,7 @@ pub struct Composer {
     height: Option<f32>,
     resizing: Rc<Cell<Option<(Pixels, f32)>>>,
     input_bounds: Rc<Cell<Bounds<Pixels>>>,
+    draft_scroll: ScrollHandle,
     _subscriptions: [Subscription; 2],
 }
 
@@ -68,7 +69,11 @@ const TALLEST: f32 = 720.;
 
 impl Composer {
     pub fn new(session: Entity<Session>, project: ProjectId, cx: &mut Context<Self>) -> Self {
-        let input = cx.new(|cx| TextInput::new("Write to the project lead", true, cx));
+        let draft_scroll = ScrollHandle::new();
+        let input = cx.new(|cx| {
+            TextInput::new("Write to the project lead", true, cx)
+                .with_caret_scroll(draft_scroll.clone())
+        });
         let subscription = cx.subscribe(&input, |this, _, event, cx| {
             if *event == InputEvent::Submit {
                 this.send(cx);
@@ -111,6 +116,7 @@ impl Composer {
             height: None,
             resizing: Rc::default(),
             input_bounds: Rc::default(),
+            draft_scroll,
             _subscriptions: [subscription, typed],
         }
     }
@@ -140,6 +146,13 @@ impl Composer {
 
     pub fn input_text(&self, cx: &gpui::App) -> String {
         self.input.read(cx).text().to_owned()
+    }
+
+    pub fn caret_is_visible(&self, cx: &App) -> bool {
+        let viewport = self.draft_scroll.bounds();
+        self.input.read(cx).painted_caret().is_some_and(|caret| {
+            caret.top() >= viewport.top() && caret.bottom() <= viewport.bottom()
+        })
     }
 
     pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {
@@ -177,7 +190,7 @@ impl Composer {
                             Ok(Some(paths)) => c.attach(paths, cx),
                             Ok(None) => {}
                             Err(e) => {
-                                c.error = Some(format!("Could not open a file dialog: {e}"));
+                                c.show_error(format!("Could not open a file dialog: {e}"));
                                 c.type_path(window, cx);
                             }
                         }
@@ -265,7 +278,7 @@ impl Composer {
 
     pub fn name(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
         let Some(mention) = x100_core::access::mention(path) else {
-            self.error = Some(format!("{} cannot be named with @", path.display()));
+            self.show_error(format!("{} cannot be named with @", path.display()));
             return;
         };
         self.input.update(cx, |i, cx| {
@@ -283,7 +296,10 @@ impl Composer {
     }
 
     fn type_path(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let field = cx.new(|cx| TextInput::new("Path to a file, then Enter", false, cx));
+        let field = cx.new(|cx| {
+            TextInput::new("Path to a file, then Enter", false, cx)
+                .with_caret_scroll(self.draft_scroll.clone())
+        });
         let submit = cx.subscribe(&field, |this, field, event, cx| {
             if *event == InputEvent::Submit {
                 let path = crate::platform::expand_home(field.read(cx).text().trim());
@@ -341,7 +357,7 @@ impl Composer {
         cx.notify();
     }
 
-    fn target_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn target_line(&self, short: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let dock = self.dock.as_ref()?.0.upgrade()?;
         let dock = dock.read(cx);
         let instead = dock.next_question();
@@ -375,8 +391,9 @@ impl Composer {
         let selector = format!("composer-target: {words}");
         Some(
             div()
+                .flex_none()
                 .flex()
-                .flex_wrap()
+                .when(!short, |d| d.flex_wrap())
                 .items_center()
                 .gap_x(px(6.))
                 .min_h(px(20.))
@@ -454,7 +471,7 @@ impl Composer {
                             });
                             c.attachments.push(up.file);
                         }
-                        Err(e) => c.error = Some(e),
+                        Err(e) => c.show_error(e),
                     }
                     c.pin(cx);
                     cx.notify();
@@ -484,8 +501,13 @@ impl Composer {
     }
 
     fn refuse(&mut self, why: impl Into<String>, cx: &mut Context<Self>) {
-        self.error = Some(why.into());
+        self.show_error(why.into());
         cx.notify();
+    }
+
+    fn show_error(&mut self, error: String) {
+        self.error = Some(error);
+        self.draft_scroll.scroll_to_bottom();
     }
 
     fn send_answer(
@@ -551,7 +573,7 @@ impl Composer {
                 }
                 Err(e) => {
                     c.sending = false;
-                    c.error = Some(format!("Not sent: {e}"));
+                    c.show_error(format!("Not sent: {e}"));
                     cx.notify();
                 }
             });
@@ -712,14 +734,16 @@ impl Composer {
 }
 
 impl Render for Composer {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let first = !self
             .session
             .read(cx)
             .project(self.project, |p, _| super::started(p))
             .unwrap_or(true);
+        let short = super::short_chat(window);
+        let gap = px(if short { 4. } else { 8. });
         self.follow_pick(cx);
-        let target = self.target_line(cx);
+        let target = self.target_line(short, cx);
         let answers = matches!(self.aim, Some(Aim::Answer(_)));
         let attachments = self.render_attachments(cx);
         let catalog = read_catalog(&self.session, Some(self.project), cx);
@@ -729,6 +753,112 @@ impl Render for Composer {
         let can_send = !self.input.read(cx).text().trim().is_empty()
             || !self.attachments.is_empty()
             || self.sending;
+        let draft = div()
+            .id("composer-draft")
+            .debug_selector(|| "composer-draft".into())
+            .flex_auto()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.draft_scroll)
+            .flex()
+            .flex_col()
+            .gap(gap)
+            .cursor_text()
+            .on_click(cx.listener(|this, _, window, cx| this.focus(window, cx)))
+            .child(
+                div()
+                    .flex_none()
+                    .when(!short, |d| d.pr(px(24.)))
+                    .when(first && !short && self.height.is_none(), |d| {
+                        d.min_h(px(72.))
+                    })
+                    .child(self.input.clone()),
+            )
+            .child(div().flex_none().child(attachments))
+            .when(cx.has_active_drag(), |d| {
+                d.child(
+                    div()
+                        .debug_selector(|| "drop-files".into())
+                        .text_size(px(theme::TINY))
+                        .text_color(theme::live())
+                        .child("Drop files here to attach them"),
+                )
+                .child(pointing_while_dragging())
+            })
+            .when_some(self.error.clone(), |d, e| {
+                d.child(
+                    div()
+                        .debug_selector(|| "composer-error".into())
+                        .flex_none()
+                        .text_size(px(theme::TINY))
+                        .text_color(theme::error())
+                        .child(select::text(e)),
+                )
+            })
+            .map(|d| match &self.adding {
+                Adding::Idle => d,
+                Adding::Choosing => d.child(
+                    div()
+                        .debug_selector(|| "choosing-files".into())
+                        .text_size(px(theme::TINY))
+                        .text_color(theme::muted())
+                        .child("Choosing files…"),
+                ),
+                Adding::ByPath { field, .. } => d.child(
+                    div()
+                        .id("attach-path")
+                        .debug_selector(|| "attach-path".into())
+                        .on_click(|_, _, cx| cx.stop_propagation())
+                        .px(px(8.))
+                        .py(px(5.))
+                        .rounded(px(6.))
+                        .bg(theme::bg())
+                        .child(field.clone()),
+                ),
+            });
+        let input = div()
+            .id("composer-input")
+            .debug_selector(|| "composer-input".into())
+            .relative()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .when_some(self.height, |d, h| d.h(px(h)))
+            .child(draft)
+            .when(!short, |d| {
+                d.child(
+                    crate::widgets::icon_button(
+                        "composer-maximize",
+                        if self.height.is_some() {
+                            "Make the box small again"
+                        } else {
+                            "Make the box taller"
+                        },
+                        false,
+                    )
+                    .debug_selector(|| "composer-maximize".into())
+                    .absolute()
+                    .top(px(-2.))
+                    .right(px(-2.))
+                    .size(px(20.))
+                    .rounded(px(5.))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.toggle_maximized(cx)
+                    }))
+                    .child(if self.height.is_some() {
+                        icons::restore(13.).into_any_element()
+                    } else {
+                        icons::maximize(13.).into_any_element()
+                    }),
+                )
+            })
+            .child({
+                let bounds = self.input_bounds.clone();
+                canvas(|_, _, _| (), move |b, (), _, _| bounds.set(b))
+                    .absolute()
+                    .inset_0()
+            });
         div()
             .id("composer")
             .capture_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
@@ -746,11 +876,12 @@ impl Render for Composer {
             }))
             .relative()
             .w_full()
+            .min_h_0()
             .flex()
             .flex_col()
-            .gap(px(8.))
+            .gap(gap)
             .px(px(12.))
-            .py(px(10.))
+            .py(px(if short { 5. } else { 10. }))
             .rounded(px(12.))
             .bg(gpui::rgb(0x18181a))
             .when(first, |d| {
@@ -788,93 +919,13 @@ impl Render for Composer {
                 ))
             })
             .children(target)
-            .child(self.resize_edge(cx))
+            .when(!short, |d| d.child(self.resize_edge(cx)))
+            .child(input)
             .child(
                 div()
-                    .id("composer-input")
-                    .debug_selector(|| "composer-input".into())
-                    .relative()
-                    .pr(px(24.))
-                    .when(first && self.height.is_none(), |d| d.min_h(px(72.)))
-                    .when_some(self.height, |d, h| d.h(px(h)).overflow_y_scroll())
-                    .cursor_text()
-                    .on_click(cx.listener(|this, _, window, cx| this.focus(window, cx)))
-                    .child(self.input.clone())
-                    .child(
-                        crate::widgets::icon_button(
-                            "composer-maximize",
-                            if self.height.is_some() {
-                                "Make the box small again"
-                            } else {
-                                "Make the box taller"
-                            },
-                            false,
-                        )
-                        .debug_selector(|| "composer-maximize".into())
-                        .absolute()
-                        .top(px(-2.))
-                        .right(px(-2.))
-                        .size(px(20.))
-                        .rounded(px(5.))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.toggle_maximized(cx)
-                        }))
-                        .child(if self.height.is_some() {
-                            icons::restore(13.).into_any_element()
-                        } else {
-                            icons::maximize(13.).into_any_element()
-                        }),
-                    )
-                    .child({
-                        let bounds = self.input_bounds.clone();
-                        canvas(|_, _, _| (), move |b, (), _, _| bounds.set(b))
-                            .absolute()
-                            .inset_0()
-                    }),
-            )
-            .child(attachments)
-            .when(cx.has_active_drag(), |d| {
-                d.child(
-                    div()
-                        .debug_selector(|| "drop-files".into())
-                        .text_size(px(theme::TINY))
-                        .text_color(theme::live())
-                        .child("Drop files here to attach them"),
-                )
-                .child(pointing_while_dragging())
-            })
-            .when_some(self.error.clone(), |d, e| {
-                d.child(
-                    div()
-                        .debug_selector(|| "composer-error".into())
-                        .text_size(px(theme::TINY))
-                        .text_color(theme::error())
-                        .child(select::text(e)),
-                )
-            })
-            .map(|d| match &self.adding {
-                Adding::Idle => d,
-                Adding::Choosing => d.child(
-                    div()
-                        .debug_selector(|| "choosing-files".into())
-                        .text_size(px(theme::TINY))
-                        .text_color(theme::muted())
-                        .child("Choosing files…"),
-                ),
-                Adding::ByPath { field, .. } => d.child(
-                    div()
-                        .debug_selector(|| "attach-path".into())
-                        .px(px(8.))
-                        .py(px(5.))
-                        .rounded(px(6.))
-                        .bg(theme::bg())
-                        .child(field.clone()),
-                ),
-            })
-            .child(
-                div()
+                    .debug_selector(|| "composer-actions".into())
                     .min_h(px(28.))
+                    .flex_none()
                     .flex()
                     .items_center()
                     .gap(px(8.))
