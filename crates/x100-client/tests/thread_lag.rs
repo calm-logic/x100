@@ -361,7 +361,7 @@ async fn lag_during_resubscribe_recovers_all_follows_without_a_wake_up_notice() 
     .unwrap();
 }
 
-async fn reconnect_during_resubscribe(snapshot_needed: bool) {
+async fn reconnect_during_follow(snapshot_needed: bool, initial: bool) {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("x100d.sock");
     let listener = UnixListener::bind(&socket).unwrap();
@@ -371,9 +371,11 @@ async fn reconnect_during_resubscribe(snapshot_needed: bool) {
         peer.hello().await;
         peer.events(1, None).await;
         let id = peer.thread(project, None, vec![]).await;
-        peer.followed(id, 2, vec![]).await;
-        peer.closed(2, ClosedBecause::Lagged).await;
-        let _ = peer.thread(project, None, vec![]).await;
+        if !initial {
+            peer.followed(id, 2, vec![]).await;
+            peer.closed(2, ClosedBecause::Lagged).await;
+            let _ = peer.thread(project, None, vec![]).await;
+        }
         if snapshot_needed {
             peer.event(1, 2).await;
         } else {
@@ -409,10 +411,63 @@ async fn reconnect_during_resubscribe(snapshot_needed: bool) {
 
 #[tokio::test]
 async fn shutdown_during_resubscribe_reconnects_without_waiting_for_the_reply() {
-    reconnect_during_resubscribe(false).await;
+    reconnect_during_follow(false, false).await;
 }
 
 #[tokio::test]
 async fn out_of_order_event_during_resubscribe_reconnects_for_a_fresh_snapshot() {
-    reconnect_during_resubscribe(true).await;
+    reconnect_during_follow(true, false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_initial_follow_is_retained_when_a_bad_event_interrupts_its_reply() {
+    reconnect_during_follow(true, true).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_command_can_finish_while_a_thread_repeatedly_lags() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("x100d.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let project = ProjectId::from_u128(1);
+    let (started, ready) = tokio::sync::oneshot::channel();
+    let (finish, mut done) = tokio::sync::oneshot::channel();
+    let mut started = Some(started);
+    let server = tokio::spawn(async move {
+        let mut peer = Peer::accept(&listener).await;
+        peer.hello().await;
+        peer.events(1, None).await;
+        for sub in 2.. {
+            let id = peer.thread(project, None, vec![]).await;
+            peer.followed(id, sub, vec![]).await;
+            if done.try_recv().is_ok() {
+                peer.event(1, 1).await;
+                break;
+            }
+            peer.closed(sub, ClosedBecause::Lagged).await;
+            if sub == 5 {
+                started.take().unwrap().send(()).unwrap();
+            }
+        }
+    });
+    let wait = Duration::from_secs(5);
+    tokio::time::timeout(wait, async {
+        let client = Client::connect(Options::new(&socket, "continuous-lag"))
+            .await
+            .unwrap();
+        let _lead = client
+            .follow_thread(project, ThreadAddress::lead(), None)
+            .await
+            .unwrap();
+        ready.await.unwrap();
+        assert!(client.recheck().await.is_none());
+        finish.send(()).unwrap();
+        client
+            .wait_for(wait, |s| s.daemon.seq().filter(|seq| *seq == Seq(1)))
+            .await
+            .unwrap();
+        server.await.unwrap();
+    })
+    .await
+    .unwrap();
 }

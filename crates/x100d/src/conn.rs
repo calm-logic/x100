@@ -7,7 +7,7 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::net::unix::OwnedWriteHalf;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
-use tokio::task::{JoinHandle, JoinSet};
+use tokio::task::{AbortHandle, JoinHandle, JoinSet};
 use x100_proto::{
     BadLine, Call, ClosedBecause, ErrorCode, EventNotice, Hello, Message, Method, Notice, Request,
     Response, RpcError, Subscribe, SubscribeTerminal, SubscribeThread, Subscribed,
@@ -30,6 +30,7 @@ struct Queued {
 
 #[derive(Clone)]
 struct Outbox {
+    writer: AbortHandle,
     queue: mpsc::Sender<Queued>,
     permits: Arc<Semaphore>,
     lag_after: Duration,
@@ -53,29 +54,33 @@ impl Outbox {
     }
 
     async fn notify(&self, notice: Notice) -> Result<(), ()> {
-        let permit =
-            tokio::time::timeout(self.lag_after, Arc::clone(&self.permits).acquire_owned())
+        tokio::time::timeout(self.lag_after, async {
+            let permit = Arc::clone(&self.permits)
+                .acquire_owned()
                 .await
-                .map_err(drop)?
                 .map_err(drop)?;
-        let message = Message::Notice(notice);
-        self.queue
-            .send(Queued {
-                message,
-                _permit: Some(permit),
-                gates: Vec::new(),
-            })
-            .await
-            .map_err(drop)
+            self.queue
+                .send(Queued {
+                    message: Message::Notice(notice),
+                    _permit: Some(permit),
+                    gates: Vec::new(),
+                })
+                .await
+                .map_err(drop)
+        })
+        .await
+        .map_err(drop)?
     }
 
     fn urgent(&self, notice: Notice) {
-        let message = Message::Notice(notice);
-        let _ = self.queue.try_send(Queued {
-            message,
+        let queued = Queued {
+            message: Message::Notice(notice),
             _permit: None,
             gates: Vec::new(),
-        });
+        };
+        if self.queue.try_send(queued).is_err() {
+            self.writer.abort();
+        }
     }
 }
 
@@ -97,14 +102,15 @@ pub(crate) async fn serve(hub: Arc<Hub>, stream: UnixStream, shutdown: watch::Re
     let hub_stop = Arc::clone(&hub);
     let (read, write) = stream.into_split();
     let (queue_tx, queue) = mpsc::channel(hub.config.queue_capacity + RESERVE);
+    let active: Active = Arc::default();
+    let mut writer = JoinSet::new();
+    let task = writer.spawn(write_loop(write, queue, Arc::clone(&active)));
     let out = Outbox {
+        writer: task,
         queue: queue_tx,
         permits: Arc::new(Semaphore::new(hub.config.queue_capacity)),
         lag_after: hub.config.lag_after,
     };
-    let active: Active = Arc::default();
-    let mut writer = JoinSet::new();
-    writer.spawn(write_loop(write, queue, Arc::clone(&active)));
     let mut conn = Conn {
         hub,
         out,
@@ -590,5 +596,38 @@ async fn forward<T>(
             }
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_full_queue_cannot_silently_drop_a_subscription_close() {
+        let (queue, receiver) = mpsc::channel(1);
+        let writer = tokio::spawn(async move {
+            let _receiver = receiver;
+            std::future::pending::<()>().await;
+        });
+        let out = Outbox {
+            queue,
+            writer: writer.abort_handle(),
+            lag_after: Duration::from_millis(100),
+            permits: Arc::new(Semaphore::new(1)),
+        };
+        let closed = |id| {
+            Notice::Closed(SubscriptionClosed {
+                subscription: SubscriptionId(id),
+                because: ClosedBecause::Lagged,
+            })
+        };
+        out.urgent(closed(1));
+        assert!(!out.queue.is_closed());
+        out.urgent(closed(2));
+        tokio::time::timeout(Duration::from_secs(2), out.queue.closed())
+            .await
+            .expect("the reader must wake up and disconnect the client");
+        assert!(writer.await.unwrap_err().is_cancelled());
     }
 }

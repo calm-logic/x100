@@ -298,8 +298,9 @@ impl Manager {
                         let id = self.add_follower(target);
                         let subscribed = self.subscribe_follower(&mut conn, id).await;
                         if matches!(subscribed, Err(ClientError::Disconnected)) {
-                            self.followers.remove(&id);
-                            let _ = reply.send(Err(ClientError::Disconnected));
+                            if reply.send(Ok(id)).is_err() {
+                                self.followers.remove(&id);
+                            }
                             return conn.lose();
                         }
                         let _ = reply.send(match subscribed {
