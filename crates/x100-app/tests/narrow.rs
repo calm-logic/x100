@@ -141,15 +141,35 @@ fn a_220px_chat_keeps_send_the_model_list_and_the_questions_controls_in_reach() 
             drawn(&mut vcx, "question-option-1"),
         );
         assert!(option.left() >= dock.left() && option.right() <= dock.right());
-        vcx.simulate_keystrokes("backspace");
+        vcx.simulate_keystrokes("alt-down");
+        pump(&mut vcx);
+        for control in ["answer-instead", "send-apart", "composer-input"] {
+            inside(&mut vcx, "chat-panel", control);
+        }
+        vcx.simulate_keystrokes("alt-up backspace");
         pump(&mut vcx);
     }
 
+    vcx.executor()
+        .advance_clock(x100_app::dock::DECIDE_AFTER * 2);
     vcx.simulate_keystrokes("2");
     assert_eq!(
         builder_said(&mut vcx, &client, project, "Later"),
         Some(asked[0]),
         "a number still answers the card in a narrow chat"
+    );
+    vcx.simulate_resize(size(px(900.), px(900.)));
+    let question = client.with_state(|s| {
+        let asked = s.projects[&project].message(asked[0]).unwrap();
+        leak(format!("answers: {}", asked.message.body))
+    });
+    pump_until(&mut vcx, "the answer names its question", |vcx| {
+        bounds(vcx, question).is_some()
+    });
+    inside(&mut vcx, "chat-panel", question);
+    assert!(
+        drawn(&mut vcx, question).size.height < px(24.),
+        "the question takes one line"
     );
 }
 

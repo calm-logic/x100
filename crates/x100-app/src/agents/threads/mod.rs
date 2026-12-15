@@ -5,8 +5,9 @@ use x100_client::chrome::Chrome;
 use x100_client::thread_controller::{self as tc, Adapter, Delivery, Synced, ThreadController};
 use x100_client::thread_view::{self as tv, Item, Part, Shown, call_input, call_line, call_output};
 use x100_client::{Change, Client};
-use x100_core::fold::{DaemonPart, ProjectPart, ProjectState};
-use x100_core::id::{AgentId, MessageId, ProjectId, TaskId};
+use x100_core::fold::{DaemonPart, MessageRecord, ProjectPart, ProjectState};
+use x100_core::id::{AgentId, ProjectId, TaskId};
+use x100_core::message::Route;
 use x100_core::thread::{ThreadAddress, ThreadInfo, ThreadItem, ThreadKey};
 use x100_proto::ListThreads;
 
@@ -877,30 +878,34 @@ impl ThreadPane {
     }
 }
 
+fn posted<'a>(project: &'a ProjectState, key: &str) -> Option<&'a MessageRecord> {
+    let (_, id) = key.rsplit_once("message:")?;
+    project.message(id.parse().ok()?)
+}
+
+fn question_answered<'a>(project: &'a ProjectState, key: &str) -> Option<&'a MessageRecord> {
+    let said = posted(project, key).filter(|m| m.message.route == Route::BuilderToLead)?;
+    project
+        .message(said.message.in_reply_to?)
+        .filter(|m| m.message.is_builder_question())
+}
+
 fn say_each_answer_once(rows: &mut [Shown], project: &ProjectState) {
     for row in rows {
         let Item::Posted(post) = &mut row.item else {
             continue;
         };
-        let id = row.key.rsplit_once("message:").map(|(_, id)| id);
-        let Some(said) = id
-            .and_then(|id| id.parse::<MessageId>().ok())
-            .and_then(|id| project.message(id))
-        else {
-            continue;
-        };
-        if post.answered.is_some() {
+        if post.answered.is_some()
+            && let Some(said) = posted(project, &row.key)
+        {
             post.text = said.message.body.clone();
         }
-        let had_choices = said
-            .message
-            .in_reply_to
-            .and_then(|question| project.message(question))
-            .is_some_and(|m| m.message.question.is_some());
-        if had_choices
-            && let Some(answer) = post.text.strip_prefix(x100_client::questions::FREE_FORM)
+        let chosen = question_answered(project, &row.key).and_then(|m| m.message.question.as_ref());
+        if let Some(asked) = chosen
+            && !asked.options.iter().any(|o| o.label == post.text)
+            && let Some(typed) = post.text.strip_prefix(x100_client::questions::FREE_FORM)
         {
-            post.text = answer.to_owned();
+            post.text = typed.to_owned();
         }
     }
 }

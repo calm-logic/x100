@@ -5,6 +5,23 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A draft moves only when told to (2026-12-15).** On `t3/desktop-ui-polish` after 13ffdfb2. Seen in the app: with a
+  draft for Shipping, clicking Express on Carrier threw the draft's text away, and would have sent its files with Express.
+  - An option sends itself alone. Paging, the project's orb and a card leaving no longer move a draft. Only
+    "Answer <name>" and Answer in the chat do. The line over the box names the question, and is the one warning when it
+    is already answered.
+  - A send removes only what it sent, so later edits and uploads stay. A lost connection says "Not confirmed". A press
+    begun on one card, a second press of a double click, and a digit on a card that has just come by itself answer
+    nothing. Digits typed in the model search or the file path field choose nothing.
+  - An answer names its question ("Re: ..."), and an option whose own label starts with `free-form: ` keeps it. Shared
+    controls have accessible names, and Tab reaches the message box's and the dock's.
+  - Checked on Linux under WSL2, `x100-app` only. One full run had 202 of 206 pass. Two of the four failures were tests that now
+    wait a second before a digit, one was a digit refused right after Answer, since fixed, and one was a test whose window was
+    too short. `questions`, `narrow`, `held` and `held_merge` then passed, 40 of 40. Clippy passed before that last fix. Not
+    run on the final code: clippy and the other app tests. The check that each new test fails with its bug put back was
+    stopped for lack of disk before any result. Not run: `real_e2e` (it spends money), other crates and the workspace.
+    Not seen: the app on a screen, a screen reader, macOS and Windows.
+  - Open: the terminal interface still cuts `free-form: ` from such a label in its "Answered:" line.
 - **Answers in the app, desktop polish and Geist (2026-12-15).** On `t3/desktop-ui-polish` after 5276b6a3.
   - A typed answer could leave its question open. The cross on "Answering" turned answering off for the whole
     message box, and pressing Answer on the question did not turn it on again. A draft could also answer the wrong question:

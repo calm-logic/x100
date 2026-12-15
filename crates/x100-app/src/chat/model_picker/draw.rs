@@ -75,6 +75,7 @@ impl Render for ModelPicker {
                         this.rail = Rail::Auto;
                         cx.notify();
                     }))
+                    .map(|d| crate::widgets::tipped(d, "Auto".into()))
                     .child(auto_icon(16., true)),
             );
 
@@ -102,6 +103,7 @@ impl Render for ModelPicker {
                         this.rail = Rail::Provider(prov_click.clone());
                         cx.notify();
                     }))
+                    .map(|d| crate::widgets::tipped(d, provider.label().to_owned().into()))
                     .child(provider_icon(provider, 16., true)),
             );
         }

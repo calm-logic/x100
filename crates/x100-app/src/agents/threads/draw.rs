@@ -290,8 +290,28 @@ impl ThreadPane {
                     on_ref,
                     cx,
                 );
-                let (session, project) = (self.session.clone(), self.project);
+                let answers = self
+                    .session
+                    .read(cx)
+                    .project(self.project, |p, _| {
+                        let question = super::question_answered(p, &key)?;
+                        Some(tv::first_line(&question.message.body))
+                    })
+                    .flatten();
                 let block = crate::thread::message_block(post.builder())
+                    .children(answers.map(|question| {
+                        let words = format!("Re: {question}");
+                        let selector = format!("answers: {question}");
+                        div()
+                            .debug_selector(move || selector.clone())
+                            .max_w_full()
+                            .whitespace_nowrap()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .text_size(px(theme::TINY))
+                            .text_color(theme::muted())
+                            .child(select::label(words))
+                    }))
                     .children(post.label().map(|label| {
                         div()
                             .text_size(px(theme::TINY))
@@ -327,14 +347,7 @@ impl ThreadPane {
                                     crate::glass::primary(button, "Answer")
                                         .selector(format!("answer-{id}"))
                                         .on_click(move |_, window, cx| {
-                                            session.update(cx, |s, cx| {
-                                                s.show_in_stack(
-                                                    project,
-                                                    x100_core::fold::Key::Question(id),
-                                                    cx,
-                                                )
-                                            });
-                                            composer.update(cx, |c, cx| c.focus(window, cx))
+                                            composer.update(cx, |c, cx| c.answer(id, window, cx))
                                         }),
                                 ),
                             )

@@ -450,6 +450,7 @@ impl RenderOnce for Primary {
         let on_click = self.on_click;
         let selector = self.selector;
         let is_icon = self.icon.is_some();
+        let named = self.label.clone().or_else(|| self.tip.clone());
         let content = div()
             .relative()
             .top(px(-lift))
@@ -497,6 +498,8 @@ impl RenderOnce for Primary {
                 window.refresh();
             })
             .when_some(self.tip, widgets::tipped)
+            .role(gpui::Role::Button)
+            .when_some(named, |d, name| d.aria_label(name))
             .when_some(on_click, |d, f| d.on_click(move |e, w, cx| f(e, w, cx)))
     }
 }

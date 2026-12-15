@@ -4674,8 +4674,11 @@ clickable controls (icon buttons such as the `+` attach button and sidebar setti
 the model picker and chat thought headers, sidebar items, tab bar items, left-drawer navigation items, and
 secondary actions) use `widgets::clickable` / `widgets::clickable_active`, resting at
 `theme::INTERACTIVE_IDLE_OPACITY` and brightening to full white on hover. Icons are one set of line drawings
-(`chat::icons`), `widgets::tipped` is the one hover tooltip, and `widgets::send_button` is the one send control, for
-the project lead, an agent, a task and a review comment. The composer's pickers open in one `popover`, anchored to the
+(`chat::icons`), `widgets::tipped` is the hover tooltip of a control and its accessible name, and
+`widgets::send_button` is the one send control, for the project lead, an agent, a task and a review comment.
+`widgets::reachable` makes a control a Tab stop with a ring and leaves the focus alone on a mouse press. The message box's
+controls, except Send, and the dock's options, arrows and fold have it, and every text input is a Tab stop. Send has Enter,
+and approvals have their own keys. The composer's pickers open in one `popover`, anchored to the
 box and kept inside the window. At the narrowest chat (220 px) the model's label is cut before Send is, and the dock's
 header and actions wrap, as do a setting's label and its control. The sidebar is resizable by dragging
 between it and the chat panel. The Projects heading has a New project icon. Each project row has its name and a
@@ -5033,10 +5036,19 @@ a decision with options needs a choice or nonempty text. Numeric shortcuts requi
 
 In the app, what a message answers belongs to its draft. `chat::composer` holds `Option<Aim>`, `Answer(question)` or
 `Apart`, which is set from the dock when a draft begins and dropped when it is sent or emptied, so no choice outlives
-its draft. A dock that settles on another item leaves it alone; `Dock::select`, run by the stack's keys and arrows and
-by Answer in the chat, sets it again even when that card is already shown. A send whose question is no longer open, or
-whose project is not loaded, is refused with the draft kept and never goes out unlinked. The thread's
-`say_each_answer_once` drops the choices of an answered question and the stored `free-form:` prefix from what is drawn.
+its draft. The dock only shows cards: its keys and arrows, `SessionEvent::Stack` from the project's orb and an item
+leaving never touch the aim. `Composer::answer` alone sets it on an existing draft, from "Answer <name>" over the box
+and from Answer in the chat. `Composer::choose` submits an option with no text and no files, so it cannot take a draft's.
+A send whose question is no longer open, or whose project is not loaded, is refused with the draft kept and never goes
+out unlinked. `submit` keeps a `Sent`, the text and files that went, and on success `take_out` removes only those, so an
+edit or an upload made while waiting stays. `Fault::of_send` says "Not sent" only for an error that proves it; a
+lost connection or a timeout is "Not confirmed".
+
+A press belongs to the card it began on. The dock's elements are keyed by its item, so a button held down while the card
+changes presses nothing, the second press of a double click is dropped, and a digit is taken only from the message
+input, and after `DECIDE_AFTER` on a card that came by itself. In the thread, `say_each_answer_once` drops the
+choices of an answered question and the stored `free-form:` prefix from what is drawn, unless the answer is exactly one of
+the question's labels. `question_answered` finds the question named over the builder's answer.
 
 A question takes one answer. A client's snapshot can be behind, so the daemon decides: `chat.send` checks the
 question inside the commit that writes the answer, under the project's writer lock. Of two clients that answer at

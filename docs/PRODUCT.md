@@ -293,7 +293,7 @@ Each item is tagged:
   - **proposed (project lead, 2026-11-28)** Which open question a builder's message answers is one rule in the app, the
     terminal interface and the builder's MCP server: a message sent as a reply answers the question it replies to;
     one sent with none answers the question on screen in the app and the terminal interface (in the app, the one that
-    was on screen when the draft was begun, below), and nothing while an
+    was on screen when the draft was begun, unless the builder moved the draft, below), and nothing while an
     approval is on screen, where it goes to the project lead as an ordinary message. The builder's MCP server and the `x100 send`
     command have no screen, so a message sent there with none answers the project lead's oldest open question. The builder can
     still send a message that answers nothing.
@@ -1081,23 +1081,30 @@ say whether its teams climb better than a lone agent or a team that never change
     - Keys. Alt+Y approves and Alt+N denies, or sends a merge back (Option on macOS). Both are ignored for one
       second after an item comes on screen, so a key meant for the last item never decides the next. Alt+Up and
       Alt+Down move through the stack. Alt+Y and Alt+N do nothing while the card is folded. A digit chooses an option of the question on screen when the box to write
-      in is empty (in the terminal interface an option number and Enter).
+      in is empty (in the terminal interface an option number and Enter). In the app the box must also have the
+      keyboard and hold no file, and a digit is ignored for one second after a card that came on screen by itself.
+      The second press of a double click decides and answers nothing.
     - A message the builder writes answers the question on screen. While an approval is on screen it goes to the
       project lead as an ordinary message and the approval stays held.
-    - In the app a draft keeps the question it was begun for, folded or not, and a line over the box says which:
-      "Answering the card above", "Answering 2 of 3 above", or the question's own words when its card is folded or
-      not the one shown. If the dock moves by itself, because the question was answered elsewhere, the draft does not
-      move with it: the line says the question is closed, and sending is refused with the draft kept until the
-      builder picks "Answer instead" or "Send separately". Moving through the stack, or pressing Answer on a
-      question in the chat, aims the draft at that question. Answer also opens its card if it was folded.
-    - "Send separately" makes the draft an ordinary message and leaves the question open. "Answer instead" takes it
-      back. The choice is for that draft only: the next one answers again. A send that fails keeps the draft and what it
-      answers.
+    - In the app a draft, its text and its files, keeps the question it was begun for. A line over the box names it:
+      "Answering Shipping · 1 of 2". A question with no header is named by its own words. Only two things move a draft:
+      "Answer Carrier" on that line, and Answer on a question in the chat, which also opens its card if it was folded.
+      Moving through the stack, the project's orb and a card leaving the dock show another card and move nothing.
+    - A click on an option, or its number, sends that option alone as the answer to its own card. The draft stays,
+      with its files, even when it was for the same question.
+    - When the draft's question is answered, the line says "Already answered: Shipping". Sending is refused, and
+      the line turns red, until the builder picks "Answer Carrier" or "Send separately".
+    - "Send separately" makes the draft an ordinary message and leaves the question open. The choice is for that
+      draft only: the next one answers again.
+    - A sent draft leaves the box once the daemon has taken it. Text edited and files added in the meantime stay. A
+      send that is refused keeps the draft and what it answers. If the connection drops first, the app says the send
+      is not confirmed, not that it failed, since the daemon may have taken it.
     - In an agent's own thread a held action keeps its "held for you" block, with an "Open in chat" link that
       shows it in the dock. The lead's own chat has no such link, since the dock is below it.
     - A question's post in the chat puts its header, the question and each option with its description on their
       own lines. Once it is answered, the app keeps only the question, marked "Answered", and the answer is the
-      builder's own message, with its files and without the `free-form:` that is stored with typed text. The terminal
+      builder's own message, with its files and without the `free-form:` that is stored with typed text. A line over
+      it says which question it answers: "Re: Which day should we ship?". The terminal
       interface says "Answered: <the option or the text>" under the question.
     - Not part of this: always allowing an action, a note with a denial, and the project thread's own record rows
       for other agents' holds. Approve and Deny are the only decisions.

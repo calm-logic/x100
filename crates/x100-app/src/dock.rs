@@ -3,8 +3,8 @@ use std::time::{Duration, Instant};
 
 use crate::zoom::px;
 use gpui::{
-    AnyElement, Context, Entity, FontWeight, KeyDownEvent, ScrollHandle, Subscription, WeakEntity,
-    Window, div, prelude::*,
+    AnyElement, App, ClickEvent, Context, Entity, FontWeight, KeyDownEvent, ScrollHandle,
+    Subscription, WeakEntity, Window, div, prelude::*,
 };
 use x100_client::questions::Card;
 use x100_client::stack::{self, Approval, Body, Item};
@@ -29,10 +29,6 @@ pub fn alt_key(key: &str) -> String {
     }
 }
 
-fn tip(text: String) -> impl Fn(&mut Window, &mut gpui::App) -> gpui::AnyView + 'static {
-    move |_, cx| cx.new(|_| widgets::HoverTip(text.clone().into())).into()
-}
-
 pub const DECIDE_AFTER: Duration = Duration::from_secs(1);
 
 pub struct Dock {
@@ -43,6 +39,7 @@ pub struct Dock {
     items: Vec<Item>,
     shown: Option<Key>,
     appeared: Option<Instant>,
+    came_by_itself: bool,
     folded: HashSet<Key>,
     outcomes: HashMap<ActionId, Outcome>,
     scroll: ScrollHandle,
@@ -76,7 +73,8 @@ impl Dock {
             SessionEvent::Stack(project, key) if *project == this.project => {
                 this.refresh(cx);
                 this.folded.remove(key);
-                this.select(*key, cx);
+                this.show(*key, cx);
+                cx.notify();
             }
             _ => {}
         });
@@ -88,6 +86,7 @@ impl Dock {
             items: Vec::new(),
             shown: None,
             appeared: None,
+            came_by_itself: false,
             folded: HashSet::new(),
             outcomes: HashMap::new(),
             scroll: ScrollHandle::new(),
@@ -101,27 +100,24 @@ impl Dock {
         stack::shown(&self.items, self.shown).and_then(Item::question)
     }
 
-    pub fn next_question(&self) -> Option<MessageId> {
+    pub fn next_question(&self) -> Option<&Card> {
         let first = || self.items.iter().find_map(Item::question);
-        self.shown_question().or_else(first).map(|card| card.id)
+        self.shown_question().or_else(first)
     }
 
-    pub fn answering(&self, question: MessageId) -> Option<String> {
-        let key = Key::Question(question);
-        let at = stack::position(&self.items, Some(key))?;
-        let (item, count) = (&self.items[at], self.items.len());
-        let card = item.question()?;
-        let which = if count > 1 {
-            format!("{} of {count}", at + 1)
-        } else {
-            "the card".into()
-        };
-        let in_view = self.shown == Some(key) && !self.folded.contains(&key);
-        Some(if in_view {
-            format!("Answering {which} above")
-        } else {
-            format!("Answering {which}: {}", card.body)
-        })
+    pub fn place(&self, question: MessageId) -> Option<String> {
+        let at = stack::position(&self.items, Some(Key::Question(question)))?;
+        let count = self.items.len();
+        (count > 1).then(|| format!(" \u{b7} {} of {count}", at + 1))
+    }
+
+    pub fn takes_a_digit(&self, cx: &App) -> bool {
+        !self.came_by_itself || self.has_settled(cx)
+    }
+
+    fn has_settled(&self, cx: &App) -> bool {
+        self.appeared
+            .is_some_and(|at| cx.background_executor().now().duration_since(at) >= DECIDE_AFTER)
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -135,6 +131,7 @@ impl Dock {
         let changed = items != self.items || shown != self.shown;
         if shown != self.shown {
             self.appeared = Some(cx.background_executor().now());
+            self.came_by_itself = true;
             self.scroll.set_offset(gpui::point(px(0.), px(0.)));
         }
         self.shown = shown;
@@ -152,6 +149,7 @@ impl Dock {
     }
 
     fn show(&mut self, key: Key, cx: &mut Context<Self>) {
+        self.came_by_itself = false;
         if self.shown == Some(key) || !self.items.iter().any(|i| i.key == key) {
             return;
         }
@@ -161,17 +159,9 @@ impl Dock {
         cx.notify();
     }
 
-    fn select(&mut self, key: Key, cx: &mut Context<Self>) {
-        self.show(key, cx);
-        if let Key::Question(question) = key {
-            self.composer.update(cx, |c, cx| c.answer(question, cx));
-        }
-        cx.notify();
-    }
-
     fn step(&mut self, by: isize, cx: &mut Context<Self>) {
         if let Some(key) = stack::step(&self.items, self.shown, by) {
-            self.select(key, cx);
+            self.show(key, cx);
         }
     }
 
@@ -195,14 +185,24 @@ impl Dock {
     }
 
     fn decide_by_key(&mut self, decision: Decision, window: &mut Window, cx: &mut Context<Self>) {
-        let seen = self
-            .appeared
-            .is_some_and(|at| cx.background_executor().now().duration_since(at) >= DECIDE_AFTER);
         let Some(action) = self.shown_approval().map(|a| a.action) else {
             return;
         };
         let folded = self.shown.is_some_and(|key| self.folded.contains(&key));
-        if seen && !folded {
+        if self.has_settled(cx) && !folded {
+            self.decide(action, decision, window, cx);
+        }
+    }
+
+    fn decide_by_click(
+        &mut self,
+        click: &ClickEvent,
+        action: ActionId,
+        decision: Decision,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if click.click_count() == 1 {
             self.decide(action, decision, window, cx);
         }
     }
@@ -299,14 +299,16 @@ impl Dock {
             if ends {
                 return off(format!("{id}-off"), symbol).into_any_element();
             }
-            widgets::round_button(id, symbol)
-                .debug_selector(move || id.to_owned())
-                .tooltip(tip(hint))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.focus_composer(window, cx);
-                    this.step(by, cx);
-                }))
-                .into_any_element()
+            widgets::reachable(widgets::tipped(
+                widgets::round_button(id, symbol),
+                hint.into(),
+            ))
+            .debug_selector(move || id.to_owned())
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.focus_composer(window, cx);
+                this.step(by, cx);
+            }))
+            .into_any_element()
         };
         div()
             .flex()
@@ -346,11 +348,11 @@ impl Dock {
             .px(px(12.))
             .py(px(8.))
             .child(
-                widgets::icon_button(
+                widgets::reachable(widgets::icon_button(
                     "dock-fold",
                     if folded { "Expand" } else { "Collapse" },
                     false,
-                )
+                ))
                 .debug_selector(|| "dock-fold".into())
                 .child(if folded { "\u{25b8}" } else { "\u{25be}" })
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -479,8 +481,10 @@ impl Dock {
         let mut parts = vec![select::text(card.body.clone()).into_any_element()];
         for (i, option) in card.options.iter().enumerate() {
             parts.push(
-                div()
-                    .id(("question-option", i))
+                widgets::reachable(div().id(("question-option", i)))
+                    .role(gpui::Role::Button)
+                    .aria_label(option.label.clone())
+                    .aria_description(option.description.clone())
                     .debug_selector(move || format!("question-option-{}", i + 1))
                     .cursor_pointer()
                     .p(px(6.))
@@ -501,11 +505,11 @@ impl Dock {
                             .text_color(theme::muted())
                             .child(option.description.clone()),
                     )
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.composer.update(cx, |c, cx| {
-                            c.choose(id, i + 1, cx);
-                            c.focus(window, cx);
-                        });
+                    .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                        this.focus_composer(window, cx);
+                        if e.click_count() == 1 {
+                            this.composer.update(cx, |c, cx| c.choose(id, i + 1, cx));
+                        }
                     }))
                     .into_any_element(),
             );
@@ -542,16 +546,12 @@ impl Dock {
                 }
                 Act::Approve if busy => row.child(off("dock-approve-off".into(), "Approve")),
                 Act::Approve => row.child(
-                    div()
-                        .id("dock-approve-tip")
-                        .tooltip(tip(format!("Approve ({})", alt_key("Y"))))
-                        .child(
-                            glass::primary("dock-approve", "Approve")
-                                .selector("dock-approve")
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.decide(action, Decision::Approved, window, cx)
-                                })),
-                        ),
+                    glass::primary("dock-approve", "Approve")
+                        .selector("dock-approve")
+                        .tip(format!("Approve ({})", alt_key("Y")))
+                        .on_click(cx.listener(move |this, e, window, cx| {
+                            this.decide_by_click(e, action, Decision::Approved, window, cx)
+                        })),
                 ),
                 Act::Deny | Act::SendBack if busy => row.child(off(
                     "dock-deny-off".into(),
@@ -560,12 +560,16 @@ impl Dock {
                 Act::Deny | Act::SendBack => {
                     let word = if a.merge { "Send back" } else { "Deny" };
                     row.child(
-                        widgets::button("dock-deny", word)
-                            .debug_selector(|| "dock-deny".into())
-                            .tooltip(tip(format!("{word} ({})", alt_key("N"))))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.decide(action, Decision::Denied, window, cx)
-                            })),
+                        widgets::tipped(
+                            widgets::button("dock-deny", word),
+                            format!("{word} ({})", alt_key("N")).into(),
+                        )
+                        .debug_selector(|| "dock-deny".into())
+                        .on_click(cx.listener(
+                            move |this, e, window, cx| {
+                                this.decide_by_click(e, action, Decision::Denied, window, cx)
+                            },
+                        )),
                     )
                 }
                 _ => row,
@@ -595,7 +599,7 @@ impl Render for Dock {
             Body::Question(card) => self.question_body(card, cx),
         };
         let mut card = div()
-            .id("dock")
+            .id(gpui::SharedString::from(format!("dock-{id}")))
             .debug_selector(|| "dock".into())
             .relative()
             .min_h_0()
