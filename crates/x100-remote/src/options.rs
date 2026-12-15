@@ -1,0 +1,100 @@
+use std::ffi::OsString;
+use std::path::Path;
+
+use crate::address::Address;
+
+pub(crate) const FIXED: &[(&str, &str)] = &[
+    ("BatchMode", "yes"),
+    ("StrictHostKeyChecking", "yes"),
+    ("GlobalKnownHostsFile", "/dev/null"),
+    ("KnownHostsCommand", "none"),
+    ("VerifyHostKeyDNS", "no"),
+    ("NoHostAuthenticationForLocalhost", "no"),
+    ("UpdateHostKeys", "no"),
+    ("ControlMaster", "auto"),
+    ("ControlPersist", "600"),
+    ("ClearAllForwardings", "yes"),
+    ("ForwardAgent", "no"),
+    ("ForwardX11", "no"),
+    ("ForwardX11Trusted", "no"),
+    ("Tunnel", "no"),
+    ("PermitLocalCommand", "no"),
+    ("RemoteCommand", "none"),
+    ("RequestTTY", "no"),
+    ("ServerAliveInterval", "15"),
+    ("ServerAliveCountMax", "3"),
+    ("ConnectTimeout", "10"),
+    ("ConnectionAttempts", "1"),
+    ("LogLevel", "ERROR"),
+];
+
+pub(crate) struct Session<'a> {
+    pub(crate) config: Option<&'a Path>,
+    pub(crate) known_hosts: &'a Path,
+    pub(crate) sockets: &'a Path,
+    pub(crate) key_digest: &'a str,
+    pub(crate) address: &'a Address,
+}
+
+impl Session<'_> {
+    pub(crate) fn arguments(&self, remote: &str) -> Vec<OsString> {
+        let mut line = config_arguments(self.config);
+        for (name, value) in FIXED {
+            line.push("-o".into());
+            line.push(format!("{name}={value}").into());
+        }
+        let sockets = escaped(self.sockets);
+        let named = [
+            (
+                "UserKnownHostsFile",
+                format!("\"{}\"", escaped(self.known_hosts)),
+            ),
+            (
+                "ControlPath",
+                format!("\"{sockets}/{}-%C\"", self.key_digest),
+            ),
+            ("HostKeyAlias", self.address.name_in_known_hosts()),
+        ];
+        for (name, value) in named {
+            line.push("-o".into());
+            line.push(format!("{name}={value}").into());
+        }
+        line.extend(address_arguments(self.address));
+        line.push(remote.into());
+        line
+    }
+}
+
+pub(crate) fn config_arguments(config: Option<&Path>) -> Vec<OsString> {
+    config
+        .map(|path| vec!["-F".into(), path.into()])
+        .unwrap_or_default()
+}
+
+pub(crate) fn address_arguments(address: &Address) -> Vec<OsString> {
+    let mut line: Vec<OsString> = Vec::new();
+    if let Some(port) = address.port {
+        line.extend(["-p".into(), port.to_string().into()]);
+    }
+    if let Some(user) = &address.user {
+        line.extend(["-l".into(), user.as_str().into()]);
+    }
+    line.extend(["--".into(), address.host.as_str().into()]);
+    line
+}
+
+pub(crate) fn can_be_named(path: &Path) -> bool {
+    path.to_str().is_some_and(|text| {
+        !text
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '"' | '\\' | '$'))
+    })
+}
+
+pub(crate) fn control_option(socket: &Path) -> OsString {
+    format!("ControlPath=\"{}\"", escaped(socket)).into()
+}
+
+fn escaped(path: &Path) -> String {
+    path.display().to_string().replace('%', "%%")
+}
