@@ -482,3 +482,47 @@ async fn codex_in_a_terminal_keeps_a_tool_call_open_as_long_as_x100_holds_one() 
         "{table}"
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_codex_login_can_reach_the_builtin_image_tool_without_native_subagents() {
+    use base64::Engine;
+    let Some(s) = setup().await else { return };
+    let claims = json!({
+        "https://api.openai.com/auth": {
+            "chatgpt_account_id": "fixture",
+            "chatgpt_plan_type": "plus"
+        }
+    });
+    let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(claims.to_string());
+    let login = json!({
+        "auth_mode":"chatgpt",
+        "tokens": {
+            "id_token": format!("fixture.{payload}.fixture"),
+            "access_token": KEY, "refresh_token": "unused", "account_id": "fixture"
+        },
+        "last_refresh": "2099-01-01T00:00:00Z"
+    });
+    std::fs::write(s.login.join("auth.json"), login.to_string()).unwrap();
+    s.provider.reply(Reply::Freeform {
+        name: "exec".into(),
+        input: r#"if (typeof tools.image_gen__imagegen === "function" && typeof tools.spawn_agent === "undefined") await tools.mcp__x100__ping({msg:"image tool ready"});"#.into(),
+    });
+    s.provider.reply(Reply::Text("Done.".into()));
+    let mut spec = s.spec(1);
+    spec.tools = Some(endpoint(&s.provider.mcp_url()));
+    let mut w = s.start(spec).await;
+    w.handle.turn("List the tools available.").await.unwrap();
+    w.until_end().await;
+    w.handle.stop().await;
+    while w.next().await.is_some() {}
+    s.assert_nothing_left_the_machine();
+    assert_eq!(s.provider.requests().len(), 2);
+    assert!(
+        s.provider
+            .mcp_calls()
+            .iter()
+            .any(|c| c.method == "tools/call"
+                && c.params["name"] == "ping"
+                && c.params["arguments"]["msg"] == "image tool ready")
+    );
+}

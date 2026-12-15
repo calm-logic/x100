@@ -489,3 +489,8 @@ it, as seen on Claude Code 2.1.333 against the fake provider (no model was calle
   `windowDurationMins` and `resetsAt` (one seven-day window on a ChatGPT business login on 2026-11-12). A window
   is named by its length: 300 minutes is "5-hour", 10080 "7-day".
 - A key has no windows. x100 records a key's account only if a limit message reaches it.
+
+Codex connections enable the built-in image generation feature. The installed CLI and the account determine
+whether it is offered. The native agent tools stay off. Delegation goes through x100 so the builder can see
+and steer the work. The terminal test uses a simulated subscription and local endpoints to check tool discovery
+without generating an image or contacting a provider.

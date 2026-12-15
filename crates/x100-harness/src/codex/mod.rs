@@ -116,7 +116,6 @@ const FEATURES_OFF: &[&str] = &[
     "multi_agent_v2",
     "browser_use",
     "computer_use",
-    "image_generation",
     "tool_suggest",
     "skill_mcp_dependency_install",
     "unbounded_connection_retries",
@@ -153,7 +152,14 @@ pub(crate) fn config_toml(provider: &Provider, spec: &ConnectionSpec) -> String 
              cli_auth_credentials_store = \"file\"\n",
         ),
     }
-    toml.push_str("\n[features]\n");
+    if let Provider::Login {
+        base_url: Some(url),
+        ..
+    } = provider
+    {
+        toml.push_str(&format!("chatgpt_base_url = {}\n", toml_str(url)));
+    }
+    toml.push_str("\n[features]\nimage_generation = true\n");
     for feature in FEATURES_OFF {
         toml.push_str(&format!("{feature} = false\n"));
     }
