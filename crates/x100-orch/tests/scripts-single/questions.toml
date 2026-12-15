@@ -25,7 +25,7 @@ steps = [
 [[turn]]
 repeat = true
 steps = [
-  { text = "Received {{input}} No reply needed" },
   { call = { schedule = { when = { once = { at = 1900000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Review the decisions later." } } } }, save = "later" },
+  { text = "Received {{input}} No reply needed" },
   { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Current task}}", progress = { note = "Received the answer.", done = 20 } } } },
 ]

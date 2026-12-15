@@ -112,7 +112,7 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    counted (the owner's plan of record, 2026-12-08, K5 item 14). A task the project lead raises at the top of the
    tree or under finished work, and a task the builder creates, is Pending with the project lead at once and
    starts on its next accepted prompt that acts for it. A `report` on a task already Done says it is done and
-   merged, and that `post` tells the builder. Changes requested always go to their assignee.
+   merged, and that the project lead tells the builder by writing it. Changes requested always go to their assignee.
    A task can be cancelled with `task { cancel }` from any status; no tool hands a task to another agent. Workers are told to report a task failed only for a real blocker, never to put work off.
    A reuse is refused as busy while the agent has any run open or any task open or waiting for it, and nothing is
    queued: the refusal says a fresh delegation works (plan of record, 2026-12-05, section 15.1 point 2; one assignment at a time, the Sonnet
@@ -139,7 +139,7 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    to its author's same run, and the next report gets a new reviewer. A Review run whose turns end with no verdict
    is nudged, and then its report goes to a fresh Review run once (**proposed (K5d)**). The builder still reviews
    the tasks the builder delegated.
-9. An agent may message the agent of its parent run, or any agent whose run is under its own in the run lineage, for direct run-to-run steering and questions (`message { to: agent }`, delivered as an input item in the recipient's run thread). The project lead talks to the builder in the lead thread with `post { to: "lead" }` (including question cards). Task discussions stay on their threads via `post`, which carries zero state changes. The owner decided this on 2026-12-03 and updated it with K3b on 2026-12-07; spec discussions were dropped on 2026-12-08 (owner, Q7).
+9. An agent may message the agent of its parent run, or any agent whose run is under its own in the run lineage, for direct run-to-run steering and questions (`message { to: agent }`, delivered as an input item in the recipient's run thread). The project lead talks to the builder by writing: the words it finishes with are its message in the lead thread, recorded by x100 with no tool call, and shown once (owner, 2026-12-14). What it writes between tool calls is shown as it works and is no message. It asks for a decision with `ask`, one card with 2 to 4 options. Task discussions stay on their threads via `comment`, which carries zero state changes. The owner decided this on 2026-12-03 and updated it with K3b on 2026-12-07; spec discussions were dropped on 2026-12-08 (owner, Q7).
 10. No agent is tied to a connection or a provider. A task runs within the project's effort range, Low to High by
     default (owner, 2026-12-09), which the builder sets in Settings (owner's plan of record, 2026-12-05, section 18.1 point 1). The router can choose a different harness for each task and switch providers after a failure.
 11. There is no team to reshape (owner's plan of record, 2026-12-05, section 15): what a reflection changes is how the project lead
@@ -439,7 +439,7 @@ Each item is tagged:
   the running turn. **proposed** A wait that has heard nothing for four minutes says so and is called again;
   after half an hour of nothing the turn ends and the next item starts a new one as before. Stopping a running
   turn is owned by the builder's Stop turn (`agents.interrupt_turn`) or task cancellation (`task { cancel }`), never by
-  `post`. An agent that handed its task on can wait in it for the report.
+  `comment`. An agent that handed its task on can wait in it for the report.
 - **v1** **decided (owner, 2026-11-28; reworded with the inbox wait, 2026-12-01)** A `wait` while something
   already waits in the inbox is over at once: there is nothing to wait for, and what is there comes to the agent
   straight away. The turn has waited, so it never counts as one without progress.
@@ -505,7 +505,7 @@ Each item is tagged:
   way, or opens new work, and only new work makes a task (the owner: "it shouldnt be one task per user
   message", "dont pollute task space").
 - **v1, decided (owner, 2026-11-28; the coordinator's default of 2026-11-17)** No message of the builder's is
-  dropped. A project lead that ends its turn without answering it or taking it up as work is woken again with a
+  dropped. A project lead that stops without writing anything to the builder or taking the message up as work is woken again with a
   reminder, as many times as a stalled task is nudged; then the chat tells the builder that the project lead ended its
   turns without answering, so they can ask again or read the Log. That notice is all: the daemon never opens the
   request as a task. A message that asks nothing, one that says "No reply needed", never counts as unanswered.
@@ -564,8 +564,8 @@ Each item is tagged:
   in both MCPs"), and MCP `tasks_over_time` reads the chart's numbers.
 - **v1** Every agent raises tasks with `task { raise }`. The builder can also create tasks directly over MCP or ask the
   project lead through project chat. An agent's own structured progress goes to `task { update }` (text-only progress
-  notes become a task `post`), and a bug or follow-up it finds goes into a task it raises or to its delegator via
-  `message`, `post` or its `report`.
+  notes become a comment on the task), and a bug or follow-up it finds goes into a task it raises or to its delegator via
+  `message`, `comment` or its `report`.
 - **v1** Use `task { search }` with `status: ["open"]` to find a planned task's roadmap number and id, and
   `task { search }` again to check for a duplicate before raising one: it filters by words (in the title,
   description and comments), status, assignees, parent, any task above, spec, priorities, sizes, levels and when a
@@ -604,7 +604,7 @@ Each item is tagged:
 - **v1** Finished work comes with evidence. **Decided (owner, 2026-11-14).** Evidence items link directly to their
   task and optionally to the report post that attached them. A worker attaches evidence with `add_evidence`,
   `record_evidence`, or directly on `report` (`evidence: [...]`) so the report and evidence arrive in one
-  notification; `post` carries zero state changes. When a worker reports a new app or a
+  notification; `comment` carries zero state changes. When a worker reports a new app or a
   feature for one as done, x100 has a short recording of it working on the builder's machine, made with a headless
   browser, and keeps it with the task. A report on work that changed what a person sees is refused until it has
   one, unless the agent says why it cannot be recorded. The Review run of the report is told which

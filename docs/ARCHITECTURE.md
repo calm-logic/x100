@@ -718,12 +718,19 @@ was decided. Agents keep it current with `task` `update`, and `wait` cannot be c
 
 **decided (owner, 2026-12-03 and 2026-12-07; spec threads dropped, owner, 2026-12-08, Q7)** Every run (`kind = run`, including each subagent under it), every task discussion (`kind = task`), and the project lead chat (`kind = lead`) is stored as items in one unified `thread_items` table with an incremental SQLite FTS5 index (`thread_items_fts`) inside the project's single `ProjectStore` write connection.
 
-- **Two streams, no leakage (owner decision 19.3).** Run threads (`kind = run`, `visibility = run_private`) hold what a run's connections saw and did: start pack, inputs, model prose, full reasoning, tool calls, tool results, commands, file changes, subagent lifecycle, capture gaps, gate actions, and landings. Task threads (`kind = task`, `visibility = shared`) and the project lead chat (`kind = lead`, `visibility = shared`) hold deliberate communication and durable records: `post` entries, builder messages, question cards, task openings, reports, reviews, structured progress notes, and evidence. Ordinary model prose, thinking, and tool chatter in a run thread never leak into `kind = task` or `kind = lead`.
+- **Two streams, no leakage (owner decision 19.3).** Run threads (`kind = run`, `visibility = run_private`) hold what a run's connections saw and did: start pack, inputs, model prose, full reasoning, tool calls, tool results, commands, file changes, subagent lifecycle, capture gaps, gate actions, and landings. Task threads (`kind = task`, `visibility = shared`) and the project lead chat (`kind = lead`, `visibility = shared`) hold deliberate communication and durable records: comments, the project lead's messages, builder messages, question cards, task openings, reports, reviews, structured progress notes, and evidence. Thinking, tool chatter and model prose in a run thread never enter `kind = task`, and only the project lead's own last words enter `kind = lead`, as the next point says.
+- **What the project lead writes is its message. decided (owner, 2026-12-14), changing 19.3 for the lead chat only.** The owner: "I want to prevent outputs like this: `Acknowledged the builder's approval via post (to: "lead"). No open tasks remain; ending the turn.` maybe just remove the post tool as we are directly connected to agent chat streams at this point. no need to use post in this case considering a message was just emitted. no need to reference "the turn", turns are not necessary for agents to know about".
+  - **What counts. proposed (PO1)** The message is the text the project lead finishes with: its own text rows with no call of its own after them when its turn completes. Text between tool calls is shown live as run rows and is no message. A turn that writes none sends none, and the builder's message it was given is then unanswered as before. A turn that fails sends none either: its work is redone, and the redo's last words are the message.
+  - **Before a `wait`. proposed (PO1)** A `wait` is held open for up to half an hour of one turn (`desk::hold`), so the words the project lead writes directly before it, with no tool answer in between, are final too and are recorded when the wait is called. Without this an answer followed by a `wait` would never be a message.
+  - **Where it is recorded. proposed (PO1)** `connection/prose.rs` follows the run's stored rows, so what it holds is whole, redacted and never streaming, and knows nothing of the harness. `turns::lead_said` makes the `MessageSent` event (`Route::LeadToBuilder`, by the project lead). The end of a turn appends it in the same commit that ends the turn. No other agent's prose passes it.
+  - **The gate does not hold it. proposed (PO1)** A post was a tool call, so "Ask me about" at Every decision held the project lead's answers for approval. The words are already on the builder's screen when they are recorded, so there is nothing left to hold. `ask` and `comment` are tool calls and wait at Every decision as every call does.
+  - **One copy. proposed (PO1)** `Message.written` names the run and the item ids of the rows the words were written in. A message is refused when an earlier one already names one of those rows, so a retry, a takeover or a restart adds none. Clients draw a message with `written` in the place of its run rows (`thread_view::draw_messages_where_written`), by those ids and never by comparing text, so the builder sees the words once, live and after a reload.
+  - **It does all a post to the lead chat did**: the lead thread and its search, the start pack's recent chat, the notification, the builder's MCP tools, and every builder message the project lead has read is handled.
 - **Atomic projection at ingest.** `ProjectState::project_items` projects project events (gate action steps, landings, task openings, reports, reviews, structured progress, cancellations, merges, posts, evidence, and lead chat messages) into `thread_items` in the same SQLite transaction as the event log commit. A message to an agent (`message { to: agent }` or the builder's steer) is not projected when it is sent: its delivery writes it once, as an input item in the recipient's run thread (a mid-turn steer starts `read_state = unread` and turns `read` only when the harness confirms it), so a run thread holds only what its model was given.
 - **proposed (K6b)** **A call is in its thread before the gate's record of it.** The transcript's tool call and the gate's action steps are two writers to one run thread, and a row's position is the order it was written. So before the desk carries an x100 call it asks the lease's connection to ingest what the harness has already given it (`ProjectCtx::caught_up`, `Cmd::CaughtUp`), and the harness supervisor gives a call's transcript output before it starts the daemon call. A call row then comes before its action steps, and a thread reads the same on every run of a script (`x100-orch/tests/fernleaf.rs`). For a harness that reaches the daemon over MCP the barrier covers what the supervisor has already read from the harness, not what is still in its pipe.
 - **Runs and identity.** Each run (`Run`, `run_...`) has a `RunPurpose` (`Work`, `Review`, or `Lead`) and an optional immediate parent (`Run.parent: Option<RunId>`), and each lease belongs to one run. A run thread is keyed by `ThreadKey { agent, run, call }`, so it continues across the run's lease generations. Each `thread_items` row has a stable `(thread, item_id)` upsert key, monotonic per-thread `position`, `thread_kind`, `run_id`, `lease` (the lease that wrote it), `thread_run`, `parent_call`, `agent_id`, `task_id`, `turn`, `author`, `at`, `visibility`, `streaming`, `read_state`, JSON `body`, and `search_text` indexed into `thread_items_fts` by SQLite triggers.
 - **Full capture and honest gaps (18.2).** All four adapters (Claude Code headless, Claude Code terminal, Codex, and Antigravity) capture full user-visible reasoning (`Thinking`), tool calls and results, subagent lifecycles, and compaction boundaries into `thread_items`, redacted at the storage boundary. A subagent that cannot be joined to a spawning call is kept under `agent:<id>` (`Partial::Unattributed`) and never dropped; any capture gap is recorded as `ItemBody::CaptureGap` (`Partial::Gap` or `Partial::SummaryOnly`). Terminal-only screen interactions stay in `terminal.read`.
-- **`post` for deliberate words.** `post { to: task | file | lead, text, attachments, in_reply_to, mentions, question }` writes a post and changes no state. Only the project lead posts `to: lead`, with an optional `question` card for the builder. `message { to: agent }` steers a related run directly. A review request and report evidence go with `report` (`request_review`, `no_evidence`), standalone evidence with `add_evidence` or `record_evidence`, and a turn is interrupted with `agents.interrupt_turn` or `task` `cancel`. `task` `update` with a `progress` that has `done` records the task's progress; a `progress` without `done`, and no other change, is a `post` on the task. A start pack shows the newest of the two as the task's progress note.
+- **`ask` and `comment`. proposed (PO1)** Agents have no `post`. `ask { text, header, options }` is the project lead's alone and puts one decision card in the lead chat, with 2 to 4 options. `comment { on: task | file, text, attachments, in_reply_to, mentions }` writes on a task or a file, wakes whom a `post` there woke, and changes no state. The project lead shows the builder a file by naming it: a link to its path, or its `fil_` id, opens it. The builder's own MCP server keeps its `post`. `message { to: agent }` steers a related run directly. A review request and report evidence go with `report` (`request_review`, `no_evidence`), standalone evidence with `add_evidence` or `record_evidence`, and a turn is interrupted with `agents.interrupt_turn` or `task` `cancel`. `task` `update` with a `progress` that has `done` records the task's progress; a `progress` without `done`, and no other change, is a comment on the task. A start pack shows the newest of the two as the task's progress note.
 - **`thread` tool and permissions.** Agents (`thread`) and the builder (`threads.search`) query `thread_items` and `thread_items_fts` directly, with `thread_kind` (`run`, `lead`, `task`), `run` (`RunId`), `byte_budget` (default 32768, maximum 262144), and a UTF-8-safe `continuation` cursor. Reading a task thread (and `task` `read`) returns `BoundRun` links to the runs bound to that task that the reader may read. One rule decides what a run may read, and it is the SQL `WHERE` clause built from the reader's scope (`x100-store/src/threads.rs`, `push_auth_cond`): rows, FTS snippets and bound-run links all come through it, and nothing is read unscoped and filtered afterwards.
   - A run reads its immediate `parent_run` (`thread: "parent"` or `run: <parent_run>`), never its grandparent.
   - A `RunPurpose::Review` run never reads its parent, and neither it nor any run under it reads a run outside its own lineage, so a reviewer never sees the author's run thread, even through a parent that saw it. A run under a review reads its own Work parent.
@@ -1394,6 +1401,14 @@ built this way until the owner decides:
 Any agent can `message` the agent of its parent run, or any agent whose run is under its own in the run
 lineage, so the project lead can reach every agent; a message hands over no task.
 
+**decided (owner, 2026-12-14)** Agents are not told about turns: "turns are not necessary for agents to know
+about". Their guide, start packs, inbox items, tool descriptions, answers and refusals, and the skills x100 ships
+say what to do instead: stop here, before you stop, you are woken when something reaches your inbox. x100's own
+code, events, Log and settings keep their turns, and so does what it tells the builder.
+`pack::words_tests` reads every such text, the sentences in the source of `x100-orch` included, and fails on a
+`turn` or a `post` tool. **proposed (PO1)** It reads all of `x100-orch`'s source but the five places that speak
+only to the builder or the Log.
+
 **decided (owner, 2026-11-14)** Git enforces it, and the prompts only explain it. The reason is what x100 can
 restrict for each harness. A terminal harness brings its own tools: Claude Code and Codex both write files
 through their edit tools and through any shell command, so a list of tools or a permission hook cannot stop
@@ -1497,9 +1512,9 @@ Review run, and only for its own task (`tools/catalogue.rs` `Tool::listed`, `too
   that the builder decided it, not the Review run.
 - **What it sees.** The Review run's checkout is a worktree on a branch of its own at the reported commit, or main
   when the report records none (`branches::ready_review`), so a sandbox sets up its git as for a task's worktree;
-  nothing it writes is merged, and the sweep removes the worktree once the run closes. Its tools are `review`, `cannot_see`, `thread`, `task`, `read_merge_request`, `read_file`, `post`, `load_skill`,
+  nothing it writes is merged, and the sweep removes the worktree once the run closes. Its tools are `review`, `cannot_see`, `thread`, `task`, `read_merge_request`, `read_file`, `comment`, `load_skill`,
   `start_process`, `stop_process`, `record_evidence`, `environments`, `env_http` and `request_access`. `task` `read`,
-  `read_merge_request`, `record_evidence`, `cannot_see` and `post` must name its own task; `task` `search` is allowed but changes to
+  `read_merge_request`, `record_evidence`, `cannot_see` and `comment` must name its own task; `task` `search` is allowed but changes to
   tasks are refused. The schema still lists every `task` op, and the restriction holds at call time. **proposed
   (K5d)** Thread scope is the Review purpose's isolation: no parent, no lead thread, no run outside its lineage.
 - **Its guide.** The start pack carries `PURPOSE: review` after `NAME`, and the guide is the review guide: who it is,
@@ -1527,8 +1542,8 @@ whether it is answered in the chat, joins work under way, or opens new work; onl
 **decided (owner, 2026-11-28)** The reminders and the notice stay; a message that asks nothing ("No reply
 needed") never counts as unanswered; at the limit the daemon only tells the builder, and never opens a task.
 **proposed (the coordinator's default of 2026-11-17, as built)** A builder's message cannot be
-dropped. It is handled once the project lead, after a turn has given it the message, replies in the chat (a `message`
-to the builder, a question included), reports on the builder's work, or opens work: raises a task or delegates
+dropped. It is handled once the project lead, after a turn has given it the message, replies in the chat (the words it
+finishes with, or a question it asks), reports on the builder's work, or opens work: raises a task or delegates
 one. A project lead that holds a task has taken the message into that
 work, whose report answers it. When a turn of the project lead's that was given builder messages ends with any of them
 not handled and no task held, the daemon puts an `Unanswered` item in its inbox, which names the messages and
@@ -1587,7 +1602,7 @@ follow, each with its limit:
 - Repeating what is already done succeeds and does nothing twice. A retry is defined by the operation and its review
   round: an identical `report` of a task already reported (the same operation and every argument the log recorded: outcome,
   summary, coverage, evidence and the reason for none) returns what was recorded, with no second merge,
-  notification or attachment; to add to a task already reported, the agent uses `post`. A task sent back is the
+  notification or attachment; to add to a task already reported, the agent uses `comment`. A task sent back is the
   assignee's again, so its next report is a new round, and a failed builder task the project lead resumes takes a fresh one.
   `stop_process` on a name the caller has no process under succeeds and says so, and never says whose any other is.
 - A call in the wrong state explains what will happen instead of refusing, and records nothing: `review` from a Review
@@ -1600,7 +1615,7 @@ follow, each with its limit:
   creates needs none. `delegate` infers its `parent` only when the caller holds exactly one task,
   and otherwise lists them.
 - A delegator has authority over its own subtree to watch and to talk, not to decide. Any ancestor of a task in the
-  tree may `wait` on it with `observe`, read it and `post` on it; a task in a sibling branch is refused. Review
+  tree may `wait` on it with `observe`, read it and `comment` on it; a task in a sibling branch is refused. Review
   stays with the direct reviewer of each handoff (the outer one when a task is handed down whole), nobody reviews
   their own work, and nobody takes over a task someone holds. Reassignment, if ever needed, is a separate
   transition with one active holder, a recorded reason and an independent reviewer; it is not built.
@@ -1694,7 +1709,7 @@ acts on one of the [API resources](#api-resources):
 | Acts on | Every agent | Project lead only |
 |---|---|---|
 | `/projects/` | `set_preview` | `update_project_settings` |
-| `/tasks/` | `task` (`raise`, `read`, `search`, `update`, `cancel`, `size`), `report`, `post`, `delegate`, `review` (`Accept`, `SendBack`, `Discard`), `read_merge_request` | |
+| `/tasks/` | `task` (`raise`, `read`, `search`, `update`, `cancel`, `size`), `report`, `comment`, `delegate`, `review` (`Accept`, `SendBack`, `Discard`), `read_merge_request` | |
 | `/messages/` | `message` (the agent of its parent run, or any agent whose run is under its own) | |
 | Waits & jobs | `wait`, `schedule` (Wake self, or Delegate), `cancel_job` | |
 | `/codebases/` | `list_codebases` | `add_codebase` |
@@ -1721,7 +1736,7 @@ The fake harness and Antigravity's ACP get the text alone. The builder or the pr
 tool, `task`, whose input names one operation: `raise`, `read`, `search`, `update`, `cancel` or `size`
 (`ToolCall::Task(TaskOp)`). Each keeps the authority the tool it replaced had, the gate rules `read` and `search`
 `tool.recall` and the rest `tool.routine`, and a refusal names the operation ("`task` `raise` refused: ...").
-No tool starts or reassigns a task. `task` `update` carries the progress note with the share of the task that is done; a note without that share is a `post` on the task. An agent may `message` the agent of its parent run, or any agent whose run is under its own in the run lineage, for steering and questions. The project lead talks to the builder with `post { to: lead }`. Task work stays on its thread. The owner decided this on 2026-12-03; spec threads were dropped on 2026-12-08 (owner, Q7). Every agent in a Work or Lead run may `delegate`, `task` `raise` and `schedule(Delegate)`, and only a Review run may `review`, and its verdict is final (the owner's Q3 answer, 2026-12-08); only the project lead has `update_project_settings`, `add_codebase`, `upsert_environment`, `read_log`, `propose_change`, `list_integrations`, `link_project`, `upsert_homebox` and `deploy`. A driving coding agent may still use internal subagents inside its sandbox. Every tool call is an event and an `Action`, an entry in `/actions/`, which is where the gate sits.
+No tool starts or reassigns a task. `task` `update` carries the progress note with the share of the task that is done; a note without that share is a comment on the task. An agent may `message` the agent of its parent run, or any agent whose run is under its own in the run lineage, for steering and questions. The project lead talks to the builder by writing, and asks for a decision with `ask`. Task work stays on its thread. The owner decided this on 2026-12-03; spec threads were dropped on 2026-12-08 (owner, Q7). Every agent in a Work or Lead run may `delegate`, `task` `raise` and `schedule(Delegate)`, and only a Review run may `review`, and its verdict is final (the owner's Q3 answer, 2026-12-08); only the project lead has `ask`, `update_project_settings`, `add_codebase`, `upsert_environment`, `read_log`, `propose_change`, `list_integrations`, `link_project`, `upsert_homebox` and `deploy`. A driving coding agent may still use internal subagents inside its sandbox. Every tool call is an event and an `Action`, an entry in `/actions/`, which is where the gate sits.
 
 ## The task tree and threads
 
@@ -1756,7 +1771,7 @@ their report. There is no spec tool (owner's plan of record, 2026-12-05, section
 | `discard_task` | A manager closes a planned task with a nonempty reason. The project lead can discard anywhere. Other managers can discard in a branch they hold or where they hand out the task. Planned descendants are discarded in the same append. A descendant that was taken up prevents discard. Each task retains its record, comments and reason. |
 | `task` `raise` | Every agent. Under any existing task, or at the top for the project lead, with spec links as "At the top" says. May attach `specs` at any level. Under live work it is Open, planned for whoever holds the work above, who gets `Raised` in its inbox. At the top, or under work that is all finished, it is the builder's work: Pending with the project lead at once, delegator the builder, whoever raised it, and the project lead gets `Raised` when someone else raised it. It starts on the project lead's next accepted prompt that acts for it. |
 | `task` `update` | The caller's own task: progress, effort and spec links. On the project lead's own failed builder task left in `InReview`, a `progress` resumes it into `InProgress` (K5 item 16); `report` also resumes it before submitting the new report. |
-| `report` | A `report` on a Done task is refused with words that say it is done (and merged, with the commit), that no report follows a merge, and that `post` tells the builder (for the project lead) or the delegator. |
+| `report` | A `report` on a Done task is refused with words that say it is done (and merged, with the commit), that no report follows a merge, and that the project lead tells the builder by writing it, or that a `comment` tells the delegator. |
 | A scheduled delegation | Under the task the scheduler held when it scheduled the job. |
 
 **Task size (PRD-115).** A task has an optional `size`, a `Size` from 1 to 5 (`x100_core::size`), which cannot
@@ -2535,7 +2550,7 @@ need's, and its id is `need:<n>`, numbered in the order the cards were written.
 - *What the clients do with them.* A card is a lead-thread item like any post, `Block::Need` in `thread::View` and
   `thread_view::Item::Need` in the clients, which draw it with its buttons, or with how it was settled and none.
   The lead chat is not the lead thread as stored: `interleave_lead_chat` puts the lead thread's posts between the
-  project lead's run rows by time, and while an earlier run of the lead is not read yet it holds back the posts
+  project lead's run rows by time, or in the place of the rows the project lead wrote them in, and while an earlier run of the lead is not read yet it holds back the posts
   older than the rows it has, so they come in with that run. It never holds back an open card, which the
   sidebar counts: an open card older than every row read is drawn first. The app shows the lead chat, not its
   first-run screen, once a project has an open card, though the builder has not written yet. Cards are not

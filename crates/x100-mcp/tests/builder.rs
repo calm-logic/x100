@@ -47,6 +47,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Green." }
 steps = [
+  { call = { task = { search = { query = "demo" } } } },
   { text = "Green it is." },
 ]
 
@@ -417,11 +418,12 @@ async fn the_builder_runs_a_project_over_mcp() {
     )
     .await;
     assert!(answer.contains("lead msg_"), "{answer}");
-    assert!(answer.contains("A demo it is. Setting it up."), "{answer}");
+    assert!(answer.contains("Blue or green?"), "{answer}");
+    assert!(!answer.contains("Setting it up."), "{answer}");
     let question = call(
         &mcp,
         "wait",
-        json!({ "until": "inbox", "after": after(&answer) }),
+        json!({ "until": "inbox", "after": after(&sent) }),
     )
     .await;
     assert!(
@@ -612,13 +614,7 @@ async fn the_builder_runs_a_project_over_mcp() {
         decided.starts_with(&format!("Approved {action}: Lead wants to")),
         "{decided}"
     );
-    let reply = call(
-        &mcp,
-        "wait",
-        json!({ "after": after(&answered), "until": "chat" }),
-    )
-    .await;
-    assert!(reply.contains("Green it is."), "{reply}");
+    wait_for_since(&mcp, "chat", "Green it is.", Some(after(&answered))).await;
 
     let inbox = call(&mcp, "inbox", json!({})).await;
     assert!(!inbox.contains("Question"), "{inbox}");
@@ -663,7 +659,7 @@ async fn the_builder_runs_a_project_over_mcp() {
         json!({ "thread_kind": "run", "kind": "tool" }),
     )
     .await;
-    assert!(thread.contains("post"), "{thread}");
+    assert!(thread.contains("search"), "{thread}");
 
     let tools = mcp.list_all_tools().await.expect("tool list");
     assert!(
@@ -746,8 +742,11 @@ async fn the_builder_runs_a_project_over_mcp() {
 }
 
 async fn wait_for(mcp: &Mcp, until: &str, needle: &str) -> String {
+    wait_for_since(mcp, until, needle, None).await
+}
+
+async fn wait_for_since(mcp: &Mcp, until: &str, needle: &str, mut after: Option<u64>) -> String {
     let deadline = Instant::now() + 2 * WAIT;
-    let mut after: Option<u64> = None;
     loop {
         let mut args = json!({ "until": until, "timeout_secs": 10, "raw": until == "event" });
         if let Some(a) = after {
@@ -1299,11 +1298,11 @@ steps = [
   { write = "specs/request.md", content = "# Request\n\n## Request\nWhat the builder asked for.\n" },
   { run = "git add specs && (git diff --cached --quiet || git -c user.name=Lead -c user.email=lead@example.invalid commit -qm 'The specs')" },
   { call = { task = { raise = { title = "Ask me three things", ask = "Ask me three things.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
-  { text = "Which revoke case comes first?" },
+  { call = { ask = { text = "Which revoke case comes first?", header = "Next", options = [ { label = "Yes", description = "Go on", recommended = true }, { label = "No", description = "Hold off" } ] } } },
   { text = "The header is in." },
-  { text = "Is the disk alert still on?" },
+  { call = { ask = { text = "Is the disk alert still on?", header = "Next", options = [ { label = "Yes", description = "Go on", recommended = true }, { label = "No", description = "Hold off" } ] } } },
+  { call = { ask = { text = "Restart on current main?", header = "Next", options = [ { label = "Yes", description = "Go on", recommended = true }, { label = "No", description = "Hold off" } ] } } },
   { text = "Shall I add a footer too? No reply needed: I will unless you say." },
-  { text = "Restart on current main?" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Asked three things.", done = 10 } } } },
 ]
 
@@ -1331,6 +1330,7 @@ async fn every_question_the_lead_asks_waits_until_the_builder_answers_it() {
         "The project lead asks: Restart on current main?",
     )
     .await;
+    wait_for(&mcp, "chat", "Shall I add a footer too?").await;
     let questions = |inbox: &str| -> Vec<String> {
         mcp_waiting(inbox)
             .into_iter()
@@ -1848,8 +1848,8 @@ async fn three_decision_cards_keep_their_options_and_answers_reach_the_lead() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn wait_until_inbox_returns_when_a_new_decision_card_arrives() {
     let script = SCRIPT.replace(
-        "text = \"Blue or green?\", attachments",
-        "text = \"Blue or green?\", question = { header = \"Colour\", options = [ { label = \"Green\", description = \"Use forest colours\", recommended = true }, { label = \"Blue\", description = \"Use cool colours\" } ] }, attachments",
+        "{ text = \"Blue or green?\" }",
+        "{ call = { ask = { text = \"Blue or green?\", header = \"Colour\", options = [ { label = \"Green\", description = \"Use forest colours\", recommended = true }, { label = \"Blue\", description = \"Use cool colours\" } ] } } }",
     );
     let Session {
         daemon: _daemon,
