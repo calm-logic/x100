@@ -288,3 +288,44 @@ async fn a_credential_in_what_a_machine_says_is_neither_answered_nor_kept() {
     let kept = kept.iter().find(|m| m.id == machine).unwrap();
     assert_eq!(kept.health.as_ref(), Some(&answered));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_grant_beside_a_removal_never_names_a_machine_that_is_gone() {
+    let env = Env::new();
+    let there = standin(&env);
+    let mut daemon = spawn(&env, &there);
+    let client = daemon.client(&env).await;
+    let other = daemon.client(&env).await;
+    let project = create_project(&client, &env, "fernleaf").await;
+    let host_key = scan(&client).await.remove(0);
+    for round in 0..8 {
+        let add = mac("mac", "mac-mini", host_key.clone());
+        let machine = client.request(add).await.unwrap().machine;
+        let grant = async {
+            tokio::time::sleep(std::time::Duration::from_millis(round * 4)).await;
+            let grant = GrantMachine {
+                project,
+                name: "mac".into(),
+                machine,
+                workdir: None,
+                purpose: EnvironmentPurpose::Development,
+            };
+            other.request(grant).await
+        };
+        let (removed, granted) = tokio::join!(client.request(RemoveMachine { machine }), grant);
+        assert_ne!(
+            removed.is_ok(),
+            granted.is_ok(),
+            "round {round}: {removed:?}, {granted:?}"
+        );
+        if let Ok(granted) = granted {
+            let environment = granted.environment;
+            let withdraw = WithdrawMachine {
+                project,
+                environment,
+            };
+            client.request(withdraw).await.unwrap();
+            client.request(RemoveMachine { machine }).await.unwrap();
+        }
+    }
+}
