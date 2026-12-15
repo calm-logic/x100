@@ -27,6 +27,13 @@ async fn send(write: &mut OwnedWriteHalf, message: Message) {
         .unwrap();
 }
 
+fn paused() -> Need {
+    Need::open(Waiting {
+        kind: WaitingKind::Paused,
+        since: START,
+    })
+}
+
 async fn serve(listener: UnixListener, project: ProjectId, mut pause: Need) {
     let (stream, _) = listener.accept().await.unwrap();
     let (read, mut write) = stream.into_split();
@@ -131,10 +138,7 @@ async fn a_lead_follow_makes_progress_through_repeated_lag_and_recovers_an_in_pl
     let socket = dir.path().join("x100d.sock");
     let listener = UnixListener::bind(&socket).unwrap();
     let project = ProjectId::from_u128(1);
-    let pause = Need::open(Waiting {
-        kind: WaitingKind::Paused,
-        since: START,
-    });
+    let pause = paused();
     let server = tokio::spawn(serve(listener, project, pause));
     tokio::time::timeout(Duration::from_secs(5), async {
         let client = Client::connect(Options::new(&socket, "lag-test"))
@@ -295,10 +299,7 @@ async fn lag_during_resubscribe_recovers_all_follows_without_a_wake_up_notice() 
         let mut peer = Peer::accept(&listener).await;
         peer.hello().await;
         peer.events(1, None).await;
-        let mut pause = Need::open(Waiting {
-            kind: WaitingKind::Paused,
-            since: START,
-        });
+        let mut pause = paused();
         let id = peer.thread(project, None, vec![]).await;
         peer.followed(id, 2, vec![]).await;
         send(
@@ -388,6 +389,15 @@ async fn reconnect_during_follow(snapshot_needed: bool, initial: bool) {
             .await;
         let id = next.thread(project, None, vec![]).await;
         next.followed(id, 2, vec![]).await;
+        send(
+            &mut next.write,
+            Message::Notice(Notice::ThreadRows(ThreadNotice {
+                subscription: SubscriptionId(2),
+                rows: vec![paused().item("need:0".into()).into_stored(Pos(1))],
+                cursor: Some(Pos(1)),
+            })),
+        )
+        .await;
         next.event(1, 1).await;
     });
     let wait = Duration::from_secs(5);
@@ -395,10 +405,14 @@ async fn reconnect_during_follow(snapshot_needed: bool, initial: bool) {
         let client = Client::connect(Options::new(&socket, "interrupted-resubscribe"))
             .await
             .unwrap();
-        let _lead = client
+        let mut lead = client
             .follow_thread(project, ThreadAddress::lead(), None)
             .await
             .unwrap();
+        let (cursor, row) = lead.next().await.unwrap();
+        assert_eq!(cursor, Some(Pos(1)));
+        assert_eq!(row.position, Pos(1));
+        assert!(row.streaming);
         client
             .wait_for(wait, |s| s.daemon.seq().filter(|seq| *seq == Seq(1)))
             .await
@@ -425,7 +439,12 @@ async fn an_initial_follow_is_retained_when_a_bad_event_interrupts_its_reply() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_command_can_finish_while_a_thread_repeatedly_lags() {
+async fn an_initial_follow_is_retained_when_shutdown_interrupts_its_reply() {
+    reconnect_during_follow(false, true).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_command_can_finish_while_two_threads_repeatedly_lag() {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("x100d.sock");
     let listener = UnixListener::bind(&socket).unwrap();
@@ -437,15 +456,21 @@ async fn a_command_can_finish_while_a_thread_repeatedly_lags() {
         let mut peer = Peer::accept(&listener).await;
         peer.hello().await;
         peer.events(1, None).await;
-        for sub in 2.. {
+        for sub in [2, 3] {
             let id = peer.thread(project, None, vec![]).await;
             peer.followed(id, sub, vec![]).await;
+        }
+        peer.closed(2, ClosedBecause::Lagged).await;
+        for sub in 4.. {
+            let id = peer.thread(project, None, vec![]).await;
             if done.try_recv().is_ok() {
+                peer.followed(id, sub, vec![]).await;
                 peer.event(1, 1).await;
                 break;
             }
-            peer.closed(sub, ClosedBecause::Lagged).await;
-            if sub == 5 {
+            peer.closed(sub - 1, ClosedBecause::Lagged).await;
+            peer.followed(id, sub, vec![]).await;
+            if sub == 7 {
                 started.take().unwrap().send(()).unwrap();
             }
         }
@@ -456,6 +481,10 @@ async fn a_command_can_finish_while_a_thread_repeatedly_lags() {
             .await
             .unwrap();
         let _lead = client
+            .follow_thread(project, ThreadAddress::lead(), None)
+            .await
+            .unwrap();
+        let _other = client
             .follow_thread(project, ThreadAddress::lead(), None)
             .await
             .unwrap();

@@ -623,6 +623,11 @@ mod tests {
             })
         };
         out.urgent(closed(1));
+        assert_eq!(out.permits.available_permits(), 1);
+        tokio::time::timeout(Duration::from_secs(2), out.notify(closed(2)))
+            .await
+            .expect("a full queue must also be subject to the lag timeout")
+            .expect_err("no queue space");
         assert!(!out.queue.is_closed());
         out.urgent(closed(2));
         tokio::time::timeout(Duration::from_secs(2), out.queue.closed())
