@@ -222,6 +222,14 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     tests now: a hold that is dropped before anyone answers it, and the remote tools being listed only with a grant.
     A grant that checked its machine before it waited for the change lock named a machine that was gone. The test of
     that holds the lock with a slow key scan.
+  - A review then found four gaps, now closed. After a lost connection a replacement machine could answer that the
+    command never ran. A later probe could clear a changed host key without the builder. A stricter "Ask me about" made
+    while the decision model answered did not count. A pause lifted before the run looked at the project did not end it.
+    Eight removals of these fixes each failed a named test.
+  - After those repairs formatting and workspace clippy passed, with 1,024 of 1,025 tests of x100-core, x100-gate,
+    x100-proto, x100-orch and x100-remote, the stored fixtures and 63 tests of x100d. The one failure was
+    `failed_session_resume_falls_back_to_fresh_cold_start` in x100-orch, which depends on timing. Sixteen copies at once
+    failed 128 of 320 times with the repairs and 106 of 320 without them. Alone it passed 60 of 60. It is not fixed.
   - The old stored fixture no longer read, since a machine record now says how it is reached. The fixtures were saved
     again and hold a remote command.
   - `crates/x100-app/screenshots/remote-approval.png` and `remote-finished.png` show a held command and its finished
