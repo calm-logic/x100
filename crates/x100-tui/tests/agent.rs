@@ -198,7 +198,7 @@ fn an_agent_that_runs_agents_opens_on_its_own_thread() {
         s.contains("↳ Input") && turn_shown(s)
     });
     assert!(
-        !text.contains("◆ x100 · tool delegate") && !text.contains("◆ x100 · tool post"),
+        !text.contains("◆ x100 · tool delegate") && !text.contains("◆ x100 · tool comment"),
         "{text}"
     );
     assert!(text.contains("›_ Used "), "{text}");

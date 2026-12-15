@@ -68,7 +68,7 @@ async fn run_brief(
     assert_eq!(s.tasks().count(), 0, "a greeting opens no task");
     assert_eq!(s.project().unwrap().name(), NAME.0);
     let first_lease = *s.agent(lead).unwrap().leases.first().unwrap();
-    r.provider.reply(tool_reply(program, "task", json!({"raise":{"title":"Todo app","ask":"Post the brief for a todo app, then report.","attachments":[],"specs":[TODO_LINK]}})));
+    r.provider.reply(tool_reply(program, "task", json!({"raise":{"title":"Todo app","ask":"Write the brief for a todo app, then report.","attachments":[],"specs":[TODO_LINK]}})));
     r.provider.reply(Reply::Text("Ready to start.".into()));
     r.say(project, "Plan the todo app.").await;
     let task = r
@@ -129,13 +129,13 @@ async fn run_brief(
     assert!(
         s.messages()
             .any(|m| m.message.route == Route::LeadToBuilder && m.message.body == BRIEF),
-        "the brief is posted"
+        "the brief, its last words, reached the builder"
     );
     let Some(TaskState::Done(_, report)) = s.task(task).map(|t| &t.state) else {
         unreachable!()
     };
     assert_eq!(report.outcome, Outcome::Completed);
-    assert_eq!(report.summary, "The brief is posted.");
+    assert_eq!(report.summary, "The brief is written.");
 
     let backlog = read_all(&r.client, project, lease).await.len();
     let late_client = r.another_client().await;
@@ -400,13 +400,7 @@ async fn a_brief_runs_on_claude_codes_terminal_and_is_followed_live() {
     let outside = r.dir.path().join("outside.txt");
     let ran = {
         let outside = outside.clone();
-        let greet = vec![
-            Reply::Tool {
-                name: "mcp__x100__post".into(),
-                input: json!({ "to": "lead", "text": HELLO, "attachments": [] }),
-            },
-            Reply::Text("Said hello.".into()),
-        ];
+        let greet = vec![Reply::Text(HELLO.into())];
         run_brief(&r, greet, Program::Claude, move |task| {
             vec![
                 Reply::Tool {
@@ -420,18 +414,14 @@ async fn a_brief_runs_on_claude_codes_terminal_and_is_followed_live() {
                     }),
                 },
                 Reply::Tool {
-                    name: "mcp__x100__post".into(),
-                    input: json!({ "to": "lead", "text": BRIEF, "attachments": [] }),
-                },
-                Reply::Tool {
                     name: "mcp__x100__report".into(),
                     input: json!({
                         "task": task,
                         "outcome": "completed",
-                        "coverage": [{"requirement":"Post the brief","spec":TODO_LINK,"met":true,"how":"Read the posted brief."}], "summary": "The brief is posted.",
+                        "coverage": [{"requirement":"Write the brief","spec":TODO_LINK,"met":true,"how":"Read the brief."}], "summary": "The brief is written.",
                     }),
                 },
-                Reply::Text("Done: the brief is posted and the task reported.".into()),
+                Reply::Text(BRIEF.into()),
             ]
         })
         .await
@@ -480,31 +470,21 @@ fn exec(code: String) -> Reply {
 }
 
 fn codex_greet() -> Vec<Reply> {
-    let message = json!({ "to": "lead", "text": HELLO, "attachments": [] });
-    vec![
-        exec(format!(
-            "const r = await tools.mcp__x100__post({message}); text(JSON.stringify(r));"
-        )),
-        Reply::Text("Said hello.".into()),
-    ]
+    vec![Reply::Text(HELLO.into())]
 }
 
 fn codex_replies(task: TaskId) -> Vec<Reply> {
-    let brief = json!({ "to": "lead", "text": BRIEF, "attachments": [] });
-    let report = json!({ "task": task, "outcome": "completed", "coverage": [{"requirement":"Post the brief","spec":TODO_LINK,"met":true,"how":"Read the posted brief."}], "summary": "The brief is posted." });
+    let report = json!({ "task": task, "outcome": "completed", "coverage": [{"requirement":"Write the brief","spec":TODO_LINK,"met":true,"how":"Read the brief."}], "summary": "The brief is written." });
     let report = exec(format!(
         "const r = await tools.mcp__x100__report({report}); text(JSON.stringify(r));"
     ));
     vec![
         patch("../escaped.md"),
         patch("todo.md"),
-        exec(format!(
-            "const r = await tools.mcp__x100__post({brief}); text(JSON.stringify(r));"
-        )),
         report.clone(),
         delete("todo.md"),
         report,
-        Reply::Text("Done: the brief is posted and the task reported.".into()),
+        Reply::Text(BRIEF.into()),
     ]
 }
 

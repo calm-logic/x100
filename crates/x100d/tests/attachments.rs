@@ -25,8 +25,8 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "A message from the builder." }
 steps = [
   { call = { task = { raise = { title = "SHIP", ask = "Read the plan.", attachments = ["{{input:Attached}}"], specs = ["specs/request.md#request"] } } }, save = "requested" },
-  { call = { post = { to = "lead", text = "{{input}}", attachments = [] } } },
   { call = { delegate = { name = "Tech", task = { new = { title = "Read the plan", ask = "Read the plan attached.", attachments = ["{{input:Attached}}"] } }, effort = "low" } }, save = "it" },
+  { text = "{{input}}" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Tech reads it.", done = 10 } } } },
 ]
 
@@ -42,7 +42,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "A comment from the builder" }
 repeat = true
 steps = [
-  { call = { post = { to = "lead", text = "{{input}}", attachments = [] } } },
+  { text = "{{input}}" },
 ]
 
 # Tech reads the file by the id its own task item gave it, reports what it read, and passes the

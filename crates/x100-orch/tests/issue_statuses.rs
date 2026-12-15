@@ -72,7 +72,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Coder\n", input_contains = "Polish X." }
 steps = [
-  { call = { post = { to = "{{input:Task}}", text = "Second note: polishing now." } } },
+  { call = { comment = { on = "{{input:Task}}", text = "Second note: polishing now." } } },
   { write = "x.txt", content = "X, polished\n" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "X, second try." } } },
 ]
@@ -223,7 +223,10 @@ async fn a_task_goes_forward_from_pending_to_done_through_review_rounds_and_wake
     assert_eq!(woken.len(), 1, "{woken:?}");
     assert_eq!(woken[0].1, InboxItem::Task { task: x });
     let told = x100_orch::pack::describe(&state_at(&log, woken[0].0), coder, &woken[0].1);
-    assert!(told.contains("changes requested: your turn"), "{told}");
+    assert!(
+        told.contains("changes requested, and it is with you"),
+        "{told}"
+    );
     assert!(told.contains("Its reviewer asked: Polish X."), "{told}");
 
     let to_tech = delivered(&log, tech);

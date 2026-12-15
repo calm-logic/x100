@@ -3,7 +3,7 @@ use x100_core::event::ProjectEvent;
 use x100_core::id::{FileId, JobId, MessageId, TaskId, WaitId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, JobEvent, JobState, ProjectJob, ProjectRoutine, Schedule};
-use x100_core::message::{Message, Route};
+use x100_core::message::{Choice, Message, Question, Route};
 use x100_core::party::{Actor, Party};
 use x100_core::task::{Progress, TaskEvent, TaskState};
 use x100_core::time::Timestamp;
@@ -12,66 +12,30 @@ use x100_core::wait::Wait;
 
 use serde_json::json;
 
-use super::{At, END_THE_TURN, Plan, Refusal, observe, who};
+use super::{At, Plan, Refusal, STOP_HERE, observe, who};
 use crate::ids::new_id;
 use crate::settle::deliver;
 
-pub(super) fn post_to_lead(
-    at: &At,
-    text: &str,
-    attachments: &[FileId],
-    in_reply_to: Option<x100_core::comment::ReplyId>,
-    mentions: &[x100_core::id::AgentId],
-    question: &Option<x100_core::message::Question>,
-) -> Result<Plan, Refusal> {
-    if !at.is_lead() {
-        return Err(
-            "only the project lead posts to `lead`: post to your task thread or include it \
-             in your report"
-                .into(),
-        );
-    }
+pub(super) fn ask(at: &At, text: &str, header: &str, options: &[Choice]) -> Result<Plan, Refusal> {
     if text.trim().is_empty() {
-        return Err("a post needs some text".into());
+        return Err("a question needs some text".into());
     }
-    if !mentions.is_empty() {
-        return Err("`mentions` are for task posts, not `lead`".into());
-    }
-    if let Some(q) = question {
-        q.validate()?;
-    }
-    at.files_exist(attachments)?;
-    let reply_to = match in_reply_to {
-        None => None,
-        Some(x100_core::comment::ReplyId::Message(m)) => {
-            let Some(replied) = at.state.message(m) else {
-                return Err(format!("there is no message {m} to reply to"));
-            };
-            if !at.party_to(&replied.message.route) {
-                return Err(format!(
-                    "message {m} is not one you sent or received, so you cannot reply to it"
-                ));
-            }
-            Some(m)
-        }
-        Some(x100_core::comment::ReplyId::Comment(c)) => {
-            return Err(format!(
-                "comment {c} is not a message in the lead thread: pass a message id (`msg_...`)"
-            ));
-        }
+    let question = Question {
+        header: header.to_owned(),
+        options: options.to_vec(),
     };
-    let me = at.id();
-    let id = new_id(at.ctx.clock, MessageId::new);
+    question.validate()?;
     Ok(Plan {
         events: vec![(
-            Actor::Agent(me),
+            Actor::Agent(at.id()),
             ProjectEvent::MessageSent(Message {
-                id,
+                id: new_id(at.ctx.clock, MessageId::new),
                 route: Route::LeadToBuilder,
                 body: text.to_owned(),
-                attachments: attachments.to_vec(),
-                in_reply_to: reply_to,
-                question: question.clone(),
+                attachments: Vec::new(),
+                in_reply_to: None,
+                question: Some(question),
+                written: None,
             }),
         )],
         ..Plan::default()
@@ -116,6 +80,7 @@ pub(super) fn message(
                 attachments: attachments.to_vec(),
                 in_reply_to,
                 question: None,
+                written: None,
             }),
         ),
         deliver(at.ctx.clock, to, InboxItem::Message { message: id }),
@@ -195,7 +160,7 @@ pub(super) fn wait(
                 "wait": open.id,
                 "deadline": open.deadline.as_millis(),
                 "resumed": true,
-                "next": END_THE_TURN,
+                "next": STOP_HERE,
             }))),
             ..Plan::default()
         });
@@ -206,7 +171,7 @@ pub(super) fn wait(
             reply: Some(seen(json!({
                 "over": "Your inbox holds something new already, so there is nothing to wait \
                          for: it comes to you now.",
-                "next": END_THE_TURN,
+                "next": STOP_HERE,
             }))),
             ..Plan::default()
         });

@@ -36,7 +36,7 @@ async fn a_waiting_lead_is_woken_by_a_builder_message_that_is_not_the_reply() {
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Review checkout" }
 steps = [
-  { call = { post = { to = "lead", text = "Which checkout screen should we use?", attachments = [] } } },
+  { text = "Which checkout screen should we use?" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Asked about checkout." } } } },
 ]
 

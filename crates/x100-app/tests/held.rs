@@ -11,7 +11,6 @@ use x100_app::shell::Shell;
 use x100_app::tabs::{MainPanel, Tab};
 use x100_client::{Client, ClientError};
 use x100_core::action::{ActionState, AskMeAbout, Decision, Request};
-use x100_core::comment::PostTarget;
 use x100_core::fold::ProjectState;
 use x100_core::id::{ActionId, ProjectId};
 use x100_core::message::Route;
@@ -32,16 +31,16 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Launch Fernleaf" }
 steps = [
-  { call = { post = { to = "lead", text = "Note 1 for the waitlist page.", attachments = [], in_reply_to = "{{input:Message}}" } } },
-  { call = { post = { to = "lead", text = "Note 2 for the waitlist page.", attachments = [], in_reply_to = "{{input:Message}}" } } },
-  { call = { post = { to = "lead", text = "Note 3 for the waitlist page.", attachments = [], in_reply_to = "{{input:Message}}" } } },
-  { call = { post = { to = "lead", text = "Note 4 for the waitlist page.", attachments = [], in_reply_to = "{{input:Message}}" } } },
-  { call = { post = { to = "lead", text = "Note 5 for the waitlist page.", attachments = [], in_reply_to = "{{input:Message}}" } } },
-  { call = { post = { to = "lead", text = "Note 6 for the waitlist page.", attachments = [], in_reply_to = "{{input:Message}}" } } },
-  { call = { post = { to = "lead", text = "Note 7 for the waitlist page.", attachments = [], in_reply_to = "{{input:Message}}" } } },
-  { call = { post = { to = "lead", text = "Note 8 for the waitlist page.", attachments = [], in_reply_to = "{{input:Message}}" } } },
-  { call = { post = { to = "lead", text = "Note 9 for the waitlist page.", attachments = [], in_reply_to = "{{input:Message}}" } } },
-  { call = { post = { to = "lead", text = "Note 10 for the waitlist page.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { call = { schedule = { when = { once = { at = 1900000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Note 1 for the waitlist page." } } } } },
+  { call = { schedule = { when = { once = { at = 1900000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Note 2 for the waitlist page." } } } } },
+  { call = { schedule = { when = { once = { at = 1900000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Note 3 for the waitlist page." } } } } },
+  { call = { schedule = { when = { once = { at = 1900000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Note 4 for the waitlist page." } } } } },
+  { call = { schedule = { when = { once = { at = 1900000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Note 5 for the waitlist page." } } } } },
+  { call = { schedule = { when = { once = { at = 1900000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Note 6 for the waitlist page." } } } } },
+  { call = { schedule = { when = { once = { at = 1900000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Note 7 for the waitlist page." } } } } },
+  { call = { schedule = { when = { once = { at = 1900000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Note 8 for the waitlist page." } } } } },
+  { call = { schedule = { when = { once = { at = 1900000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Note 9 for the waitlist page." } } } } },
+  { call = { schedule = { when = { once = { at = 1900000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Note 10 for the waitlist page." } } } } },
 ]
 
 [[turn]]
@@ -62,7 +61,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Launch Fernleaf" }
 steps = [
-  { call = { post = { to = "lead", text = "Fernleaf it is: a waitlist page for a plant shop.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { call = { schedule = { when = { once = { at = 1900000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Fernleaf it is: a waitlist page for a plant shop." } } } } },
   { call = { task = { raise = { title = "Launch Fernleaf", ask = "A waitlist page.", attachments = [], specs = ["specs/request.md#request"] } } } },
 ]
 
@@ -239,9 +238,9 @@ fn deciding_the_first_of_three_shows_the_next_and_the_last_decision_empties_the_
     o.decided(last, ActionState::Denied);
     assert!(
         o.state()
-            .messages()
-            .all(|m| !m.message.body.contains("specs/brief.md#launch")),
-        "the denied post reached no one"
+            .jobs()
+            .all(|j| !format!("{j:?}").contains("specs/brief.md#launch")),
+        "the denied job was never scheduled"
     );
     assert!(!o.drawn("dock-error"), "no error was shown");
     pump_until(&mut o.vcx, "the dock is gone", |vcx| {
@@ -797,7 +796,9 @@ fn an_approval_names_its_time_and_the_open_in_chat_link_of_a_held_row_in_an_agen
     let held_row = |vcx: &VisualTestContext| -> Option<usize> {
         let shown: Vec<ItemShown> = vcx.read(|cx| pane.read(cx).items_shown(cx));
         shown.iter().rposition(|i| {
-            i.kind == "action" && i.text.contains("tool post ") && i.text.ends_with("held for you")
+            i.kind == "action"
+                && i.text.contains("tool schedule ")
+                && i.text.ends_with("held for you")
         })
     };
     pump_until(&mut o.vcx, "the held row is in the lead's thread", |vcx| {
@@ -867,17 +868,9 @@ fn holds_in_the_lead_chat_stay_outside_its_work_group_through_approval_and_denia
         .rt
         .block_on(client.wait_for(WAIT, |s| {
             let p = s.projects.get(&project)?;
-            let post = held_call(p, |c| {
-                matches!(
-                    c,
-                    ToolCall::Post {
-                        to: PostTarget::Lead,
-                        ..
-                    }
-                )
-            })?;
+            let job = held_call(p, |c| matches!(c, ToolCall::Schedule { .. }))?;
             let raise = held_call(p, |c| matches!(c, ToolCall::Task(TaskOp::Raise { .. })))?;
-            Some((post, raise))
+            Some((job, raise))
         }))
         .expect("two calls are held");
     let (window, mut vcx) = run.open(client.clone());
@@ -909,7 +902,7 @@ fn holds_in_the_lead_chat_stay_outside_its_work_group_through_approval_and_denia
         rows.len() == 1 && rows[0].ends_with("held for you")
     };
     shows(&mut vcx, &pane, "both holds show as their own rows", |s| {
-        held(s, "post") && held(s, "task")
+        held(s, "schedule") && held(s, "task")
     });
     let shown = items(&vcx, &pane);
     assert!(
@@ -925,12 +918,12 @@ fn holds_in_the_lead_chat_stay_outside_its_work_group_through_approval_and_denia
         "an ordinary turn draws no separator: {shown:#?}"
     );
 
-    let (post, raise) = held_ids;
+    let (job, raise) = held_ids;
     run.rt
-        .block_on(client.decide_action(project, post, Decision::Approved))
+        .block_on(client.decide_action(project, job, Decision::Approved))
         .expect("approved");
     shows(&mut vcx, &pane, "the approval shows", |s| {
-        let rows = action(s, "post");
+        let rows = action(s, "schedule");
         rows.len() == 1 && !rows[0].ends_with("held for you") && held(s, "task")
     });
     run.rt
@@ -941,9 +934,9 @@ fn holds_in_the_lead_chat_stay_outside_its_work_group_through_approval_and_denia
         &pane,
         "the denial shows beside the approval",
         |s| {
-            let (posts, raises) = (action(s, "post"), action(s, "task"));
-            posts.len() == 1
-                && !posts[0].ends_with("held for you")
+            let (jobs, raises) = (action(s, "schedule"), action(s, "task"));
+            jobs.len() == 1
+                && !jobs[0].ends_with("held for you")
                 && raises.len() == 1
                 && raises[0].ends_with("denied")
         },

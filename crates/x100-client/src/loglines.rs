@@ -365,7 +365,7 @@ fn action_key(request: &Request) -> Option<ActionKey<'_>> {
             ..
         } => ActionKey::LogPage,
         Request::Tool {
-            call: ToolCall::Post { .. },
+            call: ToolCall::Comment { .. } | ToolCall::Ask { .. },
             ..
         } => return None,
         Request::Tool { call, .. } => ActionKey::Tool(call),
@@ -437,8 +437,8 @@ fn comment_outcomes(
         };
         let Request::Tool {
             call:
-                ToolCall::Post {
-                    to,
+                ToolCall::Comment {
+                    on,
                     text,
                     in_reply_to,
                     ..
@@ -448,19 +448,12 @@ fn comment_outcomes(
         else {
             continue;
         };
-        let Some(target) = to.clone().into_comment_target() else {
-            continue;
-        };
-        let reply_comment = match in_reply_to {
-            Some(x100_core::comment::ReplyId::Comment(id)) => Some(*id),
-            _ => None,
-        };
         if let Some((index, comment)) = pending.remove(&record.action.agent)
             && step == Step::CarriedOut
             && routine(record, seen).is_some()
-            && task_thread(n, &target).as_ref() == Some(&comment.on)
+            && task_thread(n, on).as_ref() == Some(&comment.on)
             && comment.body == text.trim()
-            && comment.in_reply_to == reply_comment
+            && comment.in_reply_to == *in_reply_to
         {
             outcomes.insert(id, index);
         }

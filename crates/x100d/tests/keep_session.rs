@@ -43,7 +43,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Reviewed: " }
 repeat = true
 steps = [
-  { call = { post = { to = "lead", text = "HANDLED IN THE SAME TURN", attachments = [] } } },
+  { text = "HANDLED IN THE SAME TURN" },
 ]
 
 [[turn]]
@@ -64,14 +64,14 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "READY FOR A STEER" }
 steps = [
-  { call = { post = { to = "{{story.task}}", text = "STEER THIS WAY" } } },
+  { call = { comment = { on = "{{story.task}}", text = "STEER THIS WAY" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Steered Tech.", done = 20 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Steer me" }
 steps = [
-  { call = { post = { to = "{{input:Task}}", text = "READY FOR A STEER" } } },
+  { call = { comment = { on = "{{input:Task}}", text = "READY FOR A STEER" } } },
   { sleep_ms = 3000 },
   { call = { task = { update = { task = "{{input:Task}}", progress = { note = "Working.", done = 50 } } } } },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Steered." } } },
@@ -96,7 +96,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Message me" }
 steps = [
-  { call = { post = { to = "{{input:Task}}", text = "READY FOR A MESSAGE\nTech: {{pack:Your id}}" } } },
+  { call = { comment = { on = "{{input:Task}}", text = "READY FOR A MESSAGE\nTech: {{pack:Your id}}" } } },
   { sleep_ms = 3000 },
   { call = { task = { update = { task = "{{input:Task}}", progress = { note = "Working.", done = 50 } } } } },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Messaged." } } },

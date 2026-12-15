@@ -22,7 +22,7 @@ price = { input = 1.0, output = 5.0 }
 when = { input_contains = "Prepare for incoming issues" }
 steps = [
   { sleep_ms = 1800 },
-  { call = { post = { to = "lead", text = "Ready.",attachments = [] } } }
+  { text = "Ready." }
 ]
 
 [[turn]]
@@ -30,7 +30,7 @@ when = { input_contains = "Dispatch these issues" }
 steps = [
   { call = { delegate = { name = "Tech", task = { raised = "{{input:Person}}" }, effort = "low" } } },
   { call = { delegate = { name = "Tech", task = { raised = "{{input:Open}}" }, effort = "low" } } },
-  { call = { post = { to = "lead", text = "Sent to Tech.",attachments = [] } } }
+  { text = "Sent to Tech." }
 ]
 
 [[turn]]

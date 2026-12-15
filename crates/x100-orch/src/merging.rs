@@ -732,7 +732,7 @@ pub(crate) fn send_back(
         let words = match lines {
             Some(cs) => format!(
                 "The builder sent back the merge of \"{title}\" with comments on lines your work \
-                 wrote. Make the change on your branch, answer each comment with `post` and \
+                 wrote. Make the change on your branch, answer each comment with `comment` and \
                  `in_reply_to`, then report this task again: your report goes up the tree as \
                  the work did.{}\n{}",
                 if note.is_empty() {

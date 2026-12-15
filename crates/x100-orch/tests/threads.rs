@@ -61,7 +61,7 @@ steps = [
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Ask for the email only" }
 steps = [
   { call = { task = { raise = { title = "Email only", ask = "Drop the name field: ask for the email only.", attachments = [], parent = "{{input:On}}" } } }, save = "change" },
-  { call = { post = { to = "{{input:On}}", text = "That form is finished, so this is new work: raised as {{change.task}} for the project lead.", in_reply_to = "{{input:Comment}}" } } },
+  { call = { comment = { on = "{{input:On}}", text = "That form is finished, so this is new work: raised as {{change.task}} for the project lead.", in_reply_to = "{{input:Comment}}" } } },
 ]
 
 # The raised change reaches the project lead, which takes it up for the builder and hands it to Tech.
@@ -314,7 +314,7 @@ async fn a_post_and_a_report_made_through_the_tools_land_in_task_streams_and_cha
         tasks.iter().any(|i| i.thread == story.to_string()
             && i.agent_id == Some(tech)
             && matches!(&i.body, ItemBody::Post { text, .. } if text.starts_with(reply))),
-        "Tech's `post` is in the story's stream"
+        "Tech's `comment` is in the story's stream"
     );
     assert!(
         tasks.iter().any(|i| i.thread == form.to_string()
@@ -330,8 +330,8 @@ async fn a_post_and_a_report_made_through_the_tools_land_in_task_streams_and_cha
     assert!(
         runs.iter().any(|i| i.agent_id == Some(tech)
             && matches!(&i.body, ItemBody::ToolCall { name, input, .. }
-                if name.ends_with("post") && input.to_string().contains(reply))),
-        "Tech's run holds the `post` call its model made"
+                if name.ends_with("comment") && input.to_string().contains(reply))),
+        "Tech's run holds the `comment` call its model made"
     );
     for item in tasks.iter().chain(&lead) {
         assert!(

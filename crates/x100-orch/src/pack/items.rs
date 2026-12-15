@@ -10,6 +10,7 @@ use x100_core::task::{Outcome, ReviewState, TaskFailure, TaskState, Verdict};
 use x100_core::time::Timestamp;
 use x100_core::wait::WaitEnd;
 
+use super::why::times;
 use crate::tools::who;
 
 pub fn turn_input(
@@ -44,7 +45,7 @@ pub fn turn_input_within(
         if given.is_empty() || left == 0 {
             let mut text = describe(state, agent, item);
             if given.is_empty() && text.len() > budget {
-                const CUT: &str = "\n[cut: this item is longer than a turn may be]";
+                const CUT: &str = "\n[cut: this item is longer than you can be given]";
                 let kept = super::cut(&text, budget.saturating_sub(CUT.len())).len();
                 text.truncate(kept);
                 text.push_str(CUT);
@@ -60,7 +61,7 @@ pub fn turn_input_within(
     }
     if left > 0 {
         parts.push(format!(
-            "{left} more item{} in your inbox did not fit in this turn and wait for your next one.",
+            "{left} more item{} in your inbox did not fit here, and you are given them once you stop.",
             if left == 1 { "" } else { "s" }
         ));
     }
@@ -183,7 +184,7 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                 }
                 if let Some(ReviewState::ChangesRequested(by)) = t.state.review() {
                     text.push_str(&format!(
-                        "\nIt is In review, {}: your turn. Work on your branch, then `report` it \
+                        "\nIt is In review, {}, and it is with you. Work on your branch, then `report` it \
                          to ask for review again.",
                         by.words()
                     ));
@@ -348,12 +349,12 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                 }
                 let next = match &t.state {
                     TaskState::Pending(a) if a.assignee == reader => {
-                        "It is Pending with you, and the turn that takes it up starts it: \
+                        "It is Pending with you, and it starts when you take it up: \
                          delegate its parts under it, or hand it on whole with `delegate`."
                     }
                     _ => {
-                        "It is planned work under yours. Hand it out with `delegate` when its \
-                         turn comes, or leave it planned."
+                        "It is planned work under yours. Hand it out with `delegate` when it \
+                         is due, or leave it planned."
                     }
                 };
                 text.push_str(&format!(
@@ -425,12 +426,12 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                 })
                 .collect();
             format!(
-                "The builder's message has had no answer: your last {turns} turn(s) ended with it \
-                 neither answered nor taken up as work, and the builder is still waiting.\n{}\n\
-                 Answer it now. A question or a small request is answered in a line with \
-                 `message` to the builder. New work is opened: `task` `raise` at the top of the \
-                 tree, which is Pending with you at once, then delegate its parts, and tell the \
-                 builder.",
+                "The builder's message has had no answer: you have stopped {} with it neither \
+                 answered nor taken up as work, and the builder is still waiting.\n{}\nAnswer it \
+                 now. A question or a small request is answered by writing a line to them. New work \
+                 is opened: `task` `raise` at the top of the tree, which is Pending with you at \
+                 once, then delegate its parts, and tell the builder.",
+                times(*turns),
                 said.join("\n")
             )
         }
@@ -467,15 +468,16 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
             )
         }
         InboxItem::Nudge { task, turns } if state.review_run_of(reader).is_some() => format!(
-            "Your last {turns} turn(s) ended with no verdict on the report you review. Read what \
-             you need, then `review` it: accept it, send it back with a note, or discard it with \
-             a reason. If your turns keep ending without one, x100 closes this review and gives \
-             the report to a fresh Review run.\nTask: {task}"
+            "You have stopped {} with no verdict on the report you review. Read what you need, \
+             then `review` it: accept it, send it back with a note, or discard it with a reason. If \
+             you keep stopping without one, x100 closes this review and gives it to a fresh run.\nTask: {task}",
+            times(*turns)
         ),
         InboxItem::Nudge { task, turns } => format!(
-            "Your last {turns} turn(s) ended with your task neither reported nor waited on. If \
-             its work is done, `report` it now. If it needs something first, `wait` until it reaches your inbox. \
-             Otherwise carry on, and end this turn with one of the two.\nTask: {task}"
+            "You have stopped {} with your task neither reported nor waited on. If its work is \
+             done, `report` it now. If it needs something first, `wait` until it reaches your inbox. \
+             Otherwise carry on, and do one of the two before you stop.\nTask: {task}",
+            times(*turns)
         ),
         InboxItem::TurnFailed {
             task,
@@ -483,7 +485,7 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
             redoing,
         } => {
             let mut text = format!(
-                "Your last turn failed before it ended: {}.\nFailure: {}",
+                "You were cut off before you finished: {}.\nFailure: {}",
                 super::why::failure(failure),
                 super::why::kind(failure)
             );
@@ -491,17 +493,14 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                 text.push_str(&format!("\nTask: {task}"));
             }
             if redoing.is_empty() {
-                text.push_str("\nIt had been given nothing from your inbox.");
+                text.push_str("\nYou had been given nothing from your inbox.");
             } else {
-                text.push_str(
-                    "\nWhat it had been given waits for you again, in this turn or a later one, \
-                     so you are redoing it:",
-                );
+                text.push_str("\nWhat you had been given waits for you again, here or later:");
                 let a = state.agent(reader);
                 for id in redoing {
                     let label = match a.and_then(|a| a.items.get(id)) {
                         Some(InboxItem::TurnFailed { .. }) => {
-                            "word that an earlier turn failed".to_owned()
+                            "word that you were cut off earlier".to_owned()
                         }
                         Some(item) => {
                             let text = describe(state, reader, item);
@@ -514,8 +513,8 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                 }
             }
             text.push_str(
-                "\nThat turn may have done part of the work before it failed: check your \
-                 worktree and what your calls recorded before you redo anything.",
+                "\nYou may have done part of it before that: check your worktree and what your \
+                 calls recorded before you redo anything.",
             );
             text
         }
@@ -526,11 +525,11 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
         } => {
             let title = state.task(*task).map_or("", |t| t.task.title.as_str());
             format!(
-                "A connection for {} could not start on a task you gave it, so no turn of its began: \
+                "A connection for {} could not start on a task you gave it, so it has done nothing yet: \
                  {}.\nTask: {task} \"{title}\"\nAgent: {agent}\nFailure: {}\nNothing about the \
                  work failed, and the task stays with it: the daemon tries it again, and after \
                  three failures in a row, again after a while, and the builder is shown it. You \
-                 may wait, `post` on the task with what would help, or tell whoever gave you \
+                 may wait, `comment` on the task with what would help, or tell whoever gave you \
                  the work if it cannot wait.",
                 party(state, Party::Agent(*agent)),
                 super::why::failure(failure),
@@ -564,7 +563,7 @@ fn stuck_text(state: &ProjectState, at: Timestamp, work: &[StuckWork]) -> String
         let line = match w {
             StuckWork::Review { task, failed, .. } => format!(
                 "A report{} that has had no verdict for {waited}: {}. Its Review run has it, and \
-                 you cannot review it: x100 nudges a Review run whose turn ends with no verdict and \
+                 you cannot review it: x100 nudges a Review run that stops with no verdict and \
                  gives the report to a fresh one once. If the work is no longer wanted, cancel the \
                  task with `task` `cancel` and a reason. Otherwise carry on with your other work; \
                  the verdict comes to you when it is given.",
@@ -583,7 +582,7 @@ fn stuck_text(state: &ProjectState, at: Timestamp, work: &[StuckWork]) -> String
                 let open: Vec<String> = tasks.iter().map(|t| task_line(*t)).collect();
                 format!(
                     "{} task{} Open with nobody assigned, the oldest for {waited}: {}. Triage \
-                     them: assign each with `delegate` when its turn comes, or cancel it with \
+                     them: assign each with `delegate` when it is due, or cancel it with \
                      `task` `cancel` and a reason.",
                     tasks.len(),
                     if tasks.len() == 1 { "" } else { "s" },
@@ -709,16 +708,16 @@ fn comment_text(state: &ProjectState, on: &Target, id: CommentId) -> String {
     let project_lead = state.project().map(|p| p.lead);
     text.push_str(
         if all_finished && state.comment_route(on.clone()) == project_lead {
-            "\nThat work is finished. Reply in its thread with `post` and `in_reply_to` if a \
+            "\nThat work is finished. Reply in its thread with `comment` and `in_reply_to` if a \
          response is needed. If the comment asks for a change, raise it with `task` `raise` under \
          that task, which is Pending with you at once, delegate it, and say so in your reply."
         } else if finished {
-            "\nThat work is finished. Reply in its thread with `post` and `in_reply_to` if a \
+            "\nThat work is finished. Reply in its thread with `comment` and `in_reply_to` if a \
          response is needed. If the comment asks for a change, raise it with `task` `raise` under \
          that task and say so in your reply."
         } else {
-            "\nAct on it in your work, and reply in its thread with `post` and `in_reply_to` if a \
-         response or clarification is needed (no need to post an acknowledgment-only reply if \
+            "\nAct on it in your work, and reply in its thread with `comment` and `in_reply_to` if a \
+         response or clarification is needed (no acknowledgment-only reply is needed when \
          nothing further is required)."
         },
     );
@@ -766,7 +765,7 @@ fn line_comment_text(
         text.push_str(&format!("\nEarlier in its thread:\n{earlier}"));
     }
     text.push_str(
-        "\nAnswer in its thread with `post` and `in_reply_to`. The merge stays held while the \
+        "\nAnswer in its thread with `comment` and `in_reply_to`. The merge stays held while the \
          builder reviews it. If the builder sends it back, the task you wrote the line in comes \
          back to you with this comment: make the change then, and your report carries it up the \
          tree.",
@@ -851,7 +850,8 @@ pub(crate) fn failure(f: &TaskFailure) -> String {
             format!("its connections failed {} times in a row", fs.len())
         }
         TaskFailure::NoProgress { turns } => {
-            format!("{turns} turns in a row ended with it neither reported nor waited on")
+            let n = times(*turns);
+            format!("its agent stopped {n} with it neither reported nor waited on")
         }
     }
 }

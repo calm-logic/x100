@@ -183,7 +183,7 @@ pub fn enrich_posted(project: &ProjectState, shown: &mut [Shown]) {
         let Item::Posted(post) = &mut row.item else {
             continue;
         };
-        if let Some(id_str) = row.key.rsplit_once("message:").map(|(_, rest)| rest)
+        if let Some(id_str) = row.key.rsplit_once(MESSAGE).map(|(_, rest)| rest)
             && let Ok(id) = id_str.parse::<x100_core::id::MessageId>()
             && let Some(m) = project.message(id)
         {
@@ -245,6 +245,7 @@ pub fn interleave_lead_chat(
         posts.retain(|post| post.item.at() >= floor || post.item.is_open_need());
     }
     posts.sort_by_key(|row| row.item.at());
+    draw_messages_where_written(&mut run_rows, &mut posts, lead, project);
     let mut entries = run_rows.drain(..).peekable();
     let mut merged = Vec::new();
     for post in posts {
@@ -259,6 +260,44 @@ pub fn interleave_lead_chat(
     }
     merged.extend(entries);
     merged
+}
+
+fn draw_messages_where_written(
+    run_rows: &mut Vec<Shown>,
+    posts: &mut Vec<Shown>,
+    lead: &View,
+    project: &ProjectState,
+) {
+    let Some(agent) = project.project().map(|p| p.lead) else {
+        return;
+    };
+    for block in &lead.blocks {
+        let Block::LeadMessage {
+            message,
+            written: Some(written),
+            ..
+        } = block
+        else {
+            continue;
+        };
+        let Some(post) = posts
+            .iter()
+            .position(|p| p.key == format!("{MESSAGE}{message}"))
+        else {
+            continue;
+        };
+        let thread = ThreadKey::run(agent, written.run);
+        let keys: Vec<String> = written
+            .items
+            .iter()
+            .map(|item| format!("{thread}:{TEXT}{item}"))
+            .collect();
+        let Some(last) = run_rows.iter().rposition(|row| keys.contains(&row.key)) else {
+            continue;
+        };
+        run_rows[last] = posts.remove(post);
+        run_rows.retain(|row| !keys.contains(&row.key));
+    }
 }
 
 pub async fn read_agent_items(
@@ -342,6 +381,8 @@ pub async fn read_run(
 }
 
 const SUBAGENT: &str = "subagent:";
+const TEXT: &str = "text:";
+const MESSAGE: &str = "message:";
 
 pub fn subagent_call(row: &str) -> Option<&str> {
     row.split_once(SUBAGENT).map(|(_, call)| call)
@@ -444,8 +485,8 @@ pub fn items(view: &View) -> Vec<Shown> {
                     text: text.clone(),
                 },
             }),
-            Block::Text(at, text) => out.push(Shown {
-                key: format!("text:{}:{}", at.at.as_millis(), out.len()),
+            Block::Text { at, item, text } => out.push(Shown {
+                key: format!("{TEXT}{item}"),
                 item: Item::Message {
                     at: at.at,
                     text: text.clone(),
@@ -512,7 +553,7 @@ pub fn items(view: &View) -> Vec<Shown> {
                     _ => By::X100,
                 };
                 out.push(Shown {
-                    key: format!("message:{message}"),
+                    key: format!("{MESSAGE}{message}"),
                     item: Item::Posted(Posted {
                         by,
                         at: *at,

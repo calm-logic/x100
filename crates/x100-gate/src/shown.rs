@@ -217,13 +217,13 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
         T::Task(TaskOp::Cancel { task, reason }) => {
             format!("Cancel {}: {}", title(state, *task), shorten(reason, 120))
         }
-        T::Post { to, text, .. } => {
-            let on = match to {
-                x100_core::comment::PostTarget::Task(t) => title(state, *t),
-                x100_core::comment::PostTarget::File(f) => format!("the file {f}"),
-                x100_core::comment::PostTarget::Lead => "the lead chat".to_owned(),
+        T::Ask { text, .. } => format!("Ask the builder: {}", shorten(text, 200)),
+        T::Comment { on, text, .. } => {
+            let on = match on {
+                x100_core::comment::Target::Task(t) => title(state, *t),
+                x100_core::comment::Target::File(f) => format!("the file {f}"),
             };
-            format!("Post on {on}: {}", shorten(text, 200))
+            format!("Comment on {on}: {}", shorten(text, 200))
         }
         T::Task(TaskOp::Update { task, .. }) => {
             format!("Update the progress of {}", title(state, *task))

@@ -223,7 +223,7 @@ impl Desk {
     async fn carry(&self, ticket: &Ticket, call: ToolCall) -> Result<String, String> {
         let (ctx, lease) = (Arc::clone(&ticket.ctx), ticket.lease);
         tokio::select! {
-            () = ctx.caught_up(lease) => {}
+            () = ctx.caught_up(lease, matches!(call, ToolCall::Wait { .. })) => {}
             () = self.until_closed(lease) => {}
         }
         blocking(move || ctx.commit(|s, _| (connection::prompt_accepted(s, lease), ())))
@@ -238,10 +238,9 @@ impl Desk {
         let call = crate::redact::value(&self.redactor, &call)
             .ok_or("the call could not be cleared of credential values, so it is refused")?;
         let mut using = self.using(&call).await;
-        if let ToolCall::Post {
-            to, text, mentions, ..
+        if let ToolCall::Comment {
+            on, text, mentions, ..
         } = &call
-            && let Some(on) = to.clone().into_comment_target()
             && mentions.is_empty()
             && !text.contains('@')
             && let Some(shared) = using.shared.as_ref()
@@ -253,7 +252,7 @@ impl Desk {
                     shared,
                     &ticket.ctx,
                     author,
-                    &on,
+                    on,
                     text,
                 )
                 .await;

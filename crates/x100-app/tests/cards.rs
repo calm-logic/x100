@@ -28,26 +28,26 @@ price = { input = 1.0, output = 5.0 }
 when = { input_contains = "\nKEYS" }
 steps = [
   { call = { task = { raise = { title = "KEYS", ask = "KEYS.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
-  { call = { post = { to = "lead", text = "Which one?", attachments = [] } }, save = "q" },
+  { text = "Which one?" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Asked.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { input_contains = "\nCARRY ON" }
 steps = [
-  { call = { post = { to = "lead", text = "Carrying on.", attachments = [] } } },
+  { text = "Carrying on." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Started.", done = 20 } } } },
 ]
 
 [[turn]]
 when = { input_contains = "\nASK" }
 steps = [
-  { call = { post = { to = "lead", text = "Forest greens or ocean blues?", question = { header = "Palette", options = [ { label = "Forest", description = "Greens", recommended = true }, { label = "Ocean", description = "Blues" } ] }, attachments = [] } } },
+  { call = { ask = { text = "Forest greens or ocean blues?", header = "Palette", options = [ { label = "Forest", description = "Greens", recommended = true }, { label = "Ocean", description = "Blues" } ] } } },
 ]
 
 [[turn]]
 repeat = true
-steps = [{ call = { post = { to = "lead", text = "Noted.", attachments = [] } } }]
+steps = [{ text = "Noted." }]
 "#;
 
 fn project(run: &Run, client: &Client, name: &str) -> ProjectId {

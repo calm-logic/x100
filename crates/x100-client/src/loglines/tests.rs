@@ -631,13 +631,12 @@ fn a_task_comments_own_row_is_the_rated_outcome_even_across_pages() {
     let body = "Ready for another look.";
     let id = log.propose_tool(
         log.lead,
-        ToolCall::Post {
-            to: x100_core::comment::PostTarget::Task(task),
+        ToolCall::Comment {
+            on: Target::Task(task),
             text: format!(" {body}  "),
             attachments: vec![],
             in_reply_to: None,
             mentions: vec![],
-            question: None,
         },
     );
     log.step(

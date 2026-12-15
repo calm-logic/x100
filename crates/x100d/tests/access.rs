@@ -876,8 +876,8 @@ steps = [
 when = { input_contains = "\nShip it, with @" }
 steps = [
   { call = { task = { raise = { title = "One page", ask = "One page.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
-  { call = { post = { to = "lead", text = "set up", attachments = [] } } },
   { call = { delegate = { name = "Tech", task = { new = { title = "Build the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
+  { text = "set up" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 

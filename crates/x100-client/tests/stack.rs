@@ -46,6 +46,7 @@ fn question(b: &mut LogBuilder, body: &str) -> MessageId {
                     },
                 ],
             }),
+            written: None,
         }),
     );
     id

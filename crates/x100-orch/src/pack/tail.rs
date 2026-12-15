@@ -61,7 +61,7 @@ fn entry_line(entry: &ThreadItem) -> Option<String> {
         }
     };
     Some(match &entry.body {
-        ItemBody::TurnStarted => "[turn]".to_owned(),
+        ItemBody::TurnStarted => "[woken]".to_owned(),
         ItemBody::Text { text } => clip(text, TEXT_CHARS),
         ItemBody::ToolCall { name, input, .. } => {
             format!("> {name} {}", clip(&input.to_string(), RESULT_CHARS))
@@ -82,7 +82,7 @@ fn entry_line(entry: &ThreadItem) -> Option<String> {
             let detail = output.as_deref().unwrap_or(command);
             format!("{mark}{}", clip(detail, RESULT_CHARS))
         }
-        ItemBody::TurnEnded { how } => format!("[turn ended: {how:?}]"),
+        ItemBody::TurnEnded { how } => format!("[stopped: {how:?}]"),
         ItemBody::ConnectionStarted { model, .. } => {
             format!(
                 "[connection {} on {model}]",

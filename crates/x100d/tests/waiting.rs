@@ -20,7 +20,7 @@ const TURNS: &str = r##"
 when = { input_contains = "\nSCENARIO ALPHA" }
 steps = [
   { call = { task = { raise = { title = "ALPHA: the work", ask = "ALPHA: the work.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
-  { call = { post = { to = "lead", text = "Forest greens or ocean blues?", attachments = [] } }, save = "question" },
+  { text = "Forest greens or ocean blues?" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on the palette.", done = 10 } } } },
 ]
 
@@ -29,7 +29,7 @@ when = { input_contains = "\nSPEND" }
 repeat = true
 steps = [
   { usage = { input = 10, output = 5, cost_micros = 110000000 } },
-  { call = { post = { to = "lead", text = "Spent.", attachments = [] } } },
+  { text = "Spent." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Spent.", done = 20 } } } },
 ]
 
@@ -63,8 +63,8 @@ steps = [
 [[turn]]
 when = { input_contains = "\nWRITE" }
 steps = [
-  { call = { post = { to = "lead", text = "Held.", attachments = [] } } },
-  { call = { post = { to = "lead", text = "Wrote it.", attachments = [] } } },
+  { call = { schedule = { when = { once = { at = 1900000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Look at beta again." } } } } },
+  { text = "Wrote it." },
 ]
 
 # The palette answer, and anything else the builder says, is answered.
@@ -72,7 +72,7 @@ steps = [
 when = { input_contains = "A message from the builder." }
 repeat = true
 steps = [
-  { call = { post = { to = "lead", text = "Heard.", attachments = [] } } },
+  { text = "Heard." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Heard.", done = 30 } } } },
 ]
 "##;

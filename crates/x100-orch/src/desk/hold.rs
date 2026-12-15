@@ -14,7 +14,7 @@ use x100_core::thread::{InputKind, ItemBody, NewThreadItem, ReadState, ThreadKey
 use super::{Desk, Ticket, fence};
 use crate::ctx::ProjectCtx;
 use crate::store::blocking;
-use crate::tools::END_THE_TURN;
+use crate::tools::STOP_HERE;
 use crate::{Shared, pack};
 
 pub const HOLD: Duration = Duration::from_secs(240);
@@ -23,15 +23,15 @@ pub(crate) const IDLE_LIMIT: Duration = Duration::from_secs(30 * 60);
 
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 
-pub(crate) const CARRY_ON: &str = "This is what reached your inbox while you waited. Your turn \
-     goes on: deal with it now, then `report` or `wait` again.";
+pub(crate) const CARRY_ON: &str = "This is what reached your inbox while you waited. Deal \
+     with it now, then `report` or `wait` again.";
 
 pub(crate) const NOTHING_YET: &str = "Nothing has reached your inbox yet. Call `wait` again to \
-     keep waiting: it resumes the wait you have, in this turn.";
+     keep waiting: it resumes the wait you have.";
 
 pub(crate) const OVER_SHARE: &str = "Your context is past the share of its window x100 keeps it \
-     under. End the turn now, with at most one short sentence: your wait stays open, whatever \
-     reaches your inbox brings your next turn, and before it x100 compacts your context or gives \
+     under. Stop here: make no more tool calls and write nothing more. Your wait stays open, \
+     whatever reaches your inbox wakes you, and before that x100 compacts your context or gives \
      your work to a new connection.";
 
 pub(crate) const STEER: &str = "STEER (act on this now):";
@@ -134,11 +134,9 @@ impl Desk {
                 self.waited(lease, None);
                 (CARRY_ON, Some(text))
             }
-            Held::NothingYet if self.waited(lease, Some(hold)) >= IDLE_LIMIT => {
-                (END_THE_TURN, None)
-            }
+            Held::NothingYet if self.waited(lease, Some(hold)) >= IDLE_LIMIT => (STOP_HERE, None),
             Held::NothingYet => (NOTHING_YET, None),
-            Held::EndTurn => (END_THE_TURN, None),
+            Held::EndTurn => (STOP_HERE, None),
             Held::OverShare => (OVER_SHARE, None),
         };
         let mut answer = match serde_json::from_str::<serde_json::Value>(&reply) {

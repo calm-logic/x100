@@ -3,7 +3,6 @@ mod common;
 use common::*;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use x100_core::action::{AskMeAbout, Decision, Request};
-use x100_core::comment::PostTarget;
 use x100_core::fold::ProjectState;
 use x100_core::id::{ActionId, ProjectId};
 use x100_core::message::Route;
@@ -14,11 +13,17 @@ use x100_tui::app::Tab;
 use x100_tui::page::Target;
 use x100_tui::remember::Remember;
 
+const SCRIPT: &str = include_str!("../../x100-orch/tests/scripts/fernleaf.toml");
+
+const FIRST_WORDS: &str = "  { text = \"Fernleaf it is: a waitlist page for a plant shop.\" },";
+
+const A_JOB_FIRST: &str = r#"  { call = { schedule = { when = { once = { at = 1900000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Look at the waitlist page again." } } } } },"#;
+
 struct Held {
     run: Run,
     project: ProjectId,
     screen: Screen,
-    post: ActionId,
+    job: ActionId,
     raise: ActionId,
 }
 
@@ -29,7 +34,8 @@ fn held_call(s: &ProjectState, f: impl Fn(&ToolCall) -> bool) -> Option<ActionId
 }
 
 fn held() -> Held {
-    let run = Run::start();
+    assert!(SCRIPT.contains(FIRST_WORDS));
+    let run = Run::scripted(&SCRIPT.replacen(FIRST_WORDS, A_JOB_FIRST, 1), &[]);
     let project = run.fernleaf_project();
     run.rt
         .block_on(run.client.request(ChangeProjectSetting {
@@ -43,28 +49,20 @@ fn held() -> Held {
     run.rt
         .block_on(run.client.send_chat(project, BRIEF, vec![], None))
         .expect("the first message is sent");
-    let (post, raise) = run
+    let (job, raise) = run
         .rt
         .block_on(run.client.wait_for(WAIT, |s| {
             let p = s.projects.get(&project)?;
-            let post = held_call(p, |c| {
-                matches!(
-                    c,
-                    ToolCall::Post {
-                        to: PostTarget::Lead,
-                        ..
-                    }
-                )
-            })?;
+            let job = held_call(p, |c| matches!(c, ToolCall::Schedule { .. }))?;
             let raise = held_call(p, |c| matches!(c, ToolCall::Task(TaskOp::Raise { .. })))?;
-            Some((post, raise))
+            Some((job, raise))
         }))
         .expect("two calls are held");
     Held {
         run,
         project,
         screen,
-        post,
+        job,
         raise,
     }
 }
@@ -85,7 +83,7 @@ fn holds_stay_outside_the_closed_group_through_approval_and_denial() {
         "{text}"
     );
     assert!(!text.contains("Turn 1 started"), "{text}");
-    for (id, decision) in [(h.post, Decision::Approved), (h.raise, Decision::Denied)] {
+    for (id, decision) in [(h.job, Decision::Approved), (h.raise, Decision::Denied)] {
         h.run
             .rt
             .block_on(h.run.client.decide_action(h.project, id, decision))
@@ -93,7 +91,7 @@ fn holds_stay_outside_the_closed_group_through_approval_and_denial() {
     }
     let text = h.screen.wait_open("the decisions show", |s| {
         s.contains("◆ x100 · tool task · denied")
-            && s.contains("◆ x100 · tool post · ")
+            && s.contains("◆ x100 · tool schedule · ")
             && !s.contains("held for you")
     });
     capture("thread-decided", &text);

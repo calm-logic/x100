@@ -77,7 +77,8 @@ pub fn rule(
         | T::CancelJob { .. }
         | T::Task(TaskOp::Raise { .. })
         | T::Task(TaskOp::Cancel { .. })
-        | T::Post { .. }
+        | T::Ask { .. }
+        | T::Comment { .. }
         | T::Task(TaskOp::Update { .. })
         | T::Task(TaskOp::Size { .. })
         | T::AddFile { .. }

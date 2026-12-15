@@ -123,15 +123,21 @@ fn every_tool_call_round_trips_inside_an_action() {
             size: x100_core::size::Size::new(3).unwrap(),
             why: "Smaller than it looked.".into(),
         }),
-        ToolCall::Post {
-            to: x100_core::comment::PostTarget::File(FileId::from_u128(2)),
+        ToolCall::Ask {
+            text: "Which palette?".into(),
+            header: "Palette".into(),
+            options: vec![x100_core::message::Choice {
+                label: "Forest".into(),
+                description: "Greens, as the shop has now.".into(),
+                recommended: true,
+            }],
+        },
+        ToolCall::Comment {
+            on: x100_core::comment::Target::File(FileId::from_u128(2)),
             text: "Replaced the screenshot.".into(),
             attachments: vec![],
-            in_reply_to: Some(x100_core::comment::ReplyId::Comment(CommentId::from_u128(
-                1,
-            ))),
+            in_reply_to: Some(CommentId::from_u128(1)),
             mentions: vec![],
-            question: None,
         },
         ToolCall::Task(TaskOp::Update {
             task: TaskId::from_u128(1),

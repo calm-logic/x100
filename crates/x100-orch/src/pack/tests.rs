@@ -706,7 +706,7 @@ fn lead_pack_warns_against_idle_checking_promises_and_shows_failed_epic_recovery
         &history::History::default(),
     );
     assert!(
-        lead_sys.contains("Ending a turn with no open task and no `wait` leaves you idle")
+        lead_sys.contains("If you stop with no open task and no `wait`, nothing wakes you")
             && lead_sys.contains("I'll check on that"),
         "{lead_sys}"
     );
@@ -1016,8 +1016,8 @@ fn a_review_run_reads_the_work_it_reviews_and_every_agent_names_the_hard_inputs(
          `start_process`, and use it as a person would; for code, read the diff and run its tests.",
         "Refuse a diff that deletes work outside the task's scope.",
         "If you cannot see the work, that is an x100 blocker for the builder, never a reason to \
-         accept: call `cannot_see` with what you cannot see and what you tried, and end your \
-         turn. It gives no verdict: the builder fixes it and has you look again, or reviews the \
+         accept: call `cannot_see` with what you cannot see and what you tried, and stop. \
+         It gives no verdict: the builder fixes it and has you look again, or reviews the \
          task itself.",
         "for text, non-Latin scripts, emoji and right-to-left; for documents, embedded images, \
          tables, links and nested structure; empty, very large and corrupt inputs",
@@ -1047,11 +1047,11 @@ fn a_review_run_reads_the_work_it_reviews_and_every_agent_names_the_hard_inputs(
 }
 
 #[test]
-fn a_task_handed_on_whole_is_done_at_its_merge_and_the_lead_tells_the_builder_with_a_post() {
+fn a_task_handed_on_whole_is_done_at_its_merge_and_the_lead_tells_the_builder() {
     let (f, s) = scenario();
     let done = "once it is accepted, its merge makes the task Done: no report of yours follows.";
     let lead = "A builder's task you handed on whole is Done once its merge lands: no report \
-                follows a merge, so tell the builder with `post` (`to: \"lead\"`).";
+                follows a merge, so tell the builder yourself.";
     for agent in [f.lead, f.tech, f.backend] {
         let pack = pack_of(&s, agent);
         assert!(pack.contains(done), "{agent}: {pack}");

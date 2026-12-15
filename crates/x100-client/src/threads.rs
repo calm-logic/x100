@@ -149,7 +149,7 @@ pub fn page(
                     indented(&clip(text, show.words))
                 );
             }
-            Block::Text(at, text) => {
+            Block::Text { at, text, .. } => {
                 let _ = writeln!(
                     out,
                     "{} says:\n    {}",

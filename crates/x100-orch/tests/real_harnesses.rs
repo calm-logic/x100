@@ -269,13 +269,16 @@ impl Run {
         let lease = leases[0];
         assert_eq!(s.lease(lease).unwrap().grant.harness, HARNESS);
 
-        let posted = s
+        let said: Vec<_> = s
             .messages()
-            .find(|m| m.message.body == BRD)
-            .expect("the brief is posted");
+            .filter(|m| m.message.route == x100_core::message::Route::LeadToBuilder)
+            .collect();
+        assert_eq!(said.len(), 1, "{said:#?}");
+        assert_eq!(said[0].message.body, BRD.trim());
         assert_eq!(
-            posted.message.route,
-            x100_core::message::Route::LeadToBuilder
+            said[0].message.written.as_ref().map(|w| w.run),
+            Some(lease.run),
+            "it is the run's own words"
         );
         let Some(TaskState::Done(_, report)) = s.task(task).map(|t| &t.state) else {
             unreachable!()
@@ -300,10 +303,7 @@ impl Run {
         assert!(
             matches!(
                 calls.as_slice(),
-                [
-                    (d1, ToolCall::Post { .. }, true),
-                    (d2, ToolCall::Report { .. }, true),
-                ] if *d1 == lease && *d2 == lease
+                [(d, ToolCall::Report { .. }, true)] if *d == lease
             ),
             "{calls:#?}"
         );
@@ -324,7 +324,7 @@ impl Run {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn claude_code_posts_the_brief_and_reports_through_mcp() {
+async fn claude_code_reports_through_mcp_and_its_last_words_are_the_message() {
     let Some(program) = available::installed("claude") else {
         return;
     };
@@ -344,10 +344,6 @@ async fn claude_code_posts_the_brief_and_reports_through_mcp() {
         .brief(|task| {
             vec![
                 Reply::Tool {
-                    name: "mcp__x100__post".into(),
-                    input: json!({ "to": "lead", "text": BRD }),
-                },
-                Reply::Tool {
                     name: "mcp__x100__report".into(),
                     input: json!({
                         "task": task,
@@ -355,7 +351,7 @@ async fn claude_code_posts_the_brief_and_reports_through_mcp() {
                         "summary": "The BRD is written.",
                     }),
                 },
-                Reply::Text("Done: the BRD is written and the task reported.".into()),
+                Reply::Text(BRD.into()),
             ]
         })
         .await;
@@ -363,7 +359,7 @@ async fn claude_code_posts_the_brief_and_reports_through_mcp() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn codex_posts_the_brief_and_reports_through_mcp_from_its_exec_tool() {
+async fn codex_reports_through_mcp_from_exec_and_its_last_words_are_the_message() {
     let Some(program) = available::installed("codex") else {
         return;
     };
@@ -385,7 +381,6 @@ async fn codex_posts_the_brief_and_reports_through_mcp_from_its_exec_tool() {
     };
     let task = run
         .brief(|task| {
-            let post = json!({ "to": "lead", "text": BRD });
             let report = json!({
                 "task": task,
                 "outcome": "completed",
@@ -393,12 +388,9 @@ async fn codex_posts_the_brief_and_reports_through_mcp_from_its_exec_tool() {
             });
             vec![
                 exec(format!(
-                    "const r = await tools.mcp__x100__post({post}); text(JSON.stringify(r));"
-                )),
-                exec(format!(
                     "const r = await tools.mcp__x100__report({report}); text(JSON.stringify(r));"
                 )),
-                Reply::Text("Done: the BRD is written and the task reported.".into()),
+                Reply::Text(BRD.into()),
             ]
         })
         .await;

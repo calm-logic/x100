@@ -153,15 +153,15 @@ fn tool_thinking_outcome_tool_thinking_is_one_group_and_the_failed_call_keeps_it
 #[test]
 fn same_name_calls_with_a_late_failure_keep_their_outcomes_unassigned_and_shown_once() {
     let mut t = Thread::new();
-    t.call("a", "mcp__x100__post")
-        .action(1, "tool", "post", vec![Step::Proposed, Step::CarriedOut])
+    t.call("a", "mcp__x100__comment")
+        .action(1, "tool", "comment", vec![Step::Proposed, Step::CarriedOut])
         .result("a", "posted", false)
-        .call("b", "mcp__x100__post")
-        .action(2, "tool", "post", vec![Step::Proposed]);
+        .call("b", "mcp__x100__comment")
+        .action(2, "tool", "comment", vec![Step::Proposed]);
     let first_page = t.shown();
     assert_eq!(groups(&first_page)[0].failures(), 0);
 
-    t.action(2, "tool", "post", vec![failed("the task is closed")])
+    t.action(2, "tool", "comment", vec![failed("the task is closed")])
         .result("b", "posted", false);
     let shown = t.shown();
     assert_eq!(
@@ -390,6 +390,7 @@ fn messages_in_an_agents_own_thread_carry_no_author_and_a_report_keeps_its_tag()
                 attachments: vec![],
                 in_reply_to: None,
                 question: None,
+                written: None,
             },
         });
         match items(&lead).remove(0).item {

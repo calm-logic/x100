@@ -249,7 +249,7 @@ fn action_numbered(key: &str, id: u128, steps: Vec<Step>) -> Shown {
             action: x100_core::id::ActionId::from_u128(id),
             brief: x100_core::thread::ActionBrief {
                 kind: "tool".into(),
-                text: "post to lead".into(),
+                text: "ask".into(),
             },
             steps: steps.into_iter().map(|s| (at(6), s)).collect(),
         }),

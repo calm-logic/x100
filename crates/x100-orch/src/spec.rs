@@ -17,7 +17,7 @@ pub(crate) const PERMISSIONS: Permissions = Permissions::AllowAll;
 pub(crate) fn workspace(hands_out: bool, contained: bool, toolchain: Option<&str>) -> String {
     let place = if hands_out {
         "Your working directory is your own copy of the project, on a git branch of its own that \
-         takes main in at each turn, for checking the work your agents land: read it, run its \
+         takes main in each time you are woken, for checking the work your agents land: read it, run its \
          tests, start it. Do not change its files: nothing in it lands. Each task's work lands on \
          main as one commit when its delegator accepts it."
     } else {
@@ -28,7 +28,7 @@ pub(crate) fn workspace(hands_out: bool, contained: bool, toolchain: Option<&str
         "You run in a sandbox of your own: you may run commands, install and build what the work \
          needs, and change anything in your working directory and your home. Nothing else of \
          the machine is there. Web requests go out through x100's proxy. To leave a server or \
-         other long-running command running after your turn, start it with `start_process`, \
+         other long-running command running after you stop, start it with `start_process`, \
          since commands you start yourself end with you."
     } else {
         "You run without a sandbox, on the builder's own machine and account: run only what the \

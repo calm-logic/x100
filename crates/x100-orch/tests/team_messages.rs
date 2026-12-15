@@ -31,7 +31,7 @@ steps = [{ call = { wait = { task = "{{input:Task}}", progress = { note = "Stand
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Receipt confirmed." }
-steps = [{ call = { post = { to = "lead", text = "Both messages arrived.", attachments = [] } } }]
+steps = [{ text = "Both messages arrived." }]
 "#;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

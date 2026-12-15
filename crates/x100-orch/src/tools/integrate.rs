@@ -156,7 +156,7 @@ pub(super) fn deploy(at: &At, environment: Option<String>) -> Result<Plan, Refus
 
 const UNMERGED: &str = "your work is not on the project's main branch yet, and a deploy ships \
      main as it is. `report` your task first, which puts your work on main, then call `deploy` \
-     again in the same turn.";
+     again before you stop.";
 
 fn under_way(at: &At) -> bool {
     at.state.actions().any(|a| {

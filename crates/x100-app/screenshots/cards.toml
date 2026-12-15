@@ -18,7 +18,7 @@ when = { input_contains = "\nSTART ORCHARD" }
 steps = [
   { call = { task = { raise = { title = "Orchard, a plant shop", ask = "Orchard, a plant shop.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { delegate = { name = "Site", task = { new = { title = "Build the shop page", ask = "The page.", attachments = [] } }, effort = "low" } }, save = "page" },
-  { call = { post = { to = "lead", text = "Site is building the shop page now.", attachments = [] } } },
+  { text = "Site is building the shop page now." },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on Site.", done = 10 } } } },
 ]
 
@@ -39,9 +39,9 @@ steps = [
 [[turn]]
 when = { input_contains = "\nASK" }
 steps = [
-  { call = { post = { to = "lead", text = "Forest greens or ocean blues for the shop?", question = { header = "Palette", options = [ { label = "Forest", description = "Greens", recommended = true }, { label = "Ocean", description = "Blues" } ] }, attachments = [] } } },
+  { call = { ask = { text = "Forest greens or ocean blues for the shop?", header = "Palette", options = [ { label = "Forest", description = "Greens", recommended = true }, { label = "Ocean", description = "Blues" } ] } } },
 ]
 
 [[turn]]
 repeat = true
-steps = [{ call = { post = { to = "lead", text = "Noted.", attachments = [] } } }]
+steps = [{ text = "Noted." }]

@@ -33,7 +33,7 @@ when = {{ input_contains = "PROBE" }}
 repeat = true
 steps = [
   {{ run = "{{ {probe}; }} > probe.txt 2>&1" }},
-  {{ call = {{ post = {{ to = "lead", text = "probed", attachments = [] }} }} }},
+  {{ text = "probed" }},
 ]
 "#
     )

@@ -332,7 +332,7 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "NAME: Dev\n", input_contains = "did not fit in this turn" }
+when = { start_pack_contains = "NAME: Dev\n", input_contains = "did not fit here" }
 repeat = true
 steps = [
   { text = "One waits for my next turn." },
@@ -354,7 +354,7 @@ when = { start_pack_contains = "NAME: Lead\n", input_contains = "Start: " }
 steps = [
   { run = "until [ -e '@GATE@' ]; do sleep 0.02; done" },
   { call = { delegate = { name = "Dev", task = { new = { title = "first", ask = "ASK", attachments = [] } }, effort = "low" } }, save = "one" },
-  { call = { post = { to = "{{one.task}}", text = "Read this too. ASK" } } },
+  { call = { comment = { on = "{{one.task}}", text = "Read this too. ASK" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Handed to Dev.", done = 10 } } } },
 ]
 

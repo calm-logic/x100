@@ -2,14 +2,13 @@ use std::time::Duration;
 
 use crate::action::{ActionEvent, ActionKind, ClassifiedBy, Request, Risk};
 use crate::agent::{Agent, AgentEvent};
-use crate::comment::{PostTarget, ReplyId};
 use crate::effort::Effort;
 use crate::event::ProjectEvent;
 use crate::harness::HarnessModel;
 use crate::id::{ActionId, AgentId, JobId, MessageId, TaskId};
 use crate::inbox::InboxItem;
 use crate::job::{JobEvent, ProjectJob, ProjectRoutine, Schedule};
-use crate::message::{Message, Route};
+use crate::message::{Message, Route, Written};
 use crate::money::Percent;
 use crate::party::{Actor, Party};
 use crate::run::{Lease, LeaseEvent};
@@ -66,6 +65,7 @@ impl LogBuilder {
                 attachments: vec![],
                 in_reply_to,
                 question: None,
+                written: None,
             };
             b.push(Actor::Agent(from), ProjectEvent::MessageSent(m));
         });
@@ -73,33 +73,22 @@ impl LogBuilder {
         id
     }
 
-    pub fn post_lead(
-        &mut self,
-        lease: Lease,
-        body: &str,
-        in_reply_to: Option<MessageId>,
-    ) -> MessageId {
+    pub fn lead_writes(&mut self, lease: Lease, body: &str) -> MessageId {
         let from = self.agent_of(lease);
-        let call = ToolCall::Post {
-            to: PostTarget::Lead,
-            text: body.into(),
-            attachments: vec![],
-            in_reply_to: in_reply_to.map(ReplyId::Message),
-            mentions: vec![],
-            question: None,
-        };
         let id = self.id(MessageId::new);
-        self.tool(lease, call, |b| {
-            let m = Message {
-                id,
-                route: Route::LeadToBuilder,
-                body: body.into(),
-                attachments: vec![],
-                in_reply_to,
-                question: None,
-            };
-            b.push(Actor::Agent(from), ProjectEvent::MessageSent(m));
-        });
+        let m = Message {
+            id,
+            route: Route::LeadToBuilder,
+            body: body.into(),
+            attachments: vec![],
+            in_reply_to: None,
+            question: None,
+            written: Some(Written {
+                run: lease.run,
+                items: vec![format!("x100:{lease}:{id}")],
+            }),
+        };
+        self.push(Actor::Agent(from), ProjectEvent::MessageSent(m));
         id
     }
 
@@ -112,6 +101,7 @@ impl LogBuilder {
             attachments: vec![],
             in_reply_to,
             question: None,
+            written: None,
         };
         self.push(Actor::Builder, ProjectEvent::MessageSent(m));
         let lead = self.state.project().expect("created").lead;

@@ -49,7 +49,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Why only an email?" }
 steps = [
-  { call = { post = { to = "{{input:On}}", text = "UI has left the team, so I answer: the BRD asks for an email only.", in_reply_to = "{{input:Comment}}" } } },
+  { call = { comment = { on = "{{input:On}}", text = "UI has left the team, so I answer: the BRD asks for an email only.", in_reply_to = "{{input:Comment}}" } } },
 ]
 
 [[turn]]
@@ -86,13 +86,12 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Dark mode is live.", coverage = [{ requirement = "A dark theme", spec = "specs/waitlist.md#dark-mode", met = true, how = "opened the page", ran = { command = "open index.html", result = "dark" } }] } } },
 ]
 
-# A project lead that hands new work straight to a lead, never opening it with `task` `raise`, and ends
-# its turn believing it did.
+# A project lead that hands new work straight to a lead, never opening it with `task` `raise`, and stops
+# without a word.
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Add a dark mode" }
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "Dark mode", ask = "A dark theme for the page.", attachments = [] } }, effort = "low" } } },
-  { text = "Handed dark mode to Tech." },
 ]
 "##;
 
@@ -301,7 +300,7 @@ async fn a_lead_that_ends_its_turn_without_taking_up_a_request_is_woken_and_take
     for needed in [
         "The builder's message has had no answer",
         "Add a dark mode, please.",
-        "`message`",
+        "writing a line to them",
         "`task` `raise`",
     ] {
         assert!(told.contains(needed), "{needed:?} is not in:\n{told}");

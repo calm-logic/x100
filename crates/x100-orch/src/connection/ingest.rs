@@ -17,6 +17,8 @@ use crate::project::Msg;
 use crate::redact;
 use crate::route;
 use crate::store::blocking;
+use crate::tools::Tool;
+use crate::turns;
 
 use super::{Actor_, Exit, Open, Recorded, scrub_environment_request};
 
@@ -94,7 +96,7 @@ impl Actor_ {
         let ctx = Arc::clone(&self.ctx);
         match blocking(move || ctx.store.threads.upsert_from_live(item)).await {
             Ok((UpsertOutcome::Duplicate(_), _)) => Recorded::Duplicate,
-            Ok(_) => Recorded::Stored,
+            Ok((_, stored)) => Recorded::Stored(Box::new(stored)),
             Err(e) => {
                 eprintln!("x100: thread of {}: {e}", self.agent);
                 Recorded::Failed
@@ -252,10 +254,16 @@ impl Actor_ {
 
     pub(super) async fn entered(&mut self, entry: Entry, spent: Option<Spent>) {
         let streaming = entry.streaming;
-        let after =
-            (entry.parent.is_none() && follows(&entry.body, streaming)).then(|| entry.body.clone());
-        if self.record(entry).await == Recorded::Duplicate {
-            return;
+        let own = entry.parent.is_none();
+        let after = (own && follows(&entry.body, streaming)).then(|| entry.body.clone());
+        match self.record(entry).await {
+            Recorded::Duplicate => return,
+            Recorded::Stored(row) if own => {
+                if let Some(turn) = &mut self.turn {
+                    turn.prose.saw(&row);
+                }
+            }
+            Recorded::Stored(_) | Recorded::Failed => {}
         }
         if let Some(spent) = spent {
             self.charge(spent).await;
@@ -270,6 +278,9 @@ impl Actor_ {
                 }
             }
             ItemBody::ToolCall { call, name, input } => {
+                if super::x100_tool(&name) == Some(Tool::Wait) {
+                    self.say_before_a_wait().await;
+                }
                 if self.turns > 0 {
                     self.calls.insert(call.clone(), (self.turns, self.acting));
                 }
@@ -300,6 +311,30 @@ impl Actor_ {
             }
             ItemBody::Command { call, .. } => self.open.retain(|o| o.id != call),
             _ => {}
+        }
+    }
+
+    pub(super) async fn say_before_a_wait(&mut self) {
+        if self.handing_off.is_some() {
+            return;
+        }
+        let Some(turn) = &mut self.turn else {
+            return;
+        };
+        let rows = turn.prose.take_before_a_wait();
+        if rows.is_empty() {
+            return;
+        }
+        let (ctx, agent, lease) = (Arc::clone(&self.ctx), self.agent, self.lease);
+        let said = blocking(move || {
+            ctx.commit(|s, clock| {
+                let said = turns::lead_said(s, clock, agent, lease.run, rows);
+                (said.into_iter().collect(), ())
+            })
+        })
+        .await;
+        if let Err(e) = said {
+            eprintln!("x100: what the project lead wrote in {lease} is not in its chat: {e}");
         }
     }
 

@@ -34,7 +34,7 @@ repeat = true
 steps = [
   { write = "page.txt", content = "served once for {{input:Who}}" },
   { call = { start_process = { name = "web", command = "exec /usr/bin/python3 -c \"import http.server as h; h.HTTPServer(('127.0.0.1', 8000), h.SimpleHTTPRequestHandler).handle_request()\"", port = 8000 } }, save = "web" },
-  { call = { post = { to = "lead", text = "serving at {{web.address}}", attachments = [] } } },
+  { text = "serving at {{web.address}}" },
 ]
 
 [[turn]]
@@ -43,7 +43,7 @@ repeat = true
 steps = [
   { write = "page.txt", content = "served for {{input:Who}}" },
   { call = { start_process = { name = "web", command = "exec /usr/bin/python3 -m http.server 8000 --bind 127.0.0.1", port = 8000 } }, save = "web" },
-  { call = { post = { to = "lead", text = "serving at {{web.address}}", attachments = [] } } },
+  { text = "serving at {{web.address}}" },
 ]
 
 [[turn]]
@@ -51,7 +51,7 @@ when = { input_contains = "STOP" }
 repeat = true
 steps = [
   { call = { stop_process = { name = "web" } } },
-  { call = { post = { to = "lead", text = "stopped", attachments = [] } } },
+  { text = "stopped" },
 ]
 
 [[turn]]

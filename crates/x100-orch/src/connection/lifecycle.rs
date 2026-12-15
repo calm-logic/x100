@@ -354,11 +354,14 @@ impl Actor_ {
                     Some(Cmd::Resize(size, ack)) => {
                         let _ = ack.send(control.resize(size).await.is_ok());
                     }
-                    Some(Cmd::CaughtUp(ack)) => {
+                    Some(Cmd::CaughtUp { before_a_wait, ack }) => {
                         while let Some(out) = handle.try_next() {
                             if let Some(exit) = self.take(&control, out, msgs).await {
                                 return exit;
                             }
+                        }
+                        if before_a_wait {
+                            self.say_before_a_wait().await;
                         }
                         let _ = ack.send(());
                     }

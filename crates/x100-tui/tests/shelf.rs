@@ -17,7 +17,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 repeat = true
 steps = [
-  { call = { post = { to = "lead", text = "ok", attachments = [] } } },
+  { text = "ok" },
 ]
 "##;
 

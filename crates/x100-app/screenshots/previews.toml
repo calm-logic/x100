@@ -15,7 +15,7 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Show the project files" }
 steps = [
-  { call = { post = { to = "lead", text = "Here are the project files to inspect:\n\n- Code: [src/main.rs:8](src/main.rs:8)\n- Guide: [docs/guide.md](docs/guide.md)\n- Data: [data/rows.csv](data/rows.csv)\n- Manual: [docs/manual.pdf](docs/manual.pdf)\n- Page: [web/index.html](web/index.html)\n- Binary: [blob.bin](blob.bin)\n- Shots: [docs/hero.png](docs/hero.png) and [docs/chart.png](docs/chart.png)", attachments = [] } } },
+  { text = "Here are the project files to inspect:\n\n- Code: [src/main.rs:8](src/main.rs:8)\n- Guide: [docs/guide.md](docs/guide.md)\n- Data: [data/rows.csv](data/rows.csv)\n- Manual: [docs/manual.pdf](docs/manual.pdf)\n- Page: [web/index.html](web/index.html)\n- Binary: [blob.bin](blob.bin)\n- Shots: [docs/hero.png](docs/hero.png) and [docs/chart.png](docs/chart.png)" },
 ]
 
 [[turn]]

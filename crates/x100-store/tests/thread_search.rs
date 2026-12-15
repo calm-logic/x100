@@ -679,6 +679,7 @@ fn two_stream_non_leakage_keeps_run_chatter_out_of_task_and_lead_threads() {
                 attachments: vec![],
                 in_reply_to: None,
                 question: None,
+                written: None,
             }),
         )
         .unwrap();

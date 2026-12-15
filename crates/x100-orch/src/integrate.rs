@@ -58,7 +58,7 @@ pub(crate) fn started(action: &Action) -> String {
     serde_json::json!({
         "under_way": action.id,
         "message": "The deploy is under way. Its result, with the address or why it failed, \
-                    reaches your inbox when it is done; you may end your turn meanwhile.",
+                    reaches your inbox when it is done; you may stop until then.",
     })
     .to_string()
 }

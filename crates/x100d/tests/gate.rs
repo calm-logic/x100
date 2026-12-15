@@ -75,9 +75,9 @@ steps = [
 ]
 
 [[turn]]
-when = { input_contains = "POST A LINE" }
+when = { input_contains = "ASK A QUESTION" }
 repeat = true
-steps = [{ call = { post = { to = "lead", text = "Gated.", attachments = [] } } }]
+steps = [{ call = { ask = { text = "Gated.", header = "Next", options = [ { label = "Yes", description = "Go on", recommended = true }, { label = "No", description = "Hold off" } ] } } }]
 
 # An approved request is tried again, twice: the first goes through once, the second is held.
 [[turn]]
@@ -94,7 +94,7 @@ repeat = true
 steps = [{ text = "told: {{input}}" }]
 
 [[turn]]
-when = { input_contains = "Your last turn failed" }
+when = { input_contains = "You were cut off before you finished" }
 steps = [{ text = "taken over" }]
 
 [[turn]]
@@ -224,11 +224,11 @@ fn egress_to<'a>(s: &'a ProjectState, host: &'a str) -> impl Iterator<Item = &'a
         .filter(move |a| matches!(&a.action.request, Request::Egress { host: h, .. } if h == host))
 }
 
-fn tool_posts(a: &ActionRecord) -> bool {
-    matches!(&a.action.request, Request::Tool { call, .. } if matches!(call, x100_core::tool::ToolCall::Post { .. }))
+fn asks(a: &ActionRecord) -> bool {
+    matches!(&a.action.request, Request::Tool { call, .. } if matches!(call, x100_core::tool::ToolCall::Ask { .. }))
 }
 
-fn posted(s: &ProjectState) -> bool {
+fn asked_it(s: &ProjectState) -> bool {
     s.messages().any(|m| m.message.body == "Gated.")
 }
 
@@ -364,15 +364,15 @@ async fn at_high_risk_only_a_deploy_waits_for_the_builder_and_the_rest_goes_thro
     );
     assert_eq!(recorded(&events, gone.action.id), ["routine, failed"]);
 
-    say(&client, &p, "POST A LINE").await;
-    let posting = action(&client, &p, |s| {
+    say(&client, &p, "ASK A QUESTION").await;
+    let asking = action(&client, &p, |s| {
         s.actions()
-            .find(|a| tool_posts(a) && a.state == ActionState::CarriedOut)
+            .find(|a| asks(a) && a.state == ActionState::CarriedOut)
             .cloned()
     })
     .await;
-    assert_eq!(posting.classification.unwrap().risk, Risk::Low);
-    assert!(posted(&state(&client, &p).await));
+    assert_eq!(asking.classification.unwrap().risk, Risk::Low);
+    assert!(asked_it(&state(&client, &p).await));
 
     say(&client, &p, &format!("DEPLOY\nPort: {port}")).await;
     assert_eq!(lines(&p.work, "deploy.txt", 1).await, ["403"]);
@@ -507,10 +507,10 @@ async fn the_level_decides_what_waits() {
     let client = env.client().await;
 
     let free = project(&client, &env, "free", AskMeAbout::Nothing).await;
-    say(&client, &free, "POST A LINE").await;
+    say(&client, &free, "ASK A QUESTION").await;
     action(&client, &free, |s| {
         s.actions()
-            .find(|a| tool_posts(a) && a.state == ActionState::CarriedOut)
+            .find(|a| asks(a) && a.state == ActionState::CarriedOut)
             .cloned()
     })
     .await;
@@ -519,13 +519,13 @@ async fn the_level_decides_what_waits() {
     assert_eq!(sent(&seen, DEPLOY_HOST), 1);
     let s = state(&client, &free).await;
     assert!(s.held_actions().next().is_none(), "nothing is held");
-    assert!(posted(&s));
+    assert!(asked_it(&s));
 
     let asked = project(&client, &env, "asked", AskMeAbout::EveryDecision).await;
-    say(&client, &asked, "POST A LINE").await;
+    say(&client, &asked, "ASK A QUESTION").await;
     action(&client, &asked, |s| {
         s.actions()
-            .find(|a| tool_posts(a) && a.state == ActionState::Held)
+            .find(|a| asks(a) && a.state == ActionState::Held)
             .cloned()
     })
     .await;
@@ -533,23 +533,23 @@ async fn the_level_decides_what_waits() {
     assert_eq!(lines(&asked.work, "deploy.txt", 1).await, ["403"]);
     assert_eq!(sent(&seen, DEPLOY_HOST), 1);
     let s = state(&client, &asked).await;
-    let posting = s.actions().find(|a| tool_posts(a)).cloned().unwrap();
-    assert_eq!(posting.state, ActionState::Held);
-    assert!(!posted(&s), "a held call has done nothing");
+    let asking = s.actions().find(|a| asks(a)).cloned().unwrap();
+    assert_eq!(asking.state, ActionState::Held);
+    assert!(!asked_it(&s), "a held call has done nothing");
     assert_eq!(
         egress_to(&s, DEPLOY_HOST).next().unwrap().state,
         ActionState::Held
     );
 
-    decide(&client, &asked, posting.action.id, Decision::Approved).await;
+    decide(&client, &asked, asking.action.id, Decision::Approved).await;
     let s = state(&client, &asked).await;
     assert_eq!(
-        s.action(posting.action.id).unwrap().state,
+        s.action(asking.action.id).unwrap().state,
         ActionState::CarriedOut
     );
-    assert!(posted(&s));
+    assert!(asked_it(&s));
     let (_, noted) = said(&client, &asked, "noted: Your held action was Approved").await;
-    assert!(noted.contains(&posting.action.id.to_string()), "{noted}");
+    assert!(noted.contains(&asking.action.id.to_string()), "{noted}");
 
     daemon.terminate();
 }

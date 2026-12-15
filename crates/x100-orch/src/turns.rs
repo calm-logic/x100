@@ -6,10 +6,10 @@ use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::fold::{Answer, ChatItem};
 use x100_core::git::CommitId;
-use x100_core::id::{AgentId, InboxItemId, JobId, MessageId, TaskId};
+use x100_core::id::{AgentId, InboxItemId, JobId, MessageId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, JobEvent, JobState, ProjectJob, ProjectRoutine, Schedule};
-use x100_core::message::Route;
+use x100_core::message::{Message, Route, Written};
 use x100_core::party::{Actor, Party};
 use x100_core::run::{Lease, LeaseEvent, LeaseGrant, PlannedReason, RunPurpose};
 use x100_core::task::TaskFailure;
@@ -74,6 +74,7 @@ pub(crate) struct Close {
     pub given: Vec<InboxItemId>,
     pub waits_before: usize,
     pub last_text: Option<String>,
+    pub last_words: Vec<(String, String)>,
     pub checkpoint: Option<CommitId>,
     pub limit: u32,
     pub observed_cache_ttl: Option<std::time::Duration>,
@@ -130,6 +131,7 @@ pub(crate) fn close(
         given: c.given,
         waited,
         last_text: c.last_text,
+        said: lead_said(state, clock, c.agent, c.lease.run, c.last_words),
         checkpoint: c.checkpoint,
         warm_until,
         limit: c.limit,
@@ -264,6 +266,7 @@ pub(crate) struct Ending {
     pub given: Vec<InboxItemId>,
     pub waited: bool,
     pub last_text: Option<String>,
+    pub said: Option<(Actor, ProjectEvent)>,
     pub checkpoint: Option<CommitId>,
     pub warm_until: Option<Timestamp>,
     pub limit: u32,
@@ -274,6 +277,8 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
     if let Some(commit) = e.checkpoint {
         out.push(crate::connection::checkpointed(e.lease.run, commit));
     }
+    let answered = e.said.is_some();
+    out.extend(e.said);
     out.push((
         Actor::Daemon,
         ProjectEvent::Lease {
@@ -292,7 +297,7 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
             Some(_) if reviewing(state, e.lease).is_some() => {}
             Some((task, turns)) => {
                 let mut summary = format!(
-                    "{turns} turns in a row ended with the task neither reported nor waited on."
+                    "Its agent stopped {turns} times in a row with the task neither reported nor waited on."
                 );
                 if let Some(text) = e.last_text.as_deref() {
                     let snippet = clip_output(text);
@@ -307,7 +312,7 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
             None => {}
         }
         let open = a.open_tasks.iter().any(|t| Some(*t) != closed);
-        let woken = match unanswered(state, e.agent, &e.given) {
+        let woken = match unanswered(state, e.agent, &e.given).filter(|_| !answered) {
             Some((messages, turns)) if turns >= e.limit => {
                 out.push(route::notice(clock, not_answered(state, &messages)));
                 false
@@ -348,6 +353,37 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
     out
 }
 
+pub(crate) fn lead_said(
+    state: &ProjectState,
+    clock: &dyn Clock,
+    agent: AgentId,
+    run: RunId,
+    rows: Vec<(String, String)>,
+) -> Option<(Actor, ProjectEvent)> {
+    if rows.is_empty() || !state.is_lead(agent) {
+        return None;
+    }
+    let (items, texts): (Vec<String>, Vec<String>) = rows.into_iter().unzip();
+    let written = Written { run, items };
+    let recorded = state
+        .messages()
+        .filter_map(|m| m.message.written.as_ref())
+        .any(|w| w.shares_a_row_with(&written));
+    if recorded {
+        return None;
+    }
+    let message = Message {
+        id: new_id(clock, MessageId::new),
+        route: Route::LeadToBuilder,
+        body: texts.join("\n\n").trim().to_owned(),
+        attachments: Vec::new(),
+        in_reply_to: None,
+        question: None,
+        written: Some(written),
+    };
+    Some((Actor::Agent(agent), ProjectEvent::MessageSent(message)))
+}
+
 pub(crate) fn steers_unread(
     state: &ProjectState,
     clock: &dyn Clock,
@@ -372,7 +408,7 @@ pub(crate) fn steers_unread(
         };
         let then = match a.state {
             AgentState::Retired => "it has retired, so it will not read it",
-            _ => "it waits in its inbox for its next turn",
+            _ => "it waits in its inbox",
         };
         let text = format!(
             "{} did not read your steer before {on} closed; {then}: “{}”",
@@ -545,6 +581,7 @@ mod tests {
                 lease,
                 given: vec![nudge_id],
                 waited: false,
+                said: None,
                 last_text: Some(
                     "Command host failed:\n  /home/ant/.local/bin/codex-code-mode-host is missing."
                         .into(),

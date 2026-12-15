@@ -75,6 +75,7 @@ fn creation_records_the_name_and_lead_before_the_first_message() {
             attachments: vec![],
             in_reply_to: None,
             question: None,
+            written: None,
         }),
     ])
     .unwrap();

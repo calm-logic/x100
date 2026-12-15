@@ -18,7 +18,11 @@ pub struct Stamp {
 pub enum Block {
     Pack(Stamp, String),
     Input(Stamp, InputKind, String, Option<ReadState>),
-    Text(Stamp, String),
+    Text {
+        at: Stamp,
+        item: String,
+        text: String,
+    },
     Thinking(Stamp, String),
     Tool(Tool),
     Subagent(Subagent),
@@ -38,6 +42,7 @@ pub enum Block {
         text: String,
         attachments: Vec<FileId>,
         question: Option<Question>,
+        written: Option<Written>,
     },
     LeadReport {
         at: Timestamp,
@@ -145,7 +150,7 @@ impl View {
             ItemBody::Input { kind, text, .. } => {
                 self.upsert_block(key, Block::Input(stamp, kind, text, row.read_state))
             }
-            ItemBody::Text { text } => self.upsert_block(key, Block::Text(stamp, text)),
+            ItemBody::Text { text } => self.upsert_text(key, stamp, text),
             ItemBody::Thinking { text } => self.upsert_block(key, Block::Thinking(stamp, text)),
             ItemBody::ToolCall { call, name, input } => self.upsert_block(
                 key,
@@ -316,6 +321,7 @@ impl View {
                 text,
                 attachments,
                 question,
+                written,
                 ..
             } => self.upsert_block(
                 key,
@@ -326,6 +332,7 @@ impl View {
                     text,
                     attachments,
                     question,
+                    written,
                 },
             ),
             ItemBody::LeadReport {
@@ -371,10 +378,10 @@ impl View {
                 },
             ),
             ItemBody::TaskOpened { title, ask, .. } => {
-                self.upsert_block(key, Block::Text(stamp, format!("{title}\n{ask}")));
+                self.upsert_text(key, stamp, format!("{title}\n{ask}"));
             }
             ItemBody::Report { summary, .. } => {
-                self.upsert_block(key, Block::Text(stamp, summary));
+                self.upsert_text(key, stamp, summary);
             }
             ItemBody::Review { verdict } => {
                 let text = match verdict {
@@ -382,20 +389,20 @@ impl View {
                     Verdict::SendBack { note, .. } => format!("Sent back: {note}"),
                     Verdict::Discard { reason } => format!("Discarded: {reason}"),
                 };
-                self.upsert_block(key, Block::Text(stamp, text));
+                self.upsert_text(key, stamp, text);
             }
             ItemBody::Progress { note, done } => {
                 let text = match done {
                     Some(p) => format!("Progress ({}%): {note}", p.value()),
                     None => note,
                 };
-                self.upsert_block(key, Block::Text(stamp, text));
+                self.upsert_text(key, stamp, text);
             }
             ItemBody::Evidence { summary, .. } => {
-                self.upsert_block(key, Block::Text(stamp, summary));
+                self.upsert_text(key, stamp, summary);
             }
             ItemBody::TaskNote { text, .. } => {
-                self.upsert_block(key, Block::Text(stamp, text));
+                self.upsert_text(key, stamp, text);
             }
         }
     }
@@ -404,6 +411,11 @@ impl View {
         for row in rows {
             self.push(row);
         }
+    }
+
+    fn upsert_text(&mut self, key: String, at: Stamp, text: String) {
+        let item = key.clone();
+        self.upsert_block(key, Block::Text { at, item, text });
     }
 
     fn upsert_block(&mut self, key: String, block: Block) {
@@ -568,7 +580,7 @@ mod tests {
             },
         ));
         assert_eq!(view.blocks.len(), 4, "{:#?}", view.blocks);
-        assert!(matches!(&view.blocks[0], Block::Text(_, t) if t == "Hello"));
+        assert!(matches!(&view.blocks[0], Block::Text { text, .. } if text == "Hello"));
         let Block::Tool(t) = &view.blocks[1] else {
             panic!()
         };

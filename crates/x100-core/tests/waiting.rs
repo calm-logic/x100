@@ -59,6 +59,7 @@ fn a_spent_budget_and_a_question_wait_until_the_budget_is_raised_and_the_builder
             attachments: vec![],
             in_reply_to: Some(f.budget_question),
             question: None,
+            written: None,
         }),
     );
     assert!(!has(b.state(), question));
@@ -109,6 +110,7 @@ fn every_question_of_the_leads_waits_until_the_builder_answers_it() {
                 attachments: vec![],
                 in_reply_to: reply,
                 question: None,
+                written: None,
             }),
         );
         id
@@ -958,6 +960,7 @@ fn the_builders_own_task_given_up_waits_until_the_builder_writes_to_the_lead() {
             attachments: vec![],
             in_reply_to: None,
             question: None,
+            written: None,
         }),
     );
     assert!(has(b.state(), gave_up));
@@ -970,6 +973,7 @@ fn the_builders_own_task_given_up_waits_until_the_builder_writes_to_the_lead() {
             attachments: vec![],
             in_reply_to: None,
             question: None,
+            written: None,
         }),
     );
     assert!(!has(b.state(), gave_up), "{:?}", keys(b.state()));
@@ -1107,6 +1111,7 @@ fn a_failed_report_waits_until_its_delegator_reviews_it() {
             attachments: vec![],
             in_reply_to: None,
             question: None,
+            written: None,
         }),
     );
     assert!(has(b.state(), Key::GaveUp(f.api)), "{:?}", keys(b.state()));

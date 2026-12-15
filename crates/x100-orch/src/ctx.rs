@@ -55,13 +55,17 @@ impl ProjectCtx {
         }
     }
 
-    pub async fn caught_up(&self, lease: x100_core::run::Lease) {
+    pub async fn caught_up(&self, lease: x100_core::run::Lease, before_a_wait: bool) {
         let Some(ctl) = self.ctl.get().and_then(|c| c.upgrade()) else {
             return;
         };
         let (ack, done) = tokio::sync::oneshot::channel();
         if ctl
-            .send(crate::project::Ctl::CaughtUp { lease, ack })
+            .send(crate::project::Ctl::CaughtUp {
+                lease,
+                before_a_wait,
+                ack,
+            })
             .is_ok()
         {
             let _ = done.await;

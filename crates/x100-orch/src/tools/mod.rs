@@ -9,7 +9,7 @@ pub(crate) mod merge_request;
 mod observe;
 mod process;
 mod reflect;
-mod schema;
+pub(crate) mod schema;
 mod skills;
 mod talk;
 mod team;
@@ -29,7 +29,7 @@ use x100_core::tool::{TaskOp, ToolCall};
 
 use crate::ctx::Events;
 
-pub(crate) use catalogue::{END_THE_TURN, HARD_INPUTS, ON_MAIN, Tool};
+pub(crate) use catalogue::{HARD_INPUTS, ON_MAIN, STOP_HERE, Tool};
 pub(crate) use evidence::RecordJob;
 pub(crate) use process::ProcessPlan;
 pub(crate) use reflect::READ_LOG_MAX;
@@ -211,49 +211,35 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             steps,
         } => evidence::record(&at, *task, target, steps),
         ToolCall::Task(op) => task(&at, op),
-        ToolCall::Post {
-            to,
+        ToolCall::Ask {
+            text,
+            header,
+            options,
+        } => talk::ask(&at, text, header, options),
+        ToolCall::Comment {
+            on,
             text,
             attachments,
             in_reply_to,
             mentions,
-            question,
-        } => match to.clone().into_comment_target() {
-            None => talk::post_to_lead(&at, text, attachments, *in_reply_to, mentions, question),
-            Some(target) => {
-                if question.is_some() {
-                    return Err("question cards are only for posts to `lead`".into());
-                }
-                let reply_comment = match in_reply_to {
-                    None => None,
-                    Some(x100_core::comment::ReplyId::Comment(c)) => Some(*c),
-                    Some(x100_core::comment::ReplyId::Message(m)) => {
-                        return Err(format!(
-                            "message {m} is not a comment in the thread of {target}: pass a \
-                             comment id (`cmt_...`)"
-                        ));
-                    }
-                };
-                crate::comments::post_with_options(
-                    state,
-                    ctx.clock,
-                    Party::Agent(ctx.agent),
-                    target,
-                    text,
-                    reply_comment,
-                    None,
-                    attachments,
-                    mentions,
-                    &[],
-                    ctx.suppress_comment_wake,
-                    None,
-                )
-                .map(|(_, _, events)| Plan {
-                    events,
-                    ..Plan::default()
-                })
-            }
-        },
+        } => crate::comments::comment_with_options(
+            state,
+            ctx.clock,
+            Party::Agent(ctx.agent),
+            on.clone(),
+            text,
+            *in_reply_to,
+            None,
+            attachments,
+            mentions,
+            &[],
+            ctx.suppress_comment_wake,
+            None,
+        )
+        .map(|(_, _, events)| Plan {
+            events,
+            ..Plan::default()
+        }),
         ToolCall::Message {
             to,
             body,
@@ -389,11 +375,11 @@ fn reviews_only(state: &ProjectState, call: &ToolCall, bound: TaskId) -> Result<
                  your verdict on task {bound} is `review`"
             ));
         }
-        ToolCall::Post { to, .. } => match to.clone().into_comment_target() {
-            Some(x100_core::comment::Target::Task(task)) => Some(task),
-            _ => {
+        ToolCall::Comment { on, .. } => match on {
+            x100_core::comment::Target::Task(task) => Some(*task),
+            x100_core::comment::Target::File(_) => {
                 return Err(format!(
-                    "a Review run posts only on the task it reviews, {bound}"
+                    "a Review run comments only on the task it reviews, {bound}"
                 ));
             }
         },
@@ -404,7 +390,7 @@ fn reviews_only(state: &ProjectState, call: &ToolCall, bound: TaskId) -> Result<
         ToolCall::CannotSee { .. } => "raise what you cannot see on",
         ToolCall::ReadMergeRequest { .. } => "read the merge request of",
         ToolCall::RecordEvidence { .. } => "record evidence on",
-        ToolCall::Post { .. } => "post on",
+        ToolCall::Comment { .. } => "comment on",
         _ => "read",
     };
     match named {
@@ -699,20 +685,18 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
                 .collect();
             json!({ "cancelled": cancelled })
         }
-        ToolCall::Post { to, .. } => match to {
-            x100_core::comment::PostTarget::Lead => json!({
-                "message": events.iter().find_map(|e| match e {
-                    ProjectEvent::MessageSent(m) => Some(m.id),
-                    _ => None,
-                })
-            }),
-            _ => json!({
-                "comment": events.iter().find_map(|e| match e {
-                    ProjectEvent::Commented(c) => Some(c.id),
-                    _ => None,
-                })
-            }),
-        },
+        ToolCall::Ask { .. } | ToolCall::Message { .. } => json!({
+            "message": events.iter().find_map(|e| match e {
+                ProjectEvent::MessageSent(m) => Some(m.id),
+                _ => None,
+            })
+        }),
+        ToolCall::Comment { .. } => json!({
+            "comment": events.iter().find_map(|e| match e {
+                ProjectEvent::Commented(c) => Some(c.id),
+                _ => None,
+            })
+        }),
         ToolCall::Task(TaskOp::Update { task, .. }) => {
             let comment = events.iter().find_map(|e| match e {
                 ProjectEvent::Commented(c) => Some(c.id),
@@ -726,12 +710,6 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
         ToolCall::Task(TaskOp::Size { task, size, .. }) => {
             json!({ "task": task, "size": size.get() })
         }
-        ToolCall::Message { .. } => json!({
-            "message": events.iter().find_map(|e| match e {
-                ProjectEvent::MessageSent(m) => Some(m.id),
-                _ => None,
-            })
-        }),
         ToolCall::Wait { .. } => match events.iter().find_map(|e| match e {
             ProjectEvent::Agent {
                 event: AgentEvent::WaitOpened(w),

@@ -332,7 +332,7 @@ fn the_builders_message_mid_task_steers_it_unless_it_answers_the_lead() {
     let dc = p.dc;
     let mut question = None;
     p.b.turn(dc, 1_000, |b| {
-        let q = b.post_lead(dc, "Which payment provider?", None);
+        let q = b.lead_writes(dc, "Which payment provider?");
         b.wait(dc, task, "Asked about payments.", 10);
         question = Some(q);
     });
@@ -353,7 +353,7 @@ fn a_wait_after_a_status_makes_no_question_and_leaves_the_steer_alone() {
     let body = "The old checkout task is discarded.";
     let mut status = None;
     p.b.turn(lease, 1_000, |b| {
-        let message = b.post_lead(lease, body, None);
+        let message = b.lead_writes(lease, body);
         b.wait(lease, task, "Discarded the old task.", 10);
         status = Some(message);
     });

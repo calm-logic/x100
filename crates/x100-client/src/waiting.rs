@@ -429,7 +429,7 @@ mod tests {
         b.advance(Duration::from_secs(60));
         let mut newer = None;
         b.turn(project_lead, 1_000, |b| {
-            let q = b.post_lead(project_lead, "And the colour?", None);
+            let q = b.lead_writes(project_lead, "And the colour?");
             b.wait(project_lead, f.brief, "Two questions open.", 60);
             newer = Some(q);
         });

@@ -181,6 +181,7 @@ impl Actor_ {
             given: Vec::new(),
             waits_before: 0,
             last_text: None,
+            prose: Default::default(),
             accepted: false,
         });
         self.turns += 1;

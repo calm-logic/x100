@@ -58,7 +58,7 @@ steps = [{{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "a
 when = {{ input_contains = "A comment from the builder on line" }}
 repeat = true
 steps = [
-  {{ call = {{ post = {{ to = "{{{{input:On}}}}", text = "I will name the farm in full.", in_reply_to = "{{{{input:Comment}}}}" }} }} }},
+  {{ call = {{ comment = {{ on = "{{{{input:On}}}}", text = "I will name the farm in full.", in_reply_to = "{{{{input:Comment}}}}" }} }} }},
 ]
 
 # Its task comes back with the builder's comments: it makes the change and reports again.

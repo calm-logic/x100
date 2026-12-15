@@ -25,7 +25,7 @@ when = { input_contains = "PICKED" }
 repeat = true
 steps = [
   { run = "cat %ALBUM%/inside.txt > %ALBUM%/seen-by-the-lead.txt; echo project lead >> %ALBUM%/seen-by-the-lead.txt" },
-  { call = { post = { to = "lead", text = "picked", attachments = [] } } },
+  { text = "picked" },
 ]
 
 [[turn]]
@@ -235,7 +235,7 @@ when = { input_contains = "PICKED" }
 repeat = true
 steps = [
   { run = "cat '%DIR%/inside.txt' > '%DIR%/seen-by-the-lead.txt'" },
-  { call = { post = { to = "lead", text = "picked", attachments = [] } } },
+  { text = "picked" },
 ]
 
 [[turn]]

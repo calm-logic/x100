@@ -102,7 +102,7 @@ steps = [
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Dev needs a look." }
-steps = [{ call = { post = { to = "lead", text = "Looked at what Dev asked.", attachments = [] } } }]
+steps = [{ text = "Looked at what Dev asked." }]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n" }
@@ -112,7 +112,7 @@ steps = [{ text = "Noted." }]
 [[turn]]
 when = { start_pack_contains = "NAME: Dev\n", input_contains = "Build it." }
 steps = [
-  { call = { post = { to = "{{input:Task}}", text = "Dev needs a look." } } },
+  { call = { comment = { on = "{{input:Task}}", text = "Dev needs a look." } } },
   { run = "until [ -e '@GATE@' ]; do sleep 0.02; done" },
   { call = { schedule = { when = { once = { at = @FAR@ } }, does = { wake = { agent = "{{pack:Your id}}", note = "Carry on." } } } }, save = "later" },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "Built half; the rest later.", done = 50 } } } },
@@ -211,8 +211,8 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "ran out" }
 steps = [
-  { call = { post = { to = "lead", text = "Dev is slow; I stopped waiting.", attachments = [] } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Dev still builds it." } } },
+  { text = "Dev is slow; I stopped waiting." },
 ]
 
 [[turn]]

@@ -12,20 +12,20 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Ask me three things" }
 steps = [
-  { call = { post = { to = "lead", text = "Setting it up.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { text = "Setting it up." },
   { call = { task = { raise = { title = "Ask me three things", ask = "Ask me three things.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
-  { call = { post = { to = "lead", text = "Which revoke case comes first?", question = { header = "States", options = [ { label = "Ready", description = "Start now", recommended = true }, { label = "Later", description = "Wait for tomorrow" } ] }, attachments = [] } } },
-  { call = { post = { to = "lead", text = "The header is in.", attachments = [] } } },
-  { call = { post = { to = "lead", text = "Is the disk alert still on?", question = { header = "States", options = [ { label = "Ready", description = "Start now", recommended = true }, { label = "Later", description = "Wait for tomorrow" } ] }, attachments = [] } } },
-  { call = { post = { to = "lead", text = "Shall I add a footer too? No reply needed: I will unless you say.", attachments = [] } } },
-  { call = { post = { to = "lead", text = "Restart on current main?", question = { header = "States", options = [ { label = "Ready", description = "Start now", recommended = true }, { label = "Later", description = "Wait for tomorrow" } ] }, attachments = [] } }, save = "restart" },
+  { call = { ask = { text = "Which revoke case comes first?", header = "States", options = [ { label = "Ready", description = "Start now", recommended = true }, { label = "Later", description = "Wait for tomorrow" } ] } } },
+  { text = "The header is in." },
+  { call = { ask = { text = "Is the disk alert still on?", header = "States", options = [ { label = "Ready", description = "Start now", recommended = true }, { label = "Later", description = "Wait for tomorrow" } ] } } },
+  { text = "Shall I add a footer too? No reply needed: I will unless you say." },
+  { call = { ask = { text = "Restart on current main?", header = "States", options = [ { label = "Ready", description = "Start now", recommended = true }, { label = "Later", description = "Wait for tomorrow" } ] } }, save = "restart" },
   { call = { wait = { on = { reply = { message = "{{restart.message}}", from = "builder" } }, task = "{{requested.task}}", progress = { note = "Asked three things.", done = 10 } } } },
 ]
 
 [[turn]]
 repeat = true
 steps = [
-  { call = { post = { to = "lead", text = "Received {{input}} No reply needed", attachments = [] } } },
+  { text = "Received {{input}} No reply needed" },
   { call = { schedule = { when = { once = { at = 1900000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Review the decisions later." } } } }, save = "later" },
   { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Current task}}", progress = { note = "Received the answer.", done = 20 } } } },
 ]

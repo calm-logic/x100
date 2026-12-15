@@ -11,7 +11,7 @@ use crate::id::{
     ActionId, AgentId, CommentId, EvidenceId, FileId, HarnessId, InboxItemId, MessageId, RunId,
     TaskId,
 };
-use crate::message::{Question, Route};
+use crate::message::{Question, Route, Written};
 use crate::money::{Percent, Usage};
 use crate::run::Lease;
 use crate::task::{Outcome, Verdict};
@@ -388,6 +388,8 @@ pub enum ItemBody {
         in_reply_to: Option<MessageId>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         question: Option<Question>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        written: Option<Written>,
     },
     LeadReport {
         task: TaskId,

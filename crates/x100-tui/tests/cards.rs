@@ -200,7 +200,7 @@ price = { input = 1.0, output = 5.0 }
 when = { input_contains = "\nKEYS" }
 steps = [
   { call = { task = { raise = { title = "KEYS", ask = "KEYS.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
-  { call = { post = { to = "lead", text = "Which one?", attachments = [] } }, save = "q" },
+  { text = "Which one?" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Asked.", done = 10 } } } },
 ]
 

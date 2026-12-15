@@ -33,21 +33,21 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Build the MCP demo" }
 steps = [
   { text = "The builder wants a demo." },
-  { call = { post = { to = "lead", text = "A demo it is. Setting it up.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { text = "A demo it is. Setting it up." },
   { write = "specs/request.md", content = "# Request\n\n## Request\nWhat the builder asked for.\n" },
   { write = "specs/demo.md", content = "# Demo\n\n## BRD-1: The builder follows the work over MCP\n\n## BRD-4: Who approves a release\nRead the [release guide](https://example.org/guide).\n" },
   { run = "git add specs && (git diff --cached --quiet || git -c user.name=Lead -c user.email=lead@example.invalid commit -qm 'The specs')" },
   { call = { task = { raise = { title = "Build the MCP demo", ask = "Build the MCP demo.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { task = { raise = { title = "Demo page", ask = "One page that says hello.", attachments = [], specs = ["specs/demo.md#brd-1"], size = 3 } } }, save = "page" },
-  { call = { post = { to = "{{page.task}}", text = "Start with the header." } } },
-  { call = { post = { to = "lead", text = "Blue or green?", attachments = [] } }, save = "question" },
+  { call = { comment = { on = "{{page.task}}", text = "Start with the header." } } },
+  { text = "Blue or green?" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on the colour.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Green." }
 steps = [
-  { call = { post = { to = "lead", text = "Green it is.", attachments = [] } } },
+  { text = "Green it is." },
 ]
 
 [[turn]]
@@ -1295,15 +1295,15 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Ask me three things" }
 steps = [
-  { call = { post = { to = "lead", text = "Setting it up.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { text = "Setting it up." },
   { write = "specs/request.md", content = "# Request\n\n## Request\nWhat the builder asked for.\n" },
   { run = "git add specs && (git diff --cached --quiet || git -c user.name=Lead -c user.email=lead@example.invalid commit -qm 'The specs')" },
   { call = { task = { raise = { title = "Ask me three things", ask = "Ask me three things.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
-  { call = { post = { to = "lead", text = "Which revoke case comes first?", attachments = [] } } },
-  { call = { post = { to = "lead", text = "The header is in.", attachments = [] } } },
-  { call = { post = { to = "lead", text = "Is the disk alert still on?", attachments = [] } } },
-  { call = { post = { to = "lead", text = "Shall I add a footer too? No reply needed: I will unless you say.", attachments = [] } } },
-  { call = { post = { to = "lead", text = "Restart on current main?", attachments = [] } }, save = "restart" },
+  { text = "Which revoke case comes first?" },
+  { text = "The header is in." },
+  { text = "Is the disk alert still on?" },
+  { text = "Shall I add a footer too? No reply needed: I will unless you say." },
+  { text = "Restart on current main?" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Asked three things.", done = 10 } } } },
 ]
 
@@ -1489,7 +1489,7 @@ price = { input = 1.0, output = 5.0 }
 
 [[turn]]
 when = { input_contains = "A message from the builder" }
-steps = [{ call = { post = { to = "lead", text = "{{input}}", attachments = [] } } }]
+steps = [{ text = "{{input}}" }]
 
 [[turn]]
 repeat = true
@@ -2195,7 +2195,7 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nShow a thread" }
 steps = [
   { call = { task = { raise = { title = "Show a thread", ask = "Show a thread.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
-  { call = { post = { to = "lead", text = "Ready to inspect the task.", attachments = [] } } },
+  { text = "Ready to inspect the task." },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting for the inspection request.", done = 5 } } } },
 ]
 

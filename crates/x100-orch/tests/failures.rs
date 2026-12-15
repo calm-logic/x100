@@ -265,14 +265,13 @@ async fn a_task_whose_connection_crashes_is_finished_by_the_next_and_reported() 
         .collect();
     let input = shown
         .iter()
-        .find(|t| t.contains("Your last turn failed"))
+        .find(|t| t.contains("You were cut off before you finished"))
         .unwrap_or_else(|| panic!("the second connection's input: {shown:?}"));
     let expected = format!(
-        "Your last turn failed before it ended: its process exited with code 3.\nFailure: \
-         process_exited\nTask: {task}\nWhat it had been given waits for you again, in this turn \
-         or a later one, so you are redoing it:\n- {task_item}: A task for you: crash-once\nThat \
-         turn may have done part of the work before it failed: check your worktree and what \
-         your calls recorded before you redo anything."
+        "You were cut off before you finished: its process exited with code 3.\nFailure: \
+         process_exited\nTask: {task}\nWhat you had been given waits for you again, here or \
+         later:\n- {task_item}: A task for you: crash-once\nYou may have done part of it before \
+         that: check your worktree and what your calls recorded before you redo anything."
     );
     assert!(input.contains(&expected), "{input}");
     w.finish().await;

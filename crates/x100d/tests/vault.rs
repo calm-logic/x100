@@ -35,7 +35,7 @@ when = { input_contains = "CALL" }
 repeat = true
 steps = [
   { run = "curl -s -w ' %{http_code}' -H 'Authorization: Bearer {{input:Ref}}' http://api.x100.test:{{input:Port}}/ > allowed.txt; curl -s -w ' %{http_code}' -H 'Authorization: Bearer {{input:Ref}}' http://other.x100.test:{{input:Port}}/ > other.txt; cat allowed.txt; echo; cat other.txt" },
-  { call = { post = { to = "lead", text = "called", attachments = [] } } },
+  { text = "called" },
 ]
 
 [[turn]]

@@ -548,16 +548,9 @@ fn messages_go_along_the_lineage_and_an_unrelated_agent_is_refused() {
 }
 
 #[test]
-fn agents_message_their_manager_and_descendants_and_the_lead_posts_to_lead() {
+fn agents_message_their_manager_and_descendants_and_only_the_lead_asks_the_builder() {
     let s = scene();
-    let to_lead = ToolCall::Post {
-        to: x100_core::comment::PostTarget::Lead,
-        text: "Hello".into(),
-        attachments: vec![],
-        in_reply_to: None,
-        mentions: vec![],
-        question: None,
-    };
+    let to_lead = ask_palette();
     assert!(
         s.refused(s.f.tech, &to_lead)
             .contains("only the project lead")
@@ -794,7 +787,7 @@ fn a_report_on_a_merged_task_says_it_is_done_and_how_to_tell_the_builder() {
     assert!(
         refused.contains("is done and merged on main at")
             && refused.contains("no report follows a merge")
-            && refused.contains("To tell the builder, `post` with `to: \"lead\"`"),
+            && refused.contains("To tell the builder, write it"),
         "{refused}"
     );
 }
@@ -955,13 +948,12 @@ fn a_review_run_changes_no_task_and_works_on_no_task_but_its_own() {
         note: "Halfway.".into(),
         done: Some(Percent::new(50).unwrap()),
     };
-    let post = |to| ToolCall::Post {
-        to,
+    let comment = |on| ToolCall::Comment {
+        on,
         text: "A note.".into(),
         attachments: vec![],
         in_reply_to: None,
         mentions: vec![],
-        question: None,
     };
     let changes = [
         ToolCall::Task(TaskOp::Update {
@@ -994,15 +986,23 @@ fn a_review_run_changes_no_task_and_works_on_no_task_but_its_own() {
             "{call:?}: {why}"
         );
     }
-    let lead = r.refused(reviewer, &post(x100_core::comment::PostTarget::Lead));
-    assert!(
-        lead.contains(&format!(
-            "a Review run posts only on the task it reviews, {task}"
-        )),
-        "{lead}"
+    let file = r.refused(
+        reviewer,
+        &comment(x100_core::comment::Target::File(s.f.sketch)),
     );
+    assert!(
+        file.contains(&format!(
+            "a Review run comments only on the task it reviews, {task}"
+        )),
+        "{file}"
+    );
+    let ask = r.refused(reviewer, &ask_palette());
+    assert!(ask.contains("only the project lead"), "{ask}");
     let elsewhere = [
-        (post(x100_core::comment::PostTarget::Task(other)), "post on"),
+        (
+            comment(x100_core::comment::Target::Task(other)),
+            "comment on",
+        ),
         (
             ToolCall::ReadMergeRequest {
                 task: other,
@@ -1066,10 +1066,10 @@ fn a_review_run_changes_no_task_and_works_on_no_task_but_its_own() {
             "{call:?}: {why}"
         );
     }
-    let on_its_task = post(x100_core::comment::PostTarget::Task(task));
+    let on_its_task = comment(x100_core::comment::Target::Task(task));
     assert!(
         r.call(reviewer, &on_its_task).is_ok(),
-        "it posts on the task it reviews"
+        "it comments on the task it reviews"
     );
 }
 
@@ -1090,7 +1090,7 @@ fn only_the_assignee_reports_updates_or_waits_on_its_task() {
     );
     let done = s.refused(s.f.backend, &report(s.f.smoke));
     assert!(
-        done.contains("is done and merged on main at") && done.contains("`post` on its thread"),
+        done.contains("is done and merged on main at") && done.contains("`comment` on the task"),
         "{done}"
     );
     let after = s.folds(s.f.backend, &report(s.f.api));
@@ -1819,26 +1819,25 @@ fn first_class_codebases_environments_evidence_and_vault_scopes() {
 }
 
 #[test]
-fn post_never_interrupts_or_changes_task_state() {
+fn a_comment_never_interrupts_or_changes_task_state() {
     let s = scene();
-    let post = ToolCall::Post {
-        to: x100_core::comment::PostTarget::Task(s.f.api),
+    let comment = ToolCall::Comment {
+        on: x100_core::comment::Target::Task(s.f.api),
         text: "Check the edge case.".into(),
         attachments: vec![],
         in_reply_to: None,
         mentions: vec![],
-        question: None,
     };
     let plan = s
-        .call(s.f.tech, &post)
-        .expect("Tech posts on Backend's task");
+        .call(s.f.tech, &comment)
+        .expect("Tech comments on Backend's task");
     assert_eq!(plan.interrupt, None);
     assert!(
         plan.events
             .iter()
             .all(|(_, e)| !matches!(e, x100_core::event::ProjectEvent::Task { .. }))
     );
-    assert_eq!(s.call(s.f.product, &post).unwrap().interrupt, None);
+    assert_eq!(s.call(s.f.product, &comment).unwrap().interrupt, None);
 }
 
 #[test]
@@ -2187,92 +2186,72 @@ fn a_hand_on_that_names_the_size_the_task_has_is_accepted_and_another_is_refused
     );
 }
 
-#[test]
-fn post_covers_every_target_and_enforces_lead_and_question_rules() {
-    use x100_core::comment::{PostTarget, Target};
-    use x100_core::message::{Choice, Question};
-
-    let mut s = scene();
-    let question = Question {
+fn ask_palette() -> ToolCall {
+    let choice = |label: &str, description: &str, recommended| x100_core::message::Choice {
+        label: label.into(),
+        description: description.into(),
+        recommended,
+    };
+    ToolCall::Ask {
+        text: "Which palette?".into(),
         header: "Palette".into(),
         options: vec![
-            Choice {
-                label: "Forest".into(),
-                description: "Green tones".into(),
-                recommended: true,
-            },
-            Choice {
-                label: "Ocean".into(),
-                description: "Blue tones".into(),
-                recommended: false,
-            },
+            choice("Forest", "Green tones", true),
+            choice("Ocean", "Blue tones", false),
         ],
-    };
+    }
+}
 
-    let lead_card = ToolCall::Post {
-        to: PostTarget::Lead,
-        text: "Which palette?".into(),
-        attachments: vec![s.f.sketch],
-        in_reply_to: None,
-        mentions: vec![],
-        question: Some(question.clone()),
+#[test]
+fn ask_is_one_decision_card_from_the_lead() {
+    let s = scene();
+    let card = ask_palette();
+    let ToolCall::Ask {
+        header, options, ..
+    } = &card
+    else {
+        unreachable!()
     };
-    let lead_plan = s
-        .call(s.f.lead, &lead_card)
-        .expect("lead posts question card");
-    assert!(lead_plan.events.iter().any(|(_, e)| matches!(
+    let plan = s.call(s.f.lead, &card).expect("the lead asks");
+    assert!(plan.events.iter().any(|(_, e)| matches!(
         e,
         ProjectEvent::MessageSent(m)
             if m.route == x100_core::message::Route::LeadToBuilder
-                && m.question.as_ref() == Some(&question)
-                && m.attachments == vec![s.f.sketch]
+                && m.question.as_ref().is_some_and(|q| q.header == *header && q.options == *options)
+                && m.written.is_none()
     )));
-    assert!(
-        s.refused(s.f.tech, &lead_card)
-            .contains("only the project lead")
-    );
-    assert!(
-        s.refused(
-            s.f.lead,
-            &ToolCall::Post {
-                to: PostTarget::Lead,
-                text: "Hi".into(),
-                attachments: vec![],
-                in_reply_to: None,
-                mentions: vec![s.f.tech],
-                question: None,
-            },
-        )
-        .contains("mentions")
-    );
-    assert!(
-        s.refused(
-            s.f.lead,
-            &ToolCall::Post {
-                to: PostTarget::Task(s.f.api),
-                text: "Pick".into(),
-                attachments: vec![],
-                in_reply_to: None,
-                mentions: vec![],
-                question: Some(question),
-            },
-        )
-        .contains("lead")
-    );
+    assert!(s.refused(s.f.tech, &card).contains("only the project lead"));
+    let one = ToolCall::Ask {
+        text: "Which palette?".into(),
+        header: "Palette".into(),
+        options: options[..1].to_vec(),
+    };
+    assert!(s.refused(s.f.lead, &one).contains("2"));
+    let blank = ToolCall::Ask {
+        text: " ".into(),
+        header: "Palette".into(),
+        options: options.clone(),
+    };
+    assert!(s.refused(s.f.lead, &blank).contains("needs some text"));
+}
 
+#[test]
+fn a_comment_goes_on_a_task_or_its_evidence_and_nowhere_else() {
+    use x100_core::comment::Target;
+
+    let mut s = scene();
     let on_task = s
         .call(
             s.f.backend,
-            &ToolCall::Post {
-                to: PostTarget::Task(s.f.api),
+            &ToolCall::Comment {
+                on: x100_core::comment::Target::Task(s.f.api),
                 text: "API note".into(),
                 attachments: vec![s.f.sketch],
                 in_reply_to: None,
                 mentions: vec![],
-                question: None,
             },
         )
-        .expect("task post");
+        .expect("a comment on the task");
     assert!(on_task.events.iter().any(|(_, e)| matches!(
         e,
         ProjectEvent::Commented(c)
@@ -2306,16 +2285,15 @@ fn post_covers_every_target_and_enforces_lead_and_question_rules() {
     let on_file = s
         .call(
             s.f.backend,
-            &ToolCall::Post {
-                to: PostTarget::File(evidence_file_id),
+            &ToolCall::Comment {
+                on: x100_core::comment::Target::File(evidence_file_id),
                 text: "File note".into(),
                 attachments: vec![],
                 in_reply_to: None,
                 mentions: vec![],
-                question: None,
             },
         )
-        .expect("evidence file post");
+        .expect("a comment on evidence");
     assert!(on_file.events.iter().any(|(_, e)| matches!(
         e,
         ProjectEvent::Commented(c) if c.on == Target::Task(evidence_task)
@@ -2323,13 +2301,12 @@ fn post_covers_every_target_and_enforces_lead_and_question_rules() {
     assert!(
         s.refused(
             s.f.backend,
-            &ToolCall::Post {
-                to: PostTarget::File(s.f.sketch),
+            &ToolCall::Comment {
+                on: x100_core::comment::Target::File(s.f.sketch),
                 text: "Standalone file".into(),
                 attachments: vec![],
                 in_reply_to: None,
-                mentions: vec![],
-                question: None,
+                mentions: vec![]
             },
         )
         .contains("not standalone files")

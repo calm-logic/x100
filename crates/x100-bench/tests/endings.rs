@@ -39,7 +39,7 @@ when = { input_contains = "A message from the builder." }
 steps = [
   { call = { task = { raise = { title = "Lend books", ask = "Lend books.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { usage = { input = 1000, output = 100, cost_micros = 250000 } },
-  { call = { post = { to = "lead", text = "Should the page be green or blue?", attachments = [] } }, save = "q" },
+  { text = "Should the page be green or blue?" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Asked.", done = 10 } } } },
 ]
 

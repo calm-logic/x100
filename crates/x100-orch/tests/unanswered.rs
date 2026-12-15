@@ -27,11 +27,12 @@ cache_lifetime_secs = 604800
 efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
-# A project lead that reads a request and does nothing about it, however often it is reminded.
+# A project lead that reads a request and writes only before a call, which is no answer, however often
+# it is reminded.
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Add a search box" }
 repeat = true
-steps = [{ text = "Thinking about a search box." }]
+steps = [{ text = "Thinking about a search box." }, { call = { task = { search = { status = ["open"] } } } }]
 
 # An update that asks nothing, which the project lead rightly leaves without a word.
 [[turn]]
@@ -43,12 +44,12 @@ steps = [{ text = "Noted." }]
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Add a footer" }
 repeat = true
-steps = [{ sleep_ms = 1500 }, { text = "Thinking about a footer." }]
+steps = [{ sleep_ms = 1500 }, { text = "Thinking about a footer." }, { call = { task = { search = { status = ["open"] } } } }]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Add a header" }
 repeat = true
-steps = [{ text = "Thinking about a header." }]
+steps = [{ text = "Thinking about a header." }, { call = { task = { search = { status = ["open"] } } } }]
 
 # A question answered in a line, at the end of a turn long enough for a second message to arrive
 # during it.
@@ -56,7 +57,7 @@ steps = [{ text = "Thinking about a header." }]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "What colour is the button?" }
 steps = [
   { sleep_ms = 1500 },
-  { call = { post = { to = "lead", text = "Green.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { text = "Green." },
 ]
 
 # Reminded about the banner, the project lead answers. Listed first: the reminder quotes the message,
@@ -64,18 +65,18 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "- Add a banner" }
 steps = [
-  { call = { post = { to = "lead", text = "A banner is new work: I will open it when the form is done.", attachments = [] } } },
+  { text = "A banner is new work: I will open it when the form is done." },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Add a banner" }
-steps = [{ text = "Thinking about a banner." }]
+steps = [{ text = "Thinking about a banner." }, { call = { task = { search = { status = ["open"] } } } }]
 
 # The project lead answers the builder's comment, and nothing else.
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Is the waitlist live?" }
 steps = [
-  { call = { post = { to = "{{input:On}}", text = "Yes.", in_reply_to = "{{input:Comment}}" } } },
+  { call = { comment = { on = "{{input:On}}", text = "Yes.", in_reply_to = "{{input:Comment}}" } } },
 ]
 
 # Work under way: the project lead hands it to Tech, Tech to a worker that takes its time.
@@ -105,7 +106,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Make the button green" }
 steps = [
-  { call = { post = { to = "{{story.task}}", text = "The builder wants the button green." } } },
+  { call = { comment = { on = "{{story.task}}", text = "The builder wants the button green." } } },
 ]
 
 [[turn]]
@@ -351,6 +352,7 @@ async fn a_message_no_turn_was_given_is_never_brought_up() {
                     attachments: vec![],
                     in_reply_to: None,
                     question: None,
+                    written: None,
                 }),
             ),
             (

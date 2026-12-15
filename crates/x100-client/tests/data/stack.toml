@@ -11,20 +11,20 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Launch Fernleaf" }
 steps = [
-  { call = { post = { to = "lead", text = "Fernleaf is a waitlist page for a plant shop.", attachments = [], in_reply_to = "{{input:Message}}" } } },
-  { call = { post = { to = "lead", text = "Which state first?", question = { header = "States", options = [ { label = "Ready", description = "Start now", recommended = true }, { label = "Later", description = "Wait for tomorrow" } ] }, attachments = [] } } },
+  { call = { schedule = { when = { once = { at = 1900000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Fernleaf is a waitlist page for a plant shop." } } } } },
+  { call = { ask = { text = "Which state first?", header = "States", options = [ { label = "Ready", description = "Start now", recommended = true }, { label = "Later", description = "Wait for tomorrow" } ] } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Second round" }
 steps = [
-  { call = { post = { to = "lead", text = "The brief is linked: specs/brief.md#launch.", attachments = [] } } },
+  { call = { schedule = { when = { once = { at = 1900000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "The brief is linked: specs/brief.md#launch." } } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Third round" }
 steps = [
-  { call = { post = { to = "lead", text = "A third note for the waitlist page.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { call = { schedule = { when = { once = { at = 1900000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "A third note for the waitlist page." } } } } },
 ]
 
 [[turn]]

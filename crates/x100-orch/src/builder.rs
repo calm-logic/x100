@@ -169,6 +169,7 @@ pub(crate) fn send_chat(
             attachments: attachments.clone(),
             in_reply_to,
             question: None,
+            written: None,
         };
         let mut events = Vec::new();
         if let Some(pick) = pick.map(|p| p.normalized())
@@ -283,7 +284,7 @@ pub(crate) fn comment(
                 ));
             }
         };
-        match crate::comments::post(
+        match crate::comments::comment(
             s,
             clock,
             Party::Builder,

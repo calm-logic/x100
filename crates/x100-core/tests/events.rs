@@ -430,6 +430,7 @@ fn project_events() -> Vec<ProjectEvent> {
             attachments: vec![],
             in_reply_to: None,
             question: None,
+            written: None,
         }),
         P::ChatPickSet(Some(x100_core::message::ChatPick {
             model: Some(ModelName("claude-opus-5-5".into())),

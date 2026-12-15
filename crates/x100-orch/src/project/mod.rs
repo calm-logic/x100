@@ -46,6 +46,7 @@ pub(crate) enum Ctl {
     },
     CaughtUp {
         lease: Lease,
+        before_a_wait: bool,
         ack: oneshot::Sender<()>,
     },
     Halt {
@@ -350,7 +351,11 @@ impl Loop {
                 Some(c) = ctl.recv() => match c {
                     Ctl::Resize { lease, size, ack } => self.resize(lease, size, ack),
                     Ctl::Interrupt { agent, task, ack } => self.interrupt(agent, task, ack),
-                    Ctl::CaughtUp { lease, ack } => self.caught_up(lease, ack),
+                    Ctl::CaughtUp {
+                        lease,
+                        before_a_wait,
+                        ack,
+                    } => self.caught_up(lease, before_a_wait, ack),
                     Ctl::Halt { agents, ack } => self.halt(agents.as_deref(), ack),
                     Ctl::Fired { job, at, ack } => {
                         self.fired(job, at).await;

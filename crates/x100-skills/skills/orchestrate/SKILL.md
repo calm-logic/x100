@@ -28,7 +28,7 @@ Run the checked plan from `orchestrate-plan`. You are the only coordinator. The 
 - Unavailable model, effort, reviewer or delegation path: mark `blocked` with reason; never substitute silently. If queued or placed elsewhere, record handle with `launched` and wait. Reconcile delegated tasks against host state, not a local mirror.
 - Reuse a finished child (`delegate` `reuse`; `thread` kind subagent lists them) only when its context is relevant, preferring a live or resumable session; else delegate fresh with pointers to its report and diff. Reviews are always fresh; a busy agent is refused.
 - **Editing (brief children even without the helper):** Grant standing permission for routine edits and tests inside owned paths; forbid mid-build yielding or asking (wait for builds/tests to finish or time out). Batch coherent edits before compiling; never hand-edit generated files across parallel branches; edit source-of-truth inputs only.
-  - **Reason:** Mid-build turns stall the critical path and waste prompt cache; edit-compile thrashing starves build slots.
+  - **Reason:** Stopping mid-build stalls the critical path and wastes prompt cache; edit-compile thrashing starves build slots.
   - **Deviate when:** An edit crosses `owns` or breaks a contract (escalate at once), or a fast non-linking type check clarifies an API cheaply.
 
 ## Builds, tests and budgets

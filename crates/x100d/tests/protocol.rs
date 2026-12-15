@@ -239,6 +239,7 @@ fn big(body: usize) -> ChatMessage {
         attachments: vec![],
         in_reply_to: None,
         question: None,
+        written: None,
     }
 }
 

@@ -44,7 +44,7 @@ when = { input_contains = "BATCH" }
 repeat = true
 steps = [
   { call = { classify_batch = { question = "Which subsystem owns this log?", options = [{ name = "auth", description = "Authentication and tokens" }, { name = "db", description = "Database and SQL" }], items = ["JWT expired", "Login token invalid", "Session cookie rejected"] } }, save = "batch" },
-  { call = { post = { to = "lead", text = "batch={{batch}}", attachments = [] } } },
+  { text = "batch={{batch}}" },
 ]
 
 [[turn]]
@@ -64,7 +64,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Worker\n", input_contains = "A task for you: Subtask" }
 steps = [
-  { call = { post = { to = "{{input:Task}}", text = "Thanks, got it!" } } },
+  { call = { comment = { on = "{{input:Task}}", text = "Thanks, got it!" } } },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done subtask." } } },
 ]
 
@@ -99,7 +99,7 @@ steps = [
 when = { input_contains = "A message from the builder." }
 repeat = true
 steps = [
-  { call = { post = { to = "lead", text = "ok", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { text = "ok" },
 ]
 
 [[turn]]

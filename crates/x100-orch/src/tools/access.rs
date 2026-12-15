@@ -61,7 +61,7 @@ pub(super) fn request(at: &At, access: Access, asked: Option<&Found>) -> Result<
     };
     let reply = format!(
         "Granted: {} is at the same path, {}, in every sandbox of the project from each agent's \
-         next turn, yours included.",
+         next start, yours included.",
         now.path.display(),
         access.words()
     );

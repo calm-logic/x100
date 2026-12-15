@@ -343,6 +343,7 @@ pub fn call_line(t: &Tool) -> String {
         "title",
         "task",
         "to",
+        "on",
     ] {
         if let Some(v) = t.input.get(key).and_then(Value::as_str) {
             return format!("{short} {}", one_line(v, 300));

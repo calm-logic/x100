@@ -1,6 +1,6 @@
 ---
 name: executive-summary
-description: How the project lead writes to the builder. Use for every `message` to the builder and for the summary of a report on the builder's task. It does not apply to anything else the project lead writes.
+description: How the project lead writes to the builder. Use for everything it writes to the builder and for the summary of a report on the builder's task. It does not apply to anything else the project lead writes.
 version: 1
 ---
 
@@ -13,7 +13,7 @@ things stand.
 
 Only to what reaches the builder:
 
-- a `message` whose recipient is the builder
+- the words you finish with before you stop or `wait`, and a question you `ask`
 - the summary of your `report` on a task the builder gave you
 
 It does not apply to your own work, your specs (BRD, PRD, ADD), your messages to other agents,

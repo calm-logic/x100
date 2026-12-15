@@ -421,16 +421,19 @@ impl Run {
             .rt
             .block_on(client.wait_for(WAIT, |s| {
                 let p = s.projects.get(&project)?;
-                let post = |asks: bool| {
+                let held = |of: fn(&ToolCall) -> bool| {
                     p.held_actions()
-                        .find(|a| {
-                            matches!(&a.action.request, Request::Tool { call: ToolCall::Post { question, .. }, .. } if question.is_some() == asks)
-                        })
+                        .find(
+                            |a| matches!(&a.action.request, Request::Tool { call, .. } if of(call)),
+                        )
                         .map(|a| a.action.id)
                 };
-                Some((post(false)?, post(true)?))
+                Some((
+                    held(|c| matches!(c, ToolCall::Schedule { .. }))?,
+                    held(|c| matches!(c, ToolCall::Ask { .. }))?,
+                ))
             }))
-            .expect("two posts are held");
+            .expect("a job and a question are held");
         self.at(client, START + Duration::from_secs(60));
         self.rt
             .block_on(client.decide_action(project, asking, Decision::Approved))
@@ -459,14 +462,14 @@ impl Run {
                         matches!(
                             &a.action.request,
                             Request::Tool {
-                                call: ToolCall::Post { text, .. },
+                                call: ToolCall::Schedule { does: x100_core::tool::JobRequest::Wake { note, .. }, .. },
                                 ..
-                            } if text.contains("specs/brief.md#launch")
+                            } if note.contains("specs/brief.md#launch")
                         )
                     })
                     .map(|a| a.action.id)
             }))
-            .expect("the post that links the brief is held");
+            .expect("the job that links the brief is held");
         Stacked {
             project,
             first: plain,

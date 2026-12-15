@@ -93,9 +93,9 @@ fn a_mixed_stack_is_decided_in_order_from_the_dock_above_the_input() {
     });
     assert!(
         state(&run, s.project)
-            .messages()
-            .all(|m| !m.message.body.contains("specs/brief.md#launch")),
-        "the denied post reached no one\n{text}"
+            .jobs()
+            .all(|j| !format!("{j:?}").contains("specs/brief.md#launch")),
+        "the denied job was never scheduled\n{text}"
     );
 }
 

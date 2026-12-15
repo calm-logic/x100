@@ -63,7 +63,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nAnswer me." }
 repeat = true
-steps = [{ call = { post = { to = "lead", text = "Here is my answer.", attachments = [] } } }]
+steps = [{ text = "Here is my answer." }]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Current task: " }

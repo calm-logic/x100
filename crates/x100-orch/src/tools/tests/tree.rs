@@ -604,7 +604,7 @@ fn evidence_comments_share_the_task_thread_and_a_standalone_file_takes_none() {
             }),
         })
         .unwrap();
-    let (_, _, ev_events) = crate::comments::post(
+    let (_, _, ev_events) = crate::comments::comment(
         &s.state,
         &s.clock,
         Party::Builder,
@@ -621,7 +621,7 @@ fn evidence_comments_share_the_task_thread_and_a_standalone_file_takes_none() {
         x100_core::event::ProjectEvent::Commented(c) if c.on == Target::Task(s.f.landing)
     )));
 
-    let file_err = crate::comments::post(
+    let file_err = crate::comments::comment(
         &s.state,
         &s.clock,
         Party::Builder,
@@ -637,7 +637,7 @@ fn evidence_comments_share_the_task_thread_and_a_standalone_file_takes_none() {
 }
 
 fn alerted_by(s: &Scene, body: &str) -> Vec<AgentId> {
-    let (id, _, events) = crate::comments::post(
+    let (id, _, events) = crate::comments::comment(
         &s.state,
         &s.clock,
         Party::Agent(s.f.backend),

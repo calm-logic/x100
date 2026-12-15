@@ -543,6 +543,7 @@ pub(crate) fn notice(clock: &dyn Clock, body: String) -> (Actor, ProjectEvent) {
             attachments: Vec::new(),
             in_reply_to: None,
             question: None,
+            written: None,
         }),
     )
 }

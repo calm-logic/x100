@@ -69,7 +69,7 @@ fn steer_script(flag: &Path, closed: &Path) -> String {
     let look = r#"{ call = { read_log = { from = 1, limit = 5 } } }"#;
     let unreported = r#"{ call = { read_log = { from = 1, limit = 5 } }, shown = "call" }"#;
     let started = r#"{ call = { task = { update = { task = "{{input:Current task}}", progress = { note = "Started.", done = 5 } } } } }"#;
-    let post_unreported = r#"{ call = { post = { to = "{{input:Current task}}", text = "Still on it." } }, shown = "call" }"#;
+    let post_unreported = r#"{ call = { comment = { on = "{{input:Current task}}", text = "Still on it." } }, shown = "call" }"#;
     format!(
         r#"{HEAD}
 [[turn]]

@@ -623,8 +623,8 @@ fn reviews(state: &ProjectState, agent: AgentId) -> String {
     );
     let delegator = a.map_or_else(|| "its delegator".to_owned(), |a| who(state, a.delegator));
     let after = if state.reviews_of_latest_report(t.task.id) > 1 {
-        " A Review run before you ended its turns on this report with no verdict, and x100 closed \
-         it: end your turns with a verdict."
+        " A Review run before you kept stopping on this report with no verdict, and x100 closed \
+         it: give a verdict before you stop."
     } else {
         ""
     };
@@ -926,3 +926,5 @@ pub(super) fn cut(s: &str, max: usize) -> &str {
 mod bounds_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod words_tests;

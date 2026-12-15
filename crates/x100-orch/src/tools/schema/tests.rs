@@ -2,7 +2,6 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use x100_core::capacity::Priority;
-use x100_core::comment::{PostTarget, ReplyId};
 use x100_core::effort::Effort;
 use x100_core::event::Seq;
 use x100_core::evidence::{Step, Target};
@@ -336,30 +335,31 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 file: Some("src/lib.rs".into()),
             },
         ],
-        Tool::Post => vec![
-            ToolCall::Post {
-                to: PostTarget::Task(task),
+        Tool::Ask => vec![ToolCall::Ask {
+            text: "Forest greens or ocean blues?".into(),
+            header: "Palette".into(),
+            options: [("Forest", true), ("Ocean", false)]
+                .map(|(label, recommended)| x100_core::message::Choice {
+                    label: label.into(),
+                    description: "A palette.".into(),
+                    recommended,
+                })
+                .to_vec(),
+        }],
+        Tool::Comment => vec![
+            ToolCall::Comment {
+                on: x100_core::comment::Target::Task(task),
                 text: "Why two steps?".into(),
                 attachments: vec![],
                 in_reply_to: None,
                 mentions: vec![],
-                question: None,
             },
-            ToolCall::Post {
-                to: PostTarget::File(FileId::from_u128(3)),
+            ToolCall::Comment {
+                on: x100_core::comment::Target::File(FileId::from_u128(3)),
                 text: "One now.".into(),
                 attachments: vec![FileId::from_u128(4)],
-                in_reply_to: Some(ReplyId::Comment(CommentId::from_u128(1))),
+                in_reply_to: Some(CommentId::from_u128(1)),
                 mentions: vec![agent(2)],
-                question: None,
-            },
-            ToolCall::Post {
-                to: PostTarget::Lead,
-                text: "Forest greens or ocean blues?".into(),
-                attachments: vec![FileId::from_u128(3)],
-                in_reply_to: Some(ReplyId::Message(MessageId::from_u128(4))),
-                mentions: vec![],
-                question: None,
             },
         ],
         Tool::ReadFile => vec![ToolCall::ReadFile {
@@ -739,13 +739,16 @@ fn every_tool_accepts_a_client_injected_top_level_wrapper_property() {
 }
 
 #[test]
-fn message_accepts_an_agent_and_post_accepts_lead() {
+fn message_and_comment_have_no_way_to_the_builder() {
     let valid = validator(Tool::Message);
     let to = |to: Value| json!({ "to": to, "body": "Hello.", "attachments": [] });
     assert!(!valid.is_valid(&to(json!("builder"))));
     assert!(valid.is_valid(&to(json!({ "agent": agent(2).to_string() }))));
-    let post = validator(Tool::Post);
-    assert!(post.is_valid(&json!({ "to": "lead", "text": "Hello." })));
+    let comment = validator(Tool::Comment);
+    let on = |on: &str| json!({ "on": on, "text": "Hello." });
+    assert!(comment.is_valid(&on(&TaskId::from_u128(1).to_string())));
+    assert!(!comment.is_valid(&on("lead")));
+    assert!(Tool::Comment.parse(on("lead")).is_err());
 }
 
 #[test]
@@ -815,8 +818,8 @@ fn descriptions(schema: &Value, out: &mut Vec<String>) {
 fn no_text_a_model_reads_about_its_tools_has_a_run_of_spaces_or_a_line_break() {
     let mut texts: Vec<(String, String)> = vec![
         (
-            "END_THE_TURN".into(),
-            crate::tools::catalogue::END_THE_TURN.into(),
+            "STOP_HERE".into(),
+            crate::tools::catalogue::STOP_HERE.into(),
         ),
         ("ON_MAIN".into(), crate::tools::catalogue::ON_MAIN.into()),
     ];

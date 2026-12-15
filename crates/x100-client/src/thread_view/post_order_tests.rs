@@ -30,6 +30,7 @@ fn first_message() -> (ProjectState, View, Timestamp, String) {
             attachments: m.message.attachments.clone(),
             in_reply_to: m.message.in_reply_to,
             question: m.message.question.clone(),
+            written: m.message.written.clone(),
         },
     });
     let text = crate::questions::display(&m.message);
@@ -119,4 +120,120 @@ fn an_open_card_older_than_the_rows_read_is_shown_and_a_settled_one_waits() {
         })
         .collect();
     assert_eq!(needs, [true], "only the open card, though it is older");
+}
+
+fn written(items: &[&str]) -> (ProjectState, View, Vec<Shown>) {
+    let f = x100_core::testing::fernleaf();
+    let mut b = x100_core::testing::LogBuilder::after(f.log);
+    let lease = b
+        .state()
+        .live_leases()
+        .find(|d| d.run.agent == f.lead)
+        .expect("the project lead has a live connection")
+        .lease;
+    let id = x100_core::id::MessageId::from_u128(0xb0);
+    let message = x100_core::message::Message {
+        id,
+        route: x100_core::message::Route::LeadToBuilder,
+        body: items.join("\n\n"),
+        attachments: vec![],
+        in_reply_to: None,
+        question: None,
+        written: Some(x100_core::message::Written {
+            run: lease.run,
+            items: items.iter().map(|i| (*i).to_owned()).collect(),
+        }),
+    };
+    b.push(
+        x100_core::party::Actor::Agent(f.lead),
+        x100_core::event::ProjectEvent::MessageSent(message.clone()),
+    );
+    let at = b.state().message(id).expect("sent").at;
+    let key = ThreadKey::run(f.lead, lease.run);
+    let item = |id: &str, body| {
+        x100_core::thread::NewThreadItem::for_run(&key, lease, lease.run, id, at, body)
+    };
+    let mut run = View::default();
+    let mut n = 0;
+    let mut push = |row: x100_core::thread::NewThreadItem| {
+        n += 1;
+        run.push(row.into_stored(x100_core::thread::Pos(n)));
+    };
+    let text = |t: &str| x100_core::thread::ItemBody::Text { text: t.into() };
+    push(item("looking", text("Looking.")));
+    for i in items {
+        push(item(i, text(i)));
+    }
+    push(item(
+        "wait",
+        x100_core::thread::ItemBody::ToolCall {
+            call: "w".into(),
+            name: "wait".into(),
+            input: serde_json::Value::Null,
+        },
+    ));
+    let rows = items_of(&key, &run);
+    let mut lead = View::default();
+    lead.push(
+        x100_core::thread::NewThreadItem::for_lead(
+            format!("message:{id}"),
+            Some(f.lead),
+            None,
+            f.lead.to_string(),
+            at,
+            x100_core::thread::ItemBody::LeadMessage {
+                message: id,
+                route: message.route,
+                text: message.body,
+                attachments: vec![],
+                in_reply_to: None,
+                question: None,
+                written: message.written,
+            },
+        )
+        .into_stored(x100_core::thread::Pos(1)),
+    );
+    (b.state().clone(), lead, rows)
+}
+
+fn items_of(key: &ThreadKey, run: &View) -> Vec<Shown> {
+    let mut rows = items(run);
+    for row in &mut rows {
+        row.key = format!("{key}:{}", row.key);
+    }
+    rows
+}
+
+#[test]
+fn a_message_the_lead_wrote_is_drawn_once_where_it_wrote_it() {
+    for words in [vec!["Done."], vec!["Done.", "Two parts."]] {
+        let (project, lead, rows) = written(&words);
+        let before = interleave_lead_chat(rows.clone(), &View::default(), &project, false);
+        let live: Vec<&str> = ["Looking."].into_iter().chain(words.clone()).collect();
+        assert_eq!(
+            order(&before)[..live.len()],
+            live,
+            "as it writes, the run's rows are the chat"
+        );
+        let shown = interleave_lead_chat(rows, &lead, &project, false);
+        assert_eq!(
+            order(&shown),
+            ["Looking.", &words.join("\n\n"), ""],
+            "the message stands in the place of its rows, before the wait"
+        );
+        assert!(
+            matches!(&shown[1].item, Item::Posted(p) if p.by == By::Thread),
+            "{shown:?}"
+        );
+    }
+}
+
+#[test]
+fn equal_words_from_another_row_are_their_own_row() {
+    let (project, lead, mut rows) = written(&["Done."]);
+    let mut again = rows[1].clone();
+    again.key = again.key.replace("text:Done.", "text:other");
+    rows.push(again);
+    let shown = order(&interleave_lead_chat(rows, &lead, &project, false));
+    assert_eq!(shown, ["Looking.", "Done.", "", "Done."]);
 }

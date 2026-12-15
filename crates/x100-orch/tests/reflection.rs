@@ -232,14 +232,13 @@ const CHAT: &str = r#"
 [[turn]]
 when = { input_contains = "What is it called?" }
 steps = [
-  { call = { post = { to = "lead", text = "It is called Shop.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { text = "It is called Shop." },
 ]
 
 [[turn]]
 when = { input_contains = "open on Sundays" }
 repeat = true
 steps = [
-  { text = "Thinking about Sundays." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Thinking about Sundays." } } } },
 ]
 "#;
@@ -268,12 +267,12 @@ async fn a_question_answered_in_a_line_opens_no_task_and_starts_no_reflection() 
     .await;
     assert_eq!(triggers(&w.state()), [Trigger::Accepted { task: first }]);
     let tasks = w.state().tasks().count();
-    let question = w.say("What is it called?").await;
+    w.say("What is it called?").await;
     w.until("the project lead answers", |s| {
         messages(s)
             .iter()
             .filter_map(|m| s.message(*m))
-            .any(|m| m.message.in_reply_to == Some(question))
+            .any(|m| m.message.body == "It is called Shop.")
             && quiet(s)
     })
     .await;

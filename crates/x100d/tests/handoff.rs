@@ -10,7 +10,6 @@ use std::time::Duration;
 use rig::*;
 use serde_json::json;
 use x100_core::action::{ActionState, Request};
-use x100_core::comment::PostTarget;
 use x100_core::event::ProjectEvent;
 use x100_core::job::ProjectJob;
 use x100_core::run::{Failure, HandoffCause, InFlight, LeaseStart, LeaseState, TakeoverCause};
@@ -46,7 +45,7 @@ when = { input_contains = "A task for you: SCENARIO KILL" }
 steps = [
   { write = "first.txt", content = "written by the first connection" },
   { call = { delegate = { name = "Helper", task = { new = { title = "Help", ask = "Help out.", attachments = [] } }, effort = "low" } } },
-  { call = { post = { to = "lead", text = "KILL-MESSAGE", attachments = [] } } },
+  { call = { ask = { text = "KILL-MESSAGE", header = "Next", options = [ { label = "Yes", description = "Go on", recommended = true }, { label = "No", description = "Hold off" } ] } } },
   { call = { schedule = { when = { once = { at = 1795000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "KILL-JOB" } } } } },
   { call = { task = { update = { task = "{{input:Task}}", progress = { note = "KILL-NOTE: wrote first.txt, delegated, told the builder, scheduled a job.", done = 50 } } } } },
   { run = "sleep 600" },
@@ -234,7 +233,7 @@ const INFLIGHT: &str = r#"
 [[turn]]
 when = { input_contains = "A task for you: SCENARIO INFLIGHT" }
 steps = [
-  { call = { post = { to = "lead", text = "INFLIGHT-MESSAGE", attachments = [] } }, crash = 9 },
+  { call = { ask = { text = "INFLIGHT-MESSAGE", header = "Next", options = [ { label = "Yes", description = "Go on", recommended = true }, { label = "No", description = "Hold off" } ] } }, crash = 9 },
 ]
 "#;
 
@@ -282,7 +281,7 @@ async fn a_daemon_call_in_flight_when_its_connection_dies_takes_effect_once() {
     let record = s.action(action).expect("the call's action");
     assert_eq!(record.state, ActionState::CarriedOut);
     assert!(matches!(&record.action.request,
-        Request::Tool { lease, call: ToolCall::Post { to: PostTarget::Lead, text, .. } } if *lease == leases[0].lease && text == "INFLIGHT-MESSAGE"));
+        Request::Tool { lease, call: ToolCall::Ask { text, .. } } if *lease == leases[0].lease && text == "INFLIGHT-MESSAGE"));
 
     let log = rig.log().await;
     let sent: Vec<_> = log
@@ -295,7 +294,7 @@ async fn a_daemon_call_in_flight_when_its_connection_dies_takes_effect_once() {
     assert_eq!(sent.len(), 1, "the call took effect once");
     let pack = rig.start_pack(leases[1].lease).await;
     assert!(
-        pack.contains("It was making a daemon tool call when it stopped, post"),
+        pack.contains("It was making a daemon tool call when it stopped, ask"),
         "{pack}"
     );
     assert!(
@@ -341,8 +340,11 @@ async fn a_call_from_a_crashed_lease_is_refused_naming_the_runs_live_generation(
     let stale = mcp::Client::at(url, token);
     let answer = stale
         .call(
-            "post",
-            json!({ "to": "lead", "text": "STALE-MESSAGE", "attachments": [] }),
+            "ask",
+            json!({ "text": "STALE-MESSAGE", "header": "Next", "options": [
+                { "label": "Yes", "description": "Go on." },
+                { "label": "No", "description": "Hold off." },
+            ] }),
         )
         .await;
     assert!(answer.is_error, "{answer:?}");

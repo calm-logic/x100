@@ -152,10 +152,10 @@ fn a_call_is_one_line_of_what_it_ran_or_touched() {
     );
     assert_eq!(
         call_line(&tool(
-            "mcp__x100__post",
-            serde_json::json!({"to": "tsk_1", "text": "b"})
+            "mcp__x100__comment",
+            serde_json::json!({"on": "tsk_1", "text": "b"})
         )),
-        "post tsk_1"
+        "comment tsk_1"
     );
 }
 

@@ -157,6 +157,7 @@ impl Actor_ {
             given: items,
             waits_before,
             last_text: None,
+            prose: Default::default(),
             accepted: false,
         });
         self.turns = turn_num;
@@ -274,6 +275,7 @@ impl Actor_ {
             given: turn.given,
             waits_before: turn.waits_before,
             last_text: turn.last_text,
+            last_words: turn.prose.last_words(),
             checkpoint: None,
             limit: (self.shared.settings)().turns_without_progress,
             observed_cache_ttl: self.observed_cache_ttl,

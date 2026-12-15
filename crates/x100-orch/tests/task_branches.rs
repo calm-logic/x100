@@ -51,7 +51,7 @@ steps = [
 when = { start_pack_contains = "NAME: Platform\n", input_contains = "A task for you: Feature A" }
 steps = [
   { write = "a_platform.txt", content = "A, begun by Platform\n" },
-  { call = { post = { to = "{{input:Task}}", text = "Coder is ready." } } },
+  { call = { comment = { on = "{{input:Task}}", text = "Coder is ready." } } },
   { call = { delegate = { name = "Coder", task = { held = "{{input:Task}}" }, effort = "low" } } },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "Coder has A.", done = 30 } } } },
 ]

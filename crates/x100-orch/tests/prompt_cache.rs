@@ -290,7 +290,7 @@ when = { system_pack_contains = "NAME: Lead\n" }
 repeat = true
 steps = [
   { usage = { input = 500, output = 50, cache_write_long = 1000 } },
-  { call = { post = { to = "lead", text = "pong", attachments = [] } } },
+  { text = "pong" },
 ]
 "#;
     let w = World::new(Setup::new(script)).await;
@@ -354,7 +354,7 @@ steps = [
 when = { system_pack_contains = "NAME: Lead\n", input_contains = "Auto ping" }
 repeat = true
 steps = [
-  { call = { post = { to = "lead", text = "Back on auto.", attachments = [] } } },
+  { text = "Back on auto." },
 ]
 
 [[turn]]
@@ -607,7 +607,7 @@ async fn auto_keeps_the_picked_model_until_its_connections_warm_period_ends() {
 when = { system_pack_contains = "NAME: Lead\n", input_contains = "ping" }
 repeat = true
 steps = [
-  { call = { post = { to = "lead", text = "Pong.", attachments = [] } } },
+  { text = "Pong." },
 ]
 "#;
     let model = |name: &str, price: &str| {

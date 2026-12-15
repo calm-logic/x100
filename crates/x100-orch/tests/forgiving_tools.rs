@@ -43,7 +43,7 @@ steps = [
   { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Far." } } } }, save = "j" },
   { call = { cancel_job = { job = "{{j.job}}" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Looking.", done = 10 }, observe = { job = "{{j.job}}" } } } },
-  { call = { post = { to = "lead", text = "AFTER OBSERVE", attachments = [] } } },
+  { text = "AFTER OBSERVE" },
 ]
 
 [[turn]]

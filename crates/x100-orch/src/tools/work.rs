@@ -291,7 +291,7 @@ pub(super) fn review(at: &At, task: TaskId, verdict: &Verdict) -> Result<Plan, R
     if at.state.run(run).is_some_and(|r| r.cannot_see.is_some()) {
         return Err(format!(
             "you told the builder you cannot see the work on task {task}, so the verdict is not \
-             yours now: end your turn; the builder has you look again or reviews it itself"
+             yours now: stop here; the builder has you look again or reviews it itself"
         ));
     }
     let (assignment, delegator) = match &rec.state {
@@ -396,7 +396,7 @@ pub(super) fn cannot_see(at: &At, task: TaskId, what: &str) -> Result<Plan, Refu
                     "raised": false,
                     "note": format!(
                         "The builder already holds what you cannot see. Nothing was recorded. {}",
-                        super::catalogue::END_THE_TURN
+                        super::catalogue::STOP_HERE
                     ),
                 })
                 .to_string(),
@@ -573,7 +573,7 @@ fn already_reported(at: &At, task: TaskId, said: Said) -> Option<Result<Plan, Re
     Some(Err(format!(
         "task {task} is {state} with a report that differs from this one in its outcome, summary, \
          coverage, evidence or reason for none: the report you made stands for this round and \
-         nothing was changed. To add to it, `post` on the task thread (your delegator is told), \
+         nothing was changed. To add to it, `comment` on the task (your delegator is told), \
          or wait for a review; if it is sent back, report again then"
     )))
 }
@@ -609,8 +609,8 @@ fn done_refusal(at: &At, task: TaskId) -> Option<Refusal> {
         None => "done: there is nothing to report".to_owned(),
     };
     let tell = match at.is_lead() {
-        true => "To tell the builder, `post` with `to: \"lead\"`",
-        false => "To tell your delegator anything more, `post` on its thread",
+        true => "To tell the builder, write it",
+        false => "To tell your delegator anything more, `comment` on the task",
     };
     Some(format!("task {task} is {done}. {tell}."))
 }
@@ -650,7 +650,7 @@ pub(super) fn report(
         } else {
             summary
         };
-        let (_, _, events) = crate::comments::post_with_options(
+        let (_, _, events) = crate::comments::comment_with_options(
             at.state,
             at.ctx.clock,
             Party::Agent(at.id()),
@@ -1101,7 +1101,7 @@ fn late_note(
         .map_or(String::new(), |d| format!(" ({}% done)", d.value()));
     let body = format!("Progress note{done}: {}", progress.note.trim());
     Some(
-        crate::comments::post(
+        crate::comments::comment(
             at.state,
             at.ctx.clock,
             Party::Agent(at.id()),
@@ -1121,7 +1121,7 @@ fn late_note(
                     "comment": comment,
                     "note": format!(
                         "Task {task} is {}: you no longer hold it, so your note went on its \
-                         thread as a post, and nothing about the task changed.",
+                         thread as a comment, and nothing about the task changed.",
                         rec.state.name()
                     ),
                 })
@@ -1141,7 +1141,7 @@ pub(super) fn update(
 ) -> Result<Plan, Refusal> {
     if progress.is_none() && effort.is_none() && specs.is_none() {
         return Err(
-            "nothing to update: set `progress` (with `done`), `effort` or `specs`, or use `post` \
+            "nothing to update: set `progress` (with `done`), `effort` or `specs`, or use `comment` \
              for a text note on the task"
                 .into(),
         );
@@ -1174,7 +1174,7 @@ pub(super) fn update(
         }
     };
     if text_only && let Some(p) = progress {
-        return crate::comments::post_with_options(
+        return crate::comments::comment_with_options(
             at.state,
             at.ctx.clock,
             Party::Agent(at.id()),

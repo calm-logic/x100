@@ -113,18 +113,8 @@ impl Models {
 
     fn greet(&self) {
         if let Models::Fake { provider, .. } = self {
-            provider.reply_for(
-                "NAME: Lead\n",
-                Reply::Tool {
-                    name: "mcp__x100__post".into(),
-                    input: json!({
-                        "to": "lead",
-                        "text": "Hello! What would you like to build?",
-                        "attachments": [],
-                    }),
-                },
-            );
-            provider.reply_for("NAME: Lead\n", Reply::Text("Said hello.".into()));
+            let hello = "Hello! What would you like to build?";
+            provider.reply_for("NAME: Lead\n", Reply::Text(hello.into()));
         }
     }
 
@@ -181,10 +171,6 @@ impl Models {
             )
         };
         for reply in [
-            tool(
-                "post",
-                json!({ "to": "lead", "text": "A todo app with an API. Tech runs it and delegates the UI and the API.", "attachments": [] }),
-            ),
             delegate(
                 "Tech",
                 "Build the todo app",

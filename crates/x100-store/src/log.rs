@@ -378,6 +378,7 @@ impl Folded for ProjectState {
                         attachments: m.attachments.clone(),
                         in_reply_to: m.in_reply_to,
                         question: m.question.clone(),
+                        written: m.written.clone(),
                     },
                 ));
             }

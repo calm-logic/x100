@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::effort::Effort;
 use crate::harness::ModelName;
-use crate::id::{AgentId, FileId, MessageId};
+use crate::id::{AgentId, FileId, MessageId, RunId};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Message {
@@ -13,6 +13,20 @@ pub struct Message {
     pub in_reply_to: Option<MessageId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub question: Option<Question>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub written: Option<Written>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Written {
+    pub run: RunId,
+    pub items: Vec<String>,
+}
+
+impl Written {
+    pub fn shares_a_row_with(&self, other: &Written) -> bool {
+        self.run == other.run && self.items.iter().any(|i| other.items.contains(i))
+    }
 }
 
 impl Message {

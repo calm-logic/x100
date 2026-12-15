@@ -367,7 +367,7 @@ fn an_identical_report_retry_returns_what_was_recorded_and_a_different_one_says_
     ] {
         let why = s.refused(backend, call);
         assert!(
-            why.contains("differs") && why.contains("`post`"),
+            why.contains("differs") && why.contains("`comment`"),
             "{what}: {why}"
         );
     }

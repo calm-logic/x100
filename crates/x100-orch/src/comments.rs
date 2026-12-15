@@ -71,7 +71,7 @@ fn live_or_ancestor(state: &ProjectState, mut id: AgentId) -> Option<AgentId> {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn post(
+pub(crate) fn comment(
     state: &ProjectState,
     clock: &dyn Clock,
     by: Party,
@@ -82,7 +82,7 @@ pub(crate) fn post(
     explicit_mentions: &[AgentId],
     evidence: &[EvidenceDraft],
 ) -> Result<(CommentId, Vec<EvidenceId>, Events), String> {
-    post_with_options(
+    comment_with_options(
         state,
         clock,
         by,
@@ -99,7 +99,7 @@ pub(crate) fn post(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn post_with_options(
+pub(crate) fn comment_with_options(
     state: &ProjectState,
     clock: &dyn Clock,
     by: Party,
@@ -115,7 +115,7 @@ pub(crate) fn post_with_options(
 ) -> Result<(CommentId, Vec<EvidenceId>, Events), String> {
     let body = body.trim();
     if body.is_empty() {
-        return Err("a post needs some text".into());
+        return Err("a comment needs some text".into());
     }
     if let Some(missing) = attachments.iter().find(|f| state.file(**f).is_none()) {
         return Err(format!("there is no file {missing}"));

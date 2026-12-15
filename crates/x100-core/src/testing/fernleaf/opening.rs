@@ -101,6 +101,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
             attachments: vec![sketch],
             in_reply_to: None,
             question: None,
+            written: None,
         }),
     );
     b.deliver(
@@ -156,7 +157,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
     let (mut site, mut prd, mut question) = (brief, brief, brief_message);
     let (mut tech, mut product) = (lead, lead);
     b.turn(dc, 420_000, |b| {
-        b.post_lead(dc, "On it: BRD first, then the work.", None);
+        b.lead_writes(dc, "On it: BRD first, then the work.");
         (site, tech) = b.delegate(
             dc,
             "Tech",
@@ -165,7 +166,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
             Effort::Medium,
         );
         (prd, product) = b.delegate(dc, "Product", "Write the PRD", "From the BRD.", Effort::Low);
-        question = b.post_lead(dc, "Forest greens or ocean blues?", None);
+        question = b.lead_writes(dc, "Forest greens or ocean blues?");
         b.wait(
             dc,
             brief,

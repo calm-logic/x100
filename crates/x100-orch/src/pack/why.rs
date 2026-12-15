@@ -103,12 +103,20 @@ pub(crate) fn moved_on(from: Option<TaskId>, to: Option<TaskId>) -> String {
     )
 }
 
+pub(crate) fn times(n: u32) -> String {
+    match n {
+        1 => "once".to_owned(),
+        2 => "twice in a row".to_owned(),
+        n => format!("{n} times in a row"),
+    }
+}
+
 pub(crate) fn last_turn(reason: PlannedReason, task: Option<TaskId>) -> String {
     let mut text = format!(
-        "HAND OFF: this is the last turn of this connection, since {}. Another connection carries the task \
+        "HAND OFF: this connection ends after this, since {}. Another connection carries the task \
          on from your records. Bring the task's progress note up to date with `task` `update`: what is \
          done, what is next, and what was decided. Start no \
-         new work, and end the turn once the note is written.",
+         new work, and stop once the note is written.",
         planned(reason)
     );
     if let Some(task) = task {
@@ -161,14 +169,14 @@ pub(super) fn failure(f: &Failure) -> String {
             silent_for.as_secs()
         ),
         Failure::LastTurnFailed => {
-            "its last turn before a planned handoff failed or ran out of time".into()
+            "its last work before a planned handoff failed or ran out of time".into()
         }
         Failure::DaemonRestarted => "the daemon restarted while it was working".into(),
         Failure::Unusable { detail, .. } => format!("it could not start, {detail}"),
         Failure::PromptTooLong { detail } => format!(
             "its prompt was longer than its model's context window ({detail}), so this start \
-             pack and your turns are shorter, and inbox items that do not fit wait for a later \
-             turn"
+             pack and what you are given are shorter, and inbox items that do not fit wait until \
+             later"
         ),
     }
 }

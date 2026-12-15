@@ -807,7 +807,8 @@ impl ThreadPane {
     pub fn latest_thought(&self) -> Option<String> {
         let view = self.controller.view()?;
         view.blocks.iter().rev().find_map(|b| match b {
-            x100_core::thread::Block::Text(_, t) | x100_core::thread::Block::Thinking(_, t) => t
+            x100_core::thread::Block::Text { text: t, .. }
+            | x100_core::thread::Block::Thinking(_, t) => t
                 .lines()
                 .rev()
                 .map(str::trim)

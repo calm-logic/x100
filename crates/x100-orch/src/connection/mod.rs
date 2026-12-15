@@ -1,6 +1,7 @@
 mod end;
 mod ingest;
 mod lifecycle;
+mod prose;
 mod streams;
 mod turn;
 
@@ -21,7 +22,7 @@ use x100_core::run::{
     Failure, Handoff, Lease, LeaseEvent, LeaseGrant, OverShare, PlannedReason, RetireReason,
 };
 use x100_core::task::TaskEvent;
-use x100_core::thread::ItemBody;
+use x100_core::thread::{ItemBody, ThreadItem};
 use x100_core::time::Timestamp;
 use x100_harness::terminal::Size;
 use x100_harness::{ConnectionControl, StartError};
@@ -44,7 +45,10 @@ pub(crate) enum Cmd {
     Compact(Option<OverShare>),
     Resize(Size, oneshot::Sender<bool>),
     Interrupt(oneshot::Sender<bool>),
-    CaughtUp(oneshot::Sender<()>),
+    CaughtUp {
+        before_a_wait: bool,
+        ack: oneshot::Sender<()>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,6 +116,7 @@ struct Turn {
     given: Vec<InboxItemId>,
     waits_before: usize,
     last_text: Option<String>,
+    prose: prose::Prose,
     accepted: bool,
 }
 
@@ -121,12 +126,14 @@ struct Open {
     input: serde_json::Value,
 }
 
-fn daemon_tool(name: &str) -> Option<Tool> {
-    let tool = name
-        .strip_prefix("mcp__x100__")
+fn x100_tool(name: &str) -> Option<Tool> {
+    name.strip_prefix("mcp__x100__")
         .or_else(|| name.strip_prefix("mcp_x100_"))
-        .unwrap_or(name);
-    Tool::named(tool)
+        .and_then(Tool::named)
+}
+
+fn daemon_tool(name: &str) -> Option<Tool> {
+    x100_tool(name).or_else(|| Tool::named(name))
 }
 
 fn scrub_environment_request(body: &mut ItemBody) {
@@ -165,9 +172,8 @@ struct Actor_ {
     streams: streams::Streams,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Recorded {
-    Stored,
+    Stored(Box<ThreadItem>),
     Duplicate,
     Failed,
 }

@@ -124,11 +124,11 @@ when = { start_pack_contains = "PURPOSE: review\n", system_pack_contains = "(Nud
 steps = [{ text = "Reading N." }]
 
 [[turn]]
-when = { start_pack_contains = "PURPOSE: review\n", system_pack_contains = "(Nudged part), which", input_contains = "ended with no verdict" }
+when = { start_pack_contains = "PURPOSE: review\n", system_pack_contains = "(Nudged part), which", input_contains = "with no verdict on the report you review" }
 steps = [{ call = { review = { task = "{{input:Task}}", verdict = "accept" } } }]
 
 [[turn]]
-when = { start_pack_contains = "PURPOSE: review\n", system_pack_contains = "x100 closed it: end your turns with a verdict.", input_contains = "Report on: " }
+when = { start_pack_contains = "PURPOSE: review\n", system_pack_contains = "x100 closed it: give a verdict before you stop.", input_contains = "Report on: " }
 steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]
 
 [[turn]]
@@ -136,7 +136,7 @@ when = { start_pack_contains = "PURPOSE: review\n", system_pack_contains = "(Rep
 steps = [{ text = "Reading R." }]
 
 [[turn]]
-when = { start_pack_contains = "PURPOSE: review\n", system_pack_contains = "(Replaced part), which", input_contains = "ended with no verdict" }
+when = { start_pack_contains = "PURPOSE: review\n", system_pack_contains = "(Replaced part), which", input_contains = "with no verdict on the report you review" }
 repeat = true
 steps = [{ text = "Still reading R." }]
 
@@ -251,7 +251,7 @@ steps = [
   { thinking = "Private reasoning about quokkaneedle in thinking." },
   { text = "Private words about quokkaneedle in text." },
   { run = "echo quokkaneedle in a tool result" },
-  { call = { post = { to = "{{input:Task}}", text = "Public note: the parser is in." } } },
+  { call = { comment = { on = "{{input:Task}}", text = "Public note: the parser is in." } } },
   { write = "feature.txt", content = "The feature.\n" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Feature written." } } },
   { write = "scratch.txt", content = "quokkaneedle in an uncommitted file\n" },
@@ -260,7 +260,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Sib\n", input_contains = "A task for you: Write the sibling" }
 steps = [
-  { call = { post = { to = "{{input:Task}}", text = "Sibling note: halfway." } } },
+  { call = { comment = { on = "{{input:Task}}", text = "Sibling note: halfway." } } },
   { call = { schedule = { when = { once = { at = 1894423600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } } },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "Sibling holding.", done = 50 } } } },
 ]

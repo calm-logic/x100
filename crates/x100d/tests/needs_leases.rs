@@ -27,7 +27,7 @@ const ANSWER: &str = r#"
 when = { input_contains = "A message from the builder." }
 repeat = true
 steps = [
-  { call = { post = { to = "lead", text = "Heard.", attachments = [] } } },
+  { text = "Heard." },
 ]
 "#;
 
@@ -159,7 +159,7 @@ when = { input_contains = "A message from the builder." }
 repeat = true
 steps = [
   { windows = [{ name = "5-hour", used = 98, resets_in_secs = 3600 }] },
-  { call = { post = { to = "lead", text = "Heard.", attachments = [] } } },
+  { text = "Heard." },
 ]
 "#,
     );

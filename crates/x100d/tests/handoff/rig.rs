@@ -49,7 +49,7 @@ when = {{ input_contains = "\nSCENARIO {word}" }}
 repeat = true
 steps = [
   {{ call = {{ task = {{ raise = {{ title = "SCENARIO {word}", ask = "{word}: the work.", attachments = [], specs = ["specs/request.md#request"] }} }} }}, save = "requested" }},
-  {{ call = {{ post = {{ to = "lead", text = "Ready for {word}?", attachments = [] }} }} }},
+  {{ text = "Ready for {word}?" }},
   {{ call = {{ wait = {{ task = "{{{{requested.task}}}}", progress = {{ note = "Waiting for the builder to begin.", done = 0 }} }} }} }},
 ]
 "#

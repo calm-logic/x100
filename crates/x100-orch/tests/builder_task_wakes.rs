@@ -22,12 +22,12 @@ price = { input = 1.0, output = 5.0 }
 when = { input_contains = "Busy work" }
 steps = [
   { sleep_ms = 1500 },
-  { call = { post = { to = "lead", text = "Busy.", attachments = [] } } },
+  { text = "Busy." },
 ]
 
 [[turn]]
 when = { input_contains = "Anything new?" }
-steps = [{ call = { post = { to = "lead", text = "Two tasks.", attachments = [] } } }]
+steps = [{ text = "Two tasks." }]
 
 [[turn]]
 when = { input_contains = "A task was raised for you to hand out: Ship the login" }

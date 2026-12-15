@@ -64,7 +64,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "NAME: Coder\n", input_contains = "check failed: your turn" }
+when = { start_pack_contains = "NAME: Coder\n", input_contains = "check failed, and it is with you" }
 steps = [
   { write = "fixed.txt", content = "fixed\n" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Coder fixed it." } } },
@@ -149,7 +149,7 @@ async fn a_handed_on_task_is_reviewed_once_by_whoever_handed_it_on_and_lands_onc
     );
     let coders = read(&s, coder, marker).join("\n");
     assert!(
-        coders.contains("check failed: your turn") && !coders.contains("You handed it to"),
+        coders.contains("check failed, and it is with you") && !coders.contains("You handed it to"),
         "Coder is told it is back with it to resolve: {coders}"
     );
 

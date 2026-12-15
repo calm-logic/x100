@@ -40,7 +40,7 @@ repeat = true
 steps = [
   { text = "working" },
   { sleep_ms = 4000 },
-  { call = { post = { to = "lead", text = "LONG DONE", attachments = [] } } },
+  { text = "LONG DONE" },
 ]
 
 # A turn that never ends: a command that runs for ten minutes, which the connection's stall limit
@@ -58,14 +58,14 @@ steps = [
 when = { input_contains = "\nHOLD ME" }
 steps = [
   { call = { task = { raise = { title = "HOLD: the work", ask = "HOLD: the work.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
-  { call = { post = { to = "lead", text = "Which way?", attachments = [] } }, save = "question" },
+  { text = "Which way?" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Asked.", done = 10 } } } },
 ]
 
 [[turn]]
 repeat = true
 steps = [
-  { call = { post = { to = "lead", text = "heard: {{input}}", attachments = [] } } },
+  { text = "heard: {{input}}" },
 ]
 "#;
 

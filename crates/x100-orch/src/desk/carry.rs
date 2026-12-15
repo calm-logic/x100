@@ -17,7 +17,7 @@ use crate::gate;
 use crate::ids::new_id;
 use crate::sandbox::Sandboxes;
 use crate::settle::deliver;
-use crate::tools::{self, Ctx, END_THE_TURN, ON_MAIN, Tool};
+use crate::tools::{self, Ctx, ON_MAIN, STOP_HERE, Tool};
 use crate::{Shared, branches};
 
 pub(super) enum Outcome {
@@ -522,7 +522,7 @@ const CHECKING: &str = "The project's check command runs on the landing before i
 
 const CHECKING_REVIEWED: &str = "The project's check command runs on the landing before it \
      reaches main: the delegator hears your verdict once it lands, and if the check fails the \
-     task goes back to its author. Your review is done: end your turn.";
+     task goes back to its author. Your review is done: stop here.";
 
 fn with_note(reply: &str, note: &str) -> String {
     match serde_json::from_str::<serde_json::Value>(reply) {
@@ -549,8 +549,8 @@ fn answer(call: &ToolCall, events: &[ProjectEvent]) -> String {
         });
     let next = if on_main {
         ON_MAIN
-    } else if Tool::of(call).ends_turn() || ends_report {
-        END_THE_TURN
+    } else if Tool::of(call).stops() || ends_report {
+        STOP_HERE
     } else {
         return reply;
     };

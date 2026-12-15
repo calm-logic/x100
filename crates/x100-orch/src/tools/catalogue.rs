@@ -14,7 +14,8 @@ pub(crate) enum Tool {
     Schedule,
     CancelJob,
     Task,
-    Post,
+    Ask,
+    Comment,
     ReadFile,
     AddFile,
     SetPreview,
@@ -48,17 +49,15 @@ pub(crate) const HARD_INPUTS: &str = "Name the inputs that make the work hard, i
      embedded images, tables, links and nested structure; empty, very large and corrupt inputs; \
      and whatever else fits the feature. The reviewer holds the work to them.";
 
-pub(crate) const END_THE_TURN: &str = "Your part in this turn is done: end the turn now, with at \
-     most a short closing line and no further tool calls. You get a new turn when something \
-     reaches your inbox.";
+pub(crate) const STOP_HERE: &str = "Stop here: make no more tool calls and add no closing line. You are \
+     woken when something reaches your inbox.";
 
 pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now. If the builder \
-     asked for a deploy, call `deploy` now, in this turn. Then end the turn, with at most a short \
-     closing line and no further tool calls. You get a new turn when something reaches your \
-     inbox.";
+     asked for a deploy, call `deploy` now, before you stop. Then stop here: make no more tool \
+     calls. You are woken when something reaches your inbox.";
 
 impl Tool {
-    pub const ALL: [Tool; 37] = [
+    pub const ALL: [Tool; 38] = [
         Tool::Delegate,
         Tool::Review,
         Tool::CannotSee,
@@ -69,7 +68,8 @@ impl Tool {
         Tool::Schedule,
         Tool::CancelJob,
         Tool::Task,
-        Tool::Post,
+        Tool::Ask,
+        Tool::Comment,
         Tool::ReadFile,
         Tool::AddFile,
         Tool::SetPreview,
@@ -110,7 +110,8 @@ impl Tool {
             ToolCall::Schedule { .. } => Tool::Schedule,
             ToolCall::CancelJob { .. } => Tool::CancelJob,
             ToolCall::Task(_) => Tool::Task,
-            ToolCall::Post { .. } => Tool::Post,
+            ToolCall::Ask { .. } => Tool::Ask,
+            ToolCall::Comment { .. } => Tool::Comment,
             ToolCall::ReadFile { .. } => Tool::ReadFile,
             ToolCall::AddFile { .. } => Tool::AddFile,
             ToolCall::SetPreview { .. } => Tool::SetPreview,
@@ -156,7 +157,8 @@ impl Tool {
             Tool::Schedule => "schedule",
             Tool::CancelJob => "cancel_job",
             Tool::Task => "task",
-            Tool::Post => "post",
+            Tool::Ask => "ask",
+            Tool::Comment => "comment",
             Tool::ReadFile => "read_file",
             Tool::AddFile => "add_file",
             Tool::SetPreview => "set_preview",
@@ -202,7 +204,7 @@ impl Tool {
                     | Tool::Task
                     | Tool::ReadMergeRequest
                     | Tool::ReadFile
-                    | Tool::Post
+                    | Tool::Comment
                     | Tool::LoadSkill
                     | Tool::StartProcess
                     | Tool::StopProcess
@@ -220,7 +222,8 @@ impl Tool {
     pub(crate) fn lead_only(self) -> bool {
         matches!(
             self,
-            Tool::ReadLog
+            Tool::Ask
+                | Tool::ReadLog
                 | Tool::ProposeChange
                 | Tool::ListIntegrations
                 | Tool::LinkProject
@@ -252,7 +255,7 @@ impl Tool {
         )
     }
 
-    pub(crate) fn ends_turn(self) -> bool {
+    pub(crate) fn stops(self) -> bool {
         matches!(self, Tool::Wait | Tool::Report | Tool::CannotSee)
     }
 
@@ -328,7 +331,7 @@ impl Tool {
                  evidence is not there. Say in `what` exactly what you cannot see and what you \
                  tried. It is not a verdict: the task stays In review, and the builder either \
                  fixes what you could not see and has you look again in this same run, or \
-                 reviews the task itself. End your turn after it: you are not nudged while the \
+                 reviews the task itself. Stop after it: you are not nudged while the \
                  builder holds it. Never accept work you cannot see. Called again before the \
                  builder answers, it records nothing."
             }
@@ -362,17 +365,17 @@ impl Tool {
                  report is refused while a task delegated under it is in progress, waits for \
                  its review or is still landing (a failed one always goes). Reporting again the \
                  same thing your report already says, as when an answer was lost, returns what \
-                 was recorded and does nothing twice; to add to a task already reported, `post` \
+                 was recorded and does nothing twice; to add to a task already reported, `comment` \
                  on it instead, until it is sent back. Report failed only for a real blocker, \
-                 never to put work off. This ends your \
-                 part in the turn. Returns the task's id."
+                 never to put work off. Stop after \
+                 it: you are woken when something reaches your inbox. Returns the task's id."
             }
             Tool::Message => {
                 "Message the agent that delegated to you, or any agent whose run is under yours, for \
-                 direct steering and questions (delivered into their run thread as input). To talk to the builder, \
-                 the project lead uses `post` with `to: \"lead\"`. Keep task coordination on the \
-                 task thread with `post`. To hand work over use `delegate`. Sending a message does \
-                 not keep you running after the turn ends. Returns the message's id. To stop until \
+                 direct steering and questions (delivered into their run thread as input). It never reaches \
+                 the builder: the project lead talks to them by writing. Keep task coordination on the \
+                 task thread with `comment`. To hand work over use `delegate`. Sending a message does \
+                 not keep you running. Returns the message's id. To stop until \
                  the answer comes, `wait`: the reply reaches your inbox and wakes you."
             }
             Tool::Wait => {
@@ -389,7 +392,7 @@ impl Tool {
                  changes nothing of it, sends nothing to anyone and shows you only what you may \
                  see. If it has happened already you are told so at once, and nothing is waited \
                  for on it; otherwise you are told its state and what would end it, and the wait \
-                 is still on your inbox. This ends your part in the turn. Returns the wait's id \
+                 is still on your inbox. Returns the wait's id \
                  and its deadline in milliseconds since the Unix epoch."
             }
             Tool::Schedule => {
@@ -410,23 +413,25 @@ impl Tool {
                  or number (T-007) with its thread, reports, files and evidence. `search`: filter \
                  tasks by words, status, assignee, parent/under, spec, priority, size, level or \
                  time to check duplicates or find ids. `update`: set `progress` (with `done` \
-                 percent; text-only posts on the thread), `effort` or `specs` on a held task. \
+                 percent; without it the note is a comment on the thread), `effort` or `specs` on a held task. \
                  `cancel`: drop an unfinished task with a `reason` (name the survivor for \
                  duplicates; cancel in-progress/in-review children first). `size`: change a \
                  task's 1-5 size with `why`. `raise`, `update`, `cancel` and `size` return the \
                  task id."
             }
-            Tool::Post => {
-                "Post text (and optional file attachments) to a task discussion (`tsk_...`, \
-                 evidence files share their task's thread), a file (`fil_...`), or the project lead thread \
-                 (`lead`, project lead only, with optional `question` decision cards for the \
-                 builder). Carries no state change: use `report` to submit work for review, \
-                 and `task` with `update` for structured task fields; a Review run gives its \
-                 verdict with `review`. \
-                 Reply to an earlier post or message with `in_reply_to`, and alert agents on \
-                 task threads with `mentions` or `@mentions`. On `lead`, ask one decision \
-                 per card (2 to 4 options, recommended first), and end non-question statements \
-                 with a full stop or say \"No reply needed\". Returns the comment or message id."
+            Tool::Ask => {
+                "Project lead only. Ask the builder to decide one thing, as a card in the chat: \
+                 the question in `text`, a short `header`, and 2 to 4 `options`, the recommended \
+                 one first. One decision per card. The answer reaches your inbox: `wait` for it. \
+                 Returns the question's message id."
+            }
+            Tool::Comment => {
+                "Comment on a task (`tsk_...`) or a file (`fil_...`; an evidence file shares its \
+                 task's thread), with optional file attachments. It changes nothing about the \
+                 task: use `report` to submit work for review and `task` with `update` for its \
+                 progress; a Review run gives its verdict with `review`. Reply to an earlier \
+                 comment with `in_reply_to`, and alert agents with `mentions` or `@mentions`. \
+                 Returns the comment's id."
             }
             Tool::ReadFile => {
                 "Read one of the project's files by its id (`fil_...`), as a message, a task or a \
@@ -452,7 +457,7 @@ impl Tool {
             Tool::StartProcess => {
                 "Start a long-running command, such as a dev server, in your sandbox, run by \
                  `sh -c` in your working directory. It is owned by the sandbox, so it keeps \
-                 running after your turn and for your next connection; commands you start yourself \
+                 running after you stop and for your next connection; commands you start yourself \
                  end with you. Returns the file its output goes to. Your sandbox has a network of \
                  its own, so nobody else can reach a server in it. For a server the builder \
                  should open, give `port`, the port it listens on in your sandbox: the result's \
@@ -533,9 +538,9 @@ impl Tool {
                 "Project lead only. Deploy the project's main branch through Homebox, to its linked \
                  project and environment (production unless named). Requires `remote_repo` to be \
                  enabled first via `update_project_settings` (which creates a private GitHub \
-                 repository on first enable and turns on auto-pull-and-push). If not yet linked \
+                 repository on first enable and starts auto-pull-and-push). If not yet linked \
                  to Homebox, adds and links the repository first. Main has your work only once you \
-                 report your task, so report first and deploy right after, in the same turn. It \
+                 report your task, so report first and deploy right after, before you stop. It \
                  usually waits for the builder's approval. The daemon does it in the background, \
                  records the synced Homebox environment URLs, and sends the deployed address, or \
                  why it failed, to your inbox."
@@ -546,7 +551,7 @@ impl Tool {
                  the path, `read` or `read_write`, and the reason in a sentence. The builder \
                  always decides: the call is held until they approve or deny it, so `wait`: the \
                  decision reaches your inbox. Approved, the path is at the same path in every sandbox of the \
-                 project from each agent's next turn. A path that is or holds credentials, or \
+                 project the next time each agent is woken. A path that is or holds credentials, or \
                  x100's own data, is refused at once; ask for a folder inside it instead. A path \
                  the builder denied is not asked for again unless they name it again."
             }
@@ -559,10 +564,10 @@ impl Tool {
             }
             Tool::UpdateProjectSettings => {
                 "Project lead only. Update operational project settings: `name`, `intent`, `preview`, \
-                 or `remote_repo`. Turning `remote_repo` on creates a private GitHub repository \
-                 via the connected GitHub integration on first enable and turns on auto-pull and \
+                 or `remote_repo`. Enabling `remote_repo` creates a private GitHub repository \
+                 via the connected GitHub integration on first enable and starts auto-pull and \
                  auto-push on main (required before deploying to Homebox or other cloud targets). \
-                 Turning it off pauses auto-pull-and-push while keeping the repository recorded. \
+                 Disabling it pauses auto-pull-and-push while keeping the repository recorded. \
                  Guardrail and security settings (budget, approval policy, allowed models, sandbox \
                  rules, and merge review) remain builder-only."
             }
@@ -659,7 +664,7 @@ mod tests {
             "schedule",
             "cancel_job",
             "task",
-            "post",
+            "comment",
             "read_file",
             "add_file",
             "set_preview",
@@ -678,7 +683,8 @@ mod tests {
             "add_evidence",
             "classify_batch",
         ];
-        const LEAD_ONLY: [&str; 9] = [
+        const LEAD_ONLY: [&str; 10] = [
+            "ask",
             "read_log",
             "propose_change",
             "list_integrations",
@@ -691,10 +697,10 @@ mod tests {
         ];
         const REVIEW: [&str; 14] = [
             "cannot_see",
+            "comment",
             "env_http",
             "environments",
             "load_skill",
-            "post",
             "read_file",
             "read_merge_request",
             "record_evidence",

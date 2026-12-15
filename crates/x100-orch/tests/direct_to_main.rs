@@ -68,7 +68,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "A task for you: Feature R" }
 steps = [
-  { call = { post = { to = "{{input:Task}}", text = "Coder is on it." } } },
+  { call = { comment = { on = "{{input:Task}}", text = "Coder is on it." } } },
   { call = { delegate = { name = "Coder", task = { new = { title = "Part X", ask = "Build X.", attachments = [] } }, effort = "low" } } },
   { call = { delegate = { name = "Coder", task = { new = { title = "Part Y", ask = "Build Y.", attachments = [] } }, effort = "low" } } },
   { call = { delegate = { name = "Coder", task = { new = { title = "Part Z", ask = "Build Z.", attachments = [] } }, effort = "low" } }, save = "z" },

@@ -54,6 +54,7 @@ impl Orchestrator {
                     body,
                     attachments,
                     question: None,
+                    written: None,
                     in_reply_to: None,
                 };
                 (

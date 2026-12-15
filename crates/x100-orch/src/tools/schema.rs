@@ -186,25 +186,42 @@ pub(crate) fn schema(tool: Tool) -> Value {
         Tool::Schedule => object(&[("when", schedule()), ("does", job_request())], &[]),
         Tool::CancelJob => object(&[("job", id(JobId::PREFIX, "A job you scheduled."))], &[]),
         Tool::Task => task_ops(),
-        Tool::Post => object(
+        Tool::Ask => object(
             &[
                 (
-                    "to",
+                    "text",
+                    text("The question, with what the builder needs to decide it."),
+                ),
+                ("header", text("A short name for the decision.")),
+                (
+                    "options",
+                    json!({"type":"array", "minItems":2, "maxItems":4,
+                        "items": object(&[
+                            ("label", text("Short answer label.")),
+                            ("description", text("One line explaining the effect or cost.")),
+                        ], &[("recommended", json!({"type":"boolean"}))])}),
+                ),
+            ],
+            &[],
+        ),
+        Tool::Comment => object(
+            &[
+                (
+                    "on",
                     json!({
                         "type": "string",
                         "pattern": format!(
-                            "^lead$|^({}|{})_[0-9A-HJKMNP-TV-Z]{{26}}$",
+                            "^({}|{})_[0-9A-HJKMNP-TV-Z]{{26}}$",
                             TaskId::PREFIX,
                             FileId::PREFIX
                         ),
-                        "description": "Where to post: `lead` (project lead only, for the builder), \
-                                        a task id (`tsk_...`), or a file id (`fil_...`).",
+                        "description": "The task (`tsk_...`) or file (`fil_...`) to comment on.",
                     }),
                 ),
                 (
                     "text",
                     text(
-                        "What to post. On task threads you may @mention an agent by its id (@agt_...); a name alerts no one.",
+                        "The comment. You may @mention an agent by its id (@agt_...); a name alerts no one.",
                     ),
                 ),
             ],
@@ -212,41 +229,13 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ("attachments", files()),
                 (
                     "in_reply_to",
-                    json!({
-                        "type": "string",
-                        "pattern": format!(
-                            "^({}|{})_[0-9A-HJKMNP-TV-Z]{{26}}$",
-                            CommentId::PREFIX,
-                            MessageId::PREFIX
-                        ),
-                        "description": "The comment (`cmt_...`) or lead message (`msg_...`) this answers.",
-                    }),
+                    id(CommentId::PREFIX, "The comment this answers."),
                 ),
                 (
                     "mentions",
                     array(
-                        id(AgentId::PREFIX, "An agent to alert about this post."),
-                        "Optional explicit list of agent ids to alert on task threads.",
-                    ),
-                ),
-                (
-                    "question",
-                    object(
-                        &[
-                            (
-                                "header",
-                                text("A short decision header (only when `to` is `lead`)."),
-                            ),
-                            (
-                                "options",
-                                json!({"type":"array", "minItems":2, "maxItems":4,
-                                    "items": object(&[
-                                        ("label", text("Short answer label.")),
-                                        ("description", text("One line explaining the effect or cost.")),
-                                    ], &[("recommended", json!({"type":"boolean"}))])}),
-                            ),
-                        ],
-                        &[],
+                        id(AgentId::PREFIX, "An agent to alert about this comment."),
+                        "Optional explicit list of agent ids to alert.",
                     ),
                 ),
             ],
@@ -429,7 +418,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
                     json!({
                         "type": "boolean",
                         "description": "Enable or disable the remote GitHub repository \
-                                        (auto-pull and auto-push on main). Turning it on for the \
+                                        (auto-pull and auto-push on main). Enabling it for the \
                                         first time creates a private GitHub repository using the \
                                         connected GitHub integration. Required before deploying \
                                         to Homebox or other cloud targets.",
@@ -754,7 +743,7 @@ fn task_update() -> Value {
                 let mut p = progress();
                 p["description"] = json!(
                     "Your progress note on the task. With `done` it is the task's progress; \
-                     without `done` it is a `post` on the task and changes nothing else."
+                     without `done` it is a comment on the task and changes nothing else."
                 );
                 p
             }),

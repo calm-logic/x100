@@ -148,17 +148,17 @@ repeat = true
 steps = [{ text = "about to crash" }, { crash = 3 }]
 
 [[turn]]
-when = { input_contains = "FALL OVER\n\n---\n\nYour last turn failed" }
+when = { input_contains = "FALL OVER\n\n---\n\nYou were cut off before you finished" }
 repeat = true
 steps = [
   { run = 'a=$(wc -l < heartbeat); sleep 0.5; b=$(wc -l < heartbeat); if [ "$a" = "$b" ]; then echo reaped; else echo alive; fi > at_takeover' },
-  { call = { post = { to = "lead", text = "taken over", attachments = [] } } },
+  { text = "taken over" },
 ]
 
 [[turn]]
-when = { input_contains = "Your last turn failed" }
+when = { input_contains = "You were cut off before you finished" }
 repeat = true
-steps = [{ call = { post = { to = "lead", text = "taken over", attachments = [] } } }]
+steps = [{ text = "taken over" }]
 
 [[turn]]
 when = { input_contains = "FALL OVER" }
@@ -182,19 +182,18 @@ steps = [
 when = { input_contains = "SLOW" }
 repeat = true
 steps = [
-  { text = "thinking" },
   { sleep_ms = 700 },
-  { call = { post = { to = "lead", text = "done thinking", attachments = [] } } },
+  { text = "done thinking" },
 ]
 
-# The project lead answers with `message`, as a model must: the text it writes is not a reply.
+# The last words the project lead writes are its message; the ones before its edit are not.
 [[turn]]
 when = { input_contains = "A message from the builder." }
 repeat = true
 steps = [
   { text = "reading the message" },
-  { call = { post = { to = "lead", text = "heard: {{input}}", attachments = [], in_reply_to = "{{input:Message}}" } } },
   { write = "notes/seen.md", content = "seen" },
+  { text = "heard: {{input}}" },
   { usage = { input = 100, output = 20, cost_micros = 1234 } },
   { context = 5000 },
 ]
@@ -204,8 +203,8 @@ steps = [
 repeat = true
 steps = [
   { text = "reading the input" },
-  { call = { post = { to = "lead", text = "heard: {{input}}", attachments = [] } } },
   { write = "notes/seen.md", content = "seen" },
+  { text = "heard: {{input}}" },
   { usage = { input = 100, output = 20, cost_micros = 1234 } },
   { context = 5000 },
 ]

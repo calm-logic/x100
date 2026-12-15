@@ -208,6 +208,7 @@ mod reply_tests {
                             },
                         ],
                     }),
+                    written: None,
                 }),
             );
         }

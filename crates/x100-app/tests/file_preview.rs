@@ -111,6 +111,7 @@ pub fn opened() -> Open {
             attachments: vec![],
             in_reply_to: None,
             question: None,
+            written: None,
         })
     };
     run.seed_events(

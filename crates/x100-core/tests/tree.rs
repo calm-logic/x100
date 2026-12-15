@@ -637,6 +637,7 @@ fn a_builders_message_is_handled_by_work_the_lead_opens_not_by_a_task_opened_for
         attachments: vec![],
         in_reply_to: None,
         question: None,
+        written: None,
     }));
     log.push(ProjectEvent::Agent {
         agent: LEAD,
@@ -713,6 +714,7 @@ fn a_reflections_report_is_no_answer_to_the_builder() {
         attachments: vec![],
         in_reply_to: None,
         question: None,
+        written: None,
     }));
     log.push(ProjectEvent::Agent {
         agent: LEAD,

@@ -23,9 +23,9 @@ price = { input = 1.0, output = 5.0, cache_read = 0.1 }
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nCreate a todo app" }
 steps = [
-  { call = { post = { to = "lead", text = "A todo app with an API. Setting it up now.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { text = "A todo app with an API. Setting it up now." },
   { call = { task = { raise = { title = "Create a todo app as a proof of concept, with a small backend API that stores the todos and a UI that uses it. The API is server.js, run with node server.js on Node's built-in modules only: it listens on the port in PORT (3000 if unset), serves index.html, and keeps the todos in todos.json, which .gitignore leaves out. The UI is index.html with inline CSS and JavaScript and no build step. I can add a todo, tick it done, and delete it, and the list survives a reload", ask = "Create a todo app as a proof of concept, with a small backend API that stores the todos and a UI that uses it. The API is server.js, run with node server.js on Node's built-in modules only: it listens on the port in PORT (3000 if unset), serves index.html, and keeps the todos in todos.json, which .gitignore leaves out. The UI is index.html with inline CSS and JavaScript and no build step. I can add a todo, tick it done, and delete it, and the list survives a reload.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
-  { call = { post = { to = "lead", text = "A todo app with an API. A Tech lead runs it: one worker writes the API, then another the UI.", attachments = [] } } },
+  { text = "A todo app with an API. A Tech lead runs it: one worker writes the API, then another the UI." },
   { call = { delegate = { name = "Tech", task = { new = { title = "Build the todo app", ask = "The API, server.js on Node's built-in modules, then the UI, index.html, against it, as the project's brief says.", attachments = [] } }, effort = "low" } }, save = "app" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "The app is with Tech.", done = 10 } } } },
   { usage = { input = 3000, output = 600, cost_micros = 6000 } },
@@ -35,7 +35,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nhi" }
 repeat = true
 steps = [
-  { call = { post = { to = "lead", text = "Hello! What would you like to build?", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { text = "Hello! What would you like to build?" },
   { usage = { input = 600, output = 40, cost_micros = 700 } },
 ]
 
@@ -175,7 +175,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "then deploy it with Homebox" }
 steps = [
-  { call = { post = { to = "lead", text = "Adding a Clear completed button, then deploying it with Homebox.", attachments = [] } } },
+  { text = "Adding a Clear completed button, then deploying it with Homebox." },
   { call = { task = { raise = { title = "Clear completed, then a deploy", ask = "A Clear completed button that deletes the done todos, deployed with Homebox.", attachments = [], parent = "{{requested.task}}" } } }, save = "followup" },
   { call = { delegate = { name = "Tech", task = { new = { title = "Add a Clear completed button", ask = "A Clear completed button in index.html that deletes the done todos through the API.", attachments = [], parent = "{{followup.task}}" } }, effort = "low" } }, save = "button" },
   { call = { wait = { task = "{{followup.task}}", progress = { note = "The button is with Tech; then the deploy.", done = 20 } } } },
@@ -266,7 +266,7 @@ steps = [
 [[turn]]
 when = { input_contains = "Address: " }
 steps = [
-  { call = { post = { to = "lead", text = "It is live at {{input:Address}} with the Clear completed button.", attachments = [] } } },
+  { text = "It is live at {{input:Address}} with the Clear completed button." },
   { usage = { input = 1800, output = 60, cost_micros = 2000 } },
 ]
 
@@ -274,7 +274,7 @@ steps = [
 [[turn]]
 when = { input_contains = "The deploy failed" }
 repeat = true
-steps = [{ call = { post = { to = "lead", text = "{{input}}", attachments = [] } } }]
+steps = [{ text = "{{input}}" }]
 
 # The project lead reflects by itself once the builder's task is accepted. Last, so a builder's message in
 # the same turn is answered first; a reflection left over is reported when the daemon nudges it.

@@ -1,14 +1,16 @@
 use serde::{Deserialize, Serialize};
 
 use crate::capacity::Priority;
-use crate::comment::{PostTarget, ReplyId};
+use crate::comment;
 use crate::effort::Effort;
 use crate::environment::{EnvironmentKind, EnvironmentPurpose, EnvironmentStatus};
 use crate::event::Seq;
 use crate::evidence::{EvidenceDraft, EvidenceKind, Step, Target};
 use crate::file::ContentHash;
 use crate::harness::ModelChoice;
-use crate::id::{AgentId, CodebaseId, EnvironmentId, FileId, JobId, MessageId, RunId, TaskId};
+use crate::id::{
+    AgentId, CodebaseId, CommentId, EnvironmentId, FileId, JobId, MessageId, RunId, TaskId,
+};
 use crate::job::Schedule;
 use crate::process::ProcessName;
 use crate::size::Size;
@@ -87,17 +89,20 @@ pub enum ToolCall {
         job: JobId,
     },
     Task(TaskOp),
-    Post {
-        to: PostTarget,
+    Ask {
+        text: String,
+        header: String,
+        options: Vec<crate::message::Choice>,
+    },
+    Comment {
+        on: comment::Target,
         text: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         attachments: Vec<FileId>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        in_reply_to: Option<ReplyId>,
+        in_reply_to: Option<CommentId>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         mentions: Vec<AgentId>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        question: Option<crate::message::Question>,
     },
     ReadFile {
         file: FileId,

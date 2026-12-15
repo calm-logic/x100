@@ -1,6 +1,7 @@
 use x100_core::action::{
     ActionEvent, ActionKind, ClassifiedBy, Ended, Request, RoutineEgress, egress_phrase,
 };
+use x100_core::comment::Target;
 use x100_core::id::ActionId;
 use x100_core::task::Verdict;
 use x100_core::tool::{Delegated, Recipient, TaskOp, ToolCall};
@@ -57,10 +58,10 @@ fn tool(n: &Names, call: &ToolCall) -> String {
             format!("read the merge request of {}", n.task(*task))
         }
         ToolCall::Task(TaskOp::Cancel { task, .. }) => format!("cancel {}", n.task(*task)),
-        ToolCall::Post { to, .. } => match to {
-            x100_core::comment::PostTarget::Task(t) => format!("post on {}", n.task(*t)),
-            x100_core::comment::PostTarget::File(f) => format!("post on {}", n.file(*f)),
-            x100_core::comment::PostTarget::Lead => "post to the builder".into(),
+        ToolCall::Ask { .. } => "ask you to decide".into(),
+        ToolCall::Comment { on, .. } => match on {
+            Target::Task(t) => format!("comment on {}", n.task(*t)),
+            Target::File(f) => format!("comment on {}", n.file(*f)),
         },
         ToolCall::Task(TaskOp::Update { task, .. }) => format!("update {}", n.task(*task)),
         ToolCall::Task(TaskOp::Size { task, size, .. }) => {

@@ -51,7 +51,8 @@ pub(crate) fn ask(s: &ProjectState, trigger: Trigger, title: &str, from: Seq, to
          This reflection runs beside your other work and never comes before the builder: a \
          message or a task from the builder is answered first. You update project skills; the \
          project's work goes to fresh agents you delegate to. Report this task when \
-         you are done, saying what you changed and which signals prompted it.\n\n{accepted}",
+         you are done, saying what you changed and which signals prompted it, and write nothing \
+         to the builder about it.\n\n{accepted}",
         why(trigger),
         signals_text(s, &signals),
         from.0,

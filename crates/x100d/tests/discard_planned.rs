@@ -65,7 +65,8 @@ async fn the_lead_discards_a_planned_branch_and_keeps_its_history() {
             let note = |prefix| {
                 p.messages()
                     .filter(|m| m.message.route == Route::LeadToBuilder)
-                    .find_map(|m| m.message.body.strip_prefix(prefix).map(str::to_owned))
+                    .flat_map(|m| m.message.body.lines())
+                    .find_map(|line| line.strip_prefix(prefix).map(str::to_owned))
             };
             Some((
                 p.clone(),

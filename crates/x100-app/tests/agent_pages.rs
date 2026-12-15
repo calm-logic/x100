@@ -438,6 +438,7 @@ fn a_run_link_drawn_in_a_lead_message_opens_its_run_beside_the_chat() {
                 attachments: vec![],
                 in_reply_to: None,
                 question: None,
+                written: None,
             }),
         )],
     );

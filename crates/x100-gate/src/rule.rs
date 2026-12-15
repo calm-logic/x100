@@ -116,7 +116,7 @@ table! {
         "delegate at Max effort",
         Spend,
         Medium,
-        "Max effort costs the most per turn.",
+        "Max effort costs the most.",
     );
     SCHEDULE_ONCE = row(
         "tool.schedule.once",

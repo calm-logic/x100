@@ -52,8 +52,8 @@ steps = [
 when = { input_contains = "A message from the builder." }
 steps = [
   { call = { task = { raise = { title = "Ship it", ask = "One change.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
-  { call = { post = { to = "lead", text = "set up", attachments = [] } } },
   { call = { delegate = { name = "Tech", task = { new = { title = "Build it", ask = "One change.", attachments = [] } }, effort = "low" } }, save = "it" },
+  { text = "set up" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "The change is with Tech.", done = 10 } } } },
 ]
 

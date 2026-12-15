@@ -116,13 +116,20 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
             "tool.routine",
         ),
         (
-            ToolCall::Post {
-                to: x100_core::comment::PostTarget::Task(t),
+            ToolCall::Ask {
+                text: "Which palette?".into(),
+                header: "Palette".into(),
+                options: vec![],
+            },
+            "tool.routine",
+        ),
+        (
+            ToolCall::Comment {
+                on: x100_core::comment::Target::Task(t),
                 text: "Done.".into(),
                 attachments: vec![],
                 in_reply_to: None,
                 mentions: vec![],
-                question: None,
             },
             "tool.routine",
         ),
@@ -386,7 +393,7 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::Deploy { .. } => 19,
         ToolCall::SearchLog { .. } => 20,
         ToolCall::RecordEvidence { .. } => 21,
-        ToolCall::Post { .. } => 22,
+        ToolCall::Comment { .. } => 22,
         ToolCall::RequestAccess { .. } => 23,
         ToolCall::ListSecrets {} => 24,
         ToolCall::UpdateProjectSettings { .. } => 25,
@@ -407,6 +414,7 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::Environments {} => 40,
         ToolCall::EnvHttp(_) => 41,
         ToolCall::CannotSee { .. } => 42,
+        ToolCall::Ask { .. } => 43,
     }
 }
 
@@ -418,7 +426,7 @@ fn every_tool_variant_has_a_rule() {
     seen.sort_unstable();
     assert_eq!(
         seen,
-        (0..43).collect::<Vec<_>>(),
+        (0..44).collect::<Vec<_>>(),
         "a case per variant and kind of proposal"
     );
     for (call, expected) in calls {

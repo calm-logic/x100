@@ -5,6 +5,7 @@ use x100_core::agent::AgentState;
 use x100_core::event::ProjectEvent;
 use x100_core::file::{ContentHash, FileRef};
 use x100_core::id::FileId;
+use x100_core::message::Route;
 use x100_core::party::{Actor, Party};
 
 const SCRIPT: &str = r#"
@@ -20,7 +21,7 @@ price = { input = 1.0, output = 5.0 }
 
 [[turn]]
 when = { input_contains = "hi there" }
-steps = [{ call = { post = { to = "lead", text = "Hello!", attachments = [], in_reply_to = "{{input:Message}}" } } }]
+steps = [{ text = "Hello!" }]
 "#;
 
 fn upload(w: &World) -> FileId {
@@ -69,7 +70,7 @@ async fn a_greeting_on_an_existing_folder_is_answered_from_its_worktree() {
     assert!(
         state
             .messages()
-            .any(|m| m.message.in_reply_to == Some(message) && m.message.body == "Hello!")
+            .any(|m| m.message.route == Route::LeadToBuilder && m.message.body == "Hello!")
     );
     assert_eq!(state.tasks().count(), 0);
     assert_eq!(state.agent(w.lead).unwrap().state, AgentState::Idle);

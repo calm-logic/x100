@@ -26,8 +26,8 @@ use crate::Desk;
 use crate::tools::Tool;
 
 const INSTRUCTIONS: &str = "The x100 daemon's tools. You are one agent of a team: your \
-     instructions and each turn's input name your task, your id and what reached your inbox. Act \
-     on the team and the project through these tools. After `report` or `wait`, end your turn.";
+     instructions and what wakes you name your task, your id and what reached your inbox. Act \
+     on the team and the project through these tools. After `report` or `wait`, stop.";
 
 pub struct ToolServer {
     url: String,
