@@ -656,16 +656,21 @@ async fn goes_on_after_waits(w: &World, count: usize) {
     .await;
     w.say("Go on.").await;
     wrote(w, "Gone on.").await;
+    let repeated = rows(w, ThreadKind::Run)
+        .into_iter()
+        .filter(|row| matches!(&row.body, ItemBody::Text { text } if text == "Blue it is."))
+        .count();
+    assert_eq!(repeated, 2, "the same answer was written on both attempts");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_redo_that_gives_the_first_of_two_answers_again_sends_it_once() {
     let first = say("Blue it is.");
     let second = say("And bold.");
-    let mut w = held_world(&[
-        on("You were cut off", &[&first, WAIT, GONE_ON, LONG]),
-        on("Build the waitlist", &[&first, WAIT, &second, WAIT, LONG]),
-    ])
+    let mut w = held_world(&[on(
+        "Build the waitlist",
+        &[&first, WAIT, &second, WAIT, LONG],
+    )])
     .await;
     w.send("Build the waitlist").await;
     w.until("the project lead waits", |s| {
@@ -675,6 +680,10 @@ async fn a_redo_that_gives_the_first_of_two_answers_again_sends_it_once() {
     w.say("And make it bold.").await;
     w.until("the second answer is sent", |_| said(&w).len() == 2)
         .await;
+    w.rescript(&held_script(&[on(
+        "Build the waitlist",
+        &[&first, WAIT, GONE_ON, LONG],
+    )]));
     w.crash().await;
     goes_on_after_waits(&w, 3).await;
     assert_eq!(bodies(&w), ["Blue it is.", "And bold."]);
