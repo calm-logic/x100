@@ -17,6 +17,7 @@ fn message(key: &str) -> Shown {
     row(
         key,
         Item::Message {
+            from: FileFrom::Main,
             at: at(1),
             text: key.into(),
         },
@@ -189,6 +190,7 @@ fn question(key: &str) -> Shown {
     row(
         key,
         Item::Posted(Posted {
+            from: FileFrom::Main,
             by: By::Thread,
             at: at(5),
             text: "Forest greens or ocean blues?".into(),
@@ -597,6 +599,7 @@ fn notice(key: &str) -> Shown {
     row(
         key,
         Item::Posted(Posted {
+            from: FileFrom::Main,
             by: By::X100,
             at: at(5),
             text: "The project has reached its budget.".into(),

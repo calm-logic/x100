@@ -40,6 +40,7 @@ pub enum Item {
         text: String,
     },
     Message {
+        from: FileFrom,
         at: Timestamp,
         text: String,
     },
@@ -126,6 +127,7 @@ impl Separator {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Posted {
+    pub from: FileFrom,
     pub by: By,
     pub at: Timestamp,
     pub text: String,
@@ -450,12 +452,16 @@ pub fn run_items(project: &ProjectState, info: &ThreadInfo, view: &View) -> Vec<
 
 pub fn items_for_run(view: &View, key: &ThreadKey) -> Vec<Shown> {
     let mut rows = items(view);
+    let origin = FileFrom::Run {
+        agent: key.agent,
+        run: key.run,
+    };
     for row in &mut rows {
-        if let Item::Group(group) = &mut row.item {
-            group.from = FileFrom::Run {
-                agent: key.agent,
-                run: key.run,
-            };
+        match &mut row.item {
+            Item::Group(group) => group.from = origin,
+            Item::Message { from, .. } => *from = origin,
+            Item::Posted(post) => post.from = origin,
+            _ => {}
         }
     }
     rows
@@ -533,6 +539,7 @@ pub fn items(view: &View) -> Vec<Shown> {
                 after,
                 key: format!("{TEXT}{item}"),
                 item: Item::Message {
+                    from: FileFrom::Main,
                     at: at.at,
                     text: text.clone(),
                 },
@@ -622,6 +629,7 @@ pub fn items(view: &View) -> Vec<Shown> {
                     after: written.as_ref().map_or(after, |w| w.after),
                     key: format!("{MESSAGE}{message}"),
                     item: Item::Posted(Posted {
+                        from: FileFrom::Main,
                         by,
                         at: *at,
                         text: text.clone(),
@@ -641,6 +649,7 @@ pub fn items(view: &View) -> Vec<Shown> {
                 after,
                 key: format!("report:{}", seq.0),
                 item: Item::Posted(Posted {
+                    from: FileFrom::Main,
                     by: By::Named(format!("Project lead report on {task}")),
                     at: *at,
                     text: summary.clone(),
@@ -658,6 +667,7 @@ pub fn items(view: &View) -> Vec<Shown> {
                 after,
                 key: format!("cannot_see:{run}:{}", at.as_millis()),
                 item: Item::Posted(Posted {
+                    from: FileFrom::Main,
                     by: By::Named(format!("Review run of {task}, which cannot see the work")),
                     at: *at,
                     text: what.clone(),
@@ -681,6 +691,7 @@ pub fn items(view: &View) -> Vec<Shown> {
                 after,
                 key: format!("comment:{comment}"),
                 item: Item::Posted(Posted {
+                    from: FileFrom::Main,
                     by: By::Named(author.clone()),
                     at: *at,
                     text: text.clone(),

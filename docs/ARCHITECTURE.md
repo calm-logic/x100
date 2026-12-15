@@ -2009,7 +2009,7 @@ shared thread for evidence recordings, or the file's own thread for non-evidence
   Codex supplies image-view items and completed commands whose structured actions are all file reads. The x100
   `read_file` tool identifies attachments by the `file` argument. The preview strip sits below the outer
   fold summary when there is one. Repository paths go through the same `files.find` cache with `readable`
-  enabled, starting in the worktree of the run that made each read. Review file links use the candidate run's
+  enabled, starting in the worktree of the run that made each read. Run messages carry that same origin even when several runs share one thread. Review file links use the candidate run's
   worktree. The daemon checks credential paths and resolves safe
   symlinks before offering links. The strip deduplicates resolved targets and reuses the app's picture cache.
   SVG previews render their own content and embedded data images. External image references are ignored.

@@ -344,10 +344,9 @@ Each item is tagged:
 
 - **v1 proposed (UI2)** A file named in a thread is a link, as a Markdown link, a bare relative or absolute
   path, `path:line` or `path:line:col`. Only a path that is there becomes one: the app asks the daemon about the
-  paths a message names once, in one call, never on each frame. A path in the project lead's messages and in the
-  lead chat is looked for at main; one in an agent's run is looked for in that agent's worktree first, then at
-  main. What neither has is looked for in the project lead's worktree, so a file the lead has written but not
-  landed opens from the chat. A path that was not there, or was only in a worktree, is looked for again when the
+  paths a message names once, in one call, never on each frame. Lead chat looks on main first, then in
+  the project lead's worktree. Run messages and review links look in the originating run's worktree,
+  then on main. They never borrow a later run's copy. A path that was not there, or was only in a worktree, is looked for again when the
   chat or the tasks change, so a link follows its file onto main. In a started project, `http` and
   `https` links open in the app, in Preview for the project's server or a browser tab for another site.
   The system handles `mailto`. Other links outside the project stay text. A message's attachments are links too. Each agent's guide asks it to link a
@@ -363,7 +362,7 @@ Each item is tagged:
   - In Lead chat and run threads, successful file reads appear under the work summary even when it is
     folded. Images keep their full aspect ratio, fit the pane and open in the lightbox. Other files appear
     as compact links to their existing views. Each file appears once per summary. Files resolve in the
-    worktree of the run that read them, with main as a fallback once the worktree has been swept.
+    worktree of the run that read them, with main as a fallback when the file or worktree is gone.
     Reading a rewritten image again updates its previews. Even a very thin image has a frame large enough to click.
   - A CSV or TSV file is a table with its header fixed, columns as wide as what they hold within limits, cut
     cells that show the whole text on hover, its row and column counts, and later rows read in parts.

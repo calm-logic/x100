@@ -128,7 +128,7 @@ pub struct ThreadPane {
     host: Host,
     chat: Option<Entity<crate::chat::Composer>>,
     drawn: Vec<Drawn>,
-    markdown: HashMap<String, (String, Markdown)>,
+    markdown: HashMap<String, (String, Markdown, x100_proto::FileFrom)>,
     list: ListState,
     raw_on: bool,
     raw: Option<Raw>,
@@ -640,34 +640,33 @@ impl ThreadPane {
         self.drawn = next;
     }
 
-    pub(super) fn file_from(&self, cx: &gpui::App) -> x100_proto::FileFrom {
-        if self.host == Host::Chat {
-            x100_proto::FileFrom::Main
-        } else {
-            crate::refs::from_key(self.shown_key(cx).as_ref())
-        }
-    }
-
-    fn markdown(&mut self, key: &str, text: &str, cx: &gpui::App) -> &Markdown {
-        let from = self.file_from(cx);
+    fn markdown(
+        &mut self,
+        key: &str,
+        text: &str,
+        from: x100_proto::FileFrom,
+        cx: &gpui::App,
+    ) -> &Markdown {
         let (session, project) = (&self.session, self.project);
         let entry = self.markdown.entry(key.to_owned()).or_insert_with(|| {
             (
                 text.to_owned(),
                 crate::refs::parse(session, project, from, text, cx),
+                from,
             )
         });
-        if entry.0 != text {
+        if entry.0 != text || entry.2 != from {
             *entry = (
                 text.to_owned(),
                 crate::refs::parse(session, project, from, text, cx),
+                from,
             );
         }
         &entry.1
     }
 
     pub fn markdown_of(&self, key: &str) -> Option<Markdown> {
-        self.markdown.get(key).map(|(_, m)| m.clone())
+        self.markdown.get(key).map(|(_, m, _)| m.clone())
     }
 
     pub fn items_shown(&self, cx: &gpui::App) -> Vec<ItemShown> {

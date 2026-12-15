@@ -261,7 +261,7 @@ impl ThreadPane {
         let body = match shown.item {
             Item::Posted(post) => {
                 let id: SharedString = key.clone().into();
-                let from = self.file_from(cx);
+                let from = post.from;
                 let parsed = crate::refs::parse(&self.session, self.project, from, &post.text, cx);
                 let md = parsed.render_with_refs(&id, opens_refs(cx));
                 let on_ref = opens_refs(cx);
@@ -350,10 +350,10 @@ impl ThreadPane {
                 };
                 crate::thread::hovered(block, hover, &self.copied, cx)
             }
-            Item::Message { at, text } => {
+            Item::Message { at, text, from } => {
                 let id: SharedString = format!("message-{key}").into();
                 let on_ref = opens_refs(cx);
-                let parsed = self.markdown(&key, &text, cx).clone();
+                let parsed = self.markdown(&key, &text, from, cx).clone();
                 let md = parsed.render_with_refs(&id, on_ref.clone());
                 let thumbs = crate::chat::thumbs::strip(
                     &self.session,

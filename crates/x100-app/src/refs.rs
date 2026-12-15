@@ -76,13 +76,6 @@ pub fn parse_document(
     .unwrap_or_else(|| Markdown::parse(body))
 }
 
-pub fn from_key(key: Option<&ThreadKey>) -> x100_proto::FileFrom {
-    match key {
-        Some(key) => x100_proto::FileFrom::Worktree { agent: key.agent },
-        None => x100_proto::FileFrom::Main,
-    }
-}
-
 pub fn named(p: &ProjectState, found: Ref) -> Option<Named> {
     let link = |name: String| Named {
         name,

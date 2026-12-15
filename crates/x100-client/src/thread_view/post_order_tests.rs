@@ -46,6 +46,7 @@ fn said(after: Seq, at: Timestamp, text: &str) -> Shown {
         after,
         key: format!("run:{text}"),
         item: Item::Message {
+            from: FileFrom::Main,
             at,
             text: text.into(),
         },

@@ -185,7 +185,7 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool, from:
     let w = c.width;
     let open = t.is_open(&shown.key);
     match &shown.item {
-        Item::Message { at, text } => said(
+        Item::Message { at, text, .. } => said(
             page,
             c,
             from,
