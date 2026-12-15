@@ -177,6 +177,9 @@ pub fn daemon_log(
         harnesses: Vec::new(),
         cap: 16,
         passed_over: Vec::new(),
+        reach: x100_core::machine::Reach::Here,
+        risk_floor: x100_core::action::Risk::Low,
+        health: None,
     })];
     events.extend(
         all_settings(settings)

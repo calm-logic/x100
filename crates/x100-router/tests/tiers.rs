@@ -46,6 +46,9 @@ fn daemon_offering(claude: Vec<ModelOffer>) -> DaemonState {
             harnesses: vec![CLAUDE, CODEX],
             cap: 8,
             passed_over: Vec::new(),
+            reach: x100_core::machine::Reach::Here,
+            risk_floor: x100_core::action::Risk::Low,
+            health: None,
         }),
         DaemonEvent::HarnessAdded(harness(CLAUDE, HarnessKind::ClaudeCode, claude)),
         DaemonEvent::HarnessAdded(harness(

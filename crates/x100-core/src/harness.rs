@@ -2,9 +2,11 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::action::Risk;
 use crate::decision::DecisionProvider;
 use crate::effort::Effort;
 use crate::id::{ActionId, AgentId, CredentialRef, HarnessId, MachineId, OneOffCallId, TaskId};
+use crate::machine::{MachineHealth, Reach};
 use crate::money::Price;
 use crate::time::Timestamp;
 
@@ -205,6 +207,10 @@ pub struct Machine {
     pub harnesses: Vec<HarnessId>,
     pub cap: u32,
     pub passed_over: Vec<PassedOver>,
+    pub reach: Reach,
+    pub risk_floor: Risk,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub health: Option<MachineHealth>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

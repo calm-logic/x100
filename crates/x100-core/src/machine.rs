@@ -140,6 +140,49 @@ pub enum Reach {
     },
 }
 
+impl Reach {
+    pub fn is_here(&self) -> bool {
+        matches!(self, Reach::Here)
+    }
+
+    pub fn shares_address_with(&self, other: &Reach) -> bool {
+        match (self, other) {
+            (
+                Reach::Ssh { host, port, .. },
+                Reach::Ssh {
+                    host: other_host,
+                    port: other_port,
+                    ..
+                },
+            ) => {
+                let number = |port: &Option<NonZeroU16>| port.map_or(22, NonZeroU16::get);
+                host.0.eq_ignore_ascii_case(&other_host.0) && number(port) == number(other_port)
+            }
+            (Reach::Here, Reach::Here) => true,
+            _ => false,
+        }
+    }
+}
+
+pub fn is_machine_name(text: &str) -> bool {
+    is_plain_word(text, 64)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MachineHealth {
+    Reachable {
+        system: String,
+        architecture: String,
+        user: String,
+    },
+    Unreachable {
+        why: String,
+    },
+    HostKeyChanged,
+    NoKeyAccepted,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

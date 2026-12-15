@@ -571,8 +571,8 @@ impl ProjectState {
             } => self.branch_updated(*branch, head, *status, ch),
             P::CommitRecorded(c) => self.commit_recorded(c, ch),
             P::EnvironmentAdded(env) => self.environment_added(s, env, ch),
-            P::EnvironmentUpdated(env) => self.environment_updated(env, ch),
-            P::EnvironmentRemoved { environment } => self.environment_removed(*environment, ch),
+            P::EnvironmentUpdated(env) => self.environment_updated(s, env, ch),
+            P::EnvironmentRemoved { environment } => self.environment_removed(s, *environment, ch),
             P::EnvironmentHttpConfigured {
                 environment,
                 capability,

@@ -151,7 +151,7 @@ pub fn discover_with_refresh(
     }
     let mut ids: Vec<HarnessId> = found.keys().copied().collect();
     ids.sort();
-    let machine = match log.with_state(|s| s.machines().next().cloned()) {
+    let machine = match log.with_state(|s| s.here().cloned()) {
         Some(m) => {
             if m.harnesses != ids || m.passed_over != passed_over {
                 events.push((
@@ -175,6 +175,9 @@ pub fn discover_with_refresh(
                     harnesses: ids,
                     cap: 16,
                     passed_over,
+                    reach: x100_core::machine::Reach::Here,
+                    risk_floor: x100_core::action::Risk::Low,
+                    health: None,
                 }),
             ));
             id

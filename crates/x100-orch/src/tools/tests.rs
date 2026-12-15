@@ -1694,6 +1694,19 @@ fn first_class_codebases_environments_evidence_and_vault_scopes() {
             "{why}"
         );
     }
+    let on_a_machine = ToolCall::UpsertEnvironment {
+        id: None,
+        name: "mac".into(),
+        kind: EnvironmentKind::Machine {
+            machine: x100_core::id::MachineId::from_u128(70),
+            workdir: ".".into(),
+        },
+        purpose: EnvironmentPurpose::Development,
+        url: None,
+        status: EnvironmentStatus::Active,
+    };
+    let why = s.refused(s.f.lead, &on_a_machine);
+    assert!(why.contains("only the builder"), "{why}");
     s.state = s.folds(s.f.lead, &add_env);
     let env_id = s
         .state

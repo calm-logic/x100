@@ -101,6 +101,7 @@ impl ProjectState {
         if self.environments.contains_key(&env.id) {
             return Err((Some(Record::Environment(env.id)), Corrupt::Duplicate));
         }
+        self.may_set_machine_environment(s, env)?;
         let mut env = env.clone();
         if let Some(http) = &mut env.http {
             if s.by != crate::party::Actor::Builder {
@@ -121,11 +122,39 @@ impl ProjectState {
         Ok(())
     }
 
+    fn may_set_machine_environment(&self, s: Stamp, env: &Environment) -> Result<(), Fail> {
+        let record = Some(Record::Environment(env.id));
+        let was = self.environment(env.id).and_then(Environment::machine);
+        if env.machine().is_none() && was.is_none() {
+            return Ok(());
+        }
+        if s.by != crate::party::Actor::Builder {
+            return Err((record, Corrupt::MachineGrant));
+        }
+        if env.http.is_some() || self.environment(env.id).is_some_and(|e| e.http.is_some()) {
+            return Err((record, Corrupt::NoRemoteHttp));
+        }
+        if !crate::machine::is_machine_name(&env.name) {
+            return Err((record, Corrupt::MachineName(env.name.clone())));
+        }
+        let taken = |other: &&Environment| {
+            other.id != env.id
+                && other.machine().is_some()
+                && other.name.eq_ignore_ascii_case(&env.name)
+        };
+        match self.environments.values().find(taken) {
+            Some(other) => Err((record, Corrupt::EnvironmentNameTaken(other.name.clone()))),
+            None => Ok(()),
+        }
+    }
+
     pub(super) fn environment_updated(
         &mut self,
+        s: Stamp,
         env: &Environment,
         ch: &mut Ch,
     ) -> Result<(), Fail> {
+        self.may_set_machine_environment(s, env)?;
         let mut next = env.clone();
         next.http = self.environment(env.id).and_then(|old| old.http.clone());
         self.environments.insert(env.id, next);
@@ -152,6 +181,9 @@ impl ProjectState {
             .environments
             .get_mut(&id)
             .ok_or(unknown(Record::Environment(id)))?;
+        if env.machine().is_some() {
+            return Err((Some(Record::Environment(id)), Corrupt::NoRemoteHttp));
+        }
         env.http = capability.map(|config| crate::environment::http::ConfiguredHttp {
             revision: s.seq,
             config: config.clone(),
@@ -247,9 +279,17 @@ impl ProjectState {
 
     pub(super) fn environment_removed(
         &mut self,
+        s: Stamp,
         id: EnvironmentId,
         ch: &mut Ch,
     ) -> Result<(), Fail> {
+        let granted = self
+            .environment(id)
+            .and_then(Environment::machine)
+            .is_some();
+        if granted && s.by != crate::party::Actor::Builder {
+            return Err((Some(Record::Environment(id)), Corrupt::MachineGrant));
+        }
         self.environments
             .remove(&id)
             .ok_or(unknown(Record::Environment(id)))?;

@@ -358,6 +358,7 @@ impl PreviewView {
                                 .children(self.environments.iter().enumerate().map(|(n, env)| {
                                     let kind = match &env.kind {
                                         EnvironmentKind::Local { .. } => "Local",
+                                        EnvironmentKind::Machine { .. } => "Machine",
                                         EnvironmentKind::Homebox { .. } => "Homebox",
                                     };
                                     div()

@@ -190,6 +190,24 @@ pub enum Corrupt {
     AfterMergeRunning,
     #[error("no after-merge run is under way")]
     AfterMergeNotRunning,
+    #[error("a machine is called {0:?} already")]
+    MachineNameTaken(String),
+    #[error("{0:?} is not a machine name: use letters, digits, dots, dashes and underscores")]
+    MachineName(String),
+    #[error("the machine {0:?} is at that address already")]
+    MachineAddressTaken(String),
+    #[error("this machine runs x100 itself, so that does not apply to it")]
+    MachineIsHere,
+    #[error("harnesses run only on the machine that runs x100")]
+    MachineIsRemote,
+    #[error("only the builder lets a project use a machine")]
+    MachineGrant,
+    #[error("the project has an environment called {0:?} already")]
+    EnvironmentNameTaken(String),
+    #[error("an environment on another machine has no HTTP capability yet")]
+    NoRemoteHttp,
+    #[error("nothing changed")]
+    NoChange,
     #[error("the name {0:?} is the project lead's")]
     LeadsName(String),
 }

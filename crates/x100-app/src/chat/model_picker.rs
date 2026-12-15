@@ -744,6 +744,9 @@ mod tests {
             harnesses: vec![claude, codex],
             cap: 8,
             passed_over: Vec::new(),
+            reach: x100_core::machine::Reach::Here,
+            risk_floor: x100_core::action::Risk::Low,
+            health: None,
         }));
 
         let mut project = ProjectState::default();
@@ -858,6 +861,9 @@ mod tests {
             harnesses: vec![agy],
             cap: 8,
             passed_over: Vec::new(),
+            reach: x100_core::machine::Reach::Here,
+            risk_floor: x100_core::action::Risk::Low,
+            health: None,
         }));
 
         let cat = ModelCatalog::read(&daemon, None);

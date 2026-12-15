@@ -15,6 +15,10 @@ pub enum EnvironmentKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         workdir: Option<PathBuf>,
     },
+    Machine {
+        machine: MachineId,
+        workdir: String,
+    },
     Homebox {
         instance: String,
         project_id: String,
@@ -57,9 +61,22 @@ pub struct Environment {
 
 impl Environment {
     pub fn http_available_on(&self, executor: MachineId) -> bool {
-        matches!(
-            self.status,
-            EnvironmentStatus::Active | EnvironmentStatus::Deploying
-        ) && !matches!(&self.kind, EnvironmentKind::Local { machine: Some(machine), .. } if *machine != executor)
+        let reaches = match &self.kind {
+            EnvironmentKind::Local { machine, .. } => machine.is_none_or(|m| m == executor),
+            EnvironmentKind::Machine { .. } => false,
+            EnvironmentKind::Homebox { .. } => true,
+        };
+        reaches
+            && matches!(
+                self.status,
+                EnvironmentStatus::Active | EnvironmentStatus::Deploying
+            )
+    }
+
+    pub fn machine(&self) -> Option<(MachineId, &str)> {
+        match &self.kind {
+            EnvironmentKind::Machine { machine, workdir } => Some((*machine, workdir)),
+            _ => None,
+        }
     }
 }
