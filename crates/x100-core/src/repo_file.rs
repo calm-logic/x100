@@ -7,6 +7,7 @@ pub const CREDENTIAL_REFUSAL: &str = "x100 does not show credential files";
 pub const TEXT_PAGE: u64 = 2 * 1024 * 1024;
 pub const IMAGE_CAP: u64 = 25 * 1024 * 1024;
 pub const PDF_CAP: u64 = 50 * 1024 * 1024;
+pub const VIDEO_CAP: u64 = 50 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -18,6 +19,7 @@ pub enum FileKind {
     Html,
     Image,
     Pdf,
+    Video,
     Other,
 }
 
@@ -31,12 +33,17 @@ impl FileKind {
             | FileKind::Html => TEXT_PAGE,
             FileKind::Image => IMAGE_CAP,
             FileKind::Pdf => PDF_CAP,
+            FileKind::Video => VIDEO_CAP,
             FileKind::Other => 0,
         }
     }
 
     pub fn paged(self) -> bool {
         self.cap() == TEXT_PAGE
+    }
+
+    pub fn is_media(self) -> bool {
+        matches!(self, FileKind::Image | FileKind::Pdf | FileKind::Video)
     }
 }
 
@@ -83,6 +90,32 @@ pub fn sniff(name: &str, head: &[u8]) -> Sniffed {
         };
     }
     let extension = extension(name);
+    if head.len() >= 8 && &head[4..8] == b"ftyp" {
+        return Sniffed {
+            kind: FileKind::Video,
+            media_type: if extension == "mov" {
+                "video/quicktime"
+            } else {
+                "video/mp4"
+            },
+        };
+    }
+    if head.starts_with(b"\x1a\x45\xdf\xa3") {
+        return Sniffed {
+            kind: FileKind::Video,
+            media_type: if extension == "mkv" {
+                "video/x-matroska"
+            } else {
+                "video/webm"
+            },
+        };
+    }
+    if extension == "ogv" && head.starts_with(b"OggS") {
+        return Sniffed {
+            kind: FileKind::Video,
+            media_type: "video/ogg",
+        };
+    }
     let text = looks_like_text(head);
     if let Some((_, kind, media_type)) = BY_EXTENSION
         .iter()
@@ -115,6 +148,14 @@ pub fn sniff(name: &str, head: &[u8]) -> Sniffed {
 
 pub fn named_image(name: &str) -> bool {
     ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp"].contains(&extension(name).as_str())
+}
+
+pub fn named_video(name: &str) -> bool {
+    ["mp4", "m4v", "mov", "webm", "mkv", "ogv"].contains(&extension(name).as_str())
+}
+
+pub fn named_media(name: &str) -> bool {
+    named_image(name) || named_video(name) || extension(name) == "pdf"
 }
 
 fn extension(name: &str) -> String {
@@ -263,6 +304,21 @@ mod tests {
         assert!(FileKind::Csv.paged() && !FileKind::Pdf.paged());
         assert!(named_image("docs/Shot.PNG") && named_image("a/logo.svg"));
         assert!(!named_image("main.rs") && !named_image(".png"));
+        assert_eq!(
+            sniff("clip.mp4", b"\0\0\0\x18ftypisom").kind,
+            FileKind::Video
+        );
+        assert_eq!(
+            sniff("clip.mov", b"\0\0\0\x14ftypqt  ").media_type,
+            "video/quicktime"
+        );
+        assert_eq!(
+            sniff("clip.webm", b"\x1a\x45\xdf\xa3\x9f").media_type,
+            "video/webm"
+        );
+        assert_eq!(sniff("clip.ogv", b"OggS\0\x02").media_type, "video/ogg");
+        assert!(named_video("demo.MP4") && named_media("demo.webm") && named_media("manual.pdf"));
+        assert!(!named_media("src/main.rs"));
     }
 
     #[test]

@@ -3,10 +3,11 @@ pub mod picture;
 pub mod reveal;
 pub mod table;
 pub mod text;
+pub mod video;
 pub mod web;
 
 use gpui::{
-    AnyElement, ClipboardItem, Context, Entity, ObjectFit, SharedString, Task, Window, div, img,
+    AnyElement, ClipboardItem, Context, Entity, EventEmitter, SharedString, Task, Window, div,
     prelude::*,
 };
 use x100_client::file_links::{self, origin};
@@ -18,9 +19,9 @@ use crate::markdown::Markdown;
 use crate::session::Session;
 use crate::zoom::px;
 use crate::{theme, widgets, words};
-use picture::Picture;
 use reveal::Way;
 
+#[derive(Clone)]
 pub struct Loaded {
     pub path: String,
     pub absolute: Option<String>,
@@ -32,12 +33,16 @@ pub struct Loaded {
     pub next: Option<u64>,
 }
 
+pub enum FileEvent {
+    PromoteMedia(Loaded),
+}
+
+impl EventEmitter<FileEvent> for FileView {}
+
 pub enum Body {
     Text(Entity<text::TextView>),
     Markdown(Markdown, Entity<text::TextView>),
-    Image(Picture),
     Table(Entity<table::TableView>),
-    Pdf(Entity<pdf::PdfView>),
     Html(Entity<web::WebPage>, Entity<text::TextView>),
     Card,
     Failed(String),
@@ -159,6 +164,10 @@ impl FileView {
                 }
             }
         };
+        if loaded.kind.is_media() {
+            cx.emit(FileEvent::PromoteMedia(loaded));
+            return;
+        }
         let body = self.body_of(&loaded, cx);
         self.state = State::Ready(loaded, body);
     }
@@ -184,23 +193,7 @@ impl FileView {
                 cx.observe(&page, |_, _, cx| cx.notify()).detach();
                 Body::Html(page, source(cx, None))
             }
-            FileKind::Image if loaded.data.is_empty() => Body::Card,
-            FileKind::Image => {
-                match picture::decode(&loaded.path, &loaded.media_type, &loaded.data) {
-                    Ok(p) => Body::Image(p),
-                    Err(e) => Body::Failed(e),
-                }
-            }
-            FileKind::Pdf if loaded.data.is_empty() => Body::Card,
-            FileKind::Pdf => {
-                let (session, name, data) = (
-                    self.session.clone(),
-                    loaded.path.clone(),
-                    loaded.data.clone(),
-                );
-                Body::Pdf(cx.new(|cx| pdf::PdfView::new(session, name, data, cx)))
-            }
-            FileKind::Other => Body::Card,
+            FileKind::Image | FileKind::Pdf | FileKind::Video | FileKind::Other => Body::Card,
         }
     }
 
@@ -452,26 +445,7 @@ impl FileView {
                 .text_color(theme::body())
                 .child(md.render(&SharedString::from("file-md")))
                 .into_any_element(),
-            Body::Image(picture) => {
-                let (session, picture) = (self.session.clone(), picture.clone());
-                div()
-                    .id("file-image")
-                    .debug_selector(|| "file-image".into())
-                    .size_full()
-                    .p(px(16.))
-                    .cursor_pointer()
-                    .child(
-                        img(picture.image.clone())
-                            .size_full()
-                            .object_fit(ObjectFit::Contain),
-                    )
-                    .on_click(move |_, window, cx| {
-                        crate::lightbox::open(&session, vec![picture.clone()], 0, window, cx)
-                    })
-                    .into_any_element()
-            }
             Body::Table(view) => view.clone().into_any_element(),
-            Body::Pdf(view) => view.clone().into_any_element(),
             Body::Html(_, source) if self.source => source.clone().into_any_element(),
             Body::Html(page, source) => web::shown(page, source, cx),
             Body::Card if loaded.kind == FileKind::Other => Self::card(loaded, None),

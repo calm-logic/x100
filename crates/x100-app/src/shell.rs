@@ -59,6 +59,7 @@ pub struct Shell {
     resizing_chat: Rc<Cell<bool>>,
     body_bounds: Rc<RefCell<Bounds<Pixels>>>,
     title: String,
+    focused_lightbox: Option<gpui::EntityId>,
     _subscription: Subscription,
 }
 
@@ -107,6 +108,7 @@ impl Shell {
             resizing_chat: Rc::new(Cell::new(false)),
             body_bounds: Rc::new(RefCell::new(Bounds::default())),
             title: String::new(),
+            focused_lightbox: None,
             _subscription: subscription,
         }
     }
@@ -335,7 +337,15 @@ impl Render for Shell {
             });
         }
 
-        let lightbox_open = self.session.read(cx).lightbox().is_some();
+        let lightbox = self.session.read(cx).lightbox();
+        let lightbox_id = lightbox.as_ref().map(Entity::entity_id);
+        if lightbox_id != self.focused_lightbox {
+            if let Some(lb) = &lightbox {
+                window.focus(&lb.read(cx).focus(), cx);
+            }
+            self.focused_lightbox = lightbox_id;
+        }
+        let lightbox_open = lightbox.is_some();
         let drawn = selected
             .filter(|_| self.started && !settings_open && !choosing_project && !lightbox_open);
         if drawn != self.drawn {
@@ -589,9 +599,7 @@ impl Render for Shell {
                 )
                 .when_some(modal, |d, modal| d.child(modal))
                 .when_some(picker, |d, picker| d.child(picker))
-                .when_some(self.session.read(cx).lightbox(), |d, lightbox| {
-                    d.child(lightbox)
-                }),
+                .when_some(lightbox, |d, lightbox| d.child(lightbox)),
         )
     }
 }

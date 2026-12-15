@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use x100_core::comment::{Said, Target};
 use x100_core::control::StopTarget;
@@ -461,6 +461,7 @@ pub enum What {
         media_type: String,
         how: String,
         comments: usize,
+        evidence: Option<AttachedEvidence>,
     },
     Report {
         failed: bool,
@@ -555,6 +556,23 @@ impl Thread {
                 (f.file.name.clone(), about, Vec::new(), false)
             }
         };
+        let recorded_files: HashSet<FileId> = said
+            .iter()
+            .filter_map(|e| match e.said {
+                Said::Evidence { file, .. } => Some(file),
+                _ => None,
+            })
+            .collect();
+        let mut evidence_by_file: HashMap<FileId, AttachedEvidence> = HashMap::new();
+        for e in said {
+            if let Said::EvidenceItem { evidence, .. } = &e.said
+                && let Some(attached) = attached_evidence(p, *evidence)
+                && let Some(fid) = attached.file.as_ref().map(|f| f.id)
+                && recorded_files.contains(&fid)
+            {
+                evidence_by_file.entry(fid).or_insert(attached);
+            }
+        }
         for e in said {
             let (who_, what) = match &e.said {
                 Said::Comment(c) => (
@@ -592,6 +610,7 @@ impl Thread {
                             media_type: f.file.media_type.clone(),
                             how: f.file.evidence.as_ref().map(recorded).unwrap_or_default(),
                             comments: f.thread.iter().filter(|e| e.comment().is_some()).count(),
+                            evidence: evidence_by_file.remove(file),
                         },
                     )
                 }
@@ -599,6 +618,13 @@ impl Thread {
                     let Some(attached) = attached_evidence(p, *evidence) else {
                         continue;
                     };
+                    if attached
+                        .file
+                        .as_ref()
+                        .is_some_and(|f| recorded_files.contains(&f.id))
+                    {
+                        continue;
+                    }
                     (
                         who(p, *by),
                         What::Comment {

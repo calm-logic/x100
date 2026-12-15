@@ -32,6 +32,44 @@ impl FileTarget {
             FileTarget::Upload { .. } => None,
         }
     }
+
+    pub fn display_name(
+        &self,
+        session: &gpui::Entity<crate::session::Session>,
+        cx: &gpui::App,
+    ) -> String {
+        match self {
+            FileTarget::Repo { found, .. } => found.path.clone(),
+            FileTarget::Upload { project, file } => session
+                .read(cx)
+                .project(*project, |p, _| p.file(*file).map(|f| f.file.name.clone()))
+                .flatten()
+                .unwrap_or_else(|| "file".into()),
+        }
+    }
+
+    pub fn is_media(
+        &self,
+        session: &gpui::Entity<crate::session::Session>,
+        cx: &gpui::App,
+    ) -> bool {
+        match self {
+            FileTarget::Repo { found, .. } => x100_core::repo_file::named_media(&found.path),
+            FileTarget::Upload { project, file } => session
+                .read(cx)
+                .project(*project, |p, _| {
+                    p.file(*file).map(|f| {
+                        let m = f.file.media_type.as_str();
+                        m.starts_with("image/")
+                            || m.starts_with("video/")
+                            || m == "application/pdf"
+                            || x100_core::repo_file::named_media(&f.file.name)
+                    })
+                })
+                .flatten()
+                .unwrap_or(false),
+        }
+    }
 }
 
 type Asked = (ProjectId, FileFrom, String);

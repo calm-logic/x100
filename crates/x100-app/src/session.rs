@@ -55,6 +55,7 @@ enum Preview {
     Ready {
         image: Arc<Image>,
         still: Option<Arc<RenderImage>>,
+        picture: Option<crate::viewer::picture::Picture>,
     },
     Failed,
 }
@@ -464,23 +465,13 @@ impl Session {
         }
         self.previews.insert(file, Preview::Loading);
         let client = self.client.clone();
+        let media = media_type.to_owned();
         cx.spawn(async move |this, cx| {
             let preview = match client.read_file(project, file).await {
                 Ok((_, bytes)) => {
-                    let (still, bytes) = cx
-                        .background_executor()
-                        .spawn(async move {
-                            let still = (format == ImageFormat::Gif)
-                                .then(|| first_frame(&bytes))
-                                .flatten()
-                                .map(Arc::new);
-                            (still, bytes)
-                        })
-                        .await;
-                    Preview::Ready {
-                        image: Arc::new(Image::from_bytes(format, bytes)),
-                        still,
-                    }
+                    cx.background_executor()
+                        .spawn(async move { build_preview(format, &media, bytes) })
+                        .await
                 }
                 Err(e) => {
                     log::warn!("could not read {file} for a preview: {e}");
@@ -565,15 +556,47 @@ impl Session {
         }
     }
 
+    pub fn preview_picture(
+        &self,
+        file: FileId,
+        name: String,
+    ) -> Option<crate::viewer::picture::Picture> {
+        match self.previews.get(&file) {
+            Some(Preview::Ready {
+                picture: Some(picture),
+                ..
+            }) => {
+                let mut out = picture.clone();
+                out.name = name;
+                Some(out)
+            }
+            _ => None,
+        }
+    }
+
     pub fn keep_image(&mut self, file: FileId, media_type: &str, bytes: &[u8]) {
         if let Some(format) = image_format(media_type) {
-            let still = (format == ImageFormat::Gif)
-                .then(|| first_frame(bytes))
-                .flatten()
-                .map(Arc::new);
-            let image = Arc::new(Image::from_bytes(format, bytes.to_vec()));
-            self.previews.insert(file, Preview::Ready { image, still });
+            self.previews
+                .insert(file, build_preview(format, media_type, bytes.to_vec()));
         }
+    }
+}
+
+fn build_preview(format: ImageFormat, media_type: &str, bytes: Vec<u8>) -> Preview {
+    let still = (format == ImageFormat::Gif)
+        .then(|| first_frame(&bytes))
+        .flatten()
+        .map(Arc::new);
+    let image = Arc::new(Image::from_bytes(format, bytes.clone()));
+    let picture = if format == ImageFormat::Gif {
+        crate::viewer::picture::gif("", &bytes, Some(image.clone())).ok()
+    } else {
+        crate::viewer::picture::decode("", media_type, &bytes).ok()
+    };
+    Preview::Ready {
+        image,
+        still,
+        picture,
     }
 }
 

@@ -81,7 +81,9 @@ pub fn strip(
             .h(px(72.))
             .rounded(px(8.))
             .overflow_hidden()
-            .bg(gpui::rgb(0x0a0a0b));
+            .bg(gpui::rgb(0x0a0a0b))
+            .border_1()
+            .border_color(gpui::rgba(0xffffff14));
         let Some(picture) = picture else {
             return frame.into_any_element();
         };
@@ -93,6 +95,7 @@ pub fn strip(
         frame
             .debug_selector(move || selector.clone())
             .cursor_pointer()
+            .hover(|s| s.border_color(gpui::rgba(0xffffff40)))
             .child(
                 img(picture.image.clone())
                     .size_full()

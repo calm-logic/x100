@@ -219,4 +219,13 @@ fn a_recorded_page_shows_in_files_as_evidence_of_its_task() {
         list.contains(&shot.center()) && bounds(&mut vcx, "thread-message").is_some(),
         "{list:?} {shot:?}"
     );
+    let session = vcx.read(|cx| window.read(cx).unwrap().session().clone());
+    click(&mut vcx, rec_sel);
+    assert!(
+        vcx.read(|cx| session.read(cx).lightbox()).is_some(),
+        "clicking an inline recording opens the fullscreen lightbox"
+    );
+    assert!(bounds(&mut vcx, "lightbox").is_some());
+    click(&mut vcx, "lightbox-close");
+    assert!(vcx.read(|cx| session.read(cx).lightbox()).is_none());
 }

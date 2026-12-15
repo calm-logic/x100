@@ -1112,3 +1112,50 @@ fn every_field_belongs_to_one_column() {
         assert!(f.column().fields().contains(&f));
     }
 }
+
+#[test]
+fn a_recording_with_an_evidence_item_is_shown_once_not_duplicated_as_a_comment() {
+    let mut log = every_status();
+    let ev = x100_core::id::EvidenceId::from_u128(999);
+    log.push(ProjectEvent::EvidenceRecorded(
+        x100_core::evidence::EvidenceItem {
+            id: ev,
+            task: FORM,
+            comment: None,
+            by: Party::Agent(TECH),
+            captured_on: x100_core::id::EnvironmentId::from_u128(1),
+            kind: x100_core::evidence::EvidenceKind::BrowserRecording {
+                of: "http://127.0.0.1:40657/".into(),
+                steps: vec![],
+            },
+            summary: "Recorded http://127.0.0.1:40657/ (12 frames)".into(),
+            file: Some(RECORDING),
+        },
+    ));
+    let thread = Thread::read(&log.state, Target::Task(FORM)).expect("the task");
+    let recordings: Vec<_> = thread
+        .entries
+        .iter()
+        .filter_map(|e| match &e.what {
+            What::Recording { file, evidence, .. } => Some((*file, evidence.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(recordings.len(), 1);
+    assert_eq!(recordings[0].0, RECORDING);
+    assert_eq!(
+        recordings[0].1.as_ref().map(|e| e.summary.as_str()),
+        Some("Recorded http://127.0.0.1:40657/ (12 frames)")
+    );
+    let empty_evidence_comments = thread
+        .entries
+        .iter()
+        .filter(|e| {
+            matches!(
+                &e.what,
+                What::Comment { body, evidence, .. } if body.is_empty() && !evidence.is_empty()
+            )
+        })
+        .count();
+    assert_eq!(empty_evidence_comments, 0);
+}

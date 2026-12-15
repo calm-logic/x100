@@ -1955,14 +1955,18 @@ shared thread for evidence recordings, or the file's own thread for non-evidence
   material), directly or after symlink resolution, is refused with `"x100 does not show credential files"`. Types
   are sniffed from magic bytes and extension (`repo_file::sniff`) into `FileKind`: text, Markdown, CSV, TSV and
   HTML are read in 2 MiB pages (`TEXT_PAGE`, with `offset` and `next`); images up to 25 MiB (`IMAGE_CAP`); PDFs
-  up to 50 MiB (`PDF_CAP`); `Other` returns metadata with 0 bytes so binary files never dump bytes.
+  and videos up to 50 MiB (`PDF_CAP`, `VIDEO_CAP`); `Other` returns metadata with 0 bytes so binary files never
+  dump bytes.
 - **Client links and preview modules.** `x100-client::file_links` finds Markdown file links, bare paths,
   `path:line` and `path:line:col`, and `x100-client::table` parses CSV and TSV with `csv` 1 (Unlicense OR MIT) for
   both clients. In the desktop app, `found.rs` batches `files.find`, `chat/thumbs.rs` renders inline thumbnails for
-  image links and attachments, `lightbox.rs` provides the full-window zoomable/pannable image lightbox, and one
-  `viewer::FileView` delegates to one module per type under `x100-app/src/viewer/` (`text.rs`, `picture.rs`,
-  `table.rs`, `pdf.rs`, `web.rs`, `reveal.rs`). In the terminal interface, `x100-tui/src/files.rs` and
-  `views/file.rs` handle link selection, text/Markdown/CSV previews and system-app opening.
+  image links and attachments, one fullscreen `lightbox.rs` handles all media previews (static images, galleries,
+  animated GIFs, rendered PDF pages via `viewer/pdf.rs`, and embedded HTML5 video playback via `viewer/video.rs`
+  with a loopback byte-range server and `x100-preview`), and `viewer::FileView` delegates non-media previews to
+  one module per type under `x100-app/src/viewer/` (`text.rs`, `table.rs`, `web.rs`, `reveal.rs`), promoting
+  sniffed media files to `lightbox.rs` via `FileEvent::PromoteMedia`. In the terminal interface,
+  `x100-tui/src/files.rs` and `views/file.rs` handle link selection, text/Markdown/CSV previews and system-app
+  opening.
 - **Chosen crates (all allowed by `deny.toml`, pure Rust, no prebuilt native libraries).**
   `syntect` 5.3 (MIT, `default-features = false`, `regex-fancy` pure-Rust regex) for syntax highlighting;
   `hayro` 0.10 (Apache-2.0 OR MIT) for pure-Rust PDF page rendering; `resvg` 0.46 (Apache-2.0 OR MIT, already in

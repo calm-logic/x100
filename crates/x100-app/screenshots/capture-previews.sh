@@ -161,6 +161,7 @@ shot previews-csv
 click 303 586
 sleep 1.0
 shot previews-pdf
+drive key Escape sleep 0.2
 
 click 295 615
 sleep 0.5

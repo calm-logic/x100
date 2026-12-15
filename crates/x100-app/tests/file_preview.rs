@@ -42,6 +42,27 @@ fn png(r: u8, g: u8, b: u8) -> Vec<u8> {
     out
 }
 
+fn gif() -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut encoder = image::codecs::gif::GifEncoder::new(&mut out);
+    encoder
+        .encode_frame(image::Frame::new(image::RgbaImage::from_pixel(
+            32,
+            24,
+            image::Rgba([40, 180, 120, 255]),
+        )))
+        .unwrap();
+    drop(encoder);
+    out
+}
+
+fn mp4_stub() -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isommp41");
+    out.extend_from_slice(&[0u8; 32]);
+    out
+}
+
 pub const SAID: &str = "src/main.rs:3 prints it. The shots are docs/one.png and \
      docs/two.png; the rows are in data/rows.csv, the notes in docs/guide.md, the manual in \
      docs/manual.pdf, the page in web/index.html and the build in blob.bin. src/gone.rs is not \
@@ -55,6 +76,8 @@ pub fn opened() -> Open {
     for (path, bytes) in [
         ("docs/one.png", png(40, 120, 200)),
         ("docs/two.png", png(200, 90, 40)),
+        ("docs/demo.gif", gif()),
+        ("docs/demo.mp4", mp4_stub()),
         ("docs/manual.pdf", SAMPLE_PDF.to_vec()),
         ("blob.bin", vec![0, 1, 2, 3, 255, 254]),
     ] {
@@ -148,7 +171,7 @@ impl Open {
             .expect("a file is shown beside the chat")
     }
 
-    pub fn show(&mut self, path: &str) -> Entity<FileView> {
+    pub fn push_file(&mut self, path: &str) {
         let side = self.side();
         let target = FileTarget::Repo {
             project: self.project,
@@ -159,6 +182,11 @@ impl Open {
             line: None,
         };
         side.update(&mut self.vcx, |s, cx| s.push(Entry::File(target), cx));
+        pump(&mut self.vcx);
+    }
+
+    pub fn show(&mut self, path: &str) -> Entity<FileView> {
+        self.push_file(path);
         let file = self.file();
         let drawn = file.clone();
         pump_until(&mut self.vcx, "the file is read", move |vcx| {
@@ -258,16 +286,78 @@ fn each_kind_of_file_gets_its_own_preview_and_a_credential_file_is_refused() {
     assert!(md.read_with(&o.vcx, |f, _| f.showing_source()));
     assert!(bounds(&mut o.vcx, "text-view").is_some());
 
-    let pdf = o.show("docs/manual.pdf");
-    pump_until(&mut o.vcx, "the PDF's pages are drawn", |vcx| {
-        bounds(vcx, "pdf-page-2").is_some()
-    });
-    o.vcx.read(|cx| {
-        let Some(Body::Pdf(view)) = pdf.read(cx).body() else {
-            panic!("a PDF is drawn as pages")
-        };
-        assert_eq!(view.read(cx).page_count(), Some(2));
-    });
+    let session = o.session();
+    let side = o.side();
+    let stack_before = o.vcx.read(|cx| side.read(cx).stack());
+    o.push_file("docs/manual.pdf");
+    assert_eq!(
+        o.vcx.read(|cx| side.read(cx).stack()),
+        stack_before,
+        "a PDF opens in the fullscreen lightbox, not in the side panel"
+    );
+    pump_until(
+        &mut o.vcx,
+        "the PDF opens in the fullscreen lightbox",
+        |vcx| {
+            vcx.read(|cx| {
+                session
+                    .read(cx)
+                    .lightbox()
+                    .is_some_and(|lb| lb.read(cx).is_pdf())
+            })
+        },
+    );
+    let pdf_lb = o.vcx.read(|cx| session.read(cx).lightbox()).unwrap();
+    assert_eq!(pdf_lb.read_with(&o.vcx, |l, _| l.count()), 2);
+    assert_eq!(pdf_lb.read_with(&o.vcx, |l, _| l.showing()), 0);
+    assert!(bounds(&mut o.vcx, "lightbox").is_some());
+    assert!(bounds(&mut o.vcx, "lightbox-next").is_some());
+    click(&mut o.vcx, "lightbox-next");
+    assert_eq!(pdf_lb.read_with(&o.vcx, |l, _| l.showing()), 1);
+    let fitted = pdf_lb.read_with(&o.vcx, |l, _| l.frame().unwrap());
+    click(&mut o.vcx, "lightbox-zoom-in");
+    let zoomed = pdf_lb.read_with(&o.vcx, |l, _| l.frame().unwrap());
+    assert!(zoomed.zoom > fitted.zoom, "zoom-in button zooms the PDF");
+    click(&mut o.vcx, "lightbox-close");
+    assert!(o.vcx.read(|cx| session.read(cx).lightbox()).is_none());
+
+    o.push_file("docs/demo.gif");
+    pump_until(
+        &mut o.vcx,
+        "the GIF opens in the fullscreen lightbox",
+        |vcx| {
+            vcx.read(|cx| {
+                session
+                    .read(cx)
+                    .lightbox()
+                    .is_some_and(|lb| !lb.read(cx).is_loading() && lb.read(cx).count() == 1)
+            })
+        },
+    );
+    assert!(bounds(&mut o.vcx, "lightbox").is_some());
+    o.vcx.simulate_keystrokes("escape");
+    pump(&mut o.vcx);
+    assert!(o.vcx.read(|cx| session.read(cx).lightbox()).is_none());
+
+    o.push_file("docs/demo.mp4");
+    pump_until(
+        &mut o.vcx,
+        "the video opens in the fullscreen lightbox",
+        |vcx| {
+            vcx.read(|cx| {
+                session
+                    .read(cx)
+                    .lightbox()
+                    .is_some_and(|lb| lb.read(cx).is_video())
+            })
+        },
+    );
+    assert!(
+        bounds(&mut o.vcx, "lightbox-video-fallback").is_some(),
+        "with no web view helper, the video fallback card is drawn"
+    );
+    click(&mut o.vcx, "lightbox-close");
+    assert!(o.vcx.read(|cx| session.read(cx).lightbox()).is_none());
 
     o.show("web/index.html");
     assert!(
@@ -303,6 +393,10 @@ fn a_thumbnail_opens_the_lightbox_which_zooms_at_the_pointer_pans_moves_on_and_c
         .read(|cx| session.read(cx).lightbox())
         .expect("the lightbox opens");
     assert!(bounds(&mut o.vcx, "lightbox").is_some());
+    assert!(bounds(&mut o.vcx, "lightbox-toolbar").is_some());
+    assert!(bounds(&mut o.vcx, "lightbox-close").is_some());
+    assert!(bounds(&mut o.vcx, "lightbox-next").is_some());
+    assert!(bounds(&mut o.vcx, "lightbox-prev").is_some());
     let frame = |vcx: &VisualTestContext| lightbox.read_with(vcx, |l, _| l.frame().unwrap());
     let fitted = frame(&o.vcx);
     assert!(fitted.is_fitted());

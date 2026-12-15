@@ -2,8 +2,8 @@ use std::collections::HashMap;
 
 use crate::zoom::px;
 use gpui::{
-    Context, Entity, EventEmitter, Focusable, FontWeight, ListAlignment, ListState, ObjectFit,
-    SharedString, Subscription, Task, Window, div, img, list, prelude::*,
+    Context, Entity, EventEmitter, Focusable, FontWeight, ListAlignment, ListState, SharedString,
+    Subscription, Task, Window, div, list, prelude::*,
 };
 use x100_client::Change;
 use x100_client::roadmap::{AttachedEvidence, Entry, Thread, What, Who};
@@ -325,7 +325,12 @@ impl ThreadView {
                     .map(|ev| render_evidence(&self.session, self.project, ev, cx))
                     .collect();
                 let quote = line.as_ref().map(|l| format!("On {l}")).or(answers.clone());
-                card(&e, "commented")
+                let did = if body.is_empty() && !evidence.is_empty() {
+                    "recorded evidence"
+                } else {
+                    "commented"
+                };
+                card(&e, did)
                     .children(
                         quote.map(|text| div().text_color(theme::dim()).child(select::text(text))),
                     )
@@ -414,26 +419,59 @@ impl ThreadView {
                 name,
                 media_type,
                 how,
+                evidence,
                 ..
             } => {
                 let file = *file;
-                let shot = crate::files::recording(
-                    &self.session,
-                    self.project,
-                    file,
-                    media_type,
-                    px(200.),
-                    cx,
-                );
-                card(&e, "recorded the work")
-                    .child(shot)
-                    .child(
-                        div()
-                            .text_size(px(theme::TINY))
-                            .text_color(theme::muted())
-                            .child(select::text(format!("{name} \u{b7} {how}"))),
+                let shot = if media_type.starts_with("video/") {
+                    crate::files::video_tile(&self.session, self.project, file, name, media_type)
+                } else if media_type == "image/gif" {
+                    crate::files::recording(
+                        &self.session,
+                        self.project,
+                        file,
+                        media_type,
+                        px(200.),
+                        cx,
                     )
-                    .into_any_element()
+                } else {
+                    crate::files::inline_image(
+                        &self.session,
+                        self.project,
+                        file,
+                        media_type,
+                        px(200.),
+                        cx,
+                    )
+                    .unwrap_or_else(|| {
+                        crate::files::recording(
+                            &self.session,
+                            self.project,
+                            file,
+                            media_type,
+                            px(200.),
+                            cx,
+                        )
+                    })
+                };
+                match evidence {
+                    Some(ev) => card(&e, "recorded the work")
+                        .child(evidence_box(
+                            ev,
+                            Some(shot),
+                            Some(format!("{name} \u{b7} {media_type}")),
+                        ))
+                        .into_any_element(),
+                    None => card(&e, "recorded the work")
+                        .child(shot)
+                        .child(
+                            div()
+                                .text_size(px(theme::TINY))
+                                .text_color(theme::muted())
+                                .child(select::text(format!("{name} \u{b7} {how}"))),
+                        )
+                        .into_any_element(),
+                }
             }
         };
         let hover = Hover {
@@ -477,36 +515,11 @@ fn byline(e: &Entry, did: &str) -> gpui::Div {
         )
 }
 
-fn render_evidence(
-    session: &Entity<Session>,
-    project: ProjectId,
+fn evidence_box(
     ev: &AttachedEvidence,
-    cx: &mut Context<ThreadView>,
+    media: Option<gpui::AnyElement>,
+    footer: Option<String>,
 ) -> gpui::AnyElement {
-    let media = ev.file.as_ref().and_then(|f| {
-        if f.media_type == "image/gif" {
-            Some(crate::files::recording(
-                session,
-                project,
-                f.id,
-                &f.media_type,
-                px(180.),
-                cx,
-            ))
-        } else {
-            session
-                .update(cx, |s, cx| s.image(project, f.id, &f.media_type, cx))
-                .map(|image| {
-                    div()
-                        .h(px(160.))
-                        .w_full()
-                        .rounded(px(6.))
-                        .overflow_hidden()
-                        .child(img(image).size_full().object_fit(ObjectFit::Contain))
-                        .into_any_element()
-                })
-        }
-    });
     div()
         .debug_selector(|| "comment-evidence".into())
         .flex()
@@ -548,15 +561,50 @@ fn render_evidence(
             )
         })
         .children(media)
-        .when_some(ev.file.as_ref(), |d, f| {
+        .when_some(footer, |d, line| {
             d.child(
                 div()
                     .text_size(px(theme::TINY))
                     .text_color(theme::dim())
-                    .child(select::text(format!("{} \u{b7} {}", f.name, f.media_type))),
+                    .child(select::text(line)),
             )
         })
         .into_any_element()
+}
+
+fn render_evidence(
+    session: &Entity<Session>,
+    project: ProjectId,
+    ev: &AttachedEvidence,
+    cx: &mut Context<ThreadView>,
+) -> gpui::AnyElement {
+    let media = ev.file.as_ref().and_then(|f| {
+        if f.media_type.starts_with("video/") {
+            Some(crate::files::video_tile(
+                session,
+                project,
+                f.id,
+                &f.name,
+                &f.media_type,
+            ))
+        } else if f.media_type == "image/gif" {
+            Some(crate::files::recording(
+                session,
+                project,
+                f.id,
+                &f.media_type,
+                px(180.),
+                cx,
+            ))
+        } else {
+            crate::files::inline_image(session, project, f.id, &f.media_type, px(160.), cx)
+        }
+    });
+    let footer = ev
+        .file
+        .as_ref()
+        .map(|f| format!("{} \u{b7} {}", f.name, f.media_type));
+    evidence_box(ev, media, footer)
 }
 
 impl Render for ThreadView {
@@ -576,10 +624,13 @@ impl Render for ThreadView {
                 self.session
                     .read(cx)
                     .project(self.project, |p, _| {
-                        p.file(file).map(|f| f.file.media_type.clone())
+                        p.file(file)
+                            .map(|f| (f.file.name.clone(), f.file.media_type.clone()))
                     })
                     .flatten()
-                    .map(|media| preview(&self.session, self.project, file, &media, cx))
+                    .map(|(name, media)| {
+                        preview(&self.session, self.project, file, &name, &media, cx)
+                    })
             }
             Target::Task(_) => None,
         };
@@ -762,12 +813,22 @@ fn preview(
     session: &Entity<Session>,
     project: ProjectId,
     file: FileId,
+    name: &str,
     media_type: &str,
     cx: &mut Context<ThreadView>,
 ) -> gpui::AnyElement {
-    let image = session.update(cx, |s, cx| s.image(project, file, media_type, cx));
-    match image {
-        Some(_) if media_type == "image/gif" => div()
+    if media_type.starts_with("video/") {
+        return div()
+            .flex_none()
+            .px(px(14.))
+            .pt(px(10.))
+            .child(crate::files::video_tile(
+                session, project, file, name, media_type,
+            ))
+            .into_any_element();
+    }
+    if media_type == "image/gif" {
+        return div()
             .flex_none()
             .px(px(14.))
             .pt(px(10.))
@@ -779,13 +840,14 @@ fn preview(
                 px(160.),
                 cx,
             ))
-            .into_any_element(),
-        Some(image) => div()
+            .into_any_element();
+    }
+    match crate::files::inline_image(session, project, file, media_type, px(170.), cx) {
+        Some(el) => div()
             .flex_none()
             .px(px(14.))
             .pt(px(10.))
-            .h(px(170.))
-            .child(img(image).size_full().object_fit(ObjectFit::Contain))
+            .child(el)
             .into_any_element(),
         None => div().into_any_element(),
     }

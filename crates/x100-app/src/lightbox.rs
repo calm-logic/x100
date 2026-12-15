@@ -1,18 +1,46 @@
+use std::time::Duration;
+
 use gpui::{
-    App, Context, Entity, FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, ObjectFit, PinchEvent, Pixels, Point, ScrollEvent, Size, Window, div, img, point,
+    AnyElement, App, BoxShadow, Context, CursorStyle, Entity, FocusHandle, FontWeight,
+    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, PinchEvent,
+    Pixels, Point, ScrollEvent, SharedString, Size, Stateful, Task, Window, div, hsla, img, point,
     prelude::*, size,
 };
+use x100_client::file_links;
+use x100_core::repo_file::{self, FileKind};
+use x100_proto::ReadPath;
 
+use crate::chat::icons;
+use crate::found::FileTarget;
 use crate::session::Session;
-use crate::theme;
-use crate::viewer::picture::Picture;
+use crate::viewer::picture::{self, Picture};
+use crate::viewer::reveal::{self, Way};
+use crate::viewer::video::VideoPlayer;
+use crate::viewer::{Loaded, pdf};
 use crate::zoom::px;
+use crate::{theme, words};
 
-const MARGIN: f32 = 0.92;
+const MARGIN: f32 = 0.86;
 const KEEP: f32 = 64.;
 const MAX_ZOOM: f32 = 16.;
 const STEP: f32 = 1.25;
+
+const ICON_CLOSE: &str = r#"<path d="M18 6 6 18M6 6l12 12"/>"#;
+const ICON_PREV: &str = r#"<path d="m15 18-6-6 6-6"/>"#;
+const ICON_NEXT: &str = r#"<path d="m9 18 6-6-6-6"/>"#;
+const ICON_ZOOM_OUT: &str = r#"<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M8 11h6"/>"#;
+const ICON_ZOOM_IN: &str =
+    r#"<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M11 8v6M8 11h6"/>"#;
+const ICON_FIT: &str = r#"<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>"#;
+const ICON_ACTUAL: &str = r#"<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>"#;
+const ICON_FOLDER: &str =
+    r#"<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>"#;
+const ICON_OPEN: &str =
+    r#"<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>"#;
+const ICON_IMAGE: &str = r#"<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-5-5L5 20"/>"#;
+const ICON_PDF: &str = r#"<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>"#;
+const ICON_VIDEO: &str = r#"<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 4v16M17 4v16M2 9h5M2 15h5M17 9h5M17 15h5"/>"#;
+const ICON_PLAY: &str = r#"<polygon points="7 4 20 12 7 20 7 4"/>"#;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Frame {
@@ -101,14 +129,44 @@ impl Frame {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PicturesKind {
+    Image,
+    Pdf,
+}
+
+enum Media {
+    Loading {
+        name: String,
+    },
+    Pictures {
+        items: Vec<Picture>,
+        at: usize,
+        kind: PicturesKind,
+        absolute: Option<String>,
+    },
+    Video {
+        name: String,
+        media_type: String,
+        size: u64,
+        absolute: Option<String>,
+        player: Option<Entity<VideoPlayer>>,
+    },
+    Error {
+        name: String,
+        message: String,
+        absolute: Option<String>,
+    },
+}
+
 pub struct Lightbox {
-    pictures: Vec<Picture>,
-    at: usize,
+    media: Media,
     frame: Option<Frame>,
     pointer: Point<f32>,
     drag: Option<(Point<f32>, bool)>,
     session: Entity<Session>,
     focus: FocusHandle,
+    _load: Option<Task<()>>,
 }
 
 pub fn open(
@@ -123,16 +181,59 @@ pub fn open(
     }
     let s = session.clone();
     let lightbox = cx.new(|cx| Lightbox {
-        at: at.min(pictures.len() - 1),
-        pictures,
+        media: Media::Pictures {
+            at: at.min(pictures.len() - 1),
+            items: pictures,
+            kind: PicturesKind::Image,
+            absolute: None,
+        },
         frame: None,
         pointer: point(0., 0.),
         drag: None,
         session: s,
         focus: cx.focus_handle(),
+        _load: None,
     });
     let focus = lightbox.read(cx).focus.clone();
     window.focus(&focus, cx);
+    session.update(cx, |s, cx| s.set_lightbox(Some(lightbox), cx));
+}
+
+pub fn open_target(session: &Entity<Session>, target: FileTarget, cx: &mut App) {
+    let name = target.display_name(session, cx);
+    let s = session.clone();
+    let lightbox = cx.new(|cx| {
+        let mut lb = Lightbox {
+            media: Media::Loading { name },
+            frame: None,
+            pointer: point(0., 0.),
+            drag: None,
+            session: s,
+            focus: cx.focus_handle(),
+            _load: None,
+        };
+        lb.load_target(target, cx);
+        lb
+    });
+    session.update(cx, |s, cx| s.set_lightbox(Some(lightbox), cx));
+}
+
+pub fn open_loaded(session: &Entity<Session>, loaded: Loaded, cx: &mut App) {
+    let s = session.clone();
+    let name = loaded.path.clone();
+    let lightbox = cx.new(|cx| {
+        let mut lb = Lightbox {
+            media: Media::Loading { name },
+            frame: None,
+            pointer: point(0., 0.),
+            drag: None,
+            session: s,
+            focus: cx.focus_handle(),
+            _load: None,
+        };
+        lb.decode_loaded(loaded, cx);
+        lb
+    });
     session.update(cx, |s, cx| s.set_lightbox(Some(lightbox), cx));
 }
 
@@ -140,29 +241,335 @@ fn at(p: Point<Pixels>) -> Point<f32> {
     point(f32::from(p.x), f32::from(p.y))
 }
 
+fn glass_shadow() -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        color: hsla(0., 0., 0., 0.45),
+        offset: point(px(0.), px(6.)),
+        blur_radius: px(20.),
+        spread_radius: px(0.),
+        inset: false,
+    }]
+}
+
+fn stop_mouse<E: gpui::InteractiveElement>(el: E) -> E {
+    el.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+}
+
+fn icon_base(
+    id: impl Into<gpui::ElementId>,
+    selector: &'static str,
+    tip: &'static str,
+    size_px: f32,
+) -> Stateful<gpui::Div> {
+    let tip = SharedString::from(tip);
+    stop_mouse(
+        div()
+            .id(id)
+            .debug_selector(move || selector.into())
+            .flex_none()
+            .size(px(size_px))
+            .rounded_full()
+            .cursor_pointer()
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_color(theme::text())
+            .tooltip_show_delay(Duration::from_millis(160))
+            .tooltip(move |_, cx| cx.new(|_| HoverTip(tip.clone())).into()),
+    )
+}
+
+fn control_button(
+    id: impl Into<gpui::ElementId>,
+    selector: &'static str,
+    tip: &'static str,
+    size_px: f32,
+) -> Stateful<gpui::Div> {
+    icon_base(id, selector, tip, size_px).hover(|s| s.bg(gpui::rgba(0xffffff1a)))
+}
+
+fn floating_circle(
+    id: impl Into<gpui::ElementId>,
+    selector: &'static str,
+    tip: &'static str,
+    size_px: f32,
+) -> Stateful<gpui::Div> {
+    icon_base(id, selector, tip, size_px)
+        .bg(gpui::rgba(0x18181be8))
+        .border_1()
+        .border_color(gpui::rgba(0xffffff1c))
+        .shadow(glass_shadow())
+        .hover(|s| {
+            s.bg(gpui::rgba(0x27272bf2))
+                .border_color(gpui::rgba(0xffffff33))
+        })
+}
+
+struct HoverTip(SharedString);
+
+impl Render for HoverTip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px(px(8.))
+            .py(px(4.))
+            .rounded(px(6.))
+            .bg(gpui::rgba(0x18181bf5))
+            .border_1()
+            .border_color(gpui::rgba(0xffffff1c))
+            .text_size(px(theme::TINY))
+            .text_color(theme::text())
+            .child(self.0.clone())
+    }
+}
+
 impl Lightbox {
+    pub fn focus(&self) -> FocusHandle {
+        self.focus.clone()
+    }
+
     pub fn showing(&self) -> usize {
-        self.at
+        match &self.media {
+            Media::Pictures { at, .. } => *at,
+            _ => 0,
+        }
+    }
+
+    pub fn count(&self) -> usize {
+        match &self.media {
+            Media::Pictures { items, .. } => items.len(),
+            _ => 0,
+        }
+    }
+
+    pub fn is_pdf(&self) -> bool {
+        matches!(
+            &self.media,
+            Media::Pictures {
+                kind: PicturesKind::Pdf,
+                ..
+            }
+        )
+    }
+
+    pub fn is_video(&self) -> bool {
+        matches!(&self.media, Media::Video { .. })
+    }
+
+    pub fn is_loading(&self) -> bool {
+        matches!(&self.media, Media::Loading { .. })
+    }
+
+    pub fn error(&self) -> Option<&str> {
+        match &self.media {
+            Media::Error { message, .. } => Some(message),
+            _ => None,
+        }
     }
 
     pub fn frame(&self) -> Option<Frame> {
         self.frame
     }
 
+    fn load_target(&mut self, target: FileTarget, cx: &mut Context<Self>) {
+        let client = self.session.read(cx).client().clone();
+        self._load = Some(cx.spawn(async move |this, cx| {
+            let fetched = match &target {
+                FileTarget::Repo { project, found, .. } => client
+                    .request(ReadPath {
+                        project: *project,
+                        path: found.path.clone(),
+                        from: found.from,
+                        offset: 0,
+                    })
+                    .await
+                    .map(|c| Loaded {
+                        path: c.path,
+                        absolute: Some(c.absolute),
+                        origin: String::new(),
+                        size: c.size,
+                        kind: c.kind,
+                        media_type: c.media_type,
+                        data: c.data.0,
+                        next: None,
+                    })
+                    .map_err(|e| (found.path.clone(), file_links::refusal(&e))),
+                FileTarget::Upload { project, file } => client
+                    .read_file(*project, *file)
+                    .await
+                    .map(|(file, data)| {
+                        let sniffed = repo_file::sniff(&file.name, &data);
+                        Loaded {
+                            path: file.name,
+                            absolute: None,
+                            origin: String::new(),
+                            size: file.size,
+                            kind: sniffed.kind,
+                            media_type: sniffed.media_type.into(),
+                            data,
+                            next: None,
+                        }
+                    })
+                    .map_err(|e| ("file".into(), file_links::refusal(&e))),
+            };
+            let _ = this.update(cx, |lb, cx| match fetched {
+                Ok(loaded) => lb.decode_loaded(loaded, cx),
+                Err((name, message)) => {
+                    lb.media = Media::Error {
+                        name,
+                        message,
+                        absolute: None,
+                    };
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    fn decode_loaded(&mut self, loaded: Loaded, cx: &mut Context<Self>) {
+        if loaded.data.is_empty() {
+            self.media = Media::Error {
+                name: loaded.path,
+                message: "This file is larger than x100 previews. Open it with the system's app."
+                    .into(),
+                absolute: loaded.absolute,
+            };
+            cx.notify();
+            return;
+        }
+        match loaded.kind {
+            FileKind::Video => {
+                let player = cx.new(|_| VideoPlayer::new(loaded.media_type.clone(), loaded.data));
+                cx.observe(&player, |_, _, cx| cx.notify()).detach();
+                self.media = Media::Video {
+                    name: loaded.path,
+                    media_type: loaded.media_type,
+                    size: loaded.size,
+                    absolute: loaded.absolute,
+                    player: Some(player),
+                };
+                self.frame = None;
+                cx.notify();
+            }
+            FileKind::Pdf => {
+                let (name, absolute, data) = (loaded.path, loaded.absolute, loaded.data);
+                self._load = Some(cx.spawn(async move |this, cx| {
+                    let rendered = {
+                        let name = name.clone();
+                        cx.background_executor()
+                            .spawn(async move { pdf::pages(&name, data) })
+                            .await
+                    };
+                    let _ = this.update(cx, |lb, cx| {
+                        lb.media = match rendered {
+                            Ok(items) if !items.is_empty() => Media::Pictures {
+                                items,
+                                at: 0,
+                                kind: PicturesKind::Pdf,
+                                absolute,
+                            },
+                            Ok(_) => Media::Error {
+                                name,
+                                message: "This PDF has no pages.".into(),
+                                absolute,
+                            },
+                            Err(message) => Media::Error {
+                                name,
+                                message,
+                                absolute,
+                            },
+                        };
+                        lb.frame = None;
+                        cx.notify();
+                    });
+                }));
+            }
+            FileKind::Image => {
+                let (name, media_type, absolute, data) =
+                    (loaded.path, loaded.media_type, loaded.absolute, loaded.data);
+                self._load = Some(cx.spawn(async move |this, cx| {
+                    let decoded = {
+                        let name = name.clone();
+                        cx.background_executor()
+                            .spawn(async move { picture::decode(&name, &media_type, &data) })
+                            .await
+                    };
+                    let _ = this.update(cx, |lb, cx| {
+                        lb.media = match decoded {
+                            Ok(pic) => Media::Pictures {
+                                items: vec![pic],
+                                at: 0,
+                                kind: PicturesKind::Image,
+                                absolute,
+                            },
+                            Err(message) => Media::Error {
+                                name,
+                                message,
+                                absolute,
+                            },
+                        };
+                        lb.frame = None;
+                        cx.notify();
+                    });
+                }));
+            }
+            _ => {
+                self.media = Media::Error {
+                    name: loaded.path,
+                    message: "This file cannot be previewed in the media viewer.".into(),
+                    absolute: loaded.absolute,
+                };
+                cx.notify();
+            }
+        }
+    }
+
     pub fn close(&mut self, cx: &mut Context<Self>) {
+        if let Media::Video {
+            player: Some(player),
+            ..
+        } = &self.media
+        {
+            player.update(cx, |p, _| p.hide());
+        }
         self.session.update(cx, |s, cx| s.set_lightbox(None, cx));
     }
 
     pub fn go(&mut self, by: isize, cx: &mut Context<Self>) {
-        let n = self.pictures.len() as isize;
-        self.at = (self.at as isize + by).rem_euclid(n) as usize;
+        let Media::Pictures { items, at, .. } = &mut self.media else {
+            return;
+        };
+        if items.len() <= 1 {
+            return;
+        }
+        let n = items.len() as isize;
+        *at = (*at as isize + by).rem_euclid(n) as usize;
         self.frame = None;
         cx.notify();
+    }
+
+    fn center_point(&self) -> Point<f32> {
+        self.frame.map_or(self.pointer, |f| {
+            point(f.viewport.width / 2., f.viewport.height / 2.)
+        })
     }
 
     pub fn zoom_at(&mut self, pointer: Point<f32>, factor: f32, cx: &mut Context<Self>) {
         if let Some(f) = &mut self.frame {
             f.zoom_at(pointer, f.zoom * factor);
+            cx.notify();
+        }
+    }
+
+    pub fn zoom_center(&mut self, factor: f32, cx: &mut Context<Self>) {
+        let center = self.center_point();
+        self.zoom_at(center, factor, cx);
+    }
+
+    pub fn toggle_center(&mut self, cx: &mut Context<Self>) {
+        let center = self.center_point();
+        if let Some(f) = &mut self.frame {
+            f.toggle(center);
             cx.notify();
         }
     }
@@ -176,16 +583,14 @@ impl Lightbox {
 
     fn key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
         let pointer = if self.pointer == point(0., 0.) {
-            self.frame.map_or(self.pointer, |f| {
-                point(f.viewport.width / 2., f.viewport.height / 2.)
-            })
+            self.center_point()
         } else {
             self.pointer
         };
         match event.keystroke.key.as_str() {
             "escape" => self.close(cx),
-            "right" => self.go(1, cx),
-            "left" => self.go(-1, cx),
+            "right" | "pagedown" => self.go(1, cx),
+            "left" | "pageup" => self.go(-1, cx),
             "+" | "=" => self.zoom_at(pointer, STEP, cx),
             "-" => self.zoom_at(pointer, 1. / STEP, cx),
             "0" => {
@@ -243,30 +648,363 @@ impl Lightbox {
         self.pointer = at(event.position);
         self.zoom_at(self.pointer, 1. + event.delta, cx);
     }
+
+    fn header_bar(
+        &self,
+        icon: &'static str,
+        title: String,
+        meta: Option<String>,
+        absolute: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let reveal_path = absolute.clone();
+        let open_path = absolute;
+        div()
+            .absolute()
+            .top(px(16.))
+            .left(px(20.))
+            .right(px(20.))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(12.))
+            .child(stop_mouse(
+                div()
+                    .id("lightbox-caption")
+                    .debug_selector(|| "lightbox-caption".into())
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .max_w(px(640.))
+                    .px(px(14.))
+                    .py(px(7.))
+                    .rounded_full()
+                    .bg(gpui::rgba(0x18181be8))
+                    .border_1()
+                    .border_color(gpui::rgba(0xffffff1a))
+                    .shadow(glass_shadow())
+                    .child(icons::drawn(icon, 14.))
+                    .child(
+                        div()
+                            .text_size(px(theme::SMALL))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme::text())
+                            .whitespace_nowrap()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .child(title),
+                    )
+                    .when_some(meta, |d, meta| {
+                        d.child(
+                            div()
+                                .flex_none()
+                                .text_size(px(theme::TINY))
+                                .text_color(theme::muted())
+                                .whitespace_nowrap()
+                                .child(meta),
+                        )
+                    }),
+            ))
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .when_some(reveal_path, |d, path| {
+                        d.child(
+                            floating_circle(
+                                "lightbox-reveal",
+                                "lightbox-reveal",
+                                "Show in folder",
+                                34.,
+                            )
+                            .child(icons::drawn(ICON_FOLDER, 15.))
+                            .on_click(move |_, _, cx| {
+                                reveal::daemon_file(path.clone(), Way::ShowInFolder, cx)
+                            }),
+                        )
+                    })
+                    .when_some(open_path, |d, path| {
+                        d.child(
+                            floating_circle(
+                                "lightbox-open",
+                                "lightbox-open",
+                                "Open with system app",
+                                34.,
+                            )
+                            .child(icons::drawn(ICON_OPEN, 15.))
+                            .on_click(move |_, _, cx| {
+                                reveal::daemon_file(path.clone(), Way::OpenWithSystem, cx)
+                            }),
+                        )
+                    })
+                    .child(
+                        floating_circle("lightbox-close", "lightbox-close", "Close (Esc)", 34.)
+                            .child(icons::drawn(ICON_CLOSE, 16.))
+                            .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn nav_arrows(&self, count: usize, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        if count <= 1 {
+            return Vec::new();
+        }
+        vec![
+            div()
+                .absolute()
+                .left(px(20.))
+                .top_0()
+                .bottom_0()
+                .flex()
+                .items_center()
+                .child(
+                    floating_circle("lightbox-prev", "lightbox-prev", "Previous", 40.)
+                        .child(icons::drawn(ICON_PREV, 18.))
+                        .on_click(cx.listener(|this, _, _, cx| this.go(-1, cx))),
+                )
+                .into_any_element(),
+            div()
+                .absolute()
+                .right(px(20.))
+                .top_0()
+                .bottom_0()
+                .flex()
+                .items_center()
+                .child(
+                    floating_circle("lightbox-next", "lightbox-next", "Next", 40.)
+                        .child(icons::drawn(ICON_NEXT, 18.))
+                        .on_click(cx.listener(|this, _, _, cx| this.go(1, cx))),
+                )
+                .into_any_element(),
+        ]
+    }
+
+    fn zoom_toolbar(
+        &self,
+        frame: Frame,
+        kind: PicturesKind,
+        at: usize,
+        count: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let pct = format!("{}%", (frame.zoom * 100.).round());
+        let fitted = frame.is_fitted();
+        let fit_icon = if fitted { ICON_ACTUAL } else { ICON_FIT };
+        let fit_tip = if fitted {
+            "Actual size (0)"
+        } else {
+            "Fit to window (0)"
+        };
+        let divider = || {
+            div()
+                .flex_none()
+                .w(px(1.))
+                .h(px(16.))
+                .mx(px(3.))
+                .bg(gpui::rgba(0xffffff1a))
+        };
+        div()
+            .absolute()
+            .bottom(px(20.))
+            .left_0()
+            .right_0()
+            .flex()
+            .justify_center()
+            .child(stop_mouse(
+                div()
+                    .id("lightbox-toolbar")
+                    .debug_selector(|| "lightbox-toolbar".into())
+                    .flex()
+                    .items_center()
+                    .gap(px(2.))
+                    .px(px(8.))
+                    .py(px(5.))
+                    .rounded_full()
+                    .bg(gpui::rgba(0x18181bf0))
+                    .border_1()
+                    .border_color(gpui::rgba(0xffffff1c))
+                    .shadow(glass_shadow())
+                    .child(
+                        control_button(
+                            "lightbox-zoom-out",
+                            "lightbox-zoom-out",
+                            "Zoom out (-)",
+                            30.,
+                        )
+                        .child(icons::drawn(ICON_ZOOM_OUT, 15.))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.zoom_center(1. / STEP, cx);
+                        })),
+                    )
+                    .child(stop_mouse(
+                        div()
+                            .id("lightbox-zoom-pct")
+                            .debug_selector(|| "lightbox-zoom-pct".into())
+                            .min_w(px(48.))
+                            .h(px(28.))
+                            .px(px(6.))
+                            .rounded_full()
+                            .cursor_pointer()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(theme::TINY))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme::text())
+                            .hover(|s| s.bg(gpui::rgba(0xffffff14)))
+                            .child(pct)
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_center(cx))),
+                    ))
+                    .child(
+                        control_button("lightbox-zoom-in", "lightbox-zoom-in", "Zoom in (+)", 30.)
+                            .child(icons::drawn(ICON_ZOOM_IN, 15.))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.zoom_center(STEP, cx);
+                            })),
+                    )
+                    .child(divider())
+                    .child(
+                        control_button("lightbox-fit", "lightbox-fit", fit_tip, 30.)
+                            .child(icons::drawn(fit_icon, 15.))
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_center(cx))),
+                    )
+                    .when(count > 1, |d| {
+                        let label = match kind {
+                            PicturesKind::Pdf => format!("Page {} / {count}", at + 1),
+                            PicturesKind::Image => format!("{} / {count}", at + 1),
+                        };
+                        d.child(divider()).child(
+                            div()
+                                .debug_selector(|| "lightbox-counter".into())
+                                .px(px(8.))
+                                .text_size(px(theme::TINY))
+                                .text_color(theme::muted())
+                                .whitespace_nowrap()
+                                .child(label),
+                        )
+                    }),
+            ))
+            .into_any_element()
+    }
+
+    fn video_card(
+        name: &str,
+        media_type: &str,
+        size_bytes: u64,
+        absolute: Option<String>,
+    ) -> AnyElement {
+        let open_path = absolute.clone();
+        let folder_path = absolute;
+        div()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(stop_mouse(
+                div()
+                    .id("lightbox-video-fallback")
+                    .debug_selector(|| "lightbox-video-fallback".into())
+                    .w(px(380.))
+                    .p(px(28.))
+                    .rounded(px(16.))
+                    .bg(gpui::rgba(0x18181bf2))
+                    .border_1()
+                    .border_color(gpui::rgba(0xffffff1c))
+                    .shadow(glass_shadow())
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .size(px(56.))
+                            .rounded_full()
+                            .bg(gpui::rgba(0xffffff12))
+                            .border_1()
+                            .border_color(gpui::rgba(0xffffff1f))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(icons::drawn(ICON_PLAY, 24.)),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(theme::ROW_TEXT))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme::text())
+                            .child(name.to_owned()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(theme::SMALL))
+                            .text_color(theme::muted())
+                            .child(format!("{media_type} \u{b7} {}", words::size(size_bytes))),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(theme::TINY))
+                            .text_color(theme::dim())
+                            .child("This window cannot play video inline here."),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(8.))
+                            .pt(px(6.))
+                            .when_some(open_path, |d, path| {
+                                d.child(
+                                    crate::widgets::button(
+                                        "lightbox-video-open",
+                                        "Open with system app",
+                                    )
+                                    .bg(gpui::rgba(0xffffff16))
+                                    .on_click(
+                                        move |_, _, cx| {
+                                            reveal::daemon_file(
+                                                path.clone(),
+                                                Way::OpenWithSystem,
+                                                cx,
+                                            )
+                                        },
+                                    ),
+                                )
+                            })
+                            .when_some(folder_path, |d, path| {
+                                d.child(
+                                    crate::widgets::button(
+                                        "lightbox-video-folder",
+                                        "Show in folder",
+                                    )
+                                    .bg(gpui::rgba(0xffffff10))
+                                    .on_click(
+                                        move |_, _, cx| {
+                                            reveal::daemon_file(path.clone(), Way::ShowInFolder, cx)
+                                        },
+                                    ),
+                                )
+                            }),
+                    ),
+            ))
+            .into_any_element()
+    }
 }
 
 impl Render for Lightbox {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let viewport = window.viewport_size();
         let viewport = size(f32::from(viewport.width), f32::from(viewport.height));
-        let picture = &self.pictures[self.at];
-        let image = size(picture.width as f32, picture.height as f32);
-        let frame = match self.frame {
-            Some(f) if f.viewport == viewport && f.image == image => f,
-            Some(f) if f.image == image => Frame { viewport, ..f },
-            _ => Frame::fitted(viewport, image),
-        };
-        self.frame = Some(frame);
-        let (origin, shown) = frame.shown();
-        let count = self.pictures.len();
-        div()
+        let dragging = self.drag.is_some_and(|(_, moved)| moved);
+        let base = div()
             .id("lightbox")
             .debug_selector(|| "lightbox".into())
             .track_focus(&self.focus)
             .occlude()
             .absolute()
             .inset_0()
-            .bg(gpui::rgba(0x000000e0))
+            .bg(gpui::rgba(0x09090bee))
             .on_key_down(cx.listener(|this, e, _, cx| this.key(e, cx)))
             .on_mouse_down(
                 MouseButton::Left,
@@ -276,52 +1014,196 @@ impl Render for Lightbox {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, e, _, cx| this.up(e, cx)),
-            )
-            .on_scroll(cx.listener(|this, e, _, cx| this.wheel(e, cx)))
-            .on_pinch(cx.listener(|this, e, _, cx| this.pinch(e, cx)))
-            .child(
-                div()
-                    .debug_selector(|| "lightbox-image".into())
-                    .absolute()
-                    .left(px(origin.x))
-                    .top(px(origin.y))
-                    .w(px(shown.width))
-                    .h(px(shown.height))
-                    .child(
-                        img(picture.image.clone())
-                            .size_full()
-                            .object_fit(ObjectFit::Fill),
-                    ),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .bottom(px(16.))
-                    .left_0()
-                    .right_0()
-                    .flex()
-                    .justify_center()
+            );
+
+        match &self.media {
+            Media::Loading { name } => {
+                self.frame = None;
+                let name = name.clone();
+                base.child(
+                    div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            div()
+                                .debug_selector(|| "lightbox-loading".into())
+                                .px(px(16.))
+                                .py(px(10.))
+                                .rounded_full()
+                                .bg(gpui::rgba(0x18181be8))
+                                .border_1()
+                                .border_color(gpui::rgba(0xffffff1a))
+                                .text_size(px(theme::SMALL))
+                                .text_color(theme::muted())
+                                .child(format!("Loading {name}\u{2026}")),
+                        ),
+                )
+                .child(self.header_bar(ICON_IMAGE, name, None, None, cx))
+                .into_any_element()
+            }
+            Media::Error {
+                name,
+                message,
+                absolute,
+            } => {
+                self.frame = None;
+                let (name, message, absolute) = (name.clone(), message.clone(), absolute.clone());
+                base.child(
+                    div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(stop_mouse(
+                            div()
+                                .id("lightbox-error")
+                                .debug_selector(|| "lightbox-error".into())
+                                .max_w(px(460.))
+                                .p(px(24.))
+                                .rounded(px(14.))
+                                .bg(gpui::rgba(0x18181bf2))
+                                .border_1()
+                                .border_color(gpui::rgba(0xffffff1a))
+                                .shadow(glass_shadow())
+                                .text_size(px(theme::SMALL))
+                                .text_color(theme::error())
+                                .child(message),
+                        )),
+                )
+                .child(self.header_bar(ICON_IMAGE, name, None, absolute, cx))
+                .into_any_element()
+            }
+            Media::Video {
+                name,
+                media_type,
+                size: size_bytes,
+                absolute,
+                player,
+            } => {
+                self.frame = None;
+                let (name, media_type, size_bytes, absolute) = (
+                    name.clone(),
+                    media_type.clone(),
+                    *size_bytes,
+                    absolute.clone(),
+                );
+                let meta = Some(format!("{media_type} \u{b7} {}", words::size(size_bytes)));
+                let body = match player {
+                    Some(player) if player.read(cx).is_embedded(cx) => div()
+                        .absolute()
+                        .top(px(68.))
+                        .bottom(px(24.))
+                        .left(px(24.))
+                        .right(px(24.))
+                        .rounded(px(10.))
+                        .overflow_hidden()
+                        .border_1()
+                        .border_color(gpui::rgba(0xffffff14))
+                        .shadow(glass_shadow())
+                        .child(player.clone())
+                        .into_any_element(),
+                    _ => Self::video_card(&name, &media_type, size_bytes, absolute.clone()),
+                };
+                base.child(body)
+                    .child(self.header_bar(ICON_VIDEO, name, meta, absolute, cx))
+                    .into_any_element()
+            }
+            Media::Pictures {
+                items,
+                at,
+                kind,
+                absolute,
+            } => {
+                let count = items.len();
+                let at = *at;
+                let kind = *kind;
+                let absolute = absolute.clone();
+                let picture = items[at].clone();
+                let image = size(picture.width as f32, picture.height as f32);
+                let frame = match self.frame {
+                    Some(f) if f.viewport == viewport && f.image == image => f,
+                    Some(f) if f.image == image => Frame { viewport, ..f },
+                    _ => Frame::fitted(viewport, image),
+                };
+                self.frame = Some(frame);
+                let (origin, shown) = frame.shown();
+                let icon = match kind {
+                    PicturesKind::Pdf => ICON_PDF,
+                    PicturesKind::Image => ICON_IMAGE,
+                };
+                let meta = Some(match (kind, count > 1) {
+                    (PicturesKind::Pdf, true) => format!("Page {} of {count}", at + 1),
+                    (PicturesKind::Pdf, false) => "1 page".into(),
+                    (PicturesKind::Image, true) => {
+                        format!(
+                            "{} \u{d7} {} \u{b7} {} of {count}",
+                            picture.width,
+                            picture.height,
+                            at + 1
+                        )
+                    }
+                    (PicturesKind::Image, false) => {
+                        format!("{} \u{d7} {}", picture.width, picture.height)
+                    }
+                });
+                let media_el = match &picture.animated {
+                    Some(gif) => div()
+                        .size_full()
+                        .relative()
+                        .child(
+                            img(picture.image.clone())
+                                .absolute()
+                                .inset_0()
+                                .size_full()
+                                .object_fit(ObjectFit::Fill),
+                        )
+                        .child(
+                            img(gif.clone())
+                                .id(("lightbox-gif", at))
+                                .absolute()
+                                .inset_0()
+                                .size_full()
+                                .object_fit(ObjectFit::Fill),
+                        )
+                        .into_any_element(),
+                    None => img(picture.image.clone())
+                        .size_full()
+                        .object_fit(ObjectFit::Fill)
+                        .into_any_element(),
+                };
+                let fitted = frame.is_fitted();
+                base.on_scroll(cx.listener(|this, e, _, cx| this.wheel(e, cx)))
+                    .on_pinch(cx.listener(|this, e, _, cx| this.pinch(e, cx)))
+                    .cursor(if dragging {
+                        CursorStyle::ClosedHand
+                    } else {
+                        CursorStyle::OpenHand
+                    })
                     .child(
                         div()
-                            .debug_selector(|| "lightbox-caption".into())
-                            .px(px(12.))
-                            .py(px(5.))
-                            .rounded(px(8.))
-                            .bg(gpui::rgba(0x1c1c1ee6))
-                            .text_size(px(theme::SMALL))
-                            .text_color(theme::text())
-                            .child(format!(
-                                "{}{} · {}%",
-                                picture.name,
-                                if count > 1 {
-                                    format!(" · {} of {count}", self.at + 1)
-                                } else {
-                                    String::new()
-                                },
-                                (frame.zoom * 100.).round()
-                            )),
-                    ),
-            )
+                            .debug_selector(|| "lightbox-image".into())
+                            .absolute()
+                            .left(px(origin.x))
+                            .top(px(origin.y))
+                            .w(px(shown.width))
+                            .h(px(shown.height))
+                            .when(fitted, |d| {
+                                d.rounded(px(6.))
+                                    .overflow_hidden()
+                                    .border_1()
+                                    .border_color(gpui::rgba(0xffffff14))
+                                    .shadow(glass_shadow())
+                            })
+                            .child(media_el),
+                    )
+                    .child(self.header_bar(icon, picture.name.clone(), meta, absolute, cx))
+                    .children(self.nav_arrows(count, cx))
+                    .child(self.zoom_toolbar(frame, kind, at, count, cx))
+                    .into_any_element()
+            }
+        }
     }
 }
 
@@ -336,7 +1218,7 @@ mod tests {
     #[test]
     fn an_image_opens_fitted_and_zooms_around_the_pointer() {
         let mut f = frame();
-        assert!((f.zoom - 0.46).abs() < 1e-4, "{}", f.zoom);
+        assert!((f.zoom - 0.43).abs() < 1e-4, "{}", f.zoom);
         assert!(f.is_fitted());
         let pointer = point(700., 300.);
         let before = (pointer.x - 500. - f.offset.x) / f.zoom;

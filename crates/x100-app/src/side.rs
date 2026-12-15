@@ -85,6 +85,12 @@ impl SidePanel {
     }
 
     pub fn push(&mut self, entry: Entry, cx: &mut Context<Self>) {
+        if let Entry::File(target) = &entry
+            && target.is_media(&self.session, cx)
+        {
+            crate::lightbox::open_target(&self.session, target.clone(), cx);
+            return;
+        }
         if self.stack.last().is_some_and(|o| o.entry == entry) {
             return;
         }
@@ -155,7 +161,23 @@ impl SidePanel {
             Entry::File(target) => {
                 let target = target.clone();
                 let view = cx.new(|cx| crate::viewer::FileView::new(session, target, cx));
-                let subscriptions = vec![cx.observe(&view, |_, _, cx| cx.notify())];
+                let view_id = view.entity_id();
+                let subscriptions = vec![
+                    cx.observe(&view, |_, _, cx| cx.notify()),
+                    cx.subscribe(
+                        &view,
+                        move |this, _, event: &crate::viewer::FileEvent, cx| match event {
+                            crate::viewer::FileEvent::PromoteMedia(loaded) => {
+                                this.stack.retain(|o| match &o.shown {
+                                    Shown::File(v) => v.entity_id() != view_id,
+                                    _ => true,
+                                });
+                                crate::lightbox::open_loaded(&this.session, loaded.clone(), cx);
+                                cx.notify();
+                            }
+                        },
+                    ),
+                ];
                 (Shown::File(view), subscriptions)
             }
         };

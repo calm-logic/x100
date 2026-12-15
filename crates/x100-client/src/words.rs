@@ -183,6 +183,7 @@ pub fn kind(media_type: &str) -> String {
     let (top, sub) = media_type.split_once('/').unwrap_or((media_type, ""));
     match (top, sub) {
         ("image", _) => "Image".into(),
+        ("video", _) => "Video".into(),
         (_, "pdf") => "PDF".into(),
         (_, "markdown") => "Markdown".into(),
         ("text", _) => "Text".into(),
@@ -202,6 +203,11 @@ pub fn media_type(name: &str) -> &'static str {
         Some("webp") => "image/webp",
         Some("svg") => "image/svg+xml",
         Some("bmp") => "image/bmp",
+        Some("mp4" | "m4v") => "video/mp4",
+        Some("mov") => "video/quicktime",
+        Some("webm") => "video/webm",
+        Some("mkv") => "video/x-matroska",
+        Some("ogv") => "video/ogg",
         Some("pdf") => "application/pdf",
         Some("md") => "text/markdown",
         Some("txt" | "log") => "text/plain",
@@ -830,7 +836,10 @@ mod tests {
         assert_eq!(size(48_213), "49 KB");
         assert_eq!(size(1_900_000), "1.9 MB");
         assert_eq!(kind("image/png"), "Image");
+        assert_eq!(kind("video/mp4"), "Video");
         assert_eq!(kind("application/pdf"), "PDF");
         assert_eq!(media_type("Sketch.PNG"), "image/png");
+        assert_eq!(media_type("clip.MP4"), "video/mp4");
+        assert_eq!(media_type("walkthrough.webm"), "video/webm");
     }
 }

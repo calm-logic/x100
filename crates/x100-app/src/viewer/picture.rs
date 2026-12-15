@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
-use gpui::RenderImage;
+use gpui::{Image, ImageFormat, RenderImage};
 
 #[derive(Clone)]
 pub struct Picture {
     pub name: String,
     pub image: Arc<RenderImage>,
+    pub animated: Option<Arc<Image>>,
     pub width: u32,
     pub height: u32,
 }
@@ -19,9 +20,15 @@ impl Picture {
         Some(Self {
             name,
             image: Arc::new(RenderImage::new([image::Frame::new(buffer)])),
+            animated: None,
             width,
             height,
         })
+    }
+
+    pub fn with_animated(mut self, animated: Option<Arc<Image>>) -> Self {
+        self.animated = animated;
+        self
     }
 }
 
@@ -65,12 +72,33 @@ pub fn decode(name: &str, media_type: &str, bytes: &[u8]) -> Result<Picture, Str
     if media_type == "image/svg+xml" {
         return svg(name, bytes);
     }
+    if media_type == "image/gif" {
+        return gif(name, bytes, None);
+    }
     let decoded =
         image::load_from_memory(bytes).map_err(|e| format!("could not decode {name}: {e}"))?;
     let rgba = decoded.into_rgba8();
     let (width, height) = rgba.dimensions();
     Picture::from_rgba(name.to_owned(), width, height, rgba.into_raw())
         .ok_or_else(|| format!("{name} has no pixels"))
+}
+
+pub fn gif(name: &str, bytes: &[u8], shared: Option<Arc<Image>>) -> Result<Picture, String> {
+    use image::AnimationDecoder;
+    let decoder = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes))
+        .map_err(|e| format!("could not decode {name}: {e}"))?;
+    let first = decoder
+        .into_frames()
+        .next()
+        .ok_or_else(|| format!("{name} has no frames"))?
+        .map_err(|e| format!("could not decode {name}: {e}"))?
+        .into_buffer();
+    let (width, height) = first.dimensions();
+    let picture = Picture::from_rgba(name.to_owned(), width, height, first.into_raw())
+        .ok_or_else(|| format!("{name} has no pixels"))?;
+    let animated =
+        shared.unwrap_or_else(|| Arc::new(Image::from_bytes(ImageFormat::Gif, bytes.to_vec())));
+    Ok(picture.with_animated(Some(animated)))
 }
 
 fn svg(name: &str, bytes: &[u8]) -> Result<Picture, String> {

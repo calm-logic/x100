@@ -454,7 +454,7 @@ impl Composer {
                 let image = self
                     .session
                     .update(cx, |s, cx| s.image(project, f.id, &f.media_type, cx));
-                attach::preview(f, image)
+                attach::preview(&self.session, project, f, image)
             })
             .collect();
         div()

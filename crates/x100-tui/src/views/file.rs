@@ -31,9 +31,11 @@ pub fn page(c: &Ctx, f: &FileUi) -> Page {
         Some(Ok(content)) => match content.kind {
             FileKind::Text | FileKind::Markdown => lines(&mut page, content, f, c.width),
             FileKind::Csv | FileKind::Tsv => table(&mut page, f, c.width),
-            FileKind::Html | FileKind::Image | FileKind::Pdf | FileKind::Other => {
-                card(&mut page, content)
-            }
+            FileKind::Html
+            | FileKind::Image
+            | FileKind::Pdf
+            | FileKind::Video
+            | FileKind::Other => card(&mut page, content),
         },
     }
     if f.more() {

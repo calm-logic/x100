@@ -323,18 +323,20 @@ Each item is tagged:
   - Code and text are highlighted, with line numbers; a long file scrolls without lag, and a line link marks its
     line. A large text file is read in parts, and "Read the next part" reads the next.
   - Markdown is drawn as it reads, with a button that shows its source.
-  - An image is drawn in the panel, and a thumbnail of each image a message names or attaches is drawn under it.
+  - A thumbnail of each image a message names or attaches is drawn under it.
   - A CSV or TSV file is a table with its header fixed, columns as wide as what they hold within limits, cut
     cells that show the whole text on hover, its row and column counts, and later rows read in parts.
-  - A PDF's pages are drawn as images, one under another, with the page count and zoom; a click on a page opens
-    it in the lightbox.
   - An HTML page is drawn in the preview helper's web view with no network, with a button that shows its
     source. Where there is no web view, its source is shown with "Open in your browser".
-  - Any other file is a card with its name, size and kind and the open buttons, never its bytes.
-- **v1 proposed (UI2)** A click on an image or a thumbnail opens it in a lightbox over the whole window, fitted to
-  it. The wheel, a pinch and `+` and `-` zoom around the pointer, within limits; dragging pans, and the image
-  never leaves the window entirely. `0` or a double-click switches between fitted and 100%. The arrow keys move
-  to the message's other images, and Escape or a click on the backdrop closes it.
+  - Any other non-media file is a card with its name, size and kind and the open buttons, never its bytes.
+- **v1 proposed (UI2)** One fullscreen lightbox over the whole window handles every media preview: images,
+  animated GIFs, recordings, PDFs and videos. A click on any image link, thumbnail, inline recording, composer
+  attachment, PDF link or video link opens it in this lightbox rather than inside a side panel. Images, GIFs and
+  rendered PDF pages open fitted to the window, with floating icon controls to zoom around the pointer (also via
+  wheel, pinch, `+` and `-`), pan by dragging without leaving the window, toggle fitted and 100% (`0` or
+  double-click), step between gallery images or PDF pages (arrow keys or chevrons), open or show in folder, and
+  close (Escape, close button or backdrop click). Videos play in the preview helper's embedded web view when
+  available, or show a fallback card with Open and Show in folder buttons.
 - **v1 proposed (UI2)** x100 never shows a credential file: a link to `.env`, a key or another credential path
   opens "x100 does not show credential files", and so does a link inside the tree that leads to one. A path
   that climbs out of the project with `..` or through a link is refused, and the refusal says why.
