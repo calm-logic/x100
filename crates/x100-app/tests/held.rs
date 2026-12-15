@@ -785,9 +785,14 @@ fn an_approval_names_its_time_and_the_open_in_chat_link_of_a_held_row_in_an_agen
         .find_map(|i| i.approval().and_then(|a| a.run.clone()))
         .expect("a held call names its run");
     let main = o.main();
-    main.update(&mut o.vcx, |m, cx| m.follow(x100_app::tabs::Open::Run(key), cx));
+    main.update(&mut o.vcx, |m, cx| {
+        m.follow(x100_app::tabs::Open::Run(key), cx)
+    });
     let pane: Entity<ThreadPane> = o.vcx.read(|cx| {
-        let run = main.read(cx).shown_view::<RunView>().expect("the run's tab");
+        let run = main
+            .read(cx)
+            .shown_view::<RunView>()
+            .expect("the run's tab");
         run.read(cx).pane().clone()
     });
     let held_row = |vcx: &VisualTestContext| -> Option<usize> {

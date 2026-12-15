@@ -26,7 +26,7 @@ pub fn images(
                 Some(FileTarget::Repo {
                     project,
                     found,
-                    line: None,
+                    at: None,
                 })
             }
             _ => None,

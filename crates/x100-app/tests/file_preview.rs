@@ -2,7 +2,7 @@ mod common;
 
 use common::*;
 use gpui::{Entity, Modifiers, VisualTestContext, WindowHandle, point, px};
-use x100_app::found::FileTarget;
+use x100_app::found::{At, FileTarget};
 use x100_app::session::Session;
 use x100_app::shell::Shell;
 use x100_app::tabs::{self, MainPanel};
@@ -184,9 +184,11 @@ impl Open {
                 path: path.into(),
                 from: FileFrom::Main,
             },
-            line: None,
+            at: None,
         };
-        main.update(&mut self.vcx, |m, cx| m.follow(tabs::Open::File(target), cx));
+        main.update(&mut self.vcx, |m, cx| {
+            m.follow(tabs::Open::File(target), cx)
+        });
         pump(&mut self.vcx);
     }
 
@@ -219,11 +221,11 @@ fn clicking_a_path_in_the_chat_opens_the_file_beside_it_at_the_line() {
         Modifiers::none(),
     );
     pump(&mut o.vcx);
-    let Some(FileTarget::Repo { found, line, .. }) = o.file_target() else {
+    let Some(FileTarget::Repo { found, at, .. }) = o.file_target() else {
         panic!("the file is open beside the chat");
     };
     assert_eq!(found.path, "src/main.rs");
-    assert_eq!(line, Some(3));
+    assert_eq!(at, Some(At::Line(3)));
     pump_until(&mut o.vcx, "the file is drawn at its line", |vcx| {
         bounds(vcx, "text-line-3").is_some()
     });
@@ -340,7 +342,7 @@ fn later_pages_come_from_where_the_first_was_read_whatever_the_link_says() {
             path: path.into(),
             from: FileFrom::Worktree { agent: lead },
         },
-        line: None,
+        at: None,
     };
     let main = o.main();
     main.update(&mut o.vcx, |m, cx| m.follow(tabs::Open::File(target), cx));

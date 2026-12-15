@@ -164,6 +164,7 @@ impl AgentsView {
                 Some(_) => d
                     .flex_none()
                     .w(px(TREE_WIDTH))
+                    .max_w(gpui::relative(0.4))
                     .border_r_1()
                     .border_color(theme::line()),
                 None => d.flex_1().min_w_0(),

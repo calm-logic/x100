@@ -3,7 +3,7 @@ mod common;
 use common::open::{Open, settled};
 use common::*;
 use gpui::{Modifiers, MouseButton, Pixels, Point, point, px};
-use x100_app::found::FileTarget;
+use x100_app::found::{At, FileTarget};
 use x100_app::tabs::saved::TabsFolder;
 use x100_app::tabs::{self, Item, Tab, TabId};
 use x100_app::tasks::TasksView;
@@ -33,7 +33,7 @@ fn file(o: &Open, path: &str, line: Option<u32>) -> tabs::Open {
             path: path.into(),
             from: FileFrom::Main,
         },
-        line,
+        at: line.map(At::Line),
     })
 }
 
@@ -125,7 +125,9 @@ fn a_task_row_opens_the_task_in_its_own_tab_and_the_list_keeps_its_place() {
     let mut o = settled();
     click(&mut o.vcx, "tab-Tasks");
     let list = o.view::<TasksView>();
-    let row = o.vcx.read(|cx| list.read(cx).rows()[0].read(cx).shown().cloned());
+    let row = o
+        .vcx
+        .read(|cx| list.read(cx).rows()[0].read(cx).shown().cloned());
     let row = row.expect("the first row");
     click(&mut o.vcx, leak(format!("task-row-{}", row.number)));
     assert_eq!(o.item(), Some(Item::Task(row.id)));
@@ -409,7 +411,11 @@ fn keys_close_and_turn_tabs_only_outside_a_text_box_and_reach_every_button() {
     leave_the_text_box(&mut o);
     let tabs = order(&mut o);
     o.vcx.simulate_keystrokes("ctrl-tab");
-    assert_eq!(shown(&o), tabs.first().copied(), "past the last is the first");
+    assert_eq!(
+        shown(&o),
+        tabs.first().copied(),
+        "past the last is the first"
+    );
     o.vcx.simulate_keystrokes("ctrl-shift-tab");
     assert_eq!(shown(&o), Some(item));
     o.vcx.simulate_keystrokes(close);
@@ -435,6 +441,208 @@ fn keys_close_and_turn_tabs_only_outside_a_text_box_and_reach_every_button() {
         }
     }
     assert!(reached, "Tab and Enter show another tab without a mouse");
+}
+
+#[test]
+fn other_keys_and_other_places_leave_the_tabs_alone() {
+    let mut o = settled();
+    let [a, _] = two_tasks(&o);
+    let item = open(&mut o, tabs::Open::Task(a));
+    leave_the_text_box(&mut o);
+    for keys in [
+        "ctrl-alt-w",
+        "ctrl-alt-tab",
+        "ctrl-alt-shift-tab",
+        "alt-w",
+        "ctrl-shift-w",
+        "fn-ctrl-w",
+        "fn-ctrl-tab",
+        "shift-w",
+    ] {
+        o.vcx.simulate_keystrokes(keys);
+        pump(&mut o.vcx);
+        assert_eq!(shown(&o), Some(item), "{keys}");
+    }
+    let rows = o.state().run_rows();
+    let key = x100_core::thread::ThreadKey::run(rows[0].run.agent, rows[0].run.id);
+    let run = open(&mut o, tabs::Open::Run(key));
+    pump_until(&mut o.vcx, "the run can be written to", |vcx| {
+        bounds(vcx, "thread-input").is_some()
+    });
+    click(&mut o.vcx, "thread-input");
+    o.vcx.simulate_keystrokes("ctrl-tab");
+    assert_eq!(shown(&o), Some(run), "in the run's own text box");
+    click(&mut o.vcx, "tab-Tasks");
+    click(&mut o.vcx, "tasks-search");
+    for keys in ["ctrl-tab", "ctrl-w", "tab"] {
+        o.vcx.simulate_keystrokes(keys);
+        pump(&mut o.vcx);
+        assert_eq!(o.tab(), Some(Tab::Tasks), "{keys} in the task search");
+    }
+    let tabs = order(&mut o);
+    click(&mut o.vcx, name(item));
+    o.vcx.simulate_keystrokes("ctrl-tab");
+    let next = tabs.iter().position(|t| *t == item).unwrap() + 1;
+    assert_eq!(
+        shown(&o),
+        Some(tabs[next % tabs.len()]),
+        "a press on a tab leaves the box"
+    );
+}
+
+#[test]
+fn a_long_strip_shows_its_open_tab_again_after_a_drag_a_cancel_and_a_second_click() {
+    let mut o = settled();
+    let dir = o.run.rt.block_on(code_dir(&o.client, o.project));
+    let paths: Vec<String> = (0..24).map(|n| format!("notes/file-{n}.txt")).collect();
+    let files: Vec<(&str, &str)> = paths.iter().map(|p| (p.as_str(), "x\n")).collect();
+    commit_files(&dir, &files, "Many files");
+    let mut last = None;
+    for path in &paths {
+        let target = file(&o, path, None);
+        last = Some(open(&mut o, target));
+    }
+    let last = last.unwrap();
+    let tabs = order(&mut o);
+    let inactive = tabs[tabs.len() - 2];
+    let strip = bounds(&mut o.vcx, "tab-strip").unwrap();
+    let far = point(strip.left() + px(2.), strip.center().y);
+    let in_view = |o: &mut Open| {
+        pump(&mut o.vcx);
+        bounds(&mut o.vcx, name(last))
+            .is_some_and(|t| t.left() >= strip.left() && t.right() <= strip.right() + px(1.))
+    };
+    let pull = |o: &mut Open| {
+        press(o, inactive);
+        for _ in 0..80 {
+            drag_to(o, far);
+            o.vcx.update(|window, _| window.refresh());
+        }
+        assert!(!in_view(o), "the strip follows the pointer to its start");
+    };
+    assert!(in_view(&mut o));
+    pull(&mut o);
+    o.vcx.simulate_keystrokes("escape");
+    assert!(in_view(&mut o), "after a cancel");
+    assert_eq!(order(&mut o), tabs);
+    release(&mut o, far);
+
+    pull(&mut o);
+    release(&mut o, far);
+    assert!(in_view(&mut o), "after a drop");
+    assert_eq!(shown(&o), Some(last));
+
+    o.vcx.simulate_event(gpui::ScrollEvent {
+        position: strip.center(),
+        delta: gpui::ScrollDelta::Pixels(point(px(4000.), px(0.))),
+        ..Default::default()
+    });
+    assert!(!in_view(&mut o), "scrolled away by hand");
+    let again = file(&o, &paths[23], None);
+    o.follow(again);
+    assert!(in_view(&mut o), "its link is clicked again");
+}
+
+#[test]
+fn a_narrow_window_still_reaches_every_tab_icon_and_the_way_back_from_a_run() {
+    let mut o = settled();
+    let project = o.project;
+    o.run
+        .rt
+        .block_on(o.client.request(x100_proto::PauseProject { project }))
+        .unwrap();
+    let [a, _] = two_tasks(&o);
+    open(&mut o, tabs::Open::Task(a));
+    let tabs = order(&mut o);
+    let closed: Vec<Tab> = tabs
+        .iter()
+        .filter_map(|id| match id {
+            TabId::Core(Tab::Agents) | TabId::Item(_) => None,
+            TabId::Core(tab) => Some(*tab),
+        })
+        .collect();
+    let main = o.main();
+    for tab in &closed {
+        main.update(&mut o.vcx, |m, cx| m.close(TabId::Core(*tab), cx));
+    }
+    let agent = o.state().run_rows().last().unwrap().run.agent;
+    click(&mut o.vcx, "tab-Agents");
+    o.open_agent(agent);
+    for (width, zoom) in [(1400., 1.), (760., 1.), (900., 1.5)] {
+        o.vcx.update(|_, cx| x100_app::zoom::set(cx, zoom));
+        o.vcx.simulate_resize(gpui::size(px(width), px(700.)));
+        pump(&mut o.vcx);
+        let inside = |o: &mut Open, what: &'static str| {
+            let b = bounds(&mut o.vcx, what).unwrap_or_else(|| panic!("{what} at {width}"));
+            assert!(
+                b.right() <= px(width) && b.size.width >= px(10.),
+                "{what} at {width}, zoom {zoom}: {b:?}"
+            );
+            b
+        };
+        for tab in &closed {
+            inside(&mut o, icon(*tab));
+        }
+        inside(&mut o, "pause");
+        let strip = inside(&mut o, "tab-strip");
+        assert!(
+            strip.size.width >= px(76.),
+            "a tab fits at {width}: {strip:?}"
+        );
+        let tree = inside(&mut o, "agents-tree");
+        let back = inside(&mut o, "run-dismiss");
+        assert!(back.left() >= tree.right());
+        assert!(inside(&mut o, "thread-title").right() <= back.left());
+        click(&mut o.vcx, "run-dismiss");
+        assert!(bounds(&mut o.vcx, "run-dismiss").is_none());
+        o.open_agent(agent);
+        click(&mut o.vcx, icon(closed[0]));
+        assert_eq!(o.tab(), Some(closed[0]), "at {width}");
+        main.update(&mut o.vcx, |m, cx| m.close(TabId::Core(closed[0]), cx));
+        o.follow(tabs::Open::Tab(Tab::Agents));
+        pump(&mut o.vcx);
+    }
+}
+
+#[test]
+fn uploads_of_one_name_and_their_discussions_are_told_apart() {
+    let mut o = settled();
+    let upload = |o: &Open, text: &str| {
+        let data = text.as_bytes().to_vec();
+        let sent = o
+            .client
+            .upload_file(o.project, "notes.md", "text/markdown", data);
+        o.run.rt.block_on(sent).expect("the upload").id
+    };
+    let (first, second) = (upload(&o, "# One\n"), upload(&o, "# Two\n"));
+    pump_until(&mut o.vcx, "both are known", |_| {
+        o.client
+            .project(o.project)
+            .is_some_and(|p| p.file(first).is_some() && p.file(second).is_some())
+    });
+    let project = o.project;
+    let upload = |file| tabs::Open::File(FileTarget::Upload { project, file });
+    let names: Vec<String> = [
+        upload(first),
+        upload(second),
+        tabs::Open::Discussion(first),
+        tabs::Open::Discussion(second),
+    ]
+    .into_iter()
+    .map(|what| {
+        let id = open(&mut o, what);
+        title(&o, id)
+    })
+    .collect();
+    assert_eq!(
+        names,
+        [
+            "notes.md",
+            "notes.md (2)",
+            "About notes.md",
+            "About notes.md (2)"
+        ]
+    );
 }
 
 #[test]
@@ -509,7 +717,10 @@ fn a_tabs_name_follows_its_task_and_a_hidden_view_is_not_drawn() {
     let mut o = settled();
     let [a, _] = two_tasks(&o);
     let rows = o.state().run_rows();
-    let run = rows.iter().find(|r| r.run.agent != rows[0].run.agent).unwrap();
+    let run = rows
+        .iter()
+        .find(|r| r.run.agent != rows[0].run.agent)
+        .unwrap();
     let key = x100_core::thread::ThreadKey::run(run.run.agent, run.run.id);
     open(&mut o, tabs::Open::Run(key));
     let pane = o

@@ -565,9 +565,7 @@ impl TasksView {
                 });
                 (entity, sub)
             });
-            self.rows[&id]
-                .0
-                .update(cx, |r, cx| r.set(row, cx));
+            self.rows[&id].0.update(cx, |r, cx| r.set(row, cx));
         }
         if ids != self.listed {
             self.listed = ids;

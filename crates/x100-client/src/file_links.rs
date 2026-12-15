@@ -11,6 +11,7 @@ pub struct FileLink {
     pub path: String,
     pub line: Option<u32>,
     pub col: Option<u32>,
+    pub heading: Option<String>,
 }
 
 const SCHEMES: [&str; 4] = ["http:", "https:", "mailto:", "ftp:"];
@@ -29,9 +30,18 @@ pub fn target(text: &str) -> Option<FileLink> {
     if text.is_empty() || SCHEMES.iter().any(|s| text.starts_with(s)) || text.contains("://") {
         return None;
     }
-    if let Some((path, line)) = text.split_once("#L") {
-        let line = line.split('-').next()?.parse().ok()?;
-        return link(path, Some(line), None);
+    if let Some((path, part)) = text.split_once('#') {
+        let first = part.split('-').next().unwrap_or(part);
+        if let Some(Ok(line)) = first.strip_prefix('L').map(str::parse) {
+            return link(path, Some(line), None);
+        }
+        let path = path.trim();
+        return (!part.is_empty() && !path.contains(char::is_whitespace)).then(|| FileLink {
+            path: path.to_owned(),
+            line: None,
+            col: None,
+            heading: Some(part.to_owned()),
+        });
     }
     let mut parts = text.rsplitn(3, ':');
     let last = parts.next()?;
@@ -54,7 +64,26 @@ fn link(path: &str, line: Option<u32>, col: Option<u32>) -> Option<FileLink> {
         path: path.to_owned(),
         line: line.filter(|n| *n > 0),
         col: col.filter(|n| *n > 0),
+        heading: None,
     })
+}
+
+pub fn beside(document: &str, path: &str) -> Option<String> {
+    if path.is_empty() || path.starts_with(['/', '~']) {
+        return None;
+    }
+    let folder = document.rsplit_once('/').map_or("", |(folder, _)| folder);
+    let mut parts: Vec<&str> = folder.split('/').filter(|p| !p.is_empty()).collect();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            part => parts.push(part),
+        }
+    }
+    Some(parts.join("/"))
 }
 
 fn path_char(c: char) -> bool {
@@ -135,7 +164,36 @@ mod tests {
             path: path.into(),
             line,
             col,
+            heading: None,
         }
+    }
+
+    #[test]
+    fn a_target_may_name_a_heading_of_a_file_or_of_the_document_it_is_in() {
+        let heading = |path: &str, heading: &str| FileLink {
+            heading: Some(heading.into()),
+            ..link(path, None, None)
+        };
+        assert_eq!(
+            target("docs/a.md#later"),
+            Some(heading("docs/a.md", "later"))
+        );
+        assert_eq!(target("#later"), Some(heading("", "later")));
+        assert_eq!(target("a.md#Lists"), Some(heading("a.md", "Lists")));
+        assert_eq!(target("a.md#"), None);
+    }
+
+    #[test]
+    fn a_link_in_a_document_starts_at_its_folder_and_never_leaves_the_project() {
+        let beside = |path| beside("docs/guide/start.md", path);
+        assert_eq!(beside("README.md").as_deref(), Some("docs/guide/README.md"));
+        assert_eq!(beside("./a/b.md").as_deref(), Some("docs/guide/a/b.md"));
+        assert_eq!(beside("../other.md").as_deref(), Some("docs/other.md"));
+        assert_eq!(beside("../../README.md").as_deref(), Some("README.md"));
+        assert_eq!(beside("../../../etc/passwd"), None);
+        assert_eq!(beside("/etc/passwd"), None);
+        assert_eq!(beside(""), None);
+        assert_eq!(super::beside("README.md", "a.md").as_deref(), Some("a.md"));
     }
 
     #[test]

@@ -692,7 +692,9 @@ fn a_native_subagent_in_the_lead_chat_opens_in_a_tab() {
         assert!(Instant::now() < until, "the lead's chat never opened");
         std::thread::sleep(Duration::from_millis(5));
     };
-    main.update(&mut vcx, |m, cx| m.follow(tabs::Open::Tab(tabs::Tab::Tasks), cx));
+    main.update(&mut vcx, |m, cx| {
+        m.follow(tabs::Open::Tab(tabs::Tab::Tasks), cx)
+    });
     let card = |vcx: &VisualTestContext| {
         chat.read_with(vcx, |t, cx| {
             t.items_shown(cx)

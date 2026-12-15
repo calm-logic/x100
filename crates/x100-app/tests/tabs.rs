@@ -8,10 +8,10 @@ use x100_app::notice::Outcome;
 use x100_app::preview::PreviewView;
 use x100_app::settings::{Control, SettingsModel, SettingsView};
 use x100_app::shell::Shell;
-use x100_app::spec_file::SpecFile;
 use x100_app::specs::SpecsView;
 use x100_app::tabs::{MainPanel, Tab};
 use x100_app::tasks::TasksView;
+use x100_app::viewer::FileView;
 use x100_client::Client;
 use x100_client::loglines::LogLines;
 use x100_client::roadmap::{Folding, Roadmap, Row, Status};
@@ -225,11 +225,12 @@ fn every_tab_shows_what_the_client_holds_after_the_script(o: &mut Open) {
     o.click("tab-Specs".into());
     o.click("spec-file-0".into());
     let main = o.main();
-    let file = vcx_read(&o.vcx, |cx| main.read(cx).shown_view::<SpecFile>()).expect("the file's tab");
+    let file =
+        vcx_read(&o.vcx, |cx| main.read(cx).shown_view::<FileView>()).expect("the file's tab");
     o.pump_until("main's spec file is read", |vcx| {
         vcx.read(|cx| {
-            let shown = file.read(cx).shown().and_then(|t| t.as_ref().ok());
-            shown.is_some_and(|t| t.path == "specs/brief.md" && t.text == FERNLEAF_SPEC)
+            let shown = file.read(cx).loaded();
+            shown.is_some_and(|f| f.path == "specs/brief.md" && f.data == FERNLEAF_SPEC.as_bytes())
         })
     });
 
@@ -811,8 +812,9 @@ fn a_tasks_link_opens_its_heading_shows_missing_and_hides_with_specs_off() {
     };
     let open_launch = |o: &mut Open| {
         let main = o.main();
-        o.vcx
-            .update(|_, cx| main.update(cx, |m, cx| m.follow(x100_app::tabs::Open::Task(launch), cx)));
+        o.vcx.update(|_, cx| {
+            main.update(cx, |m, cx| m.follow(x100_app::tabs::Open::Task(launch), cx))
+        });
     };
 
     open_launch(&mut o);
@@ -834,15 +836,17 @@ fn a_tasks_link_opens_its_heading_shows_missing_and_hides_with_specs_off() {
     o.pump_until("the file opens scrolled to the heading", |vcx| {
         let shown = vcx.read(|cx| {
             main.read(cx)
-                .shown_view::<SpecFile>()
-                .and_then(|s| s.read(cx).shown().cloned())
+                .shown_view::<FileView>()
+                .and_then(|f| f.read(cx).loaded().map(|l| l.path.clone()))
         });
-        let (Some(Ok(text)), Some(view), Some(at)) =
-            (shown, bounds(vcx, "spec-text"), bounds(vcx, "spec-file-at"))
-        else {
+        let (Some(path), Some(view), Some(at)) = (
+            shown,
+            bounds(vcx, "file-markdown"),
+            bounds(vcx, "file-heading"),
+        ) else {
             return false;
         };
-        text.path == "specs/brief.md" && (at.top() - view.top()).abs() < gpui::px(60.)
+        path == "specs/brief.md" && (at.top() - view.top()).abs() < gpui::px(60.)
     });
 
     commit_files(

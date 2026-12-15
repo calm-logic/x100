@@ -363,7 +363,8 @@ impl Builder<'_> {
                     ..Default::default()
                 };
                 let inside_link = self.open.iter().any(|o| matches!(o, Open::Link(..)));
-                match self.file_ref(&t).filter(|_| !inside_link) {
+                let named = file_links::target(&t).filter(|l| !l.path.is_empty() && !inside_link);
+                match named.and_then(|l| self.file?(&l)) {
                     Some(found) => self.path_link(s, found, Some(code)),
                     None => self.cur.highlights.push((s..self.cur.text.len(), code)),
                 }
@@ -384,10 +385,12 @@ fn next_id(text: &str) -> Option<(&str, &str, &str)> {
     let mut from = 0;
     while let Some(at) = text[from..].find('_').map(|i| from + i) {
         from = at + 1;
-        let Some(start) = at.checked_sub(3) else {
+        let Some((start, prefix)) = at
+            .checked_sub(3)
+            .and_then(|start| Some((start, text.get(start..at)?)))
+        else {
             continue;
         };
-        let prefix = &text[start..at];
         let end = at + 1 + ULID;
         if !Ref::PREFIXES.contains(&prefix)
             || (start > 0 && word(bytes[start - 1]))

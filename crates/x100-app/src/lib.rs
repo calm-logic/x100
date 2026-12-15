@@ -22,7 +22,6 @@ pub mod session;
 pub mod settings;
 pub mod shell;
 pub mod sidebar;
-pub mod spec_file;
 pub mod specs;
 pub mod tabs;
 pub mod tasks;

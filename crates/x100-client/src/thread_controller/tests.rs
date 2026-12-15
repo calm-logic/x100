@@ -132,7 +132,10 @@ fn a_run_the_listing_no_longer_has_is_let_go_with_its_child() {
         c.relist(&mut io);
         assert!(c.listed(Some(vec![info(2, ThreadState::Ended, 20)]), &mut io));
         assert!(sync(&mut c, &mut io).switched);
-        assert_eq!((c.pinned_run(), c.child(), c.loaded_key()), (None, None, None));
+        assert_eq!(
+            (c.pinned_run(), c.child(), c.loaded_key()),
+            (None, None, None)
+        );
     }
 }
 

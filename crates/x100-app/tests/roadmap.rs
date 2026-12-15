@@ -713,9 +713,15 @@ fn a_recordings_card_draws_its_first_frame() {
             }],
         ))
         .expect("evidence comment posted");
-    let main = o
-        .vcx
-        .read(|cx| o.window.read(cx).unwrap().project(o.project).unwrap().main.clone());
+    let main = o.vcx.read(|cx| {
+        o.window
+            .read(cx)
+            .unwrap()
+            .project(o.project)
+            .unwrap()
+            .main
+            .clone()
+    });
     main.update(&mut o.vcx, |m, cx| m.follow(tabs::Open::Task(task), cx));
     let first = leak(format!("first-frame-{}", file.id));
     pump_until(&mut o.vcx, "the first frame is drawn", |vcx| {

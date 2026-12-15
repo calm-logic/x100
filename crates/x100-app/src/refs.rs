@@ -5,10 +5,12 @@ use x100_core::id::CommentId;
 use x100_core::message::Route;
 use x100_core::party::Party;
 
+use crate::found::{At, FileTarget};
 use crate::markdown::{Markdown, Named, Ref};
 use crate::session::Session;
 use crate::tabs::Open;
 use crate::theme;
+use x100_client::file_links::{self, FileLink};
 use x100_core::id::AgentId;
 use x100_core::thread::ThreadKey;
 
@@ -20,7 +22,10 @@ pub fn parse(
     cx: &App,
 ) -> Markdown {
     let s = session.read(cx);
-    let file = |link: &x100_client::file_links::FileLink| s.file_ref(project, from, link);
+    let file = |link: &FileLink| {
+        let is_path = !link.path.is_empty();
+        is_path.then(|| s.file_ref(project, from, link)).flatten()
+    };
     s.project(project, |p, _| {
         Markdown::parse_linking(body, &|r| named(p, r), &file)
     })
@@ -29,23 +34,43 @@ pub fn parse(
 
 pub fn parse_document(
     session: &Entity<Session>,
-    project: x100_core::id::ProjectId,
-    from: x100_proto::FileFrom,
-    path: &str,
+    document: &FileTarget,
     body: &str,
     cx: &App,
 ) -> Markdown {
-    let s = session.read(cx);
-    let folder = path.rsplit_once('/').map(|(folder, _)| folder);
-    let file = |link: &x100_client::file_links::FileLink| {
-        let beside = folder.map(|folder| x100_client::file_links::FileLink {
-            path: format!("{folder}/{}", link.path),
-            ..link.clone()
-        });
-        s.file_ref(project, from, link)
-            .or_else(|| s.file_ref(project, from, &beside?))
+    let FileTarget::Repo { project, found, .. } = document else {
+        return parse(
+            session,
+            document.project(),
+            x100_proto::FileFrom::Main,
+            body,
+            cx,
+        );
     };
-    s.project(project, |p, _| {
+    let s = session.read(cx);
+    let file = |link: &FileLink| {
+        if link.path.is_empty() {
+            let here = FileTarget::Repo {
+                project: *project,
+                found: found.clone(),
+                at: link.heading.clone().map(At::Heading),
+            };
+            return Some(s.target_ref(here));
+        }
+        let beside = file_links::beside(&found.path, &link.path).and_then(|path| {
+            let link = FileLink {
+                path,
+                ..link.clone()
+            };
+            s.file_ref(*project, found.from, &link)
+        });
+        let is_relative = link.path.starts_with("./") || link.path.starts_with("../");
+        beside.or_else(|| {
+            s.file_ref(*project, found.from, link)
+                .filter(|_| !is_relative)
+        })
+    };
+    s.project(*project, |p, _| {
         Markdown::parse_linking(body, &|r| named(p, r), &file)
     })
     .unwrap_or_else(|| Markdown::parse(body))
@@ -64,12 +89,15 @@ pub fn named(p: &ProjectState, found: Ref) -> Option<Named> {
         color: theme::link().into(),
         link: true,
     };
+    let plain = |name: String| Named {
+        name,
+        color: theme::text().into(),
+        link: false,
+    };
     match found {
-        Ref::Agent(agent) if p.latest_run(agent).is_none() => p.agent(agent).map(|a| Named {
-            name: a.name.clone(),
-            color: theme::text().into(),
-            link: false,
-        }),
+        Ref::Agent(agent) if p.latest_run(agent).is_none() => {
+            p.agent(agent).map(|a| plain(a.name.clone()))
+        }
         Ref::Agent(agent) => p.agent(agent).map(|a| link(a.name.clone())),
         Ref::Run(run) => x100_client::team_view::run_label(p, run).map(link),
         Ref::Task(task) => {
@@ -87,12 +115,17 @@ pub fn named(p: &ProjectState, found: Ref) -> Option<Named> {
         }
         Ref::Message(id) => {
             let m = p.message(id)?;
-            Some(link(match m.message.route {
+            let name = match m.message.route {
                 Route::BuilderToLead | Route::BuilderToAgent { .. } => "your message".to_owned(),
                 Route::LeadToBuilder => "the project lead's message".to_owned(),
                 Route::DaemonToBuilder => "x100's notice".to_owned(),
                 Route::Between { from, .. } => format!("message from {}", p.name_of(from)),
-            }))
+            };
+            Some(if place(p, found).is_some() {
+                link(name)
+            } else {
+                plain(name)
+            })
         }
         Ref::File(id) => p.file(id).map(|f| link(f.file.name.clone())),
         Ref::Evidence(id) => {

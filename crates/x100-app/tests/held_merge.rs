@@ -91,9 +91,7 @@ fn review_opens_the_merges_diff_in_a_tab_of_its_own() {
     click(&mut m.vcx, "dock-review");
     let main = m.main();
     pump_until(&mut m.vcx, "the review opens", |vcx| {
-        vcx.read(|cx| {
-            matches!(main.read(cx).shown_item(), Some(Item::Review(_)))
-        })
+        vcx.read(|cx| matches!(main.read(cx).shown_item(), Some(Item::Review(_))))
     });
     pump_until(&mut m.vcx, "the diff is drawn", |vcx| {
         bounds(vcx, "review-diff-pane").is_some()
