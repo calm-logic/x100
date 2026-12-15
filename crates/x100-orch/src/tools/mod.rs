@@ -29,7 +29,7 @@ use x100_core::tool::{TaskOp, ToolCall};
 
 use crate::ctx::Events;
 
-pub(crate) use catalogue::{HARD_INPUTS, ON_MAIN, STOP_HERE, Tool};
+pub(crate) use catalogue::{HARD_INPUTS, ON_MAIN, STOP_HERE, TELL_THE_BUILDER, Tool};
 pub(crate) use evidence::RecordJob;
 pub(crate) use process::ProcessPlan;
 pub(crate) use reflect::READ_LOG_MAX;

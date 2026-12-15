@@ -22,8 +22,8 @@ price = { input = 5.0, output = 25.0 }
 when = { input_contains = "Set up the farm" }
 steps = [
   { call = { task = { raise = { title = "Set up the farm", ask = "Set up the farm.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
-  { text = "Set up." },
   { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Set up.", coverage = [{ requirement = "Set up the farm", spec = "specs/request.md#request", met = true, how = "Set the farm up." }] } } },
+  { text = "Set up." },
 ]
 
 [[turn]]

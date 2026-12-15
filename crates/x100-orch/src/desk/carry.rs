@@ -17,7 +17,7 @@ use crate::gate;
 use crate::ids::new_id;
 use crate::sandbox::Sandboxes;
 use crate::settle::deliver;
-use crate::tools::{self, Ctx, ON_MAIN, STOP_HERE, Tool};
+use crate::tools::{self, Ctx, ON_MAIN, STOP_HERE, TELL_THE_BUILDER, Tool};
 use crate::{Shared, branches};
 
 pub(super) enum Outcome {
@@ -449,11 +449,12 @@ pub(super) fn execute(
             .into_iter()
             .map(|e| (x100_core::party::Actor::Agent(agent), e)),
     );
+    let lead = w.read(|s| s.is_lead(agent));
     let mut own: Vec<ProjectEvent> = events.iter().map(|(_, e)| e.clone()).collect();
     head.extend(events);
     let reply = match plan.merge {
         None => {
-            let reply = reply_override.unwrap_or_else(|| answer(call, &own));
+            let reply = reply_override.unwrap_or_else(|| answer(call, &own, lead));
             head.push(gate::finished(action.id, None));
             head.extend(told(Ok(&reply)));
             append(w, head)?;
@@ -490,7 +491,7 @@ pub(super) fn execute(
                 }
                 crate::merging::Next::Rest => false,
             };
-            let mut reply = reply_override.unwrap_or_else(|| answer(call, &own));
+            let mut reply = reply_override.unwrap_or_else(|| answer(call, &own, lead));
             if checking {
                 let note = match call {
                     ToolCall::Review { .. } => CHECKING_REVIEWED,
@@ -534,7 +535,7 @@ fn with_note(reply: &str, note: &str) -> String {
     }
 }
 
-fn answer(call: &ToolCall, events: &[ProjectEvent]) -> String {
+fn answer(call: &ToolCall, events: &[ProjectEvent], lead: bool) -> String {
     let reply = tools::reply(call, events);
     let ends_report = matches!(call, ToolCall::Report { .. });
     let on_main = ends_report
@@ -549,6 +550,8 @@ fn answer(call: &ToolCall, events: &[ProjectEvent]) -> String {
         });
     let next = if on_main {
         ON_MAIN
+    } else if ends_report && lead {
+        TELL_THE_BUILDER
     } else if Tool::of(call).stops() || ends_report {
         STOP_HERE
     } else {

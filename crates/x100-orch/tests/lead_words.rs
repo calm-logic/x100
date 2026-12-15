@@ -203,6 +203,18 @@ async fn the_words_before_a_wait_reach_the_builder_and_no_other_agents_words_do(
             .any(|i| matches!(&i.body, ItemBody::Text { text } if text == "Tech's last words.")),
         "Tech wrote some"
     );
+    let told = |words: &str| {
+        rows(&w, ThreadKind::Run)
+            .iter()
+            .filter(|i| matches!(&i.body, ItemBody::ToolResult { output, .. } if output.contains(words)))
+            .map(|i| i.agent_id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        told("write it to them now"),
+        [Some(w.lead)],
+        "only the project lead is asked for words after its report"
+    );
     for kind in [ThreadKind::Lead, ThreadKind::Task] {
         for row in rows(&w, kind) {
             assert!(
