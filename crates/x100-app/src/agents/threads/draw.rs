@@ -1,3 +1,4 @@
+use crate::chat::icons;
 use crate::zoom::px;
 use gpui::{
     AnyElement, Context, FontWeight, SharedString, StyleRefinement, Window, div, prelude::*,
@@ -281,6 +282,34 @@ impl ThreadPane {
                         Some(tv::first_line(&question.message.body))
                     })
                     .flatten();
+                let message = div()
+                    .debug_selector({
+                        let key = key.clone();
+                        move || format!("post-{key}")
+                    })
+                    .child(md);
+                let message = if let Some((id, composer)) = post.question.zip(self.chat.as_ref()) {
+                    let composer = composer.clone();
+                    let button: SharedString = format!("answer-{key}").into();
+                    let reply = widgets::reachable(widgets::icon_button(
+                        button,
+                        "Answer this question",
+                        false,
+                    ))
+                    .debug_selector(move || format!("answer-{id}"))
+                    .child(icons::drawn(icons::REPLY, 17.))
+                    .on_click(move |_, window, cx| {
+                        composer.update(cx, |c, cx| c.answer(id, window, cx))
+                    });
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap(px(6.))
+                        .child(message.min_w_0())
+                        .child(reply)
+                } else {
+                    message
+                };
                 let block = crate::thread::message_block(post.builder())
                     .children(answers.map(|question| {
                         let words = format!("Re: {question}");
@@ -304,14 +333,7 @@ impl ThreadPane {
                             })
                             .child(label.to_owned())
                     }))
-                    .child(
-                        div()
-                            .debug_selector({
-                                let key = key.clone();
-                                move || format!("post-{key}")
-                            })
-                            .child(md),
-                    )
+                    .child(message)
                     .children(previews)
                     .children(post.answered.is_some().then(|| {
                         div()
@@ -319,23 +341,7 @@ impl ThreadPane {
                             .text_size(px(theme::SMALL))
                             .text_color(theme::muted())
                             .child(select::text("Answered"))
-                    }))
-                    .when_some(
-                        post.question.zip(self.chat.as_ref()),
-                        |d, (id, composer)| {
-                            let composer = composer.clone();
-                            let button: SharedString = format!("answer-{key}").into();
-                            d.child(
-                                div().self_start().child(
-                                    crate::glass::primary(button, "Answer")
-                                        .selector(format!("answer-{id}"))
-                                        .on_click(move |_, window, cx| {
-                                            composer.update(cx, |c, cx| c.answer(id, window, cx))
-                                        }),
-                                ),
-                            )
-                        },
-                    );
+                    }));
                 let hover = crate::thread::Hover {
                     id: format!("{i}").into(),
                     at: post.at,
@@ -405,7 +411,7 @@ impl ThreadPane {
                             .debug_selector(move || format!("fold-failed-{i}"))
                     })
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_all(&flip, cx)))
-                    .child(glyph("\u{2261}"))
+                    .child(icons::drawn(icons::WORK, 17.))
                     .child(line(fold.summary))
                     .child(chevron(fold.open));
                 div()
@@ -629,11 +635,7 @@ impl ThreadPane {
                 row(format!("work-{i}").into(), open)
                     .debug_selector(move || format!("work-{i}"))
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle(&k, cx)))
-                    .child(glyph(if group.changes() {
-                        "\u{270e}"
-                    } else {
-                        "\u{203a}_"
-                    }))
+                    .child(icons::drawn(icons::WORK, 17.))
                     .child(line(group.summary()))
                     .when(failures > 0, |d| d.text_color(theme::error()))
                     .when(group.running(), |d| {

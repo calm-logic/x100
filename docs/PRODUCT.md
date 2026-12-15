@@ -1131,7 +1131,7 @@ say whether its teams climb better than a lone agent or a team that never change
       project lead as an ordinary message and the approval stays held.
     - In the app a draft, its text and its files, keeps the question it was begun for. A line over the box names it:
       "Answering Shipping · 1 of 2". A question with no header is named by its own words. Only two things move a draft:
-      "Answer Carrier" on that line, and Answer on a question in the chat, which also opens its card if it was folded.
+      "Answer Carrier" on that line, and the reply arrow beside a question in the chat. The arrow also opens a folded card.
       Moving through the stack, the project's orb and a card leaving the dock show another card and move nothing.
     - A click on an option, or its number, sends that option alone as the answer to its own card. The draft stays,
       with its files, even when it was for the same question.
