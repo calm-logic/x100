@@ -129,7 +129,6 @@ pub fn opens_refs<V: EventEmitter<Open>>(cx: &Context<V>) -> OnRef {
     })
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MainPanel {
     session: Entity<Session>,
     project: ProjectId,
@@ -154,6 +153,7 @@ pub struct MainPanel {
     _subscriptions: [Subscription; 2],
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Opened;
 
 impl EventEmitter<Opened> for MainPanel {}

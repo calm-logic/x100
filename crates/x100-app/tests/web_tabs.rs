@@ -148,6 +148,16 @@ fn a_link_in_the_chat_opens_its_page_here_once_mail_goes_out_and_the_preview_has
     );
     assert_eq!(o.items(), [item("one")]);
 
+    o.vcx.update(|_, cx| x100_app::zoom::set(cx, 2.));
+    o.vcx.simulate_resize(size(px(900.), px(560.)));
+    pump(&mut o.vcx);
+    click(&mut o.vcx, "pane-lead");
+    assert!(bounds(&mut o.vcx, "tab-strip").is_none());
+    follow(&mut o, 0x702);
+    assert_eq!(o.item(), Some(item("one")));
+    assert!(bounds(&mut o.vcx, "browser").is_some());
+    assert_eq!(helper.started(), 1);
+    click(&mut o.vcx, "pane-lead");
     follow(&mut o, 0x704);
     assert_eq!(o.tab(), Some(Tab::Preview));
     assert_eq!(o.items(), [item("one")], "the preview keeps its own tab");

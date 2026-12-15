@@ -536,8 +536,9 @@ fn a_saved_main_tab_is_dropped_if_only_the_leads_worktree_has_the_file() {
 
     o.client = o.run.client();
     (o.window, o.vcx) = o.run.open(o.client.clone());
+    let main = o.main();
     pump_until(&mut o.vcx, "the saved main tab is dropped", |vcx| {
-        bounds(vcx, "agents-tree").is_some()
+        vcx.read(|cx| main.read(cx).strip().items().next().is_none())
     });
     assert!(o.items().is_empty());
 }

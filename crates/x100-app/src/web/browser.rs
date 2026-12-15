@@ -85,7 +85,7 @@ pub fn follow_link(address: &str, window: &mut Window, cx: &mut App) {
     let project = shell
         .as_ref()
         .filter(|_| is_web(address))
-        .and_then(|shell| shell.read(cx).drawn_project());
+        .and_then(|shell| shell.read(cx).link_project());
     let (Some(shell), Some(project)) = (shell, project) else {
         return cx.open_url(address);
     };

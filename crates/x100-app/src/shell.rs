@@ -70,7 +70,6 @@ pub struct Shell {
     settings: Option<Entity<DaemonSettingsView>>,
     pending: Option<(ProjectId, Open)>,
     started: bool,
-    drawn: Option<ProjectId>,
     selected: Option<ProjectId>,
     focus_project: Option<ProjectId>,
     pane: Pane,
@@ -149,7 +148,6 @@ impl Shell {
             settings: None,
             pending: None,
             started: false,
-            drawn: None,
             selected,
             focus_project: None,
             pane: Pane::Lead,
@@ -267,8 +265,8 @@ impl Shell {
         cx.notify();
     }
 
-    pub fn drawn_project(&self) -> Option<ProjectId> {
-        self.drawn
+    pub fn link_project(&self) -> Option<ProjectId> {
+        self.selected.filter(|_| self.started)
     }
 
     pub fn title(&self) -> &str {
@@ -513,7 +511,6 @@ impl Render for Shell {
         if drawn.is_none() {
             self.resizing_chat.set(false);
         }
-        self.drawn = drawn;
         crate::web::frame(drawn.is_none(), cx);
 
         let body = div().relative().flex_1().min_w_0().h_full().flex();

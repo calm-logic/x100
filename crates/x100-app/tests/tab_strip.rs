@@ -426,6 +426,14 @@ fn keys_close_and_turn_tabs_only_outside_a_text_box_and_reach_every_button() {
     let mut reached = false;
     for _ in 0..80 {
         o.vcx.simulate_keystrokes("tab");
+        if !o.vcx.update(|window, _| {
+            window
+                .context_stack()
+                .iter()
+                .any(|c| c.contains("TabStrip"))
+        }) {
+            continue;
+        }
         let key = gpui::Keystroke::parse("enter").unwrap();
         o.vcx.simulate_event(gpui::KeyDownEvent {
             keystroke: key.clone(),
@@ -463,7 +471,12 @@ fn other_keys_and_other_places_leave_the_tabs_alone() {
         assert_eq!(shown(&o), Some(item), "{keys}");
     }
     let rows = o.state().run_rows();
-    let key = x100_core::thread::ThreadKey::run(rows[0].run.agent, rows[0].run.id);
+    let lead = o.state().project().unwrap().lead;
+    let worker = rows
+        .iter()
+        .find(|row| row.run.agent != lead)
+        .expect("worker run");
+    let key = x100_core::thread::ThreadKey::run(worker.run.agent, worker.run.id);
     let run = open(&mut o, tabs::Open::Run(key));
     pump_until(&mut o.vcx, "the run can be written to", |vcx| {
         bounds(vcx, "thread-input").is_some()
@@ -567,10 +580,13 @@ fn a_narrow_window_still_reaches_every_tab_icon_and_the_way_back_from_a_run() {
     let agent = o.state().run_rows().last().unwrap().run.agent;
     click(&mut o.vcx, "tab-Agents");
     o.open_agent(agent);
-    for (width, zoom) in [(1400., 1.), (760., 1.), (900., 1.5)] {
+    for (width, zoom) in [(1400., 1.), (760., 1.), (900., 1.5), (900., 2.)] {
         o.vcx.update(|_, cx| x100_app::zoom::set(cx, zoom));
         o.vcx.simulate_resize(gpui::size(px(width), px(700.)));
         pump(&mut o.vcx);
+        if bounds(&mut o.vcx, "pane-tabs").is_some() {
+            click(&mut o.vcx, "pane-tabs");
+        }
         let inside = |o: &mut Open, what: &'static str| {
             let b = bounds(&mut o.vcx, what).unwrap_or_else(|| panic!("{what} at {width}"));
             assert!(
@@ -824,6 +840,7 @@ fn at_twice_the_size_the_strip_turns_to_every_tab_and_icons_and_pause_stay_in_th
     let window = gpui::Bounds::new(point(px(0.), px(0.)), gpui::size(px(900.), px(560.)));
     o.vcx.simulate_resize(window.size);
     pump(&mut o.vcx);
+    click(&mut o.vcx, "pane-tabs");
     let inside = |o: &mut Open, what: &'static str| {
         let b = bounds(&mut o.vcx, what).unwrap_or_else(|| panic!("{what} is drawn"));
         assert!(

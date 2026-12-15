@@ -339,6 +339,7 @@ impl MainPanel {
         });
         let tabs: Vec<AnyElement> = tabs.collect();
         div()
+            .key_context("TabStrip")
             .debug_selector(|| "tab-strip".into())
             .relative()
             .flex_1()
