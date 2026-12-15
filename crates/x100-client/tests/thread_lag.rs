@@ -72,7 +72,7 @@ async fn serve(listener: UnixListener, project: ProjectId, mut pause: Need) {
                         how: How::Resumed,
                     });
                 }
-                let card = || pause.item("need:0".into()).into_stored(Pos(1));
+                let card = || pause.item("need:0".into()).into_stored(Pos(1), Seq(1));
                 let position = Pos(follows + 1);
                 let post = NewThreadItem::for_lead(
                     format!("post:{follows}"),
@@ -84,7 +84,7 @@ async fn serve(listener: UnixListener, project: ProjectId, mut pause: Need) {
                         text: "post".into(),
                     },
                 )
-                .into_stored(position);
+                .into_stored(position, Seq(position.0));
                 let mut rows = vec![post];
                 if follows == 1 {
                     rows.insert(0, card());
@@ -306,7 +306,7 @@ async fn lag_during_resubscribe_recovers_all_follows_without_a_wake_up_notice() 
             &mut peer.write,
             Message::Notice(Notice::ThreadRows(ThreadNotice {
                 subscription: SubscriptionId(2),
-                rows: vec![pause.item("need:0".into()).into_stored(Pos(1))],
+                rows: vec![pause.item("need:0".into()).into_stored(Pos(1), Seq(1))],
                 cursor: Some(Pos(1)),
             })),
         )
@@ -322,8 +322,12 @@ async fn lag_during_resubscribe_recovers_all_follows_without_a_wake_up_notice() 
             by: Actor::Builder,
             how: How::Resumed,
         });
-        peer.followed(id, 4, vec![pause.item("need:0".into()).into_stored(Pos(1))])
-            .await;
+        peer.followed(
+            id,
+            4,
+            vec![pause.item("need:0".into()).into_stored(Pos(1), Seq(1))],
+        )
+        .await;
 
         let events = peer.request().await;
         peer.closed(3, ClosedBecause::Lagged).await;
@@ -393,7 +397,7 @@ async fn reconnect_during_follow(snapshot_needed: bool, initial: bool) {
             &mut next.write,
             Message::Notice(Notice::ThreadRows(ThreadNotice {
                 subscription: SubscriptionId(2),
-                rows: vec![paused().item("need:0".into()).into_stored(Pos(1))],
+                rows: vec![paused().item("need:0".into()).into_stored(Pos(1), Seq(1))],
                 cursor: Some(Pos(1)),
             })),
         )

@@ -54,8 +54,8 @@ placed=
 while IFS= read -r line; do
   echo "$line" >> '{log}'
   case "$line" in
-    *'"do":"load"'*) echo '{{"event":"page","url":"{ADDRESS}about","can_go_back":true,"loading":false}}' ;;
-    *'"do":"back"'*) echo '{{"event":"page","url":"{ADDRESS}","can_go_back":false,"loading":false}}' ;;
+    *'"do":"load"'*) echo '{{"event":"page","title":"Example","url":"{ADDRESS}about","can_go_back":true,"loading":false}}' ;;
+    *'"do":"back"'*) echo '{{"event":"page","title":"Example","url":"{ADDRESS}","can_go_back":false,"loading":false}}' ;;
     *'"do":"place"'*) [ -z "$placed" ] && placed=1 && echo '{{"event":"focused"}}' ;;
   esac
 done
@@ -211,7 +211,7 @@ fn the_page_shows_in_the_panel_follows_it_and_stops_with_the_window() {
     });
     let rect = o.page_rect();
     let (args, _) = heard(&o.log);
-    assert_eq!(args, format!("args --parent {WINDOW}"));
+    assert_eq!(args, format!("args --parent {WINDOW} --pages web"));
     let mut want = vec![
         Command::Load {
             url: ADDRESS.into(),
@@ -222,6 +222,7 @@ fn the_page_shows_in_the_panel_follows_it_and_stops_with_the_window() {
     assert_eq!(
         o.vcx.read(|cx| preview.read(cx).page().cloned()),
         Some(Page {
+            title: "Example".into(),
             url: format!("{ADDRESS}about"),
             can_go_back: true,
             loading: false,
