@@ -163,7 +163,7 @@ Each item is tagged:
 ### The app window
 
 - **v1** A native desktop window with three areas: a projects sidebar, a chat with the project lead, and a main panel.
-- **v1** Choose **New project** in the sidebar to open the source picker. Start a new Git repository
+- **v1** Choose **+** next to Projects in the sidebar to open the New project picker. Start a new Git repository
   by name, open a local folder in place, or clone a repository through GitHub or GitLab. New and
   cloned folders live under the projects root. A local folder without Git gets an initial commit
   of its eligible files so agents have a common starting revision. The daemon returns a ready
@@ -215,7 +215,11 @@ Each item is tagged:
   archived list's only label and its count, as the other disclosure headers keep theirs. A control that pages
   shows only when there is more: previous past the first page, next before the last, Show all on a cut line,
   and a picker's "and N more" past what it lists.
-- **v1** Multiple projects, listed in the sidebar with a status dot, live or paused, whose tooltip gives the agent count (**proposed (K6c)**: the count of open items is a row's only number, so the name keeps the room). Projects can be archived
+- **v1** Each project in the sidebar has one status orb and a tooltip with its agent count. Green means agents
+  are working, yellow means something needs the builder's attention, and grey means inactive. Yellow takes
+  priority when work and an open need occur together. A warm connection can be inactive. The chat header
+  reads Lead and uses the same colors for the project lead. Its orb's tooltip gives the current or most recent
+  run's model, effort and state. Projects can be archived
   (hidden into a collapsible Archived section at the bottom of the sidebar, with one-click Restore) or permanently
   deleted from project Settings. The website's demo shows one project only because it is scripted.
 - **v1 (owner, 2026-12-08)** Ctrl+= or Ctrl++ zooms the app in, Ctrl+- zooms out and Ctrl+0 goes back to
@@ -1089,12 +1093,15 @@ say whether its teams climb better than a lone agent or a team that never change
   a review that cannot see what it reviews), a harness that needs the builder (no login, its program gone, a key
   or login still refused after a quarter of an hour of the daemon's tries, which says to sign in again, as
   `/login` in Claude Code, or a login refused for payment, written at once and named, as "its login at ~/.codex
-  was refused for payment (402 Payment Required, or out of credit)"), work the builder stopped, a paused
+  was refused for payment (out of credit or HTTP 402)"), work the builder stopped, a paused
   project, a run after merge that failed, and a merge whose check could not run.
   - Each card says what it concerns and since when, and carries what the builder can do: Review, Send back,
     Check again, Look again, Cancel, Raise the budget, Look at the agent, Start again, Resume, Run it again. A
-    harness card has nothing to press: the daemon tries a blocked harness again by itself, and the first try
-    that works settles it, so signing in again is all the builder does (the owner's decision of 2026-12-02). A
+    harness card has an Acknowledge alert button in the desktop app. It clears that alert's contribution to the
+    status orb on this device, including after the app restarts. The open card stays in chat and shows that it
+    was acknowledged. Each later occurrence and each affected project has its own acknowledgement. The daemon
+    tries a blocked harness again by itself, and the first try that works settles it (the owner's decision of
+    2026-12-02). A
     block that belongs to a login (a refused key or payment, or no login) holds every harness on that login, so
     every agent passes it over at once and there is one card for it; a login refused for payment is tried again
     each hour, or at once when its login files change. A harness card is written in every project it holds up
@@ -1109,10 +1116,10 @@ say whether its teams climb better than a lone agent or a team that never change
   - A review verdict stays a one-line progress row in the chat, not a card.
   - Work that clears by itself has no card, though a harness the builder turned off is among its reasons: work
     queued for a usage window, the machine's room or a cool-off; the Budget tab shows it.
-- **v1 (owner, 2026-12-10; K6c)** The sidebar shows, next to each project, how many things are open there: its
-  open cards and what waits in its dock. **proposed (K6c)** Clicking the count scrolls the chat to the oldest open
-  card, or opens the dock when only the dock has something. The terminal interface's projects list shows the
-  same count ("2 open"), and `x100 waiting` lists the same items across projects. The desktop shows a
+- **v1 (owner, 2026-12-10; K6c)** In the desktop sidebar, clicking the yellow status orb scrolls the chat to
+  the oldest open card that still needs attention or opens the dock if only a dock item needs attention.
+  Clicking a green or grey orb selects the project. The terminal interface's projects list counts the open
+  cards and dock items ("2 open"), and `x100 waiting` lists them across projects. The desktop shows a
   notification for each card or dock item added while the app is open, except for the project the builder is
   looking at; desktop notifications are turned off on the daemon settings page.
   - **proposed (K6c)** In the terminal interface a card is a row of the chat: Enter on it does its first action

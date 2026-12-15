@@ -241,14 +241,14 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
         WaitingKind::Harness { harness, why } => {
             let name = words::harness(daemon, *harness);
             let h = daemon.harness(*harness);
-            let on_login = h.is_some_and(|h| h.login.is_some());
+            let login = h.and_then(|h| h.login.as_ref());
             let sign_in = match h.map(|h| &h.kind) {
                 Some(HarnessKind::ClaudeCode | HarnessKind::ClaudeCodeTerminal) => {
                     "sign in again with `/login` in Claude Code"
                 }
                 _ => "sign in again with its program",
             };
-            let what = match (why, on_login) {
+            let what = match (why, login.is_some()) {
                 (Blocked::KeyRefused, false) => {
                     "the provider still refuses its key after the daemon's tries: replace the \
                      key in Credentials"
@@ -258,29 +258,29 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
                     "the provider still refuses its login after the daemon's tries: {sign_in}"
                 ),
                 (Blocked::PaymentRefused, _) => {
-                    let login = h
-                        .and_then(|h| h.login.as_ref())
-                        .map_or_else(String::new, |l| format!(" at {}", l.0));
-                    format!(
-                        "its login{login} was refused for payment (402 Payment Required, or out \
-                         of credit), so every agent passes it over: add credit to the account, \
-                         or {sign_in} on an account that has credit"
-                    )
+                    let (account, action) = match login {
+                        Some(login) => (
+                            format!("the login at {}", login.0),
+                            format!("Add credit or {sign_in} on an account with credit."),
+                        ),
+                        None => (
+                            "the provider account".into(),
+                            "Add credit or replace its key in Credentials.".into(),
+                        ),
+                    };
+                    let interval = words::duration(x100_core::harness::PAYMENT_REFUSED_WAIT);
+                    return format!(
+                        "{name}: {account} was refused for payment (out of credit or HTTP 402). \
+                         {action} The daemon tries it again every {interval}."
+                    );
                 }
                 (Blocked::LoginNeeded, _) => format!("it has no login to run on: {sign_in}"),
                 (Blocked::ProgramMissing, _) => {
                     "its program could not be started: put it back where it was found".to_owned()
                 }
             };
-            let tries = match why {
-                Blocked::PaymentRefused => format!(
-                    "tries it again every {}",
-                    words::duration(x100_core::harness::PAYMENT_REFUSED_WAIT)
-                ),
-                _ => "keeps trying it".to_owned(),
-            };
             format!(
-                "{name} cannot be used: {what}. The daemon {tries} and clears this once a try \
+                "{name} cannot be used: {what}. The daemon keeps trying it and clears this once a try \
                  works, or stop allowing it in the projects that do"
             )
         }

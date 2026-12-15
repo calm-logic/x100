@@ -10,11 +10,14 @@ use x100_client::{Change, Client, ClientError};
 use x100_core::fold::{DaemonState, ProjectPart, ProjectState};
 use x100_core::id::{FileId, ProjectId};
 
+use crate::acknowledgement::Acknowledgements;
+
 pub enum SessionEvent {
     Changed(Change),
     Selected,
     Preview,
     Open,
+    Attention(ProjectId, Vec<x100_core::thread::ThreadItem>),
     Waiting,
     Stack(ProjectId, x100_core::fold::Key),
     Reveal(ProjectId),
@@ -91,7 +94,8 @@ pub struct Session {
     previews: HashMap<FileId, Preview>,
     file_names: HashMap<FileId, String>,
     open: waiting::Open,
-    counts: Vec<(ProjectId, usize)>,
+    counts: HashMap<ProjectId, usize>,
+    pub(crate) acknowledgements: Acknowledgements,
     revealing: Option<ProjectId>,
     settings_open: bool,
     active: bool,
@@ -111,7 +115,7 @@ impl EventEmitter<SessionEvent> for Session {}
 impl Session {
     pub fn with_notifier(client: Client, notifier: Notifier, cx: &mut Context<Self>) -> Self {
         let mut session = Self::new(client, Link::Connecting, notifier, cx);
-        session.hold();
+        session.hold(cx);
         session
     }
 
@@ -126,7 +130,7 @@ impl Session {
             let why = match ready.await {
                 Ok(Ok(())) => {
                     let _ = this.update(cx, |s, cx| {
-                        if s.hold() {
+                        if s.hold(cx) {
                             s.held(cx);
                         }
                     });
@@ -165,11 +169,11 @@ impl Session {
         })
         .detach();
         let mut session = Self::new(client, Link::Connecting, notifier, cx);
-        session.hold();
+        session.hold(cx);
         session
     }
 
-    fn hold(&mut self) -> bool {
+    fn hold(&mut self, cx: &mut Context<Self>) -> bool {
         if self.link != Link::Connecting || !self.client.is_ready() {
             return false;
         }
@@ -177,6 +181,7 @@ impl Session {
         self.learn_file_names();
         self.select_first();
         self.update_open();
+        self.watch_acknowledgements(cx);
         true
     }
 
@@ -233,7 +238,8 @@ impl Session {
             previews: HashMap::new(),
             file_names: HashMap::new(),
             open: waiting::Open::default(),
-            counts: Vec::new(),
+            counts: HashMap::new(),
+            acknowledgements: Acknowledgements::load(cx),
             revealing: None,
             settings_open: false,
             active: true,
@@ -288,7 +294,10 @@ impl Session {
         self.select(project, cx);
         let shown = self.project(project, |p, d| {
             (
-                crate::chat::has_card(p, d),
+                waiting::open(p, d).iter().any(|w| {
+                    x100_core::need::is_card(&w.kind)
+                        && !self.acknowledgements.excludes(project, &w.kind)
+                }),
                 x100_client::stack::items(p, d).first().map(|i| i.key),
             )
         });
@@ -330,9 +339,13 @@ impl Session {
     }
 
     fn apply(&mut self, change: Change, cx: &mut Context<Self>) {
-        let first_snapshot = change == Change::Reset && self.hold();
+        let first_snapshot = change == Change::Reset && self.hold(cx);
+        let resumed = self.link == Link::Down && change == Change::Connection { connected: true };
         if let Some(link) = self.link.after(&change) {
             self.link = link;
+        }
+        if (change == Change::Reset && !first_snapshot) || resumed {
+            self.watch_acknowledgements(cx);
         }
         let files_changed = match &change {
             Change::Reset => true,
@@ -370,14 +383,22 @@ impl Session {
         }
     }
 
-    fn update_open(&mut self) -> bool {
+    pub(crate) fn update_open(&mut self) -> bool {
         if self.link == Link::Connecting {
             return false;
         }
         let open = &mut self.open;
+        let acknowledgements = &self.acknowledgements;
         let (added, counts, on) = self.client.with_state(|s| {
             let added = open.update(&s.projects, &s.daemon);
-            let counts: Vec<_> = s.projects.keys().map(|p| (*p, open.count(*p))).collect();
+            let counts = s
+                .projects
+                .iter()
+                .map(|(id, p)| {
+                    let dismissed = acknowledgements.count_excluded(*id, p, &s.daemon);
+                    (*id, open.count(*id) - dismissed)
+                })
+                .collect();
             (added, counts, s.daemon.settings().desktop_notifications)
         });
         for (project, w) in added.iter().filter(|_| on) {
@@ -399,7 +420,7 @@ impl Session {
     }
 
     pub fn open_count(&self, project: ProjectId) -> usize {
-        self.open.count(project)
+        self.counts.get(&project).copied().unwrap_or_default()
     }
 
     pub fn show_in_stack(

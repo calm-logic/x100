@@ -5,6 +5,14 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Desktop status and harness alerts (2026-12-15).** The Projects heading has a New project icon, project rows
+  and the Lead header share a green, yellow and grey status palette, and the sidebar orb reveals the next open
+  card or dock item. Acknowledging a passive harness alert keeps it in chat and clears its share of the
+  desktop's attention state. The app remembers the project and card occurrence on this device. The payment
+  refusal names the account, how to restore access and the hourly retry.
+  - On Linux under WSL2, all 10 app card tests passed, including desktop restart, multiple needs, a new card
+    at the same timestamp, a changed block reason on the same card, and the working and warm-idle colors.
+    Formatting passed. Not verified on macOS.
 - **App crash and file links (2026-12-15).** Seen in the owner's Windows app at 26388daf.
   - Scrolling an opened run closed the app: the scroll handler called back into the list that was calling it, and
     gpui panicked ("RefCell already borrowed", `list.rs:609`, read from the crash dump and reproduced by

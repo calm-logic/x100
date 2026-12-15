@@ -2458,8 +2458,7 @@ choices for pause, stop and the list as built.
 
 **decided (owner, 2026-12-10; K6c)** The one view is gone. What waits and is not a held action, a merge to review
 or a question (which the dock settles) is a card the daemon writes into the project's lead thread, in time order,
-and settles in place. The dock is unchanged. The sidebar shows each project's count of what is open. Stored shapes
-changed with no migration.
+and settles in place. The dock is unchanged. Stored shapes changed with no migration.
 
 **One derived list.** `ProjectState::waiting()` in `x100-core` gives what waits in one project, oldest first,
 worked out from the folded state alone. Nothing about the list is stored, so a log an earlier build wrote shows its
@@ -2540,8 +2539,8 @@ need's, and its id is `need:<n>`, numbered in the order the cards were written.
   `thread_view::Item::Need` in the clients, which draw it with its buttons, or with how it was settled and none.
   The lead chat is not the lead thread as stored: `interleave_lead_chat` puts the lead thread's posts between the
   project lead's run rows by time, and while an earlier run of the lead is not read yet it holds back the posts
-  older than the rows it has, so they come in with that run. It never holds back an open card, which the
-  sidebar counts: an open card older than every row read is drawn first. The app shows the lead chat, not its
+  older than the rows it has, so they come in with that run. It never holds back an open card. An open card
+  older than every row read is drawn first. The app shows the lead chat, not its
   first-run screen, once a project has an open card, though the builder has not written yet. Cards are not
   searchable yet: their stored search text is empty.
   A button does what the old list did (`x100_client::waiting::press`): Review, Look at the agent and Raise the
@@ -2549,6 +2548,16 @@ need's, and its id is `need:<n>`, numbered in the order the cards were written.
   interface reaches them from the card's row, Enter for the first that opens a place and Alt with a letter for
   the rest (**proposed (K6c)**). `needs.open` (`OpenNeeds`) returns a project's open cards, for the MCP's
   `inbox` and `x100 waiting`.
+- *Desktop attention.* The project row and the Lead header use one palette for work, attention and inactivity.
+  An open card or dock item that needs the builder turns the orb yellow even while agents work. The Lead
+  header uses the lead's activity and needs that apply to that agent or the whole project. The sidebar orb
+  reveals the first open card that needs attention or the dock. A harness alert can be acknowledged in the
+  desktop app. The app records an empty marker under the local config directory keyed by project ID, the lead
+  thread's `need:<n>` item ID and the harness block reason. It reconciles those markers with `needs.open` and
+  follows new rows on the lead thread while the project has an acknowledged alert open. An acknowledgement
+  affects the orb and desktop reveal. The card retains its recorded state,
+  and the daemon, terminal and MCP continue to see the open need. A later card has a new item ID even when its
+  timestamp and need key match an earlier card's.
 - The start pack does not carry cards (`pack::entry_line` skips them): the project lead hears of each need by its
   own notices, as before.
 
@@ -2684,12 +2693,11 @@ and why the builder is not needed or which item says so:
 item opens its review: the diff, the checks and the evidence ([Review before merge](#review-before-merge)). A check
 that could not run is an item of its own.
 
-**Across projects.** **proposed (K6c)** The count by each project in the sidebar is its open cards plus what
-waits in its dock. The client library works it out from the states the events subscription already holds
+**Across projects.** The clients get the open cards and dock items from the states the events subscription holds
 (`x100_client::waiting::open`, which takes a project's `waiting()` and the daemon's harness needs that project
 allows; `waiting::Open` keeps the counts and says which items are new since it last looked, none on its first).
-The cards are the store's; the count is the same needs, so the two agree without a second read. Clicking the
-count scrolls the chat to the oldest open card, or opens the dock when only the dock has something.
+The terminal shows the count. The desktop combines the open needs and its local acknowledgements to draw
+the project's status orb.
 `waiting::inbox` lists every project's open items for the MCP's `inbox` and `x100 waiting`: the open cards
 from `needs.open` and the dock's items from the fold, oldest first.
 
@@ -4463,11 +4471,15 @@ clickable controls (icon buttons such as the `+` attach button and sidebar setti
 the model picker and chat thought headers, sidebar items, tab bar items, left-drawer navigation items, and
 secondary actions) use `widgets::clickable` / `widgets::clickable_active`, resting at
 `theme::INTERACTIVE_IDLE_OPACITY` and brightening to full white on hover. The sidebar is resizable by dragging
-between it and the chat panel, gives each project's row a status dot (live, paused or idle) whose tooltip holds the
-agent count, its name, and its count of open items as the row's only number, and opens Settings for every project from a gear icon in its bottom-left corner. The Agents tab reads its tree from `x100_client::team_view::tree`: the lineage of runs from the project lead, one node per run, named by `team_view::label`. A node acts when pressed rather than on release: the tree moves as runs open and close, and gpui drops a click whose element moved between press and release. Worker and project lead
+between it and the chat panel. The Projects heading has a New project icon. Each project row has its name and a
+status orb whose tooltip holds the agent count. A gear in the bottom-left corner opens Settings for every
+project. The Agents tab reads its tree from `x100_client::team_view::tree`: the lineage of runs from the project
+lead, one node per run, named by `team_view::label`. A node acts when pressed rather than on release: the tree
+moves as runs open and close, and gpui drops a click whose element moved between press and release. Worker and project lead
 conversations assemble run blocks and project messages with `x100_client::thread_view`. Task
 discussions use the same message block and scrolling list in the app. A run's header is one line,
-`thread_view::header(..).line()`, with its task a link.
+`thread_view::header(..).line()`, with its task a link. In chat the header reads Lead and the run details are
+in the status orb's tooltip.
 `agents.steer` records the builder's message and its inbox delivery in one append under the project writer. For the project lead it is a message in the project's chat, with its history, `@` paths and question tracking.
 The recipient's next turn reads the message and its attachment references through its usual inbox path.
 GPUI has no radial gradient, blur or rounded clip, so the glass's inside

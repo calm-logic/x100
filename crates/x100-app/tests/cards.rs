@@ -96,8 +96,8 @@ fn count(window: WindowHandle<Shell>, vcx: &mut VisualTestContext, name: &str) -
     })
 }
 
-fn badge(name: &str) -> &'static str {
-    leak(format!("project-open-{name}"))
+fn pending_orb(name: &str) -> &'static str {
+    leak(format!("project-status-Stuck-{name}"))
 }
 
 fn no_needs_you(vcx: &mut VisualTestContext) {
@@ -124,7 +124,10 @@ fn a_pause_is_a_card_whose_resume_settles_it_and_its_row_counts_it_and_notifies_
     no_needs_you(&mut vcx);
     for name in ["Orchard", "Meadow"] {
         assert_eq!(count(window, &mut vcx, name), 0, "nothing is open");
-        assert!(bounds(&mut vcx, badge(name)).is_none(), "no number shows");
+        assert!(
+            bounds(&mut vcx, pending_orb(name)).is_none(),
+            "no yellow orb shows"
+        );
     }
     let session = vcx.read(|cx| window.read(cx).unwrap().session().clone());
     session.update(&mut vcx, |s, cx| s.select(orchard, cx));
@@ -133,9 +136,9 @@ fn a_pause_is_a_card_whose_resume_settles_it_and_its_row_counts_it_and_notifies_
 
     pause(&run, &client, meadow);
     pump_until(&mut vcx, "Meadow's row counts its pause", |vcx| {
-        count(window, vcx, "Meadow") == 1 && bounds(vcx, badge("Meadow")).is_some()
+        count(window, vcx, "Meadow") == 1 && bounds(vcx, pending_orb("Meadow")).is_some()
     });
-    assert!(bounds(&mut vcx, badge("Orchard")).is_none());
+    assert!(bounds(&mut vcx, pending_orb("Orchard")).is_none());
     {
         let sent = sent.lock().unwrap();
         assert_eq!(sent.len(), 1, "{sent:?}");
@@ -176,7 +179,7 @@ fn a_pause_is_a_card_whose_resume_settles_it_and_its_row_counts_it_and_notifies_
         .unwrap();
     resume(&run, &client, meadow);
     pump_until(&mut vcx, "Meadow's pause is settled", |vcx| {
-        count(window, vcx, "Meadow") == 0 && bounds(vcx, badge("Meadow")).is_none()
+        count(window, vcx, "Meadow") == 0 && bounds(vcx, pending_orb("Meadow")).is_none()
     });
     pause(&run, &client, meadow);
     pump_until(&mut vcx, "Meadow is paused again", |vcx| {
@@ -184,11 +187,11 @@ fn a_pause_is_a_card_whose_resume_settles_it_and_its_row_counts_it_and_notifies_
     });
     assert_eq!(sent.lock().unwrap().len(), 2, "notifications are off");
 
-    click(&mut vcx, badge("Meadow"));
+    click(&mut vcx, "project-orb-Meadow");
     assert_eq!(
         vcx.read(|cx| window.read(cx).unwrap().session().read(cx).selected()),
         Some(meadow),
-        "the number opens its project"
+        "the orb opens its project"
     );
     let card = drawn_card(window, &mut vcx, meadow, "Meadow's open pause card", |c| {
         open(c, "Paused")
@@ -224,8 +227,8 @@ fn a_pause_is_a_card_whose_resume_settles_it_and_its_row_counts_it_and_notifies_
         "a settled card has no buttons"
     );
     assert!(bounds(&mut vcx, leak(format!("{}-settled", card.selector()))).is_some());
-    pump_until(&mut vcx, "Meadow's number goes", |vcx| {
-        count(window, vcx, "Meadow") == 0 && bounds(vcx, badge("Meadow")).is_none()
+    pump_until(&mut vcx, "Meadow's orb turns grey", |vcx| {
+        count(window, vcx, "Meadow") == 0 && bounds(vcx, pending_orb("Meadow")).is_none()
     });
     assert_eq!(count(window, &mut vcx, "Orchard"), 1);
 }
@@ -473,7 +476,7 @@ fn last_note_drawn(
 }
 
 #[test]
-fn a_rows_number_scrolls_the_lead_chat_to_the_oldest_open_card_or_shows_the_dock() {
+fn a_yellow_orb_scrolls_the_lead_chat_to_the_oldest_open_card_or_shows_the_dock() {
     let mut run = Run::scripted(SCRIPT);
     let client = run.client();
     let orchard = project(&run, &client, "Orchard");
@@ -525,9 +528,9 @@ fn a_rows_number_scrolls_the_lead_chat_to_the_oldest_open_card_or_shows_the_dock
 
     session.update(&mut vcx, |s, cx| s.select(meadow, cx));
     pump_until(&mut vcx, "Meadow's row counts its question", |vcx| {
-        bounds(vcx, badge("Orchard")).is_some() && count(window, vcx, "Meadow") >= 1
+        bounds(vcx, pending_orb("Orchard")).is_some() && count(window, vcx, "Meadow") >= 1
     });
-    click(&mut vcx, badge("Orchard"));
+    click(&mut vcx, "project-orb-Orchard");
     pump_until(&mut vcx, "the card is in sight in the lead chat", |vcx| {
         let chat = bounds(vcx, "chat-thread");
         bounds(vcx, selector).is_some_and(|b| chat.is_some_and(|c| c.contains(&b.origin)))
@@ -542,7 +545,7 @@ fn a_rows_number_scrolls_the_lead_chat_to_the_oldest_open_card_or_shows_the_dock
         "the scroll happens once"
     );
 
-    click(&mut vcx, badge("Meadow"));
+    click(&mut vcx, "project-orb-Meadow");
     pump_until(
         &mut vcx,
         "Meadow's chat shows its question in the dock",
@@ -592,7 +595,7 @@ fn lead_runs(
 }
 
 #[test]
-fn an_open_card_older_than_every_row_the_lead_chat_read_stays_and_the_count_reveals_it() {
+fn an_open_card_older_than_every_row_the_lead_chat_read_stays_and_the_orb_reveals_it() {
     let mut run = Run::scripted(SCRIPT);
     let client = run.client();
     let orchard = run
@@ -699,9 +702,9 @@ fn an_open_card_older_than_every_row_the_lead_chat_read_stays_and_the_count_reve
 
     session.update(&mut vcx, |s, cx| s.select(meadow, cx));
     pump_until(&mut vcx, "Orchard's row counts its card", |vcx| {
-        count(window, vcx, "Orchard") == 1 && bounds(vcx, badge("Orchard")).is_some()
+        count(window, vcx, "Orchard") == 1 && bounds(vcx, pending_orb("Orchard")).is_some()
     });
-    click(&mut vcx, badge("Orchard"));
+    click(&mut vcx, "project-orb-Orchard");
     pump_until(&mut vcx, "the card is in sight in the lead chat", |vcx| {
         let chat = bounds(vcx, "chat-thread");
         bounds(vcx, selector).is_some_and(|b| chat.is_some_and(|c| c.contains(&b.origin)))
@@ -713,7 +716,7 @@ fn an_open_card_older_than_every_row_the_lead_chat_read_stays_and_the_count_reve
     assert_eq!(
         vcx.read(|cx| window.read(cx).unwrap().session().read(cx).revealing()),
         None,
-        "the count's click found its card"
+        "the orb found its card"
     );
 }
 
@@ -740,16 +743,16 @@ fn text_width(vcx: &mut VisualTestContext, text: &str) -> gpui::Pixels {
 }
 
 #[test]
-fn a_rows_name_is_drawn_whole_beside_its_count_and_a_pause_is_its_dot() {
+fn each_project_has_one_status_orb_beside_its_name() {
     let mut run = Run::scripted(SCRIPT);
     let client = run.client();
     let orchard = project(&run, &client, "Orchard");
-    project(&run, &client, "Meadow");
+    let meadow = project(&run, &client, "Meadow");
     pause(&run, &client, orchard);
     let (window, mut vcx) = run.open(client.clone());
     pump_until(&mut vcx, "Orchard's row counts its pause", |vcx| {
         count(window, vcx, "Orchard") == 1
-            && bounds(vcx, badge("Orchard")).is_some()
+            && bounds(vcx, pending_orb("Orchard")).is_some()
             && bounds(vcx, "project-Meadow").is_some()
     });
     let pad = gpui::px(8.5);
@@ -762,28 +765,31 @@ fn a_rows_name_is_drawn_whole_beside_its_count_and_a_pause_is_its_dot() {
         );
     }
 
-    let row = bounds(&mut vcx, "project-Orchard").unwrap();
-    let dot = bounds(&mut vcx, "project-paused-Orchard").expect("the pause is the row's dot");
-    let name = bounds(&mut vcx, "project-name-Orchard").unwrap();
-    let number = bounds(&mut vcx, badge("Orchard")).unwrap();
-    assert!(dot.right() <= name.left(), "the dot is before the name");
-    assert!(
-        name.right() <= number.left(),
-        "the name ends before its count"
-    );
-    assert!(
-        row.right() - number.right() <= pad,
-        "the count is the row's last thing: {row:?} {number:?}"
-    );
+    for (name, state) in [("Orchard", "Stuck"), ("Meadow", "Inactive")] {
+        let row = bounds(&mut vcx, leak(format!("project-{name}"))).unwrap();
+        let label = bounds(&mut vcx, leak(format!("project-name-{name}"))).unwrap();
+        let orb = bounds(&mut vcx, leak(format!("project-orb-{name}"))).unwrap();
+        let dot = bounds(&mut vcx, leak(format!("project-status-{state}-{name}"))).unwrap();
+        assert!(label.right() <= orb.left());
+        assert!(row.right() - orb.right() <= pad);
+        assert!(orb.size.width >= gpui::px(24.) && orb.size.height >= gpui::px(24.));
+        assert_eq!(dot.size.width, gpui::px(7.));
+        for other in ["Working", "Inactive", "Stuck"]
+            .into_iter()
+            .filter(|s| *s != state)
+        {
+            assert!(bounds(&mut vcx, leak(format!("project-status-{other}-{name}"))).is_none());
+        }
+    }
+    let heading = bounds(&mut vcx, "projects-heading").unwrap();
+    let add = bounds(&mut vcx, "new-project").unwrap();
+    assert!(heading.contains(&add.center()));
+    icon_with_tip(&mut vcx, "new-project", "New project");
 
-    let row = bounds(&mut vcx, "project-Meadow").unwrap();
-    let name = bounds(&mut vcx, "project-name-Meadow").unwrap();
-    assert!(bounds(&mut vcx, badge("Meadow")).is_none());
-    assert!(bounds(&mut vcx, "project-dot-Meadow").is_some());
-    assert!(
-        row.right() - name.right() <= pad,
-        "with nothing open, nothing follows the name: {row:?} {name:?}"
-    );
+    click(&mut vcx, "project-orb-Meadow");
+    let session = vcx.read(|cx| window.read(cx).unwrap().session().clone());
+    assert_eq!(vcx.read(|cx| session.read(cx).selected()), Some(meadow));
+    assert_eq!(vcx.read(|cx| session.read(cx).revealing()), None);
 }
 
 const REFUSED: &str = r#"
@@ -803,7 +809,7 @@ steps = [{ fail = "key_refused" }]
 "#;
 
 #[test]
-fn a_refused_key_that_lasts_is_a_card_with_nothing_to_press_and_is_notified_once() {
+fn a_refused_key_that_lasts_is_a_passive_card_and_is_notified_once() {
     let mut run = Run::scripted(REFUSED);
     let client = run.client();
     let id = run
@@ -847,7 +853,8 @@ fn a_refused_key_that_lasts_is_a_card_with_nothing_to_press_and_is_notified_once
         open(c, "Harness")
     });
     assert!(card.title.contains("still refuses its key"), "{card:?}");
-    assert!(card.acts.is_empty(), "no button at all: {card:?}");
+    assert!(card.acts.is_empty(), "no daemon action: {card:?}");
+    assert!(bounds(&mut vcx, leak(format!("{}-acknowledge", card.selector()))).is_some());
     {
         let sent = sent.lock().unwrap();
         assert_eq!(sent.len(), 1, "{sent:?}");
@@ -857,6 +864,295 @@ fn a_refused_key_that_lasts_is_a_card_with_nothing_to_press_and_is_notified_once
         vcx.read(|cx| window.read(cx).unwrap().session().read(cx).open_count(id)),
         1
     );
+}
+
+#[test]
+fn acknowledging_payment_leaves_the_card_and_other_needs_and_remembers_only_that_occurrence() {
+    use x100_core::harness::Blocked;
+    use x100_core::project::SettingChange;
+    use x100_proto::ChangeProjectSetting;
+
+    let refused = REFUSED.replace("key_refused", "payment_refused");
+    let fallback = SCRIPT
+        .replace("fake-anthropic", "fake-openai")
+        .replace("fake-small", "fake-fallback")
+        .replace("input = 1.0, output = 5.0", "input = 2.0, output = 8.0");
+    let mut run = Run::scripted_many(&[("cheap.toml", &refused), ("fallback.toml", &fallback)]);
+    let client = run.client();
+    let ezsign = project(&run, &client, "ezsign");
+    let meadow = project(&run, &client, "Meadow");
+    let config = tempfile::tempdir().unwrap();
+    run.cx
+        .update(|cx| x100_app::acknowledgement::remember(cx, config.path().into()));
+    let (window, mut vcx) = run.open(client.clone());
+
+    pump_until(
+        &mut vcx,
+        "the shared payment problem lights both rows",
+        |vcx| {
+            ["ezsign", "Meadow"]
+                .into_iter()
+                .all(|name| bounds(vcx, pending_orb(name)).is_some())
+        },
+    );
+    click(&mut vcx, "project-orb-ezsign");
+    let alert = drawn_card(
+        window,
+        &mut vcx,
+        ezsign,
+        "payment refusal is in view",
+        |c| open(c, "Harness"),
+    );
+    let WaitingKind::Harness {
+        harness,
+        why: Blocked::PaymentRefused,
+    } = alert.waiting.kind
+    else {
+        panic!("{alert:?}");
+    };
+    assert!(alert.title.contains("was refused for payment"), "{alert:?}");
+    assert!(alert.title.contains("tries it again every 1h"), "{alert:?}");
+    assert!(bounds(&mut vcx, "lead-status-Stuck").is_some());
+    assert!(bounds(&mut vcx, "thread-model").is_none());
+    assert!(bounds(&mut vcx, "thread-status").is_none());
+    let acknowledge = leak(format!("{}-acknowledge", alert.selector()));
+    icon_with_tip(&mut vcx, acknowledge, "Acknowledge alert");
+    click(&mut vcx, acknowledge);
+    pump_until(&mut vcx, "the desktop marks the payment card seen", |vcx| {
+        bounds(vcx, "project-status-Inactive-ezsign").is_some()
+            && bounds(vcx, "lead-status-Inactive").is_some()
+            && bounds(vcx, acknowledge).is_none()
+    });
+    let seen = drawn_card(
+        window,
+        &mut vcx,
+        ezsign,
+        "the open card stays in chat",
+        |c| c.key == alert.key && c.acknowledged,
+    );
+    assert_eq!(seen.title, alert.title);
+    assert!(seen.settled.is_none());
+    assert!(bounds(&mut vcx, pending_orb("Meadow")).is_some());
+    let stored = run
+        .rt
+        .block_on(client.request(x100_proto::OpenNeeds { project: ezsign }))
+        .unwrap();
+    assert!(stored.needs.iter().any(|row| row.item_id == alert.key));
+    assert!(client.with_state(|s| {
+        s.daemon
+            .blocked()
+            .any(|(id, b)| id == harness && b.why == Blocked::PaymentRefused)
+    }));
+    let markers: Vec<_> = std::fs::read_dir(config.path().join(ezsign.to_string()))
+        .unwrap()
+        .map(|entry| entry.unwrap())
+        .collect();
+    assert_eq!(markers.len(), 1);
+    assert_eq!(markers[0].metadata().unwrap().len(), 0);
+
+    vcx.update(|window, _| window.remove_window());
+    drop(vcx);
+    run.cx = gpui::TestAppContext::single();
+    run.cx.update(|cx| {
+        x100_app::init(cx);
+        x100_app::acknowledgement::remember(cx, config.path().into());
+    });
+    let (window, mut vcx) = run.open(client.clone());
+    pump_until(
+        &mut vcx,
+        "the new desktop session reloads the acknowledgement",
+        |vcx| {
+            bounds(vcx, "project-status-Inactive-ezsign").is_some()
+                && bounds(vcx, pending_orb("Meadow")).is_some()
+        },
+    );
+    click(&mut vcx, "project-orb-ezsign");
+    drawn_card(
+        window,
+        &mut vcx,
+        ezsign,
+        "the card is still acknowledged",
+        |c| c.key == alert.key && c.acknowledged && c.settled.is_none(),
+    );
+    assert!(bounds(&mut vcx, acknowledge).is_none());
+
+    run.at(&client, START + std::time::Duration::from_secs(5));
+    long_notes(&run, &client, ezsign);
+    run.settle(&client, ezsign);
+    run.rt
+        .block_on(client.send_chat(ezsign, "ASK", vec![], None))
+        .unwrap();
+    pump_for(
+        &mut vcx,
+        &client,
+        ("the fallback asks a question", WAIT),
+        |s| s.projects.get(&ezsign)?.open_questions().next().map(|_| ()),
+    );
+    pause(&run, &client, ezsign);
+    pump_until(&mut vcx, "the next two needs light the same orb", |vcx| {
+        count(window, vcx, "ezsign") == 2 && bounds(vcx, pending_orb("ezsign")).is_some()
+    });
+    click(&mut vcx, "project-orb-ezsign");
+    let paused = drawn_card(
+        window,
+        &mut vcx,
+        ezsign,
+        "the orb jumps to the pause",
+        |c| open(c, "Paused"),
+    );
+    assert!(bounds(&mut vcx, leak(alert.selector())).is_none());
+    assert!(bounds(&mut vcx, leak(format!("{}-acknowledge", paused.selector()))).is_none());
+    click(&mut vcx, leak(paused.button(Act::Resume)));
+    pump_until(&mut vcx, "only the question needs attention", |vcx| {
+        count(window, vcx, "ezsign") == 1
+    });
+    click(&mut vcx, "project-orb-ezsign");
+    pump_until(
+        &mut vcx,
+        "the orb reaches the dock past the acknowledged card",
+        |vcx| bounds(vcx, "dock-kind-question").is_some(),
+    );
+    assert_eq!(
+        vcx.read(|cx| window.read(cx).unwrap().session().read(cx).revealing()),
+        None
+    );
+
+    let allow = |allowed| {
+        run.rt
+            .block_on(client.request(ChangeProjectSetting {
+                project: ezsign,
+                change: SettingChange::Allow { harness, allowed },
+            }))
+            .unwrap();
+    };
+    allow(false);
+    pump_until(
+        &mut vcx,
+        "the old card settles when the project drops that harness",
+        |vcx| {
+            cards(window, vcx, ezsign)
+                .iter()
+                .any(|c| c.key == alert.key && c.settled.is_some())
+        },
+    );
+    allow(true);
+    pump_until(&mut vcx, "the new occurrence lights the orb", |vcx| {
+        count(window, vcx, "ezsign") == 2
+            && cards(window, vcx, ezsign)
+                .iter()
+                .any(|c| open(c, "Harness"))
+    });
+    click(&mut vcx, "project-orb-ezsign");
+    let again = drawn_card(
+        window,
+        &mut vcx,
+        ezsign,
+        "the next harness card asks for attention",
+        |c| open(c, "Harness"),
+    );
+    assert_ne!(again.key, alert.key);
+    assert_eq!(again.waiting.since, alert.waiting.since);
+    assert!(!again.acknowledged);
+    assert!(bounds(&mut vcx, leak(format!("{}-acknowledge", again.selector()))).is_some());
+    assert_eq!(count(window, &mut vcx, "Meadow"), 1);
+    assert!(client.project(meadow).is_some());
+
+    click(&mut vcx, leak(format!("{}-acknowledge", again.selector())));
+    assert_eq!(count(window, &mut vcx, "ezsign"), 1);
+    run.seed_daemon_event(
+        START + std::time::Duration::from_secs(5),
+        x100_core::event::DaemonEvent::HarnessBlocked {
+            harness,
+            why: Blocked::LoginNeeded,
+        },
+    );
+    pump_for(
+        &mut vcx,
+        &client,
+        ("the daemon changes the block reason", WAIT),
+        |s| {
+            s.daemon
+                .blocked()
+                .any(|(id, b)| id == harness && b.why == Blocked::LoginNeeded)
+                .then_some(())
+        },
+    );
+    pump_until(
+        &mut vcx,
+        "the same card with a new reason lights the orb",
+        |vcx| {
+            count(window, vcx, "ezsign") == 2
+                && cards(window, vcx, ezsign)
+                    .iter()
+                    .any(|c| c.key == again.key && c.title.contains("no login to run on"))
+        },
+    );
+    click(&mut vcx, "project-orb-ezsign");
+    let changed = drawn_card(
+        window,
+        &mut vcx,
+        ezsign,
+        "the login alert is in view",
+        |c| c.key == again.key && c.title.contains("no login to run on"),
+    );
+    assert_eq!(changed.waiting.since, again.waiting.since);
+    assert!(!changed.acknowledged);
+    assert!(
+        bounds(
+            &mut vcx,
+            leak(format!("{}-acknowledge", changed.selector()))
+        )
+        .is_some()
+    );
+}
+
+#[test]
+fn the_project_and_lead_orbs_turn_green_during_work_and_grey_while_warm() {
+    let script = SCRIPT.replace(
+        "steps = [{ call = { post = { to = \"lead\", text = \"Noted.\", attachments = [] } } }]",
+        "steps = [{ sleep_ms = 2500 }, { call = { post = { to = \"lead\", text = \"Noted.\", attachments = [] } } }]",
+    );
+    assert_ne!(script, SCRIPT);
+    let mut run = Run::scripted(&script);
+    let client = run.client();
+    let project = run
+        .rt
+        .block_on(client.request(CreateProject {
+            source: x100_proto::ProjectSource::New {
+                name: "Orchard".into(),
+            },
+            settings: None,
+        }))
+        .unwrap()
+        .project;
+    let (window, mut vcx) = run.open(client.clone());
+    pump_until(&mut vcx, "the project starts inactive", |vcx| {
+        bounds(vcx, "project-status-Inactive-Orchard").is_some()
+    });
+    click(&mut vcx, "project-orb-Orchard");
+    run.rt
+        .block_on(client.send_chat(project, "Work.", vec![], None))
+        .unwrap();
+    pump_until(&mut vcx, "the two orbs show working", |vcx| {
+        bounds(vcx, "project-status-Working-Orchard").is_some()
+            && bounds(vcx, "lead-status-Working").is_some()
+    });
+    pump_until(
+        &mut vcx,
+        "the two orbs show inactive after the turn",
+        |vcx| {
+            bounds(vcx, "project-status-Inactive-Orchard").is_some()
+                && bounds(vcx, "lead-status-Inactive").is_some()
+        },
+    );
+    assert!(
+        client
+            .project(project)
+            .unwrap()
+            .leases()
+            .any(|l| l.state == x100_core::run::LeaseState::Warm)
+    );
+    assert_eq!(count(window, &mut vcx, "Orchard"), 0);
 }
 
 #[test]

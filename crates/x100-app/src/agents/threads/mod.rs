@@ -5,7 +5,7 @@ use x100_client::chrome::Chrome;
 use x100_client::thread_controller::{self as tc, Adapter, Delivery, Synced, ThreadController};
 use x100_client::thread_view::{self as tv, Item, Part, Shown, call_input, call_line, call_output};
 use x100_client::{Change, Client};
-use x100_core::fold::ProjectPart;
+use x100_core::fold::{DaemonPart, ProjectPart};
 use x100_core::id::{AgentId, ProjectId, TaskId};
 use x100_core::thread::{ThreadAddress, ThreadInfo, ThreadItem, ThreadKey};
 use x100_proto::ListThreads;
@@ -181,6 +181,14 @@ impl ThreadPane {
                 SessionEvent::Reveal(project) if *project == this.project => {
                     return cx.notify();
                 }
+                SessionEvent::Attention(project, rows)
+                    if this.host == Host::Chat && *project == this.project =>
+                {
+                    if rows.is_empty() {
+                        return cx.notify();
+                    }
+                    return this.lead_rows(rows.clone(), cx);
+                }
                 SessionEvent::FilesMoved(moved) if moved.reaches(this.project) => {
                     this.markdown.clear();
                     return cx.notify();
@@ -190,6 +198,12 @@ impl ThreadPane {
             };
             let parts = match change {
                 Change::Reset => None,
+                Change::Daemon(changes)
+                    if this.host == Host::Chat
+                        && changes.parts.contains(&DaemonPart::Harnesses) =>
+                {
+                    return cx.notify();
+                }
                 Change::Project { project, changes } if *project == this.project => {
                     Some(&changes.parts)
                 }
@@ -589,13 +603,14 @@ impl ThreadPane {
     }
 
     fn reveal(&mut self, cx: &mut Context<Self>) {
-        if self.chat.is_none() || self.session.read(cx).revealing() != Some(self.project) {
+        let session = self.session.read(cx);
+        if self.chat.is_none() || session.revealing() != Some(self.project) {
             return;
         }
-        let oldest_open = self
-            .drawn
-            .iter()
-            .position(|d| matches!(&d.shown.item, Item::Need(need) if need.is_open()));
+        let oldest_open = self.drawn.iter().position(|d| {
+            matches!(&d.shown.item, Item::Need(need) if need.is_open()
+                && !session.acknowledgements.contains(self.project, &d.shown.key, &need.waiting.kind))
+        });
         let Some(at) = oldest_open else {
             return;
         };
