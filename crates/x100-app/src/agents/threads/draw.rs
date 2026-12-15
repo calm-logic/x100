@@ -397,13 +397,13 @@ impl ThreadPane {
             }
             Item::Group(group) => {
                 let previews = (!in_fold)
-                    .then(|| self.read_previews(&place, group.file_reads(), cx))
+                    .then(|| self.read_previews(&place, &key, group.file_reads(), cx))
                     .flatten();
                 self.group(i, &key, &group, open, previews, cx)
             }
             Item::Fold(fold) => {
                 let flip = fold.flip.clone();
-                let previews = self.read_previews(&place, fold.file_reads, cx);
+                let previews = self.read_previews(&place, &key, fold.file_reads, cx);
                 let summary = row(format!("fold-{i}").into(), fold.open)
                     .debug_selector(move || format!("fold-{i}"))
                     .when(fold.failed, |d| {

@@ -364,6 +364,7 @@ Each item is tagged:
     folded. Images keep their full aspect ratio, fit the pane and open in the lightbox. Other files appear
     as compact links to their existing views. Each file appears once per summary. Files resolve in the
     worktree of the run that read them, with main as a fallback once the worktree has been swept.
+    Reading a rewritten image again updates its previews. Even a very thin image has a frame large enough to click.
   - A CSV or TSV file is a table with its header fixed, columns as wide as what they hold within limits, cut
     cells that show the whole text on hover, its row and column counts, and later rows read in parts.
   - An HTML page is drawn in the preview helper's web view with no network, with a button that shows its

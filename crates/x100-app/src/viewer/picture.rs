@@ -2,9 +2,12 @@ use std::sync::Arc;
 
 use gpui::{Image, ImageFormat, RenderImage};
 
+use crate::found::FileTarget;
+
 #[derive(Clone)]
 pub struct Picture {
     pub name: String,
+    pub(crate) source: Option<FileTarget>,
     pub image: Arc<RenderImage>,
     pub animated: Option<Arc<Image>>,
     pub width: u32,
@@ -21,6 +24,7 @@ impl Picture {
             name,
             image: Arc::new(RenderImage::new([image::Frame::new(buffer)])),
             animated: None,
+            source: None,
             width,
             height,
         })
@@ -32,18 +36,24 @@ impl Picture {
     }
 }
 
-pub async fn load(
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Resolution {
+    Thumbnail,
+    Full,
+}
+
+pub(crate) async fn load(
     client: x100_client::Client,
-    target: crate::found::FileTarget,
+    target: FileTarget,
+    resolution: Resolution,
     background: gpui::BackgroundExecutor,
 ) -> Result<Picture, String> {
-    use crate::found::FileTarget;
-    let (name, media_type, bytes) = match target {
+    let (name, media_type, bytes) = match &target {
         FileTarget::Repo { project, found, .. } => {
             let read = client
                 .request(x100_proto::ReadPath {
-                    project,
-                    path: found.path,
+                    project: *project,
+                    path: found.path.clone(),
                     from: found.from,
                     offset: 0,
                 })
@@ -53,7 +63,7 @@ pub async fn load(
         }
         FileTarget::Upload { project, file } => {
             let (file, bytes) = client
-                .read_file(project, file)
+                .read_file(*project, *file)
                 .await
                 .map_err(|e| x100_client::file_links::refusal(&e))?;
             let sniffed = x100_core::repo_file::sniff(&file.name, &bytes);
@@ -61,22 +71,60 @@ pub async fn load(
         }
     };
     background
-        .spawn(async move { decode(&name, &media_type, &bytes) })
+        .spawn(async move {
+            if resolution == Resolution::Full {
+                return decode(&name, &media_type, &bytes);
+            }
+            let mut picture = thumbnail(&name, &media_type, &bytes)?;
+            picture.source = Some(target);
+            Ok(picture)
+        })
         .await
 }
 
 const SVG_SCALE: f32 = 2.;
 const LARGEST: u32 = 8192;
+const THUMB_WIDTH: u32 = 576;
+const THUMB_HEIGHT: u32 = 360;
+
+fn thumbnail(name: &str, media_type: &str, bytes: &[u8]) -> Result<Picture, String> {
+    if media_type == "image/svg+xml" {
+        return svg(name, bytes, Resolution::Thumbnail);
+    }
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| format!("could not read {name}: {e}"))?;
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(128 * 1024 * 1024);
+    reader.limits(limits);
+    let decoded = reader
+        .decode()
+        .map_err(|e| format!("could not decode {name}: {e}"))?;
+    let (width, height) = (decoded.width(), decoded.height());
+    let small = if width > THUMB_WIDTH || height > THUMB_HEIGHT {
+        decoded.thumbnail(THUMB_WIDTH, THUMB_HEIGHT)
+    } else {
+        decoded
+    };
+    let mut picture = pixels(name, small)?;
+    picture.width = width;
+    picture.height = height;
+    Ok(picture)
+}
 
 pub fn decode(name: &str, media_type: &str, bytes: &[u8]) -> Result<Picture, String> {
     if media_type == "image/svg+xml" {
-        return svg(name, bytes);
+        return svg(name, bytes, Resolution::Full);
     }
     if media_type == "image/gif" {
         return gif(name, bytes, None);
     }
     let decoded =
         image::load_from_memory(bytes).map_err(|e| format!("could not decode {name}: {e}"))?;
+    pixels(name, decoded)
+}
+
+fn pixels(name: &str, decoded: image::DynamicImage) -> Result<Picture, String> {
     let rgba = decoded.into_rgba8();
     let (width, height) = rgba.dimensions();
     Picture::from_rgba(name.to_owned(), width, height, rgba.into_raw())
@@ -101,15 +149,25 @@ pub fn gif(name: &str, bytes: &[u8], shared: Option<Arc<Image>>) -> Result<Pictu
     Ok(picture.with_animated(Some(animated)))
 }
 
-fn svg(name: &str, bytes: &[u8]) -> Result<Picture, String> {
+fn svg(name: &str, bytes: &[u8], resolution: Resolution) -> Result<Picture, String> {
     let tree = resvg::usvg::Tree::from_data_nested(bytes, &resvg::usvg::Options::default())
         .map_err(|e| format!("could not read {name}: {e}"))?;
     let size = tree.size();
     let scale = SVG_SCALE.min(LARGEST as f32 / size.width().max(size.height()).max(1.));
-    let (width, height) = (
-        ((size.width() * scale).ceil() as u32).max(1),
-        ((size.height() * scale).ceil() as u32).max(1),
-    );
+    let dimensions = |scale: f32| {
+        (
+            ((size.width() * scale).ceil() as u32).max(1),
+            ((size.height() * scale).ceil() as u32).max(1),
+        )
+    };
+    let original = dimensions(scale);
+    let scale = match resolution {
+        Resolution::Thumbnail => scale
+            .min(THUMB_WIDTH as f32 / size.width())
+            .min(THUMB_HEIGHT as f32 / size.height()),
+        Resolution::Full => scale,
+    };
+    let (width, height) = dimensions(scale);
     let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height)
         .ok_or_else(|| format!("{name} is too large to draw"))?;
     resvg::render(
@@ -125,8 +183,10 @@ fn svg(name: &str, bytes: &[u8]) -> Result<Picture, String> {
             [c.red(), c.green(), c.blue(), c.alpha()]
         })
         .collect();
-    Picture::from_rgba(name.to_owned(), width, height, rgba)
-        .ok_or_else(|| format!("{name} has no pixels"))
+    let mut picture = Picture::from_rgba(name.to_owned(), width, height, rgba)
+        .ok_or_else(|| format!("{name} has no pixels"))?;
+    (picture.width, picture.height) = original;
+    Ok(picture)
 }
 
 #[cfg(test)]
@@ -160,5 +220,33 @@ mod tests {
         );
         let picture = decode("preview.svg", "image/svg+xml", svg.as_bytes()).unwrap();
         assert!(picture.image.as_bytes(0).unwrap().iter().all(|&b| b == 0));
+    }
+
+    #[test]
+    fn thumbnails_keep_zoom_dimensions_but_only_store_a_small_still() {
+        let mut png = Vec::new();
+        image::RgbImage::new(1920, 960)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="960" height="480"/>"#;
+        for (media, bytes) in [
+            ("image/png", png.as_slice()),
+            ("image/svg+xml", svg.as_slice()),
+        ] {
+            let small = thumbnail("shot", media, bytes).unwrap();
+            assert_eq!((small.width, small.height), (1920, 960));
+            assert_eq!(small.image.as_bytes(0).unwrap().len(), 576 * 288 * 4);
+        }
+
+        let mut gif = Vec::new();
+        image::codecs::gif::GifEncoder::new(&mut gif)
+            .encode_frame(image::Frame::new(image::RgbaImage::new(100, 500)))
+            .unwrap();
+        let small = thumbnail("shot.gif", "image/gif", &gif).unwrap();
+        assert!(small.animated.is_none());
+        assert_eq!(small.image.as_bytes(0).unwrap().len(), 72 * 360 * 4);
+        let full = decode("shot.gif", "image/gif", &gif).unwrap();
+        assert!(full.animated.is_some());
+        assert_eq!(full.image.as_bytes(0).unwrap().len(), 100 * 500 * 4);
     }
 }

@@ -11,6 +11,8 @@ use x100_core::fold::{DaemonState, ProjectPart, ProjectState, Waiting};
 use x100_core::id::{FileId, ProjectId};
 
 use crate::acknowledgement::Acknowledgements;
+use crate::found::FileTarget;
+use crate::viewer::picture::{self, Picture, Resolution};
 
 pub enum SessionEvent {
     Changed(Change),
@@ -86,6 +88,83 @@ impl Link {
     }
 }
 
+const THUMBNAILS: usize = 64;
+const PARALLEL_LOADS: usize = 2;
+
+#[derive(Default)]
+struct Pictures {
+    entries: Vec<Thumbnail>,
+    scheduled: bool,
+}
+
+struct Thumbnail {
+    target: FileTarget,
+    reads: HashMap<String, usize>,
+    visible: bool,
+    loading: bool,
+    pending: bool,
+    picture: Option<Picture>,
+}
+
+impl Pictures {
+    fn request(&mut self, target: &FileTarget, read: Option<(&str, usize)>) -> Option<Picture> {
+        let entry = match self.entries.iter().position(|e| &e.target == target) {
+            Some(i) => &mut self.entries[i],
+            None if self.entries.len() >= 2 * THUMBNAILS => return None,
+            None => {
+                self.entries.push(Thumbnail {
+                    target: target.clone(),
+                    reads: HashMap::new(),
+                    visible: false,
+                    loading: false,
+                    pending: true,
+                    picture: None,
+                });
+                self.entries.last_mut().unwrap()
+            }
+        };
+        entry.visible = true;
+        if let Some((row, count)) = read {
+            let previous = entry.reads.entry(row.to_owned()).or_default();
+            if count > *previous {
+                *previous = count;
+                entry.pending = true;
+            }
+        }
+        entry.picture.clone()
+    }
+
+    fn plan(&mut self, mut release: impl FnMut(Picture)) -> Vec<FileTarget> {
+        self.scheduled = false;
+        self.entries.sort_by_key(|e| (!e.loading, !e.visible));
+        for entry in self.entries.drain(self.entries.len().min(THUMBNAILS)..) {
+            if let Some(picture) = entry.picture {
+                release(picture);
+            }
+        }
+        let mut slots = PARALLEL_LOADS - self.entries.iter().filter(|e| e.loading).count();
+        let mut targets = Vec::new();
+        for entry in &mut self.entries {
+            if std::mem::take(&mut entry.visible) && entry.pending && !entry.loading && slots > 0 {
+                slots -= 1;
+                entry.loading = true;
+                entry.pending = false;
+                targets.push(entry.target.clone());
+            }
+        }
+        targets
+    }
+
+    fn finish(&mut self, target: &FileTarget, loaded: Option<Picture>) -> Option<Picture> {
+        let entry = self.entries.iter_mut().find(|e| &e.target == target)?;
+        entry.loading = false;
+        if entry.pending {
+            return None;
+        }
+        std::mem::replace(&mut entry.picture, loaded)
+    }
+}
+
 pub struct Session {
     client: Client,
     selected: Option<ProjectId>,
@@ -103,8 +182,7 @@ pub struct Session {
     made: std::time::Instant,
     found: std::cell::RefCell<crate::found::Found>,
     lightbox: Option<Entity<crate::lightbox::Lightbox>>,
-    pictures:
-        HashMap<crate::found::FileTarget, Option<Result<crate::viewer::picture::Picture, String>>>,
+    pictures: Pictures,
     _pump: Task<()>,
     _finder: Task<()>,
 }
@@ -245,7 +323,7 @@ impl Session {
             made: std::time::Instant::now(),
             found: std::cell::RefCell::new(found),
             lightbox: None,
-            pictures: HashMap::new(),
+            pictures: Pictures::default(),
             _pump: pump,
             _finder: finder,
         }
@@ -365,6 +443,11 @@ impl Session {
             self.learn_file_names();
         }
         let moved = Moved::by(&change);
+        if moved == Moved::Anywhere {
+            for entry in &mut self.pictures.entries {
+                entry.pending |= entry.picture.is_none() && !entry.loading;
+            }
+        }
         self.found.get_mut().look_again(moved);
         let mut selection_changed = false;
         if first_snapshot {
@@ -562,32 +645,48 @@ impl Session {
         crate::markdown::Ref::Path(self.found.borrow_mut().intern(target))
     }
 
-    pub fn picture(
+    pub fn picture(&mut self, target: &FileTarget, cx: &mut Context<Self>) -> Option<Picture> {
+        self.thumbnail(target, None, cx)
+    }
+
+    pub(crate) fn thumbnail(
         &mut self,
-        target: &crate::found::FileTarget,
+        target: &FileTarget,
+        read: Option<(&str, usize)>,
         cx: &mut Context<Self>,
-    ) -> Option<crate::viewer::picture::Picture> {
-        match self.pictures.get(target) {
-            Some(Some(Ok(picture))) => return Some(picture.clone()),
-            Some(_) => return None,
-            None => {}
+    ) -> Option<Picture> {
+        if !self.pictures.scheduled {
+            self.pictures.scheduled = true;
+            let session = cx.entity();
+            cx.defer(move |cx| session.update(cx, Session::load_thumbnails));
         }
-        self.pictures.insert(target.clone(), None);
-        let (client, target) = (self.client.clone(), target.clone());
-        cx.spawn(async move |this, cx| {
-            let loaded = crate::viewer::picture::load(
-                client,
-                target.clone(),
-                cx.background_executor().clone(),
-            )
-            .await;
-            let _ = this.update(cx, |s, cx| {
-                s.pictures.insert(target, Some(loaded));
-                cx.emit(SessionEvent::Preview);
-            });
-        })
-        .detach();
-        None
+        self.pictures.request(target, read)
+    }
+
+    fn load_thumbnails(&mut self, cx: &mut Context<Self>) {
+        for target in self.pictures.plan(|p| cx.drop_image(p.image, None)) {
+            let client = self.client.clone();
+            cx.spawn(async move |this, cx| {
+                let loaded = picture::load(
+                    client,
+                    target.clone(),
+                    Resolution::Thumbnail,
+                    cx.background_executor().clone(),
+                )
+                .await;
+                let _ = this.update(cx, |s, cx| {
+                    let thumbnail = loaded.ok();
+                    if let Some(old) = s.pictures.finish(&target, thumbnail.clone()) {
+                        cx.drop_image(old.image, None);
+                        if let (Some(lb), Some(thumbnail)) = (s.lightbox(), thumbnail) {
+                            cx.defer(move |cx| lb.update(cx, |lb, cx| lb.refresh(thumbnail, cx)));
+                        }
+                    }
+                    cx.emit(SessionEvent::Preview);
+                });
+            })
+            .detach();
+        }
     }
 
     pub fn lightbox(&self) -> Option<Entity<crate::lightbox::Lightbox>> {
@@ -695,5 +794,85 @@ mod tests {
             Link::Down.after(&Change::Connection { connected: true }),
             Some(Link::Up)
         );
+    }
+
+    fn shot(index: usize) -> FileTarget {
+        FileTarget::main(ProjectId::from_u128(1), format!("shot-{index}.png"), None)
+    }
+
+    fn pixel(red: u8) -> Picture {
+        Picture::from_rgba("shot.png".into(), 1, 1, vec![red, 0, 0, 255]).unwrap()
+    }
+
+    #[test]
+    fn another_read_refreshes_the_same_target_once_across_old_and_new_summaries() {
+        let mut cache = Pictures::default();
+        let target = shot(1);
+        let first = Some(("fold:run-a", 1));
+        let again = Some(("fold:run-a", 2));
+        let later = Some(("work:run-a:next", 1));
+        assert!(cache.request(&target, first).is_none());
+        assert_eq!(cache.plan(drop), [target.clone()]);
+        cache.finish(&target, Some(pixel(10)));
+
+        cache.request(&target, again);
+        cache.request(&target, first);
+        assert_eq!(cache.plan(drop), [target.clone()]);
+        cache.request(&target, later);
+        assert!(cache.plan(drop).is_empty());
+        cache.finish(&target, Some(pixel(20)));
+        let before = cache.request(&target, later).unwrap();
+        assert_eq!(before.image.as_bytes(0).unwrap(), &[0, 0, 10, 255]);
+        assert_eq!(cache.plan(drop), [target.clone()]);
+        let replaced = cache.finish(&target, Some(pixel(30))).unwrap();
+        assert_eq!(replaced.image.id, before.image.id);
+        for read in [first, again, later, None] {
+            let current = cache.request(&target, read).unwrap();
+            assert_eq!(current.image.as_bytes(0).unwrap(), &[0, 0, 30, 255]);
+            assert!(cache.plan(drop).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_failed_thumbnail_retries_on_another_read_without_reloading_on_each_draw() {
+        let mut cache = Pictures::default();
+        let target = shot(1);
+        let read = Some(("fold", 1));
+        cache.request(&target, read);
+        assert_eq!(cache.plan(drop), [target.clone()]);
+        cache.finish(&target, None);
+        for _ in 0..5 {
+            assert!(cache.request(&target, read).is_none());
+            assert!(cache.plan(drop).is_empty());
+        }
+        cache.request(&target, Some(("fold", 2)));
+        assert_eq!(cache.plan(drop), [target.clone()]);
+        cache.finish(&target, Some(pixel(42)));
+        assert!(cache.request(&target, read).is_some());
+    }
+
+    #[test]
+    fn an_oversized_strip_settles_and_scrolling_evicts_only_hidden_thumbnails() {
+        let mut cache = Pictures::default();
+        let mut loads = 0;
+        for _ in 0..THUMBNAILS {
+            for i in 0..THUMBNAILS * 3 {
+                cache.request(&shot(i), None);
+            }
+            let batch = cache.plan(|_| panic!("a visible picture was evicted"));
+            assert!(batch.len() <= PARALLEL_LOADS);
+            assert_eq!(cache.entries.len(), THUMBNAILS);
+            loads += batch.len();
+            for target in batch {
+                cache.finish(&target, Some(pixel(1)));
+            }
+        }
+        assert_eq!(loads, THUMBNAILS);
+        let kept = cache.request(&shot(0), None).unwrap();
+        cache.request(&shot(THUMBNAILS), None);
+        let mut evicted = Vec::new();
+        assert_eq!(cache.plan(|p| evicted.push(p.image.id)), [shot(THUMBNAILS)]);
+        assert_eq!(evicted.len(), 1);
+        assert_ne!(evicted[0], kept.image.id);
     }
 }

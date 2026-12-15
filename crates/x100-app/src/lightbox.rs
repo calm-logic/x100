@@ -11,7 +11,7 @@ use x100_proto::ReadPath;
 use crate::chat::icons;
 use crate::found::FileTarget;
 use crate::session::Session;
-use crate::viewer::picture::{self, Picture};
+use crate::viewer::picture::{self, Picture, Resolution};
 use crate::viewer::reveal::{self, Way};
 use crate::viewer::video::VideoPlayer;
 use crate::viewer::{Loaded, pdf};
@@ -154,6 +154,7 @@ enum Media {
 
 pub struct Lightbox {
     media: Media,
+    full: Option<Picture>,
     frame: Option<Frame>,
     pointer: Point<f32>,
     drag: Option<(Point<f32>, bool)>,
@@ -173,19 +174,25 @@ pub fn open(
         return;
     }
     let s = session.clone();
-    let lightbox = cx.new(|cx| Lightbox {
-        media: Media::Pictures {
-            at: at.min(pictures.len() - 1),
-            items: pictures,
-            kind: PicturesKind::Image,
-            absolute: None,
-        },
-        frame: None,
-        pointer: point(0., 0.),
-        drag: None,
-        session: s,
-        focus: cx.focus_handle(),
-        _load: None,
+    let lightbox = cx.new(|cx| {
+        let mut lb = Lightbox {
+            media: Media::Pictures {
+                at: at.min(pictures.len() - 1),
+                items: pictures,
+                kind: PicturesKind::Image,
+                absolute: None,
+            },
+            full: None,
+            frame: None,
+            pointer: point(0., 0.),
+            drag: None,
+            session: s,
+            focus: cx.focus_handle(),
+            _load: None,
+        };
+        cx.on_release(|lb, cx| lb.release_full(cx)).detach();
+        lb.load_current(cx);
+        lb
     });
     let focus = lightbox.read(cx).focus.clone();
     window.focus(&focus, cx);
@@ -198,6 +205,7 @@ pub fn open_target(session: &Entity<Session>, target: FileTarget, cx: &mut App) 
     let lightbox = cx.new(|cx| {
         let mut lb = Lightbox {
             media: Media::Loading { name },
+            full: None,
             frame: None,
             pointer: point(0., 0.),
             drag: None,
@@ -217,6 +225,7 @@ pub fn open_loaded(session: &Entity<Session>, loaded: Loaded, cx: &mut App) {
     let lightbox = cx.new(|cx| {
         let mut lb = Lightbox {
             media: Media::Loading { name },
+            full: None,
             frame: None,
             pointer: point(0., 0.),
             drag: None,
@@ -500,7 +509,55 @@ impl Lightbox {
         }
     }
 
+    fn release_full(&mut self, cx: &mut App) {
+        self._load = None;
+        if let Some(full) = self.full.take() {
+            cx.defer(move |cx| cx.drop_image(full.image, None));
+        }
+    }
+
+    fn load_current(&mut self, cx: &mut Context<Self>) {
+        self.release_full(cx);
+        let Media::Pictures { items, at, .. } = &self.media else {
+            return;
+        };
+        let Some(target) = items[*at].source.clone() else {
+            return;
+        };
+        let client = self.session.read(cx).client().clone();
+        self._load = Some(cx.spawn(async move |this, cx| {
+            let loaded = picture::load(
+                client,
+                target,
+                Resolution::Full,
+                cx.background_executor().clone(),
+            )
+            .await;
+            if let Ok(picture) = loaded {
+                let _ = this.update(cx, |lb, cx| {
+                    lb.full = Some(picture);
+                    cx.notify();
+                });
+            }
+        }));
+    }
+
+    pub(crate) fn refresh(&mut self, thumbnail: Picture, cx: &mut Context<Self>) {
+        let Media::Pictures { items, at, .. } = &mut self.media else {
+            return;
+        };
+        let Some(index) = items.iter().position(|p| p.source == thumbnail.source) else {
+            return;
+        };
+        items[index] = thumbnail;
+        if *at == index {
+            self.load_current(cx);
+            cx.notify();
+        }
+    }
+
     pub fn close(&mut self, cx: &mut Context<Self>) {
+        self.release_full(cx);
         self.session.update(cx, |s, cx| s.set_lightbox(None, cx));
     }
 
@@ -513,6 +570,7 @@ impl Lightbox {
         }
         let n = items.len() as isize;
         *at = (*at as isize + by).rem_euclid(n) as usize;
+        self.load_current(cx);
         self.frame = None;
         cx.notify();
     }
@@ -1038,7 +1096,7 @@ impl Render for Lightbox {
                 let at = *at;
                 let kind = *kind;
                 let absolute = absolute.clone();
-                let picture = items[at].clone();
+                let picture = self.full.as_ref().unwrap_or(&items[at]);
                 let image = size(picture.width as f32, picture.height as f32);
                 let frame = match self.frame {
                     Some(f) if f.viewport == viewport && f.image == image => f,

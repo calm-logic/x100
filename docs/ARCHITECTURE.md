@@ -2018,6 +2018,14 @@ shared thread for evidence recordings, or the file's own thread for non-evidence
   `hayro` 0.10 (Apache-2.0 OR MIT) for pure-Rust PDF page rendering; `resvg` 0.46 (Apache-2.0 OR MIT, already in
   GPUI's graph) for SVG rendering; `image` 0.25 (MIT OR Apache-2.0, `gif`, `png`, `jpeg`, `webp`, `bmp`) for raster
   images; `csv` 1 (Unlicense OR MIT) for quoted/multiline CSV and TSV tables.
+- **Inline images.** The desktop session keeps up to 64 still thumbnails of at most 576 by 360 pixels.
+  It batches requests at the end of a draw, keeping visible thumbnails ahead of those off screen and
+  loading at most two at a time. Extra images in a read summary remain links. Each thumbnail tracks
+  the count of completed reads of its target per summary, before deduplication. Another read refreshes
+  that target across summaries and supersedes any load still in flight. A failed thumbnail waits for
+  another read or a reconnect. The lightbox uses the original dimensions for zoom and loads the full
+  image, including animation, only for the selected thumbnail. Raster thumbnail decoding asks for a
+  128 MiB allocation limit. SVG thumbnails render directly at the smaller size.
 - **Offline HTML preview.** `viewer/web.rs` injects a no-network Content-Security-Policy (`reveal::offline_html`),
   writes the page to a temporary file, and loads its `file://` URL in the `x100-preview` web view helper with a
   toggle to show source; where no web view helper is available (Linux without WebKitGTK), it shows the source and

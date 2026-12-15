@@ -23,32 +23,38 @@ impl ThreadPane {
     pub(super) fn read_previews(
         &self,
         place: &str,
+        key: &str,
         reads: impl IntoIterator<Item = FileRead>,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let mut files: Vec<Preview> = Vec::new();
+        let mut files: Vec<(Preview, usize)> = Vec::new();
         for read in reads {
             let Some(file) = self.read_preview(read, cx) else {
                 continue;
             };
-            if let Some(same) = files.iter_mut().find(|f| f.target == file.target) {
+            if let Some((same, count)) = files.iter_mut().find(|(f, _)| f.target == file.target) {
+                *count += 1;
                 same.image |= file.image;
             } else {
-                files.push(file);
+                files.push((file, 1));
             }
         }
         if files.is_empty() {
             return None;
         }
 
-        files.sort_by_key(|file| !file.image);
+        files.sort_by_key(|(file, _)| !file.image);
         let mut pictures = Vec::new();
         let tiles: Vec<_> = files
             .into_iter()
-            .map(|file| {
+            .map(|(file, count)| {
                 let picture = file
                     .image
-                    .then(|| self.session.update(cx, |s, cx| s.picture(&file.target, cx)))
+                    .then(|| {
+                        self.session.update(cx, |s, cx| {
+                            s.thumbnail(&file.target, Some((key, count)), cx)
+                        })
+                    })
                     .flatten();
                 let at = picture.map(|picture| {
                     let at = pictures.len();
@@ -143,6 +149,12 @@ impl ThreadPane {
     }
 }
 
+fn preview_frame(width: u32, height: u32) -> (f32, f32) {
+    let (w, h) = (width as f32, height as f32);
+    let scale = 1_f32.min(288. / w).min(180. / h);
+    ((w * scale).max(44.), (h * scale).max(44.))
+}
+
 fn preview_image(
     selector: String,
     pictures: Rc<Vec<Picture>>,
@@ -150,18 +162,17 @@ fn preview_image(
     session: Entity<Session>,
 ) -> AnyElement {
     let picture = &pictures[at];
-    let width = picture.width as f32;
-    let height = picture.height as f32;
-    let ratio = width / height;
+    let (width, height) = preview_frame(picture.width, picture.height);
     let tip = picture.name.clone();
     div()
         .id(SharedString::from(selector.clone()))
         .debug_selector(move || selector.clone())
         .cursor_pointer()
         .flex_none()
-        .w(px(width.min(288.).min(180. * ratio)))
+        .w(px(width))
         .max_w_full()
-        .aspect_ratio(ratio)
+        .aspect_ratio(width / height)
+        .min_h(px(44.))
         .rounded(px(7.))
         .overflow_hidden()
         .bg(theme::raised())
@@ -179,4 +190,18 @@ fn preview_image(
             lightbox::open(&session, pictures.as_ref().clone(), at, window, cx)
         })
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::preview_frame;
+
+    #[test]
+    fn normal_images_fit_and_slivers_keep_a_clickable_frame() {
+        assert_eq!(preview_frame(864, 432), (288., 144.));
+        assert_eq!(preview_frame(300, 450), (120., 180.));
+        assert_eq!(preview_frame(1280, 12000), (44., 180.));
+        assert_eq!(preview_frame(5000, 1), (288., 44.));
+        assert_eq!(preview_frame(1, 1), (44., 44.));
+    }
 }
