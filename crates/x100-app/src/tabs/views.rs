@@ -20,8 +20,17 @@ pub(super) struct Held {
     _subscriptions: Vec<Subscription>,
 }
 
+impl Held {
+    pub(super) fn also(&mut self, subscription: Subscription) {
+        self._subscriptions.push(subscription);
+    }
+}
+
 impl MainPanel {
-    fn hold<V: Render + EventEmitter<Open>>(view: Entity<V>, cx: &mut Context<Self>) -> Held {
+    pub(super) fn hold<V: Render + EventEmitter<Open>>(
+        view: Entity<V>,
+        cx: &mut Context<Self>,
+    ) -> Held {
         let opens = cx.subscribe(&view, |this, _, open: &Open, cx| {
             this.follow(open.clone(), cx);
         });
@@ -48,7 +57,7 @@ impl MainPanel {
             }
         });
         let mut held = Self::hold(view, cx);
-        held._subscriptions.push(media);
+        held.also(media);
         held
     }
 
@@ -68,8 +77,8 @@ impl MainPanel {
             Tab::Tasks => Self::hold(cx.new(|cx| TasksView::new(session, project, cx)), cx),
             Tab::Log => Self::hold(cx.new(|cx| LogView::new(session, project, cx)), cx),
             Tab::Budget => only(cx.new(|cx| BudgetTab::new(session, project, cx)).into()),
-            Tab::Preview => only(cx.new(|cx| PreviewView::new(session, project, cx)).into()),
-            Tab::Infra => only(cx.new(|cx| InfraView::new(session, project, cx)).into()),
+            Tab::Preview => Self::hold(cx.new(|cx| PreviewView::new(session, project, cx)), cx),
+            Tab::Infra => Self::hold(cx.new(|cx| InfraView::new(session, project, cx)), cx),
             Tab::Settings => only(cx.new(|cx| SettingsView::new(session, project, cx)).into()),
         }
     }
@@ -95,6 +104,7 @@ impl MainPanel {
                 )
             }
             Item::File(target) => self.file(id, target, cx),
+            Item::Page(address) => self.browser(id, address, cx),
         }
     }
 

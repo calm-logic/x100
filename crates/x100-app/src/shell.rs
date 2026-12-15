@@ -267,6 +267,10 @@ impl Shell {
         cx.notify();
     }
 
+    pub fn drawn_project(&self) -> Option<ProjectId> {
+        self.drawn
+    }
+
     pub fn title(&self) -> &str {
         &self.title
     }
@@ -506,15 +510,11 @@ impl Render for Shell {
         let drawn = selected.filter(|_| {
             self.started && show_main && !settings_open && !choosing_project && !lightbox_open
         });
-        if drawn != self.drawn {
-            if let Some(views) = self.drawn.and_then(|p| self.projects.get(&p)) {
-                views.main.update(cx, |m, cx| m.hidden(cx));
-            }
-            if drawn.is_none() {
-                self.resizing_chat.set(false);
-            }
-            self.drawn = drawn;
+        if drawn.is_none() {
+            self.resizing_chat.set(false);
         }
+        self.drawn = drawn;
+        crate::web::frame(drawn.is_none(), cx);
 
         let body = div().relative().flex_1().min_w_0().h_full().flex();
         let sidebar_width = self.sidebar_width.min(sidebar_limit(width));
@@ -532,12 +532,6 @@ impl Render for Shell {
                     .text_color(theme::muted())
                     .child(div().max_w(px(560.)).child(select::text(text))),
             ),
-            Some((_, main))
-                if choosing_project
-                    && main.read(cx).open_tab() == Some(crate::tabs::Tab::Preview) =>
-            {
-                body
-            }
             _ if !show_lead && !show_main => body,
             None => body,
             Some((chat, _)) if !self.started => body

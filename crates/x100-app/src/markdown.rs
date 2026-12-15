@@ -206,15 +206,15 @@ impl Builder<'_> {
             self.cur.text.push_str(&text[done..range.start]);
             let s = self.cur.text.len();
             self.cur.text.push_str(&text[range.clone()]);
-            self.path_link(s, found, None);
+            self.link(s, Link::Ref(found), None);
             done = range.end;
         }
         self.cur.text.push_str(&text[done..]);
     }
 
-    fn path_link(&mut self, s: usize, found: Ref, style: Option<HighlightStyle>) {
+    fn link(&mut self, s: usize, to: Link, style: Option<HighlightStyle>) {
         let end = self.cur.text.len();
-        self.cur.links.push((s..end, Link::Ref(found)));
+        self.cur.links.push((s..end, to));
         let link = HighlightStyle {
             color: Some(theme::link().into()),
             underline: Some(UnderlineStyle {
@@ -229,8 +229,28 @@ impl Builder<'_> {
             .push((s..end, style.map_or(link, |s| s.highlight(link))));
     }
 
+    fn is_in_link(&self) -> bool {
+        self.open.iter().any(|o| matches!(o, Open::Link(..)))
+    }
+
     fn text(&mut self, text: &str) {
-        if self.name.is_none() || self.open.iter().any(|o| matches!(o, Open::Link(..))) {
+        if self.is_in_link() {
+            self.cur.text.push_str(text);
+            return;
+        }
+        let mut done = 0;
+        for address in file_links::addresses(text) {
+            self.words(&text[done..address.start]);
+            done = address.end;
+            let s = self.cur.text.len();
+            self.cur.text.push_str(&text[address.clone()]);
+            self.link(s, Link::Url(text[address].to_owned()), None);
+        }
+        self.words(&text[done..]);
+    }
+
+    fn words(&mut self, text: &str) {
+        if self.name.is_none() {
             self.cur.text.push_str(text);
             return;
         }
@@ -362,10 +382,16 @@ impl Builder<'_> {
                     background_color: Some(theme::raised().into()),
                     ..Default::default()
                 };
-                let inside_link = self.open.iter().any(|o| matches!(o, Open::Link(..)));
-                let named = file_links::target(&t).filter(|l| !l.path.is_empty() && !inside_link);
-                match named.and_then(|l| self.file?(&l)) {
-                    Some(found) => self.path_link(s, found, Some(code)),
+                let is_address = file_links::addresses(&t).first() == Some(&(0..t.len()));
+                let path = file_links::target(&t).filter(|l| !l.path.is_empty());
+                let found = match path {
+                    _ if self.is_in_link() => None,
+                    _ if is_address => Some(Link::Url(t.to_string())),
+                    Some(path) => self.file.and_then(|file| file(&path)).map(Link::Ref),
+                    None => None,
+                };
+                match found {
+                    Some(to) => self.link(s, to, Some(code)),
                     None => self.cur.highlights.push((s..self.cur.text.len(), code)),
                 }
             }
@@ -658,7 +684,7 @@ fn inline(id: ElementId, body: &Inline, on_ref: Option<&OnRef>) -> AnyElement {
     let links: Vec<_> = body.links.iter().map(|(_, l)| l.clone()).collect();
     let on_ref = on_ref.cloned();
     text.on_click(id, ranges, move |ix, window, cx| match &links[ix] {
-        Link::Url(url) => cx.open_url(url),
+        Link::Url(url) => crate::web::follow_link(url, window, cx),
         Link::Ref(found) => {
             if let Some(on_ref) = &on_ref {
                 on_ref(*found, window, cx);

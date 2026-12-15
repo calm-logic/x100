@@ -5,7 +5,6 @@ pub mod reveal;
 pub mod table;
 pub mod text;
 pub mod video;
-pub mod web;
 
 use gpui::{
     AnyElement, ClipboardItem, Context, Entity, EventEmitter, Subscription, Task, Window, div,
@@ -15,12 +14,14 @@ use x100_client::file_links::{self, origin};
 use x100_client::{Client, ClientError};
 use x100_core::id::ProjectId;
 use x100_core::repo_file::{self, FileKind};
+use x100_preview::Pages;
 use x100_proto::{FileFrom, FoundPath, PathContent, ReadPath};
 
 use crate::chat::icons;
 use crate::found::{At, FileTarget};
 use crate::session::{Session, SessionEvent};
 use crate::tabs::{self, Open};
+use crate::web::{self, PageHelper, PageView};
 use crate::zoom::px;
 use crate::{refs, theme, widgets, words};
 use document::Document;
@@ -64,7 +65,7 @@ pub enum Body {
     Text(Entity<text::TextView>),
     Markdown(Document, Entity<text::TextView>),
     Table(Entity<table::TableView>),
-    Html(Entity<web::WebPage>, Entity<text::TextView>),
+    Html(Entity<PageView>, Entity<text::TextView>),
     Card,
     Failed(String),
 }
@@ -313,8 +314,9 @@ impl FileView {
                 }
             }
             FileKind::Html => {
-                let page = cx.new(|_| web::WebPage::new(&loaded.path, &loaded.data));
-                cx.observe(&page, |_, _, cx| cx.notify()).detach();
+                let Some(page) = html_page(&loaded.path, &loaded.data, cx) else {
+                    return Body::Text(source(cx, line));
+                };
                 Body::Html(page, source(cx, line))
             }
             FileKind::Image | FileKind::Pdf | FileKind::Video | FileKind::Other => Body::Card,
@@ -350,12 +352,6 @@ impl FileView {
         }));
     }
 
-    pub fn hide(&mut self, cx: &mut Context<Self>) {
-        if let State::Ready(_, Body::Html(page, _)) = &self.state {
-            page.update(cx, |p, _| p.hide());
-        }
-    }
-
     fn more(&mut self, c: PathContent, cx: &mut Context<Self>) {
         let now = self.origin_of(&c, cx);
         let State::Ready(loaded, body) = &mut self.state else {
@@ -383,17 +379,13 @@ impl FileView {
                 source.update(cx, |s, cx| s.replace(&text, cx));
                 document.replace(refs::parse_document(&self.session, &self.target, &text, cx));
             }
-            Body::Html(old_page, _) => {
-                old_page.update(cx, |p, _| p.hide());
+            Body::Html(page, source) => {
                 loaded.data.extend_from_slice(&c.data.0);
-                let (name, text) = (
-                    loaded.path.clone(),
-                    String::from_utf8_lossy(&loaded.data).into_owned(),
-                );
-                let page = cx.new(|_| web::WebPage::new(&name, &loaded.data));
-                cx.observe(&page, |_, _, cx| cx.notify()).detach();
-                let source = cx.new(|cx| text::TextView::new(&name, &text, None, cx));
-                *body = Body::Html(page, source);
+                let text = String::from_utf8_lossy(&loaded.data).into_owned();
+                source.update(cx, |s, cx| s.replace(&text, cx));
+                if let Some(whole) = html_page(&loaded.path, &loaded.data, cx) {
+                    *page = whole;
+                }
             }
             _ => {}
         }
@@ -454,9 +446,6 @@ impl FileView {
                     icon("file-source", "Show the source", self.source, icons::SOURCE).on_click(
                         cx.listener(|this, _, _, cx| {
                             this.source = !this.source;
-                            if this.source {
-                                this.hide(cx);
-                            }
                             cx.notify();
                         }),
                     ),
@@ -563,7 +552,13 @@ impl FileView {
             Body::Markdown(document, _) => document.draw(tabs::opens_refs(cx), cx),
             Body::Table(view) => view.clone().into_any_element(),
             Body::Html(_, source) if self.source => source.clone().into_any_element(),
-            Body::Html(page, source) => web::shown(page, source, cx),
+            Body::Html(page, source) => {
+                let is_here = cx.try_global::<PageHelper>().is_some();
+                if is_here && !page.read(cx).is_unable() {
+                    return page.clone().into_any_element();
+                }
+                source_instead(page, source)
+            }
             Body::Card if loaded.kind == FileKind::Other => Self::card(loaded, None),
             Body::Card => Self::card(
                 loaded,
@@ -572,6 +567,52 @@ impl FileView {
             Body::Failed(why) => Self::card(loaded, Some(why)),
         }
     }
+}
+
+fn html_page(name: &str, data: &[u8], cx: &mut Context<FileView>) -> Option<Entity<PageView>> {
+    let html = reveal::offline_html(&String::from_utf8_lossy(data));
+    let path = reveal::temp_file(name, html.as_bytes())
+        .inspect_err(|e| log::warn!("could not write {name} to show it: {e}"))
+        .ok()?;
+    let url = url::Url::from_file_path(path).ok()?;
+    let page = cx.new(|_| PageView::new(url, Pages::Document));
+    web::passes_on(&page, cx).detach();
+    Some(page)
+}
+
+fn source_instead(page: &Entity<PageView>, source: &Entity<text::TextView>) -> AnyElement {
+    let page = page.clone();
+    div()
+        .debug_selector(|| "file-html-fallback".into())
+        .size_full()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .px(px(12.))
+                .py(px(8.))
+                .border_b_1()
+                .border_color(theme::line())
+                .child(
+                    div()
+                        .flex_1()
+                        .text_size(px(theme::SMALL))
+                        .text_color(theme::muted())
+                        .child(
+                            "This window cannot draw web pages here, so this is the page's source.",
+                        ),
+                )
+                .child(
+                    web::tool("file-html-open", "Open in your browser", web::OUTSIDE)
+                        .on_click(move |_, _, cx| page.update(cx, |p, cx| p.open_outside(cx))),
+                ),
+        )
+        .child(div().flex_1().min_h_0().child(source.clone()))
+        .into_any_element()
 }
 
 enum Read {

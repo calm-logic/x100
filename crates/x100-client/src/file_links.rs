@@ -86,6 +86,53 @@ pub fn beside(document: &str, path: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
+pub fn addresses(text: &str) -> Vec<Range<usize>> {
+    let mut found = Vec::new();
+    let mut from = 0;
+    while let Some(at) = text[from..].find("://").map(|i| from + i) {
+        from = at + 3;
+        let scheme = ["https", "http"]
+            .into_iter()
+            .find(|s| text[..at].ends_with(s));
+        let Some(start) = scheme.map(|s| at - s.len()) else {
+            continue;
+        };
+        let before = text[..start].chars().next_back();
+        if before.is_some_and(char::is_alphanumeric) {
+            continue;
+        }
+        let end = text[from..]
+            .find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '`' | '|' | '\\'))
+            .map_or(text.len(), |i| from + i);
+        let address = trimmed(&text[start..end]);
+        let host = text[from..start + address.len().max(from - start)]
+            .chars()
+            .next();
+        if host.is_some_and(|c| c.is_alphanumeric() || c == '[') {
+            found.push(start..start + address.len());
+            from = start + address.len();
+        }
+    }
+    found
+}
+
+fn trimmed(address: &str) -> &str {
+    let mut left = address;
+    while let Some(last) = left.chars().next_back() {
+        let is_unopened = |open: char, close: char| {
+            last == close && left.matches(close).count() > left.matches(open).count()
+        };
+        let is_outside = matches!(last, '.' | ',' | ':' | ';' | '!' | '?' | '\'' | '*' | '_')
+            || is_unopened('(', ')')
+            || is_unopened('[', ']');
+        if !is_outside {
+            break;
+        }
+        left = &left[..left.len() - last.len_utf8()];
+    }
+    left
+}
+
 fn path_char(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '/' | '.' | '_' | '-' | '~' | '@' | '+' | ':' | '#')
 }
@@ -165,6 +212,35 @@ mod tests {
             line,
             col,
             heading: None,
+        }
+    }
+
+    #[test]
+    fn web_addresses_are_found_in_prose_without_what_ends_the_sentence() {
+        let found = |text: &str| -> Vec<String> {
+            addresses(text)
+                .into_iter()
+                .map(|r| text[r].to_owned())
+                .collect()
+        };
+        assert_eq!(
+            found("See http://localhost:5173/a_b?x=1&y=2#z, then (https://a.test/b)."),
+            ["http://localhost:5173/a_b?x=1&y=2#z", "https://a.test/b"]
+        );
+        assert_eq!(
+            found("https://a.test/x_(y) and é https://b.test/é!"),
+            ["https://a.test/x_(y)", "https://b.test/é"]
+        );
+        assert_eq!(found("http://[::1]:80/"), ["http://[::1]:80/"]);
+        for none in [
+            "http://",
+            "http://.",
+            "xhttp://a.test",
+            "ftp://a.test",
+            "src/main.rs",
+            "://",
+        ] {
+            assert_eq!(found(none), [""; 0], "{none}");
         }
     }
 
