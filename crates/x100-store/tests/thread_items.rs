@@ -265,7 +265,7 @@ fn crash_between_item_write_and_event_commit_leaves_neither_and_project_state_un
         .len();
 
     let (_, mut event_rx) = store.log.snapshot_and_follow();
-    let mut thread_rx = store.threads.follow_thread(&thread, None).unwrap();
+    let mut thread_rx = store.threads.follow_thread(&thread, None, &[]).unwrap().1;
     while thread_rx.try_recv().is_ok() {}
 
     store.log.inject_fault_between_item_and_event();
@@ -617,7 +617,7 @@ fn a_live_thread_follower_hears_an_item_told_twice_once() {
     let store = ProjectStore::open(dir.path(), clock).unwrap();
     let (agent, lease) = (AgentId::from_u128(3), Lease::first(RunId::from_u128(3)));
     let thread = ThreadKey::run(agent, lease.run).to_string();
-    let mut heard = store.threads.follow_thread(&thread, None).unwrap();
+    let mut heard = store.threads.follow_thread(&thread, None, &[]).unwrap().1;
     let said = |id: &str, text: &str| {
         run_item(
             agent,

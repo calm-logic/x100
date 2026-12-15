@@ -74,13 +74,9 @@ pub enum WaitingKind {
 }
 
 impl WaitingKind {
-    pub fn harness_occurrence(&self) -> Option<(HarnessId, Seq)> {
+    pub fn harness_occurrence(&self) -> Option<Seq> {
         match *self {
-            Self::Harness {
-                harness,
-                occurrence,
-                ..
-            } => Some((harness, occurrence)),
+            Self::Harness { occurrence, .. } => Some(occurrence),
             _ => None,
         }
     }

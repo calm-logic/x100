@@ -209,7 +209,7 @@ impl ThreadPane {
     ) -> gpui::Stateful<gpui::Div> {
         let selector = format!("{}-acknowledge", card.selector());
         let (key, need) = (card.key.clone(), card.waiting.kind.clone());
-        let (_, occurrence) = need.harness_occurrence().expect("a harness alert");
+        let occurrence = need.harness_occurrence().expect("a harness alert");
         widgets::icon_button(
             gpui::SharedString::from(format!("{selector}-{}", occurrence.0)),
             "Acknowledge alert",

@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::sync::{mpsc, oneshot};
+use x100_core::thread::ThreadItem;
 use x100_proto::{
     BUILD, Call, ClosedBecause, ErrorCode, EventNotice, Hello, Id, Message, Method, Mismatch,
     Notice, PROTOCOL_VERSION, Request, Response, Subscribe, SubscribeTerminal, SubscribeThread,
@@ -416,16 +417,15 @@ impl Manager {
                 open_lead_rows,
                 ..
             }) => {
-                let after = match open_lead_rows.as_ref().and_then(|rows| rows.first()) {
-                    Some(first) => first.0.checked_sub(1).map(x100_core::thread::Pos),
-                    None => *last,
-                };
                 let request = SubscribeThread {
                     project: *project,
                     thread: thread.clone(),
-                    after,
+                    after: *last,
+                    refresh: open_lead_rows.iter().flatten().copied().collect(),
                 };
-                self.rpc(conn, request).await.map(|done| done.subscription)
+                self.rpc(conn, request)
+                    .await
+                    .map(|done| (done.subscription, done.refreshed))
             }
             Some(Target::Terminal {
                 project,
@@ -439,12 +439,15 @@ impl Manager {
                     generation: Some(lease.generation),
                     after: *last,
                 };
-                self.rpc(conn, request).await.map(|done| done.subscription)
+                self.rpc(conn, request)
+                    .await
+                    .map(|done| (done.subscription, Vec::new()))
             }
         };
         match subscribed {
-            Ok(subscription) => {
+            Ok((subscription, refreshed)) => {
                 conn.follows.insert(subscription, id);
+                self.thread_rows(id, refreshed);
                 Ok(())
             }
             Err(ClientError::Rpc(e)) if e.code == ErrorCode::NotFound => {
@@ -456,6 +459,29 @@ impl Manager {
                 Err(ClientError::Rpc(e))
             }
             Err(e) => Err(e),
+        }
+    }
+
+    fn thread_rows(&mut self, id: u64, rows: Vec<ThreadItem>) {
+        let Some(Target::Thread {
+            last,
+            open_lead_rows,
+            items,
+            ..
+        }) = self.followers.get_mut(&id)
+        else {
+            return;
+        };
+        for row in rows {
+            *last = Some(last.map_or(row.position, |prev| prev.max(row.position)));
+            if let Some(open) = open_lead_rows {
+                if row.streaming {
+                    open.insert(row.position);
+                } else {
+                    open.remove(&row.position);
+                }
+            }
+            let _ = items.send((*last, row));
         }
     }
 
@@ -570,25 +596,8 @@ impl Manager {
                 }
             }
             Notice::ThreadRows(t) => {
-                let local = conn.follows.get(&t.subscription);
-                if let Some(Target::Thread {
-                    last,
-                    open_lead_rows,
-                    items,
-                    ..
-                }) = local.and_then(|l| self.followers.get_mut(l))
-                {
-                    for row in t.rows {
-                        *last = Some(last.map_or(row.position, |prev| prev.max(row.position)));
-                        if let Some(open) = open_lead_rows {
-                            if row.streaming {
-                                open.insert(row.position);
-                            } else {
-                                open.remove(&row.position);
-                            }
-                        }
-                        let _ = items.send((*last, row));
-                    }
+                if let Some(&id) = conn.follows.get(&t.subscription) {
+                    self.thread_rows(id, t.rows);
                 }
             }
             Notice::TerminalChunk(t) => {

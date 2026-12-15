@@ -304,6 +304,7 @@ pub fn samples() -> Vec<Sample> {
         ),
         s(
             SubscribeThread {
+                refresh: vec![],
                 project: prj,
                 thread: x100_core::thread::ThreadAddress::Run(
                     ThreadKey::run(agt, drv.run).child("toolu_01"),
@@ -311,6 +312,7 @@ pub fn samples() -> Vec<Sample> {
                 after: None,
             },
             ThreadSubscribed {
+                refreshed: vec![],
                 subscription: SubscriptionId(4),
                 info: Some(thread_info(true)),
             },

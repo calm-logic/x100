@@ -1246,7 +1246,10 @@ fn repeated_payment_keeps_the_acknowledgement_and_live_reason_changes_renew_it()
     let first = drawn_card(window, &mut vcx, id, "the first payment alert", |c| {
         open(c, "Harness")
     });
-    let (harness, _) = first.waiting.kind.harness_occurrence().unwrap();
+    let WaitingKind::Harness { harness, .. } = first.waiting.kind else {
+        panic!("expected a harness alert");
+    };
+    assert!(first.title.contains("if the project allows any"));
     let at = first.waiting.since;
     acknowledge_alert(&mut vcx, &first);
     vcx.deactivate_window();
@@ -1270,6 +1273,15 @@ fn repeated_payment_keeps_the_acknowledgement_and_live_reason_changes_renew_it()
         |c| c.key == first.key && c.acknowledged,
     );
     assert_eq!(retried.waiting.kind, first.waiting.kind);
+    assert_eq!(
+        sent.lock()
+            .unwrap()
+            .iter()
+            .filter(|(title, _)| title == "Orchard · Harness")
+            .count(),
+        1,
+        "a retry sends no notification"
+    );
 
     run.daemon.replace_script("fake.toml", REFUSED);
     let key_retry = at + PAYMENT_REFUSED_WAIT * 2;
@@ -1325,6 +1337,127 @@ fn repeated_payment_keeps_the_acknowledgement_and_live_reason_changes_renew_it()
     assert!(harness_notices[0].contains("was refused for payment"));
     assert!(harness_notices[1].contains("still refuses its key"));
     assert!(harness_notices[2].contains("was refused for payment"));
+}
+
+#[test]
+fn an_acknowledged_login_alert_keeps_its_occurrence_when_the_project_switches_connections() {
+    use x100_core::event::DaemonEvent;
+    use x100_core::harness::{Blocked, Login};
+    use x100_core::id::HarnessId;
+    use x100_core::project::SettingChange;
+    use x100_proto::ChangeProjectSetting;
+
+    let mut run = Run::scripted(SCRIPT);
+    let client = run.client();
+    let orchard = project(&run, &client, "Orchard");
+    let meadow = project(&run, &client, "Meadow");
+    let connection = client.with_state(|s| s.daemon.harnesses().next().unwrap().clone());
+    let [first, second] = [1, 2].map(|id| HarnessId::from_u128(id));
+    let at = START + std::time::Duration::from_secs(5);
+    run.seed_daemon_events(
+        at,
+        [first, second].map(|id| {
+            DaemonEvent::HarnessAdded(x100_core::harness::Harness {
+                id,
+                login: Some(Login("/test/shared-login".into())),
+                ..connection.clone()
+            })
+        }),
+    );
+    run.rt
+        .block_on(client.wait_for(WAIT, |s| s.daemon.harness(second).map(|_| ())))
+        .expect("the shared connections are registered");
+    let allow = |rt: &tokio::runtime::Runtime, project, harness, allowed| {
+        rt.block_on(client.request(ChangeProjectSetting {
+            project,
+            change: SettingChange::Allow { harness, allowed },
+        }))
+        .unwrap();
+    };
+    for project in [orchard, meadow] {
+        for harness in [first, second] {
+            allow(&run.rt, project, harness, true);
+        }
+    }
+    let (window, mut vcx) = run.open(client.clone());
+    vcx.deactivate_window();
+    pump(&mut vcx);
+    let payment = |harness| DaemonEvent::HarnessBlocked {
+        harness,
+        why: Blocked::PaymentRefused,
+    };
+    run.seed_daemon_events(at, [payment(first), payment(second)]);
+    pump_until(&mut vcx, "both projects show the block", |vcx| {
+        count(window, vcx, "Orchard") == 1 && count(window, vcx, "Meadow") == 1
+    });
+    click(&mut vcx, "project-orb-Orchard");
+    let open_on = |card: &CardShown, id| {
+        open(card, "Harness")
+            && matches!(card.waiting.kind, WaitingKind::Harness { harness, .. } if harness == id)
+    };
+    let initial = drawn_card(window, &mut vcx, orchard, "the first connection", |c| {
+        open_on(c, first)
+    });
+    acknowledge_alert(&mut vcx, &initial);
+    vcx.deactivate_window();
+    pump_until(&mut vcx, "only Orchard is acknowledged", |vcx| {
+        count(window, vcx, "Orchard") == 0 && count(window, vcx, "Meadow") == 1
+    });
+    for project in [orchard, meadow] {
+        allow(&run.rt, project, first, false);
+    }
+    let switched = drawn_card(window, &mut vcx, orchard, "the second connection", |c| {
+        open_on(c, second)
+    });
+    assert!(switched.acknowledged);
+    assert_eq!(
+        switched.waiting.kind.harness_occurrence(),
+        initial.waiting.kind.harness_occurrence()
+    );
+    assert_eq!(count(window, &mut vcx, "Orchard"), 0);
+    assert_eq!(count(window, &mut vcx, "Meadow"), 1);
+    let notifications = |vcx: &mut VisualTestContext, title: &str| {
+        vcx.read(|cx| {
+            window
+                .read(cx)
+                .unwrap()
+                .session()
+                .read(cx)
+                .sent()
+                .iter()
+                .filter(|(sent, _)| sent == title)
+                .count()
+        })
+    };
+    assert_eq!(notifications(&mut vcx, "Orchard · Harness"), 1);
+    assert_eq!(notifications(&mut vcx, "Meadow · Harness"), 1);
+    allow(&run.rt, meadow, second, false);
+    pump_until(&mut vcx, "Meadow disallows the blocked login", |vcx| {
+        count(window, vcx, "Meadow") == 0
+    });
+    allow(&run.rt, meadow, second, true);
+    pump_until(&mut vcx, "the same Meadow alert is visible again", |vcx| {
+        count(window, vcx, "Meadow") == 1
+    });
+    assert_eq!(notifications(&mut vcx, "Meadow · Harness"), 1);
+
+    run.seed_daemon_events(
+        at,
+        [
+            DaemonEvent::HarnessUnblocked { harness: first },
+            DaemonEvent::HarnessUnblocked { harness: second },
+            payment(second),
+        ],
+    );
+    let recurrence = drawn_card(window, &mut vcx, orchard, "the login blocks again", |c| {
+        open_on(c, second) && c.needs_attention
+    });
+    assert_ne!(
+        recurrence.waiting.kind.harness_occurrence(),
+        switched.waiting.kind.harness_occurrence()
+    );
+    assert_eq!(notifications(&mut vcx, "Orchard · Harness"), 2);
+    assert_eq!(notifications(&mut vcx, "Meadow · Harness"), 2);
 }
 
 #[test]

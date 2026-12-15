@@ -60,6 +60,8 @@ pub struct SubscribeThread {
     pub thread: ThreadAddress,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<Pos>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refresh: Vec<Pos>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,6 +69,8 @@ pub struct ThreadSubscribed {
     pub subscription: SubscriptionId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub info: Option<ThreadInfo>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refreshed: Vec<ThreadItem>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

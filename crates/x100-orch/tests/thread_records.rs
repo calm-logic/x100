@@ -102,7 +102,7 @@ async fn follow_lead(w: &World) -> tokio::sync::mpsc::UnboundedReceiver<ThreadIt
         .map(|d| d.lease)
         .unwrap();
     let thread = ThreadKey::run(w.lead, lease.run).to_string();
-    w.store.threads.follow_thread(&thread, None).unwrap()
+    w.store.threads.follow_thread(&thread, None, &[]).unwrap().1
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

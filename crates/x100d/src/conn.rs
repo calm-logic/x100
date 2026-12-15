@@ -25,6 +25,7 @@ type Active = Arc<Mutex<HashSet<SubscriptionId>>>;
 struct Queued {
     message: Message,
     _permit: Option<OwnedSemaphorePermit>,
+    gates: Vec<watch::Sender<bool>>,
 }
 
 #[derive(Clone)]
@@ -35,13 +36,14 @@ struct Outbox {
 }
 
 impl Outbox {
-    async fn response(&self, response: Response) {
+    async fn response(&self, response: Response, gates: Vec<watch::Sender<bool>>) {
         let message = Message::Response(response);
         let _ = self
             .queue
             .send(Queued {
                 message,
                 _permit: None,
+                gates,
             })
             .await;
     }
@@ -57,6 +59,7 @@ impl Outbox {
             .send(Queued {
                 message,
                 _permit: Some(permit),
+                gates: Vec::new(),
             })
             .await
             .map_err(drop)
@@ -67,6 +70,7 @@ impl Outbox {
         let _ = self.queue.try_send(Queued {
             message,
             _permit: None,
+            gates: Vec::new(),
         });
     }
 }
@@ -189,7 +193,12 @@ async fn read_line<R: AsyncBufRead + Unpin>(
 }
 
 async fn write_loop(mut write: OwnedWriteHalf, mut queue: mpsc::Receiver<Queued>, active: Active) {
-    while let Some(Queued { message, _permit }) = queue.recv().await {
+    while let Some(Queued {
+        message,
+        _permit,
+        gates,
+    }) = queue.recv().await
+    {
         if let Message::Notice(
             Notice::Event(EventNotice::Daemon { subscription, .. })
             | Notice::Event(EventNotice::Project { subscription, .. })
@@ -205,13 +214,18 @@ async fn write_loop(mut write: OwnedWriteHalf, mut queue: mpsc::Receiver<Queued>
         if write.write_all(line.as_bytes()).await.is_err() {
             return;
         }
+        for gate in gates {
+            let _ = gate.send(true);
+        }
     }
     let _ = write.shutdown().await;
 }
 
 impl Conn {
-    async fn respond(&self, response: Response) {
-        self.out.response(response).await;
+    async fn respond(&mut self, response: Response) {
+        self.out
+            .response(response, std::mem::take(&mut self.gates))
+            .await;
     }
 
     async fn handle(&mut self, line: &[u8]) {
@@ -240,9 +254,6 @@ impl Conn {
             ),
         };
         self.respond(response).await;
-        for gate in self.gates.drain(..) {
-            let _ = gate.send(true);
-        }
     }
 
     async fn request(&mut self, call: Call) -> Result<Value, RpcError> {
@@ -373,9 +384,10 @@ impl Conn {
             blocking(move || crate::threads::address_info(&store, &address)).await?
         };
         let thread = address.thread_name();
-        let mut items = blocking(move || store.threads.follow_thread(&thread, after))
-            .await
-            .map_err(|e| store_error(&e))?;
+        let (refreshed, mut items) =
+            blocking(move || store.threads.follow_thread(&thread, after, &p.refresh))
+                .await
+                .map_err(|e| store_error(&e))?;
         let (id, gate) = self.new_subscription();
         let (out, active) = (self.out.clone(), Arc::clone(&self.active));
         let task = tokio::spawn(async move {
@@ -414,6 +426,7 @@ impl Conn {
         Ok(serde_json::to_value(ThreadSubscribed {
             subscription: id,
             info: first,
+            refreshed,
         })
         .expect("results serialise"))
     }

@@ -322,6 +322,72 @@ async fn a_subscriber_that_lags_is_cut_off_and_resumes_without_a_gap() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_slow_thread_refresh_response_cannot_make_the_backlog_lag_before_it_starts() {
+    use x100_core::testing::START;
+    use x100_core::thread::{ItemBody, NewThreadItem, Pos, ThreadAddress};
+
+    let d = Local::start(|c| {
+        c.queue_capacity = 1;
+        c.lag_after = Duration::from_millis(300);
+    })
+    .await;
+    let client = d.client().await;
+    let project = create_project(&client, &d.env, "slow-thread").await;
+    let store = d.handle.project_store(project).unwrap();
+    let last = tokio::task::spawn_blocking(move || {
+        let mut last = Pos(0);
+        for n in 0..=1_000 {
+            let text = if n == 0 {
+                "x".repeat(2_000_000)
+            } else {
+                n.to_string()
+            };
+            let row = NewThreadItem::for_lead(
+                format!("post:{n}"),
+                None,
+                None,
+                "builder",
+                START,
+                ItemBody::Text { text },
+            );
+            last = store.threads.upsert(row).unwrap().1.position;
+        }
+        last
+    })
+    .await
+    .unwrap();
+
+    let mut raw = Raw::connect(&d.env).await;
+    raw.hello().await;
+    let id = raw
+        .send(SubscribeThread {
+            project,
+            thread: ThreadAddress::lead(),
+            after: Some(Pos(1)),
+            refresh: vec![Pos(1)],
+        })
+        .await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let (answer, notices) = raw.answer(&id).await;
+    assert!(notices.is_empty());
+    let sub = answer.into_result::<SubscribeThread>().unwrap();
+    assert_eq!(sub.refreshed.len(), 1);
+    assert_eq!(sub.refreshed[0].position, Pos(1));
+    let mut cursor = Pos(1);
+    while cursor < last {
+        let Message::Notice(Notice::ThreadRows(batch)) = raw.read().await.unwrap() else {
+            panic!("expected backlog rows after the refresh");
+        };
+        assert_eq!(batch.subscription, sub.subscription);
+        for row in batch.rows {
+            assert_eq!(row.position, Pos(cursor.0 + 1));
+            cursor = row.position;
+        }
+    }
+    d.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_project_created_later_is_followed_from_its_first_event() {
     let d = Local::start(|_| {}).await;
     let client = d.client().await;

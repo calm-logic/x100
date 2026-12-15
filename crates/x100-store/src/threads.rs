@@ -314,11 +314,25 @@ impl ThreadStore {
         Ok(out)
     }
 
-    pub fn follow_thread(&self, thread: &str, after: Option<Pos>) -> Result<FollowThreadItems> {
+    pub fn follow_thread(
+        &self,
+        thread: &str,
+        after: Option<Pos>,
+        refresh: &[Pos],
+    ) -> Result<(Vec<ThreadItem>, FollowThreadItems)> {
         let (tx, rx) = unbounded_channel();
-        let seen = {
+        let (seen, refreshed) = {
             let conn = self.log.reader();
-            send_backlog(&conn, thread, after, &tx)?
+            let snapshot = conn.unchecked_transaction()?;
+            let refreshed = refresh
+                .iter()
+                .filter(|&&pos| after.is_some_and(|after| pos <= after))
+                .filter_map(|&pos| match read_position(&snapshot, thread, pos) {
+                    Err(crate::Error::Db(rusqlite::Error::QueryReturnedNoRows)) => None,
+                    other => Some(other),
+                })
+                .collect::<Result<Vec<_>>>()?;
+            (send_backlog(&snapshot, thread, after, &tx)?, refreshed)
         };
         let mut sh = self.log.shared();
         for item in read_revised(&sh.conn, thread, seen)? {
@@ -328,7 +342,7 @@ impl ThreadStore {
             .entry(thread.to_owned())
             .or_default()
             .push(tx);
-        Ok(rx)
+        Ok((refreshed, rx))
     }
 
     pub fn search_items(
@@ -806,15 +820,14 @@ fn send_backlog(
     after: Option<Pos>,
     tx: &UnboundedSender<ThreadItem>,
 ) -> Result<i64> {
-    let snapshot = conn.unchecked_transaction()?;
-    let seen: i64 = snapshot.query_row(
+    let seen: i64 = conn.query_row(
         "SELECT coalesce(max(revision), 0) FROM thread_items WHERE thread = ?1",
         params![thread],
         |r| r.get(0),
     )?;
     let mut from = after;
     loop {
-        let page = read_thread_conn(&snapshot, thread, from, 1000)?;
+        let page = read_thread_conn(conn, thread, from, 1000)?;
         let Some(last) = page.last().map(|i| i.position) else {
             return Ok(seen);
         };
@@ -827,7 +840,7 @@ fn send_backlog(
 
 fn read_revised(conn: &Connection, thread: &str, seen: i64) -> Result<Vec<ThreadItem>> {
     let sql = format!(
-        "SELECT {SELECT_COLS} FROM thread_items WHERE thread = ?1 AND revision > ?2 ORDER BY revision"
+        "SELECT {SELECT_COLS} FROM thread_items WHERE thread = ?1 AND revision > ?2 ORDER BY position"
     );
     let mut stmt = conn.prepare_cached(&sql)?;
     let rows = stmt.query_map(params![thread, seen], decode_row)?;

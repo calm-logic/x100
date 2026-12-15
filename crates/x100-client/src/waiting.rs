@@ -64,7 +64,11 @@ pub struct Open {
     seen: Option<BTreeSet<NoticeKey>>,
 }
 
-type NoticeKey = (ProjectId, Key, Option<Seq>);
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum NoticeKey {
+    Project(ProjectId, Key),
+    Harness(ProjectId, Seq),
+}
 
 impl Open {
     pub fn update(
@@ -107,8 +111,11 @@ impl Open {
             );
             counts.insert(*id, now.len() - start);
         }
-        let key = |p, w: &Waiting| (p, w.key(), w.kind.harness_occurrence().map(|(_, seq)| seq));
-        let keys = now.iter().map(|(p, w)| key(*p, w)).collect();
+        let key = |p, w: &Waiting| match w.kind.harness_occurrence() {
+            Some(seq) => NoticeKey::Harness(p, seq),
+            None => NoticeKey::Project(p, w.key()),
+        };
+        let mut keys: BTreeSet<_> = now.iter().map(|(p, w)| key(*p, w)).collect();
         let added = match &self.seen {
             None => Vec::new(),
             Some(seen) => now
@@ -116,6 +123,13 @@ impl Open {
                 .filter(|(p, w)| !seen.contains(&key(*p, w)))
                 .collect(),
         };
+        if let Some(seen) = self.seen.take() {
+            let active: BTreeSet<_> = daemon.blocked().map(|(_, b)| b.occurrence).collect();
+            keys.extend(seen.into_iter().filter(|key| match key {
+                NoticeKey::Harness(p, seq) => projects.contains_key(p) && active.contains(seq),
+                NoticeKey::Project(..) => false,
+            }));
+        }
         self.seen = Some(keys);
         let changed = self.counts != counts;
         self.counts = counts;
@@ -293,8 +307,8 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
                     let interval = words::duration(x100_core::harness::PAYMENT_REFUSED_WAIT);
                     return format!(
                         "{name}: {account} was refused for payment (out of credit or HTTP 402). \
-                         {action} The daemon tries it again every {interval}. Agents use other \
-                         connections meanwhile."
+                         {action} The daemon tries it again every {interval}. Agents can use other \
+                         working connections if the project allows any."
                     );
                 }
                 (Blocked::LoginNeeded, _) => format!("it has no login to run on: {sign_in}"),

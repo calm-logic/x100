@@ -329,6 +329,7 @@ fn worked_example() -> String {
             req(
                 3,
                 Call::from(SubscribeThread {
+                    refresh: vec![],
                     project: prj,
                     thread: x100_core::thread::ThreadAddress::Run(
                         x100_core::thread::ThreadKey::run(

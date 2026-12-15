@@ -2562,12 +2562,8 @@ need's, and its id is `need:<n>`, numbered in the order the cards were written.
   An open card or dock item that needs the builder turns the orb yellow even while agents work. The Lead
   header uses the lead's activity and needs that apply to that agent or the whole project. The sidebar orb
   reveals the first open card that needs attention or the dock. A harness alert can be acknowledged in the
-  desktop app. The app records an empty marker under the local config directory keyed by project ID, the lead
-  thread's `need:<n>` item ID and the harness block reason. It reconciles those markers with `needs.open` and
-  follows new rows on the lead thread while the project has an acknowledged alert open. An acknowledgement
-  affects the orb and desktop reveal. The card retains its recorded state,
-  and the daemon, terminal and MCP continue to see the open need. A later card has a new item ID even when its
-  timestamp and need key match an earlier card's.
+  desktop app. An acknowledgement affects the orb and desktop reveal. The card retains its recorded state,
+  and the daemon, terminal and MCP continue to see the open need.
 - The start pack does not carry cards (`pack::entry_line` skips them): the project lead hears of each need by its
   own notices, as before.
 
@@ -2620,7 +2616,8 @@ harness. The builder's list shows one item per login, naming the harness and the
 
 *A refused payment.* The builder sees a payment refusal at once. The warning names the provider account or
 login, says it was refused for payment (out of credit or HTTP 402), gives the recovery steps and says when the
-daemon tries again and that agents use other connections meanwhile. Its tries wait `PAYMENT_REFUSED_WAIT`, an hour, every time, where a
+daemon tries again. Agents can use other working connections if the project allows any. Its tries wait
+`PAYMENT_REFUSED_WAIT`, an hour, every time, where a
 refused key waits 10 seconds doubling to 5 minutes (`Blocked::retry_floor`). It is cleared by the paths under
 *The log*: in practice by the hourly try, or the next try after the builder signs in again, since a change to the
 login files brings the try forward to now, or by a credential added or replaced. A refusal from a connection whose
@@ -2715,14 +2712,17 @@ The agent count and the Lead's model, effort and run state are in their respecti
 heading has a New project button.
 
 A harness block's occurrence is the daemon event sequence of its first block or the latest change of reason.
-A retry with the same reason keeps it. Recovery drops it. The chat card carries that occurrence in its waiting
-kind, including when the store updates the existing card in place. The desktop keeps an acknowledgement per
-project, harness and occurrence in its local config. The card, both orbs, navigation and notifications use the
-same acknowledgement rule on the folded state. The button is tied to the occurrence it showed.
+Connections blocked on the same login share the occurrence. A retry with the same reason keeps it, including
+when an edited connection rejoins a login that is still blocked. Recovery drops it. The chat card carries
+the occurrence in its waiting kind, including when the store updates the existing card in place. The desktop
+keeps an acknowledgement per project and occurrence in its local config. The card, both orbs, navigation and
+notifications use the same acknowledgement rule on the folded state. A notification is issued at most once
+per project and occurrence while the app is open. The button is tied to the occurrence it showed.
 
-The existing lead thread subscription resumes from before its earliest open row if it disconnects or lags,
-so it receives changes and settlements at positions it already read. It delivers those rows through the
-same path as live rows, in subscription order.
+After lag or a disconnect, the lead thread subscription resumes from the last position received. The
+subscription result refreshes positions previously seen open from the same snapshot as the backlog. The
+daemon starts sending notices after writing the response. The client applies the refreshed rows before
+the backlog and live notices so it sees in-place changes and settlements.
 
 **The notification.** The desktop app uses `notify-rust` 4.19, which GPUI's tree already holds: D-Bus's
 `org.freedesktop.Notifications` on Linux and the notification centre on macOS (built there by hosted CI only;
