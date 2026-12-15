@@ -190,7 +190,8 @@ pub fn open(
             focus: cx.focus_handle(),
             _load: None,
         };
-        cx.on_release(|lb, cx| lb.release_full(cx)).detach();
+        cx.on_release(|lb: &mut Lightbox, cx| lb.release_full(cx))
+            .detach();
         lb.load_current(cx);
         lb
     });
