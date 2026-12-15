@@ -5,6 +5,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Combined checks on WSL2 (2026-12-15).** At 2c7dec9c2 the locked workspace build, all 2,396
+  tests selected by the default profile, doc tests, workspace Clippy with warnings denied and formatting
+  passed. The runner reported 40 tests outside this run and no missing prerequisites. The 15 end-to-end
+  benchmarks and 28 local SSH server tests passed separately. The final changes after those separate runs
+  only affect a test's setup deadline and documentation. Not verified on macOS or Windows.
 - **Shared desktop conversations (2026-12-15).** The desktop Agents tree has been replaced by one tab
   per run or harness subagent. Lead and workers share the conversation, composer, activity row and pinned
   task link. The subagent count opens the active list, with See more for earlier threads. The run start
