@@ -86,7 +86,7 @@ steps = [
 
 [[turn]]
 repeat = true
-steps = [{ text = "Thinking it over." }, { call = { task = { search = { status = ["open"] } } } }]
+steps = [{ thinking = "Thinking it over." }, { call = { task = { search = { status = ["open"] } } } }]
 "#;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
