@@ -8,7 +8,7 @@ mod start;
 pub(crate) mod thumbs;
 
 use crate::agents::{PaneEvent, ThreadPane};
-use crate::dock::Dock;
+use crate::dock::{Dock, SHARE, SHORT_SHARE};
 use crate::session::{Session, SessionEvent};
 use crate::side::SidePanel;
 use crate::tabs::{MainPanel, Tab};
@@ -243,13 +243,12 @@ impl Render for ChatView {
             .child(dock)
             .child(
                 div()
-                    .id("chat-composer-scroll")
                     .flex_none()
+                    .flex()
+                    .flex_col()
                     .px(px(14.))
-                    .when(short, |d| {
-                        d.py(px(6.)).max_h(relative(0.51)).overflow_y_scroll()
-                    })
-                    .when(!short, |d| d.py(px(14.)))
+                    .py(px(if short { 6. } else { 14. }))
+                    .max_h(relative(1. - if short { SHORT_SHARE } else { SHARE }))
                     .child(self.composer.clone()),
             )
             .into_any_element()
@@ -257,18 +256,19 @@ impl Render for ChatView {
 }
 fn first_run(composer: AnyElement) -> AnyElement {
     div()
-        .id("first-chat-scroll")
         .size_full()
-        .overflow_y_scroll()
+        .flex()
+        .items_center()
+        .justify_center()
+        .p(px(20.))
         .child(
             div()
-                .min_h_full()
+                .max_h_full()
+                .w(px(600.))
+                .max_w_full()
                 .flex()
                 .flex_col()
-                .items_center()
-                .justify_center()
-                .p(px(20.))
-                .child(div().relative().w(px(600.)).max_w_full().child(composer)),
+                .child(composer),
         )
         .into_any_element()
 }

@@ -1,17 +1,75 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::rc::Rc;
 
 use gpui::{
     App, Bounds, DispatchPhase, Element, ElementId, ElementInputHandler, Entity, FocusHandle,
     GlobalElementId, InspectorElementId, LayoutId, MouseButton, MouseMoveEvent, MouseUpEvent,
-    Pixels, StyledText, Window, fill, size,
+    Pixels, ScrollHandle, Size, StyledText, Window, fill, size,
 };
 
 use super::{PaintedLayout, TextInput};
 use crate::select;
 use crate::theme;
 use crate::zoom::px;
+
+#[derive(Clone)]
+pub(super) struct CaretScroll {
+    handle: ScrollHandle,
+    previous: Rc<Cell<Option<CaretPosition>>>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct CaretPosition {
+    cursor: usize,
+    line_offset: Pixels,
+    viewport: Size<Pixels>,
+}
+
+impl CaretScroll {
+    pub(super) fn new(handle: ScrollHandle) -> Self {
+        Self {
+            handle,
+            previous: Rc::default(),
+        }
+    }
+
+    fn reveal(
+        &self,
+        cursor: usize,
+        caret: Option<Bounds<Pixels>>,
+        field: Bounds<Pixels>,
+        window: &Window,
+    ) {
+        let Some(caret) = caret else {
+            self.previous.set(None);
+            return;
+        };
+        let viewport = self.handle.bounds();
+        let position = CaretPosition {
+            cursor,
+            line_offset: caret.top() - field.top(),
+            viewport: viewport.size,
+        };
+        if self.previous.replace(Some(position)) == Some(position) {
+            return;
+        }
+        let dy = if caret.top() < viewport.top() {
+            viewport.top() - caret.top()
+        } else if caret.bottom() > viewport.bottom() {
+            viewport.bottom() - caret.bottom()
+        } else {
+            return;
+        };
+        let mut offset = self.handle.offset();
+        let y = (offset.y + dy).clamp(-self.handle.max_offset().y, px(0.));
+        if y != offset.y {
+            offset.y = y;
+            self.handle.set_offset(offset);
+            window.on_next_frame(|window, _| window.refresh());
+        }
+    }
+}
 
 pub(super) struct TextFieldElement {
     pub(super) entity: Entity<TextInput>,
@@ -23,6 +81,7 @@ pub(super) struct TextFieldElement {
     pub(super) selecting: bool,
     pub(super) display_selection: Range<usize>,
     pub(super) display_cursor: usize,
+    pub(super) caret_scroll: Option<CaretScroll>,
 }
 
 impl Element for TextFieldElement {
@@ -73,6 +132,15 @@ impl Element for TextFieldElement {
         let text_layout = self.styled.layout().clone();
         let line_height = text_layout.line_height();
         let text_align = window.text_style().text_align;
+        let caret = self.focused.then(|| {
+            let origin = if self.empty {
+                bounds.origin
+            } else {
+                select::position_for_index(&text_layout, self.display_cursor, text_align)
+                    .unwrap_or(bounds.origin)
+            };
+            Bounds::new(origin, size(px(1.5), line_height))
+        });
 
         *self.painted.borrow_mut() = PaintedLayout {
             layout: Some(text_layout.clone()),
@@ -80,6 +148,7 @@ impl Element for TextFieldElement {
             line_height,
             text_align,
             empty: self.empty,
+            caret,
         };
 
         window.handle_input(
@@ -101,17 +170,13 @@ impl Element for TextFieldElement {
 
         let _ = text_layout.paint_foreground(window, cx);
 
-        if self.focused && self.display_selection.is_empty() {
-            let caret_origin = if self.empty {
-                bounds.origin
-            } else {
-                select::position_for_index(&text_layout, self.display_cursor, text_align)
-                    .unwrap_or(bounds.origin)
-            };
-            window.paint_quad(fill(
-                Bounds::new(caret_origin, size(px(1.5), line_height)),
-                theme::text(),
-            ));
+        if self.display_selection.is_empty()
+            && let Some(caret) = caret
+        {
+            window.paint_quad(fill(caret, theme::text()));
+        }
+        if let Some(scroll) = &self.caret_scroll {
+            scroll.reveal(self.display_cursor, caret, bounds, window);
         }
 
         if self.selecting {

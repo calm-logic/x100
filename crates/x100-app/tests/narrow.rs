@@ -129,6 +129,172 @@ fn resize(vcx: &mut VisualTestContext, w: f32, h: f32, z: f32) {
 }
 
 #[test]
+fn projects_scroll_between_pinned_controls_and_open_the_current_selection() {
+    let mut run = Run::start();
+    run.cx = real_text();
+    let client = run.client();
+    run.rt.block_on(async {
+        for n in 1..=12 {
+            client
+                .request(CreateProject {
+                    source: x100_proto::ProjectSource::New {
+                        name: format!("Project {n:02}"),
+                    },
+                    settings: None,
+                })
+                .await
+                .unwrap();
+        }
+        client
+            .wait_for(WAIT, |s| (s.daemon.projects().count() == 12).then_some(()))
+            .await
+            .unwrap();
+    });
+    let (window, mut vcx) = run.open(client);
+    resize(&mut vcx, 900., 560., 2.);
+    let (selected, last) = vcx.read(|cx| {
+        let shell = window.read(cx).unwrap();
+        let selected = shell.session().read(cx).selected().unwrap();
+        let lines = shell.sidebar().read(cx).lines(cx);
+        let current = lines.iter().find(|line| line.id == selected).unwrap();
+        (current.name.clone(), lines.last().unwrap().name.clone())
+    });
+    let composer = selected_composer(window, &vcx);
+    click(&mut vcx, "pane-projects");
+    let pinned = ["new-project", "daemon-settings-open"];
+    let before = pinned.map(|control| {
+        in_window(&mut vcx, control);
+        drawn(&mut vcx, control)
+    });
+    let tail = leak(format!("project-{last}"));
+    assert!(drawn(&mut vcx, tail).top() >= drawn(&mut vcx, "project-list").bottom());
+    scroll_into(&mut vcx, "project-list", tail);
+    in_window(&mut vcx, tail);
+    assert_eq!(pinned.map(|id| drawn(&mut vcx, id)), before);
+    click(&mut vcx, "daemon-settings-open");
+    in_window(&mut vcx, "daemon-settings-close");
+    click(&mut vcx, "daemon-settings-close");
+
+    let current = leak(format!("project-{selected}"));
+    scroll_into(&mut vcx, "project-list", current);
+    click(&mut vcx, current);
+    assert!(bounds(&mut vcx, "project-list").is_none());
+    vcx.simulate_input("draft");
+    pump(&mut vcx);
+    assert_eq!(vcx.read(|cx| composer.read(cx).input_text(cx)), "draft");
+
+    click(&mut vcx, "pane-projects");
+    let orb = leak(format!("project-orb-{selected}"));
+    scroll_into(&mut vcx, "project-list", orb);
+    click(&mut vcx, orb);
+    in_window(&mut vcx, "composer-input");
+    assert!(bounds(&mut vcx, "project-list").is_none());
+    assert_eq!(vcx.read(|cx| composer.read(cx).input_text(cx)), "draft");
+
+    click(&mut vcx, "pane-projects");
+    scroll_into(&mut vcx, "project-list", tail);
+    click(&mut vcx, tail);
+    in_window(&mut vcx, "composer-input");
+    assert!(bounds(&mut vcx, "project-list").is_none());
+    assert_eq!(
+        vcx.read(|cx| window.read(cx).unwrap().title().to_owned()),
+        format!("x100 · {last}")
+    );
+}
+
+#[test]
+fn the_first_message_keeps_lead_visible_after_a_tab_opened_while_unstarted() {
+    let mut run = Run::start();
+    let client = run.client();
+    let (window, mut vcx) = run.open(client.clone());
+    resize(&mut vcx, 900., 560., 2.);
+    new_from_picker(&mut vcx, "First message");
+    let project = vcx.read(|cx| {
+        window
+            .read(cx)
+            .unwrap()
+            .session()
+            .read(cx)
+            .selected()
+            .unwrap()
+    });
+    window
+        .update(&mut vcx, |shell, _, cx| {
+            shell.show(project, Some(Tab::Settings), None, cx)
+        })
+        .unwrap();
+    pump(&mut vcx);
+    assert!(bounds(&mut vcx, "pane-tabs").is_none());
+    click(&mut vcx, "composer-input");
+    vcx.simulate_input("Start here");
+    pump(&mut vcx);
+    click(&mut vcx, "send");
+    assert_eq!(builder_said(&mut vcx, &client, project, "Start here"), None);
+    pump_until(&mut vcx, "the project has tabs", |vcx| {
+        bounds(vcx, "pane-tabs").is_some()
+    });
+    in_window(&mut vcx, "chat-panel");
+    assert!(bounds(&mut vcx, "main-panel").is_none());
+}
+
+#[test]
+fn a_long_reply_keeps_the_caret_and_send_visible_while_editing_and_resizing() {
+    let (mut run, client, project, asked) = three_questions();
+    let (window, mut vcx) = run.open(client.clone());
+    resize(&mut vcx, 900., 560., 2.);
+    let composer = selected_composer(window, &vcx);
+    let draft = (1..=20)
+        .map(|n| format!("Reply detail {n}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    click(&mut vcx, "composer-input");
+    vcx.update(|_, cx| composer.update(cx, |c, cx| c.set_text(&draft, cx)));
+    pump_until(&mut vcx, "the caret is visible at the end", |vcx| {
+        vcx.read(|cx| composer.read(cx).caret_is_visible(cx))
+    });
+    for control in [
+        "dock-body",
+        "composer-draft",
+        "composer-actions",
+        "add-files",
+        "send",
+    ] {
+        in_window(&mut vcx, control);
+    }
+    let send = drawn(&mut vcx, "send");
+    assert!(
+        drawn(&mut vcx, "composer-draft").bottom() <= drawn(&mut vcx, "composer-actions").top()
+    );
+
+    for _ in 0..16 {
+        vcx.simulate_keystrokes("up");
+        pump(&mut vcx);
+        assert!(vcx.read(|cx| composer.read(cx).caret_is_visible(cx)));
+        assert_eq!(drawn(&mut vcx, "send"), send);
+    }
+    for _ in 0..16 {
+        vcx.simulate_keystrokes("down");
+        pump(&mut vcx);
+        assert!(vcx.read(|cx| composer.read(cx).caret_is_visible(cx)));
+    }
+    vcx.simulate_keystrokes("end");
+    vcx.simulate_input(" edited");
+    pump(&mut vcx);
+    let edited = format!("{draft} edited");
+    for (w, h, z) in [(1400., 900., 1.5), (900., 560., 2.)] {
+        resize(&mut vcx, w, h, z);
+        assert_eq!(vcx.read(|cx| composer.read(cx).input_text(cx)), edited);
+        assert!(vcx.read(|cx| composer.read(cx).caret_is_visible(cx)));
+        in_window(&mut vcx, "send");
+    }
+    click(&mut vcx, "send");
+    assert_eq!(
+        builder_said(&mut vcx, &client, project, &format!("free-form: {edited}")),
+        Some(asked[0])
+    );
+}
+
+#[test]
 fn zoom_and_resize_keep_the_panes_and_question_reply_reachable() {
     let (mut run, client, project, asked) = three_questions();
     let (window, mut vcx) = run.open(client.clone());
@@ -521,4 +687,128 @@ fn a_held_merges_actions_wrap_inside_a_220px_dock_and_keep_their_words_and_keys(
     click(&mut vcx, "composer-input");
     vcx.simulate_keystrokes("alt-y");
     pump_until(&mut vcx, "Alt and Y approve it", |_| held(&client) < before);
+}
+
+fn short_approval(vcx: &mut VisualTestContext, kind: &'static str) {
+    resize(vcx, 900., 560., 2.);
+    pump_until(vcx, "the dock shows the approval", |vcx| {
+        bounds(vcx, kind).is_some()
+    });
+    for control in [kind, "dock-fold", "dock-body", "composer-actions"] {
+        in_window(vcx, control);
+    }
+    inside(vcx, "dock-body", "dock-approval-request");
+    let body = drawn(vcx, "dock-body");
+    assert!(
+        body.size.height >= px(88.),
+        "the approval body is only {body:?}"
+    );
+}
+
+fn approval_controls(vcx: &mut VisualTestContext) {
+    let body = drawn(vcx, "dock-body");
+    vcx.simulate_event(ScrollEvent {
+        position: body.center(),
+        delta: ScrollDelta::Pixels(point(px(0.), px(-4000.))),
+        ..Default::default()
+    });
+    pump(vcx);
+    inside(vcx, "dock-body", "dock-actions");
+    for control in ["dock-approve", "dock-deny"] {
+        in_window(vcx, control);
+    }
+}
+
+#[test]
+fn a_held_command_shows_its_contents_before_decision_controls_in_a_short_window() {
+    let mut run = Run::scripted(STACK_SCRIPT);
+    run.cx = real_text();
+    let client = run.client();
+    let project = run
+        .rt
+        .block_on(client.request(CreateProject {
+            source: x100_proto::ProjectSource::New {
+                name: "Short approval".into(),
+            },
+            settings: None,
+        }))
+        .unwrap()
+        .project;
+    run.rt
+        .block_on(client.send_chat(project, "Hello there", vec![], None))
+        .unwrap();
+    run.settle(&client, project);
+    let action = run.holding_a_command(&client, project, 24);
+    let client = run.client();
+    let (window, mut vcx) = run.open(client.clone());
+    short_approval(&mut vcx, "dock-kind-approval");
+    assert!(drawn(&mut vcx, "dock-actions").top() >= drawn(&mut vcx, "dock-body").bottom());
+    vcx.executor()
+        .advance_clock(std::time::Duration::from_secs(2));
+    click(&mut vcx, "composer-input");
+    vcx.simulate_keystrokes("alt-y");
+    pump(&mut vcx);
+    let is_held = || {
+        client
+            .project(project)
+            .unwrap()
+            .held_actions()
+            .any(|a| a.action.id == action)
+    };
+    assert!(is_held(), "the hidden approval controls accepted Alt+Y");
+    assert!(bounds(&mut vcx, "dock-working").is_none());
+
+    scroll_into(&mut vcx, "dock-body", "dock-detail-0");
+    in_window(&mut vcx, "dock-detail-0");
+    let dock = vcx.read(|cx| {
+        window
+            .read(cx)
+            .unwrap()
+            .project(project)
+            .unwrap()
+            .chat
+            .read(cx)
+            .dock()
+            .clone()
+    });
+    let error = x100_client::ClientError::Rpc(x100_proto::RpcError::new(
+        x100_proto::ErrorCode::Internal,
+        "A problem applying this decision. ".repeat(20),
+    ));
+    dock.update(&mut vcx, |d, cx| d.decided(action, Err(error), cx));
+    pump(&mut vcx);
+    approval_controls(&mut vcx);
+    let error = drawn(&mut vcx, "dock-error");
+    assert!(error.bottom() <= drawn(&mut vcx, "dock-actions").top());
+    assert!(error.bottom() > drawn(&mut vcx, "dock-body").top());
+    vcx.simulate_keystrokes("alt-n");
+    pump_until(&mut vcx, "the visible shortcut denies the command", |_| {
+        !is_held()
+    });
+}
+
+#[test]
+fn a_held_merge_keeps_its_review_and_decision_controls_reachable_after_the_context() {
+    let (mut run, client, project, _) = held_merge();
+    run.cx = real_text();
+    let action = client
+        .project(project)
+        .unwrap()
+        .held_actions()
+        .find(|a| matches!(a.action.request, x100_core::action::Request::Merge { .. }))
+        .unwrap()
+        .action
+        .id;
+    let (_window, mut vcx) = run.open(client.clone());
+    short_approval(&mut vcx, "dock-kind-merge");
+    approval_controls(&mut vcx);
+    inside(&mut vcx, "dock-body", "dock-review");
+    click(&mut vcx, "dock-deny");
+    pump_until(&mut vcx, "the merge is sent back", |_| {
+        client
+            .project(project)
+            .unwrap()
+            .held_actions()
+            .all(|a| a.action.id != action)
+    });
 }

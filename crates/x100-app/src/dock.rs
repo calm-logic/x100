@@ -21,6 +21,7 @@ use crate::tabs::MainPanel;
 use crate::{glass, select, theme, widgets, words};
 
 pub const SHARE: f32 = 0.4;
+pub(crate) const SHORT_SHARE: f32 = 0.52;
 pub fn alt_key(key: &str) -> String {
     if cfg!(target_os = "macos") {
         format!("\u{2325}{key}")
@@ -43,6 +44,7 @@ pub struct Dock {
     folded: HashSet<Key>,
     outcomes: HashMap<ActionId, Outcome>,
     scroll: ScrollHandle,
+    scrolled_actions: Option<usize>,
     _subscription: Subscription,
 }
 
@@ -90,6 +92,7 @@ impl Dock {
             folded: HashSet::new(),
             outcomes: HashMap::new(),
             scroll: ScrollHandle::new(),
+            scrolled_actions: None,
             _subscription: subscription,
         };
         dock.refresh(cx);
@@ -197,7 +200,14 @@ impl Dock {
             return;
         };
         let folded = self.shown.is_some_and(|key| self.folded.contains(&key));
-        if self.has_settled(cx) && !folded {
+        let controls_visible = self.scrolled_actions.is_none_or(|index| {
+            let viewport = self.scroll.bounds();
+            let offset = self.scroll.offset().y;
+            self.scroll.bounds_for_item(index).is_some_and(|b| {
+                b.top() + offset >= viewport.top() && b.bottom() + offset <= viewport.bottom()
+            })
+        });
+        if self.has_settled(cx) && !folded && controls_visible {
             self.decide(action, decision, window, cx);
         }
     }
@@ -250,6 +260,9 @@ impl Dock {
             }
             Err(e) => {
                 self.outcomes.insert(action, Outcome::of(&e));
+                if self.shown_approval().is_some_and(|a| a.action == action) {
+                    self.scroll.scroll_to_bottom();
+                }
             }
         }
         cx.notify();
@@ -405,6 +418,7 @@ impl Dock {
                 .child(text)
         };
         let mut meta = div()
+            .flex_none()
             .flex()
             .flex_wrap()
             .items_center()
@@ -431,6 +445,8 @@ impl Dock {
         meta = meta.child(div().debug_selector(|| "dock-time".into()).child(when));
         let mut parts = vec![
             div()
+                .debug_selector(|| "dock-approval-request".into())
+                .flex_none()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(px(theme::TEXT))
                 .child(select::text(format!("{} wants to {}", a.name, a.what)))
@@ -440,6 +456,7 @@ impl Dock {
         if !a.details.is_empty() {
             parts.push(
                 div()
+                    .flex_none()
                     .flex()
                     .flex_col()
                     .p(px(8.))
@@ -463,6 +480,7 @@ impl Dock {
         };
         parts.push(
             div()
+                .flex_none()
                 .text_size(px(theme::TINY))
                 .text_color(if a.risk == Some(Risk::High) {
                     theme::error()
@@ -475,6 +493,7 @@ impl Dock {
         if !a.why.is_empty() {
             parts.push(
                 div()
+                    .flex_none()
                     .text_size(px(theme::SMALL))
                     .text_color(theme::muted())
                     .child(select::text(a.why.clone()))
@@ -494,6 +513,7 @@ impl Dock {
                     .aria_label(option.label.clone())
                     .aria_description(option.description.clone())
                     .debug_selector(move || format!("question-option-{}", i + 1))
+                    .flex_none()
                     .cursor_pointer()
                     .p(px(6.))
                     .rounded(px(6.))
@@ -583,16 +603,13 @@ impl Dock {
                 _ => row,
             };
         }
-        row.children(self.outcomes.get(&action).map(|outcome| {
-            let selector = if busy { "dock-working" } else { "dock-error" };
-            notice::line(outcome).debug_selector(move || selector.into())
-        }))
-        .into_any_element()
+        row.into_any_element()
     }
 }
 
 impl Render for Dock {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.scrolled_actions = None;
         let Some(at) = stack::position(&self.items, self.shown) else {
             return div().into_any_element();
         };
@@ -603,7 +620,7 @@ impl Render for Dock {
             Body::Approval(a) => a.action.to_string(),
             Body::Question(card) => card.id.to_string(),
         };
-        let parts = match &item.body {
+        let mut parts = match &item.body {
             Body::Approval(a) => self.approval_body(&item, a, cx),
             Body::Question(card) => self.question_body(card, cx),
         };
@@ -630,6 +647,26 @@ impl Render for Dock {
                     .child(Self::folded_line(&item)),
             );
         } else {
+            let mut actions = item.approval().map(|approval| {
+                if let Some(outcome) = self.outcomes.get(&approval.action) {
+                    let selector = if matches!(outcome, Outcome::Working) {
+                        "dock-working"
+                    } else {
+                        "dock-error"
+                    };
+                    parts.push(
+                        notice::line(outcome)
+                            .debug_selector(move || selector.into())
+                            .flex_none()
+                            .into_any_element(),
+                    );
+                }
+                self.actions(&item, approval, cx)
+            });
+            if short && let Some(controls) = actions.take() {
+                self.scrolled_actions = Some(parts.len());
+                parts.push(controls);
+            }
             card = card.child(
                 div()
                     .id("dock-body")
@@ -644,15 +681,13 @@ impl Render for Dock {
                     .pb(px(6.))
                     .children(parts),
             );
-            if let Some(a) = item.approval() {
-                card = card.child(self.actions(&item, a, cx));
-            }
+            card = card.children(actions);
         }
         div()
             .debug_selector(move || format!("dock-item-{id}"))
             .w_full()
             .flex_none()
-            .max_h(gpui::relative(if short { 0.45 } else { SHARE }))
+            .max_h(gpui::relative(if short { SHORT_SHARE } else { SHARE }))
             .flex()
             .flex_col()
             .px(px(14.))

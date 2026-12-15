@@ -17,7 +17,7 @@ use crate::select;
 use crate::session::{Link, Session, SessionEvent};
 use crate::settings::DaemonSettingsView;
 use crate::side::SidePanel;
-use crate::sidebar::Sidebar;
+use crate::sidebar::{ProjectOpened, Sidebar};
 use crate::tabs::MainPanel;
 use crate::{theme, widgets};
 
@@ -84,6 +84,7 @@ pub struct Shell {
     started: bool,
     drawn: Option<ProjectId>,
     selected: Option<ProjectId>,
+    focus_project: Option<ProjectId>,
     pane: Pane,
     compact: bool,
     lead_focus: FocusHandle,
@@ -98,11 +99,19 @@ pub struct Shell {
     title: String,
     focused_modal: Option<EntityId>,
     _subscription: Subscription,
+    _project_opened: Subscription,
 }
 
 impl Shell {
     pub fn new(session: Entity<Session>, cx: &mut Context<Self>) -> Self {
         let sidebar = cx.new(|cx| Sidebar::new(session.clone(), cx));
+        let project_opened = cx.subscribe(&sidebar, |this, _, event: &ProjectOpened, cx| {
+            if Some(event.0) == this.session.read(cx).selected() {
+                this.pane = Pane::Lead;
+                this.focus_project = Some(event.0);
+                cx.notify();
+            }
+        });
         let subscription = cx.subscribe(&session, |this, _, event, cx| match event {
             SessionEvent::Selected => {
                 let selected = this.session.read(cx).selected();
@@ -151,6 +160,7 @@ impl Shell {
             started: false,
             drawn: None,
             selected,
+            focus_project: None,
             pane: Pane::Lead,
             compact: false,
             lead_focus: cx.focus_handle(),
@@ -165,6 +175,7 @@ impl Shell {
             title: String::new(),
             focused_modal: None,
             _subscription: subscription,
+            _project_opened: project_opened,
         }
     }
 
@@ -521,7 +532,7 @@ impl Render for Shell {
             && Some(p) == selected
         {
             self.pending = None;
-            if tab.is_some() || agent.is_some() || review.is_some() {
+            if self.started && (tab.is_some() || agent.is_some() || review.is_some()) {
                 self.pane = Pane::Main;
             }
             main.update(cx, |m, cx| {
@@ -545,15 +556,22 @@ impl Render for Shell {
         let show_sidebar = !compact || (pane == Pane::Projects && instead.is_none());
         let show_lead = !compact || pane == Pane::Lead;
         let show_main = !compact || pane == Pane::Main;
-        if leaving_compact && self.pane_controls.iter().any(|f| f.is_focused(window)) {
-            if pane == Pane::Main {
-                window.focus(&self.main_focus, cx);
-            } else if let Some((chat, _, _)) = &views {
-                chat.read(cx)
-                    .composer()
-                    .clone()
-                    .update(cx, |c, cx| c.focus(window, cx));
-            }
+        let focus_project = self
+            .focus_project
+            .take()
+            .is_some_and(|p| compact && Some(p) == selected);
+        let restore_focus =
+            leaving_compact && self.pane_controls.iter().any(|f| f.is_focused(window));
+        if restore_focus && pane == Pane::Main {
+            window.focus(&self.main_focus, cx);
+        } else if show_lead
+            && (focus_project || restore_focus)
+            && let Some((chat, _, _)) = &views
+        {
+            chat.read(cx)
+                .composer()
+                .clone()
+                .update(cx, |c, cx| c.focus(window, cx));
         }
 
         let lightbox = self.session.read(cx).lightbox();
@@ -760,7 +778,10 @@ impl Shell {
     }
 
     fn reveal_main(&mut self, project: ProjectId, cx: &mut Context<Self>) {
-        if Some(project) == self.session.read(cx).selected() && self.pane != Pane::Main {
+        if self.started
+            && Some(project) == self.session.read(cx).selected()
+            && self.pane != Pane::Main
+        {
             self.pane = Pane::Main;
             cx.notify();
         }

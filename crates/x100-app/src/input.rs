@@ -6,8 +6,8 @@ use crate::zoom::px;
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, EntityInputHandler, EventEmitter,
     FocusHandle, Focusable, HighlightStyle, IntoElement, KeyBinding, MouseButton, MouseDownEvent,
-    Pixels, Point, SharedString, StyledText, Subscription, TextAlign, TextLayout, UTF16Selection,
-    UnderlineStyle, Window, actions, div, point, prelude::*, size,
+    Pixels, Point, ScrollHandle, SharedString, StyledText, Subscription, TextAlign, TextLayout,
+    UTF16Selection, UnderlineStyle, Window, actions, div, point, prelude::*, size,
 };
 
 use crate::select::{self, DragMode};
@@ -16,7 +16,7 @@ use crate::widgets::CONTROL;
 
 mod field;
 
-use field::TextFieldElement;
+use field::{CaretScroll, TextFieldElement};
 
 actions!(
     text_input,
@@ -111,6 +111,7 @@ struct PaintedLayout {
     line_height: Pixels,
     text_align: TextAlign,
     empty: bool,
+    caret: Option<Bounds<Pixels>>,
 }
 
 pub struct TextInput {
@@ -127,6 +128,7 @@ pub struct TextInput {
     selecting: bool,
     drag_mode: DragMode,
     painted: Rc<RefCell<PaintedLayout>>,
+    caret_scroll: Option<CaretScroll>,
     _blur: Option<Subscription>,
 }
 
@@ -158,6 +160,7 @@ impl TextInput {
             selecting: false,
             drag_mode: DragMode::Char,
             painted: Rc::new(RefCell::new(PaintedLayout::default())),
+            caret_scroll: None,
             _blur: None,
         }
     }
@@ -165,6 +168,15 @@ impl TextInput {
     pub fn masked(mut self) -> Self {
         self.masked = true;
         self
+    }
+
+    pub(crate) fn with_caret_scroll(mut self, scroll: ScrollHandle) -> Self {
+        self.caret_scroll = Some(CaretScroll::new(scroll));
+        self
+    }
+
+    pub(crate) fn painted_caret(&self) -> Option<Bounds<Pixels>> {
+        self.painted.borrow().caret
     }
 
     pub fn text(&self) -> &str {
@@ -843,6 +855,7 @@ impl Render for TextInput {
             selecting: self.selecting,
             display_selection,
             display_cursor,
+            caret_scroll: self.caret_scroll.clone(),
         };
 
         div()
