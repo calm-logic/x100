@@ -1,10 +1,16 @@
 mod common;
 
 use common::*;
-use gpui::{Bounds, Modifiers, MouseButton, Pixels, VisualTestContext, point, px, size};
+use gpui::{
+    Bounds, KeyUpEvent, Keystroke, Modifiers, MouseButton, Pixels, ScrollDelta, ScrollEvent,
+    VisualTestContext, point, px, size,
+};
+use x100_app::found::FileTarget;
+use x100_app::tabs::Tab;
+use x100_app::zoom;
 use x100_core::id::{MessageId, ProjectId};
 use x100_core::message::Route;
-use x100_proto::CreateProject;
+use x100_proto::{CreateProject, FileFrom, FoundPath};
 
 const QUESTIONS: &str = include_str!("../../x100-orch/tests/scripts-single/questions.toml");
 const LONG_MODEL: &str = "fake-one-preview-with-a-name-far-longer-than-the-box";
@@ -26,6 +32,7 @@ fn inside(vcx: &mut VisualTestContext, outer: &'static str, inner: &'static str)
     );
 }
 
+#[track_caller]
 fn in_window(vcx: &mut VisualTestContext, selector: &'static str) {
     let room = vcx.update(|window, _| window.viewport_size());
     let b = drawn(vcx, selector);
@@ -38,14 +45,34 @@ fn in_window(vcx: &mut VisualTestContext, selector: &'static str) {
     );
 }
 
+fn scroll_into(vcx: &mut VisualTestContext, list: &'static str, item: &'static str) {
+    pump_until(vcx, item, |vcx| {
+        let (list, item) = (drawn(vcx, list), drawn(vcx, item));
+        if list.contains(&item.center()) {
+            return true;
+        }
+        vcx.simulate_event(ScrollEvent {
+            position: list.center(),
+            delta: ScrollDelta::Pixels(point(px(0.), list.center().y - item.center().y)),
+            ..Default::default()
+        });
+        false
+    });
+}
+
 #[track_caller]
-fn narrowest_chat(vcx: &mut VisualTestContext) {
-    let from = drawn(vcx, "chat-resize-handle").center();
-    let to = point(px(0.), from.y);
+fn drag_divider(vcx: &mut VisualTestContext, selector: &'static str, x: Pixels) {
+    let from = drawn(vcx, selector).center();
+    let to = point(x, from.y);
     vcx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
     vcx.simulate_mouse_move(to, Some(MouseButton::Left), Modifiers::none());
     vcx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
     pump(vcx);
+}
+
+#[track_caller]
+fn narrowest_chat(vcx: &mut VisualTestContext) {
+    drag_divider(vcx, "chat-resize-handle", px(0.));
     let width = f32::from(drawn(vcx, "chat-panel").size.width);
     assert!((width - CHAT).abs() <= 2., "the chat is {width} wide");
 }
@@ -93,6 +120,154 @@ fn builder_said(
             .find(|m| m.message.route == Route::BuilderToLead && m.message.body == body)
             .map(|m| m.message.in_reply_to)
     })
+}
+
+#[test]
+fn zoom_and_resize_keep_the_panes_and_question_reply_reachable() {
+    let (mut run, client, project, asked) = three_questions();
+    let (window, mut vcx) = run.open(client.clone());
+    let resize = |vcx: &mut VisualTestContext, w, h, z| {
+        vcx.simulate_resize(size(px(w), px(h)));
+        vcx.update(|_, cx| zoom::set(cx, z));
+        pump(vcx);
+    };
+
+    resize(&mut vcx, 1400., 900., 1.);
+    let composer = selected_composer(window, &vcx);
+    drag_divider(&mut vcx, "sidebar-resize-handle", px(245.));
+    narrowest_chat(&mut vcx);
+    let before = drawn(&mut vcx, "chat-resize-handle");
+    let sidebar = drawn(&mut vcx, "sidebar-resize-handle");
+    click(&mut vcx, "composer-input");
+    vcx.simulate_input("draft");
+    pump(&mut vcx);
+
+    for (w, h) in [(1400., 900.), (900., 560.)] {
+        for z in [1., 1.5, 2.] {
+            resize(&mut vcx, w, h, z);
+            let compact = w / z < 710.;
+            assert_eq!(bounds(&mut vcx, "compact-panes").is_some(), compact);
+            for control in ["chat-panel", "dock-fold", "composer-input", "send"] {
+                in_window(&mut vcx, control);
+            }
+            let (dock, input) = (drawn(&mut vcx, "dock"), drawn(&mut vcx, "composer-input"));
+            assert!(dock.bottom() <= input.top(), "{dock:?} covers {input:?}");
+            if compact {
+                for absent in ["sidebar-panel", "main-panel", "chat-resize-handle"] {
+                    assert!(bounds(&mut vcx, absent).is_none(), "{absent} is drawn");
+                }
+                click(&mut vcx, "pane-projects");
+                for control in ["project-Project", "new-project", "daemon-settings-open"] {
+                    in_window(&mut vcx, control);
+                }
+                assert!(bounds(&mut vcx, "chat-panel").is_none());
+                click(&mut vcx, "pane-tabs");
+                in_window(&mut vcx, "main-panel");
+                in_window(&mut vcx, "tab-Tasks");
+                click(&mut vcx, "tab-Tasks");
+                assert!(bounds(&mut vcx, "chat-panel").is_none());
+                click(&mut vcx, "pane-lead");
+            }
+            assert_eq!(vcx.read(|cx| composer.read(cx).input_text(cx)), "draft");
+        }
+    }
+
+    click(&mut vcx, "pane-projects");
+    vcx.simulate_keystrokes("tab");
+    pump(&mut vcx);
+    vcx.simulate_keystrokes("enter");
+    vcx.simulate_event(KeyUpEvent {
+        keystroke: Keystroke::parse("enter").unwrap(),
+    });
+    pump(&mut vcx);
+    in_window(&mut vcx, "chat-panel");
+    click(&mut vcx, "pane-projects");
+    click(&mut vcx, "daemon-settings-open");
+    in_window(&mut vcx, "daemon-settings-modal");
+    vcx.simulate_click(point(px(2.), px(2.)), Modifiers::none());
+    pump(&mut vcx);
+    click(&mut vcx, "new-project");
+    in_window(&mut vcx, "project-source-New project");
+    vcx.simulate_keystrokes("escape");
+    pump(&mut vcx);
+
+    window
+        .update(&mut vcx, |shell, _, cx| {
+            shell.show(project, Some(Tab::Tasks), None, cx)
+        })
+        .unwrap();
+    pump(&mut vcx);
+    in_window(&mut vcx, "main-panel");
+    assert!(bounds(&mut vcx, "chat-panel").is_none());
+    click(&mut vcx, "pane-lead");
+
+    let main = vcx.read(|cx| {
+        window
+            .read(cx)
+            .unwrap()
+            .project(project)
+            .unwrap()
+            .main
+            .clone()
+    });
+    vcx.update(|_, cx| {
+        main.update(cx, |m, cx| {
+            m.show_file(
+                FileTarget::Repo {
+                    project,
+                    found: FoundPath {
+                        path: "specs/request.md".into(),
+                        from: FileFrom::Main,
+                    },
+                    line: None,
+                },
+                cx,
+            );
+        });
+    });
+    pump(&mut vcx);
+    in_window(&mut vcx, "side-slot");
+    assert!(bounds(&mut vcx, "chat-panel").is_none());
+    click(&mut vcx, "pane-lead");
+
+    resize(&mut vcx, 1400., 900., 1.);
+    assert_eq!(drawn(&mut vcx, "chat-resize-handle"), before);
+    assert_eq!(drawn(&mut vcx, "sidebar-resize-handle"), sidebar);
+    vcx.simulate_input(" still focused");
+    pump(&mut vcx);
+    assert_eq!(
+        vcx.read(|cx| composer.read(cx).input_text(cx)),
+        "draft still focused"
+    );
+    for _ in 0.."draft still focused".len() {
+        vcx.simulate_keystrokes("backspace");
+    }
+    resize(&mut vcx, 900., 560., 2.);
+
+    scroll_into(&mut vcx, "dock-body", "question-option-2");
+    in_window(&mut vcx, "question-option-2");
+    click(&mut vcx, "question-option-2");
+    assert_eq!(
+        builder_said(&mut vcx, &client, project, "Later"),
+        Some(asked[0])
+    );
+    let next = leak(format!("dock-item-{}", asked[1]));
+    pump_until(&mut vcx, "the second question is shown", |vcx| {
+        bounds(vcx, next).is_some()
+    });
+    vcx.simulate_input("Use the current plan.");
+    pump(&mut vcx);
+    in_window(&mut vcx, "send");
+    click(&mut vcx, "send");
+    assert_eq!(
+        builder_said(
+            &mut vcx,
+            &client,
+            project,
+            "free-form: Use the current plan."
+        ),
+        Some(asked[1])
+    );
 }
 
 #[test]
