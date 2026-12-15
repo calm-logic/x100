@@ -286,7 +286,7 @@ Each item is tagged:
 - **v1** A model and effort picker sits to the left of the Send button, defaulting to Auto. Press Escape or click
   the button again to return to the draft. The three panes list the project's enabled harnesses and the models discovered
   at runtime from the installed agent CLIs (cached on disk and refreshed on rescan or binary update).
-  The picker shows provider icons on the left,
+  The picker shows the original colour logos for Claude, Codex and Antigravity on the left,
   searchable model choices for the chosen provider in the center, and that model's supported effort levels on the
   right. A model or effort picked and sent with a message becomes the project's pick for the project lead, kept by the
   daemon with the project, not by the app: the project lead runs on it for every later turn (follow-up reports, comments

@@ -1102,7 +1102,7 @@ impl Render for Composer {
                     )
                     .child(div().flex_1())
                     .child(
-                        widgets::clickable_active("model-picker", model_open)
+                        super::model_picker::model_button("model-picker", model_open)
                             .debug_selector(|| "model-picker".into())
                             .min_w_0()
                             .max_w(px(210.))
@@ -1110,7 +1110,7 @@ impl Render for Composer {
                             .px(px(8.))
                             .rounded(px(7.))
                             .when(model_open, |d| {
-                                d.bg(theme::selected()).relative().child(
+                                d.relative().child(
                                     canvas(
                                         |_, _, _| (),
                                         move |bounds, (), _, _| trigger.set(bounds),

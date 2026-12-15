@@ -219,6 +219,18 @@ impl ThreadView {
         let before = self.model.as_ref().map_or(0, |t| t.entries.len());
         let after = now.as_ref().map_or(0, |t| t.entries.len());
         if after >= before && before > 0 {
+            for (i, (old, new)) in self
+                .model
+                .iter()
+                .flat_map(|m| &m.entries)
+                .zip(now.iter().flat_map(|m| &m.entries))
+                .enumerate()
+            {
+                if old != new {
+                    self.list.splice(i..i + 1, 1);
+                    self.parsed.remove(&i);
+                }
+            }
             self.list.splice(before..before, after - before);
         } else {
             self.parsed.clear();
@@ -298,6 +310,7 @@ impl ThreadView {
                 card(&e, "asked").child(text).into_any_element()
             }
             What::Comment {
+                queued_for,
                 body,
                 answers,
                 line,
@@ -324,6 +337,18 @@ impl ThreadView {
                     )
                     .children(text)
                     .children(ev_cards)
+                    .when(
+                        matches!(e.who, Who::Builder) && !queued_for.is_empty(),
+                        |d| {
+                            d.child(
+                                div()
+                                    .debug_selector(|| "comment-queued".into())
+                                    .text_size(px(theme::TINY))
+                                    .text_color(theme::muted())
+                                    .child(format!("Queued for {}", queued_for.join(", "))),
+                            )
+                        },
+                    )
                     .into_any_element()
             }
             What::Check {

@@ -172,6 +172,12 @@ impl Inbox {
         waiting.into_iter().map(|(_, id)| id)
     }
 
+    pub fn awaiting_delivery(&self) -> impl Iterator<Item = InboxItemId> + '_ {
+        self.items
+            .iter()
+            .filter_map(|(id, slot)| (slot.given.is_none() || slot.unread).then_some(*id))
+    }
+
     pub fn waiting_since(&self) -> Option<Seq> {
         self.items
             .values()

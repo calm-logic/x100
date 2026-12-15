@@ -450,6 +450,7 @@ pub enum What {
         body: String,
     },
     Comment {
+        queued_for: Vec<String>,
         body: String,
         answers: Option<String>,
         line: Option<String>,
@@ -514,6 +515,19 @@ pub struct Thread {
 impl Thread {
     pub fn read(p: &ProjectState, on: Target) -> Option<Thread> {
         let said = p.thread(on.clone())?;
+        let mut queued = HashMap::<_, Vec<String>>::new();
+        for agent in p.agents() {
+            for id in agent.inbox.awaiting_delivery() {
+                if let Some(x100_core::inbox::InboxItem::Comment {
+                    on: target,
+                    comment,
+                }) = agent.items.get(&id)
+                    && *target == on
+                {
+                    queued.entry(*comment).or_default().push(agent.name.clone());
+                }
+            }
+        }
         let reaches = p
             .comment_route(on.clone())
             .map_or_else(|| "the project lead".to_owned(), |a| p.name_of(a));
@@ -578,6 +592,7 @@ impl Thread {
                 Said::Comment(c) => (
                     who(p, c.by),
                     What::Comment {
+                        queued_for: queued.remove(&c.id).unwrap_or_default(),
                         body: c.body.clone(),
                         answers: c.in_reply_to.and_then(|r| {
                             said.iter()
@@ -628,6 +643,7 @@ impl Thread {
                     (
                         who(p, *by),
                         What::Comment {
+                            queued_for: Vec::new(),
                             body: String::new(),
                             answers: None,
                             line: None,

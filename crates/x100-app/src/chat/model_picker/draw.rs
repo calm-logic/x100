@@ -89,7 +89,7 @@ impl Render for ModelPicker {
             let sel = format!("model-provider-{key}");
             let prov_click = provider.clone();
             rail = rail.child(
-                crate::widgets::clickable_active(gpui::SharedString::from(sel.clone()), active)
+                super::model_button(gpui::SharedString::from(sel.clone()), active)
                     .debug_selector(move || sel.clone())
                     .relative()
                     .w(px(34.))
@@ -98,13 +98,12 @@ impl Render for ModelPicker {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .when(active, |d| d.bg(theme::selected()))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.rail = Rail::Provider(prov_click.clone());
                         cx.notify();
                     }))
                     .map(|d| crate::widgets::tipped(d, provider.label().to_owned().into()))
-                    .child(provider_icon(provider, 16., true)),
+                    .child(provider_icon(provider, 20.)),
             );
         }
 
@@ -162,7 +161,7 @@ impl Render for ModelPicker {
             let sel = format!("model-option-{}", opt.model.0);
             let opt_click = opt.clone();
             model_list = model_list.child(
-                crate::widgets::clickable_active(gpui::SharedString::from(sel.clone()), selected)
+                super::model_button(gpui::SharedString::from(sel.clone()), selected)
                     .debug_selector(move || sel.clone())
                     .px(px(8.))
                     .py(px(6.))
@@ -170,12 +169,11 @@ impl Render for ModelPicker {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .when(selected, |d| d.bg(theme::selected()))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, _, cx| this.choose_model(&opt_click, cx)),
                     )
-                    .child(provider_icon(&opt.provider, 14., true))
+                    .child(provider_icon(&opt.provider, 16.))
                     .child(
                         div()
                             .flex_1()

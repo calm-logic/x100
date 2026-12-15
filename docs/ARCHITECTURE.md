@@ -5230,3 +5230,10 @@ the app, an injected `Clock` in the terminal. Nothing else reads the stack. What
 (see [What needs the builder](#what-needs-the-builder-pause-and-stop)).
 
 **Decided (owner, 2026-12-03; spec revisions replaced by spec files, plan of record, 2026-12-05, section 19.2; builder's new task for the project lead wakes it (owner, 2026-12-09)).** Builder task edits use issue fields. The project writer applies each patch to the latest folded record under its write lock and checks an optional expected revision there. A builder creation records its client request id for replay and retries. The builder edits the project's spec files in the repository like any other file; x100 keeps no spec record of its own. Person assignments prevent agent delegation. Edit notices enter the agent inbox without starting a turn or ending a wait. The one exception is a new task the builder creates for the project lead and does not assign to the builder: while the project lead is planned, idle or at work, its notice is delivered as a waking item (`builder_issues::create`), so it starts a turn, or the next turn after the one running. While the project lead holds a wait, the notice joins the inbox without ending the wait, and the end of the wait gives it with the items that ended it. The daemon writes the edit summary to the thread. Reflection counts direct builder comments as steering and excludes these automatic summaries. A passive edit can join a running worker turn or a turn started by another item. It cannot wake a held wait.
+
+### Provider marks and task delivery (2026-12-15)
+
+The desktop embeds the three providers' own colour images from `assets/providers`. Custom providers use an
+initial. Auto keeps its neutral star. A builder comment shows the names of the agents whose inboxes still have
+that comment waiting or awaiting confirmation. Delivery removes the label. This says nothing about whether
+the agent has acted on the advice.

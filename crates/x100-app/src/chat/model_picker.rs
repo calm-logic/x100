@@ -4,8 +4,7 @@ use std::sync::{Arc, OnceLock};
 use crate::zoom::px;
 use gpui::{
     AnyElement, Bounds, Context, Entity, EventEmitter, Focusable, FontWeight, Image, ImageFormat,
-    ObjectFit, PathBuilder, Pixels, Rgba, Subscription, Window, canvas, div, img, point,
-    prelude::*,
+    ObjectFit, PathBuilder, Pixels, Subscription, Window, canvas, div, img, point, prelude::*,
 };
 use x100_core::effort::Effort;
 use x100_core::fold::{DaemonState, ProjectState};
@@ -360,7 +359,7 @@ pub fn trigger_icon(selection: &ModelSelection, catalog: &ModelCatalog) -> AnyEl
         .and_then(|m| catalog.find(m))
         .map(|o| &o.provider)
     {
-        Some(provider) => provider_icon(provider, 14., true),
+        Some(provider) => provider_icon(provider, 16.),
         None => auto_icon(14., true),
     }
 }
@@ -482,134 +481,47 @@ pub fn auto_icon(size: f32, active: bool) -> AnyElement {
         .into_any_element()
 }
 
-pub fn provider_icon(provider: &ProviderGroup, size: f32, active: bool) -> AnyElement {
-    let dim = |c: Rgba| -> Rgba { if active { c } else { Rgba { a: 0.72, ..c } } };
-    match provider {
-        ProviderGroup::ClaudeCode => {
-            let color = dim(theme::text());
-            div()
-                .flex_none()
-                .size(px(size))
-                .child(
-                    canvas(
-                        |_, _, _| (),
-                        move |bounds: Bounds<Pixels>, (), window, _| {
-                            let s = f32::from(bounds.size.width.min(bounds.size.height));
-                            let cx = f32::from(bounds.origin.x) + s * 0.5;
-                            let cy = f32::from(bounds.origin.y) + s * 0.5;
-                            let r_out = s * 0.42;
-                            let r_in = s * 0.08;
-                            let stroke = gpui::px((s * 0.11).max(1.3));
-                            for i in 0..8 {
-                                let angle = (i as f32) * std::f32::consts::FRAC_PI_4;
-                                let mut ray = PathBuilder::stroke(stroke);
-                                ray.move_to(point(
-                                    gpui::px(cx + angle.cos() * r_in),
-                                    gpui::px(cy + angle.sin() * r_in),
-                                ));
-                                ray.line_to(point(
-                                    gpui::px(cx + angle.cos() * r_out),
-                                    gpui::px(cy + angle.sin() * r_out),
-                                ));
-                                if let Ok(path) = ray.build() {
-                                    window.paint_path(path, color);
-                                }
-                            }
-                        },
-                    )
-                    .size_full(),
-                )
-                .into_any_element()
-        }
-        ProviderGroup::Codex => {
-            let color = dim(theme::text());
-            div()
-                .flex_none()
-                .size(px(size))
-                .child(
-                    canvas(
-                        |_, _, _| (),
-                        move |bounds: Bounds<Pixels>, (), window, _| {
-                            let s = f32::from(bounds.size.width.min(bounds.size.height));
-                            let cx = f32::from(bounds.origin.x) + s * 0.5;
-                            let cy = f32::from(bounds.origin.y) + s * 0.5;
-                            let r = s * 0.40;
-                            let stroke = gpui::px((s * 0.10).max(1.2));
-                            let mut outer = PathBuilder::stroke(stroke);
-                            let pts: Vec<_> = (0..6)
-                                .map(|i| {
-                                    let a = (i as f32) * std::f32::consts::FRAC_PI_3
-                                        - std::f32::consts::FRAC_PI_6;
-                                    point(gpui::px(cx + a.cos() * r), gpui::px(cy + a.sin() * r))
-                                })
-                                .collect();
-                            outer.add_polygon(&pts, true);
-                            if let Ok(path) = outer.build() {
-                                window.paint_path(path, color);
-                            }
-                            let r_in = s * 0.16;
-                            for i in [0, 2, 4] {
-                                let a = (i as f32) * std::f32::consts::FRAC_PI_3
-                                    - std::f32::consts::FRAC_PI_6;
-                                let mut spoke = PathBuilder::stroke(stroke);
-                                spoke.move_to(point(
-                                    gpui::px(cx + a.cos() * r_in),
-                                    gpui::px(cy + a.sin() * r_in),
-                                ));
-                                spoke.line_to(pts[i]);
-                                if let Ok(path) = spoke.build() {
-                                    window.paint_path(path, color);
-                                }
-                            }
-                        },
-                    )
-                    .size_full(),
-                )
-                .into_any_element()
-        }
-        ProviderGroup::Antigravity => {
-            let icon = antigravity_svg();
-            div()
-                .flex_none()
-                .size(px(size))
-                .when(!active, |d| d.opacity(0.75))
-                .child(img(icon).size_full().object_fit(ObjectFit::Contain))
-                .into_any_element()
-        }
+pub(super) fn model_button(
+    id: impl Into<gpui::ElementId>,
+    active: bool,
+) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .cursor_pointer()
+        .text_color(theme::text())
+        .when(active, |d| d.bg(theme::selected()))
+        .when(!active, |d| d.hover(|s| s.bg(theme::hover())))
+}
+
+fn provider_icon(provider: &ProviderGroup, size: f32) -> AnyElement {
+    static CLAUDE: OnceLock<Arc<Image>> = OnceLock::new();
+    static CODEX: OnceLock<Arc<Image>> = OnceLock::new();
+    static ANTIGRAVITY: OnceLock<Arc<Image>> = OnceLock::new();
+    let frame = div().flex_none().size(px(size));
+    let (cache, bytes): (_, &[u8]) = match provider {
+        ProviderGroup::ClaudeCode => (&CLAUDE, include_bytes!("../../assets/providers/claude.png")),
+        ProviderGroup::Codex => (&CODEX, include_bytes!("../../assets/providers/codex.png")),
+        ProviderGroup::Antigravity => (
+            &ANTIGRAVITY,
+            include_bytes!("../../assets/providers/antigravity.png"),
+        ),
         ProviderGroup::Custom(name) => {
-            let initial = name
-                .chars()
-                .next()
-                .map(|c| c.to_ascii_uppercase().to_string())
-                .unwrap_or_else(|| "?".into());
-            div()
-                .flex_none()
-                .size(px(size))
-                .rounded(px(4.))
+            let initial = name.chars().next().unwrap_or('?').to_ascii_uppercase();
+            return frame
                 .flex()
                 .items_center()
                 .justify_center()
                 .text_size(px((size * 0.62).max(9.)))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(if active {
-                    theme::text()
-                } else {
-                    theme::muted()
-                })
-                .child(initial)
-                .into_any_element()
+                .text_color(theme::text())
+                .child(initial.to_string())
+                .into_any_element();
         }
-    }
-}
-
-fn antigravity_svg() -> Arc<Image> {
-    static SVG: OnceLock<Arc<Image>> = OnceLock::new();
-    Arc::clone(SVG.get_or_init(|| {
-        const BYTES: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
-  <path fill="#fff" d="M19.94 20.59c1.09.82 2.73.27 1.23-1.23C16.67 15 17.62 3 12.03 3S7.39 15 2.89 19.36c-1.64 1.64.14 2.05 1.23 1.23c4.23-2.86 3.95-7.91 7.91-7.91s3.68 5.05 7.91 7.91"/>
-</svg>"##;
-        Arc::new(Image::from_bytes(ImageFormat::Svg, BYTES.to_vec()))
-    }))
+    };
+    let logo = cache.get_or_init(|| Arc::new(Image::from_bytes(ImageFormat::Png, bytes.to_vec())));
+    frame
+        .child(img(logo.clone()).size_full().object_fit(ObjectFit::Contain))
+        .into_any_element()
 }
 
 fn search_icon() -> impl IntoElement {

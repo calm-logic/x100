@@ -1159,3 +1159,53 @@ fn a_recording_with_an_evidence_item_is_shown_once_not_duplicated_as_a_comment()
         .count();
     assert_eq!(empty_evidence_comments, 0);
 }
+
+#[test]
+fn steering_comments_stay_queued_until_the_receiving_run_confirms_them() {
+    let mut log = Log::new();
+    log.open(SITE, "Reef", None, Some(TECH));
+    let lease = log.turn_on(TECH, SITE);
+    let on = Target::Task(SITE);
+    log.comment(
+        1,
+        on.clone(),
+        Party::Builder,
+        None,
+        "Use Codex for the art.",
+    );
+    let item = InboxItemId::from_u128(5000);
+    log.push(ProjectEvent::Agent {
+        agent: TECH,
+        event: AgentEvent::Delivered {
+            item,
+            what: InboxItem::Comment {
+                on: on.clone(),
+                comment: CommentId::from_u128(1),
+            },
+        },
+    });
+    let queued = |log: &Log| {
+        Thread::read(&log.state, on.clone())
+            .unwrap()
+            .entries
+            .into_iter()
+            .find_map(|entry| match entry.what {
+                What::Comment { queued_for, .. } => Some(queued_for),
+                _ => None,
+            })
+            .unwrap()
+    };
+    assert_eq!(queued(&log), ["Tech"]);
+    log.lease(
+        lease,
+        LeaseEvent::ItemsGiven {
+            given: vec![item],
+            via: x100_core::run::Via::Steer,
+        },
+    );
+    assert_eq!(queued(&log), ["Tech"]);
+    log.lease(lease, LeaseEvent::SteerRead { items: vec![item] });
+    assert!(queued(&log).is_empty());
+    log.lease(lease, LeaseEvent::TurnInterrupted);
+    assert_eq!(queued(&log), ["Tech"]);
+}
