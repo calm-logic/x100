@@ -64,6 +64,9 @@ pub(crate) trait Protocol: Send + 'static {
     fn begin(&mut self, fx: &mut Effects);
     fn line(&mut self, line: &str, fx: &mut Effects);
     fn input(&mut self, input: Input, fx: &mut Effects) -> Result<(), InputError>;
+    fn steer(&mut self, _text: String, _fx: &mut Effects) -> Result<(), InputError> {
+        Err(InputError::Unsupported("steer a running turn"))
+    }
     fn daemon_reply(&mut self, _id: String, _reply: Result<String, String>, _fx: &mut Effects) {}
     fn hook(&mut self, _call: HookCall, _fx: &mut Effects) {}
     fn reported(&mut self, _report: &Reported, _fx: &mut Effects) {}

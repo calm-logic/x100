@@ -333,6 +333,16 @@ impl Supervisor {
                 };
                 self.give(checked, Input::Turn(text), Some(Phase::Turn), reply)
             }
+            Command::Steer(turn, text, reply) => {
+                let mut fx = Effects::default();
+                let result = if self.phase == Phase::Turn && self.turns == turn {
+                    self.protocol.steer(text, &mut fx)
+                } else {
+                    Err(InputError::NotInTurn)
+                };
+                let _ = reply.send(result);
+                self.apply(fx)
+            }
             Command::Answer(id, decision, reply) => {
                 let checked = if self.pending.remove(&id) {
                     Ok(())

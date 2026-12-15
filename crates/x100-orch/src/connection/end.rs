@@ -187,6 +187,7 @@ impl Actor_ {
             last_text: None,
             prose: Default::default(),
             accepted: false,
+            steer_ready: false,
         });
         self.turns += 1;
         self.thread_item(ItemBody::TurnStarted).await;

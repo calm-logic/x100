@@ -14,6 +14,7 @@ pub enum ConnectionOutput {
     Thinking(String),
     Input(String),
     InputConfirmed(String),
+    SteerReady(u32),
     Subagent {
         call: String,
         event: SubEvent,
@@ -121,6 +122,7 @@ impl ConnectionOutput {
             | ConnectionOutput::Spent(_)
             | ConnectionOutput::TurnEnded(TurnEnd::Completed) => true,
             ConnectionOutput::Input(_)
+            | ConnectionOutput::SteerReady(_)
             | ConnectionOutput::ModelChanged { .. }
             | ConnectionOutput::CaptureGap(_)
             | ConnectionOutput::CompactionBoundary(_)
@@ -164,6 +166,7 @@ mod tests {
         assert!(ConnectionOutput::Text("on it".into()).accepts_prompt());
         assert!(ConnectionOutput::TurnEnded(TurnEnd::Completed).accepts_prompt());
         let silent = [
+            ConnectionOutput::SteerReady(1),
             ConnectionOutput::Input("go".into()),
             ConnectionOutput::Warning("slow".into()),
             ConnectionOutput::TurnEnded(TurnEnd::Interrupted),
