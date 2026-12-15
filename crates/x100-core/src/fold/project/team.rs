@@ -428,7 +428,10 @@ impl ProjectState {
                 rec.task = run::acts_for(rec.run.task, current);
                 turn_on = rec.task;
             }
-            LeaseEvent::ItemsGiven { .. } => rec.task = run::acts_for(rec.run.task, current),
+            LeaseEvent::ItemsGiven {
+                via: run::Via::Wait,
+                ..
+            } => rec.task = run::acts_for(rec.run.task, current),
             LeaseEvent::Launched { session } => rec.session.clone_from(session),
             LeaseEvent::ContextReported(fill) => rec.context = Some(*fill),
             LeaseEvent::CompactionStarted => rec.context = None,

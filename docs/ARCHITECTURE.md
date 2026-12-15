@@ -1687,17 +1687,23 @@ and its task open (tsk_01M8JJVSTY92NFNZE6SKAFR9BD, `x100d/tests/done_on_main.rs`
 **As built (2026-12-15)** A steer is a builder or supervisor comment on the running task, a direct builder
 message to the agent or a message from above it in the run lineage. The project loop tells the busy connection
 when a comment or message arrives and when the project resumes. Both Codex adapters announce `SteerReady`
-once `turn/start` gives the turn id. The connection checks the inbox then and on prompt acceptance so an
-arrival during startup is covered. It leaves a held `wait` to answer the inbox. During normal work it sends
+once `turn/start` gives the turn id. A user item that completed first confirms input only if the id matches.
+Once the prompt is accepted and the turn id is known, the connection checks the inbox for arrivals during
+startup. A held `wait` answers the inbox itself. Releasing the last wait checks the inbox again in case
+something arrived while the answer was on its way. During normal work the connection sends
 `turn/steer` with the thread id and `expectedTurnId`. The harness checks the local turn number first. Steering
 does not answer a permission request or interrupt a turn.
 
 The native path and the next x100 tool result compete for the same waiting items in `desk::hold`. Under the
 writer the desk checks the acting lease, open run, turn, assignment, sender and public or private turn again.
 It renders one input with `pack::turn_input`, records the redacted run-thread row and gives the items
-(`via: steer`) in one transaction. Only the winner sends the text after "STEER (act on this now):". A
-rejected request or a turn ending before dispatch leaves it unread. An RPC acknowledgement alone confirms
-nothing. Each item given inside a turn has its kind in its `Delivered`,
+(`via: steer`) in one transaction. A steer keeps the turn's task even when another task returns to the lead.
+Only a turn start or a wait can prepare the worktree or switch the task. Only the winner sends the text
+after "STEER (act on this now):". An RPC acknowledgement alone confirms nothing. If Codex explicitly
+rejects a request, its request id identifies the exact inbox items and turn. The desk can put that unread
+row's redacted text on one x100 tool result in the same turn, after checking eligibility again. This writes
+no second delivery and sends no further native request. An uncertain outcome leaves the steer unread for
+normal turn recovery. Each item given inside a turn has its kind in its `Delivered`,
 as a turn's first items do, so a count of turns started and one of items handled inside a turn read the same
 events. It goes to the inbox first, so it is not lost if no tool result comes. A steer stays unread until the
 harness confirms the model read it, by the steer's text in a confirmed input or a tool result; the connection

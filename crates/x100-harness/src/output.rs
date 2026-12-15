@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use x100_core::capacity::UsageWindow;
+use x100_core::id::InboxItemId;
 use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Usage};
 use x100_core::run::{ContextFill, Failure};
@@ -15,6 +16,10 @@ pub enum ConnectionOutput {
     Input(String),
     InputConfirmed(String),
     SteerReady(u32),
+    SteerRefused {
+        turn: u32,
+        items: Vec<InboxItemId>,
+    },
     Subagent {
         call: String,
         event: SubEvent,
@@ -123,6 +128,7 @@ impl ConnectionOutput {
             | ConnectionOutput::TurnEnded(TurnEnd::Completed) => true,
             ConnectionOutput::Input(_)
             | ConnectionOutput::SteerReady(_)
+            | ConnectionOutput::SteerRefused { .. }
             | ConnectionOutput::ModelChanged { .. }
             | ConnectionOutput::CaptureGap(_)
             | ConnectionOutput::CompactionBoundary(_)

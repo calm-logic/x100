@@ -220,3 +220,24 @@ async fn with_specs_off_no_tool_offers_a_specs_field_and_turning_them_on_offers_
     let again = desk.listing(lease, &token).await.unwrap();
     assert_eq!(again, on);
 }
+
+#[test]
+fn only_the_last_wait_ticket_rechecks_the_leases_inbox() {
+    let f = fernleaf();
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = ProjectCtx::holding(dir.path(), f.log);
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    assert!(ctx.ctl.set(tx.downgrade()).is_ok());
+    let desk = Desk::new(Arc::new(DaemonSettings::default), Redactor::for_values(&[]));
+    let lease = f.backend_lease;
+    let endpoint = desk.issue(lease, ctx);
+    let ticket = |tool| desk.admit(lease, &endpoint.token, tool).unwrap();
+    let first = ticket(Tool::Wait);
+    let last = ticket(Tool::Wait);
+    drop(first);
+    drop(ticket(Tool::ReadLog));
+    assert!(rx.try_recv().is_err());
+    drop(last);
+    assert!(matches!(rx.try_recv(), Ok(crate::project::Ctl::WaitReleased(l)) if l == lease));
+    assert!(rx.try_recv().is_err());
+}

@@ -36,6 +36,7 @@ struct Pass {
     closed: bool,
     in_flight: u32,
     waits: u32,
+    refused_steers: Vec<(u32, hold::Delivery)>,
     last: Option<(ActionId, Tool)>,
     idle: std::time::Duration,
 }
@@ -80,6 +81,13 @@ impl Drop for Ticket {
         {
             pass.in_flight -= 1;
             pass.waits -= u32::from(self.waiting);
+            if self.waiting
+                && pass.waits == 0
+                && !pass.closed
+                && let Some(ctl) = self.ctx.ctl.get().and_then(|c| c.upgrade())
+            {
+                let _ = ctl.send(crate::project::Ctl::WaitReleased(self.lease));
+            }
         }
         self.desk.answered.notify_waiters();
     }
@@ -170,6 +178,7 @@ impl Desk {
                 closed: false,
                 in_flight: 0,
                 waits: 0,
+                refused_steers: Vec::new(),
                 last: None,
                 idle: std::time::Duration::ZERO,
             },
@@ -446,6 +455,7 @@ impl Desk {
                 let mut passes = self.passes.lock().expect("desk lock");
                 let pass = passes.get_mut(&lease)?;
                 pass.closed = true;
+                pass.refused_steers.clear();
                 (pass.in_flight == 0).then(|| (Arc::clone(&pass.ctx), pass.last))
             };
             self.closing.notify_waiters();

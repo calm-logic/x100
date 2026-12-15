@@ -522,7 +522,8 @@ Each item is tagged:
   it answers its `wait` inside the same turn, with no new turn, start pack or branch update. While Codex works,
   x100 sends a comment from the builder or supervisor on the running task straight into the turn, even during
   a shell command. This works with a login or an API key. Claude Code gets the steer on its next x100 tool
-  result. A steer leaves the command running and any permission request open. A stop ends the running turn.
+  result. If Codex refuses a steer, x100 can give it on the next x100 tool result in that turn. Steering
+  leaves the command, its worktree and any permission request alone. A stop ends the running turn.
   **proposed** A wait that has heard nothing for four minutes says so and is called again.
   After half an hour of nothing the turn ends and the next item starts a new one as before. Stopping a running
   turn is owned by the builder's Stop turn (`agents.interrupt_turn`) or task cancellation (`task { cancel }`), never by
