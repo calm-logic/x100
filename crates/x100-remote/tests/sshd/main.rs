@@ -8,7 +8,10 @@ use std::time::{Duration, Instant};
 
 use common::*;
 use server::Server;
-use x100_remote::{Chunk, Found, KeyError, NotRun, Outcome, RunError, Target, Unreachable};
+use x100_remote::standin::quoted;
+use x100_remote::{
+    Chunk, Found, KeyError, NotRun, Outcome, RunError, Survivors, Target, Unreachable,
+};
 
 macro_rules! on_a_server {
     ($($name:ident),* $(,)?) => {
@@ -33,6 +36,8 @@ on_a_server!(
     no_accepted_key_fails_at_once,
     ten_calls_open_one_connection_and_forgetting_closes_it,
     more_runs_at_once_than_one_connection_allows,
+    runs_beyond_one_connections_sessions_are_out_of_reach_of_a_disconnect,
+    an_unreadable_process_list_is_reported_and_made_good,
     a_timeout_leaves_no_process,
     a_killed_client_is_found_out_later,
     a_lost_connection_is_reported_and_found_out_later,
@@ -156,7 +161,7 @@ async fn a_timeout_leaves_no_process(server: Server) {
     let target = confirmed(&server.ssh, server.address("box")).await;
     let before = server.processes();
     let mut slow = command("sleep 3601 & (trap '' TERM; sleep 3602) & sleep 3603");
-    slow.limit = Duration::from_secs(3);
+    slow.limit = seconds(3);
     let (ended, ()) = tokio::join!(
         run(&server.ssh, &target, &slow),
         server.until_it_runs("sleep 3602")
@@ -242,8 +247,7 @@ async fn awkward_commands_and_directories_arrive_exactly(server: Server) {
     ];
     for (text, name) in cases {
         let name = name.unwrap_or(text);
-        let quoted = format!("'{}'", name.replace('\'', r"'\''"));
-        stdout_of(&server.ssh, &target, &format!("mkdir ./{quoted}")).await;
+        stdout_of(&server.ssh, &target, &format!("mkdir ./{}", quoted(name))).await;
         let mut shows = command(&format!("cat <<'x100 end'\n{text}\nx100 end\npwd >&2"));
         shows.directory = name.parse().unwrap();
         shows.keep = 200_000;
@@ -321,7 +325,7 @@ async fn a_command_in_a_group_of_its_own_is_ended(server: Server) {
     let target = confirmed(&server.ssh, server.address("box")).await;
     let before = server.processes();
     let mut slow = command("timeout 47 sleep 46");
-    slow.limit = Duration::from_secs(2);
+    slow.limit = seconds(2);
     let (ended, ()) = tokio::join!(
         run(&server.ssh, &target, &slow),
         server.until_it_runs("sleep 46")
@@ -385,7 +389,7 @@ async fn a_shell_that_lies_about_the_host_key_is_not_believed(server: Server) {
 async fn a_process_that_cannot_be_ended_is_counted(server: Server) {
     let target = confirmed(&server.ssh, server.address("box")).await;
     let mut slow = command("sudo sh -c 'sleep 3604; true' & sleep 3605");
-    slow.limit = Duration::from_secs(2);
+    slow.limit = seconds(2);
     let mut unheard = |_: Chunk<'_>| {};
     let (ending, _) = server
         .ssh
@@ -394,8 +398,9 @@ async fn a_process_that_cannot_be_ended_is_counted(server: Server) {
         .unwrap();
     assert_eq!(ending.outcome, Outcome::TimedOut);
     let left = server.inside("ps -A -o args= | grep -v grep | grep -c 'sleep 360'");
-    assert_eq!(left, ending.survivors.to_string());
-    assert!(ending.survivors > 0);
+    assert_ne!(left, "0");
+    let left = Survivors::Counted(left.parse().unwrap());
+    assert_eq!(ending.survivors, left);
     assert_eq!(
         server.ssh.find(&target, &slow.operation).await.unwrap(),
         Found::Over(ending)
@@ -422,4 +427,59 @@ async fn whichever_of_x100s_own_processes_is_killed_the_command_is_ended(server:
         assert_eq!(ended.unwrap().0, Outcome::Unwatched, "{which}");
         server.until_only(&before).await;
     }
+}
+
+async fn runs_beyond_one_connections_sessions_are_out_of_reach_of_a_disconnect(server: Server) {
+    const RUNS: usize = 13;
+    const SESSIONS: usize = 10;
+    let target = confirmed(&server.ssh, server.address("box")).await;
+    server.ssh.probe(&target).await.unwrap();
+    let server = std::sync::Arc::new(server);
+    let mut runs = tokio::task::JoinSet::new();
+    for _ in 0..RUNS {
+        let (server, target) = (server.clone(), target.clone());
+        runs.spawn(async move {
+            let waits = command("echo x >>here; while [ ! -e go ]; do sleep 0.2; done");
+            run(&server.ssh, &target, &waits).await
+        });
+    }
+    let all = RUNS.to_string();
+    while server.inside("cat /home/builder/here 2>/dev/null | wc -l") != all {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    server.ssh.forget(&target.address).await.unwrap();
+    for _ in 0..SESSIONS {
+        let cut = runs.join_next().await.unwrap().unwrap();
+        assert!(matches!(cut, Err(RunError::Lost { .. })), "{cut:?}");
+    }
+    let more = tokio::time::timeout(Duration::from_secs(5), runs.join_next()).await;
+    assert!(more.is_err(), "{more:?}");
+    server.inside("touch /home/builder/go");
+    while let Some(ended) = runs.join_next().await {
+        assert_eq!(ended.unwrap().unwrap().0, Outcome::Exited(0));
+    }
+}
+
+async fn an_unreadable_process_list_is_reported_and_made_good(server: Server) {
+    let target = confirmed(&server.ssh, server.address("box")).await;
+    let before = server.processes();
+    server.inside("cp /bin/ps /bin/ps.kept");
+    let mut slow = command("sleep 3608 & sleep 3609");
+    slow.limit = seconds(4);
+    let breaks = async {
+        server.until_it_runs("sleep 3609").await;
+        server.inside("printf '#!/bin/sh\\nexit 1\\n' >/bin/ps");
+    };
+    let mut unheard = |_: Chunk<'_>| {};
+    let never = std::future::pending();
+    let (ended, ()) = tokio::join!(server.ssh.run(&target, &slow, &mut unheard, never), breaks);
+    let (ending, _) = ended.unwrap();
+    assert_eq!(ending.outcome, Outcome::TimedOut);
+    assert_eq!(ending.survivors, Survivors::Unknown);
+    server.inside("cat /bin/ps.kept >/bin/ps");
+    server.until_only(&before).await;
+    assert_eq!(
+        server.ssh.find(&target, &slow.operation).await.unwrap(),
+        ended_as(Outcome::TimedOut)
+    );
 }

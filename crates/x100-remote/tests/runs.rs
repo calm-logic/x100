@@ -5,7 +5,10 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use common::*;
-use x100_remote::{Chunk, Found, Lifeline, NotRun, Outcome, RunError, Ssh, Stream};
+use x100_remote::standin::quoted;
+use x100_remote::{
+    Chunk, Found, Lifeline, Limit, NotRun, Outcome, RunError, Ssh, Stream, TextError,
+};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_command_gives_its_exit_code_and_its_two_outputs_alone() {
@@ -128,7 +131,7 @@ async fn a_command_starts_in_its_directory_or_not_at_all() {
 async fn a_timeout_ends_the_command_and_its_background_children() {
     let mac = Mac::new().await;
     let mut slow = command(&format!("{LEAVES_A_CHILD} sleep 300"));
-    slow.limit = Duration::from_secs(2);
+    slow.limit = seconds(2);
     let started = Instant::now();
     let (outcome, output) = run(&mac.ssh, &mac.target, &slow).await.unwrap();
     assert_eq!(outcome, Outcome::TimedOut);
@@ -146,17 +149,22 @@ async fn a_timeout_ends_the_command_and_its_background_children() {
 async fn a_stop_asks_with_term_and_after_five_seconds_kills() {
     let mac = Mac::new().await;
     let stubborn = command(
-        "trap 'date +%s >asked' TERM; echo $$ >own; echo ready; while :; do sleep 0.2; date +%s >>last; done",
+        "trap 'echo asked >>heard' TERM; echo $$ >own; echo ready; while :; do sleep 0.2; echo on >>heard; done",
     );
+    let started = Instant::now();
     let (outcome, _) = run_until_heard(&mac.ssh, &mac.target, &stubborn, "ready")
         .await
         .unwrap();
+    let took = started.elapsed();
     assert_eq!(outcome, Outcome::Stopped);
     assert!(!is_alive(&mac.pid_in("own")));
-    let asked: u64 = mac.pid_in("asked").parse().unwrap();
-    let last = fs::read_to_string(mac.home().join("last")).unwrap();
-    let last: u64 = last.lines().last().unwrap().parse().unwrap();
-    assert!((4..=8).contains(&(last - asked)), "{}", last - asked);
+    let heard = fs::read_to_string(mac.home().join("heard")).unwrap();
+    let (_, after) = heard.split_once("asked").unwrap();
+    assert!(after.lines().count() > 10, "{heard}");
+    assert!(
+        took >= Duration::from_secs(5) && took < Duration::from_secs(12),
+        "{took:?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -236,7 +244,7 @@ async fn a_command_that_kills_its_holder_leaves_nothing_behind() {
 async fn a_command_that_removes_its_record_is_still_ended_and_found() {
     let mac = Mac::new().await;
     let mut removes = command(&format!("{LEAVES_A_CHILD} rm -rf .x100-remote; sleep 300"));
-    removes.limit = Duration::from_secs(2);
+    removes.limit = seconds(2);
     let (outcome, _) = run(&mac.ssh, &mac.target, &removes).await.unwrap();
     assert_eq!(outcome, Outcome::TimedOut);
     for pid in ["child", "own"] {
@@ -338,4 +346,11 @@ fn unknown_is_not_told_as_never_ran() {
     assert!(words.contains("may have run"), "{words}");
     let refused = RunError::AlreadyStarted.to_string();
     assert!(!refused.contains("did not run"), "{refused}");
+}
+
+#[test]
+fn a_limit_over_a_day_is_refused_and_not_cut() {
+    assert_eq!(seconds(24 * 3600).duration(), Limit::LONGEST);
+    let over = Limit::try_from(Limit::LONGEST + Duration::from_secs(1));
+    assert_eq!(over, Err(TextError::Limit));
 }

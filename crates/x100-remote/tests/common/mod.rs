@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use x100_remote::standin::Standin;
 use x100_remote::{
-    Address, Chunk, Directory, Ending, Found, Lifeline, OperationId, Outcome, Output, Run,
-    RunError, Ssh, Stream, Target,
+    Address, Chunk, Directory, Ending, Found, Lifeline, Limit, OperationId, Outcome, Output, Run,
+    RunError, Ssh, Stream, Survivors, Target,
 };
 
 pub fn operation() -> OperationId {
@@ -23,12 +23,16 @@ pub fn operation() -> OperationId {
     .unwrap()
 }
 
+pub fn seconds(count: u64) -> Limit {
+    Duration::from_secs(count).try_into().unwrap()
+}
+
 pub fn command(text: &str) -> Run {
     Run {
         operation: operation(),
         command: text.parse().unwrap(),
         directory: Directory::home(),
-        limit: Duration::from_secs(60),
+        limit: seconds(60),
         keep: 64 * 1024,
     }
 }
@@ -45,14 +49,14 @@ pub async fn run(ssh: &Ssh, target: &Target, run: &Run) -> Result<(Outcome, Outp
 }
 
 pub fn whole(ending: Ending) -> Outcome {
-    assert_eq!(ending.survivors, 0, "{ending}");
+    assert_eq!(ending.survivors, Survivors::Counted(0), "{ending}");
     ending.outcome
 }
 
 pub fn ended_as(outcome: Outcome) -> Found {
     Found::Over(Ending {
         outcome,
-        survivors: 0,
+        survivors: Survivors::Counted(0),
     })
 }
 
@@ -167,10 +171,6 @@ impl Drop for Mac {
     }
 }
 
-pub fn quoted(text: &str) -> String {
-    format!("'{}'", text.replace('\'', r"'\''"))
-}
-
 pub fn is_alive(pid: &str) -> bool {
     let shown = std::process::Command::new("ps")
         .args(["-o", "stat=", "-p", pid])
@@ -217,6 +217,8 @@ pub async fn x100s_own(look: impl Fn() -> Vec<String>) -> Vec<String> {
     assert_eq!(mine.len(), 6, "{mine:?}");
     mine
 }
+
+pub const SUPERVISOR: usize = 2;
 
 pub const QUICK: Lifeline = Lifeline {
     beat: Duration::from_millis(500),

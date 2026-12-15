@@ -25,10 +25,9 @@ const GRACE: Duration = Duration::from_secs(5);
 const MARGIN: Duration = Duration::from_secs(30);
 const START: Duration = Duration::from_secs(30);
 const ANSWER: Duration = Duration::from_secs(12);
-const LONGEST_RUN: Duration = Duration::from_secs(24 * 60 * 60);
 const ANSWER_KEPT: usize = 256 * 1024;
 const WEEK_IN_MINUTES: &str = "10080";
-const LONGEST_ENDING: Duration = Duration::from_secs(12);
+const LONGEST_ENDING: Duration = Duration::from_secs(20);
 const LONGEST_CONTROL_PATH: usize = 104 - 1 - ".0123456789abcdef".len();
 const CONTROL_NAME: usize = "/01234567-".len() + 40;
 
@@ -199,7 +198,7 @@ impl Ssh {
         sink: &mut (dyn FnMut(Chunk<'_>) + Send),
         stop: impl Future<Output = ()> + Send,
     ) -> Result<(Ending, Output), RunError> {
-        let limit = whole_seconds(run.limit.min(LONGEST_RUN));
+        let limit = whole_seconds(run.limit.duration());
         let script = Script::new(run.operation.as_str())
             .set("command", run.command.as_str())
             .set("directory", run.directory.as_str())
@@ -297,7 +296,7 @@ impl Ssh {
         stop: impl Future<Output = ()> + Send,
     ) -> Result<Heard, Unreachable> {
         let log = Log::in_folder(&self.folder);
-        let command = self.session(target, &talk_to.script, &log)?;
+        let command = self.session(target, &talk_to.script, &log).await?;
         let mut heard = talk(command, talk_to, sink, stop)
             .await
             .map_err(|e| no_program(&self.programs.ssh, &e))?;
@@ -305,7 +304,12 @@ impl Ssh {
         Ok(heard)
     }
 
-    fn session(&self, target: &Target, script: &Script, log: &Log) -> Result<Command, Unreachable> {
+    async fn session(
+        &self,
+        target: &Target,
+        script: &Script,
+        log: &Log,
+    ) -> Result<Command, Unreachable> {
         let name = target.address.name_in_known_hosts();
         let key = self
             .known_hosts
@@ -317,6 +321,7 @@ impl Ssh {
         let session = Session {
             config: &self.config().map_err(|e| ssh_said(e.to_string()))?,
             log: log.path(),
+            knows_gssapi_key_exchange: self.ssh_knows_gssapi_key_exchange().await?,
             known_hosts: self.known_hosts.path(),
             sockets: &self.sockets,
             key_digest: &key.digest_for(&name),
@@ -401,15 +406,34 @@ impl Ssh {
         }
     }
 
+    async fn ssh_knows_gssapi_key_exchange(&self) -> Result<bool, Unreachable> {
+        let mut line: Vec<OsString> = vec!["-G".into()];
+        line.extend(options::config_arguments(Path::new("/dev/null")));
+        line.extend(options::pin(options::NO_GSSAPI_KEY_EXCHANGE));
+        line.extend(["--".into(), "x100".into()]);
+        let said = self.output(&self.programs.ssh, line).await?;
+        options::knows_gssapi_key_exchange(&said.stdout, &said.stderr).ok_or_else(|| {
+            ssh_said(format!(
+                "x100 could not find out whether `ssh` can skip the machine's host key: {}",
+                last_line(&said.stderr)
+            ))
+        })
+    }
+
     async fn why_no_key(&self, address: &Address) -> Unreachable {
         let config = match self.config() {
             Ok(config) => config,
             Err(reason) => return ssh_said(reason.to_string()),
         };
+        let knows_gssapi_key_exchange = match self.ssh_knows_gssapi_key_exchange().await {
+            Ok(knows) => knows,
+            Err(reason) => return reason,
+        };
         let log = Log::in_folder(&self.folder);
         let session = Session {
             config: &config,
             log: log.path(),
+            knows_gssapi_key_exchange,
             known_hosts: Path::new("/dev/null"),
             sockets: &self.sockets,
             key_digest: "scanning",

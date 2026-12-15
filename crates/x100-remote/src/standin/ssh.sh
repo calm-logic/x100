@@ -26,7 +26,7 @@ value_of() {
 }
 
 fails_with() {
-  printf '%s\n' "$1" >>"$log"
+  printf '%s\n' "$1" >>"${log:-/dev/stderr}"
   exit 255
 }
 
@@ -48,7 +48,16 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$host" ] || wrong "there is no host after --"
 
+knows_kerberos=$(cat "$state/kerberos")
 if [ "$resolve" = yes ]; then
+  case $options$knows_kerberos in
+    *"|GSSAPIKeyExchange=no|known") echo "gssapikeyexchange no" ;;
+    *"|GSSAPIKeyExchange=no|unknown")
+      echo "command-line: line 0: Bad configuration option: gssapikeyexchange" >&2
+      exit 255
+      ;;
+    *"|GSSAPIKeyExchange=no|"*) fails_with "out of memory" ;;
+  esac
   printf 'host %s\nhostname %s\nport %s\n' "$host" "$host" "$port"
   exit 0
 fi
@@ -81,11 +90,17 @@ gives ServerAliveInterval=15
 gives ServerAliveCountMax=3
 gives ConnectTimeout=10
 gives LogLevel=ERROR
+gives LogVerbose=none
 gives SetEnv=X100=1
 gives GSSAPIDelegateCredentials=no
 gives SessionType=default
 gives StdinNull=no
 gives ForkAfterAuthentication=no
+gives AddKeysToAgent=no
+case $options$knows_kerberos in
+  *"|GSSAPIKeyExchange="*unknown) wrong "this ssh does not know GSSAPIKeyExchange" ;;
+  *"|known") gives GSSAPIKeyExchange=no ;;
+esac
 
 known_hosts=$(value_of UserKnownHostsFile)
 socket=$(value_of ControlPath)

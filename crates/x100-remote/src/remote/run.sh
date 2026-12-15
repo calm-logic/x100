@@ -6,7 +6,9 @@ listen() {
   while IFS= read -r word; do
     echo "$word" || return
   done
-  echo link
+  while echo link; do
+    sleep 1
+  done
 }
 
 tick() {
@@ -16,14 +18,32 @@ tick() {
   take_over
 }
 
+find_my_holder() {
+  looked=
+  { ps -A -ww -o pid= -o pgid= -o args= && echo whole; } | while read -r pid group args; do
+    case "$pid $args" in
+      (whole*) [ -n "$looked" ] && echo none ;;
+      (*"${marker}holder $$ "*) [ "$pid" = "$group" ] && echo "$pid" && break ;;
+      (*"$marker") looked=yes ;;
+    esac
+  done
+}
+
 take_over() {
-  holder=$(ps -A -ww -o pid= -o pgid= -o args= | while read -r pid group args; do
-    case $args in (*"$marker"holder*) [ "$pid" = "$group" ] && echo "$pid" && break ;; esac
-  done)
-  [ -n "$holder" ] || return
-  born_of_the_machine
-  ours=$holder
-  end_it_all unwatched
+  left=unknown
+  while [ "$left" = unknown ]; do
+    why=
+    [ -s "$record/over" ] && read -r _ left why <"$record/over"
+    [ "$left" = unknown ] || return
+    holder=$(find_my_holder)
+    [ "$holder" = none ] && return
+    if [ -n "$holder" ]; then
+      ready_to_look
+      ours=$holder
+      end_it_all "${why:-unwatched}"
+    fi
+    sleep 1 || return
+  done
 }
 
 in_its_own_group() {
@@ -72,17 +92,20 @@ hear_why_it_ends() {
       tick) count_the_tick "$value" ;;
       exit) if [ "$value" = 141 ]; then ended="exit 141"; else why="exit $value"; fi ;;
       link) if all_are_alive $$; then why=link; else why=unwatched; fi ;;
-      gone) if [ -n "$holder" ]; then why=unwatched; else why=no-group; fi ;;
+      gone)
+        [ "$ours" = "$holder" ] && ours=
+        if [ -n "$holder" ]; then why=unwatched; else why=no-group; fi
+        ;;
     esac
     [ -z "$why" ] || return
-    all_are_alive $$ $helpers || why=unwatched
+    all_are_alive $$ $helpers || { [ -z "$holder" ] && [ "$elapsed" -lt 10 ]; } || why=unwatched
     [ -z "$holder" ] || gather
   done
 }
 
 supervise() {
   on_its_own
-  born_of_the_machine
+  ready_to_look
   hear_why_it_ends
   if [ "$why" = no-group ]; then
     write_down no-group
@@ -99,7 +122,7 @@ start() {
   echo "helper $!"
   (on_its_own; tick 3>&- 4>&- 5<&-) &
   echo "helper $!"
-  in_its_own_group /bin/sh -c "$hold" "${marker}holder" "$command" 5<&-
+  in_its_own_group /bin/sh -c "$hold" "${marker}holder $$ " "$command" 5<&-
   echo gone
 }
 
@@ -114,6 +137,11 @@ if ! mkdir "$record"; then
   [ -d "$record" ] && finish already-started
   finish no-record
 fi
+if ! read_the_table; then
+  rmdir "$record"
+  finish no-group
+fi
+case $table in *"${marker}holder"*) finish already-started ;; esac
 umask "$mask"
 case $directory in
   /*) ;;

@@ -16,8 +16,15 @@ finish() {
   exit 0
 }
 
+read_the_table() {
+  table=$(ps -A -ww -o args=) || return 1
+  table=$table$newline
+  case $table in *'(dd ibs=1 count='*) return 0 ;; esac
+  return 1
+}
+
 x100_runs_it() {
-  case "$(ps -A -ww -o args=)$newline" in
+  case $table in
     *"$marker$newline"* | *"$marker"holder*) return 0 ;;
   esac
   return 1

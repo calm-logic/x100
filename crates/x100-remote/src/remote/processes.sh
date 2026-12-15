@@ -1,22 +1,35 @@
-born_of_the_machine() {
-  base=1
-  [ -n "$(ps -o etime= -p 1)" ] || base=$$
+ready_to_look() {
+  me=$(exec /bin/sh -c 'echo $PPID')
+  base=1 tries=20
+  [ -n "$(ps -o etime= -p 1)" ] || base=$me
+}
+
+still_there() {
+  case $(kill -0 "$1" 2>&1 && echo yes) in
+    yes | *ermitted*) return 0 ;;
+  esac
+  return 1
 }
 
 gather() {
-  ours=$(LC_ALL=C ps -A -o pid= -o ppid= -o pgid= -o stat= -o etime= |
-    awk -v known="$ours" -v holder="$holder" -v base="$base" -v own="$$" '
+  seen=$({ LC_ALL=C ps -A -o pid= -o ppid= -o pgid= -o stat= -o etime= && echo whole; } |
+    awk -v known="$ours" -v holder="$holder" -v base="$base" -v me="$me" '
       function seconds(text, part, n) {
         n = split(text, part, /[-:]/)
         return part[n] + 60 * part[n - 1] + (n > 2 ? 3600 * part[n - 2] : 0) + (n > 3 ? 86400 * part[n - 3] : 0)
       }
-      $4 !~ /^Z/ { parent[$1] = $2; group[$1] = $3; age[$1] = seconds($5) }
+      $0 == "whole" { whole = 1; next }
+      $1 $2 $3 !~ /^[0-9]+$/ { next }
+      $4 ~ /^Z/ { dead[$1] = 1; next }
+      NF != 5 || $5 !~ /^([0-9]+-)?([0-9]+:)?[0-9]+:[0-9]+$/ { next }
+      { parent[$1] = $2; group[$1] = $3; age[$1] = seconds($5) }
       END {
-        if (!NR) { print known; exit }
+        if (!whole || !(me in age) || !(base in age)) exit
         words = split(known, word, " ")
         for (i = 1; i <= words; i++) {
           split(word[i], was, ":")
-          if (!(was[1] in age)) continue
+          if (was[1] in dead) continue
+          if (!(was[1] in age)) { missing = missing " " was[1]; continue }
           born = age[base] - age[was[1]]
           if (was[2] == "") was[2] = born
           if (born - was[2] <= 1 && was[2] - born <= 1) mine[was[1]] = was[2]
@@ -24,7 +37,7 @@ gather() {
         if ((holder in mine) || !(holder in age)) groups[holder] = 1
         do {
           more = 0
-          for (pid in mine) if (group[pid] != group[own]) groups[group[pid]] = 1
+          for (pid in mine) if (group[pid] != group[me]) groups[group[pid]] = 1
           for (pid in age) {
             if ((pid in mine) || !((parent[pid] in mine) || (group[pid] in groups))) continue
             mine[pid] = age[base] - age[pid]
@@ -32,11 +45,22 @@ gather() {
           }
         } while (more)
         for (pid in mine) printf "%s:%s ", pid, mine[pid]
+        print "whole" missing
       }')
+  case $seen in *whole*) ;; *) return 1 ;; esac
+  for pid in ${seen#*whole}; do
+    still_there "$pid" && return 1
+  done
+  ours=${seen%%whole*}
 }
 
 others_are_left() {
-  gather
+  left=unknown
+  until gather; do
+    tries=$((tries - 1))
+    [ "$tries" -gt 0 ] || return 1
+    sleep 0.5
+  done
   left=0
   for process in $ours; do
     [ "${process%%:*}" = "$holder" ] || left=$((left + 1))
@@ -74,5 +98,6 @@ end_it_all() {
   end_the_others
   word="over $left $1"
   write_down "$word"
-  case $ours in *"$holder:"*) kill -KILL "$holder" ;; esac
+  [ "$left" = unknown ] && return
+  case " $ours" in *" $holder:"*) kill -KILL "$holder" ;; esac
 }

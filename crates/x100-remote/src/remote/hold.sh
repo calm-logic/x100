@@ -27,4 +27,5 @@ found=$(accounts_path 3>&- 4>&- | first_path 3>&- 4>&-)
 echo starts
 PATH=${found:-$PATH} /bin/sh -c " $command" >&3 2>&4 3>&- 4>&- </dev/null
 echo "exit $?"
-exec sleep 60 >/dev/null 3>&- 4>&-
+exec >/dev/null 3>&- 4>&-
+kill -STOP $$

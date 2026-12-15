@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use common::*;
 use x100_core::machine::HostKey;
-use x100_remote::standin::{Behaviour, Standin};
+use x100_remote::standin::{Behaviour, GssapiKeyExchange, Standin};
 use x100_remote::{Address, KeyError, NotRun, RunError, Ssh, Target, Unreachable, Unusable};
 
 struct Desk {
@@ -333,4 +333,23 @@ async fn a_config_path_ssh_would_read_as_a_pattern_is_refused() {
             "{refused:?}"
         );
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_call_is_made_unless_ssh_is_known_to_ask_for_the_host_key() {
+    let desk = Desk::new();
+    let target = confirmed(&desk.ssh, mini()).await;
+    for knows in [GssapiKeyExchange::Known, GssapiKeyExchange::Unknown] {
+        desk.standin.gssapi_key_exchange(knows);
+        desk.ssh.probe(&target).await.unwrap();
+    }
+    desk.standin
+        .gssapi_key_exchange(GssapiKeyExchange::NoAnswer);
+    let calls = desk.standin.calls();
+    let refused = run(&desk.ssh, &target, &command("touch ran")).await;
+    assert!(
+        matches!(&refused, Err(RunError::NotRun(NotRun::Unreachable(Unreachable::Ssh { said }))) if said.contains("host key")),
+        "{refused:?}"
+    );
+    assert_eq!(desk.standin.calls(), calls);
 }

@@ -22,6 +22,8 @@ pub enum TextError {
         Directory::LONGEST
     )]
     Directory,
+    #[error("a time limit is at most {} hours", Limit::LONGEST.as_secs() / 3600)]
+    Limit,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -111,12 +113,34 @@ impl FromStr for Directory {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limit(Duration);
+
+impl Limit {
+    pub const LONGEST: Duration = Duration::from_secs(24 * 60 * 60);
+
+    pub fn duration(self) -> Duration {
+        self.0
+    }
+}
+
+impl TryFrom<Duration> for Limit {
+    type Error = TextError;
+
+    fn try_from(duration: Duration) -> Result<Self, TextError> {
+        if duration > Self::LONGEST {
+            return Err(TextError::Limit);
+        }
+        Ok(Self(duration))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Run {
     pub operation: OperationId,
     pub command: Command,
     pub directory: Directory,
-    pub limit: Duration,
+    pub limit: Limit,
     pub keep: usize,
 }
 
@@ -138,17 +162,26 @@ pub enum Outcome {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Survivors {
+    Counted(u32),
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Ending {
     pub outcome: Outcome,
-    pub survivors: u32,
+    pub survivors: Survivors,
 }
 
 impl fmt::Display for Ending {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.outcome.fmt(f)?;
         match self.survivors {
-            0 => Ok(()),
-            left => write!(
+            Survivors::Counted(0) => Ok(()),
+            Survivors::Unknown => f.write_str(
+                ", but the machine's list of processes could not be read, so what it started may still run there",
+            ),
+            Survivors::Counted(left) => write!(
                 f,
                 ", but processes it started could not be ended and still run there: {left}"
             ),
@@ -173,7 +206,7 @@ pub enum NotRun {
     #[error("the folder ~/.x100-remote cannot be written there")]
     NoRecord,
     #[error(
-        "the machine has neither `perl` nor `setsid`, or no `ps`, so the command could not be ended later"
+        "the machine has neither `perl` nor `setsid`, or its `ps` does not work, so the command could not be ended later"
     )]
     NoGroup,
 }
@@ -232,7 +265,10 @@ impl Ending {
         };
         Some(Ending {
             outcome,
-            survivors: survivors.parse().ok()?,
+            survivors: match survivors {
+                "unknown" => Survivors::Unknown,
+                count => Survivors::Counted(count.parse().ok()?),
+            },
         })
     }
 }

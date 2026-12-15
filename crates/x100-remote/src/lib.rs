@@ -15,8 +15,8 @@ pub use address::{Address, Target};
 pub use keys::KeyError;
 pub use marks::{Chunk, Kept, Stream};
 pub use operation::{
-    Command, Directory, Ending, Found, NotRun, OperationId, Outcome, Output, Run, RunError,
-    TextError,
+    Command, Directory, Ending, Found, Limit, NotRun, OperationId, Outcome, Output, Run, RunError,
+    Survivors, TextError,
 };
 pub use ssh::{Facts, Lifeline, Programs, Ssh, Unusable};
 pub use unreachable::Unreachable;

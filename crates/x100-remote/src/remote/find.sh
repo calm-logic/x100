@@ -1,7 +1,7 @@
 state() {
   if [ -s "$record/over" ]; then
     cat "$record/over"
-  elif x100_runs_it; then
+  elif read_the_table && x100_runs_it; then
     echo running
   elif [ -e "$record/barred" ]; then
     echo barred

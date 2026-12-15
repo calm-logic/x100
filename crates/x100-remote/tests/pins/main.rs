@@ -38,16 +38,140 @@ ServerAliveCountMax 99
 ConnectTimeout 999
 ConnectionAttempts 9
 LogLevel QUIET
+LogVerbose kex.c:*:*
 LocalForward 127.0.0.1:1 127.0.0.1:1
 SendEnv SECRET_* PATH
 SetEnv LEAK=yes OTHER=yes
 GSSAPIDelegateCredentials yes
+IgnoreUnknown Fancy,GSSAPIKeyExchange
+GSSAPIKeyExchange yes
+Fancy yes
+AddKeysToAgent ask
+DynamicForward 127.0.0.1:1
+RemoteForward 127.0.0.1:1 127.0.0.1:1
 SessionType none
 StdinNull yes
 ForkAfterAuthentication yes
 Match final
 SendEnv LATE_*
 ";
+
+const PINNED: &[&str] = &[
+    "addkeystoagent",
+    "batchmode",
+    "clearallforwardings",
+    "connectionattempts",
+    "connecttimeout",
+    "controlmaster",
+    "controlpath",
+    "controlpersist",
+    "dynamicforward",
+    "forkafterauthentication",
+    "forwardagent",
+    "forwardx11",
+    "forwardx11trusted",
+    "globalknownhostsfile",
+    "gssapidelegatecredentials",
+    "gssapikeyexchange",
+    "hostkeyalias",
+    "knownhostscommand",
+    "localforward",
+    "loglevel",
+    "logverbose",
+    "nohostauthenticationforlocalhost",
+    "permitlocalcommand",
+    "remotecommand",
+    "remoteforward",
+    "requesttty",
+    "sendenv",
+    "serveralivecountmax",
+    "serveraliveinterval",
+    "sessiontype",
+    "setenv",
+    "stdinnull",
+    "stricthostkeychecking",
+    "tunnel",
+    "updatehostkeys",
+    "userknownhostsfile",
+    "verifyhostkeydns",
+];
+
+const THE_WAY_TO_THE_MACHINE: &[&str] = &[
+    "addressfamily",
+    "bindaddress",
+    "bindinterface",
+    "canonicaldomains",
+    "canonicalizefallbacklocal",
+    "canonicalizehostname",
+    "canonicalizemaxdots",
+    "canonicalizepermittedcnames",
+    "channeltimeout",
+    "compression",
+    "gssapitrustdns",
+    "host",
+    "hostname",
+    "ignoreunknown",
+    "ipqos",
+    "obscurekeystroketiming",
+    "port",
+    "proxycommand",
+    "proxyjump",
+    "proxyusefdpass",
+    "rekeylimit",
+    "syslogfacility",
+    "tcpkeepalive",
+    "user",
+];
+
+const HOW_THE_OWNER_PROVES_WHO_THEY_ARE: &[&str] = &[
+    "certificatefile",
+    "enablesshkeysign",
+    "gssapiauthentication",
+    "hostbasedacceptedalgorithms",
+    "hostbasedauthentication",
+    "identitiesonly",
+    "identityagent",
+    "identityfile",
+    "kbdinteractiveauthentication",
+    "numberofpasswordprompts",
+    "passwordauthentication",
+    "pkcs11provider",
+    "preferredauthentications",
+    "pubkeyacceptedalgorithms",
+    "pubkeyauthentication",
+    "securitykeyprovider",
+];
+
+const ALGORITHMS_OR_STRICTER_CHECKS_OF_THE_HOST_KEY: &[&str] = &[
+    "casignaturealgorithms",
+    "checkhostip",
+    "ciphers",
+    "hostkeyalgorithms",
+    "kexalgorithms",
+    "macs",
+    "requiredrsasize",
+    "revokedhostkeys",
+    "warnweakcrypto",
+];
+
+const WITHOUT_EFFECT_BESIDE_THE_PINS: &[&str] = &[
+    "enableescapecommandline",
+    "escapechar",
+    "exitonforwardfailure",
+    "fingerprinthash",
+    "forwardx11timeout",
+    "gatewayports",
+    "gssapikexalgorithms",
+    "gssapirenewalforcesrekey",
+    "hashknownhosts",
+    "localcommand",
+    "permitremoteopen",
+    "streamlocalbindmask",
+    "streamlocalbindunlink",
+    "tunneldevice",
+    "visualhostkey",
+    "xauthlocation",
+];
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn every_option_x100_relies_on_holds_against_a_config_that_says_otherwise() {
@@ -107,15 +231,41 @@ async fn every_option_x100_relies_on_holds_against_a_config_that_says_otherwise(
         ("connecttimeout", vec!["10"]),
         ("connectionattempts", vec!["1"]),
         ("loglevel", vec!["ERROR"]),
+        ("logverbose", vec!["none"]),
         ("localforward", vec![]),
+        ("remoteforward", vec![]),
+        ("dynamicforward", vec![]),
+        ("addkeystoagent", vec!["false"]),
     ] {
         if values(name) != pinned {
             wrong.push(format!("{name}: {:?}", values(name)));
         }
     }
+    for name in ["gssapidelegatecredentials", "gssapikeyexchange"] {
+        if values(name).iter().any(|value| *value != "no") {
+            wrong.push(format!("{name}: {:?}", values(name)));
+        }
+    }
     assert_eq!(wrong, Vec::<String>::new());
-    let kerberos = values("gssapidelegatecredentials");
-    assert!(kerberos.iter().all(|value| *value == "no"), "{kerberos:?}");
+    let judged = [
+        PINNED,
+        THE_WAY_TO_THE_MACHINE,
+        HOW_THE_OWNER_PROVES_WHO_THEY_ARE,
+        ALGORITHMS_OR_STRICTER_CHECKS_OF_THE_HOST_KEY,
+        WITHOUT_EFFECT_BESIDE_THE_PINS,
+    ]
+    .concat();
+    let not_judged: Vec<String> = resolved
+        .lines()
+        .filter_map(|line| line.split_ascii_whitespace().next())
+        .map(str::to_lowercase)
+        .filter(|name| !judged.contains(&name.as_str()))
+        .collect();
+    assert_eq!(
+        not_judged,
+        Vec::<String>::new(),
+        "this `ssh` has options x100 has not judged: pin each one or say here why it is harmless"
+    );
     let path = values("controlpath").concat();
     assert!(
         path.starts_with(&ssh.sockets().display().to_string()),

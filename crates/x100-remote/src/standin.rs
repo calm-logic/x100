@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 
+pub use crate::script::quoted;
 use crate::ssh::Programs;
 
 const SSH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/standin/ssh.sh");
@@ -37,6 +38,13 @@ impl Behaviour {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GssapiKeyExchange {
+    Known,
+    Unknown,
+    NoAnswer,
+}
+
 #[derive(Debug)]
 pub struct Standin {
     folder: PathBuf,
@@ -54,6 +62,7 @@ impl Standin {
         symlink(SSH, programs.join("ssh")).expect("the stand-in ssh");
         symlink(KEYSCAN, programs.join("ssh-keyscan")).expect("the stand-in ssh-keyscan");
         standin.behave(Behaviour::Reachable);
+        standin.gssapi_key_exchange(GssapiKeyExchange::Known);
         standin.change_host_key();
         standin
     }
@@ -82,6 +91,15 @@ impl Standin {
 
     pub fn behave(&self, behaviour: Behaviour) {
         self.write("behaviour", behaviour.word());
+    }
+
+    pub fn gssapi_key_exchange(&self, is: GssapiKeyExchange) {
+        let word = match is {
+            GssapiKeyExchange::Known => "known",
+            GssapiKeyExchange::Unknown => "unknown",
+            GssapiKeyExchange::NoAnswer => "no-answer",
+        };
+        self.write("kerberos", word);
     }
 
     pub fn change_host_key(&self) {

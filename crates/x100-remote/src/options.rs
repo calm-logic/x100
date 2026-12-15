@@ -26,16 +26,37 @@ pub(crate) const FIXED: &[(&str, &str)] = &[
     ("ConnectTimeout", "10"),
     ("ConnectionAttempts", "1"),
     ("LogLevel", "ERROR"),
+    ("LogVerbose", "none"),
     ("SetEnv", "X100=1"),
     ("GSSAPIDelegateCredentials", "no"),
     ("SessionType", "default"),
     ("StdinNull", "no"),
     ("ForkAfterAuthentication", "no"),
+    ("AddKeysToAgent", "no"),
 ];
+
+pub(crate) const NO_GSSAPI_KEY_EXCHANGE: (&str, &str) = ("GSSAPIKeyExchange", "no");
+
+pub(crate) fn pin((name, value): (&str, &str)) -> [OsString; 2] {
+    ["-o".into(), format!("{name}={value}").into()]
+}
+
+pub(crate) fn knows_gssapi_key_exchange(stdout: &str, stderr: &str) -> Option<bool> {
+    let pinned = stdout.lines().any(|line| line == "gssapikeyexchange no");
+    let unknown = stderr
+        .to_lowercase()
+        .contains("bad configuration option: gssapikeyexchange");
+    match (pinned, unknown) {
+        (true, false) => Some(true),
+        (false, true) => Some(false),
+        _ => None,
+    }
+}
 
 pub(crate) struct Session<'a> {
     pub(crate) config: &'a Path,
     pub(crate) log: &'a Path,
+    pub(crate) knows_gssapi_key_exchange: bool,
     pub(crate) known_hosts: &'a Path,
     pub(crate) sockets: &'a Path,
     pub(crate) key_digest: &'a str,
@@ -46,9 +67,9 @@ impl Session<'_> {
     pub(crate) fn arguments(&self, remote: &str) -> Vec<OsString> {
         let mut line = config_arguments(self.config);
         line.extend(["-E".into(), self.log.into()]);
-        for (name, value) in FIXED {
-            line.push("-o".into());
-            line.push(format!("{name}={value}").into());
+        line.extend(FIXED.iter().copied().flat_map(pin));
+        if self.knows_gssapi_key_exchange {
+            line.extend(pin(NO_GSSAPI_KEY_EXCHANGE));
         }
         let sockets = escaped(self.sockets);
         let named = [
@@ -62,9 +83,8 @@ impl Session<'_> {
             ),
             ("HostKeyAlias", self.address.name_in_known_hosts()),
         ];
-        for (name, value) in named {
-            line.push("-o".into());
-            line.push(format!("{name}={value}").into());
+        for (name, value) in &named {
+            line.extend(pin((name, value)));
         }
         line.extend(address_arguments(self.address));
         line.push(remote.into());
