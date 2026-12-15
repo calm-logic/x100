@@ -1,8 +1,10 @@
 use std::collections::HashSet;
 
 use x100_core::event::Seq;
+use x100_core::fold::LeadWait;
 use x100_core::thread::{ItemBody, ThreadItem};
 use x100_core::time::Timestamp;
+use x100_core::tool::ToolCall;
 
 use super::x100_tool;
 use crate::tools::Tool;
@@ -21,33 +23,87 @@ pub(crate) struct Block {
     pub waits_before: Option<usize>,
 }
 
+#[derive(Debug)]
+struct WaitRow {
+    id: String,
+    call: Option<ToolCall>,
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Prose {
     words: Vec<Words>,
     unfinished: bool,
     called: bool,
     calls: HashSet<String>,
+    open: Option<WaitRow>,
     waits: usize,
 }
 
 impl Prose {
-    pub(super) fn saw(&mut self, row: &ThreadItem) -> Option<Block> {
+    pub(super) fn needs_the_waits(&self, row: &ThreadItem) -> bool {
+        self.open.is_some() || is_wait(&row.body)
+    }
+
+    pub(super) fn waits_open(&self) -> bool {
+        self.open.is_some()
+    }
+
+    pub(super) fn saw(&mut self, row: &ThreadItem, waits: &[LeadWait]) -> Option<Block> {
         match &row.body {
-            ItemBody::Text { text } => self.wrote(row, text),
-            ItemBody::ToolCall { name, .. } if x100_tool(name) == Some(Tool::Wait) => {
-                let before = self.cut_off();
-                self.waits += 1;
-                return Some(before);
+            ItemBody::Text { text } => {
+                let before = self.waited(waits);
+                self.open = None;
+                self.wrote(row, text);
+                before
+            }
+            ItemBody::ToolResult { call, is_error, .. } => self.answered(call, *is_error, waits),
+            ItemBody::ToolCall { call, input, .. } if is_wait(&row.body) => {
+                let before = self.waited(waits);
+                self.called |= self.calls.insert(row.item_id.clone());
+                self.open = Some(WaitRow {
+                    id: call.clone(),
+                    call: Tool::Wait.parse(input.clone()).ok(),
+                });
+                before.or_else(|| self.waited(waits))
             }
             ItemBody::ToolCall { .. }
             | ItemBody::SubagentStart { .. }
             | ItemBody::Command { .. }
             | ItemBody::FileChange { .. } => {
                 self.called |= self.calls.insert(row.item_id.clone());
+                None
             }
-            _ => {}
+            _ => None,
         }
-        None
+    }
+
+    pub(super) fn waited(&mut self, waits: &[LeadWait]) -> Option<Block> {
+        let call = self.open.as_ref()?.call.as_ref()?;
+        let mut later = waits.iter().enumerate().skip(self.waits);
+        let (n, wait) = later.find(|(_, w)| w.call == *call)?;
+        self.took(n, wait)
+    }
+
+    fn answered(&mut self, call: &str, is_error: bool, waits: &[LeadWait]) -> Option<Block> {
+        self.open.as_ref().filter(|w| w.id == call)?;
+        if is_error {
+            self.open = None;
+            return None;
+        }
+        if let Some(block) = self.waited(waits) {
+            return Some(block);
+        }
+        let n = self.waits;
+        self.open.as_ref()?;
+        self.took(n, waits.get(n)?)
+    }
+
+    fn took(&mut self, n: usize, wait: &LeadWait) -> Option<Block> {
+        self.open = None;
+        self.waits = n;
+        let before = wait.held.then(|| self.cut_off());
+        self.waits = n + 1;
+        before
     }
 
     fn wrote(&mut self, row: &ThreadItem, text: &str) {
@@ -81,9 +137,16 @@ impl Prose {
     }
 }
 
-pub(crate) fn cut_off_after(rows: &[ThreadItem]) -> Vec<Block> {
+fn is_wait(body: &ItemBody) -> bool {
+    matches!(body, ItemBody::ToolCall { name, .. } if x100_tool(name) == Some(Tool::Wait))
+}
+
+pub(crate) fn cut_off_after(rows: &[ThreadItem], waits: &[LeadWait]) -> Vec<Block> {
     let mut prose = Prose::default();
-    let mut blocks: Vec<Block> = rows.iter().filter_map(|row| prose.saw(row)).collect();
+    let mut blocks: Vec<Block> = rows
+        .iter()
+        .filter_map(|row| prose.saw(row, waits))
+        .collect();
     blocks.push(prose.cut_off());
     blocks.retain(|b| !b.words.is_empty());
     blocks
@@ -91,7 +154,7 @@ pub(crate) fn cut_off_after(rows: &[ThreadItem]) -> Vec<Block> {
 
 #[cfg(test)]
 mod tests {
-    use x100_core::id::{AgentId, RunId};
+    use x100_core::id::{AgentId, RunId, TaskId};
     use x100_core::run::Lease;
     use x100_core::thread::{NewThreadItem, Pos, ThreadKey};
     use x100_core::time::Timestamp;
@@ -119,6 +182,38 @@ mod tests {
                 input: serde_json::Value::Null,
             },
         )
+    }
+
+    fn wait(n: u128) -> ThreadItem {
+        let input = serde_json::json!({
+            "task": TaskId::from_u128(n),
+            "progress": { "note": "With Tech.", "done": 10 },
+        });
+        let body = ItemBody::ToolCall {
+            call: format!("wait-{n}"),
+            name: "mcp__x100__wait".into(),
+            input,
+        };
+        row(&format!("wait-{n}"), body)
+    }
+
+    fn waited(n: u128, is_error: bool) -> ThreadItem {
+        let body = ItemBody::ToolResult {
+            call: format!("wait-{n}"),
+            output: String::new(),
+            is_error,
+        };
+        row(&format!("waited-{n}"), body)
+    }
+
+    fn carried_out(n: u128, held: bool) -> LeadWait {
+        let ItemBody::ToolCall { input, .. } = wait(n).body else {
+            unreachable!()
+        };
+        LeadWait {
+            call: Tool::Wait.parse(input).expect("a wait"),
+            held,
+        }
     }
 
     fn result() -> ThreadItem {
@@ -149,7 +244,7 @@ mod tests {
     }
 
     fn last(rows: &[ThreadItem]) -> Vec<String> {
-        cut_off_after(rows).pop().map_or_else(Vec::new, texts)
+        cut_off_after(rows, &[]).pop().map_or_else(Vec::new, texts)
     }
 
     fn texts(block: Block) -> Vec<String> {
@@ -190,35 +285,81 @@ mod tests {
     }
 
     #[test]
-    fn a_wait_takes_the_block_and_says_how_many_came_before_it() {
+    fn a_held_wait_takes_the_block_and_says_how_many_came_before_it() {
         let mut prose = Prose::default();
-        assert!(prose.saw(&text("On it.")).is_none());
-        assert!(prose.saw(&call("delegate")).is_none());
-        let before = prose.saw(&call("wait")).expect("a wait decides");
+        let held = [carried_out(1, true)];
+        assert!(prose.saw(&text("On it."), &[]).is_none());
+        assert!(prose.saw(&call("delegate"), &[]).is_none());
+        assert!(prose.saw(&wait(1), &[]).is_none(), "not carried out yet");
+        let before = prose.waited(&held).expect("a held wait decides");
         assert_eq!(before.waits_before, Some(0));
         assert_eq!(texts(before), ["On it."]);
+        assert!(prose.saw(&waited(1, false), &held).is_none(), "once");
         let after = prose.cut_off();
         assert_eq!((after.words.len(), after.waits_before), (0, Some(1)));
         assert_eq!(prose.ended().waits_before, None);
     }
 
     #[test]
-    fn a_cut_off_turn_has_the_block_before_each_wait_and_the_last_one() {
+    fn a_wait_that_was_refused_or_only_observed_takes_nothing() {
+        let rows = [
+            text("Checking."),
+            wait(1),
+            waited(1, true),
+            text("Looking."),
+            wait(2),
+            waited(2, false),
+            text("Found."),
+        ];
+        let blocks = cut_off_after(&rows, &[carried_out(2, false)]);
+        let blocks: Vec<_> = blocks
+            .into_iter()
+            .map(|b| (b.waits_before, texts(b)))
+            .collect();
+        assert_eq!(blocks, [(Some(1), vec!["Found.".to_owned()])]);
+    }
+
+    #[test]
+    fn a_refused_wait_moves_no_later_wait_that_is_seen_late() {
+        let held = [carried_out(2, true), carried_out(3, true)];
         let rows = [
             text("One."),
-            call("wait"),
+            wait(1),
+            waited(1, true),
             text("Two."),
-            result(),
+            wait(2),
+            waited(2, false),
             text("Three."),
+            wait(3),
         ];
-        let blocks = cut_off_after(&rows);
+        let blocks = cut_off_after(&rows, &held);
+        let blocks: Vec<_> = blocks
+            .into_iter()
+            .map(|b| (b.waits_before, texts(b)))
+            .collect();
         assert_eq!(
-            blocks.iter().map(|b| b.waits_before).collect::<Vec<_>>(),
-            [Some(0), Some(1)]
+            blocks,
+            [
+                (Some(0), vec!["Two.".to_owned()]),
+                (Some(1), vec!["Three.".to_owned()])
+            ]
         );
+    }
+
+    #[test]
+    fn a_wait_whose_call_is_not_shown_whole_counts_when_it_is_answered() {
+        let mut bare = wait(1);
+        if let ItemBody::ToolCall { input, .. } = &mut bare.body {
+            *input = serde_json::Value::Null;
+        }
+        let held = [carried_out(1, true)];
+        let mut prose = Prose::default();
+        prose.saw(&text("On it."), &held);
+        assert!(prose.saw(&bare, &held).is_none());
+        let before = prose.saw(&waited(1, false), &held).expect("it was held");
         assert_eq!(
-            blocks.into_iter().map(texts).collect::<Vec<_>>(),
-            [vec!["One."], vec!["Two.", "Three."]]
+            (before.waits_before, texts(before)),
+            (Some(0), vec!["On it.".to_owned()])
         );
     }
 }

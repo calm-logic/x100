@@ -91,7 +91,7 @@ fn the_chat_shows_the_conversation_and_sending_reaches_the_lead() {
         .expect("the question's header is tagged");
     assert!(
         text.lines()
-            .nth(tag + 1)
+            .nth(tag + 2)
             .is_some_and(|l| l.contains("Forest greens or ocean blues?")),
         "{text}"
     );
@@ -105,12 +105,12 @@ fn the_chat_shows_the_conversation_and_sending_reaches_the_lead() {
         .message
         .id;
     o.wait("the answer is on screen", |s| {
-        s.contains("\n      Forest greens, please")
+        s.contains("\n      free-form: Forest greens, please")
     });
     let p = o.state();
     let answer = p
         .messages()
-        .find(|m| m.message.body == "Forest greens, please")
+        .find(|m| m.message.body == "free-form: Forest greens, please")
         .expect("the daemon holds the answer");
     assert_eq!(answer.message.in_reply_to, Some(question));
 }

@@ -258,10 +258,16 @@ impl Actor_ {
         match self.record(entry).await {
             Recorded::Duplicate => return,
             Recorded::Stored(row) if own => {
-                let before_a_wait = self.turn.as_mut().and_then(|t| t.prose.saw(&row));
-                if let Some(block) = before_a_wait {
-                    self.say(block).await;
-                }
+                let asks = self
+                    .turn
+                    .as_ref()
+                    .is_some_and(|t| t.prose.needs_the_waits(&row));
+                let waits = match asks {
+                    true => self.read(ProjectState::lead_waits).await,
+                    false => Vec::new(),
+                };
+                let before = self.turn.as_mut().and_then(|t| t.prose.saw(&row, &waits));
+                self.say_before_a_wait(before).await;
             }
             Recorded::Stored(_) | Recorded::Failed => {}
         }
@@ -318,6 +324,21 @@ impl Actor_ {
         let mut block = turn.prose.cut_off();
         block.words.retain(|w| !notice(&w.text));
         self.say(block).await;
+    }
+
+    pub(super) async fn say_what_waited(&mut self) {
+        if !self.turn.as_ref().is_some_and(|t| t.prose.waits_open()) {
+            return;
+        }
+        let waits = self.read(ProjectState::lead_waits).await;
+        let before = self.turn.as_mut().and_then(|t| t.prose.waited(&waits));
+        self.say_before_a_wait(before).await;
+    }
+
+    async fn say_before_a_wait(&mut self, before: Option<Block>) {
+        if let Some(block) = before {
+            self.say(block).await;
+        }
     }
 
     async fn say(&mut self, block: Block) {

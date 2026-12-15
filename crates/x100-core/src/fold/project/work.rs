@@ -66,7 +66,8 @@ impl ProjectState {
             return Err((Some(Record::Action(a.id)), Corrupt::Duplicate));
         }
         self.agent_mut(a.agent)?;
-        self.lead_waits(s.seq, a);
+        self.lead_proposed(s.seq, a);
+        let reflects = self.is_of_a_reflection(a);
         let proposal = matches!(
             &a.request,
             action::Request::Tool {
@@ -96,6 +97,7 @@ impl ProjectState {
                 classification: None,
                 decided: None,
                 error: None,
+                reflects,
             },
         );
         ch.record(Record::Action(a.id));
@@ -341,10 +343,7 @@ impl ProjectState {
             held.push(id);
             ch.part(ProjectPart::Team).record(Record::Agent(now));
         }
-        let reflection = self
-            .reflection_of(id)
-            .map(|r| r.reflection.trigger.automatic());
-        let to_builder = reflection.is_none()
+        let to_builder = self.reflection_of(id).is_none()
             && next
                 .assignment()
                 .is_some_and(|a| a.delegator == Party::Builder);
@@ -354,7 +353,6 @@ impl ProjectState {
         if to_builder && matches!(event, TaskEvent::Delegated(_) | TaskEvent::Reported(_)) {
             self.builder_answered(s.seq, ch);
         }
-        let automatic = reflection == Some(true);
         let rec = self.tasks.get_mut(&id).ok_or(unknown(record))?;
         rec.revision = s.seq.0;
         match event {
@@ -405,11 +403,7 @@ impl ProjectState {
                         },
                     });
                 }
-                if !automatic
-                    && next
-                        .assignment()
-                        .is_some_and(|a| a.delegator == Party::Builder)
-                {
+                if to_builder {
                     self.chat.push(ChatEntry {
                         seq: s.seq,
                         at: s.at,
@@ -520,7 +514,7 @@ impl ProjectState {
             self.builder_answered(m.written.as_ref().map_or(s.seq, |w| w.after), ch);
         }
         if let Some(written) = &m.written {
-            self.lead_turn.answered(written.after);
+            self.lead_turn.answered(written.after, m.id);
         }
         if !matches!(
             m.route,

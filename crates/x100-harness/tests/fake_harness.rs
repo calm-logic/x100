@@ -74,7 +74,7 @@ async fn the_fake_replays_a_script_deterministically() {
         ConnectionOutput::ToolCall {
             id: "call-1".into(),
             name: "mcp__x100__set_preview".into(),
-            input: json!({ "set_preview": { "url": "http://localhost:3000" } }),
+            input: json!({ "url": "http://localhost:3000" }),
         },
         ConnectionOutput::ToolResult {
             id: "call-1".into(),
@@ -85,7 +85,7 @@ async fn the_fake_replays_a_script_deterministically() {
         ConnectionOutput::ToolCall {
             id: "call-2".into(),
             name: "mcp__x100__load_skill".into(),
-            input: json!({ "load_skill": { "name": "design" } }),
+            input: json!({ "name": "design" }),
         },
         ConnectionOutput::ToolResult {
             id: "call-2".into(),

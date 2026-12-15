@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -19,7 +19,8 @@ pub(in crate::fold) struct LeadTurn {
     news: Vec<News>,
     waits: Vec<WaitCall>,
     private: BTreeSet<InboxItemId>,
-    answered: BTreeSet<InboxItemId>,
+    answered: BTreeMap<InboxItemId, MessageId>,
+    reflecting: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,7 +34,13 @@ struct News {
 struct WaitCall {
     at: Seq,
     action: ActionId,
-    held: bool,
+    held: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeadWait {
+    pub call: ToolCall,
+    pub held: bool,
 }
 
 enum Told {
@@ -46,11 +53,12 @@ impl LeadTurn {
     pub(super) fn started(&mut self) {
         self.news.clear();
         self.waits.clear();
+        self.reflecting = false;
     }
 
-    pub(super) fn answered(&mut self, written: Seq) {
+    pub(super) fn answered(&mut self, written: Seq, by: MessageId) {
         let answered = self.news.iter().filter(|n| n.read <= written);
-        self.answered.extend(answered.map(|n| n.item));
+        self.answered.extend(answered.map(|n| (n.item, by)));
         self.news.retain(|n| n.read > written);
     }
 
@@ -61,17 +69,33 @@ impl LeadTurn {
             .flat_map(|n| n.builder.iter().copied())
             .collect()
     }
+
+    fn carried_out(&self) -> impl DoubleEndedIterator<Item = &WaitCall> {
+        self.waits.iter().filter(|w| w.held.is_some())
+    }
 }
 
 impl ProjectState {
+    pub fn lead_waits(&self) -> Vec<LeadWait> {
+        let carried_out = self.lead_turn.carried_out();
+        carried_out
+            .filter_map(|w| match &self.actions.get(&w.action)?.action.request {
+                action::Request::Tool { call, .. } => Some(LeadWait {
+                    call: call.clone(),
+                    held: w.held == Some(true),
+                }),
+                _ => None,
+            })
+            .collect()
+    }
+
     pub fn lead_answers(&self, stored: Seq, waits_before: Option<usize>) -> Option<Seq> {
         let turn = &self.lead_turn;
-        let wait = waits_before.and_then(|n| turn.waits.get(n));
+        let wait = waits_before.and_then(|n| turn.carried_out().nth(n));
         let written = wait.map_or(stored, |w| stored.min(w.at));
         let waited = turn
-            .waits
-            .iter()
-            .filter(|w| w.held && w.at < written)
+            .carried_out()
+            .filter(|w| w.held == Some(true) && w.at < written)
             .map(|w| w.at)
             .next_back();
         turn.news
@@ -80,13 +104,24 @@ impl ProjectState {
             .then_some(written)
     }
 
-    pub fn lead_answers_again(&self, written: Seq) -> bool {
+    pub fn lead_says_again(&self, written: Seq, body: &str) -> bool {
         let turn = &self.lead_turn;
         let mut read = turn.news.iter().filter(|n| n.read <= written);
-        read.all(|n| turn.answered.contains(&n.item))
+        let mut said = turn.answered.values().filter_map(|m| self.messages.get(m));
+        read.all(|n| turn.answered.contains_key(&n.item)) && said.any(|m| m.message.body == body)
     }
 
-    pub(super) fn lead_waits(&mut self, at: Seq, proposed: &action::Action) {
+    pub(super) fn is_of_a_reflection(&self, proposed: &action::Action) -> bool {
+        let names_one = matches!(
+            &proposed.request,
+            action::Request::Tool { call: ToolCall::Report { task, .. }, .. }
+                if self.reflection_of(*task).is_some()
+        );
+        let agent = proposed.agent;
+        names_one || self.is_lead(agent) && (self.lead_turn.reflecting || self.only_reflects(agent))
+    }
+
+    pub(super) fn lead_proposed(&mut self, at: Seq, proposed: &action::Action) {
         let waits = matches!(
             &proposed.request,
             action::Request::Tool {
@@ -98,7 +133,7 @@ impl ProjectState {
             self.lead_turn.waits.push(WaitCall {
                 at,
                 action: proposed.id,
-                held: false,
+                held: None,
             });
         }
     }
@@ -107,7 +142,7 @@ impl ProjectState {
         let mut waits = self.lead_turn.waits.iter_mut();
         if let Some(wait) = waits.find(|w| w.action == action) {
             let lead = self.project.as_ref().and_then(|p| self.agents.get(&p.lead));
-            wait.held = lead.is_some_and(|a| !a.waits.is_empty());
+            wait.held = Some(lead.is_some_and(|a| !a.waits.is_empty()));
         }
     }
 
@@ -125,6 +160,8 @@ impl ProjectState {
             return;
         }
         let reflects = self.only_reflects(agent);
+        let before = self.lead_turn.news.len();
+        let mut private = false;
         for id in items {
             match self.told(agent, *id, reflects) {
                 Told::News(builder) => self.lead_turn.news.push(News {
@@ -134,13 +171,21 @@ impl ProjectState {
                 }),
                 Told::Private => {
                     self.lead_turn.private.insert(*id);
+                    private = true;
                 }
                 Told::Nothing => {}
             }
         }
+        if self.lead_turn.news.len() > before {
+            self.lead_turn.reflecting = false;
+        } else if private {
+            self.lead_turn.reflecting = true;
+        }
         if let Some(a) = self.agents.get(&agent) {
             self.lead_turn.private.retain(|i| a.items.contains_key(i));
-            self.lead_turn.answered.retain(|i| a.items.contains_key(i));
+            self.lead_turn
+                .answered
+                .retain(|i, _| a.items.contains_key(i));
         }
     }
 
@@ -150,6 +195,12 @@ impl ProjectState {
                 Told::News(vec![*message])
             }
             Some(InboxItem::Unanswered { messages, .. }) => Told::News(messages.clone()),
+            Some(
+                InboxItem::Nudge { task, .. }
+                | InboxItem::TurnFailed {
+                    task: Some(task), ..
+                },
+            ) if self.reflection_of(*task).is_some() => Told::Private,
             None
             | Some(
                 InboxItem::Nudge { .. }
@@ -177,10 +228,13 @@ impl ProjectState {
                 on: Target::File(_),
                 ..
             }) => Told::News(Vec::new()),
+            Some(InboxItem::Decision { action, .. } | InboxItem::Finished { action, .. })
+                if !self.actions.get(action).is_some_and(|a| a.reflects) =>
+            {
+                Told::News(Vec::new())
+            }
             Some(
                 InboxItem::Message { .. }
-                | InboxItem::Decision { .. }
-                | InboxItem::Finished { .. }
                 | InboxItem::Job { .. }
                 | InboxItem::WaitEnded { .. }
                 | InboxItem::NoRoom { .. }

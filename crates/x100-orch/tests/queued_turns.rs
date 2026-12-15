@@ -253,6 +253,7 @@ steps = [
         |s| !matches!(s.task(brief).unwrap().state, TaskState::InProgress(_)),
     )
     .await;
+    w.settle().await;
     let s = w.state();
     assert!(
         !said(&s, "Dev is slow; I stopped waiting."),
