@@ -65,6 +65,7 @@ when = { input_contains = "\nWRITE" }
 steps = [
   { call = { schedule = { when = { once = { at = 1900000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Look at beta again." } } } } },
   { text = "Wrote it." },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Wrote it.", done = 90 } } } },
 ]
 
 # The palette answer, and anything else the builder says, is answered.
@@ -245,6 +246,15 @@ async fn each_need_is_one_card_in_its_projects_lead_thread_and_settles_in_place(
     let settled = until_settled(&rig.client, alpha, &budget).await;
     let how = need(&settled).unwrap().settled.unwrap();
     assert_eq!((how.by, how.how), (Actor::Builder, How::BudgetRaised));
+    let lead = rig.lead;
+    rig.client
+        .wait_for(WAIT, |s| {
+            let p = s.projects.get(&alpha)?;
+            let spent = p.messages().filter(|m| m.message.body == "Spent.").count();
+            (spent == 2 && !p.agent(lead)?.waits.is_empty()).then_some(())
+        })
+        .await
+        .expect("both SPENDs are answered and the project lead waits");
 
     let allowed: Vec<_> = rig
         .client
@@ -273,7 +283,6 @@ async fn each_need_is_one_card_in_its_projects_lead_thread_and_settles_in_place(
         .send_chat(alpha, "Anything new?", vec![], None)
         .await
         .unwrap();
-    let lead = rig.lead;
     let stuck = until_card(&rig.client, alpha, "alpha's project lead is stuck", |n| {
         n.is_open() && n.key() == Key::NoRoom(lead)
     })
