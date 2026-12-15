@@ -102,6 +102,10 @@ pub fn plan(task: &Task, task_dir: &str) -> String {
 }
 
 #[cfg(test)]
+#[path = "../tests/common/held.rs"]
+mod held;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -125,7 +129,7 @@ mod tests {
         let refused = private_suite(&inside).unwrap_err();
         assert!(refused.contains("inside the git checkout"), "{refused}");
 
-        let held = tempfile::tempdir().unwrap();
+        let held = held::directory();
         assert_eq!(private_suite(held.path()), Ok(()));
     }
 
