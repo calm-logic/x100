@@ -324,6 +324,7 @@ impl Actor_ {
         loop {
             tokio::select! {
                 cmd = cmds.recv() => match cmd {
+                    Some(Cmd::Inbox) => self.steer(&control).await,
                     Some(Cmd::Turn { items, carried }) => {
                         self.carried = carried;
                         let ready = match self.ready(&items).await {

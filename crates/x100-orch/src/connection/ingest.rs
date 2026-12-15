@@ -103,11 +103,39 @@ impl Actor_ {
         }
     }
 
+    pub(super) async fn steer(&self, control: &ConnectionControl) {
+        if !self
+            .turn
+            .as_ref()
+            .is_some_and(|t| t.accepted && t.steer_ready)
+            || self.interrupting
+            || self.handing_off.is_some()
+            || self
+                .shared
+                .draining
+                .load(std::sync::atomic::Ordering::SeqCst)
+        {
+            return;
+        }
+        let Some(text) = self
+            .shared
+            .desk
+            .take_steers(&self.ctx, self.agent, self.lease, self.turns, self.task)
+            .await
+        else {
+            return;
+        };
+        if let Err(e) = control.steer(self.turns, text).await {
+            eprintln!("x100: {} did not take a steer: {e}", self.lease);
+        }
+    }
+
     pub(super) async fn confirm_steers(&self, confirmed_text: &str) {
         if confirmed_text.is_empty() {
             return;
         }
         let (agent, lease) = (self.agent, self.lease);
+        let turn = self.turns;
         let thread = ThreadKey::run(agent, lease.run).to_string();
         let raw = confirmed_text.to_owned();
         let redacted = self.shared.redactor.redact_str(confirmed_text);
@@ -118,6 +146,7 @@ impl Actor_ {
                 .threads
                 .unread_steers(&thread)?
                 .into_iter()
+                .filter(|steer| steer.lease == Some(lease) && steer.turn == Some(turn))
                 .filter_map(|steer| match steer.body {
                     ItemBody::Input { text, inbox, .. } => {
                         let needle = text.trim();
@@ -163,6 +192,9 @@ impl Actor_ {
             if let Some(turn) = self.turn.as_mut() {
                 turn.accepted = true;
             }
+            if !matches!(out, ConnectionOutput::TurnEnded(_)) {
+                self.steer(control).await;
+            }
         }
         let spent = out.spent();
         let out = match out.entry(self.lease.run) {
@@ -176,6 +208,12 @@ impl Actor_ {
             Err(out) => out,
         };
         match out {
+            ConnectionOutput::SteerReady(seq) => {
+                if let Some(turn) = self.turn.as_mut().filter(|_| seq == self.turns) {
+                    turn.steer_ready = true;
+                    self.steer(control).await;
+                }
+            }
             ConnectionOutput::InputConfirmed(text) => self.confirm_steers(&text).await,
             ConnectionOutput::PermissionRequest(request) => {
                 let at = (&self.shared, &self.ctx, self.agent, self.lease);

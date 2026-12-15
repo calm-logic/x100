@@ -28,7 +28,8 @@ enum Request {
     ThreadResume,
     Materialize,
     Name,
-    TurnStart,
+    TurnStart(u32),
+    Steer,
     Other,
 }
 
@@ -57,7 +58,7 @@ pub(crate) struct CodexRpc {
     warnings: Vec<String>,
     thread: Option<String>,
     turn: Option<String>,
-    turn_seq: u64,
+    turn_seq: u32,
     sources: Sources,
     phase: Option<Phase>,
     interrupt_waiting: bool,
@@ -281,12 +282,31 @@ impl CodexRpc {
                 self.request(Request::Name, "thread/name/set", params, fx);
             }
             (Request::Name, None) => self.ready(fx),
-            (Request::TurnStart, None) => {
-                self.turn = result["turn"]["id"].as_str().map(str::to_owned);
+            (Request::TurnStart(seq), _)
+                if seq != self.turn_seq || self.phase != Some(Phase::Turn) => {}
+            (Request::TurnStart(seq), None) => {
+                self.turn = result["turn"]["id"]
+                    .as_str()
+                    .filter(|id| !id.is_empty())
+                    .map(str::to_owned);
                 if std::mem::take(&mut self.interrupt_waiting) {
                     self.interrupt(fx);
+                } else if self.turn.is_some()
+                    && self.thread.as_ref().is_some_and(|id| !id.is_empty())
+                {
+                    fx.emit(ConnectionOutput::SteerReady(seq));
                 }
             }
+            (Request::Steer, Some(_)) => {
+                let source = self.next_source("steer_error");
+                fx.emit(
+                    ConnectionOutput::Warning(
+                        "Codex refused a steer. It stays unread for the next turn.".into(),
+                    )
+                    .placed(None, Some(source)),
+                );
+            }
+            (Request::Steer, None) => {}
             (
                 Request::Initialize
                 | Request::ThreadStart
@@ -297,7 +317,7 @@ impl CodexRpc {
             ) => {
                 fx.started = Some(Err(format!("Codex refused to start: {error}")));
             }
-            (Request::TurnStart, Some(error)) => {
+            (Request::TurnStart(_), Some(error)) => {
                 let detail = format!("Codex refused the turn: {error}");
                 fx.emit(ConnectionOutput::Failed(if is_prompt_too_long(&detail) {
                     Failure::PromptTooLong { detail }
@@ -728,6 +748,14 @@ impl CodexRpc {
         let params = &message["params"];
         match message["method"].as_str() {
             Some("item/started") => self.on_item(&params["item"], false, fx),
+            Some("item/completed")
+                if params["item"]["type"] == "userMessage"
+                    && (params["threadId"]
+                        .as_str()
+                        .is_some_and(|id| Some(id) != self.thread.as_deref())
+                        || params["turnId"]
+                            .as_str()
+                            .is_some_and(|id| Some(id) != self.turn.as_deref())) => {}
             Some("item/completed") => self.on_item(&params["item"], true, fx),
             Some("item/agentMessage/delta") => self.on_delta(Streamed::Text, params, fx),
             Some("item/reasoning/summaryTextDelta" | "item/reasoning/textDelta") => {
@@ -877,6 +905,22 @@ impl Protocol for CodexRpc {
         }
     }
 
+    fn steer(&mut self, text: String, fx: &mut Effects) -> Result<(), InputError> {
+        let (Some(thread), Some(turn)) = (&self.thread, &self.turn) else {
+            return Err(InputError::NotInTurn);
+        };
+        if self.phase != Some(Phase::Turn) || thread.is_empty() {
+            return Err(InputError::NotInTurn);
+        }
+        let params = json!({
+            "threadId": thread,
+            "expectedTurnId": turn,
+            "input": [{ "type": "text", "text": text, "text_elements": [] }],
+        });
+        self.request(Request::Steer, "turn/steer", params, fx);
+        Ok(())
+    }
+
     fn input(&mut self, input: Input, fx: &mut Effects) -> Result<(), InputError> {
         let thread = self.thread.clone().unwrap_or_default();
         match input {
@@ -892,7 +936,7 @@ impl Protocol for CodexRpc {
                     "input": [{ "type": "text", "text": text, "text_elements": [] }],
                     "effort": self.effort,
                 });
-                self.request(Request::TurnStart, "turn/start", params, fx);
+                self.request(Request::TurnStart(self.turn_seq), "turn/start", params, fx);
             }
             Input::Compact => {
                 self.phase = Some(Phase::Compaction);
@@ -955,6 +999,60 @@ mod tests {
         let mut rpc = CodexRpc::new(&spec, crate::codex::models()[3].levels[0].1, true);
         rpc.thread = Some("th-1".into());
         rpc
+    }
+
+    #[test]
+    fn steering_is_bound_to_the_started_turn_and_only_confirmed_by_its_user_item() {
+        let mut rpc = rpc();
+        let mut fx = Effects::default();
+        rpc.input(Input::Turn("start".into()), &mut fx).unwrap();
+        assert_eq!(
+            rpc.steer("early".into(), &mut fx),
+            Err(InputError::NotInTurn)
+        );
+        rpc.on_response(&json!({"id":1,"result":{"turn":{"id":"t1"}}}), &mut fx);
+        assert_eq!(fx.emit, [ConnectionOutput::SteerReady(1)]);
+        fx.emit.clear();
+        rpc.steer("first".into(), &mut fx).unwrap();
+        let request: Value = serde_json::from_str(&fx.send[1]).unwrap();
+        assert_eq!(request["method"], "turn/steer");
+        assert_eq!(
+            request["params"],
+            json!({
+                "threadId": "th-1", "expectedTurnId": "t1",
+                "input": [{"type": "text", "text": "first", "text_elements": []}],
+            })
+        );
+        rpc.on_response(&json!({"id":2,"result":{"turnId":"t1"}}), &mut fx);
+        let confirmed = |thread, turn| {
+            json!({
+                "method":"item/completed",
+                "params":{"threadId":thread,"turnId":turn,"item":{
+                    "type":"userMessage","id":"u1","content":[{"type":"text","text":"first"}]
+                }}
+            })
+        };
+        rpc.on_notification(&confirmed("th-2", "t1"), &mut fx);
+        rpc.on_notification(&confirmed("th-1", "t0"), &mut fx);
+        assert!(fx.emit.is_empty());
+        rpc.on_notification(&confirmed("th-1", "t1"), &mut fx);
+        assert!(
+            matches!(fx.emit.as_slice(), [ConnectionOutput::Placed { output, .. }]
+            if **output == ConnectionOutput::InputConfirmed("first".into()))
+        );
+        fx.emit.clear();
+        rpc.steer("second".into(), &mut fx).unwrap();
+        rpc.on_response(&json!({"id":3,"error":{"message":"turn ended"}}), &mut fx);
+        assert!(
+            matches!(fx.emit.as_slice(), [ConnectionOutput::Placed { output, .. }]
+            if matches!(&**output, ConnectionOutput::Warning(_)))
+        );
+        rpc.on_turn_completed(&json!({"id":"t1","status":"completed"}), &mut fx);
+        assert_eq!(
+            rpc.steer("late".into(), &mut fx),
+            Err(InputError::NotInTurn)
+        );
+        assert_eq!(fx.send.len(), 3);
     }
 
     fn limits(used: u64) -> String {

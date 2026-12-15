@@ -20,6 +20,7 @@ use x100_core::project::{SettingChange, Settings as ProjectSettings};
 use x100_core::run::{Lease, LeaseState};
 use x100_core::settings::DaemonSettings;
 use x100_core::task::{Outcome, TaskState};
+use x100_core::thread::{InputKind, ItemBody, ReadState};
 use x100_core::time::{Clock, FakeClock};
 use x100_core::tool::ToolCall;
 use x100_harness::claude::{ClaudeCode, ClaudeCodeConfig};
@@ -74,6 +75,7 @@ impl Harness for WithEnv {
 impl Run {
     async fn start(
         model: &str,
+        serial: bool,
         harness: impl FnOnce(&FakeProvider, Arc<dyn Clock>) -> Arc<dyn Harness>,
         key: (&str, &str),
     ) -> Run {
@@ -159,7 +161,7 @@ impl Run {
             desk: Arc::clone(&desk),
             containment: common::uncontained(dir.path()),
             redactor: x100_vault::Redactor::for_values(&[]),
-            serial: true,
+            serial,
             room: Arc::new(|| None),
             room_recheck: std::time::Duration::from_secs(30),
             wait_hold: x100_orch::WAIT_HOLD,
@@ -330,6 +332,7 @@ async fn claude_code_reports_through_mcp_and_its_last_words_are_the_message() {
     };
     let run = Run::start(
         "claude-haiku-5-5",
+        true,
         |provider, clock| {
             let mut config = ClaudeCodeConfig::new();
             config.program = program;
@@ -360,33 +363,127 @@ async fn claude_code_reports_through_mcp_and_its_last_words_are_the_message() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn codex_reports_through_mcp_from_exec_and_its_last_words_are_the_message() {
-    let Some(run) = codex().await else { return };
-    let exec = |code: String| Reply::Freeform {
-        name: "exec".into(),
-        input: code,
-    };
-    let task = run
-        .brief(|task| {
-            let report = json!({
-                "task": task,
-                "outcome": "completed",
-                "summary": "The BRD is written.",
-            });
-            vec![
-                exec(format!(
-                    "const r = await tools.mcp__x100__report({report}); text(JSON.stringify(r));"
-                )),
-                Reply::Text(BRD.into()),
-            ]
-        })
-        .await;
+    let Some(run) = codex(true).await else { return };
+    let task = run.brief(codex_report).await;
     run.check(task).await;
 }
 
-async fn codex() -> Option<Run> {
+fn codex_report(task: TaskId) -> Vec<Reply> {
+    let report = json!({
+        "task": task,
+        "outcome": "completed",
+        "summary": "The BRD is written.",
+    });
+    vec![
+        Reply::Freeform {
+            name: "exec".into(),
+            input: format!(
+                "const r = await tools.mcp__x100__report({report}); text(JSON.stringify(r));"
+            ),
+        },
+        Reply::Text(BRD.into()),
+    ]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn codex_gets_a_task_comment_during_a_shell_command_before_its_first_x100_call() {
+    let Some(run) = codex(false).await else {
+        return;
+    };
+    let started = run.dir.path().join("started");
+    let release = run.dir.path().join("release");
+    let task = run
+        .brief(|task| {
+            let command = format!(
+                "touch '{}' && while [ ! -f '{}' ]; do sleep 0.05; done",
+                started.display(),
+                release.display()
+            );
+            let shell = Reply::Tool {
+                name: "exec_command".into(),
+                input: json!({"cmd":command, "yield_time_ms": 600000}),
+            };
+            [shell].into_iter().chain(codex_report(task)).collect()
+        })
+        .await;
+    tokio::time::timeout(PATIENCE, async {
+        while !started.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("Codex started the shell command");
+    let lease = run
+        .store
+        .log
+        .with_state(|s| s.agent(run.lead).unwrap().leases[0]);
+    let marker = "BRD-STEER-DURING-SHELL";
+    run.orch
+        .comment(
+            run.project,
+            x100_core::comment::Target::Task(task),
+            marker.into(),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+    run.until("the steer is given before the shell returns", |s| {
+        let a = s.agent(run.lead).unwrap();
+        a.inbox.held_by(lease).any(|id| {
+            matches!(
+                a.items.get(&id),
+                Some(x100_core::inbox::InboxItem::Comment { .. })
+            )
+        })
+    })
+    .await;
+    assert_eq!(run.provider.requests().len(), 1);
+    std::fs::write(release, "go").unwrap();
+    run.until("the steer is confirmed read and the turn has ended", |s| {
+        s.lease(lease)
+            .is_some_and(|d| d.state != LeaseState::Running)
+    })
+    .await;
+    let requests = run.provider.requests();
+    assert_eq!(requests.len(), 3);
+    for request in &requests[1..] {
+        let input = request.body["input"].to_string();
+        assert_eq!(
+            input.matches(marker).count(),
+            1,
+            "one native steer and no duplicate in the tool result"
+        );
+    }
+    let rows = run.store.threads.read_agent(run.lead, None, 1000).unwrap();
+    let steers: Vec<_> = rows
+        .iter()
+        .map(|(_, row)| row)
+        .filter(|row| {
+            matches!(
+                &row.body,
+                ItemBody::Input { kind: InputKind::Steer, text, inbox }
+                    if text.contains(marker) && inbox.len() == 1
+            )
+        })
+        .collect();
+    assert_eq!(steers.len(), 1);
+    assert_eq!(steers[0].lease, Some(lease));
+    assert_eq!(steers[0].task_id, Some(task));
+    assert_eq!(steers[0].turn, Some(1));
+    assert_eq!(steers[0].read_state, Some(ReadState::Read));
+    assert_eq!(
+        run.store.log.with_state(|s| s.lease(lease).unwrap().turns),
+        1
+    );
+    run.check(task).await;
+}
+
+async fn codex(serial: bool) -> Option<Run> {
     let program = available::installed("codex")?;
     let run = Run::start(
         "gpt-6-luna",
+        serial,
         |provider, clock| {
             let mut config = CodexConfig::new();
             config.program = program;
@@ -401,7 +498,7 @@ async fn codex() -> Option<Run> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn what_codex_writes_before_a_wait_it_calls_from_exec_is_its_message_while_it_waits() {
-    let Some(run) = codex().await else { return };
+    let Some(run) = codex(true).await else { return };
     run.brief(|task| {
         let wait = json!({ "task": task, "progress": { "note": "Writing.", "done": 10 } });
         vec![Reply::Blocks(vec![

@@ -1649,8 +1649,8 @@ its start pack.
 
 **decided (the builder, 2026-11-28, PRD-78)** `wait` blocks inside the turn and returns what reaches the
 agent's inbox, so the agent carries on in the same session. A comment from the agent's supervisor or the
-builder that arrives while it is busy reaches it on its next tool result, as a steer to act on now. A stop ends
-the turn.
+builder on the task it is working on reaches it as a steer to act on now. Codex can take the steer during a
+shell command. Other harnesses that hold calls give it on the next x100 tool result. A stop ends the turn.
 
 **proposed (2026-11-28)** How: on a harness that keeps one of the daemon's tool calls open
 (`Support::holds_calls`: Claude Code and Codex, headless and in a terminal), the agent keeps its session across
@@ -1684,9 +1684,20 @@ that read it and ended its turn without a report or another `wait` has left its 
 such turn (`turns::unfinished`); counting it as waiting left a lead idle for ever with its worker's report read
 and its task open (tsk_01M8JJVSTY92NFNZE6SKAFR9BD, `x100d/tests/done_on_main.rs`).
 
-**proposed (2026-11-28)** While an agent is busy on such a harness, a comment on its task from its
-supervisor or the builder rides on its next tool result, after the line "STEER (act on this now):", and is
-given to the turn the same way (`via: steer`). Each item given inside a turn has its kind in its `Delivered`,
+**As built (2026-12-15)** A steer is a builder or supervisor comment on the running task, a direct builder
+message to the agent or a message from above it in the run lineage. The project loop tells the busy connection
+when a comment or message arrives and when the project resumes. Both Codex adapters announce `SteerReady`
+once `turn/start` gives the turn id. The connection checks the inbox then and on prompt acceptance so an
+arrival during startup is covered. It leaves a held `wait` to answer the inbox. During normal work it sends
+`turn/steer` with the thread id and `expectedTurnId`. The harness checks the local turn number first. Steering
+does not answer a permission request or interrupt a turn.
+
+The native path and the next x100 tool result compete for the same waiting items in `desk::hold`. Under the
+writer the desk checks the acting lease, open run, turn, assignment, sender and public or private turn again.
+It renders one input with `pack::turn_input`, records the redacted run-thread row and gives the items
+(`via: steer`) in one transaction. Only the winner sends the text after "STEER (act on this now):". A
+rejected request or a turn ending before dispatch leaves it unread. An RPC acknowledgement alone confirms
+nothing. Each item given inside a turn has its kind in its `Delivered`,
 as a turn's first items do, so a count of turns started and one of items handled inside a turn read the same
 events. It goes to the inbox first, so it is not lost if no tool result comes. A steer stays unread until the
 harness confirms the model read it, by the steer's text in a confirmed input or a tool result; the connection

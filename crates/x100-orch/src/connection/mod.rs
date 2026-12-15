@@ -37,6 +37,7 @@ use crate::store::blocking;
 use crate::tools::Tool;
 
 pub(crate) enum Cmd {
+    Inbox,
     Turn {
         items: Vec<InboxItemId>,
         carried: BTreeSet<TaskId>,
@@ -119,6 +120,7 @@ struct Turn {
     last_text: Option<String>,
     prose: prose::Prose,
     accepted: bool,
+    steer_ready: bool,
 }
 
 struct Open {

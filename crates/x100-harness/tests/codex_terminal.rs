@@ -247,6 +247,12 @@ async fn codex_in_a_terminal_holds_a_command_for_the_daemon() {
     };
     assert_eq!(request.tool, "command");
     w.until_screen_shows("Touch a file.").await;
+    let control = w.handle.control();
+    assert_eq!(
+        control.steer(2, "WRONG-TURN".into()).await,
+        Err(x100_harness::InputError::NotInTurn)
+    );
+    control.steer(1, "STEER-WHILE-HELD".into()).await.unwrap();
     w.handle
         .control()
         .answer(
@@ -264,6 +270,12 @@ async fn codex_in_a_terminal_holds_a_command_for_the_daemon() {
         "{rest:#?}"
     );
     assert!(!ran.exists(), "a denied command must not run");
+    let requests = s.provider.requests();
+    let next = requests[1].body["input"].to_string();
+    assert!(!next.contains("WRONG-TURN"));
+    assert_eq!(next.matches("STEER-WHILE-HELD").count(), 1);
+    assert!(rest.iter().any(|out| matches!(unplaced(out),
+        ConnectionOutput::InputConfirmed(text) if text.contains("STEER-WHILE-HELD"))));
     w.handle.stop().await;
     s.assert_nothing_left_the_machine();
 }

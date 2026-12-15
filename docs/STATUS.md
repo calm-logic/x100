@@ -5,6 +5,13 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Steering a running Codex turn (2026-12-15).** Login and API connections send eligible inbox items with
+  `turn/steer` during shell work. The desk shares delivery with the x100 tool path and leaves a held wait
+  in charge of its reply. A completed user input confirms the native steer. A refusal leaves it unread.
+  New tests cover task and sender selection, stale turns, a refused steer, and the installed Codex against
+  the local fake provider during a shell command and a pending permission request. Only formatting and
+  diff checks were run in the implementation checkout. Integration and macOS verification are pending.
+
 - **Desktop, terminal and Lead chat together (2026-12-15).** The combined checks below supersede the earlier
   branch-only results. The release is 947a043c6. The only later change before the workspace run was a test in
   d7f1f9f0a. The new daemon needs fresh project histories. It does not migrate the old post tool, thread rows or

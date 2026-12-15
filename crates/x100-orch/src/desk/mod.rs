@@ -35,6 +35,7 @@ struct Pass {
     ctx: Arc<ProjectCtx>,
     closed: bool,
     in_flight: u32,
+    waits: u32,
     last: Option<(ActionId, Tool)>,
     idle: std::time::Duration,
 }
@@ -63,6 +64,7 @@ pub struct Desk {
 
 struct Ticket {
     desk: Arc<Desk>,
+    waiting: bool,
     lease: Lease,
     ctx: Arc<ProjectCtx>,
 }
@@ -77,6 +79,7 @@ impl Drop for Ticket {
             .get_mut(&self.lease)
         {
             pass.in_flight -= 1;
+            pass.waits -= u32::from(self.waiting);
         }
         self.desk.answered.notify_waiters();
     }
@@ -166,6 +169,7 @@ impl Desk {
                 ctx,
                 closed: false,
                 in_flight: 0,
+                waits: 0,
                 last: None,
                 idle: std::time::Duration::ZERO,
             },
@@ -369,7 +373,10 @@ impl Desk {
             return Err(self.refuse(lease, Some(tool), why));
         }
         pass.in_flight += 1;
+        let waiting = tool == Tool::Wait;
+        pass.waits += u32::from(waiting);
         Ok(Ticket {
+            waiting,
             desk: Arc::clone(self),
             lease,
             ctx: Arc::clone(&pass.ctx),

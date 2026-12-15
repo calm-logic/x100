@@ -8,6 +8,14 @@ use crate::connection::{Cmd, How};
 use super::{LiveState, Loop};
 
 impl Loop {
+    pub(super) fn inbox_changed(&self, agent: Option<AgentId>) {
+        for ((a, _), live) in &self.pool.live {
+            if live.state == LiveState::Busy && agent.is_none_or(|id| *a == id) {
+                let _ = live.cmds.send(Cmd::Inbox);
+            }
+        }
+    }
+
     pub(super) fn halt(&mut self, agents: Option<&[AgentId]>, ack: oneshot::Sender<()>) {
         let mut ending = Vec::new();
         for ((agent, _), live) in &mut self.pool.live {

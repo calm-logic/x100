@@ -519,10 +519,12 @@ Each item is tagged:
   message from the builder, a comment, a decision on a held action, the end of a merge or a job it scheduled.
   Every client shows a wait as "Waiting on inbox", with its deadline. A waiting agent spends nothing.
 - **v1 (builder, 2026-11-28)** On Claude Code and Codex an agent keeps its session while it waits: what reaches
-  it answers its `wait` inside the same turn, with no new turn, start pack or branch update. A comment from the
-  agent's supervisor or the builder reaches it on its next tool result while it works, as a steer. A stop ends
-  the running turn. **proposed** A wait that has heard nothing for four minutes says so and is called again;
-  after half an hour of nothing the turn ends and the next item starts a new one as before. Stopping a running
+  it answers its `wait` inside the same turn, with no new turn, start pack or branch update. While Codex works,
+  x100 sends a comment from the builder or supervisor on the running task straight into the turn, even during
+  a shell command. This works with a login or an API key. Claude Code gets the steer on its next x100 tool
+  result. A steer leaves the command running and any permission request open. A stop ends the running turn.
+  **proposed** A wait that has heard nothing for four minutes says so and is called again.
+  After half an hour of nothing the turn ends and the next item starts a new one as before. Stopping a running
   turn is owned by the builder's Stop turn (`agents.interrupt_turn`) or task cancellation (`task { cancel }`), never by
   `comment`. An agent that handed its task on can wait in it for the report.
 - **v1** **decided (owner, 2026-11-28; reworded with the inbox wait, 2026-12-01)** A `wait` while something

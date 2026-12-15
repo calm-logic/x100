@@ -8,6 +8,7 @@ use x100_core::codebase::BranchStatus;
 use x100_core::event::ProjectEvent;
 use x100_core::harness::HarnessModel;
 use x100_core::id::{AgentId, TaskId};
+use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, ProjectJob};
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
@@ -214,6 +215,9 @@ impl Loop {
                     }
                     match &event.event {
                         ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what, .. } } => {
+                            if matches!(what, InboxItem::Comment { .. } | InboxItem::Message { .. }) {
+                                self.inbox_changed(Some(*agent));
+                            }
                             self.no_room.remove(agent);
                             self.refused.remove(agent);
                             if !what.is_failure_notice() {
@@ -250,7 +254,10 @@ impl Loop {
                         ProjectEvent::SettingChanged(SettingChange::ReflectEvery(_)) => {
                             self.commit(crate::reflect::schedule_job).await;
                         }
-                        ProjectEvent::Resumed => self.merges(),
+                        ProjectEvent::Resumed => {
+                            self.inbox_changed(None);
+                            self.merges();
+                        }
                         ProjectEvent::SettingChanged(SettingChange::Check(_)) => {
                             self.merges();
                             self.no_room.clear();

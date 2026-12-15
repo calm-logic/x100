@@ -166,13 +166,34 @@ impl Desk {
         }) else {
             return reply;
         };
-        match self
-            .take(&ctx, (agent, lease, turn), task, Take::Steers)
-            .await
-        {
-            Some(Ok(text)) => format!("{reply}\n\n{STEER}\n{text}"),
-            _ => reply,
+        match self.take_steers(&ctx, agent, lease, turn, task).await {
+            Some(text) => format!("{reply}\n\n{text}"),
+            None => reply,
         }
+    }
+
+    pub(crate) async fn take_steers(
+        &self,
+        ctx: &Arc<ProjectCtx>,
+        agent: AgentId,
+        lease: Lease,
+        turn: u32,
+        task: Option<TaskId>,
+    ) -> Option<String> {
+        if self
+            .passes
+            .lock()
+            .expect("desk lock")
+            .get(&lease)
+            .is_none_or(|pass| pass.closed || pass.waits > 0)
+        {
+            return None;
+        }
+        let text = self
+            .take(ctx, (agent, lease, turn), task, Take::Steers)
+            .await?
+            .ok()?;
+        Some(format!("{STEER}\n{text}"))
     }
 
     pub(super) fn closed(&self, lease: Lease) -> bool {
@@ -202,25 +223,7 @@ impl Desk {
         task: Option<TaskId>,
         which: Take,
     ) -> Option<Result<String, ()>> {
-        let pick = move |s: &ProjectState| -> Vec<InboxItemId> {
-            let running = s
-                .lease(lease)
-                .is_some_and(|d| d.state == x100_core::run::LeaseState::Running && d.turns == turn);
-            if !running || s.is_paused() {
-                return Vec::new();
-            }
-            let Some(a) = s.agent(agent) else {
-                return Vec::new();
-            };
-            if which == Take::Everything && !a.inbox.has_waking_item() {
-                return Vec::new();
-            }
-            let waiting = a.inbox.waiting();
-            let wanted = waiting
-                .filter(|i| which == Take::Everything || is_steer(s, agent, a.items.get(i)))
-                .collect();
-            s.taken_in_a_turn(agent, wanted)
-        };
+        let pick = move |s: &ProjectState| which.pick(s, agent, lease, turn);
         let items = ctx.store.log.with_state(pick);
         if items.is_empty() {
             return None;
@@ -323,6 +326,33 @@ enum Take {
     Steers,
 }
 
+impl Take {
+    fn pick(self, s: &ProjectState, agent: AgentId, lease: Lease, turn: u32) -> Vec<InboxItemId> {
+        let Some(d) = s.lease(lease) else {
+            return Vec::new();
+        };
+        if d.state != x100_core::run::LeaseState::Running
+            || d.turns != turn
+            || s.is_paused()
+            || fence(s, lease) != Ok(agent)
+            || s.run(lease.run).is_none_or(|r| !r.is_open())
+        {
+            return Vec::new();
+        }
+        let Some(a) = s.agent(agent) else {
+            return Vec::new();
+        };
+        if self == Take::Everything && !a.inbox.has_waking_item() {
+            return Vec::new();
+        }
+        let waiting = a.inbox.waiting();
+        let wanted = waiting
+            .filter(|i| self == Take::Everything || is_steer(s, agent, d.task, a.items.get(i)))
+            .collect();
+        s.taken_in_a_turn(agent, wanted)
+    }
+}
+
 fn something_is_for_another_turn(s: &ProjectState, agent: AgentId) -> bool {
     let Some(a) = s.agent(agent).filter(|_| !s.is_paused()) else {
         return false;
@@ -331,7 +361,12 @@ fn something_is_for_another_turn(s: &ProjectState, agent: AgentId) -> bool {
     s.taken_in_a_turn(agent, waking.clone()) != waking
 }
 
-fn is_steer(s: &ProjectState, agent: AgentId, item: Option<&InboxItem>) -> bool {
+fn is_steer(
+    s: &ProjectState,
+    agent: AgentId,
+    acting: Option<TaskId>,
+    item: Option<&InboxItem>,
+) -> bool {
     if let Some(InboxItem::Message { message }) = item {
         return s.message(*message).is_some_and(|m| match m.message.route {
             Route::BuilderToAgent { to } => to == agent,
@@ -347,8 +382,12 @@ fn is_steer(s: &ProjectState, agent: AgentId, item: Option<&InboxItem>) -> bool 
     let Target::Task(task) = on else {
         return false;
     };
+    if Some(*task) != acting {
+        return false;
+    }
     let assigned = s
         .task(*task)
+        .filter(|t| !t.state.is_finished())
         .and_then(|t| t.state.assignment())
         .is_some_and(|a| a.assignee == agent);
     if !assigned {
@@ -362,4 +401,108 @@ fn is_steer(s: &ProjectState, agent: AgentId, item: Option<&InboxItem>) -> bool 
                 .find_map(|e| e.comment().filter(|c| c.id == *comment).map(|c| c.by))
         })
         .is_some_and(|by| by == supervisor || by == Party::Builder)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use x100_core::task::Opening;
+    use x100_core::testing::LogBuilder;
+    use x100_core::time::FakeClock;
+
+    #[test]
+    fn only_the_running_tasks_builder_and_supervisor_comments_can_steer_its_turn_once() {
+        let f = x100_core::testing::fernleaf();
+        let lease = f.backend_lease;
+        let start = f
+            .log
+            .iter()
+            .position(|e| {
+                matches!(
+                    &e.event,
+                    ProjectEvent::Lease { lease: l, event: LeaseEvent::TurnStarted { .. } }
+                        if *l == lease
+                )
+            })
+            .unwrap();
+        let mut log = LogBuilder::after(f.log[..=start].to_vec());
+        let turn = log.state().lease(lease).unwrap().turns;
+        let clock = FakeClock::new(log.now());
+        let active = log.state().task(f.api).unwrap();
+        let mut task = active.task.clone();
+        let other = TaskId::from_u128(99999);
+        task.id = other;
+        let opening = Opening::Delegated(active.state.assignment().unwrap().clone());
+        log.push(
+            Actor::Agent(f.tech),
+            ProjectEvent::TaskOpened { task, opening },
+        );
+        for (by, task, text) in [
+            (Party::Builder, other, "different task"),
+            (Party::Agent(f.frontend), f.api, "peer"),
+            (Party::Agent(f.tech), f.api, "supervisor"),
+            (Party::Builder, f.api, "builder"),
+        ] {
+            let (_, _, events) = crate::comments::comment(
+                log.state(),
+                &clock,
+                by,
+                Target::Task(task),
+                text,
+                None,
+                None,
+                &[],
+                &[],
+            )
+            .unwrap();
+            for (by, event) in events {
+                log.push(by, event);
+            }
+        }
+        let waiting: Vec<_> = log
+            .state()
+            .agent(f.backend)
+            .unwrap()
+            .inbox
+            .waiting()
+            .collect();
+        assert_eq!(waiting.len(), 4);
+        let pick = |s: &ProjectState, turn| Take::Steers.pick(s, f.backend, lease, turn);
+        assert!(pick(log.state(), turn + 1).is_empty());
+        assert!(
+            Take::Steers
+                .pick(log.state(), f.tech, lease, turn)
+                .is_empty()
+        );
+        let given = pick(log.state(), turn);
+        assert_eq!(given, waiting[2..]);
+        log.push(
+            Actor::Daemon,
+            ProjectEvent::Lease {
+                lease,
+                event: LeaseEvent::ItemsGiven {
+                    given,
+                    via: x100_core::run::Via::Steer,
+                },
+            },
+        );
+        assert!(pick(log.state(), turn).is_empty());
+        log.push(
+            Actor::Daemon,
+            ProjectEvent::Lease {
+                lease,
+                event: LeaseEvent::TurnEnded,
+            },
+        );
+        assert!(pick(log.state(), turn).is_empty());
+        assert_eq!(
+            log.state()
+                .agent(f.backend)
+                .unwrap()
+                .inbox
+                .waiting()
+                .collect::<Vec<_>>(),
+            waiting
+        );
+    }
 }
