@@ -19,7 +19,13 @@ pub(in crate::fold) struct LeadTurn {
     news: Vec<News>,
     waits: Vec<WaitCall>,
     private: BTreeSet<InboxItemId>,
-    answered: BTreeMap<InboxItemId, MessageId>,
+    answered: BTreeMap<InboxItemId, BTreeSet<MessageId>>,
+    switches: Vec<Switch>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Switch {
+    at: Seq,
     reflecting: bool,
 }
 
@@ -53,12 +59,13 @@ impl LeadTurn {
     pub(super) fn started(&mut self) {
         self.news.clear();
         self.waits.clear();
-        self.reflecting = false;
+        self.switches.clear();
     }
 
     pub(super) fn answered(&mut self, written: Seq, by: MessageId) {
-        let answered = self.news.iter().filter(|n| n.read <= written);
-        self.answered.extend(answered.map(|n| (n.item, by)));
+        for news in self.news.iter().filter(|n| n.read <= written) {
+            self.answered.entry(news.item).or_default().insert(by);
+        }
         self.news.retain(|n| n.read > written);
     }
 
@@ -68,6 +75,24 @@ impl LeadTurn {
             .filter(|n| n.read > written)
             .flat_map(|n| n.builder.iter().copied())
             .collect()
+    }
+
+    fn switched(&mut self, at: Seq, reflecting: bool) {
+        self.switches.push(Switch { at, reflecting });
+    }
+
+    fn reflecting(&self) -> bool {
+        self.switches.last().is_some_and(|s| s.reflecting)
+    }
+
+    fn reflecting_at(&self, written: Seq) -> bool {
+        let mut before = self.switches.iter().rev().filter(|s| s.at <= written);
+        before.next().is_some_and(|s| s.reflecting)
+    }
+
+    fn written(&self, stored: Seq, waits_before: Option<usize>) -> Seq {
+        let wait = waits_before.and_then(|n| self.carried_out().nth(n));
+        wait.map_or(stored, |w| stored.min(w.at))
     }
 
     fn carried_out(&self) -> impl DoubleEndedIterator<Item = &WaitCall> {
@@ -91,8 +116,10 @@ impl ProjectState {
 
     pub fn lead_answers(&self, stored: Seq, waits_before: Option<usize>) -> Option<Seq> {
         let turn = &self.lead_turn;
-        let wait = waits_before.and_then(|n| turn.carried_out().nth(n));
-        let written = wait.map_or(stored, |w| stored.min(w.at));
+        let written = turn.written(stored, waits_before);
+        if turn.reflecting_at(written) {
+            return None;
+        }
         let waited = turn
             .carried_out()
             .filter(|w| w.held == Some(true) && w.at < written)
@@ -104,21 +131,31 @@ impl ProjectState {
             .then_some(written)
     }
 
+    pub fn lead_reflected(&self, stored: Seq, waits_before: Option<usize>) -> bool {
+        let turn = &self.lead_turn;
+        turn.reflecting_at(turn.written(stored, waits_before))
+    }
+
     pub fn lead_says_again(&self, written: Seq, body: &str) -> bool {
         let turn = &self.lead_turn;
         let mut read = turn.news.iter().filter(|n| n.read <= written);
-        let mut said = turn.answered.values().filter_map(|m| self.messages.get(m));
+        let answers = turn.answered.values().flatten();
+        let mut said = answers.filter_map(|m| self.messages.get(m));
         read.all(|n| turn.answered.contains_key(&n.item)) && said.any(|m| m.message.body == body)
     }
 
     pub(super) fn is_of_a_reflection(&self, proposed: &action::Action) -> bool {
-        let names_one = matches!(
+        let agent = proposed.agent;
+        self.reports_a_reflection(proposed)
+            || self.is_lead(agent) && (self.lead_turn.reflecting() || self.only_reflects(agent))
+    }
+
+    fn reports_a_reflection(&self, proposed: &action::Action) -> bool {
+        matches!(
             &proposed.request,
             action::Request::Tool { call: ToolCall::Report { task, .. }, .. }
                 if self.reflection_of(*task).is_some()
-        );
-        let agent = proposed.agent;
-        names_one || self.is_lead(agent) && (self.lead_turn.reflecting || self.only_reflects(agent))
+        )
     }
 
     pub(super) fn lead_proposed(&mut self, at: Seq, proposed: &action::Action) {
@@ -129,6 +166,9 @@ impl ProjectState {
                 ..
             }
         );
+        if self.is_lead(proposed.agent) && self.reports_a_reflection(proposed) {
+            self.lead_turn.switched(at, true);
+        }
         if waits && self.is_lead(proposed.agent) {
             self.lead_turn.waits.push(WaitCall {
                 at,
@@ -177,9 +217,9 @@ impl ProjectState {
             }
         }
         if self.lead_turn.news.len() > before {
-            self.lead_turn.reflecting = false;
+            self.lead_turn.switched(at, false);
         } else if private {
-            self.lead_turn.reflecting = true;
+            self.lead_turn.switched(at, true);
         }
         if let Some(a) = self.agents.get(&agent) {
             self.lead_turn.private.retain(|i| a.items.contains_key(i));

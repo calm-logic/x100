@@ -377,6 +377,9 @@ impl Actor_ {
                         if let Some(exit) = self.take(&control, out, msgs).await {
                             return exit;
                         }
+                        if !handle.has_next() {
+                            self.say_what_waited().await;
+                        }
                     }
                     None => return self.fail(Failure::StreamBroke).await,
                 },

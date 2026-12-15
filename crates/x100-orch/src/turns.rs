@@ -360,14 +360,18 @@ pub(crate) fn lead_said(
     clock: &dyn Clock,
     agent: AgentId,
     run: RunId,
-    block: Block,
+    mut block: Block,
 ) -> Option<(Actor, ProjectEvent)> {
     if !state.is_lead(agent) || is_sent(state, run, &block) {
         return None;
     }
+    let waits_before = block.waits_before;
+    block
+        .words
+        .retain(|w| !state.lead_reflected(w.stored, waits_before));
     let last = block.words.last()?;
     let at = last.at;
-    let after = state.lead_answers(last.stored, block.waits_before)?;
+    let after = state.lead_answers(last.stored, waits_before)?;
     let (items, texts): (Vec<String>, Vec<String>) =
         block.words.into_iter().map(|w| (w.row, w.text)).unzip();
     let body = texts.join("\n\n").trim().to_owned();
@@ -556,10 +560,83 @@ fn nudged(state: &ProjectState, agent: AgentId, given: &[InboxItemId], task: Tas
 mod tests {
     use super::*;
 
+    use x100_core::comment::Target;
+    use x100_core::effort::Effort;
     use x100_core::event::{Envelope, Seq};
+    use x100_core::id::CommentId;
+    use x100_core::run::Via;
+    use x100_core::signal::{Reflection, Trigger};
     use x100_core::task::{Outcome, TaskEvent};
-    use x100_core::testing::fernleaf;
+    use x100_core::testing::{LogBuilder, fernleaf};
     use x100_core::time::FakeClock;
+
+    use crate::connection::Words;
+
+    fn said(b: &LogBuilder, agent: AgentId, run: RunId, rows: &[(&str, Seq)]) -> Option<String> {
+        let words = rows
+            .iter()
+            .map(|(text, stored)| Words {
+                row: (*text).to_owned(),
+                text: (*text).to_owned(),
+                at: b.now(),
+                stored: *stored,
+            })
+            .collect();
+        let block = Block {
+            words,
+            waits_before: None,
+        };
+        let clock = FakeClock::new(b.now());
+        match lead_said(b.state(), &clock, agent, run, block)?.1 {
+            ProjectEvent::MessageSent(m) => Some(m.body),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn prose_about_a_reflection_is_left_out_of_the_answer_to_a_message_that_waits() {
+        let f = fernleaf();
+        let mut b = LogBuilder::after(f.log.clone());
+        let lead = b.state().live_leases().find(|d| d.run.agent == f.lead);
+        let lease = lead.expect("the project lead has a live connection").lease;
+        let task = b.open_delegated(
+            Party::Builder,
+            f.lead,
+            "Reflect",
+            "Look back.",
+            Effort::High,
+        );
+        let reflection = Reflection {
+            task,
+            trigger: Trigger::Builder,
+        };
+        b.push(Actor::Builder, ProjectEvent::ReflectionStarted(reflection));
+        b.turn(lease, 1_000, |_| {});
+        b.builder_says("What colour is the footer?", None);
+        b.turn(lease, 1_000, |b| {
+            let public = b.state().seq().unwrap();
+            let comment = InboxItem::Comment {
+                on: Target::Task(task),
+                comment: CommentId::from_u128(1),
+            };
+            let items = vec![b.deliver(f.lead, comment)];
+            let given = LeaseEvent::ItemsGiven {
+                given: items.clone(),
+                via: Via::Steer,
+            };
+            for event in [given, LeaseEvent::SteerRead { items }] {
+                b.push(Actor::Daemon, ProjectEvent::Lease { lease, event });
+            }
+            let private = b.state().seq().unwrap();
+            let secret = ("PRIVATE", private);
+            assert_eq!(said(b, f.lead, lease.run, &[secret]), None);
+            let both = [("The footer is blue.", public), secret];
+            assert_eq!(
+                said(b, f.lead, lease.run, &both).as_deref(),
+                Some("The footer is blue.")
+            );
+        });
+    }
 
     #[test]
     fn no_progress_failure_report_carries_the_agents_last_output() {

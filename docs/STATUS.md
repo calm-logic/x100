@@ -196,6 +196,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     lead was given up on quotes none of its prose. A `wait` row is paired with the `wait` carried out with the same
     call, so a refused one shifts nothing; a redo repeats none of its answers; a stop reads every line already
     received before the last words. Each has a test that failed without its fix.
+  - Final review (`po1-final-review.md`): prose written after the lead turns to a reflection never answers a message
+    that was waiting; recovery does not take a refused `wait` for the same call made again; a redo repeats none of
+    the answers before the last one; a stop is acknowledged only once the closing text is read. The tests for these
+    were written without a build and had not been run by the builder when committed.
   - `x100d/tests/waiting.rs` had a race: a project lead woken for the second SPEND could be without room before the
     next message was sent, which makes two cards. 26388daf fails the same way, 5 of 5, with 400 ms added before that
     message. The test now waits for both answers, and passed 40 of 40.
