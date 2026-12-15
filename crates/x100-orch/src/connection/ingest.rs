@@ -155,8 +155,10 @@ impl Actor_ {
         let (agent, lease) = (self.agent, self.lease);
         let turn = self.turns;
         let thread = ThreadKey::run(agent, lease.run).to_string();
-        let raw = confirmed_text.to_owned();
-        let redacted = self.shared.redactor.redact_str(confirmed_text);
+        let arrived = serde_json::from_str::<serde_json::Value>(confirmed_text).ok();
+        let arrived = arrived.as_ref().and_then(|v| v.get("arrived")?.as_str());
+        let raw = arrived.unwrap_or(confirmed_text).to_owned();
+        let redacted = self.shared.redactor.redact_str(&raw);
         let ctx = Arc::clone(&self.ctx);
         let confirmed = blocking(move || -> x100_store::Result<()> {
             let read: Vec<Vec<InboxItemId>> = ctx

@@ -328,6 +328,10 @@ fn run_sends_keep_their_recipient_and_revision_when_views_disappear() {
     assert_eq!(app.run_draft(), "To the earlier assignment");
 
     app.open_tab(Open::Run(subagent));
+    assert_eq!(app.run_draft(), "");
+    click(&mut app.vcx, "thread-input");
+    app.vcx.simulate_input("Separate child draft");
+    app.open_tab(Open::Run(old.clone()));
     assert_eq!(app.run_draft(), "To the earlier assignment");
     app.submit();
     let earlier = app.request();
@@ -485,9 +489,76 @@ fn the_lead_run_focuses_chat_each_time_it_opens_and_answers_the_open_question() 
     click(&mut app.vcx, "thread-input");
     app.vcx.simulate_input("A comment for the task");
     app.vcx.simulate_keystrokes("enter");
+    assert!(
+        app.run_view().read_with(&app.vcx, |v, cx| v.is_sending(cx)),
+        "task send did not start, draft {:?}",
+        app.run_draft()
+    );
     let comment = app.request();
     assert_task_message(&comment, task, "A comment for the task");
     comment.reply(posted());
+    app.wait_for_send();
+}
+
+#[test]
+fn a_native_child_of_lead_addresses_its_parent_and_keeps_the_question() {
+    let f = fernleaf();
+    let at = f
+        .log
+        .iter()
+        .position(|e| matches!(&e.event, ProjectEvent::MessageSent(m) if m.id == f.question))
+        .unwrap();
+    let state = ProjectState::fold(&f.log[..=at]).unwrap();
+    let key = ThreadKey::run(f.lead, state.latest_run(f.lead).unwrap().run.id);
+    let mut app = App::open(&state);
+    app.open_tab(Open::Run(key.child("toolu_sub")));
+    click(&mut app.vcx, "thread-input");
+    app.vcx.simulate_input("Forest");
+    app.submit();
+    let request = app.request();
+    assert!(
+        matches!(&request.call, Call::SendChat(p) if p.body == "free-form: Forest" && p.in_reply_to == Some(f.question))
+    );
+    request.reply(x100_proto::ChatSent {
+        message: MessageId::from_u128(7),
+        granted: vec![],
+    });
+    app.wait_for_send();
+}
+
+#[test]
+fn the_workers_model_goes_only_to_that_agent() {
+    let f = fernleaf();
+    let state = ProjectState::fold(&f.log).unwrap();
+    let mut app = App::open(&state);
+    app.open_tab(Open::Run(ThreadKey::run(f.backend, f.backend_lease.run)));
+    click(&mut app.vcx, "run-model-picker");
+    assert!(bounds(&mut app.vcx, "model-fix-subagents").is_none());
+    click(&mut app.vcx, "model-option-gpt-codex");
+    app.vcx.simulate_keystrokes("escape");
+    click(&mut app.vcx, "thread-input");
+    app.vcx.simulate_input("Check this endpoint");
+    app.submit();
+    let request = app.request();
+    assert!(
+        matches!(&request.call, Call::SteerAgent(s)
+        if s.agent == f.backend && s.pick.as_ref().is_some_and(|pick|
+        !pick.fix_subagents && pick.model.as_ref().is_some_and(|m| m.0 == "gpt-codex"))),
+        "{:?}",
+        request.call
+    );
+    request.reply(json!({}));
+    app.wait_for_send();
+    app.open_tab(Open::Run(ThreadKey::run(
+        f.tech,
+        state.latest_run(f.tech).unwrap().run.id,
+    )));
+    click(&mut app.vcx, "thread-input");
+    app.vcx.simulate_input("Hello Tech");
+    app.submit();
+    let request = app.request();
+    assert!(matches!(&request.call, Call::SteerAgent(s) if s.agent == f.tech && s.pick.is_none()));
+    request.reply(json!({}));
     app.wait_for_send();
 }
 
@@ -513,8 +584,11 @@ fn composition_survives_the_other_view_acknowledging_a_send_and_commits_on_unmar
     assert!(matches!(&earlier.call, Call::SteerAgent(s)
         if s.body == "Hello " && s.agent == f.backend));
 
+    let child_view = app.run_view();
     app.open_tab(Open::Run(key));
+    assert_eq!(app.run_draft(), "");
     click(&mut app.vcx, "thread-input");
+    app.vcx.simulate_input("Hello ");
     app.vcx.simulate_keystrokes("end");
     let run = app.run_view();
     let input = run.read_with(&app.vcx, |run, _| run.input().clone());
@@ -530,7 +604,15 @@ fn composition_survives_the_other_view_acknowledging_a_send_and_commits_on_unmar
     });
     assert_eq!(app.run_draft(), "Hello 漢");
     earlier.reply(json!({}));
-    app.wait_for_send();
+    pump_until(
+        &mut app.vcx,
+        "the child's acknowledged draft clears",
+        |vcx| {
+            child_view.read_with(vcx, |run, cx| {
+                !run.is_sending(cx) && run.draft(cx).is_empty()
+            })
+        },
+    );
 
     app.vcx.simulate_keystrokes("enter");
     click(&mut app.vcx, "thread-send");

@@ -270,9 +270,11 @@ fn product(o: &Open) -> (AgentId, x100_core::id::TaskId) {
     (id, task)
 }
 
-fn type_and_send(o: &mut Open, text: &str) {
+fn type_and_send(o: &mut Open, text: &str, tip: &str) {
     click(&mut o.vcx, "thread-input");
     o.vcx.simulate_input(text);
+    pump(&mut o.vcx);
+    icon_with_tip(&mut o.vcx, "thread-send", tip);
     o.vcx.simulate_keystrokes("enter");
     pump(&mut o.vcx);
 }
@@ -324,8 +326,7 @@ fn a_workers_page_is_its_header_over_its_thread_with_its_task_linked_and_sends_t
     );
     assert_eq!(o.open_agent(agent).entity_id(), page.entity_id());
 
-    icon_with_tip(&mut o.vcx, "thread-send", "Send to agent");
-    type_and_send(&mut o, "Check the new copy.");
+    type_and_send(&mut o, "Check the new copy.", "Send to agent");
     let want = "Check the new copy.";
     let (client, project) = (o.client.clone(), o.project);
     pump_until(&mut o.vcx, "the daemon has the steering message", |_| {
@@ -347,6 +348,15 @@ fn a_workers_page_is_its_header_over_its_thread_with_its_task_linked_and_sends_t
             })
         },
     );
+    let messages = pane.read_with(&o.vcx, |pane, cx| pane.items_shown(cx));
+    assert_eq!(
+        messages
+            .iter()
+            .filter(|i| i.kind == "message" && i.text == want)
+            .count(),
+        1,
+        "{messages:?}"
+    );
     let delivered = o
         .run
         .rt
@@ -363,8 +373,11 @@ fn a_workers_page_is_its_header_over_its_thread_with_its_task_linked_and_sends_t
     assert_eq!(page.read_with(&o.vcx, |run, cx| run.draft(cx)), "");
 
     click(&mut o.vcx, "message-target");
-    icon_with_tip(&mut o.vcx, "thread-send", "Comment on this run's task");
-    type_and_send(&mut o, "Is the audience named?");
+    type_and_send(
+        &mut o,
+        "Is the audience named?",
+        "Comment on this run's task",
+    );
     o.follow(tabs::Open::Task(task));
     let thread = o.view::<ThreadView>();
     pump_until(&mut o.vcx, "the comment is on the task's thread", |vcx| {

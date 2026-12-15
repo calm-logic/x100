@@ -69,7 +69,10 @@ fn children(
                 .or_else(|| i.kind.clone())
                 .unwrap_or_else(|| "Subagent".into()),
             detail: i.model.clone().unwrap_or_default(),
-            active: tv::live(i),
+            active: tv::live(i)
+                && infos
+                    .iter()
+                    .any(|owner| owner.key == i.key.parent() && tv::live(owner)),
         });
     managed.chain(native).collect()
 }
@@ -89,11 +92,16 @@ impl ThreadPane {
     fn child_row(&self, child: Child, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let key = child.key;
         let id = format!("open-subagent-{key}");
-        let name = if child.detail.is_empty() {
+        let name = if child.detail.is_empty() || child.detail == child.name {
             child.name
         } else {
             format!("{} · {}", child.name, child.detail)
         };
+        let open = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            this.dismiss_menu(window, cx);
+            cx.emit(Open::Run(key.clone()));
+        };
+        let press = open.clone();
         widgets::reachable(widgets::tipped(
             widgets::clickable(id.clone()),
             name.clone().into(),
@@ -122,9 +130,17 @@ impl ThreadPane {
                 .text_ellipsis()
                 .child(name),
         )
-        .on_click(cx.listener(move |this, _, window, cx| {
-            this.dismiss_menu(window, cx);
-            cx.emit(Open::Run(key.clone()));
+        .on_mouse_down(
+            gpui::MouseButton::Left,
+            cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                press(this, window, cx);
+            }),
+        )
+        .on_click(cx.listener(move |this, event, window, cx| {
+            if !matches!(event, gpui::ClickEvent::Mouse(_)) {
+                open(this, window, cx);
+            }
         }))
     }
 

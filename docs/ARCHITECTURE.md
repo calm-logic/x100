@@ -845,7 +845,7 @@ project, so a run can be held to one model.
   clears it. The project lead's pick and Fix subagents can only be set through `chat.send`. While Fix subagents
   or a task's model list governs the work, the saved local pick stays dormant and a new nonempty pick is refused.
   An allowed installed harness must offer the requested model and effort together within the project's range
-  and meeting the task's minimum. A running turn keeps its lease. The next route or handoff checks the
+  and meeting the minimum of each open assignment that relies on this pick. A running turn keeps its lease. The next route or handoff checks the
   constraints again, without the lead's effort exception. If the pick no longer fits, the turn waits.
 - **A task's list of models.** A delegator hands a task on with `delegate` `models`, an ordered list of model and
   effort pairs, one per harness it wants used, each optionally naming the harness (the account). The list is
@@ -1710,7 +1710,8 @@ It renders one input with `pack::turn_input`, records the redacted run-thread ro
 Only a turn start or a wait can prepare the worktree or switch the task. Only the winner sends the text
 after "STEER (act on this now):". An RPC acknowledgement alone confirms nothing. If Codex explicitly
 rejects a request, its request id identifies the exact inbox items and turn. The desk can put that unread
-row's redacted text on one x100 tool result in the same turn, after checking eligibility again. This writes
+row's redacted text on one x100 tool result in the same turn, after checking eligibility again. A held
+wait carries this text in its `arrived` field. Confirmation reads that field after JSON decoding. This writes
 no second delivery and sends no further native request. An uncertain outcome leaves the steer unread for
 normal turn recovery. Each item given inside a turn has its kind in its `Delivered`,
 as a turn's first items do, so a count of turns started and one of items handled inside a turn read the same
@@ -4996,8 +4997,14 @@ Neither interface holds logic of its own beyond drawing and input.
   - `Item::Run` holds a `ThreadKey`, so each run, and each subagent a harness started inside one (`ThreadKey::call`),
     has a tab of its own, and `Open::Run` is how any view opens one. A subagent's title comes from its pane's header
     (`MainPanel::name_from_views`), since the fold does not hold it: until its tab is first shown after a restart it
-    reads "Subagent of" and its run's name. Unsent messages are kept per run in `agents::Drafts`, outside the views,
-    so they outlive a closed tab, and the tabs of one run and its subagents share one. `Open::Agent` opens the
+    reads "Subagent of" and its run's name. On restore the daemon's thread list checks saved child keys.
+    `agents::Drafts` holds a `Composer` per exact thread in the project, so a draft outlives a closed tab.
+    Lead and run tabs render `chat::conversation` around the same `ThreadPane` and `Composer` types.
+    The sticky task link and activity row sit outside the scrolling list. The subagent menu follows the
+    run's parent links and the harness's thread list. A native child's composer addresses its parent.
+    A child of Lead observes the existing question dock without moving the draft in Lead chat.
+    `MessageRecord.delivered` gives the first run and event sequence that received a direct builder message.
+    The client inserts its bubble once and keeps the diagnostic input in the work group. `Open::Agent` opens the
     agent's latest run, and shows Tasks when it has none. The `lead-run` icon follows it for the project lead.
   - Tasks is the core tab shown at first, and the one shown when the shown core tab is hidden.
   - A core tab's view is made when it is first shown and kept when the tab closes. An item's view is dropped with its

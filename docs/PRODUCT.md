@@ -447,15 +447,24 @@ Each item is tagged:
   - A tab holds one exact thread: one run, or one subagent a harness started inside a run. Any number can be open.
     Opening one that is open already shows its tab. A run's tab is named by its task's title ("Review of T-4" for a
     review run; **proposed (K6b)** "Lead" for the project lead's own run).
-  - The thread is under a single line that names the run, links its task and gives its model and state. There are no
-    faces, and no Skills or Events panes. The run's raw terminal is offered only for a run that has one.
+  - **Decided by the owner, 2026-12-15.** Lead and subagent panes share the conversation and composer.
+    When the thread has a task, a one-line strip below the header opens that task. It stays in place as messages
+    scroll. A task-bound run keeps its link even when finished. Lead shows its current assignment while it works.
+  - The number beside the agent icon at the right of the activity row counts direct subagents, including the
+    ones that finished. Click for active subagents, then See more for earlier ones. Each opens in its own tab.
+    Lead chat covers the lead's work runs. An individual run shows only its own children.
+  - The header names the agent and gives its model and state. A parent arrow returns from a harness subagent
+    to the run that started it. The raw terminal is offered only for a run that has one.
   - **proposed** A link to an agent that has no run yet shows Tasks. Escape leaves a run's tab open.
 - **v1** **decided (owner, 2026-12-05; plan of record section 19.2; owner, 2026-12-10)** In the terminal interface
   the Agents tab is execution and the Tasks tab is planning. The Agents tab is the lineage of runs as a tree that
   starts at the project lead, expanded at first. Each node is a run, under the run that delegated it, named as a
   run's tab is in the app, with its state as a word and a dot. A node with runs under it folds and unfolds, and
   stays as it was left until the program closes. In both, a task's row in the Tasks tab opens the task.
-- **v1 (UI3)** A run's message draft and destination stay together when switching tabs or closing the run.
+- **v1 (UI3)** Each thread keeps its own draft, files and destination when switching or closing tabs.
+  A subagent created inside a harness has no separate x100 inbox. Its composer says “To parent” and sends
+  to the agent that started it. When that parent is Lead the same question and answer rules apply.
+  Direct messages to workers appear with their files in the thread that receives them.
   A message to the run's task goes to the task named by that run, including an earlier run. A send in progress
   can finish after the run closes. A successful send clears the draft and preserves edits made during the send.
   A failed send leaves the draft and its destination available for retry. The target switch names the agent or
@@ -551,7 +560,7 @@ Each item is tagged:
   it answers its `wait` inside the same turn, with no new turn, start pack or branch update. While Codex works,
   x100 sends a comment from the builder or supervisor on the running task straight into the turn, even during
   a shell command. This works with a login or an API key. Claude Code gets the steer on its next x100 tool
-  result. If Codex refuses a steer, x100 can give it on the next x100 tool result in that turn. Steering
+  result. If Codex refuses a steer, x100 can give it on the next x100 tool result, including a held wait. Steering
   leaves the command, its worktree and any permission request alone. A stop ends the running turn.
   **proposed** A wait that has heard nothing for four minutes says so and is called again.
   After half an hour of nothing the turn ends and the next item starts a new one as before. Stopping a running

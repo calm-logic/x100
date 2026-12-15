@@ -71,8 +71,49 @@ impl MainPanel {
         let Some(gone) = gone else { return };
         self.unchecked = false;
         self.strip.drop_items(|item| gone.contains(item));
+        self.check_children(cx);
         self.check_files(cx);
         self.settle(cx);
+    }
+
+    fn check_children(&self, cx: &mut Context<Self>) {
+        let project = self.project;
+        let mut children = HashMap::new();
+        for (id, item) in self.strip.items() {
+            if let Item::Run(key) = item
+                && key.is_child()
+            {
+                children
+                    .entry(key.agent)
+                    .or_insert_with(Vec::new)
+                    .push((id, key.clone()));
+            }
+        }
+        for (agent, saved) in children {
+            let client = self.session.read(cx).client().clone();
+            cx.spawn(async move |this, cx| {
+                let Ok(list) = client
+                    .request(x100_proto::ListThreads {
+                        project,
+                        agent: Some(agent),
+                        task: None,
+                    })
+                    .await
+                else {
+                    return;
+                };
+                let _ = this.update(cx, |this, cx| {
+                    for (id, key) in saved {
+                        if this.strip.item(id) == Some(&Item::Run(key.clone()))
+                            && !list.threads.iter().any(|info| info.key == key)
+                        {
+                            this.close(id, cx);
+                        }
+                    }
+                });
+            })
+            .detach();
+        }
     }
 
     fn check_files(&self, cx: &mut Context<Self>) {

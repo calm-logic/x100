@@ -36,6 +36,7 @@ impl RunView {
         project: ProjectId,
         key: ThreadKey,
         drafts: Entity<Drafts>,
+        dock: Option<Entity<crate::dock::Dock>>,
         cx: &mut Context<Self>,
     ) -> Self {
         let pane = cx.new(|cx| ThreadPane::run(session.clone(), project, key.clone(), cx));
@@ -44,7 +45,14 @@ impl RunView {
                 .0
                 .entry(key.clone())
                 .or_insert_with(|| {
-                    cx.new(|cx| Composer::for_run(session.clone(), project, key.clone(), cx))
+                    cx.new(|cx| {
+                        let mut composer =
+                            Composer::for_run(session.clone(), project, key.clone(), cx);
+                        if let Some(dock) = dock {
+                            composer.follow(&dock, cx);
+                        }
+                        composer
+                    })
                 })
                 .clone()
         });
@@ -129,7 +137,7 @@ impl RunView {
 impl Render for RunView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let lead = self.is_lead(cx);
-        let focus_lead = (lead == Some(true)).then(|| {
+        let focus_lead = (lead == Some(true) && !self.key.is_child()).then(|| {
             div().px(px(14.)).py(px(6.)).child(
                 widgets::reachable(widgets::icon_button(
                     "focus-lead-composer",
@@ -145,7 +153,7 @@ impl Render for RunView {
                 .child(drawn(CHAT, 16.)),
             )
         });
-        let show_input = lead == Some(false) || self.task(cx).is_some();
+        let show_input = self.key.is_child() || lead == Some(false) || self.task(cx).is_some();
         crate::chat::conversation(
             self.pane.clone(),
             None,

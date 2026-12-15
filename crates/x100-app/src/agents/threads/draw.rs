@@ -44,14 +44,12 @@ impl ThreadPane {
         let partial = header.as_ref().and_then(|h| h.partial.clone());
         let title = if chat {
             "Lead".to_owned()
+        } else if key.as_ref().is_some_and(|k| k.is_child()) {
+            header.as_ref()?.title.clone()
         } else {
-            if key.as_ref().is_some_and(|k| k.is_child()) {
-                header.as_ref()?.title.clone()
-            } else {
-                self.session
-                    .read(cx)
-                    .project(self.project, |p, _| p.name_of(self.agent()))?
-            }
+            self.session
+                .read(cx)
+                .project(self.project, |p, _| p.name_of(self.agent()))?
         };
         let orb =
             chat.then(|| Status::lead_orb(self.session.read(cx), self.project, header.as_ref()));
@@ -68,6 +66,18 @@ impl ThreadPane {
             .border_color(theme::line())
             .text_size(px(theme::SMALL))
             .whitespace_nowrap()
+            .when_some(key.filter(|k| k.is_child()), |row, child| {
+                row.child(
+                    widgets::reachable(widgets::icon_button(
+                        "parent-thread",
+                        "Open parent thread",
+                        false,
+                    ))
+                    .debug_selector(|| "thread-crumb-0".into())
+                    .child(icons::drawn(icons::UP, 14.))
+                    .on_click(cx.listener(move |_, _, _, cx| cx.emit(Open::Run(child.parent())))),
+                )
+            })
             .child(
                 div()
                     .debug_selector(|| "thread-title".into())
@@ -104,13 +114,17 @@ impl ThreadPane {
             .children(orb)
             .when(raw, |d| {
                 d.child(
-                    widgets::icon_button("raw-terminal", "Raw terminal", raw_on)
-                        .debug_selector(|| "raw-terminal".into())
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let on = !this.raw_on;
-                            this.set_raw(on, cx);
-                        }))
-                        .child(crate::chat::icons::drawn(icons::TERMINAL, 15.)),
+                    widgets::reachable(widgets::icon_button(
+                        "raw-terminal",
+                        "Raw terminal",
+                        raw_on,
+                    ))
+                    .debug_selector(|| "raw-terminal".into())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let on = !this.raw_on;
+                        this.set_raw(on, cx);
+                    }))
+                    .child(crate::chat::icons::drawn(icons::TERMINAL, 15.)),
                 )
             });
         Some(
@@ -136,15 +150,22 @@ impl ThreadPane {
     fn task_strip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let key = self.shown_key(cx)?;
         let (task, code, title) = self.session.read(cx).project(self.project, |p, _| {
-            let task = self
-                .controller
-                .info(&key)
-                .and_then(|i| i.task)
-                .or_else(|| p.run(key.run)?.run.task)
-                .or_else(|| {
-                    let lease = p.lease(p.run(key.run)?.latest()?)?;
-                    lease.state.is_live().then_some(lease.task).flatten()
-                })?;
+            let run = p.run(key.run)?;
+            let task = if key.is_child() {
+                self.controller.info(&key)?.task.or(run.run.task)?
+            } else if let Some(task) = run.run.task {
+                task
+            } else {
+                let agent = p.agent(key.agent)?;
+                let lease = p.lease(run.latest()?)?;
+                if !lease.state.is_live() {
+                    return None;
+                }
+                lease
+                    .task
+                    .filter(|task| agent.open_tasks.contains(task))
+                    .or_else(|| agent.open_tasks.last().copied())?
+            };
             let title = p.task(task)?.task.title.clone();
             let code =
                 x100_client::roadmap::task_code(*x100_client::roadmap::task_numbers(p).get(&task)?);
@@ -179,77 +200,6 @@ impl ThreadPane {
             .child(icons::drawn(icons::OPEN, 13.))
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(Open::Task(task))))
             .into_any_element(),
-        )
-    }
-
-    fn crumbs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        self.controller.child()?;
-        let trail = self.trail(cx);
-        let names: Vec<String> = self
-            .session
-            .read(cx)
-            .project(self.project, |p, _| {
-                trail
-                    .iter()
-                    .map(|k| match self.controller.info(k) {
-                        Some(i) if k.is_child() => {
-                            let what = tv::one_line(
-                                i.description
-                                    .as_deref()
-                                    .or(i.kind.as_deref())
-                                    .unwrap_or("Subagent"),
-                                60,
-                            );
-                            format!("Subagent · {what}")
-                        }
-                        Some(i) => {
-                            format!("Run {}", tv::number(p, &i.key, self.controller.infos()))
-                        }
-                        None => "Thread".into(),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let last = names.len() - 1;
-        Some(
-            div()
-                .debug_selector(|| "thread-crumbs".into())
-                .flex_none()
-                .w_full()
-                .flex()
-                .items_center()
-                .gap(px(4.))
-                .px(px(12.))
-                .py(px(6.))
-                .text_size(px(theme::SMALL))
-                .text_color(theme::dim())
-                .children(names.into_iter().zip(trail).enumerate().flat_map(
-                    move |(i, (name, key))| {
-                        let sep = (i > 0).then(|| div().child("\u{203a}").into_any_element());
-                        let crumb = if i == last {
-                            div()
-                                .px(px(6.))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(theme::text())
-                                .child(select::label(name))
-                                .into_any_element()
-                        } else {
-                            widgets::clickable(("thread-crumb", i))
-                                .debug_selector(move || format!("thread-crumb-{i}"))
-                                .px(px(6.))
-                                .py(px(3.))
-                                .rounded(px(6.))
-                                .text_color(theme::link())
-                                .on_click(cx.listener(move |_, _, _, cx| {
-                                    cx.emit(Open::Run(key.clone()));
-                                }))
-                                .child(select::label(name))
-                                .into_any_element()
-                        };
-                        sep.into_iter().chain(Some(crumb))
-                    },
-                ))
-                .into_any_element(),
         )
     }
 
@@ -940,7 +890,6 @@ impl Render for ThreadPane {
                     .map(|error| div().child(format!("Could not load earlier turns: {error}"))),
             )
             .children(self.task_strip(cx))
-            .children(self.crumbs(cx))
             .child(body)
             .children(self.activity(window, cx))
     }

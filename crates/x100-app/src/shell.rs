@@ -483,8 +483,12 @@ impl Render for Shell {
             let views = self.projects.entry(project).or_insert_with(|| {
                 let main = cx.new(|cx| MainPanel::new(session.clone(), project, cx));
                 let shown = main.downgrade();
+                let chat = cx.new(|cx| ChatView::new(session, project, shown, window, cx));
+                main.update(cx, |m, cx| {
+                    m.lead_dock = Some(chat.read(cx).dock().downgrade())
+                });
                 ProjectViews {
-                    chat: cx.new(|cx| ChatView::new(session, project, shown, window, cx)),
+                    chat,
                     _main: cx.subscribe(&main, move |this, _, _: &crate::tabs::Opened, cx| {
                         this.reveal_main(project, cx);
                     }),

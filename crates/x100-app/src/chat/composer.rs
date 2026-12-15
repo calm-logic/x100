@@ -192,30 +192,33 @@ impl Composer {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut composer = Self::new(session, project, cx);
-        let (name, task) = composer
-            .session
-            .read(cx)
-            .project(project, |p, _| {
-                let task = p
-                    .run(key.run)
-                    .filter(|_| p.is_lead(key.agent))
-                    .and_then(|r| r.run.task);
-                (p.name_of(key.agent), task)
-            })
-            .unwrap_or_else(|| ("agent".into(), None));
-        let placeholder = if task.is_some() {
+        composer.run = Some(key);
+        composer
+    }
+
+    fn bind_run(&mut self, cx: &mut Context<Self>) {
+        let Some(key) = &self.run else { return };
+        let Some((agent, task)) = self.session.read(cx).project(self.project, |p, _| {
+            let task = p
+                .run(key.run)
+                .filter(|_| !key.is_child() && p.is_lead(key.agent))
+                .and_then(|r| r.run.task);
+            (p.name_of(key.agent), task)
+        }) else {
+            return;
+        };
+        if let Some(task) = task {
+            self.task = Some(task);
+        }
+        let placeholder: String = if self.task.is_some() {
             "Comment on this task".into()
         } else if key.is_child() {
-            format!("Write to parent agent {name}")
+            format!("Write to parent agent {agent}")
         } else {
-            format!("Write to {name}")
+            format!("Write to {agent}")
         };
-        composer
-            .input
+        self.input
             .update(cx, |input, cx| input.set_placeholder(placeholder, cx));
-        composer.run = Some(key);
-        composer.task = task;
-        composer
     }
 
     pub(crate) fn input(&self) -> &Entity<TextInput> {
@@ -265,16 +268,6 @@ impl Composer {
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.task = this.task.is_none().then_some(task);
                 this.destination_revision += 1;
-                this.input.update(cx, |input, cx| {
-                    input.set_placeholder(
-                        if this.task.is_some() {
-                            "Comment on this task".into()
-                        } else {
-                            format!("Write to {agent}")
-                        },
-                        cx,
-                    )
-                });
                 this.focus(window, cx);
                 cx.notify();
             })),
@@ -379,10 +372,18 @@ impl Composer {
             .session
             .read(cx)
             .project(project, |p, _| {
-                if self.run.is_some() {
-                    return None;
+                let project_pick = p.project()?.chat_pick.as_ref();
+                let Some(key) = self.run.as_ref().filter(|_| self.dock.is_none()) else {
+                    return project_pick.cloned();
+                };
+                if let Some(model) = project_pick.and_then(|pick| pick.fixed_model()) {
+                    return Some(x100_core::message::ChatPick {
+                        model: Some(model.clone()),
+                        effort: None,
+                        fix_subagents: true,
+                    });
                 }
-                p.project().and_then(|p| p.chat_pick.clone())
+                p.agent_pick(key.agent).cloned()
             })
             .unwrap_or_default();
         if self.daemon_pick.as_ref() != Some(&pick) {
@@ -412,7 +413,7 @@ impl Composer {
             (self.session.clone(), Some(self.project), self.model.clone());
         let picker = cx.new(|cx| {
             let mut picker = ModelPicker::new(session, project, current, cx);
-            picker.project_wide = self.run.is_none();
+            picker.project_wide = self.dock.is_some();
             picker
         });
         picker.update(cx, |p, cx| p.focus_search(window, cx));
@@ -786,7 +787,7 @@ impl Composer {
             .session
             .read(cx)
             .project(self.project, |p, _| {
-                if let Some(key) = &self.run {
+                if let Some(key) = self.run.as_ref().filter(|_| self.dock.is_none()) {
                     let valid = p.run(key.run).is_some_and(|r| {
                         r.run.agent == key.agent
                             && self.task.is_none_or(|task| {
@@ -822,7 +823,16 @@ impl Composer {
             fix_subagents: chosen.fix_subagents,
         };
         let project = self.project;
-        let agent = self.run.as_ref().map(|key| key.agent);
+        let agent = self
+            .run
+            .as_ref()
+            .filter(|_| self.dock.is_none())
+            .map(|key| key.agent);
+        let changed = !self.model.fix_subagents
+            && self
+                .daemon_pick
+                .as_ref()
+                .is_some_and(|old| *old != pick.clone().normalized());
         let task = self.task;
         let destination_revision = self.destination_revision;
         self.sending = true;
@@ -838,7 +848,11 @@ impl Composer {
                     .comment(project, x100_core::comment::Target::Task(task), body, None)
                     .await
                     .map(drop),
-                (Some(agent), _) => client.steer(project, agent, body, files).await,
+                (Some(agent), _) => {
+                    client
+                        .steer_with(project, agent, body, files, changed.then_some(pick))
+                        .await
+                }
                 _ => client
                     .send_chat_with(project, body, files, reply, Some(pick))
                     .await
@@ -1047,6 +1061,7 @@ impl Render for Composer {
                 .unwrap_or(true);
         let short = super::short_chat(window);
         let gap = px(if short { 4. } else { 8. });
+        self.bind_run(cx);
         self.follow_pick(cx);
         let target = self.target_line(short, cx);
         let answers = matches!(self.aim, Some(Aim::Answer(_)));
@@ -1058,10 +1073,13 @@ impl Render for Composer {
         let catalog = read_catalog(&self.session, Some(self.project), cx);
         let active_model = catalog.sanitize(&self.model);
         let model_label = trigger_label(&active_model, &catalog);
+        let locked = self.dock.is_none() && self.model.fix_subagents;
+        if locked {
+            self.model_picker = None;
+        }
         let model_open = self.model_picker.is_some();
         let trigger = Rc::new(Cell::new(Bounds::<Pixels>::default()));
-        let can_send = run
-            || !self.input.read(cx).text().trim().is_empty()
+        let can_send = !self.input.read(cx).text().trim().is_empty()
             || !self.attachments.is_empty()
             || self.sending;
         let draft = div()
@@ -1130,7 +1148,14 @@ impl Render for Composer {
             });
         let input = div()
             .id("composer-input")
-            .debug_selector(|| "composer-input".into())
+            .debug_selector(move || {
+                if run {
+                    "run-composer"
+                } else {
+                    "composer-input"
+                }
+                .into()
+            })
             .relative()
             .min_h_0()
             .flex()
@@ -1248,12 +1273,30 @@ impl Render for Composer {
                             .map(|d| widgets::reachable(widgets::tipped(d, "Attach files".into())))
                             .child(icons::plus(16.)),
                     )
+                    .when(
+                        self.run.as_ref().is_some_and(|key| key.is_child()) && self.task.is_none(),
+                        |d| {
+                            d.child(
+                                div()
+                                    .text_size(px(theme::TINY))
+                                    .text_color(theme::muted())
+                                    .child("To parent"),
+                            )
+                        },
+                    )
                     .children(self.recipient(cx))
                     .child(div().flex_1())
                     .when(self.task.is_none(), |row| {
                         row.child(
                             super::model_picker::model_button("model-picker", model_open)
-                                .debug_selector(|| "model-picker".into())
+                                .debug_selector(move || {
+                                    if run {
+                                        "run-model-picker"
+                                    } else {
+                                        "model-picker"
+                                    }
+                                    .into()
+                                })
                                 .min_w_0()
                                 .max_w(px(210.))
                                 .h(px(28.))
@@ -1272,12 +1315,22 @@ impl Render for Composer {
                                 .flex()
                                 .items_center()
                                 .gap(px(6.))
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.toggle_model_picker(window, cx)
-                                }))
+                                .when(!locked, |d| {
+                                    d.on_click(cx.listener(|this, _, window, cx| {
+                                        this.toggle_model_picker(window, cx)
+                                    }))
+                                })
                                 .map(|d| {
-                                    let tip = model_label.clone().into();
-                                    widgets::reachable(widgets::tipped(d, tip))
+                                    if locked {
+                                        return widgets::tipped(
+                                            d.cursor_default(),
+                                            format!("{model_label} · Fixed in Lead chat").into(),
+                                        );
+                                    }
+                                    widgets::reachable(widgets::tipped(
+                                        d,
+                                        model_label.clone().into(),
+                                    ))
                                 })
                                 .child(trigger_icon(&active_model, &catalog))
                                 .child(
@@ -1290,7 +1343,9 @@ impl Render for Composer {
                                         .text_size(px(theme::TINY))
                                         .child(model_label),
                                 )
-                                .child(div().flex_none().text_size(px(10.)).child("▾")),
+                                .when(!locked, |d| {
+                                    d.child(div().flex_none().text_size(px(10.)).child("▾"))
+                                }),
                         )
                     })
                     .when(can_send, |d| {
@@ -1298,6 +1353,8 @@ impl Render for Composer {
                             if run { "thread-send" } else { "send" },
                             if self.task.is_some() {
                                 "Comment on this run's task"
+                            } else if self.run.as_ref().is_some_and(|key| key.is_child()) {
+                                "Send to the parent agent"
                             } else if run {
                                 "Send to agent"
                             } else if answers {

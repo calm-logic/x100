@@ -100,11 +100,25 @@ impl MainPanel {
             }
             Item::Run(key) => {
                 let drafts = self.drafts.clone();
-                let view = cx.new(|cx| RunView::new(session, project, key, drafts, cx));
+                let child = key.is_child();
+                let dock = self
+                    .lead_dock
+                    .as_ref()
+                    .filter(|_| child && self.lead == Some(key.agent))
+                    .and_then(|d| d.upgrade());
+                let view = cx.new(|cx| RunView::new(session, project, key, drafts, dock, cx));
                 let pane = view.read(cx).pane().clone();
-                let named = cx.observe(&pane, |this, _, cx| this.retitle(cx));
                 let mut held = Self::hold(view, cx);
-                held.also(named);
+                if child {
+                    let mut previous = None;
+                    held.also(cx.observe(&pane, move |this, pane, cx| {
+                        let title = pane.read(cx).title_text(cx);
+                        if title != previous {
+                            previous = title;
+                            this.retitle(cx);
+                        }
+                    }));
+                }
                 held
             }
             Item::File(target) => self.file(id, target, cx),

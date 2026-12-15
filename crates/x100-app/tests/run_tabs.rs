@@ -183,13 +183,45 @@ fn open_runs_and_subagents_come_back_after_a_restart() {
     o.follow(tabs::Open::Run(want[1].clone()));
     pump(&mut o.vcx);
     assert_eq!(o.items(), runs(&want), "a subagent is not its run");
-
+    o.follow(tabs::Open::Run(keys[0].child("gone")));
+    o.follow(tabs::Open::Run(want[1].clone()));
     o.vcx.update(|window, _| window.remove_window());
+    let at = START + std::time::Duration::from_secs(3600);
+    let row = x100_core::thread::NewThreadItem::for_run(
+        &want[1],
+        x100_core::run::Lease::first(want[1].run),
+        want[1].run,
+        "saved reply",
+        at,
+        x100_core::thread::ItemBody::Text {
+            text: "Found the brief".into(),
+        },
+    );
+    o.run.seed_thread(o.project, at, vec![row]);
     o.client = o.run.client();
     (o.window, o.vcx) = o.run.open(o.client.clone());
     pump_until(&mut o.vcx, "the main panel opens", |vcx| {
         bounds(vcx, "tab-strip").is_some()
     });
+    let main = o.main();
+    pump_until(
+        &mut o.vcx,
+        "the recorded child returns and the missing one is dropped",
+        |vcx| {
+            vcx.read(|cx| {
+                let main = main.read(cx);
+                main.strip().items().count() == want.len()
+                    && main.shown_view::<RunView>().is_some_and(|view| {
+                        view.read(cx)
+                            .pane()
+                            .read(cx)
+                            .items_shown(cx)
+                            .iter()
+                            .any(|i| i.text == "Found the brief")
+                    })
+            })
+        },
+    );
     assert_eq!(o.items(), runs(&want));
     assert_eq!(o.item(), Some(Item::Run(want[1].clone())));
 }

@@ -327,8 +327,11 @@ impl Desk {
             Err(Outcome::Refused(why)) => Err(why),
             Ok(Done::Reply(reply)) if is_wait => {
                 self.caught_up(&ticket.ctx, lease, true).await;
-                if !holds || hold::answers_now(&reply) {
+                if !holds {
                     return Ok(reply);
+                }
+                if hold::answers_now(&reply) {
+                    return Ok(self.steer(ticket, reply).await);
                 }
                 Ok(self.hold(ticket, reply).await)
             }

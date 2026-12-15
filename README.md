@@ -64,11 +64,10 @@ in the chat until you answer it.
 
 ### A real organisation, live
 
-The project lead forms a team of leads, and each lead runs its own workers. The Agents tab shows the tree of runs,
-each named by its task. Open any run to see what it is doing right now: every turn, tool call and wait, as it happens.
-When a connection hands its work to another, the run's thread and the log show one continuous story.
+The number beside the agent icon in chat opens the list of subagents. Pick one to open its thread beside
+the conversation. Each thread keeps its own draft. The task link at the top stays visible as work scrolls by.
 
-<p align="center"><img src="crates/x100-app/screenshots/agents-tab.png" alt="The Agents tab: the tree of runs from the project lead down, each named by its task, beside the opened run's thread" width="860"></p>
+<p align="center"><img src="crates/x100-app/screenshots/threads-subagent.png" alt="Lead chat beside a subagent's thread in its own tab" width="860"></p>
 
 ### Everything in one window
 

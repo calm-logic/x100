@@ -110,6 +110,10 @@ impl Desk {
             {
                 break Held::EndTurn;
             }
+            let refused = self.refused_for_tool(ticket, agent, turn);
+            if !refused.is_empty() {
+                break Held::Arrived(refused);
+            }
             match self
                 .take(&ctx, (agent, lease, turn), task, Take::Everything)
                 .await
@@ -174,13 +178,28 @@ impl Desk {
         if let Some(delivery) = self.take_steers(&ctx, agent, lease, turn).await {
             reply.push_str(&format!("\n\n{}", delivery.text));
         }
+        let refused = self.refused_for_tool(ticket, agent, turn);
+        if !refused.is_empty() {
+            reply.push_str("\n\n");
+            reply.push_str(&refused);
+        }
+        reply
+    }
+
+    fn refused_for_tool(&self, ticket: &Ticket, agent: AgentId, turn: u32) -> String {
+        let ctx = &ticket.ctx;
+        let lease = ticket.lease;
+        let mut texts = Vec::new();
         ctx.store.log.with_state(|s| {
             let Some(d) = running(s, agent, lease, turn) else {
                 return;
             };
             let Some(a) = s.agent(agent) else { return };
             let mut passes = self.passes.lock().expect("desk lock");
-            let Some(pass) = passes.get_mut(&lease).filter(|p| !p.closed && p.waits == 0) else {
+            let Some(pass) = passes
+                .get_mut(&lease)
+                .filter(|p| !p.closed && (ticket.waiting || p.waits == 0))
+            else {
                 return;
             };
             for (seq, delivery) in pass.refused_steers.drain(..) {
@@ -192,11 +211,11 @@ impl Desk {
                     })
                     && s.taken_in_a_turn(agent, items.clone()) == items
                 {
-                    reply.push_str(&format!("\n\n{STEER}\n{}", delivery.text));
+                    texts.push(format!("{STEER}\n{}", delivery.text));
                 }
             }
         });
-        reply
+        texts.join("\n\n")
     }
 
     pub(crate) async fn steer_refused(
@@ -595,7 +614,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_lead_keeps_its_turn_task_and_only_a_refused_batch_rides_one_tool_result() {
         let f = x100_core::testing::fernleaf();
         let (start, lease) = f
@@ -699,6 +718,19 @@ mod tests {
             format!("answer\n\n{STEER}\nrefused")
         );
         assert_eq!(desk.steer(&ticket, "again".into()).await, "again");
+        drop(ticket);
+        let wait = desk
+            .admit(lease, &endpoint.token, crate::tools::Tool::Wait)
+            .unwrap();
+        desk.steer_refused(&ctx, lead, lease, turn, batches[0].clone())
+            .await;
+        let held = tokio::time::timeout(Duration::from_secs(2), desk.hold(&wait, "{}".into()))
+            .await
+            .unwrap();
+        let held: serde_json::Value = serde_json::from_str(&held).unwrap();
+        assert_eq!(held["arrived"], format!("{STEER}\nuncertain"));
+        assert_eq!(held["next"], CARRY_ON);
+        assert!(desk.refused_for_tool(&wait, lead, turn).is_empty());
         assert_eq!(
             ctx.store
                 .log

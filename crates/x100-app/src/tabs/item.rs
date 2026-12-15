@@ -75,9 +75,17 @@ pub fn titles(items: &[&Item], p: &ProjectState, cap: ByteCount) -> Vec<Title> {
     let numbers = roadmap::task_numbers(p);
     let paths: Vec<&str> = items.iter().filter_map(|i| i.path()).collect();
     let names = short_names(&paths);
+    let runs = if items.iter().any(|i| matches!(i, Item::Run(_))) {
+        p.run_rows()
+            .into_iter()
+            .map(|row| (row.run.id, row))
+            .collect()
+    } else {
+        HashMap::new()
+    };
     items
         .iter()
-        .map(|item| title(item, p, cap, &numbers, &names))
+        .map(|item| title(item, p, cap, &numbers, &names, &runs))
         .collect()
 }
 
@@ -87,6 +95,7 @@ fn title(
     cap: ByteCount,
     numbers: &HashMap<TaskId, usize>,
     names: &HashMap<&str, String>,
+    runs: &HashMap<x100_core::id::RunId, x100_core::fold::RunRow>,
 ) -> Title {
     const GONE: &str = "Gone";
     let code = |task: &TaskId| numbers.get(task).map(|n| roadmap::task_code(*n));
@@ -114,8 +123,7 @@ fn title(
             }
         }
         Item::Run(key) => {
-            let rows = p.run_rows();
-            let Some(row) = rows.iter().find(|r| r.run.id == key.run) else {
+            let Some(row) = runs.get(&key.run) else {
                 return Title::of(GONE);
             };
             let label = team_view::label(p, &row.run, &row.title);

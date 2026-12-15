@@ -208,8 +208,11 @@ impl TextInput {
     }
 
     pub fn set_placeholder(&mut self, value: impl Into<SharedString>, cx: &mut Context<Self>) {
-        self.placeholder = value.into();
-        cx.notify();
+        let value = value.into();
+        if self.placeholder != value {
+            self.placeholder = value;
+            cx.notify();
+        }
     }
 
     pub fn selected_text(&self) -> &str {

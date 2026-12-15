@@ -134,12 +134,21 @@ fn check_pick(
         ));
     }
     let range = project.settings.effort;
-    let minimum = x100_router::minimum_effort(assignment, range);
+    let minimum = state
+        .agent(agent)
+        .into_iter()
+        .flat_map(|a| &a.open_tasks)
+        .filter_map(|id| state.task(*id)?.state.assignment())
+        .filter(|task| task.models.is_empty())
+        .map(|task| x100_router::minimum_effort(Some(task), range))
+        .chain([x100_router::minimum_effort(assignment, range)])
+        .max()
+        .unwrap_or(range.min());
     if let Some(effort) = pick.effort
         && !range.admits(effort, minimum)
     {
         return Err(Refused::Rejected(format!(
-            "This task and project require effort from {minimum:?} through {:?}.",
+            "This agent’s assignments and project require effort from {minimum:?} through {:?}.",
             range.max()
         )));
     }

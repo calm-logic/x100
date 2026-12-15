@@ -950,6 +950,13 @@ fn each_native_subagent_in_the_lead_chat_opens_in_a_tab_named_by_its_work() {
         app.until_run_says(text);
         assert!(bounds(&mut app.vcx, "thread-list-run").is_some());
     }
+    click(&mut app.vcx, "subagents-chat");
+    let first = leak(format!("open-subagent-{}", children[0]));
+    assert!(bounds(&mut app.vcx, first).is_none());
+    click(&mut app.vcx, "subagents-more");
+    click(&mut app.vcx, first);
+    assert_eq!(app.shown(), Some(tabs::Item::Run(children[0].clone())));
+    app.until_run_says(called[0].2);
     app.click_card(called[0].1);
     assert_eq!(app.shown(), Some(tabs::Item::Run(children[0].clone())));
     let titles = app.titles();
