@@ -3913,19 +3913,37 @@ What the owner decided:
   system's list, DNS and key commands off; one master connection per machine that stays ten idle minutes; no
   forwarding of the agent, ports, X11, tunnels or Kerberos credentials; no local or configured remote command; a plain
   session that keeps its standard input and stays in the foreground; keepalives every 15 s, three missed at most; 10 s
-  to connect.
+  to connect; nothing added to the owner's SSH agent.
+- **`GSSAPIKeyExchange` is off wherever `ssh` knows it.** With it a server need not show a host key, so the confirmed
+  fingerprint would prove nothing. Debian, Ubuntu and some others add the option; `ssh` without it refuses the name.
+  So before every call x100 asks `ssh -G` whether it takes the pin. Yes pins it, "Bad configuration option" means there is
+  nothing to pin, and any other answer refuses the call. `IgnoreUnknown` was rejected: `ssh` keeps only the first one,
+  so x100's would replace the owner's and break a config that needs it.
+- **What is left to the owner's config.** The test `pins` gives `ssh -G` a config that contradicts every pin and reads
+  back what `ssh` would do. It also holds a list of every option that OpenSSH 8.9, 9.6, 10.0 and 10.6 print, and fails
+  on one that nobody has judged. Not pinned, and why:
+  - The way to the machine: names, addresses, port, user, `ProxyCommand`, `ProxyJump`, timing. They choose whom `ssh`
+    reaches, and the host key is still checked against the confirmed one under x100's own name for it.
+  - How the owner proves who they are: keys, agent, certificates, host-based, Kerberos. They are not about the
+    machine's identity. Questions for a password are off through `BatchMode`.
+  - Ciphers, key exchanges, host key kinds and stricter checks such as `RevokedHostKeys`. A certificate is accepted only
+    from an authority on the known hosts list, which x100's never has.
+  - Options about forwarding, X11, tunnels, escapes and host key display, which do nothing beside the pins.
+  - **The config can still run programs of the owner's here:** `ProxyCommand`, `Match exec`, and the libraries of
+    `PKCS11Provider` and `SecurityKeyProvider`. x100 trusts that file as `ssh` in a terminal does.
 - **Nothing of the daemon's environment is offered to the machine.** `SendEnv` adds up over a config and cannot be
   cleared on the command line, so `ssh` is given a config of x100's own, in `<data>/ssh`, that includes the owner's and
-  the system's and then clears it. `SetEnv` is taken by the first value, which is the constant `X100=1`. The test
-  `pins` gives `ssh -G` a config that says otherwise for every option and reads back what `ssh` would do.
+  the system's and then clears it. `SetEnv` is taken by the first value, which is the constant `X100=1`.
 - What `ssh` itself says is read from a log file it writes for the one call (`-E`), removed after it. Standard error
   also carries what the account's start files print, so no reason is ever read from there.
 - "Permission denied" is the same answer for a key the machine does not know, a key with a passphrase and an agent the
   daemon was not told of through `SSH_AUTH_SOCK`. The words name all three.
 - A probe, `find`, `end` or `clean` that gets no answer in time retires its connection with `-O stop`: later calls open
   a new one and the commands running over the old one go on. `forget`, a newly confirmed key and `disconnect` close it
-  with `-O exit`, and that ends what runs over it. A retired connection is out of their reach: what runs there goes on
-  until it ends, reaches its limit or is stopped.
+  with `-O exit`, and that ends what runs over it.
+- **Two kinds of connection are out of reach of `forget` and `disconnect`:** a retired one, and the ones `ssh` opens for
+  runs beyond the sessions the server allows on one connection, 10 by default. Of 13 runs at once, `forget` ends 10.
+  What runs over the others goes on until it ends, reaches its limit or is stopped with `end`.
 - The control socket's path must fit the 104 bytes macOS allows, with the 17 that `ssh` adds while it makes one. A data
   folder too long for that gets `/tmp/x100-<user id>-<hash>`, which must be ours and closed to others at every call.
 
@@ -3947,9 +3965,10 @@ What the owner decided:
 ### A run
 
 `ssh` is asked to run one fixed line, `exec /bin/sh -c 'eval "$(dd ...)"'`, that means the same in every login shell.
-The operation's id is its last argument, which is how x100's processes there are found again. It reads a script of a known length from standard input. The script holds the command and the directory in single
-quotes, inside one brace group, so a script cut short by a lost link runs nothing. The rest of standard input is the
-link's pulse: a beat every 10 s, and `stop`.
+The operation's id is its last argument, which is how x100's processes there are found again. It reads a script of a
+known length from standard input. The script holds the command and the directory in single quotes, inside one brace
+group, so a script cut short by a lost link runs nothing. The rest of standard input is the link's pulse: a beat every
+10 s, and `stop`. A run's limit is a `Limit`, which holds at most 24 hours; more is refused, not cut.
 
 - The command runs with `/bin/sh -c` in its directory, which is absolute or relative to the home folder. A `~` is an
   ordinary character. A space is put before the text, so a command that starts with `-` or `+` is not read as options.
@@ -3964,8 +3983,9 @@ link's pulse: a beat every 10 s, and `stop`.
   cut. What the login shell prints first is dropped: marks with a random word tell the command's output apart and carry
   how it ended, so an exit code of 255 is never taken for a failure of `ssh`.
 - `~/.x100-remote/<operation id>` on the machine is made with a plain `mkdir`, which fails when it is there, so an
-  operation never starts twice: the second call gives `AlreadyStarted`, which does not say that nothing ran. The record
-  holds how the run ended and a stop asked for from another connection. Records older than a week, counted in minutes
+  operation never starts twice: the second call gives `AlreadyStarted`, which does not say that nothing ran. A record
+  that was removed while its command runs does not open the way: the process table is asked for the operation's holder
+  before a start. The record holds how the run ended and a stop asked for from another connection. Records older than a week, counted in minutes
   because macOS rounds days up, are removed by `clean`, except of a run that goes on.
 
 ### Ending a run
@@ -3984,12 +4004,21 @@ with `ps` that it leads its group, and the command is not started if it does not
   that takes a group of its own, as GNU `timeout` does, is ended too. The session's own group is left out.
 - **How a process is known to be ours.** Each one is remembered with its start, counted in seconds from the start of
   process 1, which a step of the clock does not change. A number that now belongs to a process with another start is
-  dropped. The holder stays until last, so the group keeps its number; if it is killed, the number still cannot be given
-  out while the group has a member. Signals go to the processes of a list just read, and both systems give out process
-  numbers in turn, so one cannot come round again in the moments between.
+  dropped. The holder stays until last, stopped once the command has ended, so the group keeps its number; if it is
+  killed, the number still cannot be given out while the group has a member. Both systems give out process numbers in
+  turn, so one cannot come round again in the moments between a look and a signal.
+- **A look at the process table counts only when it is whole.** `ps` must have ended well, process 1 and the supervisor
+  must be in the table, and no process known to be ours may be missing from it while it still exists. Otherwise what was
+  known stays, nothing is signalled, and the look is tried again. A single line that makes no sense is passed over. A
+  whole-looking table from which only a process not yet known is missing cannot be told from a true one.
+- **An end that could not be checked says so.** After 10 s without a whole look the run ends with `Survivors::Unknown` in
+  place of a count, and the command may still be running. The ticker stays behind and tries every second. Once `ps`
+  works again it ends the command and puts the count into the record, where `find` sees it. While `ps` never works, the
+  command and that ticker go on.
+- The holder carries the number of its own session's first process, so one run never takes over the holder of another.
 - **What is not found:** a process that leaves the group and loses its parent within the same second, before a look at
   the table, such as a daemon that detaches at once. **What cannot be ended:** a process of another user, after `sudo`.
-  Processes found and still alive after the last KILL are counted, and `Ending::survivors` and its words say so.
+  Processes found and still alive after the last KILL are counted in `Ending::survivors`, and its words say so.
 - **The loss of any one of x100's processes there ends the run** as `Unwatched`: the exit code is not known then, and
   none is made up. The supervisor notices a dead helper at the next beat or tick, so within about 10 s. If the
   supervisor is the one killed, the ticker notices within a second, ends the command and writes the record. With several
