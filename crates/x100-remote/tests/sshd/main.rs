@@ -1,0 +1,265 @@
+#[path = "../../../x100-sandbox/tests/common/available.rs"]
+mod available;
+#[path = "../common/mod.rs"]
+mod common;
+mod server;
+
+use std::time::{Duration, Instant};
+
+use common::*;
+use server::Server;
+use x100_remote::{Found, KeyError, NotRun, Outcome, RunError, Target, Unreachable};
+
+macro_rules! on_a_server {
+    ($($name:ident),* $(,)?) => {
+        mod container {
+            $(
+                #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+                async fn $name() {
+                    if crate::available::unusable("containers", crate::available::containers_work()) {
+                        return;
+                    }
+                    super::$name(crate::server::Server::start()).await
+                }
+            )*
+        }
+    };
+}
+
+on_a_server!(
+    the_remote_side_is_as_close_to_a_mac_as_linux_gets,
+    an_unconfirmed_key_is_refused_and_a_confirmed_one_works,
+    a_changed_key_is_refused_as_changed,
+    no_accepted_key_fails_at_once,
+    ten_calls_open_one_connection_and_forgetting_closes_it,
+    more_runs_at_once_than_one_connection_allows,
+    a_timeout_leaves_no_process,
+    a_killed_client_is_found_out_later,
+    a_lost_connection_is_reported_and_found_out_later,
+    awkward_commands_and_directories_arrive_exactly,
+    the_owners_config_cannot_weaken_a_call,
+    a_machine_behind_another_is_not_scanned,
+);
+
+async fn the_remote_side_is_as_close_to_a_mac_as_linux_gets(server: Server) {
+    let target = confirmed(&server.ssh, server.address("box")).await;
+    let version = stdout_of(&server.ssh, &target, "echo \"$BASH_VERSION $SHELL $0\"").await;
+    assert_eq!(version, "3.2.57(1)-release /bin/zsh /bin/sh\n");
+    let facts = server.ssh.probe(&target).await.unwrap();
+    assert_eq!(facts.system, "Linux");
+    assert_eq!(facts.user, "builder");
+    assert_eq!(facts.home, "/home/builder");
+}
+
+async fn an_unconfirmed_key_is_refused_and_a_confirmed_one_works(server: Server) {
+    let address = server.address("box");
+    let offered = server.ssh.scan(&address).await.unwrap();
+    let own = server.own_fingerprints();
+    for key in &offered {
+        assert!(own.contains(&key.fingerprint()), "{key:?}");
+    }
+    let target = Target {
+        address: address.clone(),
+        host_key: offered[0].clone(),
+    };
+    assert_eq!(
+        server.ssh.probe(&target).await,
+        Err(Unreachable::HostKeyUnknown)
+    );
+    assert_eq!(server.log_lines("Accepted"), 0);
+    server
+        .ssh
+        .confirm(&address, &target.host_key)
+        .await
+        .unwrap();
+    assert_eq!(stdout_of(&server.ssh, &target, "echo hi").await, "hi\n");
+}
+
+async fn a_changed_key_is_refused_as_changed(server: Server) {
+    let target = confirmed(&server.ssh, server.address("box")).await;
+    server.ssh.probe(&target).await.unwrap();
+    server.ssh.disconnect(&target.address).await;
+    server.change_host_keys();
+    assert_eq!(
+        server.ssh.probe(&target).await,
+        Err(Unreachable::HostKeyChanged)
+    );
+    assert_eq!(
+        run(&server.ssh, &target, &command("touch ran")).await,
+        Err(RunError::NotRun(NotRun::Unreachable(
+            Unreachable::HostKeyChanged
+        )))
+    );
+    let again = confirmed(&server.ssh, server.address("box")).await;
+    assert_eq!(stdout_of(&server.ssh, &again, "ls").await, "");
+}
+
+async fn no_accepted_key_fails_at_once(server: Server) {
+    let target = confirmed(&server.ssh, server.address("keyless")).await;
+    let started = Instant::now();
+    assert_eq!(
+        server.ssh.probe(&target).await,
+        Err(Unreachable::NoKeyAccepted)
+    );
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+async fn ten_calls_open_one_connection_and_forgetting_closes_it(server: Server) {
+    let target = confirmed(&server.ssh, server.address("box")).await;
+    for n in 0..10 {
+        let said = stdout_of(&server.ssh, &target, &format!("echo {n}")).await;
+        assert_eq!(said, format!("{n}\n"));
+    }
+    assert_eq!(server.log_lines("Accepted publickey"), 1);
+    assert_eq!(server.sockets(), 1);
+    server.ssh.forget(&target.address).await.unwrap();
+    assert_eq!(server.sockets(), 0);
+    assert_eq!(
+        server.ssh.probe(&target).await,
+        Err(Unreachable::HostKeyUnknown)
+    );
+}
+
+async fn more_runs_at_once_than_one_connection_allows(server: Server) {
+    let target = confirmed(&server.ssh, server.address("box")).await;
+    server.ssh.probe(&target).await.unwrap();
+    let server = std::sync::Arc::new(server);
+    let mut runs = tokio::task::JoinSet::new();
+    for _ in 0..13 {
+        let (server, target) = (server.clone(), target.clone());
+        runs.spawn(async move {
+            let waits =
+                "echo x >>here; while [ $(wc -l <here) -lt 13 ]; do sleep 0.2; done; echo all";
+            stdout_of(&server.ssh, &target, waits).await
+        });
+    }
+    while let Some(said) = runs.join_next().await {
+        assert_eq!(said.unwrap(), "all\n");
+    }
+}
+
+async fn a_timeout_leaves_no_process(server: Server) {
+    let target = confirmed(&server.ssh, server.address("box")).await;
+    let before = server.processes();
+    let mut slow = command("sleep 3601 & (trap '' TERM; sleep 3602) & sleep 3603");
+    slow.limit = Duration::from_secs(3);
+    let (ended, ()) = tokio::join!(
+        run(&server.ssh, &target, &slow),
+        server.until_it_runs("sleep 3602")
+    );
+    assert_eq!(ended.unwrap().0, Outcome::TimedOut);
+    assert_eq!(server.processes(), before);
+}
+
+async fn a_killed_client_is_found_out_later(server: Server) {
+    let target = confirmed(&server.ssh, server.address("box")).await;
+    server.ssh.probe(&target).await.unwrap();
+    let before = server.processes();
+    let mut client = server.client_process("op-killed", "sleep 3601 & sleep 3602");
+    server.until_it_runs("sleep 3601").await;
+    let killed = "op-killed".parse().unwrap();
+    assert_eq!(
+        server.ssh.find(&target, &killed).await.unwrap(),
+        Found::Running
+    );
+    client.kill().unwrap();
+    client.wait().unwrap();
+    assert_eq!(
+        over(&server.ssh, &target, &killed).await,
+        Found::Over(Outcome::LinkDropped)
+    );
+    assert_eq!(server.processes(), before);
+    assert_eq!(
+        server.ssh.find(&target, &operation()).await.unwrap(),
+        Found::Unknown
+    );
+}
+
+#[tokio::test]
+#[ignore = "the client that another test starts and kills"]
+async fn client_that_is_killed() {
+    let server = Server::of_another_process();
+    let address = server.address("box");
+    let host_key = server.ssh.scan(&address).await.unwrap().remove(0);
+    let mut long = command(&std::env::var("X100_TEST_COMMAND").unwrap());
+    long.operation = std::env::var("X100_TEST_OPERATION")
+        .unwrap()
+        .parse()
+        .unwrap();
+    let ended = run(&server.ssh, &Target { address, host_key }, &long).await;
+    panic!("it ended: {ended:?}");
+}
+
+async fn a_lost_connection_is_reported_and_found_out_later(server: Server) {
+    let target = confirmed(&server.ssh, server.address("box")).await;
+    server.ssh.probe(&target).await.unwrap();
+    let before = server.processes();
+    let long = command("echo started; sleep 3601 & sleep 3602");
+    let cut = async {
+        server.until_it_runs("sleep 3601").await;
+        server.ssh.disconnect(&target.address).await;
+    };
+    let (ended, ()) = tokio::join!(run(&server.ssh, &target, &long), cut);
+    let Err(RunError::Lost { output, .. }) = ended else {
+        panic!("the connection was cut: {ended:?}");
+    };
+    assert_eq!(text_of(&output.stdout.bytes), "started\n");
+    assert_eq!(
+        over(&server.ssh, &target, &long.operation).await,
+        Found::Over(Outcome::LinkDropped)
+    );
+    assert_eq!(server.processes(), before);
+}
+
+async fn awkward_commands_and_directories_arrive_exactly(server: Server) {
+    let target = confirmed(&server.ssh, server.address("box")).await;
+    let long = "long ".repeat(18_000);
+    let cases = [
+        (
+            "it's \"a\" $HOME $(id) `id` \\ \\\\ !! ~ * [a] {b,c} %s",
+            None,
+        ),
+        ("-n\n--\n\n  two  spaces \t tab\r\n\n", None),
+        ("\u{1}\u{2}\u{7f}\u{1b}[0m\u{1e}x100:fake:exit 0\n", None),
+        ("\u{81}\u{85}\u{88} é 日本 🦀 \u{feff}", None),
+        ("'", Some("-")),
+        ("'''\"\"\"```", Some("~")),
+        (long.as_str(), Some("-P")),
+    ];
+    for (text, name) in cases {
+        let name = name.unwrap_or(text);
+        let quoted = format!("'{}'", name.replace('\'', r"'\''"));
+        stdout_of(&server.ssh, &target, &format!("mkdir ./{quoted}")).await;
+        let mut shows = command(&format!("cat <<'x100 end'\n{text}\nx100 end\npwd >&2"));
+        shows.directory = name.parse().unwrap();
+        shows.keep = 200_000;
+        let (_, output) = run(&server.ssh, &target, &shows).await.unwrap();
+        assert_eq!(text_of(&output.stdout.bytes), format!("{text}\n"));
+        assert_eq!(
+            text_of(&output.stderr.bytes),
+            format!("/home/builder/{name}\n")
+        );
+    }
+}
+
+async fn the_owners_config_cannot_weaken_a_call(server: Server) {
+    let target = confirmed(&server.ssh, server.address("careless")).await;
+    let shows =
+        "echo \"agent ${SSH_AUTH_SOCK-none} display ${DISPLAY-none} terminal ${SSH_TTY-none}\"";
+    assert_eq!(
+        stdout_of(&server.ssh, &target, shows).await,
+        "agent none display none terminal none\n"
+    );
+    assert!(!server.ran_a_local_command());
+    server.ssh.disconnect(&target.address).await;
+    server.change_host_keys();
+    assert_eq!(
+        server.ssh.probe(&target).await,
+        Err(Unreachable::HostKeyChanged)
+    );
+}
+
+async fn a_machine_behind_another_is_not_scanned(server: Server) {
+    let scanned = server.ssh.scan(&server.address("jumped")).await;
+    assert_eq!(scanned, Err(KeyError::BehindAnother));
+}
