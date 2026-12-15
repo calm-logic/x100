@@ -268,8 +268,6 @@ impl Actor_ {
                 };
                 let before = self.turn.as_mut().and_then(|t| t.prose.saw(&row, &waits));
                 self.say_before_a_wait(before).await;
-                let before = self.turn.as_mut().and_then(|t| t.prose.waited(&waits));
-                self.say_before_a_wait(before).await;
             }
             Recorded::Stored(_) | Recorded::Failed => {}
         }
