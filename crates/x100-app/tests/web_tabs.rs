@@ -88,6 +88,47 @@ fn reopen_with(o: &mut Open, events: Vec<(Actor, ProjectEvent)>) {
     });
 }
 
+fn follow(o: &mut Open, n: u128) {
+    let post = leak(format!("post-message:{}", MessageId::from_u128(n)));
+    pump_until(&mut o.vcx, "the message is drawn", |vcx| {
+        bounds(vcx, post).is_some()
+    });
+    let b = bounds(&mut o.vcx, post).unwrap();
+    o.vcx.simulate_click(
+        point(b.left() + px(6.), b.top() + px(9.)),
+        Modifiers::none(),
+    );
+    pump(&mut o.vcx);
+}
+
+#[test]
+fn compact_lead_opens_a_web_link_in_tabs_and_hides_it_again_on_return() {
+    let (mut o, helper) = with_helper();
+    let lead = o.state().project().unwrap().lead;
+    let message = Message::new(MessageId::from_u128(0x705), Route::LeadToBuilder, at("one"));
+    reopen_with(
+        &mut o,
+        vec![(Actor::Agent(lead), ProjectEvent::MessageSent(message))],
+    );
+    o.vcx.update(|_, cx| x100_app::zoom::set(cx, 2.));
+    o.vcx.simulate_resize(size(px(900.), px(560.)));
+    pump(&mut o.vcx);
+    click(&mut o.vcx, "pane-lead");
+    assert!(bounds(&mut o.vcx, "tab-strip").is_none());
+    follow(&mut o, 0x705);
+    assert_eq!(o.vcx.opened_url(), None);
+    assert_eq!(o.item(), Some(item("one")));
+    assert!(bounds(&mut o.vcx, "browser").is_some());
+    let placed = place(&mut o);
+    helper.wait_for_last(&mut o.vcx, 0, "web page appears", placed);
+    click(&mut o.vcx, "pane-lead");
+    helper.wait_for_last(&mut o.vcx, 0, "Lead covers the page", Command::Hide);
+    follow(&mut o, 0x705);
+    assert_eq!(o.items(), [item("one")]);
+    assert!(bounds(&mut o.vcx, "browser").is_some());
+    assert_eq!(helper.started(), 1);
+}
+
 #[test]
 fn a_link_in_the_chat_opens_its_page_here_once_mail_goes_out_and_the_preview_has_its_tab() {
     let (mut o, helper) = with_helper();
@@ -111,19 +152,6 @@ fn a_link_in_the_chat_opens_its_page_here_once_mail_goes_out_and_the_preview_has
             said(0x704, "`http://localhost:5173/about`"),
         ],
     );
-    let follow = |o: &mut Open, n: u128| {
-        let post = leak(format!("post-message:{}", MessageId::from_u128(n)));
-        pump_until(&mut o.vcx, "the message is drawn", |vcx| {
-            bounds(vcx, post).is_some()
-        });
-        let b = bounds(&mut o.vcx, post).unwrap();
-        o.vcx.simulate_click(
-            point(b.left() + px(6.), b.top() + px(9.)),
-            Modifiers::none(),
-        );
-        pump(&mut o.vcx);
-    };
-
     follow(&mut o, 0x701);
     assert_eq!(o.item(), Some(item("one")));
     let placed = place(&mut o);
@@ -148,16 +176,6 @@ fn a_link_in_the_chat_opens_its_page_here_once_mail_goes_out_and_the_preview_has
     );
     assert_eq!(o.items(), [item("one")]);
 
-    o.vcx.update(|_, cx| x100_app::zoom::set(cx, 2.));
-    o.vcx.simulate_resize(size(px(900.), px(560.)));
-    pump(&mut o.vcx);
-    click(&mut o.vcx, "pane-lead");
-    assert!(bounds(&mut o.vcx, "tab-strip").is_none());
-    follow(&mut o, 0x702);
-    assert_eq!(o.item(), Some(item("one")));
-    assert!(bounds(&mut o.vcx, "browser").is_some());
-    assert_eq!(helper.started(), 1);
-    click(&mut o.vcx, "pane-lead");
     follow(&mut o, 0x704);
     assert_eq!(o.tab(), Some(Tab::Preview));
     assert_eq!(o.items(), [item("one")], "the preview keeps its own tab");

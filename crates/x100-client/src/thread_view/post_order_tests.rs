@@ -315,6 +315,14 @@ fn the_chat_skips_private_run_text_through_a_reflections_end_and_resumes_after_r
         ));
     });
     b.report(lease, task, "Internal summary");
+    b.push(
+        Actor::Daemon,
+        ProjectEvent::Task {
+            task,
+            event: x100_core::task::TaskEvent::Closed,
+        },
+    );
+    assert!(b.state().open_reflection().is_none());
     rows.push(said(b.state().seq().unwrap(), at, "Private ending"));
     b.builder_says("What happened?", None);
     rows.push(said(b.state().seq().unwrap(), at, "Still private"));

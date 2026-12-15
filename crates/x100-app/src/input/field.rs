@@ -40,6 +40,7 @@ impl CaretScroll {
         caret: Option<Bounds<Pixels>>,
         field: Bounds<Pixels>,
         window: &Window,
+        cx: &mut App,
     ) {
         let Some(caret) = caret else {
             self.previous.set(None);
@@ -70,7 +71,7 @@ impl CaretScroll {
         if y != offset.y {
             offset.y = y;
             self.handle.set_offset(offset);
-            window.on_next_frame(|window, _| window.refresh());
+            window.defer(cx, |window, _| window.refresh());
         }
     }
 }
@@ -180,7 +181,7 @@ impl Element for TextFieldElement {
             window.paint_quad(fill(caret, theme::text()));
         }
         if let Some(scroll) = &self.caret_scroll {
-            scroll.reveal(self.display_cursor, caret, bounds, window);
+            scroll.reveal(self.display_cursor, caret, bounds, window, cx);
         }
 
         if self.selecting {
