@@ -66,7 +66,7 @@ pub enum Body {
 enum State {
     Loading,
     Refused(String),
-    Ready(Loaded, Body),
+    Ready(Box<Loaded>, Body),
 }
 
 pub struct FileView {
@@ -184,7 +184,7 @@ impl FileView {
             return;
         }
         let body = self.body_of(&loaded, cx);
-        self.state = State::Ready(loaded, body);
+        self.state = State::Ready(Box::new(loaded), body);
     }
 
     fn body_of(&self, loaded: &Loaded, cx: &mut Context<Self>) -> Body {
