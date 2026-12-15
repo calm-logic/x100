@@ -414,6 +414,7 @@ impl Model for Takeover {
             parent_run: None,
             assignee: AGENT,
             effort: Effort::High,
+            image_generation: false,
             models: vec![],
             parent_tier: None,
             handed_from: None,

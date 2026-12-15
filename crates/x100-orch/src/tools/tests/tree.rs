@@ -32,6 +32,7 @@ fn delegate_under(title: &str, parent: Option<TaskId>) -> ToolCall {
         },
         effort: Effort::Low,
         priority: Default::default(),
+        image_generation: false,
         models: vec![],
         size: None,
     }
@@ -234,6 +235,7 @@ fn delegated_work_goes_under_the_delegators_own() {
         },
         effort: Effort::Low,
         priority: Default::default(),
+        image_generation: false,
         models: vec![],
         size: None,
     };
@@ -259,6 +261,7 @@ fn delegated_work_goes_under_the_delegators_own() {
         task: Delegated::Raised(bug),
         effort: Effort::Low,
         priority: Default::default(),
+        image_generation: false,
         models: vec![],
         size: None,
     };
@@ -323,6 +326,7 @@ fn work_raised_at_the_top_or_under_finished_work_is_pending_with_the_lead_at_onc
         task: Delegated::Raised(by_tech),
         effort: Effort::Low,
         priority: Default::default(),
+        image_generation: false,
         models: vec![],
         size: None,
     };
@@ -424,6 +428,7 @@ fn tasks_at_any_level_link_to_several_spec_headings_and_can_update_links() {
         },
         effort: Effort::Medium,
         priority: Default::default(),
+        image_generation: false,
         models: vec![],
         size: None,
     };
@@ -482,6 +487,7 @@ fn a_delegator_relinks_a_task_it_handed_on_whole_and_the_holder_keeps_its_progre
             },
             effort: Effort::Medium,
             priority: Default::default(),
+            image_generation: false,
             models: vec![],
             size: None,
         },
@@ -496,6 +502,7 @@ fn a_delegator_relinks_a_task_it_handed_on_whole_and_the_holder_keeps_its_progre
             task: Delegated::Held(task),
             effort: Effort::Low,
             priority: Default::default(),
+            image_generation: false,
             models: vec![],
             size: None,
         },
@@ -781,6 +788,7 @@ fn a_delegator_hands_a_task_it_holds_with_nothing_under_it_to_a_fresh_agent() {
         task: polish,
         effort: Effort::Medium,
         priority: Default::default(),
+        image_generation: false,
         models: vec![],
         size: None,
     };
@@ -793,6 +801,7 @@ fn a_delegator_hands_a_task_it_holds_with_nothing_under_it_to_a_fresh_agent() {
         task: Delegated::Held(task),
         effort: Effort::Low,
         priority: Default::default(),
+        image_generation: false,
         models: vec![],
         size: None,
     };

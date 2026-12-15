@@ -33,6 +33,8 @@ pub enum ToolCall {
         priority: Priority,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         size: Option<Size>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        image_generation: bool,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         models: Vec<ModelChoice>,
     },

@@ -328,6 +328,7 @@ fn task_transitions() {
         parent_run: None,
         assignee: AgentId::from_u128(1),
         effort: Effort::Medium,
+        image_generation: false,
         models: vec![],
         parent_tier: None,
         handed_from: None,
@@ -536,6 +537,7 @@ fn a_task_handed_on_comes_back_to_whoever_handed_it() {
     );
     let held = Assignment::new(Party::Agent(lead), delegator, Effort::Medium);
     let given = Assignment {
+        image_generation: true,
         models: vec![x100_core::harness::ModelChoice {
             harness: None,
             model: x100_core::harness::ModelName("test-model".into()),

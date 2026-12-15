@@ -228,6 +228,7 @@ impl Run {
                 delegator: x100_core::party::Party::Builder,
                 assignee: lead,
                 effort: x100_core::effort::Effort::High,
+                image_generation: false,
                 models: vec![],
                 parent_tier: None,
                 parent_run: None,

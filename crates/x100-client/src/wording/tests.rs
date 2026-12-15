@@ -148,6 +148,7 @@ fn a_reflection_reads_with_its_trigger_and_what_it_changed() {
                     delegator: Party::Builder,
                     assignee: f.lead,
                     effort: x100_core::effort::Effort::Medium,
+                    image_generation: false,
                     models: vec![],
                     parent_tier: None,
                     handed_from: None,

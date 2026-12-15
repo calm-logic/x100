@@ -638,6 +638,7 @@ steps = [
                     delegator: Party::Builder,
                     assignee: w.lead,
                     effort: Effort::High,
+                    image_generation: false,
                     models: vec![],
                     parent_tier: None,
                     parent_run: None,

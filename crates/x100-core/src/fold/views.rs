@@ -403,6 +403,23 @@ impl ProjectState {
         self.tasks.get(id)
     }
 
+    pub fn image_assignment(
+        &self,
+        agent: AgentId,
+        task: Option<TaskId>,
+        purpose: RunPurpose,
+    ) -> bool {
+        if purpose != RunPurpose::Work {
+            return false;
+        }
+        let task = match task {
+            Some(id) => self.task(id),
+            None => self.current_task(agent),
+        };
+        task.and_then(|t| t.state.assignment())
+            .is_some_and(|a| a.assignee == agent && a.image_generation)
+    }
+
     pub fn queue(&self, agent: AgentId) -> Vec<TaskId> {
         let Some(a) = self.agents.get(&agent) else {
             return Vec::new();

@@ -55,6 +55,7 @@ pub(crate) struct Ctx<'a> {
     pub merge_request: Option<&'a Result<merge_request::Read, String>>,
     pub spec_texts: Option<&'a Result<crate::specs::Texts, String>>,
     pub daemon: Option<&'a DaemonState>,
+    pub installed: Option<&'a x100_router::Installed>,
     pub suppress_comment_wake: bool,
 }
 
@@ -175,6 +176,7 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             effort,
             priority,
             size,
+            image_generation,
             models,
         } => work::delegate(
             &at,
@@ -184,6 +186,7 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             *effort,
             *priority,
             *size,
+            *image_generation,
             models,
         ),
         ToolCall::Review { task, verdict } => work::review(&at, *task, verdict),

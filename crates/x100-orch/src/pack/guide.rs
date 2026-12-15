@@ -190,13 +190,14 @@ const DELEGATING: &str = "Delegating. Each `delegate` starts an agent on one pie
      below yours.";
 
 const IMAGES: &str = "Original images. When you need an original image generated, use x100's \
-     `delegate` to start a Codex subagent if CODEX IMAGE GENERATION lists a login. Try this \
-     before considering stock images. Give it the brief, output paths and instructions to use \
-     `image_gen`. Never use a native subagent for this. If you are the image subagent, do not \
-     delegate it again. Check that CODEX IMAGE GENERATION confirms your own Codex login, then \
-     use `image_gen` directly, save the images in your working directory and report their paths. \
-     Report a missing login, missing tool or failed generation as a blocker. Never ask the \
-     builder for an API key or other secret, use a paid fallback or silently substitute stock images.";
+     `delegate` with `image_generation: true` to start a Codex subagent when possible. Check \
+     the latest CODEX IMAGE GENERATION guidance. Try this before considering stock images. \
+     Give the brief, output paths and instructions to use `image_gen`. Never use a native \
+     subagent for this. A login alone does not confirm \
+     tool access. If you are the image subagent, do not delegate it again. Check for `image_gen` \
+     on your Codex login, use it directly, save the images in your working directory and report \
+     their paths. Report a missing login, missing tool or failed generation as a blocker. Never \
+     ask the builder for an API key or other secret, use a paid fallback or silently substitute stock images.";
 
 const PACE: &str = "Pace. The builder waits for the whole result, so plan for elapsed time as \
      well as quality. When your part needs verifying, start an independent evaluator at the same \

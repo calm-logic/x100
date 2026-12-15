@@ -5,6 +5,12 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Managed image delegation (2026-12-15).** The delegate tool and assignment carry an explicit image
+  requirement. The router waits for a compatible Codex login even with Fix subagents on. Fresh and resumed
+  agents get current guidance to check for the tool. Tests written cover a full login, a cheaper keyed
+  offer, ordinary fallback, refusal, session reuse and the Codex tool settings and requests. Cargo checks
+  and fixture regeneration are pending integration. Not verified on macOS.
+
 - **Steering a running Codex turn (2026-12-15).** Login and API connections send eligible inbox items with
   `turn/steer` during shell work. The desk shares delivery with the x100 tool path and leaves a held wait
   in charge of its reply. A completed user input confirms the native steer. A refusal leaves it unread.

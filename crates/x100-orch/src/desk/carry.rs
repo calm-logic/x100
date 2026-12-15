@@ -185,6 +185,13 @@ pub(super) fn plan(
         })
     });
     let daemon = using.shared.as_ref().map(|s| s.daemon.state());
+    let installed = match call {
+        ToolCall::Delegate {
+            image_generation: true,
+            ..
+        } => using.shared.as_ref().map(|s| s.installed()),
+        _ => None,
+    };
     let clock = w.clock();
     w.read(|s| {
         let ctx = Ctx {
@@ -204,6 +211,7 @@ pub(super) fn plan(
             merge_request: merge_request.as_ref(),
             spec_texts: spec_texts.as_ref(),
             daemon: daemon.as_ref(),
+            installed: installed.as_ref(),
             suppress_comment_wake: using.suppress_comment_wake,
         };
         tools::plan(s, &ctx, call)

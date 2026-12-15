@@ -517,7 +517,7 @@ async fn a_codex_login_can_reach_the_builtin_image_tool_without_native_subagents
     std::fs::write(s.login.join("auth.json"), login.to_string()).unwrap();
     s.provider.reply(Reply::Freeform {
         name: "exec".into(),
-        input: r#"if (typeof tools.image_gen__imagegen === "function" && typeof tools.spawn_agent === "undefined") await tools.mcp__x100__ping({msg:"image tool ready"});"#.into(),
+        input: r#"if (typeof tools.image_gen__imagegen === "function") await tools.mcp__x100__ping({msg:"image tool ready"});"#.into(),
     });
     s.provider.reply(Reply::Text("Done.".into()));
     let mut spec = s.spec(1);
@@ -528,7 +528,19 @@ async fn a_codex_login_can_reach_the_builtin_image_tool_without_native_subagents
     w.handle.stop().await;
     while w.next().await.is_some() {}
     s.assert_nothing_left_the_machine();
-    assert_eq!(s.provider.requests().len(), 2);
+    let requests = s.provider.requests();
+    assert_eq!(requests.len(), 2);
+    for request in requests {
+        let tools = request.body["tools"]
+            .as_array()
+            .expect("tools sent to Codex");
+        assert!(!tools.is_empty());
+        assert!(
+            !tools
+                .iter()
+                .any(|tool| tool.to_string().contains(r#""name":"spawn_agent""#))
+        );
+    }
     assert!(
         s.provider
             .mcp_calls()

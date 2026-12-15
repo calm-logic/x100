@@ -300,7 +300,8 @@ impl Tool {
             Tool::Delegate => {
                 "Give a task to a fresh agent (or continue a finished child run with `reuse`) and \
                  return the task, agent and run ids. Name the agent for its work with `name` (not \
-                 Lead). Effort clamps into the project's range; `priority` orders queued work; \
+                 Lead). Set `image_generation` to true for original images to require a Codex login. \
+                 Effort clamps into the project's range; `priority` orders queued work; \
                  `models` lists ordered model/effort pairs from ALLOWED HARNESSES & MODELS (or \
                  leave it out for the tier below yours). Link spec headings as `path#anchor` with \
                  `specs` while specs are on. Set `parent` when holding multiple tasks, or hand on \

@@ -1092,6 +1092,11 @@ say whether its teams climb better than a lone agent or a team that never change
 - **v1 (PRD-83)** The builder's model and effort pick in chat stays in force for the project lead until the builder
   changes it. A delegator can give each task an ordered list of model and effort pairs with `delegate.models`.
   Include an entry for another allowed harness so a task can fail over when the first runs out or fails.
+- **v1** For original images, agents first try a managed Codex subagent with `delegate.image_generation`
+  set to true. It needs a Codex login the project allows, on the picked model when Fix subagents is on.
+  It waits for room if the login is busy. The subagent checks for `image_gen`, saves the images in its
+  working directory and reports their paths. A missing login or tool or a failed generation is a blocker.
+  Agents never ask for a key, switch to a paid fallback or silently substitute stock images.
 - **v1 (owner, 2026-11-29; changed by the owner's plan of record, 2026-12-05, section 18.1 point 1, and the owner's answer Q2,
   2026-12-08)** With no list or once it is exhausted, a child targets one tier below its delegator's: Mid under
   Top, Small under Mid or Small. There are no manager and leaf roles to tell apart. The router

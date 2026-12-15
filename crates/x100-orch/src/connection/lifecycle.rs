@@ -2,13 +2,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use tokio::sync::mpsc;
-use x100_core::capacity::Account;
-use x100_core::fold::{DaemonState, LeaseRecord, Project};
-use x100_core::harness::{Harness, HarnessKind, HarnessModel, ModelChoice, ModelName};
+use x100_core::fold::{DaemonState, Project};
 use x100_core::inbox::InboxItem;
 use x100_core::run::{Failure, LeaseEvent, LeaseGrant, LeaseStart, Run, RunPurpose, View};
 use x100_core::thread::{InputKind, ItemBody};
-use x100_core::time::Timestamp;
 use x100_harness::{ConnectionOutput, Entry};
 
 use crate::Shared;
@@ -215,7 +212,7 @@ impl Actor_ {
                 .map(crate::sandbox::ShownLogin::now);
         }
         let workspace = spec::workspace(hands_out, placed.contained, placed.toolchain.as_deref());
-        let split = self.start_pack(why, workspace).await;
+        let (split, images) = self.start_pack(why, workspace).await;
         self.prompt.initial = split.initial.len();
         self.record(Entry {
             source: Some(format!("x100:{lease}:start_pack")),
@@ -249,7 +246,9 @@ impl Actor_ {
             .map(|r| pack::moved_on(r.task, self.task));
         let resume_id = resume.map(|r| r.session);
         let initial_context = if resume_id.is_some() {
-            moved.unwrap_or_default()
+            let mut context = moved.unwrap_or_default();
+            context.push_str(&images);
+            context
         } else {
             split.initial.clone()
         };
@@ -458,7 +457,7 @@ impl Actor_ {
         }
     }
 
-    async fn start_pack(&self, why: LeaseStart, workspace: String) -> pack::Split {
+    async fn start_pack(&self, why: LeaseStart, workspace: String) -> (pack::Split, String) {
         let (ctx, agent, shared) = (Arc::clone(&self.ctx), self.agent, Arc::clone(&self.shared));
         let task = self.task;
         let lease = self.lease;
@@ -473,12 +472,24 @@ impl Actor_ {
             .as_ref()
             .map(|d| (d.model.clone(), self.offer.as_ref().map(|o| o.tier)));
         blocking(move || {
-            let allowed_models = ctx.store.log.with_state(|s| {
+            let installed = shared.installed();
+            let (mut allowed_models, images) = ctx.store.log.with_state(|s| {
                 let (Some(project), Some(current)) = (s.project(), s.lease(lease)) else {
-                    return String::new();
+                    return (String::new(), String::new());
                 };
-                format_allowed_models(&shared, project, current)
+                let run = &current.run;
+                let assigned = s.image_assignment(run.agent, run.task, run.purpose);
+                shared.daemon.with_state(|d| {
+                    (
+                        format_allowed_models(d, project),
+                        crate::images::guidance(project, d, &installed, current, assigned),
+                    )
+                })
             });
+            if !images.is_empty() {
+                allowed_models.push('\n');
+                allowed_models.push_str(&images);
+            }
             let pack = pack::Pack {
                 why,
                 workspace,
@@ -489,123 +500,45 @@ impl Actor_ {
                 cap,
                 task,
             };
-            pack::build_split(
+            let split = pack::build_split(
                 &ctx.store,
                 Some(&ctx.data_dir),
                 ctx.git().as_ref(),
                 agent,
                 &pack,
-            )
+            );
+            (split, images)
         })
         .await
     }
 }
 
-fn format_allowed_models(shared: &Shared, project: &Project, current: &LeaseRecord) -> String {
-    let allowed = &project.settings.allowed;
-    let installed = shared.installed();
-    let now = shared.clock.now();
-    let fixed = project.chat_pick.as_ref().and_then(|p| p.fixed_model());
-    shared.daemon.with_state(|d| {
-        let mut images = Vec::new();
-        let mut lines = Vec::new();
-        for h in d.harnesses().filter(|h| allowed.contains(&h.id)) {
-            if installed.harnesses.contains(&h.id) && codex_login(h) && d.is_blocked(h.id).is_none()
-            {
-                images.extend(image_choice(d, h, project.settings.effort, fixed, now));
-            }
-            let models: Vec<_> = h
-                .models
-                .iter()
-                .map(|m| format!("{} ({})", m.model.0, m.tier.name()))
-                .collect();
-            let provider = h
-                .kind
-                .provider()
-                .and_then(|p| serde_json::to_value(p).ok())
-                .and_then(|v| v.as_str().map(str::to_owned))
-                .unwrap_or_else(|| h.kind.name().to_owned());
-            let label = match &h.label {
-                Some(l) => format!("{}, {l}", h.kind.name()),
-                None => h.kind.name().to_owned(),
-            };
-            lines.push(format!(
-                "- provider `{provider}` ({label}, harness `{}`): {}",
-                h.id,
-                models.join(", ")
-            ));
-        }
-        if current.run.purpose != RunPurpose::Review {
-            let on_login = current.run.agent != project.lead
-                && d.harness(current.grant.harness).is_some_and(codex_login);
-            lines.push(image_generation(on_login, &images, fixed));
-        }
-        lines.join("\n")
-    })
-}
-
-fn codex_login(h: &Harness) -> bool {
-    h.kind == HarnessKind::CodexTerminal && h.login.is_some() && h.credential.is_none()
-}
-
-fn image_choice(
-    d: &DaemonState,
-    h: &Harness,
-    range: x100_core::effort::EffortRange,
-    fixed: Option<&ModelName>,
-    now: Timestamp,
-) -> Option<ModelChoice> {
-    let windows = d.windows(&Account::of(h));
-    let settings = d.settings();
-    h.models.iter().find_map(|m| {
-        if fixed.is_some_and(|model| *model != m.model) {
-            return None;
-        }
-        let of = HarnessModel {
-            harness: h.id,
-            model: m.model.clone(),
-        };
-        if d.cooling_off(&of).is_some()
-            || windows.iter().any(|w| {
-                w.window.covers(&m.model)
-                    && w.used_at(now, settings.limit_fallback) >= settings.new_work_below
-            })
-        {
-            return None;
-        }
-        let effort = m
-            .levels
+fn format_allowed_models(d: &DaemonState, project: &Project) -> String {
+    let mut lines = Vec::new();
+    for h in d
+        .harnesses()
+        .filter(|h| project.settings.allowed.contains(&h.id))
+    {
+        let models: Vec<_> = h
+            .models
             .iter()
-            .map(|(level, _)| *level)
-            .filter(|level| fixed.is_some() || range.contains(*level))
-            .min()?;
-        Some(ModelChoice {
-            harness: Some(h.id),
-            model: of.model,
-            effort,
-        })
-    })
-}
-
-fn image_generation(on_login: bool, choices: &[ModelChoice], fixed: Option<&ModelName>) -> String {
-    let here = if on_login {
-        "You are on a Codex login. If assigned image generation, use `image_gen` directly. "
-    } else {
-        ""
-    };
-    let route = if choices.is_empty() {
-        "No eligible Codex login for delegation.".to_owned()
-    } else if let Some(model) = fixed {
-        format!(
-            "A Codex login offers `{}`. Fix subagents selects that model and x100 chooses \
-             the harness. Omit `models`.",
-            model.0
-        )
-    } else {
-        let models = serde_json::to_string(choices).expect("model choices serialize");
-        format!(
-            "For a new image task use only these Codex login entries in `delegate.models`: {models}"
-        )
-    };
-    format!("\nCODEX IMAGE GENERATION. {here}{route}")
+            .map(|m| format!("{} ({})", m.model.0, m.tier.name()))
+            .collect();
+        let provider = h
+            .kind
+            .provider()
+            .and_then(|p| serde_json::to_value(p).ok())
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .unwrap_or_else(|| h.kind.name().to_owned());
+        let label = match &h.label {
+            Some(l) => format!("{}, {l}", h.kind.name()),
+            None => h.kind.name().to_owned(),
+        };
+        lines.push(format!(
+            "- provider `{provider}` ({label}, harness `{}`): {}",
+            h.id,
+            models.join(", ")
+        ));
+    }
+    lines.join("\n")
 }

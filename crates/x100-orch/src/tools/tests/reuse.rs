@@ -29,6 +29,7 @@ fn reusing(run: RunId, name: Option<&str>) -> ToolCall {
         task: new_task("Again"),
         effort: Effort::Low,
         priority: Default::default(),
+        image_generation: false,
         models: vec![],
         size: None,
     }

@@ -93,6 +93,8 @@ pub struct Assignment {
     pub parent_run: Option<RunId>,
     pub assignee: AgentId,
     pub effort: Effort,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub image_generation: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub models: Vec<crate::harness::ModelChoice>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -110,6 +112,7 @@ impl Assignment {
             parent_run: None,
             assignee,
             effort,
+            image_generation: false,
             models: Vec::new(),
             parent_tier: None,
             handed_from: None,
