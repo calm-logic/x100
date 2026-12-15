@@ -43,6 +43,11 @@ impl ThreadPane {
             return None;
         }
 
+        let child_row = self
+            .controller
+            .child()
+            .map(|thread| format!("{thread}:{key}"));
+        let key = child_row.as_deref().unwrap_or(key);
         files.sort_by_key(|(file, _)| !file.image);
         let mut pictures = Vec::new();
         let tiles: Vec<_> = files
