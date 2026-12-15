@@ -5,6 +5,36 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **UI3: dynamic tabs, web pages in tabs, and only links coloured (2026-12-15).** On `t3/cd940d62` after 923536fa,
+  by `brief-ui3.md` and the owner's words of that day (`PRODUCT.md`, "The app window").
+  - Agents: an open run has an (x), and with no run selected the list takes the whole panel.
+  - Colour: links are blue, in code too, and nothing else in text has a colour. `theme::code` is gone.
+  - Tabs: `x100-app/src/tabs/` replaces `tabs.rs` and `side.rs`. Tasks, files, specs, runs, discussions, reviews and
+    web pages open in tabs of their own, which drag, close, scroll and come back after a restart. Closed core tabs are
+    icons before Pause. `strip.rs` holds the state with no GPUI, with a property test.
+  - Web: `x100-app/src/web/` is the one page view of Preview, HTML files, videos and browser tabs, with four live
+    helpers at most. `x100-preview::rules` says what a page may do. The helper now also works when the session has a
+    Wayland display: it quit at start there.
+  - Screenshots: a capture now fails when the app does not show its daemon or a shot repeats an earlier one, and it
+    keeps the app's tabs, zoom and web profile in a folder of its own. Looked at, each one: `previews-*`, `tabs-*`,
+    `agents-*` and the set of `capture.sh`. In `tabs-drag.png` the tooltip of the tab under the pointer lies over the
+    dragged tab, which is how the app behaves. The sets of the other scripts were not taken again and still show the
+    old strip; `capture-capacity.sh`, `capture-dogfood.sh`, `capture-e2e.sh`, `capture-log.sh` and `capture-reuse.sh`
+    have a `shot` of their own without the new checks.
+  - Measured in a development build on WSL2 with 0, 10 and 30 file tabs, three runs each
+    (`screenshots/measure-tabs.sh`): ten files of 1,000 lines add about 34 MB and thirty about 75 MB to a private
+    memory of about 91 MB. Idle processor time does not change with the tabs. For the same 100 pointer moves it was
+    1.5 to 2.5 s with no file tabs, 1.7 to 2.0 s with ten and 2.1 to 3.0 s with thirty: ten cost nothing that shows
+    over the spread, and thirty may cost some. A release build was not measured.
+  - Checked by the builder on Linux under WSL2, a crate at a time: clippy with no warning on `x100-app`,
+    `x100-client` and `x100-preview`; `x100-client` 162 and `x100-tui` 99 tests; `x100-preview --features webkit` 11
+    tests, with the real WebKit helper on an X display of its own; and the `x100-app` test files this touches. The web
+    tab tests of the app use a fake helper, and `tabs-browser.png` shows the real one. `scripts/test.sh` was not run
+    by the builder. The Windows web view was only type-checked by the builder. Not verified on macOS.
+  - The helper's own tests need WebKitGTK and are run with
+    `cargo nextest run -p x100-preview --features webkit`. The workspace build leaves them out, and CI
+    builds and lints them without running them.
+
 - **PO1 (2026-12-15).** On `t3/d098e706` after 26388daf, by `brief-po1.md`: what the project lead writes is its
   message to the builder, and agents have no `post`.
   - Recording: `x100-orch/src/connection/prose.rs` keeps the text rows with no call of the project lead's own after
@@ -5616,9 +5646,9 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
     so holding them would only add acts and waiting to the x100 arms. A check that could not run, which cannot
     arise without a check command, has no rule in the product build's script and would end a run blocked.
 - **Pending, the owner's: the helper's memory.** Spike S2's subagent measured about 260 MiB PSS (160 MiB
-  private) while the helper runs. As built, it runs from the first time the Preview tab shows a page until the
-  address goes or the window closes, hidden but loaded while other tabs show. Stopping it whenever the tab is
-  left would free that memory at the cost of reloading the page on each return.
+  private) while the helper runs. As built (UI3), each page shown has a
+  helper of its own, hidden but loaded while other tabs show, and four at most run in the whole app: the one shown
+  longest ago is stopped, and its page loads again on return. A lower number would free memory at that cost.
 
 - Open question 2 in `PRODUCT.md` is built on its answer: team changes need the builder's agreement. Its questions
   1, 3 and 4 were decided by the owner on 2026-11-28.

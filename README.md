@@ -221,7 +221,7 @@ An outside agent can be the builder too. `x100-mcp` serves the builder's tools o
 project while you watch it in the app. Register it with `claude mcp add x100 -- <path>/x100-mcp`; see
 [`docs/MCP.md`](docs/MCP.md).
 
-The Preview tab shows the project's page inside the app through a helper, `x100-preview`, that the workspace
+The Preview tab and browser tabs show web pages inside the app through a helper, `x100-preview`, that the workspace
 build leaves out. On Linux it needs WebKitGTK; the app finds it beside its own executable:
 
 ```sh
@@ -229,7 +229,7 @@ sudo apt-get install libwebkit2gtk-4.1-dev
 cargo build --release -p x100-preview --features webkit
 ```
 
-Without it the tab is a link that opens the page in your browser.
+Without it the tab says why and opens the page in your browser.
 
 The checks CI runs on Linux and macOS use the pinned test runner in
 [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -263,7 +263,7 @@ of it, so every client shows the same state. The workspace has one crate per are
 | `x100-orchestrate` | The orchestration helper: checks a plan graph and keeps atomic claims and state for a coordinating agent |
 | `x100-app`, `x100-tui` | The desktop app and the terminal interface |
 | `x100-mcp` | The builder's MCP server: an outside agent, such as Claude Code, does what the builder does |
-| `x100-preview` | The helper that shows the project's page inside the app's Preview tab |
+| `x100-preview` | The helper that shows web pages inside the app, in the Preview tab and browser tabs |
 | `x100-bench` | The benchmark's runner, and the program that plays a task's hidden suite in a browser |
 
 ## Documents
