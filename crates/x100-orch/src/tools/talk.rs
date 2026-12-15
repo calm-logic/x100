@@ -253,6 +253,10 @@ pub(super) fn schedule(at: &At, when: Schedule, does: &JobRequest) -> Result<Pla
                 ));
             }
             ProjectJob::Wake {
+                reflects: at
+                    .state
+                    .action(at.ctx.action)
+                    .map_or_else(|| at.state.reflecting_now(me), |a| a.reflects),
                 scheduled_by: me,
                 agent,
                 note,

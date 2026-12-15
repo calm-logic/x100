@@ -65,6 +65,7 @@ impl From<Interval> for Duration {
 #[serde(rename_all = "snake_case")]
 pub enum ProjectJob {
     Wake {
+        reflects: bool,
         scheduled_by: AgentId,
         agent: AgentId,
         note: String,

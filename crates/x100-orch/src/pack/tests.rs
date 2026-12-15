@@ -376,7 +376,35 @@ fn the_initial_context_lists_only_what_the_leads_first_input_gives_it() {
         ProjectEvent::MessageSent(message),
     );
     sent(&mut s, 957, what);
+    let job = x100_core::job::Job {
+        id: x100_core::id::JobId::from_u128(958),
+        when: x100_core::job::Schedule::Every {
+            first: f.log.last().unwrap().at,
+            every: x100_core::job::Interval::new(std::time::Duration::from_secs(600)).unwrap(),
+        },
+        does: ProjectJob::Wake {
+            reflects: true,
+            scheduled_by: f.lead,
+            agent: f.lead,
+            note: "Private recurring reminder".into(),
+        },
+    };
+    let wake = InboxItem::Job {
+        job: job.id,
+        note: "Private recurring reminder".into(),
+    };
+    push(
+        &mut s,
+        &f,
+        Actor::Agent(f.lead),
+        ProjectEvent::JobScheduled(job),
+    );
+    sent(&mut s, 958, wake);
     let with_a_message = initial(&s);
+    assert!(
+        !with_a_message.contains("Private recurring reminder"),
+        "{with_a_message}"
+    );
     let (_, inbox) = with_a_message
         .split_once("YOUR INBOX, NOT YET HANDLED:")
         .expect("the message waits");

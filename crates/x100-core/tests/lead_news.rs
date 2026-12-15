@@ -242,7 +242,19 @@ fn a_wake_a_reflection_scheduled_is_private_beside_other_work_and_any_other_is_n
     });
     let wake = woken(&mut b, &f, job.expect("a job"));
     assert_kept_apart(&mut b, lead, &f, vec![wake]);
-    let other = woken(&mut b, &f, JobId::from_u128(1));
+    b.builder_says("Schedule another check.", None);
+    let mut public_job = None;
+    b.turn(lead, 1_000, |b| {
+        let when = Schedule::Once {
+            at: Timestamp::from_millis(4_102_444_800_000),
+        };
+        let does = JobRequest::Wake {
+            agent: f.lead,
+            note: "Look at the cache skill again.".into(),
+        };
+        public_job = Some(b.schedule(lead, when, does));
+    });
+    let other = woken(&mut b, &f, public_job.expect("the public job"));
     b.builder_says("And the header?", None);
     let both = waiting(&b, &f);
     assert!(both.contains(&other));

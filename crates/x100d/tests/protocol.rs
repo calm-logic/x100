@@ -781,6 +781,7 @@ async fn a_job_that_wakes_an_agent_fires_and_a_cancelled_one_does_not() {
     let scheduler = d.handle.scheduler(project).unwrap();
     let _ = &log;
     let job = |note: &str| ProjectJob::Wake {
+        reflects: false,
         scheduled_by: lead,
         agent: lead,
         note: note.into(),

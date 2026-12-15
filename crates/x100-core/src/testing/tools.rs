@@ -43,6 +43,7 @@ impl LogBuilder {
             when,
             does: match does.clone() {
                 JobRequest::Wake { agent, note } => ProjectJob::Wake {
+                    reflects: self.state().reflecting_now(by),
                     scheduled_by: by,
                     agent,
                     note,

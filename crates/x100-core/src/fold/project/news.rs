@@ -10,7 +10,7 @@ use crate::id::{ActionId, AgentId, InboxItemId, JobId, MessageId};
 use crate::inbox::InboxItem;
 use crate::job::ProjectJob;
 use crate::message::Route;
-use crate::tool::{JobRequest, ToolCall};
+use crate::tool::ToolCall;
 use crate::wait::WaitEnd;
 
 use super::ProjectState;
@@ -203,9 +203,11 @@ impl ProjectState {
     }
 
     pub(super) fn is_of_a_reflection(&self, proposed: &action::Action) -> bool {
-        let agent = proposed.agent;
-        self.reports_a_reflection(proposed)
-            || self.is_lead(agent) && (self.lead_turn.reflecting() || self.only_reflects(agent))
+        self.reports_a_reflection(proposed) || self.reflecting_now(proposed.agent)
+    }
+
+    pub fn reflecting_now(&self, agent: AgentId) -> bool {
+        self.is_lead(agent) && (self.lead_turn.reflecting() || self.only_reflects(agent))
     }
 
     fn reports_a_reflection(&self, proposed: &action::Action) -> bool {
@@ -340,21 +342,9 @@ impl ProjectState {
     }
 
     fn is_scheduled_by_a_reflection(&self, job: JobId) -> bool {
-        let Some(ProjectJob::Wake { note, .. }) = self.jobs.get(&job).map(|j| &j.job.does) else {
-            return false;
-        };
-        self.actions.values().filter(|a| a.reflects).any(|a| {
-            matches!(
-                &a.action.request,
-                action::Request::Tool {
-                    call: ToolCall::Schedule {
-                        does: JobRequest::Wake { note: asked, .. },
-                        ..
-                    },
-                    ..
-                } if asked == note
-            )
-        })
+        self.jobs
+            .get(&job)
+            .is_some_and(|j| matches!(j.job.does, ProjectJob::Wake { reflects: true, .. }))
     }
 
     fn told(&self, agent: AgentId, id: InboxItemId) -> Told {

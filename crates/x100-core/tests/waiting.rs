@@ -390,6 +390,7 @@ fn a_pause_holds_the_jobs_that_start_turns_and_moves_the_deadlines_it_lived_thro
             id: wake,
             when: Schedule::Once { at: soon },
             does: ProjectJob::Wake {
+                reflects: false,
                 scheduled_by: f.lead,
                 agent: f.lead,
                 note: "Check the launch".into(),

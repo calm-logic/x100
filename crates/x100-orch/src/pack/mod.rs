@@ -843,6 +843,7 @@ fn open_business(state: &ProjectState, agent: AgentId) -> String {
             _ => continue,
         };
         let what = match &j.job.does {
+            ProjectJob::Wake { reflects: true, .. } => continue,
             ProjectJob::Wake {
                 agent: to, note, ..
             } => {

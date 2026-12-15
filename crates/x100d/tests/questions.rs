@@ -192,8 +192,12 @@ async fn two_clients_answering_one_question_leave_one_answer_and_the_other_is_re
 
     let plain = p
         .messages()
-        .find(|m| m.message.body == "The header is in.")
-        .unwrap()
+        .find(|m| {
+            m.message.route == Route::LeadToBuilder
+                && m.message.written.is_some()
+                && m.message.question.is_none()
+        })
+        .expect("an ordinary Lead message remains replyable after restart")
         .message
         .id;
     for target in [Some(plain), Some(plain), Some(sent[1].0), None] {
