@@ -7,6 +7,7 @@ mod decision;
 mod files;
 mod harnesses;
 mod integrations;
+mod machines;
 mod paths;
 mod projects;
 mod shelf;
@@ -120,6 +121,15 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::ReadWaits(p) => out(agents::waits(hub, p)),
         Call::InterruptTurn(p) => out(agents::interrupt_turn(hub, p).await),
         Call::ResizeTerminal(p) => out(agents::resize_terminal(hub, p).await),
+        Call::ListMachines(p) => out(Ok(machines::list(hub, p))),
+        Call::ScanMachine(p) => out(machines::scan(hub, p).await),
+        Call::AddMachine(p) => out(machines::add(hub, p).await),
+        Call::ConfirmMachine(p) => out(machines::confirm(hub, p).await),
+        Call::ProbeMachine(p) => out(machines::probe(hub, p).await),
+        Call::SetMachineRiskFloor(p) => out(machines::set_risk_floor(hub, p).await),
+        Call::RemoveMachine(p) => out(machines::remove(hub, p).await),
+        Call::GrantMachine(p) => out(machines::grant(hub, p).await),
+        Call::WithdrawMachine(p) => out(machines::withdraw(hub, p).await),
         Call::SetMachineCap(p) => out(daemon::set_cap(hub, p).await),
         Call::GetRoom(p) => out(Ok(daemon::room(hub, p))),
         Call::RescanHarnesses(p) => out(daemon::rescan(hub, p).await),

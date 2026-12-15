@@ -21,6 +21,7 @@ mod gate;
 mod ids;
 mod integrate;
 mod jobs;
+mod machines;
 mod mcp;
 mod merging;
 mod oneoff;
@@ -79,6 +80,7 @@ pub use desk::hold::HOLD as WAIT_HOLD;
 pub use desk::{Desk, Refusal};
 pub use egress::EgressEnd;
 pub use ids::new_id;
+pub use machines::Machines;
 pub use mcp::ToolServer;
 #[cfg(feature = "testing")]
 pub use processes::BeforeForget;
@@ -144,6 +146,7 @@ pub struct Config {
     pub room_recheck: std::time::Duration,
     pub wait_hold: std::time::Duration,
     pub data_dir: std::path::PathBuf,
+    pub machines: Machines,
 }
 
 pub(crate) struct Shared {
@@ -163,6 +166,7 @@ pub(crate) struct Shared {
     pub room_recheck: std::time::Duration,
     pub wait_hold: std::time::Duration,
     pub data_dir: std::path::PathBuf,
+    pub machines: Machines,
     pub in_flight: Mutex<HashMap<ActionId, admit::LetOut>>,
     pub blocks: Mutex<()>,
     pub checks: tokio::sync::Semaphore,
@@ -258,6 +262,7 @@ impl Orchestrator {
                 room_recheck: config.room_recheck,
                 wait_hold: config.wait_hold,
                 data_dir: config.data_dir,
+                machines: config.machines,
                 in_flight: Mutex::new(HashMap::new()),
                 blocks: Mutex::new(()),
                 checks: tokio::sync::Semaphore::new(check::AT_ONCE),

@@ -456,3 +456,99 @@ fn skills_can_be_listed_read_and_written_from_the_command_line() {
     assert_eq!(code(&read_project), 0, "{}", err(&read_project));
     assert!(out(&read_project).contains("Updated."));
 }
+
+const SCRIPT: &str = r#"
+[harness]
+name = "fake-quiet"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+repeat = true
+steps = [{ text = "ready" }]
+"#;
+
+#[test]
+fn a_machine_is_added_by_its_fingerprint_and_a_project_is_let_use_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let there = x100_remote::standin::Standin::in_folder(folder.path());
+    let programs = there.programs_folder().display().to_string();
+    let run = Run::scripted(SCRIPT, &[("X100_SSH_PROGRAMS", programs)]);
+    let done = |args: &[&str]| {
+        let o = x100(&run, args);
+        assert_eq!(code(&o), 0, "{args:?}: {}", err(&o));
+        out(&o)
+    };
+    let project = done(&["new", "--name", "Fernleaf"]).trim().to_owned();
+
+    let scanned = done(&["machines", "scan", "mac-mini"]);
+    let fingerprint = scanned.trim().split('\t').nth(1).unwrap().to_owned();
+    assert!(fingerprint.starts_with("SHA256:"), "{scanned}");
+    let unseen = x100(&run, &["machines", "add", "mac", "mac-mini"]);
+    assert_eq!(code(&unseen), 1);
+    assert!(err(&unseen).contains(&fingerprint), "{}", err(&unseen));
+    assert!(err(&unseen).contains("Nothing is trusted yet"));
+    let other = [
+        "machines",
+        "add",
+        "mac",
+        "mac-mini",
+        "--fingerprint",
+        "SHA256:x",
+    ];
+    assert_eq!(code(&x100(&run, &other)), 1);
+    assert_eq!(done(&["machines"]).lines().count(), 1);
+
+    let add = [
+        "machines",
+        "add",
+        "mac",
+        "mac-mini",
+        "--fingerprint",
+        &fingerprint,
+    ];
+    let id = done(&add).trim().to_owned();
+    assert!(done(&["machines", "probe", "mac"]).contains("Reachable"));
+    let listed = done(&["machines"]);
+    let row = listed.lines().find(|l| l.starts_with("mac\t")).unwrap();
+    let fields: Vec<&str> = row.split('\t').collect();
+    assert_eq!((fields[1], fields[3]), ("mac-mini", "Medium risk"));
+    assert_eq!((fields[4], fields[5]), (fingerprint.as_str(), id.as_str()));
+
+    let grant = [
+        "environments",
+        "add",
+        "mac-build",
+        "--machine",
+        "mac",
+        "--purpose",
+        "development",
+        "--workdir",
+        "work",
+        "--project",
+        &project,
+    ];
+    let environment = done(&grant).trim().to_owned();
+    let environments = done(&["environments", "--project", &project]);
+    let want = format!("mac-build\tdevelopment\tmac:work\t{environment}");
+    assert!(environments.lines().any(|l| l == want), "{environments}");
+
+    there.change_host_key();
+    assert!(done(&["machines", "probe", "mac"]).contains("host key changed"));
+    let renewed = done(&["machines", "scan", "mac-mini"]);
+    let renewed = renewed.trim().split('\t').nth(1).unwrap().to_owned();
+    done(&["machines", "confirm", "mac", "--fingerprint", &renewed]);
+    assert!(done(&["machines", "probe", "mac"]).contains("Reachable"));
+    assert_eq!(
+        done(&["machines", "floor", "mac", "high"]),
+        "mac\tHigh risk\n"
+    );
+    done(&["environments", "remove", "mac-build", "--project", &project]);
+    done(&["machines", "remove", "mac"]);
+    assert_eq!(done(&["machines"]).lines().count(), 1);
+    assert_eq!(there.wrong_calls(), Vec::<String>::new());
+}

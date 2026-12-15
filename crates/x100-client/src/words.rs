@@ -3,9 +3,11 @@ use x100_core::agent::{AgentState, Waiting};
 use x100_core::capacity::{Account, Priority};
 use x100_core::decision::DecisionProvider;
 use x100_core::effort::{Effort, EffortRange};
+use x100_core::environment::EnvironmentPurpose;
 use x100_core::fold::DaemonState;
-use x100_core::harness::Tier;
+use x100_core::harness::{Machine, Tier};
 use x100_core::id::{HarnessId, MachineId};
+use x100_core::machine::{MachineHealth, Reach};
 use x100_core::money::Money;
 use x100_core::run::{ContextFill, LeaseState, RoomWait};
 use x100_core::time::Timestamp;
@@ -109,6 +111,49 @@ pub fn machine(daemon: &DaemonState, id: MachineId) -> String {
         .machines()
         .find(|m| m.id == id)
         .map_or_else(|| "Unknown machine".into(), |m| m.name.clone())
+}
+
+pub fn reach(reach: &Reach) -> String {
+    let Reach::Ssh {
+        host, user, port, ..
+    } = reach
+    else {
+        return "here".into();
+    };
+    let user = user.as_ref().map_or_else(String::new, |u| format!("{u}@"));
+    let port = port.map_or_else(String::new, |p| format!(":{p}"));
+    format!("{user}{host}{port}")
+}
+
+pub fn machine_health(machine: &Machine) -> String {
+    if machine.reach.is_here() {
+        return "runs x100".into();
+    }
+    match &machine.health {
+        None => "Not checked yet".into(),
+        Some(MachineHealth::Reachable {
+            system,
+            architecture,
+            user,
+        }) => format!("Reachable, {system} {architecture} as {user}"),
+        Some(MachineHealth::Unreachable { why }) => format!("Unreachable: {why}"),
+        Some(MachineHealth::HostKeyChanged) => {
+            "Its host key changed, so nothing runs there until you confirm the new one".into()
+        }
+        Some(MachineHealth::NoKeyAccepted) => {
+            "It accepts none of the keys x100 can use. Run `ssh-copy-id` for it once".into()
+        }
+    }
+}
+
+pub fn purpose(purpose: EnvironmentPurpose) -> &'static str {
+    match purpose {
+        EnvironmentPurpose::Compute => "compute",
+        EnvironmentPurpose::Preview => "preview",
+        EnvironmentPurpose::Development => "development",
+        EnvironmentPurpose::Staging => "staging",
+        EnvironmentPurpose::Production => "production",
+    }
 }
 
 pub fn agent_state(state: &AgentState) -> &'static str {

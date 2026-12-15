@@ -174,8 +174,40 @@ methods! {
     /// clock answers `wrong_state`, and a time before the clock's is `rejected`.
     SetClock, "daemon.set_clock", SetClock => Done, [WrongState, Rejected];
 
+    /// Every machine x100 knows: the one the daemon runs on, and those the builder added, each with
+    /// how it is reached, its confirmed host key's fingerprint, its risk floor and its last known
+    /// health.
+    ListMachines, "machines.list", ListMachines => MachineList, [];
+
+    /// Asks a machine for its SSH host keys and returns their fingerprints, for the builder to
+    /// compare with the machine's own. Nothing is trusted or recorded. `wrong_state` says why the
+    /// machine gave none.
+    ScanMachine, "machines.scan", ScanMachine => HostKeysOffered, [WrongState];
+
+    /// Adds a machine reached over SSH, with the host key the builder compared and confirmed. The
+    /// key is read again and `rejected` unless the machine still offers it, as is a name or an
+    /// address another machine has. Every command there is rated at least `risk_floor`. No agent
+    /// may use the machine until the builder gives a project an environment on it, and it never
+    /// runs agents.
+    AddMachine, "machines.add", AddMachine => MachineJoined, [WrongState, Rejected];
+
+    /// Confirms the host key a machine offers now, in place of the one confirmed before. Until
+    /// then a machine whose key changed runs nothing.
+    ConfirmMachine, "machines.confirm", ConfirmMachine => Done, [NotFound, WrongState, Rejected];
+
+    /// Connects to a machine once, answers what was found, and records it when it differs from
+    /// what was known.
+    ProbeMachine, "machines.probe", ProbeMachine => MachineProbed, [NotFound, WrongState];
+
+    /// Sets the least risk every command on a machine is rated at.
+    SetMachineRiskFloor, "machines.set_risk_floor", SetMachineRiskFloor => Done, [NotFound, WrongState];
+
+    /// Removes a machine and forgets its host key. `wrong_state` while a project has an
+    /// environment on it, and for the machine the daemon runs on.
+    RemoveMachine, "machines.remove", RemoveMachine => Done, [NotFound, WrongState];
+
     /// Sets the most live connections a machine may run.
-    SetMachineCap, "machines.set_cap", SetMachineCap => Done, [NotFound];
+    SetMachineCap, "machines.set_cap", SetMachineCap => Done, [NotFound, Rejected];
 
     /// The machine's free memory and disk now, and its live connections. A client polls it while it
     /// shows them: room is measured, not recorded.
@@ -292,6 +324,15 @@ methods! {
 
     /// Sets an environment's HTTP capability by vault reference, or removes it with `null`.
     SetEnvironmentHttp, "environments.set_http", SetEnvironmentHttp => Done, [NotFound, WrongState, Rejected];
+
+    /// Lets a project's agents run commands on a machine, as the account its SSH login uses. Agents
+    /// call the environment by `name`. Commands start in `workdir`, absolute or from the account's
+    /// home, which is the default. It is where they start and does not contain them. `purpose` sets
+    /// how their risk is rated: production always asks.
+    GrantMachine, "environments.grant_machine", GrantMachine => MachineGranted, [NotFound, WrongState, Rejected];
+
+    /// Takes a machine environment away from a project.
+    WithdrawMachine, "environments.withdraw_machine", WithdrawMachine => Done, [NotFound];
 
     /// Records that the builder checked the upstream outcome of an unknown write.
     ReconcileEnvironmentHttp, "environments.reconcile_http", ReconcileEnvironmentHttp => Done, [NotFound, WrongState];

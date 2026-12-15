@@ -14,6 +14,7 @@ pub mod input;
 pub mod integrations;
 mod keys;
 pub mod logfeed;
+pub mod machines;
 pub mod msg;
 pub mod page;
 mod pages;

@@ -317,7 +317,8 @@ impl Env {
         config.fake_program = Some(env!("CARGO_BIN_EXE_x100d-fake-harness").into());
         config.sandbox_helper = Some(env!("CARGO_BIN_EXE_x100d-sandbox").into());
         config.no_keychain = true;
-        let [(_, docker), (_, glab), (_, gh)] = no_integrations();
+        let [(_, docker), (_, glab), (_, gh), (_, ssh)] = no_integrations();
+        config.ssh_programs = Some(ssh.into());
         config.glab = glab.into();
         (config.docker, config.gh) = (docker.into(), gh.into());
         config
@@ -425,11 +426,12 @@ pub struct DaemonProc {
     child: Option<Child>,
 }
 
-pub fn no_integrations() -> [(&'static str, &'static str); 3] {
+pub fn no_integrations() -> [(&'static str, &'static str); 4] {
     [
         (x100d::DOCKER_ENV, "/nonexistent/x100-test/docker"),
         (x100d::GLAB_ENV, "/nonexistent/x100-test/glab"),
         (x100d::GH_ENV, "/nonexistent/x100-test/gh"),
+        (x100d::SSH_PROGRAMS_ENV, "/nonexistent/x100-test/ssh"),
     ]
 }
 

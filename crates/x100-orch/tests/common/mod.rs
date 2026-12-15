@@ -310,6 +310,7 @@ impl Parts<'_> {
             clock: Arc::clone(self.clock),
             harnesses: self.harnesses(),
             machine: MACHINE,
+            machines: x100_orch::Machines::new(Err("No remote machine in this test".into())),
             daemon: self.daemon.clone(),
             daemon_jobs: self.daemon_jobs.clone(),
             settings: settings_of(self.daemon),

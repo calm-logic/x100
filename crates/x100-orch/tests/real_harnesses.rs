@@ -152,6 +152,7 @@ impl Run {
             clock: Arc::clone(&shared),
             harnesses,
             machine: common::MACHINE,
+            machines: x100_orch::Machines::new(Err("No remote machine in this test".into())),
             daemon,
             daemon_jobs,
             settings,

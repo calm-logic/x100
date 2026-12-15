@@ -27,7 +27,7 @@ pub use config::{
     DATA_DIR_ENV, DOCKER_ENV, FAKE_PROGRAM_ENV, GH_ENV, GIT_BASE_ENV, GITHUB_CLIENT_ID_ENV,
     GLAB_ENV, LAG_AFTER, MAX_LINE, NO_KEYCHAIN_ENV, ORCHESTRATE_HELPER_ENV, PROJECTS_ROOT_ENV,
     PROXY_RESOLVE_ENV, PROXY_UPSTREAM_CA_ENV, QUEUE_CAPACITY, SANDBOX_ENV, SANDBOX_HELPER_ENV,
-    SCRIPTS_ENV, SandboxKind, default_data_dir,
+    SCRIPTS_ENV, SSH_PROGRAMS_ENV, SandboxKind, default_data_dir,
 };
 pub use error::Error;
 pub use relay::relay;
@@ -79,6 +79,14 @@ impl Handle {
     ) -> Option<x100_jobs::Scheduler<x100_core::fold::ProjectState>> {
         self.0.scheduler(id)
     }
+}
+
+fn ssh(config: &Config) -> Result<x100_remote::Ssh, String> {
+    let ssh = x100_remote::Ssh::open(&config.data_dir).map_err(|e| e.to_string())?;
+    Ok(match &config.ssh_programs {
+        Some(folder) => ssh.with_programs(x100_remote::Programs::in_folder(folder)),
+        None => ssh,
+    })
 }
 
 impl Daemon {
@@ -185,6 +193,7 @@ impl Daemon {
             room_recheck: std::time::Duration::from_secs(30),
             wait_hold: config.wait_hold,
             data_dir: config.data_dir.clone(),
+            machines: x100_orch::Machines::new(ssh(&config)),
         });
         opened.proxy.admit_with(orch.admission());
         if let Some((node, dir, browsers)) = unprepared.filter(|_| config.scripts_dir.is_none()) {

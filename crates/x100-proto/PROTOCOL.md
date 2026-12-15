@@ -995,13 +995,190 @@ Errors: wrong_state, rejected
 {}
 ```
 
+### `machines.list`
+
+Every machine x100 knows: the one the daemon runs on, and those the builder added, each with how it is reached, its confirmed host key's fingerprint, its risk floor and its last known health.
+
+Params type `ListMachines`, result type `MachineList`.
+
+Errors: none
+
+```json params
+{}
+```
+
+```json result
+{
+  "machines": [
+    {
+      "cap": 0,
+      "harnesses": [],
+      "health": "host_key_changed",
+      "id": "mch_01M74XBRM0000000000000000D",
+      "name": "mac",
+      "passed_over": [],
+      "reach": {
+        "ssh": {
+          "host": "mac-mini",
+          "host_key": {
+            "algorithm": "ssh-ed25519",
+            "sha256": "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU"
+          },
+          "user": "ant"
+        }
+      },
+      "risk_floor": "medium"
+    }
+  ]
+}
+```
+
+### `machines.scan`
+
+Asks a machine for its SSH host keys and returns their fingerprints, for the builder to compare with the machine's own. Nothing is trusted or recorded. `wrong_state` says why the machine gave none.
+
+Params type `ScanMachine`, result type `HostKeysOffered`.
+
+Errors: wrong_state
+
+```json params
+{
+  "host": "mac-mini",
+  "port": 2222,
+  "user": "ant"
+}
+```
+
+```json result
+{
+  "keys": [
+    {
+      "algorithm": "ssh-ed25519",
+      "sha256": "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU"
+    }
+  ]
+}
+```
+
+### `machines.add`
+
+Adds a machine reached over SSH, with the host key the builder compared and confirmed. The key is read again and `rejected` unless the machine still offers it, as is a name or an address another machine has. Every command there is rated at least `risk_floor`. No agent may use the machine until the builder gives a project an environment on it, and it never runs agents.
+
+Params type `AddMachine`, result type `MachineJoined`.
+
+Errors: wrong_state, rejected
+
+```json params
+{
+  "host": "mac-mini",
+  "host_key": {
+    "algorithm": "ssh-ed25519",
+    "sha256": "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU"
+  },
+  "name": "mac",
+  "risk_floor": "medium",
+  "user": "ant"
+}
+```
+
+```json result
+{
+  "machine": "mch_01M74XBRM0000000000000000D"
+}
+```
+
+### `machines.confirm`
+
+Confirms the host key a machine offers now, in place of the one confirmed before. Until then a machine whose key changed runs nothing.
+
+Params type `ConfirmMachine`, result type `Done`.
+
+Errors: not_found, wrong_state, rejected
+
+```json params
+{
+  "host_key": {
+    "algorithm": "ssh-ed25519",
+    "sha256": "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU"
+  },
+  "machine": "mch_01M74XBRM0000000000000000D"
+}
+```
+
+```json result
+{}
+```
+
+### `machines.probe`
+
+Connects to a machine once, answers what was found, and records it when it differs from what was known.
+
+Params type `ProbeMachine`, result type `MachineProbed`.
+
+Errors: not_found, wrong_state
+
+```json params
+{
+  "machine": "mch_01M74XBRM0000000000000000D"
+}
+```
+
+```json result
+{
+  "health": {
+    "reachable": {
+      "architecture": "arm64",
+      "system": "Darwin",
+      "user": "ant"
+    }
+  }
+}
+```
+
+### `machines.set_risk_floor`
+
+Sets the least risk every command on a machine is rated at.
+
+Params type `SetMachineRiskFloor`, result type `Done`.
+
+Errors: not_found, wrong_state
+
+```json params
+{
+  "floor": "high",
+  "machine": "mch_01M74XBRM0000000000000000D"
+}
+```
+
+```json result
+{}
+```
+
+### `machines.remove`
+
+Removes a machine and forgets its host key. `wrong_state` while a project has an environment on it, and for the machine the daemon runs on.
+
+Params type `RemoveMachine`, result type `Done`.
+
+Errors: not_found, wrong_state
+
+```json params
+{
+  "machine": "mch_01M74XBRM0000000000000000D"
+}
+```
+
+```json result
+{}
+```
+
 ### `machines.set_cap`
 
 Sets the most live connections a machine may run.
 
 Params type `SetMachineCap`, result type `Done`.
 
-Errors: not_found
+Errors: not_found, rejected
 
 ```json params
 {
@@ -1758,6 +1935,49 @@ Errors: not_found, wrong_state, rejected
 {
   "capability": null,
   "environment": "env_00000000000000000000000001",
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{}
+```
+
+### `environments.grant_machine`
+
+Lets a project's agents run commands on a machine, as the account its SSH login uses. Agents call the environment by `name`. Commands start in `workdir`, absolute or from the account's home, which is the default. It is where they start and does not contain them. `purpose` sets how their risk is rated: production always asks.
+
+Params type `GrantMachine`, result type `MachineGranted`.
+
+Errors: not_found, wrong_state, rejected
+
+```json params
+{
+  "machine": "mch_01M74XBRM0000000000000000D",
+  "name": "mac",
+  "project": "prj_01M74XBRM00000000000000001",
+  "purpose": "development",
+  "workdir": "work"
+}
+```
+
+```json result
+{
+  "environment": "env_00000000000000000000000009"
+}
+```
+
+### `environments.withdraw_machine`
+
+Takes a machine environment away from a project.
+
+Params type `WithdrawMachine`, result type `Done`.
+
+Errors: not_found
+
+```json params
+{
+  "environment": "env_00000000000000000000000009",
   "project": "prj_01M74XBRM00000000000000001"
 }
 ```

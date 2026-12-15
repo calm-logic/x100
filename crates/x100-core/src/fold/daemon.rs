@@ -493,6 +493,11 @@ impl DaemonState {
         self.seq
     }
 
+    pub fn may_add(&self, machine: &Machine) -> Result<(), Corrupt> {
+        self.machine_may_join(Actor::Builder, machine)
+            .map_err(|(_, why)| why)
+    }
+
     pub fn machines(&self) -> impl Iterator<Item = &Machine> {
         self.machines.values()
     }
