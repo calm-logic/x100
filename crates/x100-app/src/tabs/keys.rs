@@ -20,17 +20,21 @@ impl MainPanel {
             || session.settings_open()
             || session.choosing_project
             || session.lightbox().is_some();
-        if is_covered
-            || window
+        if is_covered {
+            return;
+        }
+        let typing = event.context_stack.iter().any(crate::input::takes_text);
+        let keys = &event.keystroke;
+        let is_escape = keys.key == "escape" && !keys.modifiers.modified();
+        let focus_key = keys.key == "tab" && !keys.modifiers.control && !keys.modifiers.platform;
+        if !focus_key
+            && window
                 .root::<crate::shell::Shell>()
                 .flatten()
                 .is_some_and(|shell| !shell.read(cx).tabs_visible())
         {
             return;
         }
-        let typing = event.context_stack.iter().any(crate::input::takes_text);
-        let keys = &event.keystroke;
-        let is_escape = keys.key == "escape" && !keys.modifiers.modified();
         if is_escape && self.bar.is_dragging() {
             return self.cancel_drag(cx);
         }

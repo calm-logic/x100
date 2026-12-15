@@ -123,6 +123,31 @@ fn follow(o: &mut Open, n: u128) {
 }
 
 #[test]
+fn the_projects_pane_cannot_close_or_cycle_an_invisible_web_tab() {
+    let (mut o, helper) = with_helper();
+    o.vcx.update(|_, cx| x100_app::zoom::set(cx, 2.));
+    o.vcx.simulate_resize(size(px(900.), px(560.)));
+    pump(&mut o.vcx);
+    open_page(&mut o, "one");
+    let placed = place(&mut o);
+    let place_again = placed.clone();
+    helper.wait_for_last(&mut o.vcx, 0, "web page appears", placed);
+    click(&mut o.vcx, "pane-projects");
+    helper.wait_for_last(&mut o.vcx, 0, "Projects covers the page", Command::Hide);
+    o.vcx.simulate_keystrokes("ctrl-tab");
+    assert_eq!(o.item(), Some(item("one")));
+    o.vcx.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-w"
+    } else {
+        "ctrl-w"
+    });
+    assert_eq!(o.items(), [item("one")]);
+    click(&mut o.vcx, "pane-tabs");
+    helper.wait_for_last(&mut o.vcx, 0, "Tabs shows it again", place_again);
+    assert_eq!(o.item(), Some(item("one")));
+}
+
+#[test]
 fn compact_lead_opens_a_web_link_in_tabs_and_hides_it_again_on_return() {
     let (mut o, helper) = with_helper();
     let lead = o.state().project().unwrap().lead;
@@ -150,20 +175,7 @@ fn compact_lead_opens_a_web_link_in_tabs_and_hides_it_again_on_return() {
     assert!(bounds(&mut o.vcx, "browser").is_some());
     let view = page(&o);
     let placed = place(&mut o);
-    let place_again = placed.clone();
     helper.wait_for_last(&mut o.vcx, 0, "web page appears", placed);
-    click(&mut o.vcx, "pane-projects");
-    helper.wait_for_last(&mut o.vcx, 0, "Projects covers the page", Command::Hide);
-    o.vcx.simulate_keystrokes("ctrl-tab");
-    assert_eq!(o.item(), Some(item("one")));
-    o.vcx.simulate_keystrokes(if cfg!(target_os = "macos") {
-        "cmd-w"
-    } else {
-        "ctrl-w"
-    });
-    assert_eq!(o.items(), [item("one")]);
-    click(&mut o.vcx, "pane-tabs");
-    helper.wait_for_last(&mut o.vcx, 0, "Tabs shows it again", place_again);
     click(&mut o.vcx, "pane-lead");
     helper.wait_for_last(&mut o.vcx, 0, "Lead covers the page", Command::Hide);
     wait_for_page_title(&mut o, &view, "Hidden report");

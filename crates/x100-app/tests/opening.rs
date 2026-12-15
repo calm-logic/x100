@@ -93,3 +93,22 @@ fn the_source_picker_filters_and_explains_setup_before_opening_a_project() {
             .any(|p| p.project().map(|p| p.name()) == Some("Arrival") && p.leases().count() == 0)
     }));
 }
+
+#[test]
+fn tab_reaches_a_control_from_the_background_before_the_first_message() {
+    let mut run = Run::start();
+    let client = run.client();
+    let (_, mut vcx) = run.open(client);
+    new_from_picker(&mut vcx, "Before the first message");
+    assert!(bounds(&mut vcx, "tab-strip").is_none());
+    vcx.simulate_click(
+        gpui::point(gpui::px(400.), gpui::px(180.)),
+        gpui::Modifiers::none(),
+    );
+    pump(&mut vcx);
+    let before = vcx.update(|window, cx| window.focused(cx));
+    vcx.simulate_keystrokes("tab");
+    pump(&mut vcx);
+    let after = vcx.update(|window, cx| window.focused(cx));
+    assert!(after.is_some() && after != before);
+}
