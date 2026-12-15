@@ -93,6 +93,44 @@ fn gif(path: &Path, width: u32, height: u32) -> Arc<gpui::Image> {
     Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Gif, bytes))
 }
 
+fn paint_animation(vcx: &mut VisualTestContext, gif: &Arc<gpui::Image>) -> Arc<gpui::RenderImage> {
+    use gpui::{Styled, canvas, point};
+    let mut decoded = None;
+    pump_until(vcx, "the GIF is decoded", |vcx| {
+        decoded = vcx.update(|window, cx| gif.clone().get_render_image(window, cx));
+        decoded.is_some()
+    });
+    let animation = decoded.unwrap();
+    assert_eq!(animation.frame_count(), 2);
+    let frames = animation.clone();
+    vcx.draw(
+        point(px(0.), px(0.)),
+        size(px(32.), px(32.)).map(gpui::AvailableSpace::Definite),
+        |_, _| {
+            canvas(
+                |_, _, _| (),
+                move |bounds, _, window, _| {
+                    for i in 0..frames.frame_count() {
+                        window
+                            .paint_image(
+                                bounds,
+                                bounds,
+                                Default::default(),
+                                frames.clone(),
+                                i,
+                                false,
+                            )
+                            .unwrap();
+                    }
+                },
+            )
+            .size(px(32.))
+        },
+    );
+    assert!(vcx.update(|window, _| window.has_image_atlas_entry(&animation)));
+    animation
+}
+
 fn png(path: &Path, width: u32, height: u32) {
     image::RgbImage::new(width, height).save(path).unwrap();
 }
@@ -138,15 +176,7 @@ fn sibling_reads_refresh_a_run_image_in_the_open_lightbox_after_a_failed_refresh
     let lb = open_tile(&mut o, &session);
     full_size(&mut o.vcx, &lb, 160., 80.);
     assert!(o.vcx.read(|cx| original.is_asset_cached(cx)));
-    let mut animation = None;
-    pump_until(&mut o.vcx, "the GIF has painted its frames", |vcx| {
-        vcx.update(|window, cx| {
-            animation = original.clone().get_render_image(window, cx);
-            animation
-                .as_ref()
-                .is_some_and(|image| window.has_image_atlas_entry(image))
-        })
-    });
+    let animation = paint_animation(&mut o.vcx, &original);
     let first = bounds(&mut o.vcx, TILE).unwrap().size;
     assert!(first.width > first.height);
 
@@ -166,7 +196,7 @@ fn sibling_reads_refresh_a_run_image_in_the_open_lightbox_after_a_failed_refresh
     assert!(o.vcx.read(|cx| replacement.is_asset_cached(cx)));
     assert!(
         !o.vcx
-            .update(|window, _| window.has_image_atlas_entry(animation.as_ref().unwrap()))
+            .update(|window, _| window.has_image_atlas_entry(&animation))
     );
     let last = bounds(&mut o.vcx, TILE).unwrap().size;
     assert!(last.height > last.width);
@@ -175,7 +205,12 @@ fn sibling_reads_refresh_a_run_image_in_the_open_lightbox_after_a_failed_refresh
             .read(|cx| session.read(cx).lightbox().unwrap().entity_id()),
         lb.entity_id()
     );
+    let animation = paint_animation(&mut o.vcx, &replacement);
     click(&mut o.vcx, "lightbox-close");
+    assert!(
+        !o.vcx
+            .update(|window, _| window.has_image_atlas_entry(&animation))
+    );
     assert!(!o.vcx.read(|cx| replacement.is_asset_cached(cx)));
 }
 
