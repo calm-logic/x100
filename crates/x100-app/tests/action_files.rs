@@ -47,6 +47,9 @@ fn fixture() -> (Open, ThreadKey) {
         ],
         "Add files to preview from tool reads",
     );
+    let run_dir = x100_store::Git::new(dir.clone()).run_worktree_path(key.agent, key.run);
+    std::fs::create_dir_all(&run_dir).unwrap();
+    std::fs::write(run_dir.join("inline-guide.txt"), "The run's copy.").unwrap();
     let upload = o
         .run
         .rt
@@ -126,7 +129,7 @@ fn fixture() -> (Open, ThreadKey) {
         ok,
     );
     bodies.push(ItemBody::Text {
-        text: "The inspection is complete.".into(),
+        text: "See [the guide](inline-guide.txt).".into(),
     });
     let at = START + Duration::from_secs(3600);
     let rows = bodies
@@ -275,6 +278,10 @@ fn collapsed_reads_wrap_in_lead_chat_and_open_the_file_and_image_views() {
     });
 
     drag_chat(&mut o.vcx, 750.);
+    let origin = FileFrom::Run {
+        agent: key.agent,
+        run: key.run,
+    };
     o.follow(tabs::Open::Run(key));
     pump_until(&mut o.vcx, "the run pane is drawn", |vcx| {
         bounds(vcx, "thread-list-run").is_some()
@@ -288,6 +295,19 @@ fn collapsed_reads_wrap_in_lead_chat_and_open_the_file_and_image_views() {
         &mut o.vcx,
         "the same read previews are drawn in the folded run",
         |vcx| bounds(vcx, wide).is_some() && bounds(vcx, attachment).is_some(),
+    );
+    pump_until(
+        &mut o.vcx,
+        "the run message links to its own copy of the guide",
+        |vcx| {
+            vcx.read(|cx| {
+            let pane = pane.read(cx);
+            pane.item_keys().iter().filter_map(|k| pane.markdown_of(k))
+                .flat_map(|md| md.path_refs())
+                .filter_map(|id| session.read(cx).file_target(id))
+                .any(|target| matches!(target, FileTarget::Repo {found, ..} if found.path == "inline-guide.txt" && found.from == origin))
+        })
+        },
     );
     click(&mut o.vcx, attachment);
     let view = o.view::<FileView>();
