@@ -54,7 +54,6 @@ pub struct ReviewView {
     parsed: std::collections::HashMap<usize, crate::markdown::Markdown>,
     list: ListState,
     line: Option<LineRef>,
-    comment_revision: u64,
     columns: usize,
     whole: BTreeSet<(String, u32, bool)>,
     comment: Entity<TextInput>,
@@ -96,10 +95,10 @@ impl ReviewView {
                 }
                 _ => {}
             }),
-            cx.subscribe(&comment, |this, _, event, cx| match event {
-                InputEvent::Submit => this.post(cx),
-                InputEvent::Changed => this.comment_revision += 1,
-                InputEvent::Blur => {}
+            cx.subscribe(&comment, |this, _, event, cx| {
+                if *event == InputEvent::Submit {
+                    this.post(cx);
+                }
             }),
         ];
         let mut view = Self {
@@ -115,7 +114,6 @@ impl ReviewView {
             parsed: Default::default(),
             list: ListState::new(0, ListAlignment::Top, px(600.)),
             line: None,
-            comment_revision: 0,
             columns: COLUMNS_BEFORE_LAYOUT,
             whole: BTreeSet::new(),
             comment,
@@ -138,6 +136,10 @@ impl ReviewView {
 
     pub fn diff(&self) -> Option<&Result<MergeDiff, String>> {
         self.diff.as_ref()
+    }
+
+    pub fn is_working(&self) -> bool {
+        self.outcome == Some(Outcome::Working)
     }
 
     pub fn rows(&self) -> &[Row] {
@@ -203,6 +205,7 @@ impl ReviewView {
         self.candidate = candidate;
         self.line = None;
         self.comment.update(cx, |i, cx| i.set_text("", cx));
+        self.note.update(cx, |i, cx| i.set_text("", cx));
         self.whole.clear();
         self.action_request += 1;
         self.outcome = None;
@@ -276,7 +279,6 @@ impl ReviewView {
         }
         if self.line.as_ref() != Some(&at) {
             self.line = Some(at);
-            self.comment_revision += 1;
             self.comment.update(cx, |i, cx| i.set_text("", cx));
         }
         window.focus(
@@ -287,11 +289,13 @@ impl ReviewView {
     }
 
     pub fn post(&mut self, cx: &mut Context<Self>) {
-        let body = self.comment.read(cx).text().trim().to_owned();
+        let comment = self.comment.read(cx);
+        let body = comment.text().trim().to_owned();
+        let revision = comment.revision();
         let Some(at) = self.line.clone() else {
             return;
         };
-        if body.is_empty() || !self.line_is_current(&at, cx) {
+        if comment.is_composing() || body.is_empty() || !self.line_is_current(&at, cx) {
             return;
         }
         let client = self.session.read(cx).client().clone();
@@ -303,7 +307,12 @@ impl ReviewView {
                     .await
                     .map(drop)
             },
-            Some(self.comment_revision),
+            move |this, cx| {
+                if this.comment.read(cx).revision() == revision {
+                    this.comment.update(cx, |i, cx| i.set_text("", cx));
+                    this.line = None;
+                }
+            },
             cx,
         );
     }
@@ -336,18 +345,37 @@ impl ReviewView {
                     .decide_action(project, action, Decision::Approved)
                     .await
             },
-            None,
+            |_, _| {},
             cx,
         );
     }
 
-    pub fn send_back(&mut self, cx: &mut Context<Self>) {
-        let note = self.note.read(cx).text().trim().to_owned();
+    fn send_back(&mut self, candidate: &Candidate, cx: &mut Context<Self>) {
+        let note = self.note.read(cx);
+        if note.is_composing() || self.candidate.as_ref() != Some(candidate) {
+            return;
+        }
+        let current = self.session.read(cx).project(self.project, |p, _| {
+            p.task_merge(self.task).is_some_and(|merge| {
+                merge.key == candidate.key
+                    && merge.candidate == Some(&candidate.commit)
+                    && matches!(merge.stage(), MergeStage::Held | MergeStage::CheckStuck)
+            })
+        });
+        if current != Some(true) {
+            return;
+        }
+        let revision = note.revision();
+        let note = note.text().trim().to_owned();
         let client = self.session.read(cx).client().clone();
         let (project, task) = (self.project, self.task);
         self.run(
             async move { client.send_back(project, task, note).await },
-            None,
+            move |this, cx| {
+                if this.note.read(cx).revision() == revision {
+                    this.note.update(cx, |i, cx| i.set_text("", cx));
+                }
+            },
             cx,
         );
     }
@@ -357,7 +385,7 @@ impl ReviewView {
         let (project, task) = (self.project, self.task);
         self.run(
             async move { client.check_again(project, task).await },
-            None,
+            |_, _| {},
             cx,
         );
     }
@@ -365,10 +393,10 @@ impl ReviewView {
     fn run(
         &mut self,
         request: impl std::future::Future<Output = Result<(), x100_client::ClientError>> + 'static,
-        comment_revision: Option<u64>,
+        after_success: impl FnOnce(&mut Self, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
-        if self.outcome == Some(Outcome::Working) {
+        if self.is_working() {
             return;
         }
         self.action_request += 1;
@@ -379,9 +407,8 @@ impl ReviewView {
             if this.action_request != action_request {
                 return;
             }
-            if result.is_ok() && comment_revision == Some(this.comment_revision) {
-                this.comment.update(cx, |i, cx| i.set_text("", cx));
-                this.line = None;
+            if result.is_ok() {
+                after_success(this, cx);
             }
             this.outcome = result.err();
             cx.notify();
@@ -399,28 +426,72 @@ impl ReviewView {
             .render_with_refs(&id, crate::tabs::opens_refs(cx))
     }
 
-    fn path_target(&self, path: &str, cx: &gpui::App) -> Option<Open> {
-        let candidate = self.ready()?;
+    fn file_from(&self, cx: &gpui::App) -> FileFrom {
+        let agent = self.candidate.as_ref().and_then(|candidate| {
+            self.session
+                .read(cx)
+                .project(self.project, |p, _| {
+                    p.run(candidate.key.run).map(|r| r.run.agent)
+                })
+                .flatten()
+        });
+        agent.map_or(FileFrom::Main, |agent| FileFrom::Worktree { agent })
+    }
+
+    fn current_file(&self, path: &str, cx: &gpui::App) -> Option<(FileTarget, SharedString)> {
         let Some(Ok(diff)) = &self.diff else {
             return None;
         };
         let file = diff.files.iter().find(|file| file.path == path)?;
+        if file.status == FileStatus::Deleted {
+            return None;
+        }
         let session = self.session.read(cx);
-        let agent = session
-            .project(self.project, |p, _| {
-                p.run(candidate.key.run).map(|r| r.run.agent)
-            })
-            .flatten();
-        let from = match (file.status, agent) {
-            (FileStatus::Deleted, _) | (_, None) => FileFrom::Main,
-            (_, Some(agent)) => FileFrom::Worktree { agent },
-        };
         let link = FileLink {
             path: path.to_owned(),
             line: None,
             col: None,
         };
-        session.file_ref(self.project, from, &link).map(Open::Ref)
+        let crate::markdown::Ref::Path(id) =
+            session.file_ref(self.project, self.file_from(cx), &link)?
+        else {
+            return None;
+        };
+        let target = session.file_target(id)?;
+        let FileTarget::Repo { found, .. } = &target else {
+            return None;
+        };
+        let tip = match found.from {
+            FileFrom::Main => "Open the current file on main.".into(),
+            FileFrom::Worktree { agent } => {
+                let name = session.project(self.project, |p, _| p.name_of(agent))?;
+                format!("Open the current file in {name}’s worktree, with main as a fallback.")
+            }
+        };
+        Some((target, tip.into()))
+    }
+
+    fn file_link(&self, path: String, cx: &Context<Self>) -> gpui::AnyElement {
+        let Some((file, tip)) = self.current_file(&path, cx) else {
+            return select::text(path).into_any_element();
+        };
+        let id = format!("review-file-{path}");
+        widgets::clickable(id.clone())
+            .debug_selector(move || id.clone())
+            .flex()
+            .items_baseline()
+            .gap(px(6.))
+            .text_color(theme::link())
+            .tooltip(move |_, cx| cx.new(|_| widgets::HoverTip(tip.clone())).into())
+            .on_click(cx.listener(move |_, _, _, cx| cx.emit(Open::File(file.clone()))))
+            .child(path)
+            .child(
+                div()
+                    .text_size(px(theme::TINY))
+                    .text_color(theme::muted())
+                    .child("Open current file"),
+            )
+            .into_any_element()
     }
 
     fn link(
@@ -482,12 +553,7 @@ impl ReviewView {
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_size(px(theme::TEXT))
                                 .text_color(theme::text())
-                                .child(self.link(
-                                    format!("review-file-{path}"),
-                                    path.clone(),
-                                    self.path_target(&path, cx),
-                                    cx,
-                                )),
+                                .child(self.file_link(path, cx)),
                         )
                         .child(
                             div()
@@ -847,6 +913,7 @@ impl Render for ReviewView {
             }
             .into()
         });
+        let send_back = self.candidate.clone().filter(|_| m.can_send_back);
         let side = div()
             .flex_none()
             .w(px(340.))
@@ -896,7 +963,9 @@ impl Render for ReviewView {
                             .collect()
                     }),
             )
-            .children(m.report.clone().map(|r| {
+            .children(m.report.as_deref().map(|report| {
+                let body =
+                    crate::refs::parse(&self.session, self.project, self.file_from(cx), report, cx);
                 div()
                     .flex()
                     .flex_col()
@@ -906,7 +975,11 @@ impl Render for ReviewView {
                         div()
                             .text_size(px(theme::SMALL))
                             .text_color(theme::body())
-                            .child(select::text(r)),
+                            .debug_selector(|| "review-report".into())
+                            .child(body.render_with_refs(
+                                &"review-report".into(),
+                                crate::tabs::opens_refs(cx),
+                            )),
                     )
             }))
             .when_some(picked, |d, words| {
@@ -929,7 +1002,7 @@ impl Render for ReviewView {
                         )
                     })
             })
-            .when(m.can_send_back, |d| {
+            .when(send_back.is_some(), |d| {
                 d.child(head("Send back"))
                     .child(input_box("review-note", &self.note))
             });
@@ -946,11 +1019,13 @@ impl Render for ReviewView {
                         ),
                 )
             })
-            .when(m.can_send_back, |d| {
+            .when_some(send_back, |d, candidate| {
                 d.child(
                     widgets::button("review-send-back", "Send back")
                         .debug_selector(|| "review-send-back".into())
-                        .on_click(cx.listener(|this, _, _, cx| this.send_back(cx))),
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.send_back(&candidate, cx)),
+                        ),
                 )
             })
             .when(m.can_check_again, |d| {

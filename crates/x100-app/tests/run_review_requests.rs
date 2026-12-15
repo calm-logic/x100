@@ -5,7 +5,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::{bounds, click, leak, pump, pump_until, test_runtime};
-use gpui::{Entity, TestAppContext, VisualTestContext, WindowHandle};
+use gpui::{
+    ElementInputHandler, Entity, InputHandler, TestAppContext, VisualTestContext, WindowHandle,
+};
 use serde::Serialize;
 use serde_json::json;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -111,9 +113,14 @@ async fn serve(
                     .paths
                     .iter()
                     .map(|path| {
-                        (path == "site.txt").then(|| FoundPath {
+                        let from = match path.as_str() {
+                            "site.txt" | "deleted.txt" => find.from,
+                            "main-only.txt" => FileFrom::Main,
+                            _ => return None,
+                        };
+                        Some(FoundPath {
                             path: path.clone(),
-                            from: find.from,
+                            from,
                         })
                     })
                     .collect();
@@ -122,6 +129,7 @@ async fn serve(
             Call::ReadMergeDiff(_)
             | Call::PostComment(_)
             | Call::SteerAgent(_)
+            | Call::SendBackMerge(_)
             | Call::DecideAction(_)
             | Call::ReadPath(_)
             | Call::ReadFile(_) => {
@@ -208,13 +216,24 @@ impl App {
         self.vcx.read(|cx| self.main.read(cx).shown_view().unwrap())
     }
 
-    fn run_draft(&self) -> String {
-        let run = self.vcx.read(|cx| {
+    fn run_view(&self) -> Entity<RunView> {
+        self.vcx.read(|cx| {
             let main = self.main.read(cx);
             main.shown_view::<RunView>()
                 .unwrap_or_else(|| main.agents().read(cx).run().unwrap().clone())
+        })
+    }
+
+    fn run_draft(&self) -> String {
+        self.run_view()
+            .read_with(&self.vcx, |run, cx| run.draft(cx))
+    }
+
+    fn wait_for_send(&mut self) {
+        let run = self.run_view();
+        pump_until(&mut self.vcx, "the send has completed", |vcx| {
+            !run.read_with(vcx, |run, cx| run.is_sending(cx))
         });
-        self.vcx.read(|cx| run.read(cx).draft(cx))
     }
 
     fn push(&mut self, events: impl IntoIterator<Item = Envelope<ProjectEvent>>) {
@@ -365,6 +384,7 @@ fn run_sends_keep_their_recipient_and_revision_when_views_disappear() {
     app.no_request();
 
     app.open_tab(Open::Run(new));
+    app.wait_for_send();
     assert_eq!(app.run_draft(), "A message to Backend");
     click(&mut app.vcx, "message-target");
     app.submit();
@@ -375,7 +395,7 @@ fn run_sends_keep_their_recipient_and_revision_when_views_disappear() {
     app.vcx.simulate_keystrokes("backspace");
     assert_eq!(app.run_draft(), "A message to Backend");
     retry.reply(posted());
-    pump(&mut app.vcx);
+    app.wait_for_send();
     assert_eq!(app.run_draft(), "A message to Backend");
     app.submit();
     let revised = app.request();
@@ -385,6 +405,70 @@ fn run_sends_keep_their_recipient_and_revision_when_views_disappear() {
     pump_until(&mut app.vcx, "the submitted revision is removed", |vcx| {
         vcx.read(|cx| run.read(cx).draft(cx).is_empty())
     });
+}
+
+#[test]
+fn composition_survives_the_other_view_acknowledging_a_send_and_commits_on_unmark() {
+    let f = fernleaf();
+    let state = ProjectState::fold(&f.log).unwrap();
+    let key = ThreadKey::run(f.backend, f.backend_lease.run);
+    let mut app = App::open(&state);
+    click(&mut app.vcx, leak(format!("run-{}", key.run)));
+    click(&mut app.vcx, "thread-input");
+    app.vcx.simulate_input("Hello ");
+    app.vcx.simulate_keystrokes("enter");
+    let earlier = app.request();
+    assert!(matches!(&earlier.call, Call::SteerAgent(s)
+        if s.body == "Hello " && s.agent == f.backend));
+
+    app.open_tab(Open::Run(key));
+    click(&mut app.vcx, "thread-input");
+    app.vcx.simulate_keystrokes("end");
+    let run = app.run_view();
+    let input = run.read_with(&app.vcx, |run, _| run.input().clone());
+    let input_bounds = bounds(&mut app.vcx, "thread-input").unwrap();
+    let mut ime = ElementInputHandler::new(input_bounds, input);
+    app.vcx.update(|window, cx| {
+        ime.replace_and_mark_text_in_range(None, "漢", Some(0..1), window, cx);
+    });
+    earlier.reply(json!({}));
+    app.wait_for_send();
+
+    app.vcx.simulate_keystrokes("enter");
+    click(&mut app.vcx, "thread-send");
+    app.no_request();
+    let target_bounds = bounds(&mut app.vcx, "message-target").unwrap();
+    app.vcx
+        .simulate_mouse_move(target_bounds.center(), None, gpui::Modifiers::none());
+    app.vcx.executor().advance_clock(Duration::from_millis(500));
+    pump(&mut app.vcx);
+    let tip = leak(
+        "hover-tip: Send to agent Backend. Click to switch to the task “Build the API”.".into(),
+    );
+    assert!(bounds(&mut app.vcx, tip).is_some());
+    click(&mut app.vcx, "message-target");
+    assert_eq!(app.run_draft(), "Hello 漢");
+    app.vcx.update(|window, cx| {
+        assert_eq!(ime.marked_text_range(window, cx), Some(6..7));
+        assert_eq!(
+            ime.selected_text_range(false, window, cx).unwrap().range,
+            6..7
+        );
+        ime.unmark_text(window, cx);
+        assert_eq!(ime.marked_text_range(window, cx), None);
+    });
+    app.vcx.update(|window, cx| {
+        assert_eq!(
+            ime.selected_text_range(false, window, cx).unwrap().range,
+            6..7
+        );
+    });
+    click(&mut app.vcx, "thread-send");
+    let sent = app.request();
+    assert_task_message(&sent, f.api, "Hello 漢");
+    sent.reply(posted());
+    app.wait_for_send();
+    assert!(app.run_draft().is_empty());
 }
 
 fn prepare(log: &mut LogBuilder, task: TaskId, commit: &CommitId) -> ActionId {
@@ -485,11 +569,21 @@ fn a_review_rejects_stale_pages_errors_and_a_diff_for_the_wrong_commit() {
     app.open_tab(Open::Review(f.landing));
     let view = app.view::<ReviewView>();
     let late_a = expect_page(&mut app, f.landing, 0);
+    view.update(&mut app.vcx, |r, cx| r.load(1, cx));
+    let late_page = expect_page(&mut app, f.landing, 1);
     view.update(&mut app.vcx, |r, cx| r.load(0, cx));
     expect_page(&mut app, f.landing, 0).reply(diff(f.landing, &a, 0));
     pump_until(&mut app.vcx, "the first candidate is visible", |vcx| {
         bounds(vcx, "review-approve").is_some()
     });
+    late_page.reply(diff(f.landing, &a, 1));
+    pump(&mut app.vcx);
+    assert!(view.read_with(
+        &app.vcx,
+        |r, _| matches!(r.diff(), Some(Ok(d)) if d.commit == a && d.page == 0)
+    ));
+    click(&mut app.vcx, "review-note");
+    app.vcx.simulate_input("An old send-back note");
     click(&mut app.vcx, "review-line-site.txt-1-row-0");
     app.vcx.simulate_input("A comment on candidate A");
     click(&mut app.vcx, "review-comment-send");
@@ -577,6 +671,28 @@ fn a_review_rejects_stale_pages_errors_and_a_diff_for_the_wrong_commit() {
         approval.call
     );
     approval.reply(json!({}));
+    pump_until(&mut app.vcx, "approval has completed", |vcx| {
+        !view.read_with(vcx, |r, _| r.is_working())
+    });
+
+    for (sent, edited) in [("", Some("A new note")), ("A new note", None), ("", None)] {
+        click(&mut app.vcx, "review-send-back");
+        let send_back = app.request();
+        assert!(
+            matches!(&send_back.call, Call::SendBackMerge(p)
+            if p.project == FERNLEAF && p.task == f.landing && p.note == sent),
+            "{:?}",
+            send_back.call
+        );
+        if let Some(edit) = edited {
+            click(&mut app.vcx, "review-note");
+            app.vcx.simulate_input(edit);
+        }
+        send_back.reply(json!({}));
+        pump_until(&mut app.vcx, "send back has completed", |vcx| {
+            !view.read_with(vcx, |r, _| r.is_working())
+        });
+    }
 }
 
 fn upload(
@@ -610,11 +726,24 @@ fn assert_loaded(app: &mut App, expected: &[u8]) {
 }
 
 #[test]
-fn review_links_open_the_changed_file_full_check_log_and_recording() {
+fn review_links_open_current_files_full_logs_recordings_and_report_references() {
     use x100_core::repo_file::FileKind;
     use x100_core::review::{CheckOutcome, CheckRun, CheckSpec};
+    use x100_core::task::TaskEvent;
 
-    let f = fernleaf();
+    let mut f = fernleaf();
+    let report = f
+        .log
+        .iter_mut()
+        .find_map(|e| match &mut e.event {
+            ProjectEvent::Task {
+                task,
+                event: TaskEvent::Reported(report),
+            } if *task == f.landing => Some(report),
+            _ => None,
+        })
+        .expect("the landing page report");
+    report.summary = format!("`{}` needs a follow-up.", f.bug);
     let mut log = LogBuilder::after(f.log);
     let commit = CommitId("candidate-with-evidence".into());
     prepare(&mut log, f.landing, &commit);
@@ -663,11 +792,54 @@ fn review_links_open_the_changed_file_full_check_log_and_recording() {
     );
     let mut app = App::open(log.state());
     app.open_tab(Open::Review(f.landing));
-    expect_page(&mut app, f.landing, 0).reply(diff(f.landing, &commit, 0));
+    let mut page = diff(f.landing, &commit, 0);
+    for (path, status) in [
+        ("main-only.txt", FileStatus::Modified),
+        ("deleted.txt", FileStatus::Deleted),
+        ("absent.txt", FileStatus::Added),
+    ] {
+        page.changed.push(Changed {
+            path: path.into(),
+            old_path: None,
+            status,
+            added: Some(u32::from(status != FileStatus::Deleted)),
+            removed: Some(u32::from(status != FileStatus::Added)),
+            page: 0,
+        });
+        page.files.push(FileDiff {
+            path: path.into(),
+            old_path: None,
+            status,
+            body: FileBody::Nothing,
+        });
+    }
+    expect_page(&mut app, f.landing, 0).reply(page);
 
     pump_until(&mut app.vcx, "the changed file has resolved", |vcx| {
         bounds(vcx, "review-file-site.txt").is_some()
     });
+    let review = app.view::<ReviewView>();
+    assert!(
+        review.read_with(&app.vcx, |r, _| r.rows().iter().any(|row| matches!(row,
+        x100_client::review::Row::Line { text, .. } if text == &commit.0)))
+    );
+    pump_until(&mut app.vcx, "the main fallback has resolved", |vcx| {
+        bounds(vcx, "review-file-main-only.txt").is_some()
+    });
+    assert!(bounds(&mut app.vcx, "review-file-deleted.txt").is_none());
+    assert!(bounds(&mut app.vcx, "review-file-absent.txt").is_none());
+    let link = bounds(&mut app.vcx, "review-file-site.txt").unwrap();
+    app.vcx
+        .simulate_mouse_move(link.center(), None, gpui::Modifiers::none());
+    app.vcx.executor().advance_clock(Duration::from_millis(500));
+    pump(&mut app.vcx);
+    assert!(
+        bounds(
+            &mut app.vcx,
+            "hover-tip: Open the current file in Frontend’s worktree, with main as a fallback."
+        )
+        .is_some()
+    );
     click(&mut app.vcx, "review-file-site.txt");
     let file_request = app.request();
     let from = FileFrom::Worktree { agent: f.frontend };
@@ -690,6 +862,27 @@ fn review_links_open_the_changed_file_full_check_log_and_recording() {
         cut: false,
     });
     assert_loaded(&mut app, file);
+
+    app.open_tab(Open::Review(f.landing));
+    click(&mut app.vcx, "review-file-main-only.txt");
+    let fallback = app.request();
+    assert!(matches!(&fallback.call, Call::ReadPath(p)
+        if p.project == FERNLEAF && p.path == "main-only.txt" && p.from == FileFrom::Main));
+    let main_copy = b"Current main bytes.";
+    fallback.reply(PathContent {
+        path: "main-only.txt".into(),
+        absolute: "/fixture/main-only.txt".into(),
+        read_from: ReadFrom::Main {
+            commit: CommitId("main-now".into()),
+        },
+        size: main_copy.len() as u64,
+        kind: FileKind::Text,
+        media_type: "text/plain".into(),
+        offset: 0,
+        data: Bytes(main_copy.to_vec()),
+        cut: false,
+    });
+    assert_loaded(&mut app, main_copy);
 
     app.open_tab(Open::Review(f.landing));
     click(&mut app.vcx, "review-check-log-0");
@@ -748,5 +941,16 @@ fn review_links_open_the_changed_file_full_check_log_and_recording() {
         app.view::<ReviewView>()
             .read_with(&app.vcx, |r, _| r.task()),
         f.landing
+    );
+    click(&mut app.vcx, "lightbox-close");
+    let report = bounds(&mut app.vcx, "review-report").unwrap();
+    app.vcx.simulate_click(
+        gpui::point(report.left() + gpui::px(8.), report.top() + gpui::px(9.)),
+        gpui::Modifiers::none(),
+    );
+    pump(&mut app.vcx);
+    assert_eq!(
+        app.vcx.read(|cx| app.main.read(cx).shown_item().cloned()),
+        Some(x100_app::tabs::Item::Task(f.bug))
     );
 }

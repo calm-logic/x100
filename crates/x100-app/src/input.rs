@@ -113,6 +113,7 @@ struct PaintedLayout {
 pub struct TextInput {
     focus: FocusHandle,
     text: String,
+    revision: u64,
     selection: Range<usize>,
     selection_reversed: bool,
     marked: Option<Range<usize>>,
@@ -143,6 +144,7 @@ impl TextInput {
         Self {
             focus: cx.focus_handle(),
             text: String::new(),
+            revision: 0,
             selection: 0..0,
             selection_reversed: false,
             marked: None,
@@ -172,6 +174,14 @@ impl TextInput {
         } else {
             self.selection.end
         }
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub fn is_composing(&self) -> bool {
+        self.marked.is_some()
     }
 
     pub fn selection(&self) -> Range<usize> {
@@ -215,6 +225,7 @@ impl TextInput {
 
     pub fn set_text(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
         self.text = text.into();
+        self.revision += 1;
         let end = self.text.len();
         self.selection = end..end;
         self.selection_reversed = false;
@@ -227,6 +238,7 @@ impl TextInput {
         let start = select::clamp_char_boundary(&self.text, range.start);
         let end = select::clamp_char_boundary(&self.text, range.end);
         self.text.replace_range(start..end, new);
+        self.revision += 1;
         let at = start + new.len();
         self.selection = at..at;
         self.selection_reversed = false;
@@ -599,7 +611,9 @@ impl TextInput {
     }
 
     fn submit(&mut self, _: &Submit, _: &mut Window, cx: &mut Context<Self>) {
-        cx.emit(InputEvent::Submit);
+        if !self.is_composing() {
+            cx.emit(InputEvent::Submit);
+        }
     }
 
     fn newline(&mut self, _: &Newline, _: &mut Window, cx: &mut Context<Self>) {
@@ -664,8 +678,10 @@ impl EntityInputHandler for TextInput {
     }
 
     fn unmark_text(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        self.marked = None;
-        cx.notify();
+        if self.marked.take().is_some() {
+            cx.emit(InputEvent::Changed);
+            cx.notify();
+        }
     }
 
     fn replace_text_in_range(
@@ -710,6 +726,9 @@ impl EntityInputHandler for TextInput {
             let mapped = self.range_from_utf16(&(base + sel.start..base + sel.end));
             self.selection = mapped;
             self.selection_reversed = false;
+        }
+        if !self.is_composing() {
+            cx.emit(InputEvent::Changed);
         }
         cx.notify();
     }

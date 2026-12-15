@@ -362,7 +362,8 @@ Each item is tagged:
 - **v1 (UI3)** A run's message draft and destination stay together when switching tabs or closing the run.
   A message to the run's task goes to the task named by that run, including an earlier run. A send in progress
   can finish after the run closes. A successful send clears the draft and preserves edits made during the send.
-  A failed send leaves the draft and its destination available for retry.
+  A failed send leaves the draft and its destination available for retry. The target switch names the agent or
+  task in its tooltip. Text entered through an input method becomes part of the draft when composition ends.
 - **v1** **decided (owner, 2026-12-10)** Opening a run from the lead's chat (a subagent's row, a delegation's row
   or a link) shows it in a side panel beside the chat, which another opening replaces. The panel goes back
   through the runs and tasks it showed, closes, and moves its run into the Agents tab. **proposed (K6b)** The
@@ -687,9 +688,11 @@ Each item is tagged:
     when it carries another change, it lands nothing and waits for review again, in the dock, the review and the
     chat's card ("waits for your review again: main moved"), with its new diff.
   - **v1 (UI3)** Approval and line comments are available after the app reads a diff for the current candidate.
-    A new candidate clears the selected line and its comment draft. If the diff fails to load, the builder can
-    read it again. The review opens resolvable paths in the file viewer, full check logs as files, and recordings
-    in the lightbox.
+    A new candidate clears the line selection, comment draft, and Send back note. A successful Send back clears
+    the note it sent and preserves any later edits. If the diff fails to load, the builder can read it again.
+    The diff shows the candidate. Open current file takes the builder to the live worktree or main copy, with
+    the source and fallback in its tooltip. Deleted and unavailable paths appear as text. Report links open
+    their usual app targets. Full check logs open as files, and recordings open in the lightbox.
   - **decided (owner, 2026-11-28; R7 round 4)** A line longer than the pane wraps under itself, in the
     app and the terminal interface, so its end can be read and any of its rows comments on it. A line past twelve
     rows, such as a minified bundle nobody marked generated, shows those twelve and a row that shows the rest.
