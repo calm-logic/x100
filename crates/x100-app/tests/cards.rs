@@ -1352,7 +1352,7 @@ fn an_acknowledged_login_alert_keeps_its_occurrence_when_the_project_switches_co
     let orchard = project(&run, &client, "Orchard");
     let meadow = project(&run, &client, "Meadow");
     let connection = client.with_state(|s| s.daemon.harnesses().next().unwrap().clone());
-    let [first, second] = [1, 2].map(|id| HarnessId::from_u128(id));
+    let [first, second] = [1, 2].map(HarnessId::from_u128);
     let at = START + std::time::Duration::from_secs(5);
     run.seed_daemon_events(
         at,
