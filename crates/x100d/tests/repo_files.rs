@@ -99,7 +99,7 @@ impl Opened {
 
     fn lead(&self) -> AgentId {
         let p = self.client.project(self.project).unwrap();
-        p.agents().next().expect("the project lead").id
+        p.project().expect("the project").lead
     }
 
     async fn finish(self) {
@@ -239,6 +239,7 @@ async fn two_run_worktrees_for_one_worker_stay_distinct_and_a_swept_run_follows_
         o.read(path, source(runs[1])).await.unwrap().data.0,
         b"second run\n"
     );
+    assert_ne!(o.lead(), agent);
     let wrong_agent = FileFrom::Run {
         agent: o.lead(),
         run: runs[1],
