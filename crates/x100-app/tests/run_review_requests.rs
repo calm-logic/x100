@@ -491,8 +491,16 @@ fn a_review_rejects_stale_pages_errors_and_a_diff_for_the_wrong_commit() {
         bounds(vcx, "review-approve").is_some()
     });
     click(&mut app.vcx, "review-line-site.txt-1-row-0");
-    app.vcx.simulate_input("A draft on candidate A");
-    assert!(bounds(&mut app.vcx, "review-comment-send").is_some());
+    app.vcx.simulate_input("A comment on candidate A");
+    click(&mut app.vcx, "review-comment-send");
+    let comment_a = app.request();
+    assert!(
+        matches!(&comment_a.call, Call::PostComment(p)
+            if p.on == Target::Task(f.landing) && p.body == "A comment on candidate A"
+                && p.at.as_ref().is_some_and(|at| at.commit == a && at.file == "site.txt" && at.line == 1)),
+        "{:?}",
+        comment_a.call
+    );
 
     let before = log.state().seq().unwrap().0 as usize;
     log.decide(held_a, Decision::Approved);
@@ -546,6 +554,12 @@ fn a_review_rejects_stale_pages_errors_and_a_diff_for_the_wrong_commit() {
             && p.at.as_ref().is_some_and(|at| at.commit == b && at.file == "site.txt" && at.line == 1)),
         "{:?}",
         pending.call
+    );
+    comment_a.reply(posted());
+    pump(&mut app.vcx);
+    assert_eq!(
+        app.vcx.read(|cx| view.read(cx).picked()),
+        Some(("site.txt".into(), 1, false))
     );
     click(&mut app.vcx, "review-comment-send");
     app.no_request();
@@ -615,7 +629,7 @@ fn review_links_open_the_changed_file_full_check_log_and_recording() {
     let run = log.state().merge_key(f.landing).unwrap().run;
     log.push(
         Actor::Daemon,
-        ProjectEvent::Checked(CheckRun {
+        ProjectEvent::Checked(Box::new(CheckRun {
             run,
             task: Some(f.landing),
             commit: commit.clone(),
@@ -630,7 +644,7 @@ fn review_links_open_the_changed_file_full_check_log_and_recording() {
             took: Duration::from_secs(1),
             reused: None,
             log: Some(check.id),
-        }),
+        })),
     );
     let mut gif = Vec::new();
     image::codecs::gif::GifEncoder::new(&mut gif)

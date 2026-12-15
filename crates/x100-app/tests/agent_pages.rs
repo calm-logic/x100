@@ -362,9 +362,10 @@ fn a_workers_page_is_its_header_over_its_thread_with_its_task_linked_and_sends_t
     });
     pump(&mut o.vcx);
     assert_eq!(bounds(&mut o.vcx, "thread-task-agent"), Some(link));
-    let idle = o.state().agents().find(|a| a.name == "Backend").unwrap().id;
-    assert!(o.state().current_task(idle).is_none());
-    team.update(&mut o.vcx, |t, cx| t.open_agent(idle, cx));
+    let state = o.state();
+    let lead = state.project().unwrap().lead;
+    assert_eq!(state.latest_run(lead).unwrap().run.task, None);
+    team.update(&mut o.vcx, |t, cx| t.open_agent(lead, cx));
     pump(&mut o.vcx);
     assert!(bounds(&mut o.vcx, "message-target").is_none());
     team.update(&mut o.vcx, |t, cx| t.open_agent(agent, cx));
