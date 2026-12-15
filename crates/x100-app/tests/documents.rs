@@ -4,11 +4,13 @@ use common::open::{Open, settled};
 use common::*;
 use gpui::{Modifiers, point, px};
 use x100_app::found::{At, FileTarget};
+use x100_app::specs::SpecsView;
 use x100_app::tabs::saved::TabsFolder;
 use x100_app::tabs::{self, Item, Tab};
 use x100_app::viewer::{Body, FileView};
 use x100_core::id::AgentId;
-use x100_proto::{CreateProject, FileFrom, FoundPath, PauseProject, ProjectSource};
+use x100_core::repo_file::TEXT_PAGE;
+use x100_proto::{CreateProject, FileFrom, FindPaths, FoundPath, PauseProject, ProjectSource};
 
 const UNICODE: &str = "# Café\n\néab_cd, naïve_name and “quoted”_words.\n\n`élan_vital` 日本_語\n";
 
@@ -97,6 +99,29 @@ fn filler() -> String {
     "A line that fills the page.\n\n".repeat(80)
 }
 
+fn spec_heading(o: &mut Open, path: &str, anchor: &str) -> &'static str {
+    pump_until(&mut o.vcx, "Specs is available", |vcx| {
+        bounds(vcx, "tab-Specs").is_some()
+    });
+    click(&mut o.vcx, "tab-Specs");
+    let specs = o.view::<SpecsView>();
+    let mut selector = None;
+    pump_until(&mut o.vcx, "the heading is listed", |vcx| {
+        selector = vcx.read(|cx| {
+            let list = specs.read(cx).list()?.as_ref().ok()?;
+            let (file, listed) = list
+                .files
+                .iter()
+                .enumerate()
+                .find(|(_, f)| f.path == path)?;
+            let heading = listed.headings.iter().position(|h| h.anchor == anchor)?;
+            Some(leak(format!("spec-heading-{file}-{heading}")))
+        });
+        selector.is_some()
+    });
+    selector.unwrap()
+}
+
 #[test]
 fn words_outside_ascii_beside_an_underscore_are_drawn_and_come_back_after_a_restart() {
     let mut o = settled();
@@ -181,22 +206,33 @@ fn a_link_in_a_document_opens_the_file_beside_it_or_its_own_heading() {
 fn a_spec_open_in_a_tab_shows_a_newer_commit_and_its_new_headings() {
     let mut o = settled();
     let spec = |heading: &str| format!("# Site\n\n{}## {heading}\n\n{}", filler(), filler());
-    commit(&o, &[("specs/site.md", &spec("Waitlist"))]);
+    let old = spec("Waitlist");
+    let path = "specs/site.md";
+    commit(&o, &[(path, &old), ("specs/z-old.md", "# Old\n")]);
     say(&o, "It is in specs/site.md.");
-    let follow = |o: &mut Open, heading: &str| {
-        o.follow(tabs::Open::Spec {
-            path: "specs/site.md".into(),
-            heading: Some(heading.into()),
-        });
-    };
-    follow(&mut o, "waitlist");
-    shows(&mut o, "specs/site.md");
+    let heading = spec_heading(&mut o, path, "waitlist");
+    let specs = o.view::<SpecsView>();
+    click(&mut o.vcx, heading);
+    shows(&mut o, path);
     assert!(is_at_heading(&mut o));
 
-    let newer = spec("Pricing");
-    commit(&o, &[("specs/site.md", &newer)]);
+    let newer = spec("Checkout");
+    assert_eq!(old.len(), newer.len());
+    let dir = o.run.rt.block_on(code_dir(&o.client, o.project));
+    std::fs::rename(dir.join("specs/z-old.md"), dir.join("specs/z-new.md")).unwrap();
+    commit(&o, &[(path, &newer)]);
     say(&o, "I changed it.");
-    follow(&mut o, "pricing");
+    let heading = spec_heading(&mut o, path, "checkout");
+    o.vcx.read(|cx| {
+        let list = specs.read(cx).list().unwrap().as_ref().unwrap();
+        assert!(!list.files.iter().any(|f| f.path == "specs/z-old.md"));
+        assert!(list.files.iter().any(|f| f.path == "specs/z-new.md"));
+        let site = list.files.iter().find(|f| f.path == path).unwrap();
+        assert!(!site.headings.iter().any(|h| h.anchor == "waitlist"));
+    });
+    click(&mut o.vcx, "tab-Specs-close");
+    click(&mut o.vcx, "tab-icon-Specs");
+    click(&mut o.vcx, heading);
     for _ in 0..400 {
         if read(&mut o).is_some_and(|(_, text)| text == newer.as_bytes()) && is_at_heading(&mut o) {
             return;
@@ -204,6 +240,47 @@ fn a_spec_open_in_a_tab_shows_a_newer_commit_and_its_new_headings() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     panic!("the newer spec is not shown at its new heading");
+}
+
+#[test]
+fn clicking_a_listed_heading_reads_and_scrolls_to_its_later_page() {
+    let mut o = settled();
+    let path = "specs/long.md";
+    let padding = "This line is inside a Markdown comment.\n";
+    let before = format!(
+        "# Introduction\n\n{}<!--\n{}-->\n\n",
+        filler(),
+        padding.repeat(TEXT_PAGE as usize / padding.len() + 1)
+    );
+    assert!(before.len() > TEXT_PAGE as usize);
+    let long = format!("{before}## Later heading\n\n{}", filler());
+    commit(&o, &[(path, &long)]);
+    say(&o, "The long spec is ready.");
+
+    let heading = spec_heading(&mut o, path, "later-heading");
+    click(&mut o.vcx, heading);
+    shows(&mut o, path);
+    assert!(
+        is_at_heading(&mut o),
+        "the later heading is in the viewport"
+    );
+    assert!(read(&mut o).is_some_and(|(_, bytes)| bytes == long.as_bytes()));
+
+    let page = bounds(&mut o.vcx, "file-markdown").unwrap();
+    o.vcx.simulate_event(gpui::ScrollEvent {
+        position: page.center(),
+        delta: gpui::ScrollDelta::Pixels(point(px(0.), px(4000.))),
+        ..Default::default()
+    });
+    pump(&mut o.vcx);
+    assert!(!is_at_heading(&mut o), "the document is scrolled away");
+    let heading = spec_heading(&mut o, path, "later-heading");
+    click(&mut o.vcx, heading);
+    shows(&mut o, path);
+    assert!(
+        is_at_heading(&mut o),
+        "clicking again returns to the heading"
+    );
 }
 
 #[test]
@@ -247,6 +324,53 @@ fn every_page_read_is_read_again_when_the_file_changes_by_as_many_bytes() {
         _ => None,
     });
     assert_eq!(line.as_deref(), Some("new"));
+}
+
+#[test]
+fn a_table_refreshes_loaded_rows_of_the_same_size_under_the_new_commit() {
+    let mut o = settled();
+    let path = "report.csv";
+    let value = "x".repeat(8 * 1024);
+    let row = format!("sample,{value}\n");
+    let before = format!("name,result\n{}", row.repeat(270));
+    assert!(before.len() > TEXT_PAGE as usize);
+    commit(&o, &[(path, &format!("{before}last,old\n"))]);
+    let dir = o.run.rt.block_on(code_dir(&o.client, o.project));
+    let size = std::fs::metadata(dir.join(path)).unwrap().len();
+    let repo = x100_store::Git::new(dir.clone());
+    let old_commit = repo.resolve("HEAD").unwrap();
+    open(&mut o, path);
+    let file = o.view::<FileView>();
+    let cell = |vcx: &gpui::VisualTestContext, n: usize| {
+        vcx.read(|cx| match file.read(cx).body() {
+            Some(Body::Table(view)) => view.read(cx).table().rows.get(n)?.get(1).cloned(),
+            _ => None,
+        })
+    };
+    assert_eq!(cell(&o.vcx, 270), None, "the last row is on page two");
+    click(&mut o.vcx, "file-more");
+    pump_until(&mut o.vcx, "page two is drawn", |vcx| {
+        cell(vcx, 270).as_deref() == Some("old")
+    });
+
+    let newer = format!("{before}last,new\n");
+    assert_eq!(size, newer.len() as u64);
+    commit_files(&dir, &[(path, &newer)], "Update a row on page two");
+    let new_commit = repo.resolve("HEAD").unwrap();
+    assert_ne!(old_commit, new_commit);
+    say(&o, "The table changed.");
+    pump_until(
+        &mut o.vcx,
+        "the new commit appears in the file header",
+        |vcx| {
+            vcx.read(|cx| {
+                file.read(cx)
+                    .loaded()
+                    .is_some_and(|l| l.origin.ends_with(&new_commit.0[..8]))
+            })
+        },
+    );
+    assert_eq!(cell(&o.vcx, 270).as_deref(), Some("new"));
 }
 
 fn another_project(o: &Open) -> x100_core::id::ProjectId {
@@ -361,6 +485,61 @@ fn a_worktrees_file_that_lands_shows_mains_text_under_mains_name() {
         vcx.read(|cx| file.read(cx).loaded().is_some_and(|l| l.data == b"final\n"))
     });
     assert!(origin(&o).starts_with("main at "), "{}", origin(&o));
+}
+
+#[test]
+fn a_saved_main_tab_is_dropped_if_only_the_leads_worktree_has_the_file() {
+    let mut o = settled();
+    let project = o.project;
+    let lead = o.state().project().unwrap().lead;
+    let kept = tempfile::tempdir().unwrap();
+    o.vcx
+        .update(|_, cx| cx.set_global(TabsFolder::at(kept.path().to_owned())));
+    o.run
+        .rt
+        .block_on(o.client.request(PauseProject { project }))
+        .unwrap();
+    let dir = o.run.rt.block_on(code_dir(&o.client, project));
+    let path = "plan.txt";
+    commit_files(&dir, &[(path, "main version\n")], "Plan on main");
+    open(&mut o, path);
+    assert!(kept.path().join(format!("{project}.json")).is_file());
+    o.vcx.update(|window, _| window.remove_window());
+
+    std::fs::remove_file(dir.join(path)).unwrap();
+    commit_files(&dir, &[], "Plan leaves main");
+    let repo = x100_store::Git::new(dir.clone());
+    let worktree = o
+        .state()
+        .latest_run(lead)
+        .map(|run| repo.run_worktree_path(lead, run.run.id))
+        .filter(|path| path.is_dir())
+        .unwrap_or_else(|| repo.worktree_path(lead));
+    std::fs::create_dir_all(&worktree).unwrap();
+    std::fs::write(worktree.join(path), "worktree version\n").unwrap();
+    let found = o
+        .run
+        .rt
+        .block_on(o.client.request(FindPaths {
+            project,
+            from: FileFrom::Main,
+            paths: vec![path.into()],
+        }))
+        .unwrap();
+    assert_eq!(
+        found.found,
+        [Some(FoundPath {
+            path: path.into(),
+            from: FileFrom::Worktree { agent: lead },
+        })]
+    );
+
+    o.client = o.run.client();
+    (o.window, o.vcx) = o.run.open(o.client.clone());
+    pump_until(&mut o.vcx, "the saved main tab is dropped", |vcx| {
+        bounds(vcx, "agents-tree").is_some()
+    });
+    assert!(o.items().is_empty());
 }
 
 #[test]

@@ -1,84 +1,48 @@
-use crate::zoom::px;
-use gpui::{
-    Context, Entity, EventEmitter, FontWeight, Subscription, Task, Window, div, prelude::*,
-};
-use x100_client::Change;
+use std::rc::Rc;
+
+use gpui::{Context, Entity, EventEmitter, FontWeight, Window, div, prelude::*};
 use x100_client::roadmap;
-use x100_core::fold::ProjectPart;
 use x100_core::id::{ProjectId, TaskId};
 use x100_core::spec::SpecList;
-use x100_proto::ListSpecs;
 
 use crate::select;
-use crate::session::{Session, SessionEvent};
+use crate::session::Session;
 use crate::tabs::Open;
+use crate::zoom::px;
 use crate::{theme, widgets};
 
 pub struct SpecsView {
     session: Entity<Session>,
     project: ProjectId,
-    list: Option<Result<SpecList, String>>,
-    _list: Option<Task<()>>,
-    _subscription: Subscription,
+    list: Option<Rc<Result<SpecList, String>>>,
 }
 
 impl EventEmitter<Open> for SpecsView {}
 
 impl SpecsView {
-    pub fn new(session: Entity<Session>, project: ProjectId, cx: &mut Context<Self>) -> Self {
-        let subscription = cx.subscribe(&session, |this, _, event, cx| {
-            let ours = match event {
-                SessionEvent::Changed(Change::Project { project, changes }) => {
-                    *project == this.project
-                        && changes
-                            .parts
-                            .iter()
-                            .any(|p| matches!(p, ProjectPart::Specs | ProjectPart::Tasks))
-                }
-                SessionEvent::Changed(Change::Reset) => true,
-                _ => false,
-            };
-            if ours {
-                this.reload(cx);
-            }
-        });
-        let mut view = Self {
+    pub(crate) fn new(
+        session: Entity<Session>,
+        project: ProjectId,
+        list: Option<Rc<Result<SpecList, String>>>,
+    ) -> Self {
+        Self {
             session,
             project,
-            list: None,
-            _list: None,
-            _subscription: subscription,
-        };
-        view.reload(cx);
-        view
+            list,
+        }
     }
 
     pub fn list(&self) -> Option<&Result<SpecList, String>> {
-        self.list.as_ref()
+        self.list.as_deref()
     }
 
-    fn on(&self, cx: &Context<Self>) -> bool {
-        self.session
-            .read(cx)
-            .project(self.project, |p, _| {
-                p.project().is_some_and(|p| p.settings.specs)
-            })
-            .unwrap_or(false)
-    }
-
-    fn reload(&mut self, cx: &mut Context<Self>) {
-        if !self.on(cx) {
-            return;
-        }
-        let client = self.session.read(cx).client().clone();
-        let project = self.project;
-        self._list = Some(cx.spawn(async move |this, cx| {
-            let result = client.request(ListSpecs { project }).await;
-            let _ = this.update(cx, |v, cx| {
-                v.list = Some(result.map_err(|e| e.to_string()));
-                cx.notify();
-            });
-        }));
+    pub(crate) fn update_list(
+        &mut self,
+        list: Rc<Result<SpecList, String>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.list = Some(list);
+        cx.notify();
     }
 
     fn files(&self, list: &SpecList, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -233,17 +197,8 @@ pub(crate) fn note(text: String) -> gpui::AnyElement {
 
 impl Render for SpecsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !self.on(cx) {
-            return div()
-                .size_full()
-                .p(px(16.))
-                .child(note(
-                    "Specs are off in this project. Settings turns them on.".into(),
-                ))
-                .into_any_element();
-        }
-        let files = match self.list.clone() {
-            Some(Ok(list)) => self.files(&list, cx),
+        let files = match self.list() {
+            Some(Ok(list)) => self.files(list, cx),
             Some(Err(e)) => note(format!("Could not list the specs: {e}")),
             None => note("Reading the specs on main\u{2026}".into()),
         };

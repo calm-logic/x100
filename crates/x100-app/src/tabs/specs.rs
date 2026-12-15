@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::rc::Rc;
 
 use gpui::Context;
 use x100_client::spec_files::NO_SPECS;
@@ -6,6 +7,7 @@ use x100_client::spec_files::NO_SPECS;
 use super::{MainPanel, Tab, TabId};
 use crate::found::FileTarget;
 use crate::notice::Outcome;
+use crate::specs::SpecsView;
 
 impl MainPanel {
     pub(super) fn open_spec(
@@ -55,7 +57,15 @@ impl MainPanel {
         self._spec_read = Some(cx.spawn(async move |this, cx| {
             let result = client.request(x100_proto::ListSpecs { project }).await;
             let _ = this.update(cx, |this, cx| {
+                if !this.spec_files.reading() {
+                    return;
+                }
                 this.spec_files.arrived(&at, result.as_ref());
+                let list = Rc::new(result.map_err(|e| e.to_string()));
+                this.spec_list = Some(list.clone());
+                if let Some(view) = this.tab_view::<SpecsView>(Tab::Specs) {
+                    view.update(cx, |v, cx| v.update_list(list, cx));
+                }
                 this.find_absent(cx);
                 if std::mem::take(&mut this.awaits_specs) {
                     this.strip.show(TabId::Core(Tab::Specs));
@@ -85,7 +95,11 @@ impl MainPanel {
         }) else {
             return;
         };
+        let before = self.strip.tabs();
         self.strip.set_absent(absent);
+        if self.strip.tabs() != before {
+            self.reveal_shown();
+        }
         self.settle(cx);
     }
 }

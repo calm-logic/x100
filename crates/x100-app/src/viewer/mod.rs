@@ -14,6 +14,7 @@ use x100_client::file_links::{self, origin};
 use x100_client::{Client, ClientError};
 use x100_core::id::ProjectId;
 use x100_core::repo_file::{self, FileKind};
+use x100_core::spec;
 use x100_preview::Pages;
 use x100_proto::{FileFrom, FoundPath, PathContent, ReadPath};
 
@@ -181,10 +182,15 @@ impl FileView {
         let client = self.session.read(cx).client().clone();
         let target = self.target.clone();
         let held = self.loaded().map_or(0, |l| l.data.len());
+        let turning = self.turning;
         self._load = Some(cx.spawn(async move |this, cx| {
             let read = match &target {
-                FileTarget::Repo { project, found, .. } => {
-                    read_path(&client, *project, found, held)
+                FileTarget::Repo { project, found, at } => {
+                    let heading = match at {
+                        Some(At::Heading(heading)) if turning => Some(heading.as_str()),
+                        _ => None,
+                    };
+                    read_path(&client, *project, found, held, heading)
                         .await
                         .map(Read::Path)
                 }
@@ -198,7 +204,7 @@ impl FileView {
                     Ok(read) => v.ready(read, cx),
                     Err(e) => v.refuse(&e),
                 }
-                if std::mem::take(&mut v.turning) {
+                if !v.stale && std::mem::take(&mut v.turning) {
                     v.arrive(cx);
                 }
                 cx.notify();
@@ -270,9 +276,9 @@ impl FileView {
         }
         held.origin.clone_from(&read.origin);
         held.absolute.clone_from(&read.absolute);
+        held.next = read.next;
         if is_changed {
             held.size = read.size;
-            held.next = read.next;
             held.data.clone_from(&read.data);
         }
         let text = String::from_utf8_lossy(&held.data).into_owned();
@@ -324,6 +330,9 @@ impl FileView {
     }
 
     pub fn load_more(&mut self, cx: &mut Context<Self>) {
+        if self.turning && matches!(self.target.at(), Some(At::Heading(_))) {
+            return;
+        }
         let (FileTarget::Repo { project, found, .. }, State::Ready(loaded, _)) =
             (&self.target, &self.state)
         else {
@@ -364,6 +373,7 @@ impl FileView {
         let still = loaded.next.is_some();
         match body {
             Body::Table(view) => {
+                loaded.data.extend_from_slice(&c.data.0);
                 if let Ok(t) = table::parse(&c.data.0, loaded.kind == FileKind::Tsv, false) {
                     view.update(cx, |v, cx| v.add(t, still, cx));
                 }
@@ -625,6 +635,7 @@ async fn read_path(
     project: ProjectId,
     found: &FoundPath,
     at_least: usize,
+    heading: Option<&str>,
 ) -> Result<PathContent, ClientError> {
     let read = |from, offset| {
         client.request(ReadPath {
@@ -635,7 +646,20 @@ async fn read_path(
         })
     };
     let mut whole = read(found.from, 0).await?;
-    while whole.cut && whole.data.0.len() < at_least {
+    let heading = heading
+        .filter(|_| whole.kind == FileKind::Markdown)
+        .map(str::to_lowercase);
+    while whole.cut {
+        if whole.data.0.len() >= at_least
+            && heading.as_ref().is_none_or(|anchor| {
+                whole.data.0.ends_with(b"\n")
+                    && spec::headings(&String::from_utf8_lossy(&whole.data.0))
+                        .iter()
+                        .any(|heading| &heading.anchor == anchor)
+            })
+        {
+            break;
+        }
         let next = read(whole.read_from.place(), whole.data.0.len() as u64).await?;
         if next.read_from != whole.read_from || next.data.0.is_empty() {
             break;
