@@ -307,8 +307,10 @@ fn turn_failed(
     failure: Failure,
 ) -> Option<(Actor, ProjectEvent)> {
     let a = s.agent(agent).filter(|a| a.state != AgentState::Retired)?;
-    let redoing = a.inbox.held_by(lease).collect();
-    let task = task.or_else(|| s.current_task(agent).map(|t| t.task.id));
+    let redoing: Vec<_> = a.inbox.held_by(lease).collect();
+    let reflected = redoing.is_empty() || s.hold_a_reflection(agent, &redoing);
+    let current = s.current_task(agent).map(|t| t.task.id);
+    let task = task.or(current.filter(|t| reflected || s.reflection_of(*t).is_none()));
     let item = InboxItem::TurnFailed {
         task,
         failure,

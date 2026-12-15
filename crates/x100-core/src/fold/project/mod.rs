@@ -14,7 +14,7 @@ mod work;
 
 pub use access::{Denial, GrantRecord, requested};
 pub use control::StopRecord;
-pub use news::LeadWait;
+pub use news::{LeadWait, LeadWaitCame};
 pub use review::{MergeStage, MergeView};
 pub use tree::Rollup;
 pub use waiting::{Act, Key, Stuck, Waiting, WaitingKind};

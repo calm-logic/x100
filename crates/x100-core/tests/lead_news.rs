@@ -2,14 +2,16 @@ use x100_core::comment::Target;
 use x100_core::effort::Effort;
 use x100_core::event::{ProjectEvent, Seq};
 use x100_core::fold::{Answer, ChatItem, ProjectState};
-use x100_core::id::{CommentId, InboxItemId, MessageId, TaskId};
+use x100_core::id::{CommentId, InboxItemId, JobId, MessageId, TaskId};
 use x100_core::inbox::InboxItem;
+use x100_core::job::Schedule;
 use x100_core::message::{Message, Route, Written};
 use x100_core::party::{Actor, Party};
-use x100_core::run::{Lease, LeaseEvent, Via};
+use x100_core::run::{Failure, Lease, LeaseEvent, Via};
 use x100_core::signal::{Reflection, Trigger};
 use x100_core::testing::{Fernleaf, LogBuilder, fernleaf};
 use x100_core::time::Timestamp;
+use x100_core::tool::JobRequest;
 
 fn lead_at_rest() -> (LogBuilder, Lease, Fernleaf) {
     let f = fernleaf();
@@ -172,6 +174,125 @@ fn a_message_and_a_reflection_are_never_taken_together_however_often_the_turn_is
         None,
         "a turn that was given both is private"
     );
+}
+
+fn woken(b: &mut LogBuilder, f: &Fernleaf, job: JobId) -> InboxItemId {
+    let note = "Look at the cache skill again.".into();
+    b.deliver(f.lead, InboxItem::Job { job, note })
+}
+
+fn assert_kept_apart(b: &mut LogBuilder, lead: Lease, f: &Fernleaf, private: Vec<InboxItemId>) {
+    let before = waiting(b, f);
+    assert_eq!(before, private);
+    b.builder_says("What colour is the footer?", None);
+    let both = waiting(b, f);
+    let public: Vec<InboxItemId> = both
+        .iter()
+        .copied()
+        .filter(|i| !private.contains(i))
+        .collect();
+    assert_eq!(b.state().taken_at_a_start(f.lead, both), public);
+    for (given, answers) in [(public, true), (private, false)] {
+        let event = LeaseEvent::TurnStarted { given };
+        b.push(Actor::Daemon, ProjectEvent::Lease { lease: lead, event });
+        assert_eq!(b.state().lead_answers(head(b), None).is_some(), answers);
+        let event = LeaseEvent::TurnEnded;
+        b.push(Actor::Daemon, ProjectEvent::Lease { lease: lead, event });
+    }
+}
+
+#[test]
+fn a_wake_queued_while_only_a_reflection_is_open_stays_private_once_it_is_reported() {
+    let (mut b, lead, f) = lead_at_rest();
+    let open = b
+        .state()
+        .agent(f.lead)
+        .expect("the lead")
+        .open_tasks
+        .clone();
+    b.turn(lead, 1_000, |b| {
+        for task in open {
+            b.report(lead, task, "Done.");
+        }
+    });
+    let reflection = reflects(&mut b, &f);
+    let mut wake = None;
+    b.turn(lead, 1_000, |b| {
+        wake = Some(woken(b, &f, JobId::from_u128(1)));
+        b.report(lead, reflection, "Nothing to change.");
+    });
+    assert_kept_apart(&mut b, lead, &f, wake.into_iter().collect());
+}
+
+#[test]
+fn a_wake_a_reflection_scheduled_is_private_beside_other_work_and_any_other_is_not() {
+    let (mut b, lead, f) = lead_at_rest();
+    let reflection = reflects(&mut b, &f);
+    let mut job = None;
+    b.turn(lead, 1_000, |b| {
+        let when = Schedule::Once {
+            at: Timestamp::from_millis(4_102_444_800_000),
+        };
+        let does = JobRequest::Wake {
+            agent: f.lead,
+            note: "Look at the cache skill again.".into(),
+        };
+        job = Some(b.schedule(lead, when, does));
+        b.report(lead, reflection, "Nothing to change.");
+    });
+    let wake = woken(&mut b, &f, job.expect("a job"));
+    assert_kept_apart(&mut b, lead, &f, vec![wake]);
+    let other = woken(&mut b, &f, JobId::from_u128(1));
+    b.builder_says("And the header?", None);
+    let both = waiting(&b, &f);
+    assert!(both.contains(&other));
+    assert_eq!(b.state().taken_at_a_start(f.lead, both.clone()), both);
+}
+
+#[test]
+fn word_of_a_failure_is_as_private_as_what_it_cut_off() {
+    let (mut b, lead, f) = lead_at_rest();
+    let reflection = reflects(&mut b, &f);
+    b.turn(lead, 1_000, |_| {});
+    let failed = |redoing: Vec<InboxItemId>| InboxItem::TurnFailed {
+        task: Some(reflection),
+        failure: Failure::StreamBroke,
+        redoing,
+    };
+    let lost = |b: &mut LogBuilder, given: Vec<InboxItemId>, reported: Option<TaskId>| {
+        let event = LeaseEvent::TurnStarted {
+            given: given.clone(),
+        };
+        b.push(Actor::Daemon, ProjectEvent::Lease { lease: lead, event });
+        if let Some(task) = reported {
+            b.report(lead, task, "Nothing to change.");
+        }
+        let event = LeaseEvent::TurnInterrupted;
+        b.push(Actor::Daemon, ProjectEvent::Lease { lease: lead, event });
+        b.deliver(f.lead, failed(given))
+    };
+    b.builder_says("Make it blue.", None);
+    let asked = waiting(&b, &f);
+    lost(&mut b, asked, None);
+    let redo = waiting(&b, &f);
+    assert_eq!(redo.len(), 2);
+    assert_eq!(
+        b.state().taken_at_a_start(f.lead, redo.clone()),
+        redo,
+        "a message is redone with word of what cut it off"
+    );
+    b.turn(lead, 1_000, |b| {
+        b.lead_writes(lead, "Blue it is.");
+    });
+    let what = InboxItem::Comment {
+        on: Target::Task(reflection),
+        comment: CommentId::from_u128(1),
+    };
+    let given = vec![b.deliver(f.lead, what)];
+    lost(&mut b, given, Some(reflection));
+    let redo = waiting(&b, &f);
+    assert_eq!(redo.len(), 2);
+    assert_kept_apart(&mut b, lead, &f, redo);
 }
 
 #[test]

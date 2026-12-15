@@ -794,12 +794,34 @@ async fn a_message_redone_beside_a_reflection_never_shares_its_turn() {
     .await;
     assert_eq!(bodies(&w), ["Hello.", "Blue it is."]);
     assert_nothing_private(&w);
+    let all = rows(&w, ThreadKind::Run);
     let inputs = inputs(&w);
     let with = |text: &str| inputs.iter().filter(|i| i.contains(text)).count();
     assert!(with("Make it blue.") >= 2, "{inputs:#?}");
     assert!(with("Reflection: ") >= 1, "{inputs:#?}");
     let mixed = |i: &String| i.contains("Make it blue.") && i.contains("Reflection: ");
     assert!(!inputs.iter().any(mixed), "{inputs:#?}");
+    let started_on_the_message = |r: &ThreadItem| {
+        let same = |o: &&ThreadItem| o.lease == r.lease && o.turn == r.turn;
+        all.iter().filter(same).any(|o| {
+            matches!(&o.body, ItemBody::Input { kind, text, .. }
+                if *kind != InputKind::InitialContext && text.contains("Make it blue."))
+        })
+    };
+    let first: Vec<&String> = all
+        .iter()
+        .filter_map(|r| match &r.body {
+            ItemBody::Input { kind, text, .. } if *kind == InputKind::InitialContext => {
+                started_on_the_message(r).then_some(text)
+            }
+            _ => None,
+        })
+        .collect();
+    assert!(!first.is_empty(), "the redo starts a connection");
+    assert!(
+        !first.iter().any(|t| t.contains("Reflection: ")),
+        "{first:#?}"
+    );
     w.orch.shutdown().await;
 }
 

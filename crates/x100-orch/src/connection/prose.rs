@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use x100_core::event::Seq;
-use x100_core::fold::LeadWait;
+use x100_core::fold::{LeadWait, LeadWaitCame};
 use x100_core::thread::{ItemBody, ThreadItem};
 use x100_core::time::Timestamp;
 use x100_core::tool::ToolCall;
@@ -46,6 +46,10 @@ impl Prose {
         self.open.is_some()
     }
 
+    pub(super) fn asks_for_the_waits(&self, row: &ThreadItem) -> bool {
+        self.open.is_some() || is_wait(&row.body)
+    }
+
     pub(super) fn saw(&mut self, row: &ThreadItem, waits: &[LeadWait]) -> Option<Block> {
         match &row.body {
             ItemBody::Text { text } => {
@@ -76,30 +80,44 @@ impl Prose {
     }
 
     pub(super) fn waited(&mut self, waits: &[LeadWait]) -> Option<Block> {
+        let n = self.same_call(waits)?;
+        self.took(n, waits[n].came)
+    }
+
+    fn same_call(&self, waits: &[LeadWait]) -> Option<usize> {
         let call = self.open.as_ref()?.call.as_ref()?;
         let mut later = waits.iter().enumerate().skip(self.waits);
-        let (n, wait) = later.find(|(_, w)| w.call == *call)?;
-        self.took(n, wait)
+        later.find(|(_, w)| w.call == *call).map(|(n, _)| n)
     }
 
     fn answered(&mut self, call: &str, is_error: bool, waits: &[LeadWait]) -> Option<Block> {
         self.open.as_ref().filter(|w| w.id == call)?;
         if is_error {
+            let refused = self.same_call(waits);
+            if let Some(n) = refused.filter(|n| waits[*n].came == LeadWaitCame::Refused) {
+                self.waits = n + 1;
+            }
             self.open = None;
             return None;
         }
         if let Some(block) = self.waited(waits) {
             return Some(block);
         }
-        let n = self.waits;
         self.open.as_ref()?;
-        self.took(n, waits.get(n)?)
+        let carried_out =
+            |w: &LeadWait| matches!(w.came, LeadWaitCame::Held | LeadWaitCame::Observed);
+        let mut later = waits.iter().enumerate().skip(self.waits);
+        let (n, wait) = later.find(|(_, w)| carried_out(w))?;
+        self.took(n, wait.came)
     }
 
-    fn took(&mut self, n: usize, wait: &LeadWait) -> Option<Block> {
+    fn took(&mut self, n: usize, came: LeadWaitCame) -> Option<Block> {
+        if came == LeadWaitCame::Pending {
+            return None;
+        }
         self.open = None;
         self.waits = n;
-        let before = wait.held.then(|| self.cut_off());
+        let before = (came == LeadWaitCame::Held).then(|| self.cut_off());
         self.waits = n + 1;
         before
     }
@@ -207,12 +225,19 @@ mod tests {
     }
 
     fn carried_out(n: u128, held: bool) -> LeadWait {
+        match held {
+            true => came(n, LeadWaitCame::Held),
+            false => came(n, LeadWaitCame::Observed),
+        }
+    }
+
+    fn came(n: u128, came: LeadWaitCame) -> LeadWait {
         let ItemBody::ToolCall { input, .. } = wait(n).body else {
             unreachable!()
         };
         LeadWait {
             call: Tool::Wait.parse(input).expect("a wait"),
-            held,
+            came,
         }
     }
 
@@ -388,6 +413,44 @@ mod tests {
         }
         let before = prose.waited(&held).expect("the second one was held");
         assert_eq!(texts(before), ["Answer."]);
+    }
+
+    #[test]
+    fn a_wait_seen_after_it_was_held_is_taken_at_once_unless_the_same_call_was_refused_before() {
+        let mut again = wait(1);
+        again.item_id = "again".into();
+        if let ItemBody::ToolCall { call, .. } = &mut again.body {
+            *call = "again".into();
+        }
+        let waits = [came(1, LeadWaitCame::Refused), came(1, LeadWaitCame::Held)];
+        for answered_late in [false, true] {
+            let mut prose = Prose::default();
+            let mut see = |row: &ThreadItem| {
+                let before = prose.saw(row, &waits);
+                before.or_else(|| prose.waited(&waits))
+            };
+            assert!(see(&text("Checking.")).is_none());
+            assert!(see(&wait(1)).is_none(), "it was refused");
+            if !answered_late {
+                assert!(see(&waited(1, true)).is_none());
+            }
+            assert!(see(&text("Answer.")).is_none());
+            let before = see(&again).expect("it was held before its row came");
+            assert_eq!(
+                (before.waits_before, texts(before)),
+                (Some(1), vec!["Answer.".to_owned()])
+            );
+            assert!(see(&waited(1, true)).is_none());
+        }
+        let mut prose = Prose::default();
+        prose.saw(&text("Checking."), &[]);
+        prose.saw(&wait(1), &[]);
+        prose.saw(&waited(1, true), &waits[..1]);
+        prose.saw(&text("Answer."), &waits[..1]);
+        prose.saw(&again, &waits[..1]);
+        let pending = [waits[0].clone(), came(1, LeadWaitCame::Pending)];
+        assert!(prose.waited(&pending).is_none(), "not carried out yet");
+        assert_eq!(texts(prose.waited(&waits).expect("held")), ["Answer."]);
     }
 
     #[test]

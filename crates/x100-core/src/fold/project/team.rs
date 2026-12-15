@@ -316,6 +316,9 @@ impl ProjectState {
             } => Some(self.blocked_run(s, id, *task)?),
             _ => None,
         };
+        if let AgentEvent::Delivered { item, what } = event {
+            self.lead_was_sent(id, *item, what);
+        }
         let seq = s.seq;
         let rec = self.agents.get(&id).ok_or(unknown(record))?;
         let next = agent::next(&rec.state, event).map_err(on(record))?;

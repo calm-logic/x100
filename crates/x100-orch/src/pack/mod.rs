@@ -326,6 +326,9 @@ fn head_split(
     let Some(a) = state.agent(agent) else {
         return (String::new(), String::new());
     };
+    let unhandled: Vec<_> = a.inbox.unhandled().collect();
+    let inbox = state.taken_at_a_start(agent, unhandled.clone());
+    let keeps_back = inbox.len() < unhandled.len();
     let mut sys = String::new();
     let mut init = String::new();
     if let Some(project) = state.project() {
@@ -491,7 +494,8 @@ fn head_split(
             }
             None => init.push_str("No progress note yet.\n"),
         }
-        if !t.thread.is_empty() {
+        let private = keeps_back && state.reflection_of(t.task.id).is_some();
+        if !t.thread.is_empty() && !private {
             let _ = writeln!(
                 init,
                 "Its thread, latest last:\n{}",
@@ -572,10 +576,10 @@ fn head_split(
     if !business.is_empty() {
         let _ = write!(init, "\nOPEN BUSINESS:\n{business}");
     }
-    if !a.inbox.is_empty() {
+    if !inbox.is_empty() {
         init.push_str("\nYOUR INBOX, NOT YET HANDLED:\n");
-        for id in a.inbox.unhandled() {
-            if let Some(item) = a.items.get(&id) {
+        for id in &inbox {
+            if let Some(item) = a.items.get(id) {
                 let _ = writeln!(
                     init,
                     "- {}",
