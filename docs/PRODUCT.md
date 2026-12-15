@@ -295,6 +295,11 @@ Each item is tagged:
   terminal's command line does not set it yet. The Log says when the pick changes and that the builder changed it.
   Switching to Auto keeps the picked model while the project lead's connection on it is warm; after its warm period the
   router chooses. (PRD-13, PRD-83.)
+- **v1** A model or effort sent in an agent's own thread stays with that agent until the builder changes
+  it or sends Auto. A running turn can read the message and keeps its model and effort. The pick applies
+  when the router next chooses a connection. A task's model list and Fix subagents take priority.
+  The project must allow a provider that offers the pick within the project's range and at the effort the
+  task needs or higher. If the pick conflicts, the builder sees why and the message stays unsent.
 - **v1** "Fix subagents", a checkbox at the picker's bottom left, holds every agent of the project to the picked
   model, so a run can be made on one model alone (a Haiku-only run, say). With it on, every lead and worker runs on that model on whichever allowed harness offers it, overriding the router and a task's own list
   of models, and each keeps its own effort: its range and its task's effort, at the nearest level the model

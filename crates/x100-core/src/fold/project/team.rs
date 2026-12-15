@@ -210,7 +210,7 @@ impl ProjectState {
         })
     }
 
-    fn live_agent(&self, agent: AgentId) -> Result<(), Fail> {
+    pub(super) fn live_agent(&self, agent: AgentId) -> Result<(), Fail> {
         match self.agents.get(&agent).map(|a| &a.state) {
             None => Err((Some(Record::Agent(agent)), Corrupt::NotAnAgent(agent))),
             Some(AgentState::Retired) => Err((Some(Record::Agent(agent)), Corrupt::Retired(agent))),

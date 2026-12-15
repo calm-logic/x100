@@ -203,6 +203,7 @@ impl AgentRecord {
             name: name.to_owned(),
             joined,
             state: AgentState::INITIAL,
+            pick: None,
             inbox: Default::default(),
             items: BTreeMap::new(),
             waits: BTreeMap::new(),
@@ -527,7 +528,25 @@ impl ProjectState {
             ),
             P::MergeRemade(r) => self.merge_remade(s, r, ch),
             P::MessageSent(m) => self.message_sent(s, m, ch),
-            P::ChatPickSet(_) if s.by != Actor::Builder => Err((None, Corrupt::BuildersOnly)),
+            P::ChatPickSet(_) | P::AgentPickSet { .. } if s.by != Actor::Builder => {
+                Err((None, Corrupt::BuildersOnly))
+            }
+            P::AgentPickSet { agent, pick } => {
+                let record = Record::Agent(*agent);
+                if self.is_lead(*agent) || pick.as_ref().is_some_and(|p| p.fix_subagents) {
+                    return Err((
+                        Some(record),
+                        Corrupt::InvalidBuilderEdit(
+                            "Only the project chat can change the lead's pick or fix subagents."
+                                .into(),
+                        ),
+                    ));
+                }
+                self.live_agent(*agent)?;
+                self.agent_mut(*agent)?.pick = pick.clone().and_then(|p| p.normalized());
+                ch.part(ProjectPart::Team).record(record);
+                Ok(())
+            }
             P::ChatPickSet(pick) => {
                 self.project_mut()?.chat_pick = pick.clone().and_then(|p| p.normalized());
                 ch.part(ProjectPart::Settings);

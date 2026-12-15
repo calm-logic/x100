@@ -111,18 +111,24 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
         })
         .filter(|a| a.assignee == need.agent)
         .or(reviewed);
-    let needs = assignment.map_or(range.min(), |a| range.clamp(a.effort));
+    let needs = rules::minimum_effort(assignment, range);
     let mut ask = Ask::new(*world, project, range, needs, stops_at);
-    ask.model.clone_from(&need.pick.model);
-    ask.effort = need.pick.effort;
+    let list = assignment
+        .filter(|_| reviewed.is_none())
+        .map_or(&[][..], |a| &a.models);
+    let picked = ask
+        .apply_pick(
+            need.agent,
+            &need.pick,
+            !list.is_empty(),
+            need.advisory_effort,
+        )
+        .map_err(|why| vec![why])?;
     ask.wider_than = need.wider_than;
     ask.resumes.clone_from(&need.resumes);
     ask.delegates = matches!(need.purpose, RunPurpose::Work | RunPurpose::Lead)
         && rank.role >= crate::rank::Role::Delegator;
-    let picked = need.pick.any();
-    let list = assignment
-        .filter(|_| !picked && reviewed.is_none())
-        .map_or(&[][..], |a| &a.models);
+    let list = if picked { &[][..] } else { list };
     let target = assignment
         .filter(|a| !picked && matches!(a.delegator, Party::Agent(_)))
         .map(|a| {
@@ -132,22 +138,6 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
                 RunPurpose::Work | RunPurpose::Lead => crate::tier::child_tier(delegators),
             }
         });
-    if list.is_empty() && ask.effort.is_none() {
-        ask.effort = need
-            .advisory_effort
-            .map(|e| range.clamp(e.max(needs)))
-            .filter(|e| {
-                ask.model
-                    .as_ref()
-                    .is_none_or(|model| rules::offers(world, model, *e))
-            });
-    }
-    if ask.effort.is_none()
-        && let Some(model) = &ask.model
-    {
-        ask.effort = rules::picked_model_effort(world, model, range, needs);
-    }
-
     let warm = need.warm.as_ref().and_then(|warm| {
         let rec = world.project.lease(warm.lease)?;
         rec.state.is_live().then_some((warm, rec))
@@ -194,8 +184,9 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
     } else {
         Chosen::Pick
     });
+    let model = need.pick.model.as_ref().filter(|_| picked);
     let mut decision = allocate(ask, list, target, pick, reuse.as_ref(), &need.avoid)
-        .map_err(|why| not_offered(world, need, why))?;
+        .map_err(|why| not_offered(world, model, why))?;
     if let Decision::Start {
         choice,
         ending: replaced,
@@ -216,8 +207,12 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
     Ok(decision)
 }
 
-fn not_offered(world: &World, need: &Need, why: Vec<Incompatible>) -> Vec<Incompatible> {
-    let Some(model) = &need.pick.model else {
+fn not_offered(
+    world: &World,
+    model: Option<&ModelName>,
+    why: Vec<Incompatible>,
+) -> Vec<Incompatible> {
+    let Some(model) = model else {
         return why;
     };
     let allowed = world.project.project().map(|p| &p.settings.allowed);

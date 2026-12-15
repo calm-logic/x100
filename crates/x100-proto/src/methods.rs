@@ -349,8 +349,8 @@ methods! {
     /// Resuming a project starts its work again. Answered once every connection has ended.
     StopEverything, "daemon.stop_everything", StopEverything => Done, [];
 
-    /// Sends a message to the project lead, with files already uploaded attached. The builder talks to no
-    /// one else. A message opens no task: the project lead answers it in the chat, adds it to work under
+    /// Sends a message to the project lead, with files already uploaded attached. A message opens
+    /// no task. The project lead answers it in the chat, adds it to work under
     /// way, or opens new work in the task tree. Each path the body names with `@` (`@/a/path`,
     /// `@~/a/path`, or quoted, `@"/a path"`) is granted read-write to every sandbox of the project
     /// as the message arrives, before the project lead's turn on it, and the answer and a notice in the
@@ -522,8 +522,8 @@ methods! {
     /// cannot be read from the repository is `rejected`, and stays held.
     DecideAction, "actions.decide", DecideAction => Done, [NotFound, WrongState, Rejected];
 
-    /// Sends a builder message to the named agent through its inbox. The project lead is spoken to in the
-    /// project's chat, so a message to it is the same as `chat.send`.
+    /// Sends a builder message through the agent's inbox. Optional `pick` sets that agent's model or effort at its next routing decision. Omit to keep it or send `{}` for Auto.
+    /// A pick for the project lead (use `chat.send`), `fix_subagents` or a pick incompatible with Fix subagents, the allowed providers, task or effort range is `rejected` with the message.
     SteerAgent, "agents.steer", SteerAgent => Done, [NotFound, Rejected];
 
     /// What has been delivered to an agent and not yet handled. Among the items, `turn_failed`

@@ -947,6 +947,11 @@ pub fn samples() -> Vec<Sample> {
                 agent: agt,
                 body: "Check the new copy.".into(),
                 attachments: vec![],
+                pick: Some(x100_core::message::ChatPick {
+                    model: Some(x100_core::harness::ModelName("claude-opus-5-5".into())),
+                    effort: Some(Effort::High),
+                    fix_subagents: false,
+                }),
             },
             Done {},
         ),

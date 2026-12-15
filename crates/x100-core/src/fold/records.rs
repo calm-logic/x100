@@ -46,6 +46,8 @@ pub struct AgentRecord {
     pub name: String,
     pub joined: Timestamp,
     pub state: AgentState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) pick: Option<crate::message::ChatPick>,
     pub inbox: Inbox,
     pub items: BTreeMap<InboxItemId, InboxItem>,
     pub waits: BTreeMap<WaitId, Wait>,

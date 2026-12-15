@@ -137,6 +137,10 @@ impl ProjectState {
         self.agents.get(&id)
     }
 
+    pub fn agent_pick(&self, agent: AgentId) -> Option<&crate::message::ChatPick> {
+        self.agent(agent)?.pick.as_ref()
+    }
+
     pub fn leases(&self) -> impl Iterator<Item = &LeaseRecord> {
         self.leases.values()
     }

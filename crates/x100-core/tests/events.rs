@@ -439,6 +439,18 @@ fn project_events() -> Vec<ProjectEvent> {
             fix_subagents: true,
         })),
         P::ChatPickSet(None),
+        P::AgentPickSet {
+            agent: agent(1),
+            pick: Some(x100_core::message::ChatPick {
+                model: Some(ModelName("claude-opus-5-5".into())),
+                effort: Some(Effort::High),
+                fix_subagents: false,
+            }),
+        },
+        P::AgentPickSet {
+            agent: agent(1),
+            pick: None,
+        },
         P::JobScheduled(Job {
             id: JobId::from_u128(1),
             when: Schedule::Every {
@@ -1129,6 +1141,7 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::MergeRemade(_) => "MergeRemade",
         P::MessageSent(_) => "MessageSent",
         P::ChatPickSet(_) => "ChatPickSet",
+        P::AgentPickSet { .. } => "AgentPickSet",
         P::JobScheduled(_) => "JobScheduled",
         P::Job { .. } => "Job",
         P::ActionProposed(_) => "ActionProposed",
@@ -1213,7 +1226,7 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 63);
+    round_trip(&project_events(), project_variant, 64);
 }
 
 #[test]

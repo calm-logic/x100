@@ -278,6 +278,15 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             None => format!("Started {}", a.name),
         },
         P::Agent { agent, event } => agent_event(n, *agent, event),
+        P::AgentPickSet {
+            agent,
+            pick: Some(pick),
+        } => format!(
+            "Picked {} for {}",
+            words::chat_pick_alone(pick),
+            n.agent(*agent)
+        ),
+        P::AgentPickSet { agent, pick: None } => format!("Set {} back to Auto", n.agent(*agent)),
         P::ChatPickSet(Some(pick)) if pick.fix_subagents => format!(
             "Picked {} for the project lead, with every other agent fixed to its model, until the pick \
              is changed",

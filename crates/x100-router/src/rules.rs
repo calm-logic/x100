@@ -8,6 +8,7 @@ use x100_core::id::{AgentId, HarnessId, MachineId};
 use x100_core::money::{Money, Percent, Price};
 use x100_core::run::{Incompatible, RunPurpose};
 use x100_core::sandbox::disk_needed;
+use x100_core::task::Assignment;
 
 use crate::world::{Occupancy, World};
 
@@ -82,24 +83,28 @@ pub fn pick_for(project: &ProjectState, agent: AgentId, purpose: RunPurpose) -> 
     let Some(p) = project.project() else {
         return Pick::default();
     };
-    let Some(pick) = &p.chat_pick else {
-        return Pick::default();
-    };
-    if agent == p.lead && matches!(purpose, RunPurpose::Work | RunPurpose::Lead) {
+    let lead = agent == p.lead;
+    if (!lead || purpose == RunPurpose::Review)
+        && let Some(model) = p.chat_pick.as_ref().and_then(|p| p.fixed_model())
+    {
         return Pick {
-            model: pick.model.clone(),
-            effort: pick.effort,
-            fixed: false,
-        };
-    }
-    match pick.fixed_model() {
-        Some(model) => Pick {
             model: Some(model.clone()),
             effort: None,
             fixed: true,
-        },
-        None => Pick::default(),
+        };
     }
+    let pick = if lead {
+        p.chat_pick
+            .as_ref()
+            .filter(|_| purpose != RunPurpose::Review)
+    } else {
+        project.agent_pick(agent)
+    };
+    pick.map_or_else(Pick::default, |pick| Pick {
+        model: pick.model.clone(),
+        effort: pick.effort,
+        fixed: false,
+    })
 }
 
 fn levels_of(world: &World, model: &ModelName) -> Vec<Effort> {
@@ -116,11 +121,11 @@ fn levels_of(world: &World, model: &ModelName) -> Vec<Effort> {
     levels
 }
 
-pub(crate) fn offers(world: &World, model: &ModelName, effort: Effort) -> bool {
+fn offers(world: &World, model: &ModelName, effort: Effort) -> bool {
     levels_of(world, model).contains(&effort)
 }
 
-pub(crate) fn picked_model_effort(
+fn picked_model_effort(
     world: &World,
     model: &ModelName,
     range: EffortRange,
@@ -139,10 +144,14 @@ pub(crate) fn picked_model_effort(
 }
 
 pub fn needs(project: &ProjectState, agent: AgentId, range: EffortRange) -> Effort {
-    project
+    let assignment = project
         .current_task(agent)
-        .and_then(|t| t.state.assignment())
-        .map_or(range.min(), |a| range.clamp(a.effort))
+        .and_then(|t| t.state.assignment());
+    minimum_effort(assignment, range)
+}
+
+pub fn minimum_effort(assignment: Option<&Assignment>, range: EffortRange) -> Effort {
+    assignment.map_or(range.min(), |a| range.clamp(a.effort))
 }
 
 pub(crate) struct Ask<'a> {
@@ -182,6 +191,43 @@ impl<'a> Ask<'a> {
             resumes: None,
             delegates: false,
         }
+    }
+
+    pub fn apply_pick(
+        &mut self,
+        agent: AgentId,
+        pick: &Pick,
+        listed: bool,
+        advisory: Option<Effort>,
+    ) -> Result<bool, Incompatible> {
+        let local = agent != self.project.lead && !pick.fixed;
+        if listed && (local || !pick.any()) {
+            return Ok(false);
+        }
+        if local
+            && pick
+                .effort
+                .is_some_and(|e| !self.range.admits(e, self.needs))
+        {
+            return Err(Incompatible::NoEffortInRange);
+        }
+        self.model.clone_from(&pick.model);
+        self.effort = pick.effort.or_else(|| {
+            advisory
+                .map(|e| self.range.clamp(e.max(self.needs)))
+                .filter(|e| {
+                    self.model
+                        .as_ref()
+                        .is_none_or(|model| offers(&self.world, model, *e))
+                })
+        });
+        if !local
+            && self.effort.is_none()
+            && let Some(model) = &self.model
+        {
+            self.effort = picked_model_effort(&self.world, model, self.range, self.needs);
+        }
+        Ok(pick.any())
     }
 
     pub fn budget(&self) -> Result<(), Incompatible> {

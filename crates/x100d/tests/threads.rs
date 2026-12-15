@@ -778,3 +778,107 @@ async fn steering_the_lead_is_a_message_in_the_projects_chat_and_a_bad_target_is
     });
     rig.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn steering_saves_only_the_recipients_pick_and_rejects_the_whole_message_on_error() {
+    use x100_client::ClientError;
+    use x100_core::agent::Agent;
+    use x100_core::message::{ChatPick, Route};
+    use x100_proto::{ErrorCode, GetProject, PauseProject};
+
+    let rig = Rig::start().await;
+    let project = rig.project;
+    let client = &rig.client;
+    client.request(PauseProject { project }).await.unwrap();
+    let worker = AgentId::from_u128(422);
+    let other = AgentId::from_u128(423);
+    for (id, name) in [(worker, "Writer"), (other, "Editor")] {
+        rig.store
+            .log
+            .append(
+                Actor::Agent(rig.agent),
+                ProjectEvent::AgentAdded(Agent {
+                    id,
+                    name: name.into(),
+                }),
+            )
+            .unwrap();
+    }
+    let pick = ChatPick {
+        model: Some(ModelName("fake-small".into())),
+        effort: Some(Effort::Medium),
+        fix_subagents: false,
+    };
+    let send = |agent, body: &str, pick| {
+        client.steer_with(project, agent, body.to_owned(), vec![], Some(pick))
+    };
+    send(worker, "Check the copy.", pick.clone()).await.unwrap();
+    client
+        .steer(project, worker, "And the heading.".into(), vec![])
+        .await
+        .unwrap();
+    let state = client.request(GetProject { project }).await.unwrap();
+    assert_eq!(state.agent_pick(worker), Some(&pick));
+    assert_eq!(state.agent_pick(other), None);
+    assert_eq!(state.project().unwrap().chat_pick, None);
+    assert_eq!(state.agent(worker).unwrap().inbox.waiting().count(), 2);
+    let fixed = ChatPick {
+        fix_subagents: true,
+        ..pick.clone()
+    };
+    for (recipient, bad, why) in [
+        (rig.agent, pick.clone(), "project chat"),
+        (worker, fixed.clone(), "Fix subagents"),
+        (
+            worker,
+            ChatPick {
+                model: Some(ModelName("unknown".into())),
+                ..pick.clone()
+            },
+            "provider",
+        ),
+        (
+            worker,
+            ChatPick {
+                effort: Some(Effort::Max),
+                ..pick.clone()
+            },
+            "effort",
+        ),
+    ] {
+        let err = send(recipient, "Rejected", bad).await.unwrap_err();
+        assert!(
+            matches!(&err, ClientError::Rpc(e) if e.code == ErrorCode::Rejected && e.message.contains(why)),
+            "{err:?}"
+        );
+    }
+    rig.store
+        .log
+        .append(
+            Actor::Builder,
+            ProjectEvent::ChatPickSet(Some(fixed.clone())),
+        )
+        .unwrap();
+    let err = send(other, "Rejected", pick.clone()).await.unwrap_err();
+    assert!(
+        matches!(err, ClientError::Rpc(e) if e.code == ErrorCode::Rejected && e.message.contains("Fix subagents"))
+    );
+    let state = client.request(GetProject { project }).await.unwrap();
+    assert_eq!(state.agent_pick(worker), Some(&pick));
+    assert_eq!(state.agent_pick(other), None);
+    assert!(!state.messages().any(|m| m.message.body == "Rejected"));
+    send(worker, "Automatic.", ChatPick::default())
+        .await
+        .unwrap();
+    let state = client.request(GetProject { project }).await.unwrap();
+    assert_eq!(state.agent_pick(worker), None);
+    assert_eq!(state.project().unwrap().chat_pick.as_ref(), Some(&fixed));
+    assert_eq!(
+        state
+            .messages()
+            .filter(|m| m.message.route == Route::BuilderToAgent { to: worker })
+            .count(),
+        3
+    );
+    rig.finish().await;
+}

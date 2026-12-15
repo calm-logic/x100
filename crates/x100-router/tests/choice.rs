@@ -1077,3 +1077,116 @@ fn another_projects_workers_leave_the_slots_kept_for_managers() {
     }
     panic!("their workers took the slots our project lead and lead need");
 }
+
+#[test]
+fn a_workers_pick_waits_for_the_next_route_and_yields_to_fix_subagents() {
+    use x100_core::message::ChatPick;
+    use x100_core::run::{Chosen, PlannedReason};
+    use x100_router::{hand_off, pick_for};
+
+    let mut p = Project::new(&[CHEAP, DEAR], EffortRange::FULL, Money::from_dollars(50));
+    let task = p.task(Medium);
+    let warm = p.warm(mid(), Medium, 100);
+    let grant = p.state().lease(warm.lease).unwrap().grant.clone();
+    let pick = ChatPick {
+        model: Some(large().model),
+        effort: Some(High),
+        fix_subagents: false,
+    };
+    p.deliver(
+        p.tech,
+        x100_core::inbox::InboxItem::Nudge { task, turns: 1 },
+    );
+    p.b.turn(warm.lease, 1, |b| {
+        b.push(
+            Actor::Builder,
+            ProjectEvent::AgentPickSet {
+                agent: p.tech,
+                pick: Some(pick.clone()),
+            },
+        );
+        let active = b.state().lease(warm.lease).unwrap();
+        assert_eq!(active.state, x100_core::run::LeaseState::Running);
+        assert_eq!(active.grant, grant);
+    });
+    assert!(!pick_for(p.state(), p.lead, RunPurpose::Lead).any());
+    let daemon = daemon(8, &[]);
+    let installed = installed();
+    let occupancy = occupied(1, None);
+    let w = world(&daemon, p.state(), &installed, &occupancy, START);
+    assert_eq!(hand_off(&w, warm.lease), Some(PlannedReason::Picked));
+    let need = Need {
+        agent: p.tech,
+        task: Some(task),
+        purpose: RunPurpose::Work,
+        warm: Some(warm),
+        avoid: Default::default(),
+        in_flight: true,
+        pick: pick_for(p.state(), p.tech, RunPurpose::Work),
+        advisory_effort: Some(Medium),
+        wider_than: None,
+        resumes: None,
+    };
+    let Ok(Decision::Start {
+        choice,
+        ending: Some(ending),
+    }) = choose(&w, &need)
+    else {
+        panic!("the new pick replaces the warm connection");
+    };
+    assert_eq!(ending.why, RetireReason::Unfit(Unfit::NotPicked));
+    assert_eq!(choice.chosen, Chosen::Pick);
+    assert_eq!(choice.model, large().model);
+    assert_eq!(choice.effort, High);
+    p.b.push(
+        Actor::Builder,
+        ProjectEvent::ChatPickSet(Some(ChatPick {
+            model: Some(small().model),
+            effort: Some(Low),
+            fix_subagents: true,
+        })),
+    );
+    let fixed = pick_for(p.state(), p.tech, RunPurpose::Work);
+    assert!(fixed.fixed);
+    assert_eq!(fixed.model, Some(small().model));
+    assert_eq!(fixed.effort, None);
+    p.b.push(Actor::Builder, ProjectEvent::ChatPickSet(None));
+    let replayed = x100_core::fold::ProjectState::fold(&p.b.finish()).unwrap();
+    assert_eq!(replayed.agent_pick(p.tech), Some(&pick));
+    assert_eq!(pick_for(&replayed, p.tech, RunPurpose::Work), need.pick);
+}
+
+#[test]
+fn local_picks_cannot_relax_task_or_project_constraints() {
+    for setup in [
+        Setup {
+            model: Some(small().model),
+            needs: High,
+            ..base()
+        },
+        Setup {
+            effort: Some(Medium),
+            needs: High,
+            ..base()
+        },
+        Setup {
+            effort: Some(High),
+            range: (Low, Medium),
+            ..base()
+        },
+    ] {
+        assert_eq!(
+            run(&setup),
+            Expect::Waits(vec![Incompatible::NoEffortInRange])
+        );
+    }
+    assert_eq!(
+        run(&Setup {
+            model: Some(large().model),
+            effort: Some(Max),
+            list: vec![entry(mid(), High)],
+            ..base()
+        }),
+        Expect::Start(mid(), High)
+    );
+}
