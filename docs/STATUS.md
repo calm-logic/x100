@@ -209,8 +209,28 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     choice. The test now checks that the row's credential is listed while connected and gone before selecting
     the next option. The original timing was not captured. Both targeted tests, build, clippy and formatting
     passed on WSL2. Not verified on macOS.
+- **Commands on another machine (RM1b, 2026-12-15).** The builder can add a machine over SSH, confirm its host key
+  and grant it to a project, and an agent with a task there can run gated commands on it. `docs/ARCHITECTURE.md`,
+  "Commands on another machine", says how. Every check used a stand-in for `ssh`, scripted models and temporary
+  daemons. No real machine, login or model was used.
+  - On WSL2 formatting, workspace clippy with warnings denied and the workspace build passed. So did 1,338 tests
+    of x100-core, x100-gate, x100-client, x100-store, x100-proto, x100-mcp, x100-orch and x100-remote, 42 of x100d
+    (remote_run, machines, tools, protocol, methods, environment_http and gate), 22 of the terminal interface and 3 of
+    the capture scripts. No missing prerequisites. The tests against a real `sshd`, the rest of the workspace and the
+    benchmark were not run.
+  - Each of 23 guards was removed in turn and a named test failed each time. Two gaps showed up on the way and have
+    tests now: a hold that is dropped before anyone answers it, and the remote tools being listed only with a grant.
+    A grant that checked its machine before it waited for the change lock named a machine that was gone. The test of
+    that holds the lock with a slow key scan.
+  - The old stored fixture no longer read, since a machine record now says how it is reached. The fixtures were saved
+    again and hold a remote command.
+  - `crates/x100-app/screenshots/remote-approval.png` and `remote-finished.png` show a held command and its finished
+    block in the desktop app, from `capture-remote.sh`.
+  - Open: the desktop app and the builder's MCP server cannot add or grant a machine. A chat of the project lead has no
+    task, so it cannot run a command there. A card whose connection ended stays until it is answered, and approving it
+    runs nothing. Not verified on macOS, as either end.
 - **Remote command library (2026-12-15).** The new x100-remote crate runs a command on a confirmed SSH host.
-  The machine settings, agent tool and desktop are separate work. No personal machine was contacted.
+  No personal machine was contacted.
   - The login shell's path lookup no longer uses the command's time allowance. If a supervisor has seen a
     process group empty, a replacement keeps that fact. A Bash and dash simulation previously picked up a
     different process after a group number was reused. The same simulation now ignores it. A detached process
