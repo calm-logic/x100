@@ -22,7 +22,7 @@ use x100_proto::{
     ProbeMachine, RemoveMachine, ScanMachine, Secret, SetMachineRiskFloor, StopWork,
     WithdrawMachine,
 };
-use x100_remote::standin::Standin;
+use x100_remote::standin::{Behaviour, Standin};
 
 const SCRIPT: &str = r#"
 [harness]
@@ -230,6 +230,13 @@ impl There {
             let record = p.action(id)?;
             let over = record.state.is_over();
             over.then(|| Some((p.remote_result(id)?.clone(), record.clone())))?
+        })
+        .await
+    }
+
+    async fn voided(&self, id: ActionId) {
+        self.until(&format!("{id} is void"), |p| {
+            (p.action(id)?.state == ActionState::Failed).then_some(())
         })
         .await
     }
@@ -447,6 +454,7 @@ async fn the_machines_floor_holds_a_harmless_command_and_a_new_floor_voids_the_h
         floor: Risk::Medium,
     };
     there.client.request(floor).await.unwrap();
+    there.voided(held.action.id).await;
     let late = there.decide(held.action.id, Decision::Approved).await;
     assert_eq!(refusal(late).0, ErrorCode::WrongState);
     there.nothing_ran("floored");
@@ -501,6 +509,7 @@ async fn a_key_that_changes_during_a_hold_never_gets_the_command() {
     let held = there.ask("touch after").await.action.id;
     there.mac.change_host_key();
     there.confirm_the_offered_key().await.unwrap();
+    there.voided(held).await;
     let stale = there.decide(held, Decision::Approved).await;
     assert_eq!(refusal(stale).0, ErrorCode::WrongState);
     for file in ["unseen", "confirmed", "early", "after"] {
@@ -605,17 +614,34 @@ async fn a_daemon_that_dies_finds_out_how_the_command_ended_and_never_runs_it_ag
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_lost_connection_is_looked_up_and_the_command_is_never_sent_again() {
+    let command = "echo started >> count; echo seen; sleep 300";
+    let there = There::with(Development, Risk::Low, &[command]).await;
+    there.mac.behave(Behaviour::LosesLink);
+    let id = there.ask(command).await.action.id;
+    there
+        .until_block(id, "heard", |b| b.output.contains("seen"))
+        .await;
+    there.mac.behave(Behaviour::Reachable);
+    there.mac.cut_link();
+    let (result, record) = there.ended(id).await;
+    assert_eq!(result.outcome, RemoteOutcome::LinkDropped);
+    assert!(!result.ran_to_its_end(), "{result:?}");
+    assert_eq!(record.state, ActionState::Failed);
+    let block = there.until_block(id, "over", |b| !b.streaming).await;
+    assert!(block.is_error && block.exit_code.is_none(), "{block:?}");
+    assert!(block.output.contains("seen"), "{block:?}");
+    assert_eq!(there.written("count"), "started\n");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_held_command_is_void_after_a_restart() {
     let mut there = There::with(Staging, Risk::Low, &["touch later"]).await;
     let id = there.ask("touch later").await.action.id;
     there.daemon.kill9();
     there.daemon = spawn(&there.env, &there.mac);
     there.client = there.daemon.client(&there.env).await;
-    there
-        .until("the hold is void", |p| {
-            (p.action(id)?.state == ActionState::Failed).then_some(())
-        })
-        .await;
+    there.voided(id).await;
     let late = there.decide(id, Decision::Approved).await;
     assert_eq!(refusal(late).0, ErrorCode::WrongState);
     there.nothing_ran("later");
@@ -796,6 +822,7 @@ async fn a_hold_is_void_once_the_grant_is_withdrawn() {
     let there = There::with(Staging, Risk::Low, &["touch withdrawn"]).await;
     let id = there.ask("touch withdrawn").await.action.id;
     there.withdraw().await;
+    there.voided(id).await;
     let late = there.decide(id, Decision::Approved).await;
     assert_eq!(refusal(late).0, ErrorCode::WrongState);
     there.nothing_ran("withdrawn");

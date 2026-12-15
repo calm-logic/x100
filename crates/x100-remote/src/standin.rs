@@ -22,6 +22,7 @@ pub enum Behaviour {
     NoKeyAccepted,
     BrokenShell,
     SpeaksLikeSsh,
+    LosesLink,
 }
 
 impl Behaviour {
@@ -36,6 +37,7 @@ impl Behaviour {
             Behaviour::NoKeyAccepted => "no-key",
             Behaviour::BrokenShell => "broken-shell",
             Behaviour::SpeaksLikeSsh => "speaks-like-ssh",
+            Behaviour::LosesLink => "loses-link",
         }
     }
 }
@@ -93,6 +95,10 @@ impl Standin {
 
     pub fn behave(&self, behaviour: Behaviour) {
         self.write("behaviour", behaviour.word());
+    }
+
+    pub fn cut_link(&self) {
+        self.write("cut", "");
     }
 
     pub fn gssapi_key_exchange(&self, is: GssapiKeyExchange) {

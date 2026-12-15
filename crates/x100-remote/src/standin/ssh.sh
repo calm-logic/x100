@@ -148,4 +148,18 @@ echo "a line the login shell prints"
 echo "a warning the login shell prints" >&2
 cd "$state/home" || exit 255
 home=$(pwd)
-env -i HOME="$home" USER=standin SHELL=/bin/sh PATH="$home/../tools:$PATH" "$shell" -c "$*"
+there() { env -i HOME="$home" USER=standin SHELL=/bin/sh PATH="$home/../tools:$PATH" "$shell" -c "$*"; }
+[ "$(cat "$state/behaviour")" = loses-link ] || { there "$@"; exit; }
+link=$(mktemp -d "$state/link.XXXXXX")
+mkfifo "$link/in" "$link/out" "$link/err"
+exec 3<&0
+there "$@" <"$link/in" >"$link/out" 2>"$link/err" 3<&- &
+cat <&3 >"$link/in" &
+relays=$!
+cat "$link/out" 3<&- &
+relays="$relays $!"
+cat "$link/err" >&2 3<&- &
+relays="$relays $!"
+while [ -d "$link" ] && [ ! -e "$state/cut" ]; do sleep 0.1; done
+kill $relays
+fails_with "Connection to $host closed by remote host."
