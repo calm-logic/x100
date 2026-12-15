@@ -23,6 +23,7 @@ pub enum Behaviour {
     BrokenShell,
     SpeaksLikeSsh,
     LosesLink,
+    ScansSlowly,
 }
 
 impl Behaviour {
@@ -38,6 +39,7 @@ impl Behaviour {
             Behaviour::BrokenShell => "broken-shell",
             Behaviour::SpeaksLikeSsh => "speaks-like-ssh",
             Behaviour::LosesLink => "loses-link",
+            Behaviour::ScansSlowly => "scans-slowly",
         }
     }
 }
