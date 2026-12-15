@@ -35,7 +35,8 @@ command = { command-line = "scripts/test-tmpfs.sh", relative-to = "workspace-roo
 [profile.default]
 default-filter = """not (
   (package(x100-bench) & binary(/^(climb|endings|fair|reach|suite)$/)) |
-  (package(x100-sandbox) & binary(=contract) & test(/^container::/))
+  (package(x100-sandbox) & binary(=contract) & test(/^container::/)) |
+  (package(x100-remote) & binary(=sshd))
 )"""
 # The same 33 warmed tests took 97s at four slots and 100s at eight on the WSL2 builder.
 # The selection included a sandboxed Cargo build and tests alongside the daemon tests.
@@ -69,7 +70,8 @@ test-group = "real-cli"
 filter = """
   (package(x100-jobs) & binary(=real_clock)) |
   (package(x100-client) & binary(=other_build)) |
-  (package(x100d) & binary(=capacity))
+  (package(x100d) & binary(=capacity)) |
+  (package(x100-remote) & binary(/^(runs|endings)$/))
 """
 test-group = "real-clock"
 
@@ -128,7 +130,8 @@ store-success-output = true
 [profile.ci]
 default-filter = """
   (package(x100-bench) & binary(/^(climb|endings|fair|reach|suite)$/)) |
-  (package(x100-sandbox) & binary(=contract) & test(/^container::/))
+  (package(x100-sandbox) & binary(=contract) & test(/^container::/)) |
+  (package(x100-remote) & binary(=sshd))
 """
 test-threads = 4
 slow-timeout = { period = "120s", terminate-after = 10 }
@@ -138,7 +141,7 @@ filter = "package(x100-bench)"
 test-group = "bench"
 
 [[profile.ci.overrides]]
-filter = "package(x100-sandbox)"
+filter = "package(x100-sandbox) | package(x100-remote)"
 test-group = "sandbox"
 
 [profile.ci.junit]

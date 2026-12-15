@@ -1038,9 +1038,9 @@ say whether its teams climb better than a lone agent or a team that never change
   one.
 - **later** The same project, in step, on more than one device. A message typed on a phone appears on the
   laptop at once.
-- **later** Run connections on any machine the builder has access to: a build server, a cloud GPU, another desktop,
-  a VM. A Machines list shows which connections run where, and a handoff can move an agent's work from one machine
-  to another.
+- **later (owner, 2026-12-15)** Several machines: each runs its own projects, they are linked once with a pairing code,
+  and the app shows the projects of all of them. Nothing is copied between machines, and a project can be reached only
+  while its machine is on.
 
 ### Stay in the loop, or out of it
 
