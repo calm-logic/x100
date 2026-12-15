@@ -76,7 +76,7 @@ pub struct Drafts {
     pub open: Draft,
     pub(crate) waiting: Vec<Draft>,
     pub(crate) sending: usize,
-    pub(crate) came_back: Option<Timestamp>,
+    came_back: Option<Timestamp>,
 }
 
 impl Drafts {
@@ -266,6 +266,7 @@ impl App {
                 ..Draft::default()
             };
             let open = std::mem::replace(&mut drafts.open, chosen_in);
+            drafts.came_back = None;
             drafts.waiting.insert(0, open);
         }
         drafts.open.edit(to, |d| d.uploading += 1);

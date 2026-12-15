@@ -382,6 +382,15 @@ impl Render for ModelPicker {
 
         div()
             .id("model-picker-popover")
+            .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
+                if event.keystroke.key == "escape"
+                    && !event.keystroke.modifiers.modified()
+                    && !this.search.read(cx).is_composing()
+                {
+                    cx.stop_propagation();
+                    cx.emit(super::ModelPickEvent::Close);
+                }
+            }))
             .debug_selector(|| "model-picker-popover".into())
             .w(px(410.))
             .max_w(window.viewport_size().width - px(16.))

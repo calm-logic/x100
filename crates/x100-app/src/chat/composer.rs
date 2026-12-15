@@ -913,6 +913,7 @@ impl Render for Composer {
         let active_model = catalog.sanitize(&self.model);
         let model_label = trigger_label(&active_model, &catalog);
         let model_open = self.model_picker.is_some();
+        let trigger = Rc::new(Cell::new(Bounds::<Pixels>::default()));
         let can_send = !self.input.read(cx).text().trim().is_empty()
             || !self.attachments.is_empty()
             || self.sending;
@@ -1060,10 +1061,13 @@ impl Render for Composer {
                 ))
             })
             .when_some(self.model_picker().cloned(), |d, picker| {
+                let trigger = trigger.clone();
                 d.child(popover(
                     picker,
-                    cx.listener(|this, _, _, cx| {
-                        if this.model_picker.take().is_some() {
+                    cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                        if !trigger.get().contains(&event.position)
+                            && this.model_picker.take().is_some()
+                        {
                             cx.notify();
                         }
                     }),
@@ -1105,7 +1109,16 @@ impl Render for Composer {
                             .h(px(28.))
                             .px(px(8.))
                             .rounded(px(7.))
-                            .when(model_open, |d| d.bg(theme::selected()))
+                            .when(model_open, |d| {
+                                d.bg(theme::selected()).relative().child(
+                                    canvas(
+                                        |_, _, _| (),
+                                        move |bounds, (), _, _| trigger.set(bounds),
+                                    )
+                                    .absolute()
+                                    .inset_0(),
+                                )
+                            })
                             .flex()
                             .items_center()
                             .gap(px(6.))

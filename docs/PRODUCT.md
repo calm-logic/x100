@@ -246,9 +246,10 @@ Each item is tagged:
 ### Chat
 
 - **v1** Free-form messages to the project lead. The website's canned prompts are a demo device.
-- **v1** A model and effort picker sits to the left of the Send button, defaulting to Auto. Opening it shows a
-  dynamic three-pane selector built from the project's enabled harnesses and the models discovered at runtime from
-  the installed agent CLIs (cached on disk and refreshed on rescan or binary update): provider icons on the left,
+- **v1** A model and effort picker sits to the left of the Send button, defaulting to Auto. Press Escape or click
+  the button again to return to the draft. The three panes list the project's enabled harnesses and the models discovered
+  at runtime from the installed agent CLIs (cached on disk and refreshed on rescan or binary update).
+  The picker shows provider icons on the left,
   searchable model choices for the chosen provider in the center, and that model's supported effort levels on the
   right. A model or effort picked and sent with a message becomes the project's pick for the project lead, kept by the
   daemon with the project, not by the app: the project lead runs on it for every later turn (follow-up reports, comments
@@ -298,8 +299,8 @@ Each item is tagged:
   box's title says which. The stack can move on and the draft does not: if its question closes, the title says
   "Already answered" and Enter keeps the draft. Ctrl-T makes it the answer to the question on screen, or a plain
   message, and back. A refused send returns with its text and files, and waits its turn if the builder has begun
-  another draft or left the project. Enter and Backspace do nothing in the first second after a draft
-  comes back.
+  another draft or left the project. For one second after a draft comes back, Enter cannot send it and
+  Backspace, Delete, Escape, Ctrl-U and Ctrl-W cannot erase it. Moving the cursor keeps this protection.
   Each project keeps its draft while the builder is in another project or in Settings. A file still uploading stays
   with the draft it was chosen for. If that draft is cleared, the terminal says the file was not attached.
   The terminal shows the same numbered choices. MCP `inbox` includes them and

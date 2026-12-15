@@ -5143,7 +5143,8 @@ that wait for the box to be empty, so a tab, Settings or another project on scre
 the whole draft into the send and `Msg::Sent` returns it on an error. An upload belongs to the draft in which
 its path was asked for: `App::choose_file` gives that draft a token, the upload counts as part of it until it ends,
 and `Msg::Uploaded` finds the draft by project and token. A draft that came back while the path was typed waits
-again. If the draft was cleared, the file joins no other. `ClientError::refused` separates a
+again. The restored draft keeps its one-second guard against sending and deletion across cursor moves.
+Opening the file in a different draft leaves the guard behind. If the draft was cleared, the file joins no other. `ClientError::refused` separates a
 daemon's refusal, after which nothing was written, from an error that leaves the outcome unknown.
 
 A file's bytes are stored and removed only under the project's writer lock, together with the event that names

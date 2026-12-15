@@ -42,12 +42,14 @@ impl App {
         if key.kind == KeyEventKind::Release {
             return;
         }
-        let sends = key.code == KeyCode::Enter && !key.modifiers.contains(KeyModifiers::ALT);
-        if (sends || key.code == KeyCode::Backspace) && self.just_came_back() {
+        let guarded = match key.code {
+            KeyCode::Enter => !key.modifiers.contains(KeyModifiers::ALT),
+            KeyCode::Backspace | KeyCode::Delete | KeyCode::Esc => true,
+            KeyCode::Char('u' | 'w') => key.modifiers.contains(KeyModifiers::CONTROL),
+            _ => false,
+        };
+        if guarded && self.just_came_back() {
             return;
-        }
-        if let Some(d) = self.drafts_mut() {
-            d.came_back = None;
         }
         self.notice = None;
         let stopping = std::mem::take(&mut self.stopping);
