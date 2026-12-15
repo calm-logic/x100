@@ -322,3 +322,36 @@ async fn a_grant_that_waits_behind_a_removal_is_refused() {
     removed.unwrap();
     assert_eq!(refusal(granted).0, ErrorCode::NotFound);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_changed_key_stays_a_warning_until_the_builder_confirms_a_key() {
+    let env = Env::new();
+    let there = standin(&env);
+    let mut daemon = spawn(&env, &there);
+    let client = daemon.client(&env).await;
+    let host_key = scan(&client).await.remove(0);
+    let add = mac("mac", "mac-mini", host_key.clone());
+    let machine = client.request(add).await.unwrap().machine;
+    let stored = env.dir.path().join("mac/host_key");
+    let first = std::fs::read(&stored).unwrap();
+    there.change_host_key();
+    assert_eq!(probe(&client, machine).await, MachineHealth::HostKeyChanged);
+    std::fs::write(&stored, first).unwrap();
+    for behaviour in [
+        Behaviour::Reachable,
+        Behaviour::Refuses,
+        Behaviour::Reachable,
+    ] {
+        there.behave(behaviour);
+        assert_eq!(probe(&client, machine).await, MachineHealth::HostKeyChanged);
+        let known = listed(&client).await;
+        let known = known.iter().find(|m| m.id == machine).unwrap();
+        assert_eq!(known.health, Some(MachineHealth::HostKeyChanged));
+    }
+    let confirm = ConfirmMachine { machine, host_key };
+    client.request(confirm).await.unwrap();
+    assert!(matches!(
+        probe(&client, machine).await,
+        MachineHealth::Reachable { .. }
+    ));
+}

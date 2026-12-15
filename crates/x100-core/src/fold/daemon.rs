@@ -188,6 +188,9 @@ impl DaemonState {
                 if m.health.as_ref() == Some(health) {
                     return Err((Some(record), Corrupt::NoChange));
                 }
+                if m.health == Some(MachineHealth::HostKeyChanged) {
+                    return Err((Some(record), Corrupt::HostKeyUnconfirmed));
+                }
                 m.health = Some(health.clone());
                 ch.part(DaemonPart::Machines).record(record);
             }

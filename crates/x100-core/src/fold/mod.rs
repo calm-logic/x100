@@ -202,6 +202,8 @@ pub enum Corrupt {
     MachineIsHere,
     #[error("harnesses run only on the machine that runs x100")]
     MachineIsRemote,
+    #[error("the machine's host key changed, and only the builder's confirmation settles that")]
+    HostKeyUnconfirmed,
     #[error("only the builder lets a project use a machine")]
     MachineGrant,
     #[error("the project has an environment called {0:?} already")]

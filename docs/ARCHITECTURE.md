@@ -4003,14 +4003,18 @@ What the owner decided:
 - A machine's key cannot be replaced while a command is in touch with it, and a machine cannot be removed while a
   command on it has no recorded end or an open project has a grant on it. Archived projects are not looked at: one
   that comes back with a grant on a removed machine is refused each command.
-- A refused key found by a probe or by a run is recorded as `HostKeyChanged`. Nothing runs there until the builder
-  confirms the new key.
+- A refused key found by a probe or by a run is recorded as `HostKeyChanged`. Only the builder's confirmation of a key
+  clears that. A later probe that finds the old key again, or no machine at all, changes nothing, and nothing runs there
+  until then.
 
 ### A command's way
 
-- `remote_run`, `remote_status` and `remote_stop` are listed only to a run with a task in a project that has a machine
-  environment when its connection starts. A grant given later is seen by the next connection. The project lead's chat
-  has no task, so it cannot run one from there.
+- `remote_run`, `remote_status` and `remote_stop` are listed to the project lead and to working agents, not to
+  reviewers, while the project has a machine environment. Each `tools/list` is answered from the grants at that moment,
+  and no notice is sent when they change. An agent program that asks once, when it connects, shows a later grant only
+  after it asks again, at the latest on its next connection. A call goes by the grants at the time of the call and not
+  by the list, so one after a withdrawal is refused. It also needs a task, so the project lead's chat without one
+  cannot run a command.
 - The call is turned into a `RemoteOperation`: project, agent, task, lease, environment with its name, purpose and
   work directory, machine with its name, address, host key and floor, directory, command, time limit and the name of a
   background run. It is proposed as `Request::Remote`, and the action's id is the operation id on the machine. A call

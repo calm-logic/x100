@@ -104,12 +104,14 @@ impl Shared {
         let health = crate::redact::value(&self.redactor, &health)
             .ok_or_else(|| Refused::WrongState("the machine's answer could not be kept".into()))?;
         let _changing = self.machines.changing.lock().await;
-        let news = self.daemon.with_state(|d| {
-            d.machine(id)
-                .is_some_and(|m| m.reach == *tried_at && m.health.as_ref() != Some(&health))
+        let known = self.daemon.with_state(|d| {
+            let tried = d.machine(id).filter(|m| m.reach == *tried_at);
+            tried.map(|m| m.health.clone())
         });
-        if !news {
-            return Ok(health);
+        match known {
+            Some(Some(MachineHealth::HostKeyChanged)) => return Ok(MachineHealth::HostKeyChanged),
+            Some(known) if known.as_ref() != Some(&health) => {}
+            _ => return Ok(health),
         }
         let event = DaemonEvent::MachineSeen {
             machine: id,

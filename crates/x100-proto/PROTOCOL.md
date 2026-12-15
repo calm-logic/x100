@@ -1111,7 +1111,7 @@ Errors: not_found, wrong_state, rejected
 
 ### `machines.probe`
 
-Connects to a machine once, answers what was found, and records it when it differs from what was known.
+Connects to a machine once, answers what was found, and records it when it differs from what was known. Once a changed host key was found, the answer stays `host_key_changed` until `machines.confirm`.
 
 Params type `ProbeMachine`, result type `MachineProbed`.
 

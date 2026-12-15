@@ -196,7 +196,8 @@ methods! {
     ConfirmMachine, "machines.confirm", ConfirmMachine => Done, [NotFound, WrongState, Rejected];
 
     /// Connects to a machine once, answers what was found, and records it when it differs from
-    /// what was known.
+    /// what was known. Once a changed host key was found, the answer stays `host_key_changed` until
+    /// `machines.confirm`.
     ProbeMachine, "machines.probe", ProbeMachine => MachineProbed, [NotFound, WrongState];
 
     /// Sets the least risk every command on a machine is rated at.

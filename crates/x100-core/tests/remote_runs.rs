@@ -276,6 +276,26 @@ fn a_machine_runs_only_what_was_sealed_for_the_key_and_floor_it_has_now() {
     };
     take(&mut daemon, changed);
     assert!(daemon.may_run_remotely(&operation).is_err());
+    for health in [
+        MachineHealth::NoKeyAccepted,
+        MachineHealth::Reachable {
+            system: "Darwin".into(),
+            architecture: "arm64".into(),
+            user: "owner".into(),
+        },
+    ] {
+        let e = Envelope {
+            seq: Seq(daemon.seq().unwrap().0 + 1),
+            at: fernleaf().log[0].at,
+            by: Actor::Daemon,
+            event: DaemonEvent::MachineSeen {
+                machine: MAC,
+                health,
+            },
+        };
+        let refused = daemon.apply(&e).map(drop).map_err(|e| *e.cause);
+        assert_eq!(refused, Err(Corrupt::HostKeyUnconfirmed));
+    }
     let confirmed = DaemonEvent::MachineHostKeyConfirmed {
         machine: MAC,
         host_key: key("def"),
