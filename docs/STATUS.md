@@ -7,8 +7,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 - **Steering a running Codex turn (2026-12-15).** Login and API connections send eligible inbox items with
   `turn/steer` during shell work. The desk shares delivery with the x100 tool path and leaves a held wait
-  in charge of its reply. A completed user input confirms the native steer. A refusal leaves it unread.
-  New tests cover task and sender selection, stale turns, a refused steer, and the installed Codex against
+  in charge of its reply. Steering leaves the worktree and the turn's task alone. A completed user input
+  confirms the native steer. A definite refusal allows one retry on a tool result. Tests cover a change of
+  task order, wait release, early input, out-of-order RPC replies, sender selection and installed Codex against
   the local fake provider during a shell command and a pending permission request. Only formatting and
   diff checks were run in the implementation checkout. Integration and macOS verification are pending.
 

@@ -417,6 +417,14 @@ async fn codex_gets_a_task_comment_during_a_shell_command_before_its_first_x100_
         .store
         .log
         .with_state(|s| s.agent(run.lead).unwrap().leases[0]);
+    let main = run.dir.path().join("fernleaf");
+    let git = x100_store::Git::new(main.clone());
+    let lead_tree = git.worktree_path(run.lead);
+    assert!(lead_tree.exists());
+    std::fs::write(main.join("only-on-main"), "unrelated change").unwrap();
+    git.commit(&main, "advance main during a shell command")
+        .unwrap()
+        .unwrap();
     let marker = "BRD-STEER-DURING-SHELL";
     run.orch
         .comment(
@@ -439,6 +447,10 @@ async fn codex_gets_a_task_comment_during_a_shell_command_before_its_first_x100_
     })
     .await;
     assert_eq!(run.provider.requests().len(), 1);
+    assert!(
+        !lead_tree.join("only-on-main").exists(),
+        "steering must leave the live worktree alone"
+    );
     std::fs::write(release, "go").unwrap();
     run.until("the steer is confirmed read and the turn has ended", |s| {
         s.lease(lease)

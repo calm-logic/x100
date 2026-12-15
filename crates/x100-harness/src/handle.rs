@@ -1,5 +1,6 @@
 use tokio::process::Child;
 use tokio::sync::{mpsc, oneshot};
+use x100_core::id::InboxItemId;
 use x100_core::terminal::TermPos;
 
 use crate::output::{ConnectionOutput, Decision, PermissionId};
@@ -69,7 +70,12 @@ pub enum InputError {
 #[derive(Debug)]
 pub(crate) enum Command {
     Turn(String, oneshot::Sender<Result<(), InputError>>),
-    Steer(u32, String, oneshot::Sender<Result<(), InputError>>),
+    Steer(
+        u32,
+        Vec<InboxItemId>,
+        String,
+        oneshot::Sender<Result<(), InputError>>,
+    ),
     Answer(
         PermissionId,
         Decision,
@@ -103,8 +109,13 @@ impl ConnectionControl {
         self.ask(|tx| Command::Turn(input, tx)).await
     }
 
-    pub async fn steer(&self, turn: u32, text: String) -> Result<(), InputError> {
-        self.ask(|tx| Command::Steer(turn, text, tx)).await
+    pub async fn steer(
+        &self,
+        turn: u32,
+        items: Vec<InboxItemId>,
+        text: String,
+    ) -> Result<(), InputError> {
+        self.ask(|tx| Command::Steer(turn, items, text, tx)).await
     }
 
     pub async fn answer(&self, id: PermissionId, decision: Decision) -> Result<(), InputError> {

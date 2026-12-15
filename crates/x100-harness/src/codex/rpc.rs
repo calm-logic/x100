@@ -4,6 +4,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use x100_core::capacity::UsageWindow;
 use x100_core::harness::{Blocked, ProviderFailure};
+use x100_core::id::InboxItemId;
 use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Price, Usage};
 use x100_core::run::{ContextFill, Failure};
@@ -21,7 +22,7 @@ use crate::terminal::{Reported, Status};
 const CODE_MODE_UNAVAILABLE: &str = "Code Mode is unavailable because";
 const FAILS_CLOSED: &str = "Code mode will fail closed";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug)]
 enum Request {
     Initialize,
     ThreadStart,
@@ -29,7 +30,7 @@ enum Request {
     Materialize,
     Name,
     TurnStart(u32),
-    Steer,
+    Steer { turn: u32, items: Vec<InboxItemId> },
     Other,
 }
 
@@ -59,6 +60,7 @@ pub(crate) struct CodexRpc {
     thread: Option<String>,
     turn: Option<String>,
     turn_seq: u32,
+    early_users: Vec<(String, Value)>,
     sources: Sources,
     phase: Option<Phase>,
     interrupt_waiting: bool,
@@ -172,6 +174,7 @@ impl CodexRpc {
             thread: None,
             turn: None,
             turn_seq: 0,
+            early_users: Vec::new(),
             sources: Sources::new(spec.lease),
             phase: None,
             interrupt_waiting: false,
@@ -289,6 +292,11 @@ impl CodexRpc {
                     .as_str()
                     .filter(|id| !id.is_empty())
                     .map(str::to_owned);
+                for (turn, item) in std::mem::take(&mut self.early_users) {
+                    if self.turn.as_ref() == Some(&turn) {
+                        self.on_item(&item, true, fx);
+                    }
+                }
                 if std::mem::take(&mut self.interrupt_waiting) {
                     self.interrupt(fx);
                 } else if self.turn.is_some()
@@ -297,16 +305,22 @@ impl CodexRpc {
                     fx.emit(ConnectionOutput::SteerReady(seq));
                 }
             }
-            (Request::Steer, Some(_)) => {
+            (Request::Steer { turn, items }, Some(error))
+                if turn == self.turn_seq
+                    && self.phase == Some(Phase::Turn)
+                    && result.is_null()
+                    && error["message"].is_string() =>
+            {
+                fx.emit(ConnectionOutput::SteerRefused { turn, items });
                 let source = self.next_source("steer_error");
                 fx.emit(
                     ConnectionOutput::Warning(
-                        "Codex refused a steer. It stays unread for the next turn.".into(),
+                        "Codex refused a steer. It can reach the turn on the next x100 tool result.".into(),
                     )
                     .placed(None, Some(source)),
                 );
             }
-            (Request::Steer, None) => {}
+            (Request::Steer { .. }, _) => {}
             (
                 Request::Initialize
                 | Request::ThreadStart
@@ -684,6 +698,7 @@ impl CodexRpc {
 
     fn on_turn_completed(&mut self, turn: &Value, fx: &mut Effects) {
         self.deltas.clear();
+        self.early_users.clear();
         let phase = self.phase.take();
         let turn_id = turn["id"]
             .as_str()
@@ -748,14 +763,25 @@ impl CodexRpc {
         let params = &message["params"];
         match message["method"].as_str() {
             Some("item/started") => self.on_item(&params["item"], false, fx),
-            Some("item/completed")
-                if params["item"]["type"] == "userMessage"
-                    && (params["threadId"]
-                        .as_str()
-                        .is_some_and(|id| Some(id) != self.thread.as_deref())
-                        || params["turnId"]
-                            .as_str()
-                            .is_some_and(|id| Some(id) != self.turn.as_deref())) => {}
+            Some("item/completed") if params["item"]["type"] == "userMessage" => {
+                if params["threadId"]
+                    .as_str()
+                    .is_some_and(|id| Some(id) != self.thread.as_deref())
+                {
+                    return;
+                }
+                if let Some(id) = params["turnId"].as_str() {
+                    if self.turn.is_none() && self.phase == Some(Phase::Turn) {
+                        self.early_users
+                            .push((id.to_owned(), params["item"].clone()));
+                        return;
+                    }
+                    if Some(id) != self.turn.as_deref() {
+                        return;
+                    }
+                }
+                self.on_item(&params["item"], true, fx);
+            }
             Some("item/completed") => self.on_item(&params["item"], true, fx),
             Some("item/agentMessage/delta") => self.on_delta(Streamed::Text, params, fx),
             Some("item/reasoning/summaryTextDelta" | "item/reasoning/textDelta") => {
@@ -905,7 +931,12 @@ impl Protocol for CodexRpc {
         }
     }
 
-    fn steer(&mut self, text: String, fx: &mut Effects) -> Result<(), InputError> {
+    fn steer(
+        &mut self,
+        items: Vec<InboxItemId>,
+        text: String,
+        fx: &mut Effects,
+    ) -> Result<(), InputError> {
         let (Some(thread), Some(turn)) = (&self.thread, &self.turn) else {
             return Err(InputError::NotInTurn);
         };
@@ -917,7 +948,15 @@ impl Protocol for CodexRpc {
             "expectedTurnId": turn,
             "input": [{ "type": "text", "text": text, "text_elements": [] }],
         });
-        self.request(Request::Steer, "turn/steer", params, fx);
+        self.request(
+            Request::Steer {
+                turn: self.turn_seq,
+                items,
+            },
+            "turn/steer",
+            params,
+            fx,
+        );
         Ok(())
     }
 
@@ -1007,13 +1046,14 @@ mod tests {
         let mut fx = Effects::default();
         rpc.input(Input::Turn("start".into()), &mut fx).unwrap();
         assert_eq!(
-            rpc.steer("early".into(), &mut fx),
+            rpc.steer(vec![InboxItemId::from_u128(0)], "early".into(), &mut fx),
             Err(InputError::NotInTurn)
         );
         rpc.on_response(&json!({"id":1,"result":{"turn":{"id":"t1"}}}), &mut fx);
         assert_eq!(fx.emit, [ConnectionOutput::SteerReady(1)]);
         fx.emit.clear();
-        rpc.steer("first".into(), &mut fx).unwrap();
+        rpc.steer(vec![InboxItemId::from_u128(1)], "first".into(), &mut fx)
+            .unwrap();
         let request: Value = serde_json::from_str(&fx.send[1]).unwrap();
         assert_eq!(request["method"], "turn/steer");
         assert_eq!(
@@ -1041,18 +1081,64 @@ mod tests {
             if **output == ConnectionOutput::InputConfirmed("first".into()))
         );
         fx.emit.clear();
-        rpc.steer("second".into(), &mut fx).unwrap();
+        rpc.steer(vec![InboxItemId::from_u128(2)], "second".into(), &mut fx)
+            .unwrap();
         rpc.on_response(&json!({"id":3,"error":{"message":"turn ended"}}), &mut fx);
-        assert!(
-            matches!(fx.emit.as_slice(), [ConnectionOutput::Placed { output, .. }]
-            if matches!(&**output, ConnectionOutput::Warning(_)))
-        );
+        assert!(matches!(fx.emit.as_slice(), [
+            ConnectionOutput::SteerRefused { turn: 1, items },
+            ConnectionOutput::Placed { output, .. }
+        ] if items.as_slice() == [InboxItemId::from_u128(2)] && matches!(&**output, ConnectionOutput::Warning(_))));
         rpc.on_turn_completed(&json!({"id":"t1","status":"completed"}), &mut fx);
         assert_eq!(
-            rpc.steer("late".into(), &mut fx),
+            rpc.steer(vec![InboxItemId::from_u128(3)], "late".into(), &mut fx),
             Err(InputError::NotInTurn)
         );
         assert_eq!(fx.send.len(), 3);
+    }
+
+    #[test]
+    fn an_early_user_item_is_confirmed_only_after_the_matching_start_response() {
+        let mut rpc = rpc();
+        let mut fx = Effects::default();
+        rpc.input(Input::Turn("go".into()), &mut fx).unwrap();
+        for turn in ["old", "current"] {
+            rpc.on_notification(
+                &json!({
+                    "method": "item/completed",
+                    "params": { "threadId": "th-1", "turnId": turn,
+                        "item": { "type": "userMessage", "id": turn, "text": turn }
+                    }
+                }),
+                &mut fx,
+            );
+        }
+        assert!(fx.emit.is_empty());
+        rpc.on_response(
+            &json!({"id":1, "result":{"turn":{"id":"current"}}}),
+            &mut fx,
+        );
+        assert!(matches!(fx.emit.as_slice(), [
+            ConnectionOutput::Placed {output, ..}, ConnectionOutput::SteerReady(1)
+        ] if **output == ConnectionOutput::InputConfirmed("current".into())));
+    }
+
+    #[test]
+    fn out_of_order_replies_only_reoffer_the_explicitly_refused_batch() {
+        let mut rpc = rpc();
+        let mut fx = Effects::default();
+        rpc.input(Input::Turn("go".into()), &mut fx).unwrap();
+        rpc.on_response(&json!({"id":1, "result":{"turn":{"id":"t1"}}}), &mut fx);
+        let ids = |n| vec![InboxItemId::from_u128(n), InboxItemId::from_u128(n + 1)];
+        for n in [10, 20, 30] {
+            rpc.steer(ids(n), "same text".into(), &mut fx).unwrap();
+        }
+        fx.emit.clear();
+        rpc.on_response(&json!({"id":3, "error":{"message":"refused"}}), &mut fx);
+        rpc.on_response(&json!({"id":2, "result":{"turnId":"t1"}}), &mut fx);
+        rpc.on_response(&json!({"id":4, "error":null}), &mut fx);
+        assert!(matches!(fx.emit.as_slice(), [
+            ConnectionOutput::SteerRefused {turn:1, items}, ConnectionOutput::Placed { .. }
+        ] if *items == ids(20)));
     }
 
     fn limits(used: u64) -> String {

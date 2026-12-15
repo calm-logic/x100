@@ -35,6 +35,7 @@ use dispatch::could_help;
 use pool::{Live, LiveState, Pool};
 
 pub(crate) enum Ctl {
+    WaitReleased(Lease),
     Resize {
         lease: Lease,
         size: Size,
@@ -358,6 +359,11 @@ impl Loop {
                 Some(c) = ctl.recv() => match c {
                     Ctl::Resize { lease, size, ack } => self.resize(lease, size, ack),
                     Ctl::Interrupt { agent, task, ack } => self.interrupt(agent, task, ack),
+                    Ctl::WaitReleased(lease) => {
+                        if let Some(live) = self.pool.live.values().find(|l| l.lease == lease && l.state == LiveState::Busy) {
+                            let _ = live.cmds.send(connection::Cmd::Inbox);
+                        }
+                    }
                     Ctl::CaughtUp {
                         lease,
                         settled,

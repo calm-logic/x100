@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 use tokio::sync::oneshot;
+use x100_core::id::InboxItemId;
 use x100_core::tool::ToolCall;
 
 use crate::handle::InputError;
@@ -64,7 +65,12 @@ pub(crate) trait Protocol: Send + 'static {
     fn begin(&mut self, fx: &mut Effects);
     fn line(&mut self, line: &str, fx: &mut Effects);
     fn input(&mut self, input: Input, fx: &mut Effects) -> Result<(), InputError>;
-    fn steer(&mut self, _text: String, _fx: &mut Effects) -> Result<(), InputError> {
+    fn steer(
+        &mut self,
+        _items: Vec<InboxItemId>,
+        _text: String,
+        _fx: &mut Effects,
+    ) -> Result<(), InputError> {
         Err(InputError::Unsupported("steer a running turn"))
     }
     fn daemon_reply(&mut self, _id: String, _reply: Result<String, String>, _fx: &mut Effects) {}

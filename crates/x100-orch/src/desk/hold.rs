@@ -36,6 +36,11 @@ pub(crate) const OVER_SHARE: &str = "Your context is past the share of its windo
 
 pub(crate) const STEER: &str = "STEER (act on this now):";
 
+pub(crate) struct Delivery {
+    pub items: Vec<InboxItemId>,
+    pub text: String,
+}
+
 enum Held {
     Arrived(String),
     NothingYet,
@@ -109,7 +114,7 @@ impl Desk {
                 .take(&ctx, (agent, lease, turn), task, Take::Everything)
                 .await
             {
-                Some(Ok(text)) => break Held::Arrived(text),
+                Some(Ok(delivery)) => break Held::Arrived(delivery.text),
                 Some(Err(())) => break Held::EndTurn,
                 None => {}
             }
@@ -159,16 +164,76 @@ impl Desk {
 
     pub(super) async fn steer(&self, ticket: &Ticket, reply: String) -> String {
         let (ctx, lease) = (Arc::clone(&ticket.ctx), ticket.lease);
-        let Some((agent, task, turn)) = ctx.store.log.with_state(|s| {
+        let Some((agent, turn)) = ctx.store.log.with_state(|s| {
             let agent = fence(s, lease).ok()?;
-            let d = s.lease(lease)?;
-            Some((agent, d.run.task, d.turns))
+            Some((agent, s.lease(lease)?.turns))
         }) else {
             return reply;
         };
-        match self.take_steers(&ctx, agent, lease, turn, task).await {
-            Some(text) => format!("{reply}\n\n{text}"),
-            None => reply,
+        let mut reply = reply;
+        if let Some(delivery) = self.take_steers(&ctx, agent, lease, turn).await {
+            reply.push_str(&format!("\n\n{}", delivery.text));
+        }
+        ctx.store.log.with_state(|s| {
+            let Some(d) = running(s, agent, lease, turn) else {
+                return;
+            };
+            let Some(a) = s.agent(agent) else { return };
+            let mut passes = self.passes.lock().expect("desk lock");
+            let Some(pass) = passes.get_mut(&lease).filter(|p| !p.closed && p.waits == 0) else {
+                return;
+            };
+            for (seq, delivery) in pass.refused_steers.drain(..) {
+                let items = delivery.items;
+                if seq == turn
+                    && items.iter().all(|id| {
+                        a.inbox.unread_steers(lease).any(|i| i == *id)
+                            && is_steer(s, agent, d.task, a.items.get(id))
+                    })
+                    && s.taken_in_a_turn(agent, items.clone()) == items
+                {
+                    reply.push_str(&format!("\n\n{STEER}\n{}", delivery.text));
+                }
+            }
+        });
+        reply
+    }
+
+    pub(crate) async fn steer_refused(
+        &self,
+        ctx: &Arc<ProjectCtx>,
+        agent: AgentId,
+        lease: Lease,
+        turn: u32,
+        items: Vec<InboxItemId>,
+    ) {
+        let ctx = Arc::clone(ctx);
+        let thread = ThreadKey::run(agent, lease.run).to_string();
+        let rows = blocking(move || ctx.store.threads.unread_steers(&thread)).await;
+        let rows = match rows {
+            Ok(rows) => rows,
+            Err(e) => {
+                eprintln!("x100: could not look up the steer {lease} refused: {e}");
+                return;
+            }
+        };
+        let Some(text) = rows
+            .into_iter()
+            .filter(|row| row.lease == Some(lease) && row.turn == Some(turn))
+            .find_map(|row| match row.body {
+                ItemBody::Input {
+                    kind: InputKind::Steer,
+                    text,
+                    inbox,
+                } if inbox == items => Some(text),
+                _ => None,
+            })
+        else {
+            return;
+        };
+        let mut passes = self.passes.lock().expect("desk lock");
+        if let Some(pass) = passes.get_mut(&lease).filter(|p| !p.closed) {
+            pass.refused_steers.push((turn, Delivery { items, text }));
         }
     }
 
@@ -178,8 +243,7 @@ impl Desk {
         agent: AgentId,
         lease: Lease,
         turn: u32,
-        task: Option<TaskId>,
-    ) -> Option<String> {
+    ) -> Option<Delivery> {
         if self
             .passes
             .lock()
@@ -189,11 +253,12 @@ impl Desk {
         {
             return None;
         }
-        let text = self
-            .take(ctx, (agent, lease, turn), task, Take::Steers)
+        let mut delivery = self
+            .take(ctx, (agent, lease, turn), None, Take::Steers)
             .await?
             .ok()?;
-        Some(format!("{STEER}\n{text}"))
+        delivery.text = format!("{STEER}\n{}", delivery.text);
+        Some(delivery)
     }
 
     pub(super) fn closed(&self, lease: Lease) -> bool {
@@ -222,20 +287,26 @@ impl Desk {
         (agent, lease, turn): (AgentId, Lease, u32),
         task: Option<TaskId>,
         which: Take,
-    ) -> Option<Result<String, ()>> {
+    ) -> Option<Result<Delivery, ()>> {
         let pick = move |s: &ProjectState| which.pick(s, agent, lease, turn);
         let items = ctx.store.log.with_state(pick);
         if items.is_empty() {
             return None;
         }
-        let ready_ctx = Arc::clone(ctx);
-        let wanted = items.clone();
-        let ready = blocking(move || {
-            crate::connection::ready_for(&ready_ctx, agent, lease.run, task, &wanted)
-        })
-        .await;
-        let Ok(ready) = ready else {
-            return Some(Err(()));
+        let ready = match which {
+            Take::Steers => crate::branches::Ready::default(),
+            Take::Everything => {
+                let ready_ctx = Arc::clone(ctx);
+                let wanted = items.clone();
+                let ready = blocking(move || {
+                    crate::connection::ready_for(&ready_ctx, agent, lease.run, task, &wanted)
+                })
+                .await;
+                let Ok(ready) = ready else {
+                    return Some(Err(()));
+                };
+                ready
+            }
         };
         let give_ctx = Arc::clone(ctx);
         let Some(redactor) = self
@@ -256,8 +327,14 @@ impl Desk {
                 if still.is_empty() {
                     return (Vec::new(), Vec::new(), None);
                 }
-                let text = pack::turn_input(s, agent, task, &still, &ready.notes);
-                let acting = s.acting_now(lease).or(task);
+                let (acting, started_for) = match which {
+                    Take::Everything => (s.acting_now(lease).or(task), task),
+                    Take::Steers => {
+                        let active = s.lease(lease).and_then(|d| d.task);
+                        (active, active)
+                    }
+                };
+                let text = pack::turn_input(s, agent, started_for, &still, &ready.notes);
                 let stored_text = redactor.redact_str(&text);
                 let first_id = still[0];
                 let (kind, read_state, source, via) = match which {
@@ -298,19 +375,24 @@ impl Desk {
                     Actor::Daemon,
                     ProjectEvent::Lease {
                         lease,
-                        event: LeaseEvent::ItemsGiven { given: still, via },
+                        event: LeaseEvent::ItemsGiven {
+                            given: still.clone(),
+                            via,
+                        },
                     },
                 ));
-                events.extend(s.starts_on_given(lease).map(|task| {
+                if which == Take::Everything
+                    && let Some(task) = s.starts_on_given(lease)
+                {
                     let event = x100_core::task::TaskEvent::Started;
-                    (Actor::Daemon, ProjectEvent::Task { task, event })
-                }));
-                (events, vec![item], Some(text))
+                    events.push((Actor::Daemon, ProjectEvent::Task { task, event }));
+                }
+                (events, vec![item], Some(Delivery { items: still, text }))
             })
         })
         .await;
         match given {
-            Ok(Some(text)) => Some(Ok(text)),
+            Ok(Some(delivery)) => Some(Ok(delivery)),
             Ok(None) => None,
             Err(e) => {
                 eprintln!("x100: {lease} could not be given what arrived: {e}");
@@ -326,19 +408,26 @@ enum Take {
     Steers,
 }
 
+fn running(
+    s: &ProjectState,
+    agent: AgentId,
+    lease: Lease,
+    turn: u32,
+) -> Option<&x100_core::fold::LeaseRecord> {
+    let d = s.lease(lease)?;
+    (d.state == x100_core::run::LeaseState::Running
+        && d.turns == turn
+        && !s.is_paused()
+        && fence(s, lease) == Ok(agent)
+        && s.run(lease.run)?.is_open())
+    .then_some(d)
+}
+
 impl Take {
     fn pick(self, s: &ProjectState, agent: AgentId, lease: Lease, turn: u32) -> Vec<InboxItemId> {
-        let Some(d) = s.lease(lease) else {
+        let Some(d) = running(s, agent, lease, turn) else {
             return Vec::new();
         };
-        if d.state != x100_core::run::LeaseState::Running
-            || d.turns != turn
-            || s.is_paused()
-            || fence(s, lease) != Ok(agent)
-            || s.run(lease.run).is_none_or(|r| !r.is_open())
-        {
-            return Vec::new();
-        }
         let Some(a) = s.agent(agent) else {
             return Vec::new();
         };
@@ -503,6 +592,127 @@ mod tests {
                 .waiting()
                 .collect::<Vec<_>>(),
             waiting
+        );
+    }
+
+    #[tokio::test]
+    async fn a_lead_keeps_its_turn_task_and_only_a_refused_batch_rides_one_tool_result() {
+        let f = x100_core::testing::fernleaf();
+        let (start, lease) = f
+            .log
+            .iter()
+            .enumerate()
+            .find_map(|(i, e)| match &e.event {
+                ProjectEvent::Lease {
+                    lease,
+                    event: LeaseEvent::TurnStarted { .. },
+                } => Some((i, *lease)),
+                _ => None,
+            })
+            .unwrap();
+        let mut log = LogBuilder::after(f.log[..=start].to_vec());
+        let lead = f.lead;
+        let turn = log.state().lease(lease).unwrap().turns;
+        let active = log.state().task(f.brief).unwrap();
+        let mut task = active.task.clone();
+        let other = TaskId::from_u128(90001);
+        task.id = other;
+        let opening = Opening::Delegated(active.state.assignment().unwrap().clone());
+        log.push(Actor::Builder, ProjectEvent::TaskOpened { task, opening });
+        log.push(
+            Actor::Daemon,
+            ProjectEvent::Task {
+                task: other,
+                event: x100_core::task::TaskEvent::Started,
+            },
+        );
+        assert_eq!(log.state().current_task(lead).unwrap().task.id, other);
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = ProjectCtx::holding(dir.path(), log.finish());
+        let desk = Desk::new(
+            Arc::new(x100_core::settings::DaemonSettings::default),
+            x100_vault::Redactor::for_values(&[]),
+        );
+        let endpoint = desk.issue(lease, Arc::clone(&ctx));
+        let mut batches = Vec::new();
+        for text in ["uncertain", "refused"] {
+            let events = crate::comments::comment(
+                &ctx.store.log.state(),
+                &*ctx.clock,
+                Party::Builder,
+                Target::Task(f.brief),
+                text,
+                None,
+                None,
+                &[],
+                &[],
+            )
+            .unwrap()
+            .2;
+            ctx.store.log.append_all(events).unwrap();
+            let given = ctx
+                .store
+                .log
+                .with_state(|s| Take::Steers.pick(s, lead, lease, turn));
+            assert_eq!(given.len(), 1);
+            let mut row = NewThreadItem::for_run(
+                &ThreadKey::run(lead, lease.run),
+                lease,
+                lease.run,
+                steer_item_id(lease, given[0]),
+                ctx.clock.now(),
+                ItemBody::Input {
+                    kind: InputKind::Steer,
+                    text: text.into(),
+                    inbox: given.clone(),
+                },
+            );
+            row.turn = Some(turn);
+            row.read_state = Some(ReadState::Unread);
+            let event = LeaseEvent::ItemsGiven {
+                given: given.clone(),
+                via: x100_core::run::Via::Steer,
+            };
+            ctx.store
+                .log
+                .commit_with_items(
+                    vec![(Actor::Daemon, ProjectEvent::Lease { lease, event })],
+                    vec![row],
+                )
+                .unwrap();
+            batches.push(given);
+            assert_eq!(
+                ctx.store.log.state().lease(lease).unwrap().task,
+                Some(f.brief)
+            );
+        }
+        let ticket = desk
+            .admit(lease, &endpoint.token, crate::tools::Tool::ReadLog)
+            .unwrap();
+        desk.steer_refused(&ctx, lead, lease, turn + 1, batches[0].clone())
+            .await;
+        desk.steer_refused(&ctx, lead, lease, turn, batches[1].clone())
+            .await;
+        assert!(desk.take_steers(&ctx, lead, lease, turn).await.is_none());
+        assert_eq!(
+            desk.steer(&ticket, "answer".into()).await,
+            format!("answer\n\n{STEER}\nrefused")
+        );
+        assert_eq!(desk.steer(&ticket, "again".into()).await, "again");
+        assert_eq!(
+            ctx.store
+                .log
+                .state()
+                .agent(lead)
+                .unwrap()
+                .inbox
+                .unread_steers(lease)
+                .count(),
+            2
+        );
+        assert_eq!(
+            ctx.store.threads.read_agent(lead, None, 10).unwrap().len(),
+            2
         );
     }
 }

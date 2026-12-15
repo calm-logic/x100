@@ -249,10 +249,23 @@ async fn codex_in_a_terminal_holds_a_command_for_the_daemon() {
     w.until_screen_shows("Touch a file.").await;
     let control = w.handle.control();
     assert_eq!(
-        control.steer(2, "WRONG-TURN".into()).await,
+        control
+            .steer(
+                2,
+                vec![x100_core::id::InboxItemId::from_u128(2)],
+                "WRONG-TURN".into()
+            )
+            .await,
         Err(x100_harness::InputError::NotInTurn)
     );
-    control.steer(1, "STEER-WHILE-HELD".into()).await.unwrap();
+    control
+        .steer(
+            1,
+            vec![x100_core::id::InboxItemId::from_u128(1)],
+            "STEER-WHILE-HELD".into(),
+        )
+        .await
+        .unwrap();
     w.handle
         .control()
         .answer(

@@ -333,10 +333,10 @@ impl Supervisor {
                 };
                 self.give(checked, Input::Turn(text), Some(Phase::Turn), reply)
             }
-            Command::Steer(turn, text, reply) => {
+            Command::Steer(turn, items, text, reply) => {
                 let mut fx = Effects::default();
                 let result = if self.phase == Phase::Turn && self.turns == turn {
-                    self.protocol.steer(text, &mut fx)
+                    self.protocol.steer(items, text, &mut fx)
                 } else {
                     Err(InputError::NotInTurn)
                 };

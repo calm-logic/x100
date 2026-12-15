@@ -117,15 +117,33 @@ impl Actor_ {
         {
             return;
         }
-        let Some(text) = self
+        let Some(delivery) = self
             .shared
             .desk
-            .take_steers(&self.ctx, self.agent, self.lease, self.turns, self.task)
+            .take_steers(&self.ctx, self.agent, self.lease, self.turns)
             .await
         else {
             return;
         };
-        if let Err(e) = control.steer(self.turns, text).await {
+        if let Err(e) = control
+            .steer(self.turns, delivery.items.clone(), delivery.text)
+            .await
+        {
+            if matches!(
+                e,
+                x100_harness::InputError::NotInTurn | x100_harness::InputError::Unsupported(_)
+            ) {
+                self.shared
+                    .desk
+                    .steer_refused(
+                        &self.ctx,
+                        self.agent,
+                        self.lease,
+                        self.turns,
+                        delivery.items,
+                    )
+                    .await;
+            }
             eprintln!("x100: {} did not take a steer: {e}", self.lease);
         }
     }
@@ -208,6 +226,14 @@ impl Actor_ {
             Err(out) => out,
         };
         match out {
+            ConnectionOutput::SteerRefused { turn, items } => {
+                if turn == self.turns && self.turn.is_some() {
+                    self.shared
+                        .desk
+                        .steer_refused(&self.ctx, self.agent, self.lease, turn, items)
+                        .await;
+                }
+            }
             ConnectionOutput::SteerReady(seq) => {
                 if let Some(turn) = self.turn.as_mut().filter(|_| seq == self.turns) {
                     turn.steer_ready = true;
