@@ -1135,8 +1135,20 @@ say whether its teams climb better than a lone agent or a team that never change
 
 ### Control everything from anywhere
 
-- **v1** One machine. The design must not block the items below: the app is a client of a local daemon from day
-  one.
+- **v1** One machine runs the agents. The design must not block the items below: the app is a client of a local daemon
+  from day one.
+- **v1** An agent can run a command on another machine over SSH, for instance a Mac that builds an app. The builder
+  adds the machine in the terminal interface, compares and confirms its host key's fingerprint, and grants it to a
+  project with a purpose and a starting directory. Commands run as the builder's account there and no sandbox contains
+  them.
+  - Such a command is medium risk at least, staging is high, and production always waits for the builder. The builder
+    can set a higher floor for a machine.
+  - The approval card names the machine, its purpose, the directory and the command. The thread shows the command as one
+    block with the machine, the directory, each output stream and how it ended. When x100 cannot tell how it ended, it
+    says that.
+  - A command with a name runs in the background for up to a day. Pausing or stopping the work, withdrawing the grant or
+    stopping the daemon ends the commands on the machine.
+  - A changed host key stops everything there until the builder confirms the new one.
 - **later** The same project, in step, on more than one device. A message typed on a phone appears on the
   laptop at once.
 - **later (owner, 2026-12-15)** Several machines: each runs its own projects, they are linked once with a pairing code,

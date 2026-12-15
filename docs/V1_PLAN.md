@@ -35,8 +35,8 @@ v1 is done when all of this is true on a clean machine, on Linux, on macOS and u
 14. Points 1 to 13 hold in the desktop app and in the terminal interface.
 15. Published memory and CPU figures for a stated workload, and sandbox timings for both backends.
 
-Not in v1: the Infra map, the mobile app, more than one device, remote machines (so no handoff between
-machines), scheduled reflection, sharing skills across projects, the database storage engine, theming. Preview
+Not in v1: the Infra map, the mobile app, more than one device, agents on other machines (so no handoff between
+machines; an agent here can run a command on one over SSH), scheduled reflection, sharing skills across projects, the database storage engine, theming. Preview
 inside the window joined v1 by the owner's decision of 2026-11-14; its helper's build waits on the owner.
 
 ## How the work is run

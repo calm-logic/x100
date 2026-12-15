@@ -191,7 +191,7 @@ Core entities (aligned with the 20-entity organisation model; the wire names are
 | `Run` | The durable identity of a piece of a worker's work: `Run { id, agent, purpose, task, parent, continues }`, one per `(Worker, TaskId)` for a lead or a worker, and one for the project lead's whole conversation (or for a worker's items on no task). `continues` names the closed Work run of the same agent that a `delegate { reuse }` continued; the fold refuses any other (`Corrupt::NotContinuable`). Its thread continues across its leases, and its last `Checkpointed` commit is its checkpoint. |
 | `Lease` | One start of a run, `Lease { run, generation }`: one harness running one model at one effort level on one environment/machine (`LeaseGrant`), behind which runs a connection, the harness process and its provider conversation. A takeover, handoff, wake or restart grants the run's next generation, and only the live generation is admitted (`run::admit`). |
 | `Sandbox` | Isolated workspace owned by `(Worker, Option<TaskId>)` running on an `Environment` (`Local` or `Homebox`). |
-| `Environment` | First-class execution/deployment target (`0..*` per project): `Local` or `Homebox` remote, with `purpose` (`Compute`, `Preview`, `Development`, `Staging`, `Production`), optional `url`, and `status`. |
+| `Environment` | First-class execution/deployment target (`0..*` per project): `Local`, `Homebox` remote or `Machine` (a machine the builder granted, with its work directory), with `purpose` (`Compute`, `Preview`, `Development`, `Staging`, `Production`), optional `url`, and `status`. |
 | Spec file | A Markdown file under the project's `spec_dir` (default `specs`) in its repository, read through git at main's head. A spec item is a heading; a `SpecLink` is `path#anchor` (`x100-core/src/spec.rs`). No event or record holds a spec. |
 | `Task` | Work item with parent in task tree, linked `specs` (`Vec<SpecLink>`), touched `codebases`, delegator, assignee, effort, status (`NewIdea`, `Queued`, `InProgress`, `InReview`, `Promoting`, `Done`, `Discarded`), progress note, report, and thread. Supports `Verdict::Discard` for closing losing swarm tasks without merging: the task ends `Discarded`, keeping its assignment and report. |
 | `Comment` | Note on a `Task` (`Target::Task`; standalone `Target::File` comments are refused for new writes while kept foldable for stored logs), with optional `in_reply_to` and explicit `mentions` / `@agt_...` parsing. Alerts the assignee, the delegator on an assignee's comment, and the agents mentioned by id. |
@@ -3973,21 +3973,81 @@ a link to something in an integration. Connections and links are events and fiel
 
 ## Commands on another machine
 
-`x100-remote` runs a command on another machine over SSH, for an agent on this one. It is a library: nothing calls
-it yet. The gate's rows, the agents' tool, the daemon's methods and the clients come next.
+An agent can run a gated command on a machine the owner added and granted to its project. `x100-remote` is the SSH
+half, a library that knows no project. The daemon (`x100-orch`, `machines.rs`, `desk/remote.rs` and `remote/`) keeps
+the machines, rules on each command, and records how it ended.
 
 What the owner decided:
 
 - **decided (owner, 2026-12-12)** Commands run as the owner's own account on the other machine, not a dedicated one,
   so nothing contains them there.
 - **decided (owner, 2026-12-12)** A remote command is medium risk, and each machine has a risk floor that can raise
-  it. Not built yet.
+  it.
 - **decided (owner, 2026-12-12)** x100 keeps its own list of known hosts, filled only after the owner confirms a
   fingerprint.
 - **decided (owner, 2026-12-15)** Each machine runs its own projects and the app shows them all. Nothing is copied
   between machines.
 
 **proposed (RM1)** The rest of this section is as built.
+
+### Machines and grants
+
+- A machine is a record in the daemon's log: its name, `Reach`, confirmed host key, risk floor and last health. A
+  project may use one only through an `Environment` of the kind `Machine { machine, workdir }`, which also carries the
+  purpose. Only the builder adds, confirms, rates, removes and grants. The terminal interface has `x100 machines` and
+  `x100 environments` for it. Neither the desktop app nor the builder's MCP server has a control for it yet.
+- **The work directory is where a command starts, not a fence.** A `directory` in a call is taken from it, and an
+  absolute one replaces it. The command is any shell text and reaches whatever the account reaches.
+- Changes to machines and grants, and the start of every remote command, take one lock (`Machines::changing`), so a
+  grant cannot name a machine that is being removed and a key cannot change between the last check and the start.
+- A machine's key cannot be replaced while a command is in touch with it, and a machine cannot be removed while a
+  command on it has no recorded end or an open project has a grant on it. Archived projects are not looked at: one
+  that comes back with a grant on a removed machine is refused each command.
+- A refused key found by a probe or by a run is recorded as `HostKeyChanged`. Nothing runs there until the builder
+  confirms the new key.
+
+### A command's way
+
+- `remote_run`, `remote_status` and `remote_stop` are listed only to a run with a task in a project that has a machine
+  environment when its connection starts. A grant given later is seen by the next connection. The project lead's chat
+  has no task, so it cannot run one from there.
+- The call is turned into a `RemoteOperation`: project, agent, task, lease, environment with its name, purpose and
+  work directory, machine with its name, address, host key and floor, directory, command, time limit and the name of a
+  background run. It is proposed as `Request::Remote`, and the action's id is the operation id on the machine. A call
+  refused before that is recorded as a refused tool call.
+- A command that holds a credential value is refused.
+- **The gate takes the highest** of what the command's own rows say, the environment's purpose and the machine's floor.
+  Compute, preview and development are medium, staging is high, and production is always held, whatever "Ask me about"
+  says. A command no row knows goes to the decision model, which can raise the risk and not lower it below the place's.
+- **Every sealed fact is compared with the records again at the start**, right away or after an approval: the machine's
+  name, address, key, floor and health, the grant with its name, purpose and directory, the lease, the task and its
+  agent, a pause and a stop. One that differs refuses the command with the reason. An approval is for one operation, so
+  it can start nothing else and nothing twice.
+- A held command is dropped, and its agent told to ask again, when the machine's key or floor or the grant changes and
+  when the daemon restarts. When the connection that asked has ended, the card stays and approving it refuses the
+  command and tells the agent. While the work is paused or stopped, approving is refused and the card stays.
+
+### What the daemon keeps
+
+- The operation is in the project's log, approved, before anything is sent. `RemoteRunEnded` then records one outcome:
+  exited with a code, timed out, stopped, link dropped, unwatched, not run or unknown, with the processes left over, or
+  that their number is not known. Only exit code 0 with a known count of none left over counts as a success.
+- Each stream goes through the vault's redactor as it arrives, across chunk borders, before it is kept, shown, hashed
+  or returned. The last 24 KiB of each is kept, and the log has each stream's length and SHA-256 after redaction. The
+  agent gets the last 16 KiB of each.
+- The thread has one command item per operation: the machine and directory, the command, the output under `[stdout]` and
+  `[stderr]`, and the end. It is updated every 300 ms, and every 2 s for a background run. The two streams are shown one
+  after the other because SSH does not keep their order.
+- **A start is never repeated.** After a lost link, an unchecked start or a daemon restart the daemon asks the machine to
+  end the operation and how it ended. It asks for up to ten minutes, with pauses from 1 to 30 s, and stops after three
+  answers that nothing is known of it. What it could not find out is recorded as unknown.
+- **What ends a command on the machine:** its time limit, `remote_stop`, a stop of its agent or task, a pause of the
+  project, the grant's withdrawal, the end of its task, a closed project and the daemon's shutdown. A foreground command
+  ends with its connection too. A named one goes on across connections of the same task.
+- **A background run** is a call with a `name`. It returns within about 3 s and its end reaches the agent's inbox. What a
+  foreground command leaves behind with `&` ends with the command, and the tool's description says so.
+- Limits: a foreground command has 10 minutes unless it asks, and at most 2 hours. A named one has at most a day. A
+  project has at most 16 commands running or held.
 
 ### Reaching a machine
 
