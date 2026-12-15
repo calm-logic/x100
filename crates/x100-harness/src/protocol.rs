@@ -68,4 +68,5 @@ pub(crate) trait Protocol: Send + 'static {
     fn hook(&mut self, _call: HookCall, _fx: &mut Effects) {}
     fn reported(&mut self, _report: &Reported, _fx: &mut Effects) {}
     fn wake(&mut self, _fx: &mut Effects) {}
+    fn closing(&mut self, _fx: &mut Effects) {}
 }

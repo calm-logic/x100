@@ -139,7 +139,10 @@ async fn claude_in_a_terminal_edits_calls_a_tool_keeps_context_and_replays() {
         name: "mcp__x100__ping".into(),
         input: json!({ "msg": "hi" }),
     });
-    s.provider.reply(Reply::Text("Done one.".into()));
+    s.provider.reply(Reply::After(
+        1000,
+        Box::new(Reply::Text("Done one.".into())),
+    ));
     let mut spec = s.spec(1);
     spec.start_pack = "You are the x100 test agent. START-PACK-MARKER".into();
     spec.tools = Some(endpoint(&s.provider.mcp_url()));

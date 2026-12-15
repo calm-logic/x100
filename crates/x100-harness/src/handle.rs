@@ -80,6 +80,7 @@ pub(crate) enum Command {
     Screen(oneshot::Sender<(TermPos, String)>),
     Attach(Child, Terminal, oneshot::Sender<()>),
     CheckStall(oneshot::Sender<bool>),
+    LastWords(oneshot::Sender<()>),
     Stop(oneshot::Sender<()>),
 }
 
@@ -136,6 +137,13 @@ impl ConnectionControl {
             return true;
         }
         rx.await.unwrap_or(true)
+    }
+
+    pub async fn last_words(&self) {
+        let (tx, rx) = oneshot::channel();
+        if self.commands.send(Command::LastWords(tx)).is_ok() {
+            let _ = rx.await;
+        }
     }
 
     pub async fn stop(&self) {

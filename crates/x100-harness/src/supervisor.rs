@@ -384,8 +384,19 @@ impl Supervisor {
                 let _ = reply.send(end.is_some());
                 end
             }
+            Command::LastWords(reply) => {
+                let end = self.last_words();
+                let _ = reply.send(());
+                end
+            }
             Command::Stop(reply) => Some(End::Stopped(Some(reply))),
         }
+    }
+
+    fn last_words(&mut self) -> Option<End> {
+        let mut fx = Effects::default();
+        self.protocol.closing(&mut fx);
+        self.apply(fx)
     }
 
     fn give(
@@ -562,6 +573,7 @@ impl Supervisor {
         self.signal_all(Signal::SIGKILL);
         process::kill_left(&started).await;
         self.drain_terminal().await;
+        self.last_words();
         for task in std::mem::take(&mut self.tasks) {
             task.abort();
         }

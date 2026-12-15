@@ -7,7 +7,7 @@ use x100_core::money::{Price, Usage};
 use x100_core::run::{ContextFill, Failure};
 use x100_core::thread::{Partial, SubEnd, SubEvent, spawns_subagent};
 
-use super::VERSIONS;
+use super::{VERSIONS, segment::Segment};
 use crate::failure::{classify_antigravity, is_prompt_too_long, login_not_saved};
 use crate::handle::InputError;
 use crate::harness::{ConnectionSpec, ToolEndpoint};
@@ -60,11 +60,6 @@ struct PendingApproval {
     deny_option: String,
 }
 
-struct ActiveSegment {
-    source: String,
-    text: String,
-}
-
 pub(crate) struct AntigravityAcp {
     start_pack: String,
     pending_initial: Option<String>,
@@ -88,8 +83,8 @@ pub(crate) struct AntigravityAcp {
     last_context: Option<ContextFill>,
     turn_error: Option<String>,
     turn_text: String,
-    text_seg: Option<ActiveSegment>,
-    thought_seg: Option<ActiveSegment>,
+    text_seg: Option<Segment>,
+    thought_seg: Option<Segment>,
     seen_tools: HashSet<String>,
     subagent_calls: HashSet<String>,
     emitted_results: HashSet<String>,
@@ -425,10 +420,15 @@ impl AntigravityAcp {
         }
         let update = &message["params"]["update"];
         let kind = update["sessionUpdate"].as_str();
+        let thought = self.thought_seg.is_some();
         if kind != Some("agent_thought_chunk") {
             self.flush_thought(fx);
         }
-        if kind != Some("agent_message_chunk") {
+        if self
+            .text_seg
+            .as_ref()
+            .is_some_and(|said| said.ends_at(update, thought))
+        {
             self.flush_text(fx);
         }
         match kind {
@@ -446,7 +446,7 @@ impl AntigravityAcp {
                             self.turn_seq,
                             self.seg_seq
                         );
-                        self.thought_seg = Some(ActiveSegment {
+                        self.thought_seg = Some(Segment {
                             source,
                             text: String::new(),
                         });
@@ -481,7 +481,7 @@ impl AntigravityAcp {
                                 self.turn_seq,
                                 self.seg_seq
                             );
-                            self.text_seg = Some(ActiveSegment {
+                            self.text_seg = Some(Segment {
                                 source,
                                 text: String::new(),
                             });

@@ -30,6 +30,20 @@ pub enum Block {
     Thinking(String),
     RedactedThinking(String),
     Tool { name: String, input: Value },
+    Freeform { name: String, input: String },
+}
+
+impl Block {
+    fn alone(&self) -> Reply {
+        match self.clone() {
+            Block::Text(text) => Reply::Text(text),
+            Block::Tool { name, input } => Reply::Tool { name, input },
+            Block::Freeform { name, input } => Reply::Freeform { name, input },
+            Block::Thinking(_) | Block::RedactedThinking(_) => {
+                unreachable!("thinking blocks are Anthropic's")
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -506,6 +520,7 @@ fn anthropic_blocks(blocks: &[Block], model: &Value, n: u64) -> Vec<u8> {
                     json!({ "type": "input_json_delta", "partial_json": input.to_string() }),
                 )
             }
+            Block::Freeform { .. } => unreachable!("a freeform call is OpenAI's"),
         };
         out += &event(
             "content_block_start",
@@ -555,18 +570,48 @@ fn openai_stream(reply: &Reply, model: &Value, n: u64) -> Vec<u8> {
         "response.created",
         &json!({ "type": "response.created", "response": response }),
     );
+    let replies = match reply {
+        Reply::Blocks(blocks) => blocks.iter().map(Block::alone).collect(),
+        one => vec![one.clone()],
+    };
+    let mut items = Vec::new();
+    for (index, reply) in replies.iter().enumerate() {
+        let n = if index == 0 {
+            n.to_string()
+        } else {
+            format!("{n}_{index}")
+        };
+        items.push(openai_item(reply, &n, index, &mut out));
+    }
+    let done = json!({ "id": format!("resp_{n}"), "object": "response", "created_at": 1,
+        "status": "completed", "model": model, "output": items,
+        "usage": {
+            "input_tokens": REPLY_INPUT + REPLY_CACHE_READ,
+            "input_tokens_details": { "cached_tokens": REPLY_CACHE_READ },
+            "output_tokens": REPLY_OUTPUT,
+            "output_tokens_details": { "reasoning_tokens": 0 },
+            "total_tokens": REPLY_INPUT + REPLY_CACHE_READ + REPLY_OUTPUT,
+        } });
+    out += &event(
+        "response.completed",
+        &json!({ "type": "response.completed", "response": done }),
+    );
+    out.into_bytes()
+}
+
+fn openai_item(reply: &Reply, n: &str, index: usize, out: &mut String) -> Value {
     let item = match reply {
         Reply::Text(text) => {
             let id = format!("msg_{n}");
             let started = json!({ "type": "message", "id": id, "status": "in_progress", "role": "assistant", "content": [] });
-            out += &event(
+            *out += &event(
                 "response.output_item.added",
-                &json!({ "type": "response.output_item.added", "output_index": 0, "item": started }),
+                &json!({ "type": "response.output_item.added", "output_index": index, "item": started }),
             );
-            out += &event(
+            *out += &event(
                 "response.output_text.delta",
                 &json!({
-                    "type": "response.output_text.delta", "item_id": id, "output_index": 0, "content_index": 0, "delta": text,
+                    "type": "response.output_text.delta", "item_id": id, "output_index": index, "content_index": 0, "delta": text,
                 }),
             );
             json!({ "type": "message", "id": id, "status": "completed", "role": "assistant",
@@ -582,33 +627,20 @@ fn openai_stream(reply: &Reply, model: &Value, n: u64) -> Vec<u8> {
             "call_id": format!("call_{n}"), "name": name, "input": input, "status": "completed" })
         }
         Reply::Status(_) => unreachable!("errors are not streamed"),
-        Reply::Blocks(_) => unreachable!("blocks are Anthropic's"),
+        Reply::Blocks(_) => unreachable!("blocks are sent one by one"),
         Reply::After(..) => unreachable!("a delay is taken off before the reply is sent"),
     };
     if !matches!(reply, Reply::Text(_)) {
-        out += &event(
+        *out += &event(
             "response.output_item.added",
-            &json!({ "type": "response.output_item.added", "output_index": 0, "item": item }),
+            &json!({ "type": "response.output_item.added", "output_index": index, "item": item }),
         );
     }
-    out += &event(
+    *out += &event(
         "response.output_item.done",
-        &json!({ "type": "response.output_item.done", "output_index": 0, "item": item }),
+        &json!({ "type": "response.output_item.done", "output_index": index, "item": item }),
     );
-    let done = json!({ "id": format!("resp_{n}"), "object": "response", "created_at": 1,
-        "status": "completed", "model": model, "output": [item],
-        "usage": {
-            "input_tokens": REPLY_INPUT + REPLY_CACHE_READ,
-            "input_tokens_details": { "cached_tokens": REPLY_CACHE_READ },
-            "output_tokens": REPLY_OUTPUT,
-            "output_tokens_details": { "reasoning_tokens": 0 },
-            "total_tokens": REPLY_INPUT + REPLY_CACHE_READ + REPLY_OUTPUT,
-        } });
-    out += &event(
-        "response.completed",
-        &json!({ "type": "response.completed", "response": done }),
-    );
-    out.into_bytes()
+    item
 }
 
 fn openai_error(status: u16) -> Vec<u8> {
