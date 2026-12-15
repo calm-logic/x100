@@ -13,6 +13,7 @@ use gpui::{TestAppContext, VisualTestContext};
 use x100_app::agents::{RawState, RunView};
 use x100_app::tabs;
 use x100_app::term::{FONT, SETTLE, Size, screen_text};
+use x100_core::effort::Effort;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::harness::HarnessKind;
 use x100_core::id::RunId;
@@ -444,6 +445,166 @@ fn a_runs_events_between_messages_are_one_collapsed_fold_that_opens_on_a_click()
     p.until("and the fold closes again", |p| {
         p.texts().iter().all(|(k, _)| k != "work")
     });
+}
+
+fn starting_run(cx: &mut TestAppContext, width: f32) -> Pane {
+    let mut w = world();
+    let run = key(&w, 0);
+    let input = |kind, text: String| Item::Input {
+        kind,
+        text,
+        inbox: vec![],
+    };
+    let bodies = [
+        input(InputKind::StartPack, "p".repeat(22_739)),
+        Item::ConnectionStarted {
+            from: None,
+            model: "gpt-6.3-astra".into(),
+            effort: Effort::High,
+        },
+        Item::Warning {
+            text: "The disk is slow.".into(),
+        },
+        input(InputKind::Delivery, "PREVIEW: none yet.".into()),
+        input(InputKind::Delivery, "A message from the builder.".into()),
+        Item::Text {
+            text: "Ready.".into(),
+        },
+    ];
+    let rows = (1..).zip(bodies).map(|(n, body)| row(n, n, body)).collect();
+    w.rows.insert(run.clone(), rows);
+    let mut p = open(cx, &Arc::new(w), run);
+    p.vcx
+        .simulate_resize(gpui::size(gpui::px(width), gpui::px(1600.)));
+    p.until("the run's words have arrived", |p| {
+        p.has("message", "Ready.")
+    });
+    p.open_folds();
+    let texts = p.texts();
+    let kinds: Vec<&str> = texts.iter().map(|(kind, _)| kind.as_str()).collect();
+    assert_eq!(
+        kinds,
+        ["fold", "notices", "separator", "input", "input", "message"],
+        "{texts:#?}"
+    );
+    p.until("the start is drawn", |p| {
+        bounds(&mut p.vcx, "notice-agent-1").is_some()
+    });
+    p
+}
+
+fn drawn(p: &mut Pane, selector: &'static str) -> gpui::Bounds<gpui::Pixels> {
+    bounds(&mut p.vcx, selector).unwrap_or_else(|| panic!("{selector} is not drawn"))
+}
+
+const DETAILS: [&str; 3] = [
+    "notices-detail-agent-1-0",
+    "notices-detail-agent-1-1",
+    "notices-detail-agent-1-2",
+];
+
+fn details(p: &Pane) -> Vec<String> {
+    p.pane
+        .read_with(&p.vcx, |t, cx| t.items_shown(cx))
+        .swap_remove(1)
+        .open
+}
+
+#[test]
+fn a_runs_start_is_one_line_at_the_left_that_opens_on_its_exact_details() {
+    let mut cx = TestAppContext::single();
+    let mut p = starting_run(&mut cx, 2400.);
+    let (_, line) = p.texts()[1].clone();
+    let title = line
+        .strip_suffix(" \u{b7} start pack \u{b7} first connection on gpt-6.3-astra")
+        .unwrap_or_else(|| panic!("{line}"))
+        .to_owned();
+    assert!(p.has("separator", "Warning: The disk is slow."));
+    let list = drawn(&mut p, "thread-list-agent");
+    let block = drawn(&mut p, "notice-agent-1");
+    let warning = drawn(&mut p, "notice-agent-2");
+    assert!(
+        block.left() - list.left() <= gpui::px(24.) && block.right() < list.center().x,
+        "{block:?} hugs its words at the left of {list:?}"
+    );
+    assert_eq!(
+        warning.left(),
+        block.left(),
+        "a lone notice lines up with it"
+    );
+    assert!(warning.right() < list.center().x, "{warning:?} in {list:?}");
+    assert!(details(&p).is_empty());
+    assert!(DETAILS.into_iter().all(|d| bounds(&mut p.vcx, d).is_none()));
+
+    click(&mut p.vcx, "notices-head-agent-1");
+    assert_eq!(
+        details(&p),
+        [
+            title.as_str(),
+            "Started from a start pack of 22739 characters",
+            "The agent's first connection, on gpt-6.3-astra",
+        ]
+    );
+    let block = drawn(&mut p, "notice-agent-1");
+    let mut above = drawn(&mut p, "notices-head-agent-1");
+    for selector in DETAILS {
+        let detail = drawn(&mut p, selector);
+        assert!(detail.top() >= above.bottom(), "{selector} is in order");
+        assert!(detail.left() >= block.left() && detail.right() <= block.right());
+        above = detail;
+    }
+    assert!(above.bottom() <= block.bottom());
+
+    click(&mut p.vcx, "notices-head-agent-1");
+    assert!(details(&p).is_empty());
+    assert!(bounds(&mut p.vcx, DETAILS[0]).is_none());
+}
+
+#[test]
+fn a_runs_start_stays_one_line_inside_a_narrow_thread_at_200_percent() {
+    let mut cx = TestAppContext::single();
+    let mut p = starting_run(&mut cx, 2400.);
+    let full = drawn(&mut p, "notices-line-agent-1").size;
+    for zoom in [1., 2.] {
+        p.vcx
+            .simulate_resize(gpui::size(gpui::px(420.), gpui::px(1600.)));
+        p.vcx.update(|_, cx| x100_app::zoom::set(cx, zoom));
+        p.vcx.run_until_parked();
+        let list = drawn(&mut p, "thread-list-agent");
+        let block = drawn(&mut p, "notice-agent-1");
+        let head = drawn(&mut p, "notices-head-agent-1");
+        let line = drawn(&mut p, "notices-line-agent-1");
+        assert!(
+            block.left() >= list.left() && block.right() <= list.right(),
+            "at {zoom}: {block:?} in {list:?}"
+        );
+        assert!(line.size.width < full.width * zoom, "at {zoom}: {line:?}");
+        assert!(
+            line.size.height <= full.height * zoom + gpui::px(1.),
+            "at {zoom}: {line:?} is one line, as {full:?}"
+        );
+        assert!(
+            line.right() < head.right() && head.right() <= block.right(),
+            "at {zoom}: the arrow keeps its place after the cut words"
+        );
+    }
+
+    click(&mut p.vcx, "notices-head-agent-1");
+    let block = drawn(&mut p, "notice-agent-1");
+    let list = drawn(&mut p, "thread-list-agent");
+    assert!(block.right() <= list.right(), "{block:?} in {list:?}");
+    for selector in DETAILS {
+        let detail = drawn(&mut p, selector);
+        assert!(
+            detail.left() >= block.left() && detail.right() <= block.right(),
+            "{selector}: {detail:?} in {block:?}"
+        );
+    }
+    let pack = drawn(&mut p, DETAILS[1]);
+    assert!(
+        pack.size.height > full.height * 2. + gpui::px(1.),
+        "a detail wraps rather than being cut: {pack:?}"
+    );
 }
 
 #[test]

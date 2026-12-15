@@ -307,6 +307,11 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
             }
         }
         Item::Need(need) => super::card::draw(page, c, need),
+        Item::Notices(notices) => {
+            for row in notices.rows() {
+                item(page, c, t, row, live);
+            }
+        }
         Item::RunBoundary { title, .. } => {
             page.styled(clip(&format!("── {title} ──"), w), DIM);
         }

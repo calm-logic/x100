@@ -13,6 +13,7 @@ use x100_proto::ListThreads;
 
 mod card;
 mod draw;
+mod notices;
 mod read_files;
 
 pub use card::CardShown;
@@ -532,9 +533,8 @@ impl ThreadPane {
                     (self.controller.loaded_key(), self.controller.view())
                     && key.is_child()
                 {
-                    return tv::folded(tv::items_for_run(view, key), live, |k| {
-                        self.controller.is_open(k)
-                    });
+                    let rows = tv::coalesced(tv::items_for_run(view, key));
+                    return tv::folded(rows, live, |k| self.controller.is_open(k));
                 }
                 let mut older_unread = false;
                 let items = self
@@ -562,7 +562,7 @@ impl ThreadPane {
                 } else {
                     items
                 };
-                tv::folded(rows, live, |k| self.controller.is_open(k))
+                tv::folded(tv::coalesced(rows), live, |k| self.controller.is_open(k))
             })
             .unwrap_or_default();
         self.relayout(rows);
@@ -737,6 +737,11 @@ impl ThreadPane {
                         text: what.words(at.turn),
                         open: vec![],
                     },
+                    Item::Notices(notices) => ItemShown {
+                        kind: "notices",
+                        text: notices.line(),
+                        open: if open { notices.words() } else { vec![] },
+                    },
                     Item::Need(need) => ItemShown {
                         kind: "card",
                         text: x100_client::waiting::label(&need.waiting).to_owned(),
@@ -753,7 +758,7 @@ impl ThreadPane {
                     },
                     Item::Pack(_, chars) => ItemShown {
                         kind: "pack",
-                        text: format!("Started from a start pack of {chars} characters"),
+                        text: tv::pack_words(*chars),
                         open: vec![],
                     },
                 }

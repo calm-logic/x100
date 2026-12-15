@@ -476,6 +476,16 @@ Each item is tagged:
   notices, delegations and subagents. So two groups never touch. Warning, error and failed-turn text is shown
   without the terminal's colour codes. A lone row between two messages stays a row. A group opens on its own when it forms around a row the reader had open,
   or when two groups merge and either was open; once the reader closes it, it stays closed.
+- **v1 (owner, 2026-12-15)** In the app's threads, the lead's chat included, a divider is a small block at the
+  left with no rules beside it. The notices of how a run starts (its reason and time, its start pack, a
+  connection, a change of model) that follow one another join into one line in the order they came, such as
+  "Woken by its inbox · 15 Dec 22:13:36 · start pack · first connection on gpt-6.3-astra". A click opens the
+  line on each notice's full words, the start pack's size included. Closed, the line is cut with an ellipsis
+  where the column is narrow or zoomed. Open, every notice wraps. A run never shares a line with another run,
+  and any other row between two notices keeps them apart: warnings, errors, failed and interrupted turns,
+  compactions and capture gaps stay blocks of their own. A lone notice shows its full words. A line counts as
+  one row of its group, and a line with no other row beside it stands without a group. The terminal interface
+  keeps its dividers.
 - **v1 (owner, 2026-12-11)** A thread has no foot. Its header names the run's state (running, waiting, ended or
   failed), or "waiting on N subagents" while subagents it started still work, and a partial capture is said on a
   line under the header.

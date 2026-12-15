@@ -11,6 +11,17 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   New tests cover task and sender selection, stale turns, a refused steer, and the installed Codex against
   the local fake provider during a shell command and a pending permission request. Only formatting and
   diff checks were run in the implementation checkout. Integration and macOS verification are pending.
+ 
+- **Notices at the left, a run's start on one line (2026-12-15).** Asked for by the owner after 44b366b29
+  (`PRODUCT.md`, the thread's groups). In the app the centred dividers with a rule on each side are small blocks
+  at the left, and the adjacent notices of one run's start are one line that opens on their full words. The
+  terminal interface draws what it drew before.
+  - Tests written: `thread_view/fold_tests.rs` covers the order and the full words, runs that follow one another,
+    each kind of row that must split a line, the fold around a line, and 40 mixed threads in which no row is lost
+    or moved. `agent_terminal.rs` clicks a line open and closed and measures the blocks at 2,400 px, 420 px and
+    420 px at 200% zoom. Two tests in `output.rs` read the takeover from the new blocks.
+  - **Not checked yet.** Only `rustfmt` and `git diff --check` were run on this change. It was not built, no test
+    was run, and it was not looked at in a window. Not verified on macOS.
 
 - **Desktop, terminal and Lead chat together (2026-12-15).** The combined checks below supersede the earlier
   branch-only results. The release is 947a043c6. The only later change before the workspace run was a test in
