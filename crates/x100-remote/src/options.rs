@@ -26,10 +26,16 @@ pub(crate) const FIXED: &[(&str, &str)] = &[
     ("ConnectTimeout", "10"),
     ("ConnectionAttempts", "1"),
     ("LogLevel", "ERROR"),
+    ("SetEnv", "X100=1"),
+    ("GSSAPIDelegateCredentials", "no"),
+    ("SessionType", "default"),
+    ("StdinNull", "no"),
+    ("ForkAfterAuthentication", "no"),
 ];
 
 pub(crate) struct Session<'a> {
-    pub(crate) config: Option<&'a Path>,
+    pub(crate) config: &'a Path,
+    pub(crate) log: &'a Path,
     pub(crate) known_hosts: &'a Path,
     pub(crate) sockets: &'a Path,
     pub(crate) key_digest: &'a str,
@@ -39,6 +45,7 @@ pub(crate) struct Session<'a> {
 impl Session<'_> {
     pub(crate) fn arguments(&self, remote: &str) -> Vec<OsString> {
         let mut line = config_arguments(self.config);
+        line.extend(["-E".into(), self.log.into()]);
         for (name, value) in FIXED {
             line.push("-o".into());
             line.push(format!("{name}={value}").into());
@@ -65,10 +72,20 @@ impl Session<'_> {
     }
 }
 
-pub(crate) fn config_arguments(config: Option<&Path>) -> Vec<OsString> {
-    config
-        .map(|path| vec!["-F".into(), path.into()])
-        .unwrap_or_default()
+pub(crate) fn config_arguments(config: &Path) -> Vec<OsString> {
+    vec!["-F".into(), config.into()]
+}
+
+pub(crate) fn config_text(owners: Option<&Path>) -> String {
+    let included = match owners {
+        Some(path) => format!("Include \"{}\"\n", path.display()),
+        None => "Include ~/.ssh/config\nInclude /etc/ssh/ssh_config\n".to_owned(),
+    };
+    format!("{included}Host *\nSendEnv -*\n")
+}
+
+pub(crate) fn can_be_included(path: &Path) -> bool {
+    can_be_named(path) && !path.to_string_lossy().contains(['*', '?', '[', '%'])
 }
 
 pub(crate) fn address_arguments(address: &Address) -> Vec<OsString> {

@@ -1,15 +1,21 @@
 state() {
-  if holder_runs; then
+  if [ -s "$record/over" ]; then
+    cat "$record/over"
+  elif x100_runs_it; then
     echo running
+  elif [ -e "$record/barred" ]; then
+    echo barred
   else
-    ending
+    echo unknown
   fi
 }
 
 begin
-[ -d "$record" ] || finish unknown
-if [ "$stop" = yes ] && holder_runs && [ ! -e "$record/end" ]; then
-  echo stopped >"$record/end"
+if [ "$stop" = yes ]; then
+  umask 077
+  mkdir -p "$records"
+  mkdir "$record" && echo yes >"$record/barred"
+  [ -s "$record/over" ] || echo yes >"$record/end"
 fi
 waited=0
 while [ "$waited" -lt "$patience" ]; do

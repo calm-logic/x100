@@ -1,12 +1,15 @@
 #![allow(dead_code)]
 
+use std::fs;
 use std::future::pending;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
+use x100_remote::standin::Standin;
 use x100_remote::{
-    Address, Chunk, Directory, Found, OperationId, Outcome, Output, Run, RunError, Ssh, Stream,
-    Target,
+    Address, Chunk, Directory, Ending, Found, Lifeline, OperationId, Outcome, Output, Run,
+    RunError, Ssh, Stream, Target,
 };
 
 pub fn operation() -> OperationId {
@@ -37,7 +40,20 @@ pub async fn confirmed(ssh: &Ssh, address: Address) -> Target {
 }
 
 pub async fn run(ssh: &Ssh, target: &Target, run: &Run) -> Result<(Outcome, Output), RunError> {
-    ssh.run(target, run, &mut |_| {}, pending()).await
+    let ended = ssh.run(target, run, &mut |_| {}, pending()).await;
+    ended.map(|(ending, output)| (whole(ending), output))
+}
+
+pub fn whole(ending: Ending) -> Outcome {
+    assert_eq!(ending.survivors, 0, "{ending}");
+    ending.outcome
+}
+
+pub fn ended_as(outcome: Outcome) -> Found {
+    Found::Over(Ending {
+        outcome,
+        survivors: 0,
+    })
 }
 
 pub async fn stdout_of(ssh: &Ssh, target: &Target, text: &str) -> String {
@@ -78,7 +94,8 @@ pub async fn run_until_heard(
             heard.notify_one();
         }
     };
-    ssh.run(target, run, &mut sink, heard.notified()).await
+    let ended = ssh.run(target, run, &mut sink, heard.notified()).await;
+    ended.map(|(ending, output)| (whole(ending), output))
 }
 
 pub async fn drop_once_heard(ssh: &Ssh, target: &Target, run: &Run, word: &str) {
@@ -97,3 +114,111 @@ pub async fn drop_once_heard(ssh: &Ssh, target: &Target, run: &Run, word: &str) 
 pub fn text_of(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
+
+pub struct Mac {
+    pub standin: Standin,
+    pub ssh: Ssh,
+    pub target: Target,
+    pub folder: tempfile::TempDir,
+}
+
+impl Mac {
+    pub async fn new() -> Mac {
+        Mac::with(Lifeline::default()).await
+    }
+
+    pub async fn with(lifeline: Lifeline) -> Mac {
+        let folder = tempfile::tempdir().unwrap();
+        let standin = Standin::in_folder(&folder.path().join("mac"));
+        let ssh = Ssh::open(&folder.path().join("data"))
+            .unwrap()
+            .with_programs(standin.programs())
+            .with_lifeline(lifeline);
+        let address = Address {
+            host: "mini.local".parse().unwrap(),
+            user: Some("ant".parse().unwrap()),
+            port: None,
+        };
+        let target = confirmed(&ssh, address).await;
+        Mac {
+            standin,
+            ssh,
+            target,
+            folder,
+        }
+    }
+
+    pub fn home(&self) -> PathBuf {
+        self.standin.home()
+    }
+
+    pub fn pid_in(&self, name: &str) -> String {
+        let pid = fs::read_to_string(self.home().join(name)).unwrap();
+        assert!(pid.trim().parse::<u32>().is_ok(), "{name} holds {pid:?}");
+        pid.trim().to_owned()
+    }
+}
+
+impl Drop for Mac {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            assert_eq!(self.standin.wrong_calls(), Vec::<String>::new());
+        }
+    }
+}
+
+pub fn quoted(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
+}
+
+pub fn is_alive(pid: &str) -> bool {
+    let shown = std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", pid])
+        .output()
+        .unwrap();
+    let state = text_of(&shown.stdout);
+    !state.trim().is_empty() && !state.trim().starts_with('Z')
+}
+
+pub const LEAVES_A_CHILD: &str = "sleep 300 & echo $! >child; echo $$ >own; echo ready;";
+
+pub fn kill(pid: &str) {
+    let killed = std::process::Command::new("kill")
+        .args(["-9", pid])
+        .status();
+    assert!(killed.unwrap().success(), "{pid} could not be killed");
+}
+
+pub fn marked(operation: &OperationId) -> Vec<String> {
+    let shown = std::process::Command::new("ps")
+        .args(["-A", "-ww", "-o", "pid=", "-o", "args="])
+        .output()
+        .unwrap();
+    marked_in(&text_of(&shown.stdout), operation)
+}
+
+pub fn marked_in(processes: &str, operation: &OperationId) -> Vec<String> {
+    let mark = format!("x100-remote:{operation};");
+    processes
+        .lines()
+        .filter(|line| line.ends_with(&mark) || line.contains(&format!("{mark}holder")))
+        .filter_map(|line| line.split_ascii_whitespace().next())
+        .map(str::to_owned)
+        .collect()
+}
+
+pub async fn x100s_own(look: impl Fn() -> Vec<String>) -> Vec<String> {
+    let mut mine = look();
+    for _ in 0..5 {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        let still = look();
+        mine.retain(|pid| still.contains(pid));
+    }
+    assert_eq!(mine.len(), 6, "{mine:?}");
+    mine
+}
+
+pub const QUICK: Lifeline = Lifeline {
+    beat: Duration::from_millis(500),
+    silence: Duration::from_secs(3),
+};

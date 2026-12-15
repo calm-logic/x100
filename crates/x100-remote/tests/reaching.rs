@@ -116,7 +116,7 @@ async fn a_changed_key_is_reported_as_changed_until_the_new_one_is_confirmed() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn forgetting_a_key_leaves_the_others_and_closes_its_connections() {
+async fn forgetting_a_key_refuses_that_machine_and_leaves_the_others() {
     let desk = Desk::new();
     let first = confirmed(&desk.ssh, mini()).await;
     let on_a_port = Address {
@@ -244,5 +244,90 @@ fn a_data_folder_ssh_would_misread_is_refused() {
         let folder = tempfile::tempdir().unwrap();
         let refused = Ssh::open(&folder.path().join(name));
         assert!(matches!(refused, Err(Unusable::Path(_))), "{name:?}");
+    }
+}
+
+#[test]
+fn the_words_for_no_accepted_key_name_every_usual_cause() {
+    let words = Unreachable::NoKeyAccepted.to_string();
+    for cause in ["ssh-copy-id", "passphrase", "SSH_AUTH_SOCK"] {
+        assert!(words.contains(cause), "{words}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_the_accounts_shell_prints_is_not_taken_for_ssh() {
+    let desk = Desk::new();
+    let target = confirmed(&desk.ssh, mini()).await;
+    desk.standin.behave(Behaviour::SpeaksLikeSsh);
+    let reason = desk.ssh.probe(&target).await.unwrap_err();
+    assert_ne!(reason, Unreachable::HostKeyChanged);
+    let ended = run(&desk.ssh, &target, &command("true")).await;
+    assert_ne!(
+        ended,
+        Err(RunError::NotRun(NotRun::Unreachable(
+            Unreachable::HostKeyChanged
+        )))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_late_answer_closes_the_connection_to_new_calls_only() {
+    let desk = Desk::new();
+    let target = confirmed(&desk.ssh, mini()).await;
+    desk.ssh.probe(&target).await.unwrap();
+    fs::write(desk.standin.socket(), "").unwrap();
+    desk.standin.behave(Behaviour::Hangs);
+    assert_eq!(desk.ssh.probe(&target).await, Err(Unreachable::TimedOut));
+    let controls = || -> Vec<String> {
+        let calls = desk.standin.calls();
+        calls
+            .into_iter()
+            .filter(|call| call.starts_with("control"))
+            .collect()
+    };
+    assert_eq!(controls(), ["control stop"]);
+    desk.ssh.forget(&target.address).await.unwrap();
+    assert_eq!(controls(), ["control stop", "control exit"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_ssh_says_is_kept_in_no_file_after_the_call() {
+    let desk = Desk::new();
+    let target = confirmed(&desk.ssh, mini()).await;
+    let folder = desk.folder.path().join("data/ssh");
+    let logs = || -> Vec<String> {
+        let entries = fs::read_dir(&folder).unwrap().flatten();
+        let names = entries.map(|entry| entry.file_name().to_string_lossy().into_owned());
+        names.filter(|name| name.starts_with("log-")).collect()
+    };
+    desk.ssh.probe(&target).await.unwrap();
+    desk.standin.behave(Behaviour::Refuses);
+    assert_eq!(desk.ssh.probe(&target).await, Err(Unreachable::Refused));
+    assert_eq!(logs(), Vec::<String>::new());
+
+    for (name, hours) in [("log-old", 49), ("log-new", 1)] {
+        let when = std::time::SystemTime::now() - Duration::from_secs(hours * 3600);
+        let file = fs::File::create(folder.join(name)).unwrap();
+        file.set_modified(when).unwrap();
+    }
+    Ssh::open(&desk.folder.path().join("data")).unwrap();
+    assert_eq!(logs(), ["log-new"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_config_path_ssh_would_read_as_a_pattern_is_refused() {
+    let desk = Desk::new();
+    let target = confirmed(&desk.ssh, mini()).await;
+    for name in ["a*", "a?", "a[b]", "100%"] {
+        let ssh = Ssh::open(&desk.folder.path().join("data"))
+            .unwrap()
+            .with_programs(desk.standin.programs())
+            .with_config(desk.folder.path().join(name));
+        let refused = ssh.probe(&target).await;
+        assert!(
+            matches!(&refused, Err(Unreachable::Ssh { said }) if said.contains("cannot be written")),
+            "{refused:?}"
+        );
     }
 }

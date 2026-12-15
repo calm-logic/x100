@@ -25,7 +25,10 @@ pub enum Unreachable {
     )]
     HostKeyChanged,
     #[error(
-        "x100 has no key for this machine. Run `ssh-copy-id` for it once in a terminal, then try again."
+        "The machine accepts none of the keys x100 can use. Run `ssh-copy-id` for it once in a terminal, then try \
+         again. If `ssh` already works there by hand, the key may have a passphrase or live in an SSH agent that x100's \
+         daemon does not know: the daemon never asks for a passphrase, and it finds the agent only when it was started \
+         with SSH_AUTH_SOCK set."
     )]
     NoKeyAccepted,
     #[error(
@@ -90,7 +93,7 @@ impl Unreachable {
     }
 }
 
-fn last_line(said: &str) -> &str {
+pub(crate) fn last_line(said: &str) -> &str {
     said.lines()
         .map(str::trim)
         .rfind(|line| !line.is_empty())

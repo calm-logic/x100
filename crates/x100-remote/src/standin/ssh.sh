@@ -26,16 +26,17 @@ value_of() {
 }
 
 fails_with() {
-  printf '%s\n' "$1" >&2
+  printf '%s\n' "$1" >>"$log"
   exit 255
 }
 
 options="|"
-resolve=no control= port=22 user= host=
+resolve=no control= config= log= port=22 user= host=
 while [ $# -gt 0 ]; do
   case $1 in
     -G) resolve=yes ;;
-    -F) shift ;;
+    -F) config=$2; shift ;;
+    -E) log=$2; shift ;;
     -O) control=$2; shift ;;
     -o) options="$options$2|"; shift ;;
     -p) port=$2; shift ;;
@@ -55,6 +56,8 @@ if [ -n "$control" ]; then
   echo "control $control" >>"$state/calls"
   exit 0
 fi
+grep -qx 'SendEnv -\*' "$config" || wrong "the config $config does not clear SendEnv"
+case $log in /*) ;; *) wrong "there is no log of ssh's own words" ;; esac
 echo "session $user@$host:$port" >>"$state/calls"
 
 gives BatchMode=yes
@@ -78,6 +81,11 @@ gives ServerAliveInterval=15
 gives ServerAliveCountMax=3
 gives ConnectTimeout=10
 gives LogLevel=ERROR
+gives SetEnv=X100=1
+gives GSSAPIDelegateCredentials=no
+gives SessionType=default
+gives StdinNull=no
+gives ForkAfterAuthentication=no
 
 known_hosts=$(value_of UserKnownHostsFile)
 socket=$(value_of ControlPath)
@@ -92,6 +100,7 @@ case $socket in
   *) wrong "the control path does not tell connections apart: $socket" ;;
 esac
 [ "${#socket}" -le 86 ] || wrong "the control path is ${#socket} long: $socket"
+printf '%s\n' "$socket" >"$state/socket"
 [ -d "$(dirname "$socket")" ] || wrong "the folder of $socket is not there"
 
 case $(cat "$state/behaviour") in
@@ -103,9 +112,9 @@ esac
 
 if ! grep -qxF "$alias $(cat "$state/host_key")" "$known_hosts"; then
   if grep -qF "$alias " "$known_hosts"; then
-    echo "@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @" >&2
+    echo "@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @" >>"$log"
   else
-    echo "No ED25519 host key is known for $alias and you have requested strict checking." >&2
+    echo "No ED25519 host key is known for $alias and you have requested strict checking." >>"$log"
   fi
   fails_with "Host key verification failed."
 fi
@@ -115,8 +124,12 @@ case $(cat "$state/behaviour") in
   broken-shell) shell=/bin/false ;;
 esac
 
+if [ "$(cat "$state/behaviour")" = speaks-like-ssh ]; then
+  echo "Host key verification failed." >&2
+  exit 255
+fi
 echo "a line the login shell prints"
 echo "a warning the login shell prints" >&2
 cd "$state/home" || exit 255
 home=$(pwd)
-env -i HOME="$home" USER=standin PATH="$PATH" "$shell" -c "$*"
+env -i HOME="$home" USER=standin SHELL=/bin/sh PATH="$home/../tools:$PATH" "$shell" -c "$*"

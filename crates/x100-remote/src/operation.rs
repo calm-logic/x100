@@ -120,12 +120,40 @@ pub struct Run {
     pub keep: usize,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum Outcome {
+    #[error("the command ended with exit code {0}")]
     Exited(u8),
+    #[error("the command ran past its time limit and was ended")]
     TimedOut,
+    #[error("the command was stopped")]
     Stopped,
+    #[error("the connection was lost and the command was ended")]
     LinkDropped,
+    #[error(
+        "one of x100's own processes beside the command was killed, so the command was ended and its exit code is not \
+         known"
+    )]
+    Unwatched,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ending {
+    pub outcome: Outcome,
+    pub survivors: u32,
+}
+
+impl fmt::Display for Ending {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.outcome.fmt(f)?;
+        match self.survivors {
+            0 => Ok(()),
+            left => write!(
+                f,
+                ", but processes it started could not be ended and still run there: {left}"
+            ),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -140,8 +168,8 @@ pub enum NotRun {
     Unreachable(#[from] Unreachable),
     #[error("the directory is not there, or it cannot be entered")]
     NoDirectory,
-    #[error("this operation was started before, and a run is never started twice")]
-    AlreadyStarted,
+    #[error("it was ended before it had started, so it can no longer start")]
+    EndedFirst,
     #[error("the folder ~/.x100-remote cannot be written there")]
     NoRecord,
     #[error(
@@ -154,33 +182,57 @@ pub enum NotRun {
 pub enum RunError {
     #[error("the command did not run: {0}")]
     NotRun(#[from] NotRun),
+    #[error(
+        "this operation was started before and is never started twice, so look up how that run ended"
+    )]
+    AlreadyStarted,
     #[error("the link was lost, so how the command ended is not known yet: {said}")]
     Lost { said: String, output: Output },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Found {
-    Over(Outcome),
+    #[error("{0}")]
+    Over(Ending),
+    #[error("the command did not run: {0}")]
     NotRun(NotRun),
+    #[error("the command still runs")]
     Running,
+    #[error("the machine has no record of this operation, and it can no longer start there")]
+    Barred,
+    #[error(
+        "the machine has no record of how this operation ended: it may have run, it may still be on its way, or its \
+         record is gone"
+    )]
     Unknown,
 }
 
 impl Found {
     pub(crate) fn from_word(word: &str) -> Found {
-        if let Some(code) = word.strip_prefix("exit ").and_then(|n| n.parse().ok()) {
-            return Found::Over(Outcome::Exited(code));
-        }
         match word {
-            "timeout" => Found::Over(Outcome::TimedOut),
-            "stopped" => Found::Over(Outcome::Stopped),
-            "link" => Found::Over(Outcome::LinkDropped),
             "running" => Found::Running,
+            "barred" => Found::Barred,
             "no-directory" => Found::NotRun(NotRun::NoDirectory),
-            "already-started" => Found::NotRun(NotRun::AlreadyStarted),
             "no-record" => Found::NotRun(NotRun::NoRecord),
             "no-group" => Found::NotRun(NotRun::NoGroup),
-            _ => Found::Unknown,
+            _ => Ending::from_word(word).map_or(Found::Unknown, Found::Over),
         }
+    }
+}
+
+impl Ending {
+    fn from_word(word: &str) -> Option<Ending> {
+        let (survivors, why) = word.strip_prefix("over ")?.split_once(' ')?;
+        let outcome = match why {
+            "timeout" => Outcome::TimedOut,
+            "stopped" => Outcome::Stopped,
+            "link" => Outcome::LinkDropped,
+            "unwatched" => Outcome::Unwatched,
+            _ => Outcome::Exited(why.strip_prefix("exit ")?.parse().ok()?),
+        };
+        Some(Ending {
+            outcome,
+            survivors: survivors.parse().ok()?,
+        })
     }
 }

@@ -13,12 +13,13 @@ use x100_core::machine::{HostKey, SshHost};
 
 use crate::address::{Address, Target};
 use crate::keys::{self, KeyError, KnownHosts, PublicKey};
+use crate::log::{self, Log};
 use crate::marks::Chunk;
-use crate::operation::{Found, NotRun, OperationId, Outcome, Output, Run, RunError};
+use crate::operation::{Ending, Found, NotRun, OperationId, Output, Run, RunError};
 use crate::options::{self, Session};
 use crate::script::{self, Script};
 use crate::talk::{Heard, Talk, talk, text};
-use crate::unreachable::Unreachable;
+use crate::unreachable::{Unreachable, last_line};
 
 const GRACE: Duration = Duration::from_secs(5);
 const MARGIN: Duration = Duration::from_secs(30);
@@ -26,7 +27,8 @@ const START: Duration = Duration::from_secs(30);
 const ANSWER: Duration = Duration::from_secs(12);
 const LONGEST_RUN: Duration = Duration::from_secs(24 * 60 * 60);
 const ANSWER_KEPT: usize = 256 * 1024;
-const WEEK_IN_WHOLE_DAYS_BEFORE: &str = "6";
+const WEEK_IN_MINUTES: &str = "10080";
+const LONGEST_ENDING: Duration = Duration::from_secs(12);
 const LONGEST_CONTROL_PATH: usize = 104 - 1 - ".0123456789abcdef".len();
 const CONTROL_NAME: usize = "/01234567-".len() + 40;
 
@@ -101,6 +103,7 @@ impl Ssh {
             return Err(Unusable::Path(folder));
         }
         private_folder(&folder)?;
+        log::remove_stale(&folder);
         let ssh = Self {
             programs: Programs::default(),
             config: None,
@@ -147,7 +150,7 @@ impl Ssh {
         let name = address.name_in_known_hosts();
         let old = self.known_hosts.confirm(&name, key)?;
         if let Some(old) = old.filter(|old| old != key) {
-            self.close_connections(&old.digest_for(&name)).await;
+            self.tell_connections(&old.digest_for(&name), "exit").await;
         }
         Ok(())
     }
@@ -155,15 +158,19 @@ impl Ssh {
     pub async fn forget(&self, address: &Address) -> Result<(), KeyError> {
         let name = address.name_in_known_hosts();
         if let Some(old) = self.known_hosts.forget(&name)? {
-            self.close_connections(&old.digest_for(&name)).await;
+            self.tell_connections(&old.digest_for(&name), "exit").await;
         }
         Ok(())
     }
 
     pub async fn disconnect(&self, address: &Address) {
+        self.tell_connections_to(address, "exit").await;
+    }
+
+    async fn tell_connections_to(&self, address: &Address, word: &str) {
         let name = address.name_in_known_hosts();
         if let Ok(Some(key)) = self.known_hosts.key_of(&name) {
-            self.close_connections(&key.digest_for(&name)).await;
+            self.tell_connections(&key.digest_for(&name), word).await;
         }
     }
 
@@ -191,16 +198,14 @@ impl Ssh {
         run: &Run,
         sink: &mut (dyn FnMut(Chunk<'_>) + Send),
         stop: impl Future<Output = ()> + Send,
-    ) -> Result<(Outcome, Output), RunError> {
+    ) -> Result<(Ending, Output), RunError> {
         let limit = whole_seconds(run.limit.min(LONGEST_RUN));
         let script = Script::new(run.operation.as_str())
             .set("command", run.command.as_str())
             .set("directory", run.directory.as_str())
             .set("limit", &limit.to_string())
             .set("silence", &whole_seconds(self.lifeline.silence).to_string())
-            .set("grace", &GRACE.as_secs().to_string())
-            .run();
-        let command = self.session(target, &script).map_err(NotRun::Unreachable)?;
+            .run(&run.operation);
         let talk_to = Talk {
             script,
             starts_within: START,
@@ -208,9 +213,10 @@ impl Ssh {
             beat: self.lifeline.beat,
             keep: run.keep,
         };
-        let heard = talk(command, talk_to, sink, stop)
+        let heard = self
+            .talk_to(target, talk_to, sink, stop)
             .await
-            .map_err(|e| NotRun::Unreachable(no_program(&self.programs.ssh, &e)))?;
+            .map_err(NotRun::Unreachable)?;
         how_it_ended(heard)
     }
 
@@ -232,7 +238,7 @@ impl Ssh {
 
     pub async fn clean(&self, target: &Target) -> Result<Vec<String>, Unreachable> {
         let script = Script::new("")
-            .set("days", WEEK_IN_WHOLE_DAYS_BEFORE)
+            .set("minutes", WEEK_IN_MINUTES)
             .body(script::CLEAN);
         let answer = self.ask(target, script, START).await?;
         Ok(answer.text.lines().map(str::to_owned).collect())
@@ -244,12 +250,12 @@ impl Ssh {
         operation: &OperationId,
         stop: &str,
     ) -> Result<Found, Unreachable> {
-        let patience = GRACE.as_secs() + 4;
+        let patience = LONGEST_ENDING;
         let script = Script::new(operation.as_str())
             .set("stop", stop)
-            .set("patience", &patience.to_string())
+            .set("patience", &patience.as_secs().to_string())
             .body(script::FIND);
-        let within = ANSWER + Duration::from_secs(patience);
+        let within = ANSWER + patience;
         let answer = self.ask(target, script, within).await?;
         Ok(Found::from_word(&answer.word))
     }
@@ -260,7 +266,6 @@ impl Ssh {
         script: Script,
         within: Duration,
     ) -> Result<Answer, Unreachable> {
-        let command = self.session(target, &script)?;
         let talk_to = Talk {
             script,
             starts_within: within,
@@ -268,11 +273,11 @@ impl Ssh {
             beat: within,
             keep: ANSWER_KEPT,
         };
-        let heard = talk(command, talk_to, &mut |_| {}, pending())
-            .await
-            .map_err(|e| no_program(&self.programs.ssh, &e))?;
+        let heard = self
+            .talk_to(target, talk_to, &mut |_| {}, pending())
+            .await?;
         if heard.late {
-            self.disconnect(&target.address).await;
+            self.tell_connections_to(&target.address, "stop").await;
             return Err(Unreachable::TimedOut);
         }
         match heard.word {
@@ -284,7 +289,23 @@ impl Ssh {
         }
     }
 
-    fn session(&self, target: &Target, script: &Script) -> Result<Command, Unreachable> {
+    async fn talk_to(
+        &self,
+        target: &Target,
+        talk_to: Talk,
+        sink: &mut (dyn FnMut(Chunk<'_>) + Send),
+        stop: impl Future<Output = ()> + Send,
+    ) -> Result<Heard, Unreachable> {
+        let log = Log::in_folder(&self.folder);
+        let command = self.session(target, &talk_to.script, &log)?;
+        let mut heard = talk(command, talk_to, sink, stop)
+            .await
+            .map_err(|e| no_program(&self.programs.ssh, &e))?;
+        heard.ssh_said = log.said();
+        Ok(heard)
+    }
+
+    fn session(&self, target: &Target, script: &Script, log: &Log) -> Result<Command, Unreachable> {
         let name = target.address.name_in_known_hosts();
         let key = self
             .known_hosts
@@ -294,7 +315,8 @@ impl Ssh {
             .ok_or(Unreachable::HostKeyUnknown)?;
         self.ready_sockets().map_err(|e| ssh_said(e.to_string()))?;
         let session = Session {
-            config: self.config.as_deref(),
+            config: &self.config().map_err(|e| ssh_said(e.to_string()))?,
+            log: log.path(),
             known_hosts: self.known_hosts.path(),
             sockets: &self.sockets,
             key_digest: &key.digest_for(&name),
@@ -303,6 +325,24 @@ impl Ssh {
         let mut command = Command::new(&self.programs.ssh);
         command.args(session.arguments(&script.loader()));
         Ok(command)
+    }
+
+    fn config(&self) -> Result<PathBuf, Unusable> {
+        if let Some(path) = self.config.as_deref()
+            && !options::can_be_included(path)
+        {
+            return Err(Unusable::Path(path.to_path_buf()));
+        }
+        let text = options::config_text(self.config.as_deref());
+        let digest = keys::short_digest(text.as_bytes());
+        let path = self.folder.join(format!("config-{digest}"));
+        if fs::read_to_string(&path).is_ok_and(|found| found == text) {
+            return Ok(path);
+        }
+        let new = self.folder.join(format!("config-{}", script::nonce()));
+        fs::write(&new, text).map_err(failed(&new))?;
+        fs::rename(&new, &path).map_err(failed(&path))?;
+        Ok(path)
     }
 
     fn ready_sockets(&self) -> Result<(), Unusable> {
@@ -338,7 +378,8 @@ impl Ssh {
 
     async fn resolved(&self, address: &Address) -> Result<Place, KeyError> {
         let mut line: Vec<OsString> = vec!["-G".into()];
-        line.extend(options::config_arguments(self.config.as_deref()));
+        let config = self.config().map_err(|e| ssh_said(e.to_string()))?;
+        line.extend(options::config_arguments(&config));
         line.extend(options::address_arguments(address));
         let said = self.output(&self.programs.ssh, line).await?;
         let value = |name: &str| {
@@ -361,21 +402,24 @@ impl Ssh {
     }
 
     async fn why_no_key(&self, address: &Address) -> Unreachable {
+        let config = match self.config() {
+            Ok(config) => config,
+            Err(reason) => return ssh_said(reason.to_string()),
+        };
+        let log = Log::in_folder(&self.folder);
         let session = Session {
-            config: self.config.as_deref(),
+            config: &config,
+            log: log.path(),
             known_hosts: Path::new("/dev/null"),
             sockets: &self.sockets,
             key_digest: "scanning",
             address,
         };
-        let said = match self
-            .output(&self.programs.ssh, session.arguments("exit"))
-            .await
-        {
-            Ok(said) => said,
-            Err(reason) => return reason,
-        };
-        match Unreachable::from_ssh(&said.stderr) {
+        let asked = self.output(&self.programs.ssh, session.arguments("exit"));
+        if let Err(reason) = asked.await {
+            return reason;
+        }
+        match Unreachable::from_ssh(&log.said()) {
             Unreachable::HostKeyChanged => {
                 ssh_said("the machine answered but gave no host key".to_owned())
             }
@@ -403,7 +447,7 @@ impl Ssh {
         })
     }
 
-    async fn close_connections(&self, key_digest: &str) {
+    async fn tell_connections(&self, key_digest: &str, word: &str) {
         let Ok(entries) = fs::read_dir(&self.sockets) else {
             return;
         };
@@ -412,12 +456,12 @@ impl Ssh {
             if !name.to_string_lossy().starts_with(key_digest) {
                 continue;
             }
-            let mut line = options::config_arguments(self.config.as_deref());
+            let mut line = options::config_arguments(Path::new("/dev/null"));
             line.extend([
                 "-o".into(),
                 options::control_option(&entry.path()),
                 "-O".into(),
-                "exit".into(),
+                word.into(),
                 "--".into(),
                 "x100".into(),
             ]);
@@ -441,7 +485,7 @@ struct Said {
     stderr: String,
 }
 
-fn how_it_ended(heard: Heard) -> Result<(Outcome, Output), RunError> {
+fn how_it_ended(heard: Heard) -> Result<(Ending, Output), RunError> {
     let Some(word) = &heard.word else {
         if !heard.started && !heard.late {
             let reason = why_silent(&heard);
@@ -451,9 +495,13 @@ fn how_it_ended(heard: Heard) -> Result<(Outcome, Output), RunError> {
         }
         return Err(lost(heard));
     };
+    if word == "already-started" {
+        return Err(RunError::AlreadyStarted);
+    }
     match Found::from_word(word) {
-        Found::Over(outcome) => Ok((outcome, heard.output)),
+        Found::Over(ending) => Ok((ending, heard.output)),
         Found::NotRun(reason) => Err(reason.into()),
+        Found::Barred => Err(NotRun::EndedFirst.into()),
         Found::Running | Found::Unknown => Err(lost(heard)),
     }
 }
@@ -476,7 +524,11 @@ fn lost(heard: Heard) -> RunError {
 
 fn why_silent(heard: &Heard) -> Unreachable {
     match heard.exit {
-        Some(255) | None => Unreachable::from_ssh(&heard.noise),
+        Some(255) | None if heard.ssh_said.trim().is_empty() => ssh_said(format!(
+            "it gave no reason, and the last line the account's shell there printed was: {}",
+            last_line(&heard.noise)
+        )),
+        Some(255) | None => Unreachable::from_ssh(&heard.ssh_said),
         Some(_) => Unreachable::ShellBroken,
     }
 }

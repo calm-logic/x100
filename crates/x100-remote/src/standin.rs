@@ -1,5 +1,5 @@
 use std::fs;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
 use base64::Engine;
@@ -19,6 +19,7 @@ pub enum Behaviour {
     Hangs,
     NoKeyAccepted,
     BrokenShell,
+    SpeaksLikeSsh,
 }
 
 impl Behaviour {
@@ -31,6 +32,7 @@ impl Behaviour {
             Behaviour::Hangs => "hangs",
             Behaviour::NoKeyAccepted => "no-key",
             Behaviour::BrokenShell => "broken-shell",
+            Behaviour::SpeaksLikeSsh => "speaks-like-ssh",
         }
     }
 }
@@ -48,6 +50,7 @@ impl Standin {
         let programs = standin.programs_folder();
         fs::create_dir_all(&programs).expect("the stand-in's folder");
         fs::create_dir_all(standin.home()).expect("the stand-in's home");
+        fs::create_dir_all(standin.tools()).expect("the stand-in's tools");
         symlink(SSH, programs.join("ssh")).expect("the stand-in ssh");
         symlink(KEYSCAN, programs.join("ssh-keyscan")).expect("the stand-in ssh-keyscan");
         standin.behave(Behaviour::Reachable);
@@ -67,6 +70,16 @@ impl Standin {
         self.folder.join("home")
     }
 
+    pub fn tools(&self) -> PathBuf {
+        self.folder.join("tools")
+    }
+
+    pub fn replace_tool(&self, name: &str, script: &str) {
+        let path = self.tools().join(name);
+        fs::write(&path, format!("#!/bin/sh\n{script}\n")).expect("the tool");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("the tool runs");
+    }
+
     pub fn behave(&self, behaviour: Behaviour) {
         self.write("behaviour", behaviour.word());
     }
@@ -80,6 +93,10 @@ impl Standin {
             "host_key",
             &format!("ssh-ed25519 {}", STANDARD.encode(blob)),
         );
+    }
+
+    pub fn socket(&self) -> PathBuf {
+        self.lines("socket").concat().into()
     }
 
     pub fn calls(&self) -> Vec<String> {

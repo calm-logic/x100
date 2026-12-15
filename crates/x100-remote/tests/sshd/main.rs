@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use common::*;
 use server::Server;
-use x100_remote::{Found, KeyError, NotRun, Outcome, RunError, Target, Unreachable};
+use x100_remote::{Chunk, Found, KeyError, NotRun, Outcome, RunError, Target, Unreachable};
 
 macro_rules! on_a_server {
     ($($name:ident),* $(,)?) => {
@@ -40,6 +40,16 @@ on_a_server!(
     the_owners_config_cannot_weaken_a_call,
     a_machine_behind_another_is_not_scanned,
     a_machine_that_turns_callers_away_for_a_while_says_so,
+    a_late_health_check_ends_no_run,
+    whichever_of_x100s_own_processes_is_killed_the_command_is_ended,
+    a_process_that_cannot_be_ended_is_counted,
+    nothing_of_the_daemons_environment_reaches_the_machine,
+    a_command_in_a_group_of_its_own_is_ended,
+    an_operation_ended_before_it_starts_never_starts,
+    commands_that_start_like_options_are_commands,
+    the_login_shells_path_is_used_and_its_words_are_not_heard,
+    a_full_disk_there_ends_no_run,
+    a_shell_that_lies_about_the_host_key_is_not_believed,
 );
 
 async fn the_remote_side_is_as_close_to_a_mac_as_linux_gets(server: Server) {
@@ -95,7 +105,7 @@ async fn a_changed_key_is_refused_as_changed(server: Server) {
         )))
     );
     let again = confirmed(&server.ssh, server.address("box")).await;
-    assert_eq!(stdout_of(&server.ssh, &again, "ls").await, "");
+    assert_eq!(stdout_of(&server.ssh, &again, "ls").await, "brew\nsmall\n");
 }
 
 async fn no_accepted_key_fails_at_once(server: Server) {
@@ -152,7 +162,7 @@ async fn a_timeout_leaves_no_process(server: Server) {
         server.until_it_runs("sleep 3602")
     );
     assert_eq!(ended.unwrap().0, Outcome::TimedOut);
-    assert_eq!(server.processes(), before);
+    server.until_only(&before).await;
 }
 
 async fn a_killed_client_is_found_out_later(server: Server) {
@@ -170,9 +180,9 @@ async fn a_killed_client_is_found_out_later(server: Server) {
     client.wait().unwrap();
     assert_eq!(
         over(&server.ssh, &target, &killed).await,
-        Found::Over(Outcome::LinkDropped)
+        ended_as(Outcome::LinkDropped)
     );
-    assert_eq!(server.processes(), before);
+    server.until_only(&before).await;
     assert_eq!(
         server.ssh.find(&target, &operation()).await.unwrap(),
         Found::Unknown
@@ -210,9 +220,9 @@ async fn a_lost_connection_is_reported_and_found_out_later(server: Server) {
     assert_eq!(text_of(&output.stdout.bytes), "started\n");
     assert_eq!(
         over(&server.ssh, &target, &long.operation).await,
-        Found::Over(Outcome::LinkDropped)
+        ended_as(Outcome::LinkDropped)
     );
-    assert_eq!(server.processes(), before);
+    server.until_only(&before).await;
 }
 
 async fn awkward_commands_and_directories_arrive_exactly(server: Server) {
@@ -277,4 +287,139 @@ async fn a_machine_that_turns_callers_away_for_a_while_says_so(server: Server) {
         return;
     }
     panic!("twelve scans in a row were all answered");
+}
+
+async fn a_late_health_check_ends_no_run(server: Server) {
+    let target = confirmed(&server.ssh, server.address("box")).await;
+    server.ssh.probe(&target).await.unwrap();
+    let long = command("sleep 16; echo finished");
+    let check = async {
+        server.until_it_runs("sleep 16").await;
+        server.inside("touch /home/builder/hang");
+        let late = server.ssh.probe(&target).await;
+        server.inside("rm /home/builder/hang");
+        assert_eq!(late, Err(Unreachable::TimedOut));
+        server.ssh.probe(&target).await.unwrap();
+    };
+    let (ended, ()) = tokio::join!(run(&server.ssh, &target, &long), check);
+    let (outcome, output) = ended.unwrap();
+    assert_eq!(outcome, Outcome::Exited(0));
+    assert_eq!(text_of(&output.stdout.bytes), "finished\n");
+}
+
+async fn nothing_of_the_daemons_environment_reaches_the_machine(server: Server) {
+    assert!(std::env::vars().any(|(name, _)| name.starts_with("CARGO_")));
+    let target = confirmed(&server.ssh, server.address("careless")).await;
+    let shown = stdout_of(&server.ssh, &target, "env").await;
+    assert!(shown.contains("HOME=/home/builder"), "{shown}");
+    for leaked in ["CARGO_", "LEAK"] {
+        assert!(!shown.contains(leaked), "{shown}");
+    }
+}
+
+async fn a_command_in_a_group_of_its_own_is_ended(server: Server) {
+    let target = confirmed(&server.ssh, server.address("box")).await;
+    let before = server.processes();
+    let mut slow = command("timeout 47 sleep 46");
+    slow.limit = Duration::from_secs(2);
+    let (ended, ()) = tokio::join!(
+        run(&server.ssh, &target, &slow),
+        server.until_it_runs("sleep 46")
+    );
+    assert_eq!(ended.unwrap().0, Outcome::TimedOut);
+    server.until_only(&before).await;
+}
+
+async fn an_operation_ended_before_it_starts_never_starts(server: Server) {
+    let target = confirmed(&server.ssh, server.address("box")).await;
+    let late = command("touch ran");
+    server.ssh.end(&target, &late.operation).await.unwrap();
+    let refused = run(&server.ssh, &target, &late).await;
+    assert!(matches!(refused, Err(RunError::NotRun(_))), "{refused:?}");
+    assert_eq!(server.inside("ls /home/builder"), "brew\nsmall");
+}
+
+async fn commands_that_start_like_options_are_commands(server: Server) {
+    let target = confirmed(&server.ssh, server.address("box")).await;
+    for text in ["-x echo no", "+x echo no", "-c 'echo no'", "--", "-"] {
+        let (outcome, output) = run(&server.ssh, &target, &command(text)).await.unwrap();
+        assert_eq!(outcome, Outcome::Exited(127), "{text}");
+        assert_eq!(text_of(&output.stdout.bytes), "", "{text}");
+    }
+}
+
+async fn the_login_shells_path_is_used_and_its_words_are_not_heard(server: Server) {
+    let target = confirmed(&server.ssh, server.address("box")).await;
+    let (outcome, output) = run(&server.ssh, &target, &command("brew; echo err >&2"))
+        .await
+        .unwrap();
+    assert_eq!(outcome, Outcome::Exited(0));
+    assert_eq!(text_of(&output.stdout.bytes), "brewed\n");
+    assert_eq!(text_of(&output.stderr.bytes), "err\n");
+}
+
+async fn a_full_disk_there_ends_no_run(server: Server) {
+    let ssh = server.another_client().with_lifeline(QUICK);
+    let target = confirmed(&ssh, server.address("box")).await;
+    server.inside("ln -s small /home/builder/.x100-remote");
+    let fills = command("cat /dev/zero >small/fill; sleep 8; echo still here");
+    let (outcome, output) = run(&ssh, &target, &fills).await.unwrap();
+    assert!(text_of(&output.stderr.bytes).contains("No space left"));
+    assert_eq!(outcome, Outcome::Exited(0));
+    assert_eq!(text_of(&output.stdout.bytes), "still here\n");
+}
+
+async fn a_shell_that_lies_about_the_host_key_is_not_believed(server: Server) {
+    let target = confirmed(&server.ssh, server.address("box")).await;
+    server.inside("touch /home/builder/lie");
+    assert_eq!(
+        server.ssh.probe(&target).await,
+        Err(Unreachable::Ssh {
+            said: "it gave no reason, and the last line the account's shell there printed was: \
+                   Host key verification failed."
+                .into()
+        })
+    );
+}
+
+async fn a_process_that_cannot_be_ended_is_counted(server: Server) {
+    let target = confirmed(&server.ssh, server.address("box")).await;
+    let mut slow = command("sudo sh -c 'sleep 3604; true' & sleep 3605");
+    slow.limit = Duration::from_secs(2);
+    let mut unheard = |_: Chunk<'_>| {};
+    let (ending, _) = server
+        .ssh
+        .run(&target, &slow, &mut unheard, std::future::pending())
+        .await
+        .unwrap();
+    assert_eq!(ending.outcome, Outcome::TimedOut);
+    let left = server.inside("ps -A -o args= | grep -v grep | grep -c 'sleep 360'");
+    assert_eq!(left, ending.survivors.to_string());
+    assert!(ending.survivors > 0);
+    assert_eq!(
+        server.ssh.find(&target, &slow.operation).await.unwrap(),
+        Found::Over(ending)
+    );
+    assert!(ending.to_string().contains("could not be ended"));
+}
+
+async fn whichever_of_x100s_own_processes_is_killed_the_command_is_ended(server: Server) {
+    let ssh = server.another_client().with_lifeline(QUICK);
+    let target = confirmed(&ssh, server.address("box")).await;
+    let before = server.processes();
+    for which in 0..6 {
+        let long = command("sleep 3606 & sleep 3607");
+        let kills = async {
+            server.until_it_runs("sleep 3607").await;
+            let look = || {
+                let shown = server.inside("ps -A -ww -o pid= -o args=");
+                marked_in(&shown, &long.operation)
+            };
+            let mine = x100s_own(look).await;
+            server.inside(&format!("kill -9 {}", mine[which]));
+        };
+        let ((), ended) = tokio::join!(kills, run(&ssh, &target, &long));
+        assert_eq!(ended.unwrap().0, Outcome::Unwatched, "{which}");
+        server.until_only(&before).await;
+    }
 }

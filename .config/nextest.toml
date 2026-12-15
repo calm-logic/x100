@@ -71,7 +71,7 @@ filter = """
   (package(x100-jobs) & binary(=real_clock)) |
   (package(x100-client) & binary(=other_build)) |
   (package(x100d) & binary(=capacity)) |
-  (package(x100-remote) & binary(=runs))
+  (package(x100-remote) & binary(/^(runs|endings)$/))
 """
 test-group = "real-clock"
 

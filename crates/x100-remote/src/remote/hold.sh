@@ -1,70 +1,30 @@
-command=$1 record=$2 limit=$3 silence=$4 grace=$5
+command=$1
 
-end_the_group() {
-  if [ ! -e "$record/termed" ]; then
-    echo yes >"$record/termed"
-    kill -TERM 0
-  fi
-  waited=0
-  while [ "$waited" -lt "$grace" ] && "$@"; do
-    sleep 1
-    waited=$((waited + 1))
+accounts_path() {
+  sleep 5 >/dev/null &
+  sleeper=$!
+  echo "$sleeper"
+  {
+    X100_SHOW='printf "\nx100-path:%s\n" "$PATH"' "$SHELL" -l -c 'exec /bin/sh -c "$X100_SHOW"'
+    printf '\nx100-path:\n'
+  } &
+  wait "$sleeper" && printf '\nx100-path:\n'
+}
+
+first_path() {
+  read -r sleeper
+  while IFS= read -r line; do
+    case $line in x100-path:*) break ;; esac
   done
-  kill -KILL 0
+  kill "$sleeper"
+  case $line in x100-path:*) printf '%s\n' "${line#x100-path:}" ;; esac
 }
 
-watch() {
-  trap : HUP INT TERM
-  ticks=0 quiet=0 heard= why=
-  while [ -z "$why" ]; do
-    sleep 1
-    ticks=$((ticks + 1))
-    quiet=$((quiet + 1))
-    beat=
-    read -r beat <"$record/beat"
-    [ "$beat" = "$heard" ] || quiet=0
-    heard=$beat
-    if [ -s "$record/end" ]; then
-      read -r why <"$record/end"
-    elif [ "$ticks" -ge "$limit" ]; then
-      why=timeout
-    elif [ "$quiet" -ge "$silence" ]; then
-      why=link
-    fi
-  done
-  [ -e "$record/exit" ] || echo "$why" >"$record/why"
-  end_the_group true
-}
-
-others_are_left() {
-  ps -A -o pid= -o ppid= -o pgid= -o stat= >"$record/ps"
-  while read -r pid parent group state; do
-    [ "$group" = $$ ] || continue
-    [ "$pid" = $$ ] && continue
-    [ "$parent" = $$ ] && continue
-    [ "$parent" = "$watcher" ] && continue
-    case $state in Z*) continue ;; esac
-    return 0
-  done <"$record/ps"
-  return 1
-}
-
-trap : HUP INT TERM
-if ! [ $(ps -o pgid= -p $$) -eq $$ ]; then
-  echo no-group >"$record/why"
-  exit
-fi
-echo $$ >"$record/group"
-watch 3>&- 4>&- &
-watcher=$!
-/bin/sh -c "$command" >&3 2>&4 3>&- 4>&- </dev/null
-code=$?
-[ "$code" = 141 ] && sleep 1
-if [ "$code" = 141 ] && [ -s "$record/end" ]; then
-  cat "$record/end" >"$record/why"
-fi
-if [ ! -e "$record/why" ]; then
-  echo "$code" >"$record/exit"
-fi
-others_are_left && end_the_group others_are_left
-kill -KILL 0
+trap : HUP INT QUIT ABRT ALRM TERM USR1 USR2 PIPE
+[ "$(ps -o pgid= -p $$)" -eq $$ ] || exit
+echo "holder $$"
+found=$(accounts_path 3>&- 4>&- | first_path 3>&- 4>&-)
+echo starts
+PATH=${found:-$PATH} /bin/sh -c " $command" >&3 2>&4 3>&- 4>&- </dev/null
+echo "exit $?"
+exec sleep 60 >/dev/null 3>&- 4>&-

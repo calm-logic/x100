@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use x100_remote::{Address, Ssh};
 
-const IMAGE: &str = "x100-remote-sshd:1";
+const IMAGE: &str = "x100-remote-sshd:3";
 const DOCKERFILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sshd/Dockerfile");
 const FOLDER: &str = "X100_TEST_FOLDER";
 const NAME_OF_A_SOCKET: usize = "01234567-".len() + 40;
@@ -22,7 +22,17 @@ impl Server {
         build_image();
         let owned = tempfile::tempdir().unwrap();
         let folder = owned.path().to_owned();
-        let container = docker(&["run", "-d", "--rm", "--init", "-p", "127.0.0.1::22", IMAGE]);
+        let container = docker(&[
+            "run",
+            "-d",
+            "--rm",
+            "--init",
+            "-p",
+            "127.0.0.1::22",
+            "--tmpfs",
+            "/home/builder/small:size=64k,mode=1777",
+            IMAGE,
+        ]);
         let server = Server {
             container: Some(container),
             ssh: open(&folder),
@@ -33,6 +43,10 @@ impl Server {
         server.write_config();
         server.wait_until_it_listens();
         server
+    }
+
+    pub fn another_client(&self) -> Ssh {
+        open(&self.folder)
     }
 
     pub fn of_another_process() -> Server {
@@ -96,6 +110,16 @@ impl Server {
         all
     }
 
+    pub async fn until_only(&self, expected: &[String]) {
+        for _ in 0..30 {
+            if self.processes() == expected {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("these are left: {:?}", self.processes());
+    }
+
     pub async fn until_it_runs(&self, words: &str) {
         for _ in 0..100 {
             if self.processes().iter().any(|line| line == words) {
@@ -130,7 +154,7 @@ impl Server {
         published.rsplit(':').next().unwrap().to_owned()
     }
 
-    fn inside(&self, script: &str) -> String {
+    pub fn inside(&self, script: &str) -> String {
         docker(&["exec", self.id(), "/bin/sh", "-c", script])
     }
 
@@ -161,6 +185,12 @@ impl Server {
             "NoHostAuthenticationForLocalhost yes",
             "LocalForward 127.0.0.1:1 127.0.0.1:1",
             "PermitLocalCommand yes",
+            "SendEnv CARGO_*",
+            "SetEnv LEAK=yes",
+            "GSSAPIDelegateCredentials yes",
+            "SessionType none",
+            "StdinNull yes",
+            "ForkAfterAuthentication yes",
             &format!("LocalCommand touch {}/local", self.folder.display()),
         ]
         .join("\n");

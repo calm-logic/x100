@@ -1,4 +1,7 @@
+use crate::operation::OperationId;
+
 const COMMON: &str = include_str!("remote/common.sh");
+const PROCESSES: &str = include_str!("remote/processes.sh");
 const HOLD: &str = include_str!("remote/hold.sh");
 const RUN: &str = include_str!("remote/run.sh");
 
@@ -9,6 +12,7 @@ pub(crate) const CLEAN: &str = include_str!("remote/clean.sh");
 #[derive(Debug)]
 pub(crate) struct Script {
     pub(crate) nonce: String,
+    name: String,
     text: String,
 }
 
@@ -17,6 +21,7 @@ impl Script {
         let nonce = nonce();
         Self {
             text: String::from("{\n"),
+            name: "x100".to_owned(),
             nonce,
         }
         .set("id", id)
@@ -30,8 +35,9 @@ impl Script {
         self
     }
 
-    pub(crate) fn run(self) -> Self {
-        self.set("hold", HOLD).body(RUN)
+    pub(crate) fn run(mut self, operation: &OperationId) -> Self {
+        self.name = format!("'x100-remote:{operation};'");
+        self.set("hold", HOLD).body(&[PROCESSES, RUN].concat())
     }
 
     pub(crate) fn body(self, body: &str) -> Self {
@@ -49,13 +55,14 @@ impl Script {
 
     pub(crate) fn loader(&self) -> String {
         format!(
-            "exec /bin/sh -c 'eval \"$(dd ibs=1 count={} 2>/dev/null)\"'",
-            self.text.len()
+            "exec /bin/sh -c 'eval \"$(dd ibs=1 count={} 2>/dev/null)\"' {}",
+            self.text.len(),
+            self.name
         )
     }
 }
 
-fn nonce() -> String {
+pub(crate) fn nonce() -> String {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).expect("the system gives random bytes");
     bytes.iter().map(|b| format!("{b:02x}")).collect()

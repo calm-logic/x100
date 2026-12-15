@@ -1,81 +1,11 @@
 mod common;
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use common::*;
-use x100_remote::standin::Standin;
-use x100_remote::{
-    Address, Chunk, Found, Lifeline, NotRun, Outcome, RunError, Ssh, Stream, Target,
-};
-
-struct Mac {
-    standin: Standin,
-    ssh: Ssh,
-    target: Target,
-    folder: tempfile::TempDir,
-}
-
-impl Mac {
-    async fn new() -> Mac {
-        Mac::with(Lifeline::default()).await
-    }
-
-    async fn with(lifeline: Lifeline) -> Mac {
-        let folder = tempfile::tempdir().unwrap();
-        let standin = Standin::in_folder(&folder.path().join("mac"));
-        let ssh = Ssh::open(&folder.path().join("data"))
-            .unwrap()
-            .with_programs(standin.programs())
-            .with_lifeline(lifeline);
-        let address = Address {
-            host: "mini.local".parse().unwrap(),
-            user: Some("ant".parse().unwrap()),
-            port: None,
-        };
-        let target = confirmed(&ssh, address).await;
-        Mac {
-            standin,
-            ssh,
-            target,
-            folder,
-        }
-    }
-
-    fn home(&self) -> PathBuf {
-        self.standin.home()
-    }
-
-    fn pid_in(&self, name: &str) -> String {
-        let pid = fs::read_to_string(self.home().join(name)).unwrap();
-        assert!(pid.trim().parse::<u32>().is_ok(), "{name} holds {pid:?}");
-        pid.trim().to_owned()
-    }
-}
-
-impl Drop for Mac {
-    fn drop(&mut self) {
-        if !std::thread::panicking() {
-            assert_eq!(self.standin.wrong_calls(), Vec::<String>::new());
-        }
-    }
-}
-
-fn quoted(text: &str) -> String {
-    format!("'{}'", text.replace('\'', r"'\''"))
-}
-
-fn is_alive(pid: &str) -> bool {
-    let shown = std::process::Command::new("ps")
-        .args(["-o", "stat=", "-p", pid])
-        .output()
-        .unwrap();
-    let state = text_of(&shown.stdout);
-    !state.trim().is_empty() && !state.trim().starts_with('Z')
-}
-
-const LEAVES_A_CHILD: &str = "sleep 300 & echo $! >child; echo $$ >own; echo ready;";
+use x100_remote::{Chunk, Found, Lifeline, NotRun, Outcome, RunError, Ssh, Stream};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_command_gives_its_exit_code_and_its_two_outputs_alone() {
@@ -111,12 +41,12 @@ async fn output_reaches_the_sink_while_the_command_runs() {
         }
     };
     let waits = command("echo one; while [ ! -e go ]; do sleep 0.1; done; echo two");
-    let (outcome, output) = mac
+    let (ending, output) = mac
         .ssh
         .run(&mac.target, &waits, &mut sink, std::future::pending())
         .await
         .unwrap();
-    assert_eq!(outcome, Outcome::Exited(0));
+    assert_eq!(whole(ending), Outcome::Exited(0));
     assert_eq!(text_of(&output.stdout.bytes), "one\ntwo\n");
 }
 
@@ -125,7 +55,7 @@ async fn a_command_sees_the_accounts_own_surroundings_and_nothing_of_x100() {
     let mac = Mac::new().await;
     let shows = "umask; trap; env | sed 's/=.*//' | sort | tr '\\n' ' '; ls /dev/fd/ | grep -v '^[012]$' | wc -l";
     let here = std::process::Command::new("env")
-        .args(["-i", "HOME=/", "USER=x"])
+        .args(["-i", "HOME=/", "USER=x", "SHELL=/bin/sh"])
         .arg(format!("PATH={}", std::env::var("PATH").unwrap()))
         .args([
             "/bin/sh",
@@ -153,12 +83,12 @@ async fn much_output_on_both_streams_is_heard_in_full_and_kept_up_to_the_cap() {
         Stream::Stdout => heard_out += chunk.bytes.len(),
         Stream::Stderr => heard_err += chunk.bytes.len(),
     };
-    let (outcome, output) = mac
+    let (ending, output) = mac
         .ssh
         .run(&mac.target, &loud, &mut sink, std::future::pending())
         .await
         .unwrap();
-    assert_eq!(outcome, Outcome::Exited(0));
+    assert_eq!(whole(ending), Outcome::Exited(0));
     assert_eq!((heard_out, heard_err), (2 * EACH + 6, EACH));
     assert_eq!((output.stdout.bytes.len(), output.stdout.cut), (1000, true));
     assert_eq!((output.stderr.bytes.len(), output.stderr.cut), (1000, true));
@@ -208,7 +138,7 @@ async fn a_timeout_ends_the_command_and_its_background_children() {
     assert!(!is_alive(&mac.pid_in("own")));
     assert_eq!(
         mac.ssh.find(&mac.target, &slow.operation).await.unwrap(),
-        Found::Over(Outcome::TimedOut)
+        ended_as(Outcome::TimedOut)
     );
 }
 
@@ -216,7 +146,7 @@ async fn a_timeout_ends_the_command_and_its_background_children() {
 async fn a_stop_asks_with_term_and_after_five_seconds_kills() {
     let mac = Mac::new().await;
     let stubborn = command(
-        "trap 'date +%s >asked' TERM; echo $$ >own; echo ready; while :; do sleep 0.2; date +%s >last; done",
+        "trap 'date +%s >asked' TERM; echo $$ >own; echo ready; while :; do sleep 0.2; date +%s >>last; done",
     );
     let (outcome, _) = run_until_heard(&mac.ssh, &mac.target, &stubborn, "ready")
         .await
@@ -224,7 +154,8 @@ async fn a_stop_asks_with_term_and_after_five_seconds_kills() {
     assert_eq!(outcome, Outcome::Stopped);
     assert!(!is_alive(&mac.pid_in("own")));
     let asked: u64 = mac.pid_in("asked").parse().unwrap();
-    let last: u64 = mac.pid_in("last").parse().unwrap();
+    let last = fs::read_to_string(mac.home().join("last")).unwrap();
+    let last: u64 = last.lines().last().unwrap().parse().unwrap();
     assert!((4..=8).contains(&(last - asked)), "{}", last - asked);
 }
 
@@ -235,7 +166,7 @@ async fn a_dropped_link_ends_the_group_and_is_found_out_later() {
     drop_once_heard(&mac.ssh, &mac.target, &long, "ready").await;
     assert_eq!(
         over(&mac.ssh, &mac.target, &long.operation).await,
-        Found::Over(Outcome::LinkDropped)
+        ended_as(Outcome::LinkDropped)
     );
     assert!(!is_alive(&mac.pid_in("child")));
     assert!(!is_alive(&mac.pid_in("own")));
@@ -279,23 +210,6 @@ async fn a_command_that_ends_takes_its_background_children_with_it() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_process_that_left_the_group_with_the_output_open_holds_nothing_up() {
-    let mac = Mac::new().await;
-    let escapes = command(
-        "perl -e 'setpgrp(0, 0); exec \"sleep\", \"20\"' & echo $! >child; sleep 0.5; echo done",
-    );
-    let started = Instant::now();
-    let (outcome, output) = run(&mac.ssh, &mac.target, &escapes).await.unwrap();
-    assert_eq!(outcome, Outcome::Exited(0));
-    assert_eq!(text_of(&output.stdout.bytes), "done\n");
-    assert!(started.elapsed() < Duration::from_secs(15));
-    let child = mac.pid_in("child");
-    assert!(is_alive(&child));
-    let killed = std::process::Command::new("kill").arg(&child).status();
-    assert!(killed.unwrap().success());
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_command_that_signals_its_own_group_is_still_recorded() {
     let mac = Mac::new().await;
     let (outcome, _) = run(&mac.ssh, &mac.target, &command("kill 0; sleep 300"))
@@ -305,7 +219,7 @@ async fn a_command_that_signals_its_own_group_is_still_recorded() {
     let (outcome, _) = run(&mac.ssh, &mac.target, &command("kill -9 0; sleep 300"))
         .await
         .unwrap();
-    assert_eq!(outcome, Outcome::Exited(137));
+    assert_eq!(outcome, Outcome::Unwatched);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -313,24 +227,25 @@ async fn a_command_that_kills_its_holder_leaves_nothing_behind() {
     let mac = Mac::new().await;
     let kills = command(&format!("{LEAVES_A_CHILD} kill -9 $PPID; sleep 300"));
     let (outcome, _) = run(&mac.ssh, &mac.target, &kills).await.unwrap();
-    assert_eq!(outcome, Outcome::Exited(137));
+    assert_eq!(outcome, Outcome::Unwatched);
     assert!(!is_alive(&mac.pid_in("child")));
     assert!(!is_alive(&mac.pid_in("own")));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_command_that_removes_its_record_is_still_ended() {
+async fn a_command_that_removes_its_record_is_still_ended_and_found() {
     let mac = Mac::new().await;
     let mut removes = command(&format!("{LEAVES_A_CHILD} rm -rf .x100-remote; sleep 300"));
     removes.limit = Duration::from_secs(2);
-    let ended = run(&mac.ssh, &mac.target, &removes);
-    let ended = tokio::time::timeout(Duration::from_secs(20), ended).await;
-    let left = [mac.pid_in("child"), mac.pid_in("own")].map(|pid| is_alive(&pid));
-    assert_eq!(left, [false, false]);
-    let Ok(Err(RunError::Lost { said, .. })) = ended else {
-        panic!("nothing says how it ended: {ended:?}");
-    };
-    assert!(said.contains("no record"), "{said}");
+    let (outcome, _) = run(&mac.ssh, &mac.target, &removes).await.unwrap();
+    assert_eq!(outcome, Outcome::TimedOut);
+    for pid in ["child", "own"] {
+        assert!(!is_alive(&mac.pid_in(pid)), "{pid}");
+    }
+    assert_eq!(
+        mac.ssh.find(&mac.target, &removes.operation).await.unwrap(),
+        ended_as(Outcome::TimedOut)
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -343,7 +258,7 @@ async fn an_operation_is_never_started_twice() {
     );
     assert_eq!(
         run(&mac.ssh, &mac.target, &once).await.unwrap_err(),
-        RunError::NotRun(NotRun::AlreadyStarted)
+        RunError::AlreadyStarted
     );
     assert_eq!(
         fs::read_to_string(mac.home().join("runs")).unwrap(),
@@ -373,12 +288,12 @@ async fn a_run_is_found_running_then_ended_from_another_call() {
     };
     let (first, (found, ended)) = tokio::join!(first, second);
     assert_eq!(found, Found::Running);
-    assert_eq!(ended, Found::Over(Outcome::Stopped));
+    assert_eq!(ended, ended_as(Outcome::Stopped));
     assert_eq!(first.unwrap().0, Outcome::Stopped);
     assert!(!is_alive(&mac.pid_in("child")));
     assert_eq!(
         mac.ssh.end(&mac.target, &long.operation).await.unwrap(),
-        Found::Over(Outcome::Stopped)
+        ended_as(Outcome::Stopped)
     );
 }
 
@@ -424,8 +339,8 @@ async fn records_older_than_a_week_are_removed_unless_they_still_run() {
     let running = command("echo ready; while [ ! -e cleaned ]; do sleep 0.1; done");
     let first = run(&mac.ssh, &mac.target, &running);
     let second = async {
-        let group = records.join(running.operation.as_str()).join("beat");
-        while !group.exists() {
+        let record = records.join(running.operation.as_str());
+        while !record.exists() {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         aged(running.operation.as_str(), 8);
@@ -438,4 +353,12 @@ async fn records_older_than_a_week_are_removed_unless_they_still_run() {
     assert_eq!(first.unwrap().0, Outcome::Exited(0));
     assert!(!records.join(old.operation.as_str()).exists());
     assert!(records.join(young.operation.as_str()).exists());
+}
+
+#[test]
+fn unknown_is_not_told_as_never_ran() {
+    let words = Found::Unknown.to_string();
+    assert!(words.contains("may have run"), "{words}");
+    let refused = RunError::AlreadyStarted.to_string();
+    assert!(!refused.contains("did not run"), "{refused}");
 }

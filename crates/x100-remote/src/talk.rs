@@ -28,6 +28,7 @@ pub(crate) struct Heard {
     pub(crate) word: Option<String>,
     pub(crate) output: Output,
     pub(crate) noise: String,
+    pub(crate) ssh_said: String,
     pub(crate) exit: Option<i32>,
     pub(crate) late: bool,
 }
@@ -134,6 +135,7 @@ pub(crate) async fn talk(
         started: out.scanner.part != Part::Before,
         word: (out.scanner.part == Part::After).then_some(out.scanner.word),
         noise: text(err.noise.finish()),
+        ssh_said: String::new(),
         output: Output {
             stdout: out.kept.finish(),
             stderr: err.kept.finish(),

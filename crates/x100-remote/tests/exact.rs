@@ -64,3 +64,78 @@ proptest! {
         });
     }
 }
+
+fn command_that_may_start_like_an_option() -> impl Strategy<Value = String> {
+    let start = prop_oneof![
+        Just("-"),
+        Just("--"),
+        Just("+"),
+        Just("-c"),
+        Just("-x"),
+        Just("+e"),
+        Just("-o"),
+        Just("-s"),
+        Just("")
+    ];
+    let piece = prop_oneof![
+        Just(" "),
+        Just("\n"),
+        Just("; "),
+        Just(" | cat"),
+        Just(" || "),
+        Just("echo hi"),
+        Just("echo -n 'a  b'"),
+        Just("\"$(echo sub)\""),
+        Just("c"),
+        Just("-"),
+        Just("# note"),
+        Just("false"),
+        Just("exit 3"),
+        Just("'"),
+        Just("\\"),
+        Just("é")
+    ];
+    (start, proptest::collection::vec(piece, 0..6))
+        .prop_map(|(start, pieces)| format!("{start}{}", pieces.concat()))
+        .prop_filter("a command is not empty", |text| !text.is_empty())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 64, ..ProptestConfig::default() })]
+
+    #[test]
+    fn a_command_does_what_a_script_of_the_same_text_does(text in command_that_may_start_like_an_option()) {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let mac = Mac::new().await;
+            let script = mac.folder.path().join("script");
+            fs::write(&script, &text).unwrap();
+            let expected = std::process::Command::new("/bin/sh")
+                .arg(&script)
+                .stdin(std::process::Stdio::null())
+                .output()
+                .unwrap();
+            let (outcome, output) = run(&mac.ssh, &mac.target, &command(&text)).await.unwrap();
+            assert_eq!(text_of(&output.stdout.bytes), text_of(&expected.stdout));
+            let Outcome::Exited(code) = outcome else {
+                panic!("{outcome:?}");
+            };
+            let the_shells_own_error = expected.status.code() == Some(2);
+            if the_shells_own_error {
+                assert_ne!(code, 0);
+            } else {
+                assert_eq!(Some(i32::from(code)), expected.status.code());
+            }
+        });
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_command_that_starts_like_an_option_is_a_command() {
+    let mac = Mac::new().await;
+    for text in ["-x echo no", "+x echo no", "-c 'echo no'", "--", "-"] {
+        let (outcome, output) = run(&mac.ssh, &mac.target, &command(text)).await.unwrap();
+        assert_eq!(outcome, Outcome::Exited(127), "{text}");
+        assert_eq!(text_of(&output.stdout.bytes), "", "{text}");
+    }
+}
