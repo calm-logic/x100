@@ -493,8 +493,8 @@ fn alt_arrows_move_and_alt_y_and_alt_n_decide_the_approval_on_screen() {
     o.shows(2, 3);
 
     o.vcx.executor().advance_clock(SECOND);
-    o.vcx.simulate_keystrokes("alt-y");
-    o.vcx.simulate_keystrokes("alt-n");
+    press(&mut o.vcx, "alt-y");
+    press(&mut o.vcx, "alt-n");
     pump(&mut o.vcx);
     assert_eq!(
         o.state().held_actions().count(),
