@@ -5180,10 +5180,10 @@ lost connection or a timeout is "Not confirmed".
 
 A press belongs to the card it began on. The dock's elements are keyed by its item, so a button held down while the card
 changes presses nothing, the second press of a double click is dropped, and a digit is taken only from the message
-input, and after `DECIDE_AFTER` on a card that came by itself. `ChatView` sees every key first and calls it `Fresh`
-or `Repeated`, and only a fresh one decides or chooses. gpui marks repeats on macOS, Windows and Wayland but not on X11,
-where it drops the releases between them, so `HeldKey` also remembers the last key until it is released or
-another is pressed. A release that went elsewhere costs one press that does nothing. In the thread, `say_each_answer_once` drops the
+input, and after `DECIDE_AFTER` on a card that came by itself. The window tracks each decision key across projects and focus changes. Only a fresh press can
+decide or choose. GPUI marks repeats on macOS, Windows and Wayland. On X11 it can deliver a synthetic release and
+press in separate batches. A release must last 50 ms before the window accepts another press of that key.
+A release that went elsewhere costs one press that does nothing. In the thread, `say_each_answer_once` drops the
 choices of an answered question and the stored `free-form:` prefix from what is drawn, unless the answer is exactly one of
 the question's labels. `question_answered` finds the question named over the builder's answer.
 

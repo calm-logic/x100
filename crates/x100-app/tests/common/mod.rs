@@ -689,10 +689,15 @@ pub fn bounds(vcx: &mut VisualTestContext, selector: &'static str) -> Option<Bou
     vcx.debug_bounds(selector)
 }
 
-pub fn let_go(vcx: &mut VisualTestContext, key: &'static str) {
+fn key_up(vcx: &mut VisualTestContext, key: &'static str) {
     vcx.simulate_event(KeyUpEvent {
         keystroke: Keystroke::parse(key).unwrap(),
     });
+}
+
+pub fn let_go(vcx: &mut VisualTestContext, key: &'static str) {
+    key_up(vcx, key);
+    vcx.executor().advance_clock(Duration::from_millis(80));
 }
 
 pub fn press(vcx: &mut VisualTestContext, key: &'static str) {
@@ -715,6 +720,8 @@ pub fn keep_holding(vcx: &mut VisualTestContext, key: &'static str) {
             .advance_clock(x100_app::dock::DECIDE_AFTER * 2);
         vcx.simulate_keystrokes(key);
         repeat_marked_as_held(vcx, key);
+        key_up(vcx, key);
+        vcx.simulate_keystrokes(key);
         pump(vcx);
         std::thread::sleep(Duration::from_millis(200));
         pump(vcx);

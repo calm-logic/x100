@@ -1,5 +1,5 @@
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::zoom::px;
@@ -89,7 +89,7 @@ pub struct Shell {
     body_bounds: Rc<RefCell<Bounds<Pixels>>>,
     title: String,
     focused_modal: Option<EntityId>,
-    held: HashSet<String>,
+    held: HashMap<String, Option<gpui::Task<()>>>,
     _subscription: Subscription,
     _project_opened: Subscription,
 }
@@ -167,7 +167,7 @@ impl Shell {
             body_bounds: Rc::new(RefCell::new(Bounds::default())),
             title: String::new(),
             focused_modal: None,
-            held: HashSet::new(),
+            held: HashMap::new(),
             _subscription: subscription,
             _project_opened: project_opened,
         }
@@ -640,9 +640,7 @@ impl Render for Shell {
                 .text_color(theme::text())
                 .font_family(theme::FONT)
                 .capture_key_down(cx.listener(Self::key_down))
-                .capture_key_up(cx.listener(|this, e: &KeyUpEvent, _, _| {
-                    this.held.remove(&e.keystroke.key);
-                }))
+                .capture_key_up(cx.listener(Self::key_up))
                 .when_some(down, |d, down| {
                     d.child(
                         div()
@@ -719,12 +717,26 @@ impl Shell {
         }
     }
 
+    fn key_up(&mut self, e: &KeyUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(release) = self.held.get_mut(&e.keystroke.key) else {
+            return;
+        };
+        let key = e.keystroke.key.clone();
+        let quiet = cx
+            .background_executor()
+            .timer(std::time::Duration::from_millis(50));
+        *release = Some(cx.spawn(async move |this, cx| {
+            quiet.await;
+            let _ = this.update(cx, |s, _| s.held.remove(&key));
+        }));
+    }
+
     fn key_down(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = e.keystroke.key.as_str();
         if !matches!(key, "y" | "n" | "up" | "down") && key.parse::<usize>().is_err() {
             return;
         }
-        let fresh = self.held.insert(key.to_owned()) && !e.is_held;
+        let fresh = self.held.insert(key.to_owned(), None).is_none() && !e.is_held;
         if self.focused_modal.is_some() || !self.lead_focus.contains_focused(window, cx) {
             return;
         }
