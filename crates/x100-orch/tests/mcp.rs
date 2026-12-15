@@ -3,12 +3,13 @@ mod common;
 use common::mcp::{Answer, Client, PROTOCOL};
 use common::*;
 use serde_json::{Value, json};
-use x100_core::action::Request;
+use x100_core::action::{AskMeAbout, Request};
 use x100_core::environment::{Environment, EnvironmentKind, EnvironmentPurpose, EnvironmentStatus};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, EnvironmentId, MachineId, RunId, TaskId};
 use x100_core::party::Actor;
+use x100_core::project::SettingChange;
 use x100_core::run::Lease;
 use x100_core::tool::ToolCall;
 use x100_harness::ToolEndpoint;
@@ -522,4 +523,21 @@ async fn only_a_project_with_a_machine_environment_lists_the_remote_tools() {
         remote().await,
         ["remote_run", "remote_status", "remote_stop"]
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_project_setting_changes_only_between_two_steps_of_its_writer() {
+    let (w, _) = world("Two at once").await;
+    let level = || w.state().project().unwrap().settings.ask_me_about;
+    let before = level();
+    assert_ne!(before, AskMeAbout::EveryDecision);
+    let release = w.orch.hold_writer(w.project).await;
+    let change = SettingChange::AskMeAbout(AskMeAbout::EveryDecision);
+    let mut changing = std::pin::pin!(w.orch.change_setting(w.project, w.store.clone(), change));
+    let early = tokio::time::timeout(std::time::Duration::from_millis(300), &mut changing).await;
+    assert!(early.is_err(), "the setting changed during a step");
+    assert_eq!(level(), before);
+    drop(release);
+    changing.await.unwrap();
+    assert_eq!(level(), AskMeAbout::EveryDecision);
 }
