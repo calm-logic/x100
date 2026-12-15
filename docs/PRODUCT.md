@@ -359,6 +359,10 @@ Each item is tagged:
   window closes. Selecting a node opens that run's thread beside the tree, under a single line that names the run,
   links its task, and gives its model and state. There are no Skills or Events panes. The run's raw terminal is
   offered only for a run that has one. The Tasks tab is unchanged, and a task's row still opens its run's thread.
+- **v1 (UI3)** A run's message draft and destination stay together when switching tabs or closing the run.
+  A message to the run's task goes to the task named by that run, including an earlier run. A send in progress
+  can finish after the run closes. A successful send clears the draft and preserves edits made during the send.
+  A failed send leaves the draft and its destination available for retry.
 - **v1** **decided (owner, 2026-12-10)** Opening a run from the lead's chat (a subagent's row, a delegation's row
   or a link) shows it in a side panel beside the chat, which another opening replaces. The panel goes back
   through the runs and tasks it showed, closes, and moves its run into the Agents tab. **proposed (K6b)** The
@@ -682,6 +686,10 @@ Each item is tagged:
     now sit, it lands on the approval given, and its task's thread says main had moved and by how many commits;
     when it carries another change, it lands nothing and waits for review again, in the dock, the review and the
     chat's card ("waits for your review again: main moved"), with its new diff.
+  - **v1 (UI3)** Approval and line comments are available after the app reads a diff for the current candidate.
+    A new candidate clears the selected line and its comment draft. If the diff fails to load, the builder can
+    read it again. The review opens resolvable paths in the file viewer, full check logs as files, and recordings
+    in the lightbox.
   - **decided (owner, 2026-11-28; R7 round 4)** A line longer than the pane wraps under itself, in the
     app and the terminal interface, so its end can be read and any of its rows comments on it. A line past twelve
     rows, such as a minified bundle nobody marked generated, shows those twelve and a row that shows the rest.
@@ -857,8 +865,8 @@ unknown outcome and the builder checks what happened upstream before another wri
     are checked one after another, and two checks run at a time on the machine; a check that holds a landing
     says since when on its task.
   - **proposed (R12, for the owner to confirm)** The whole of what a check printed, up to 64 MiB, is one of the
-    project's files, named under the check in Review and opened in Files, since its end alone can lose the name of
-    a test that failed early.
+    project's files. Select its name under the check in Review to open the full log in a file tab, where a test
+    that failed early can still be found.
 - **proposed (2026-12-01)** After a merge into main: a command x100 runs once its merges into main have
   stopped for a while (five minutes unless the builder sets another), such as a fresh local build, a preview or
   a deploy. Only the builder sets it, and only the builder can run it by hand; no agent can set, change or start

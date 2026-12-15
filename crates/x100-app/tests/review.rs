@@ -106,7 +106,7 @@ fn a_long_line_wraps_inside_the_pane_and_a_line_of_thousands_shows_all_on_reques
     }
     let last = leak(format!("review-line-site.html-10-row-{}", rows.len() - 1));
     click(&mut vcx, last);
-    assert_eq!(vcx.read(|cx| view.read(cx).picked().cloned()), Some(key));
+    assert_eq!(vcx.read(|cx| view.read(cx).picked()), Some(key));
 
     let bundle = line(&view, &vcx, "vendor.js", 1);
     assert!(bundle.len() > 3_000 && bundle.ends_with("899,900];"));

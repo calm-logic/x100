@@ -3487,8 +3487,8 @@ and the same append adds `FileAdded` with a `text/plain` file `check-<run>-<comm
 credited to the agent whose work was checked (`Party::Agent`), so the builder's comment on a line of it reaches
 that agent as a comment on its recording does: `Party` has no daemon, and widening it would let a daemon be a
 task's delegator. A pass reused for the same files names the earlier run's file. A run the log does not take
-leaves no bytes behind unless another file holds the same. Review names the file under the check, in the app and
-the terminal interface, and it opens in Files. A check that could not start has no log.
+leaves no bytes behind unless another file holds the same. Review names the file under the check in both
+clients. In the app, selecting its name opens the log in a file tab. A check that could not start has no log.
 
 **The rules in `AGENTS.md` reach the agents.** No harness reads an instruction file of its own: Claude Code runs with
 `CLAUDE_CODE_DISABLE_CLAUDE_MDS` and Codex with `project_doc_max_bytes = 0`, so that nothing of the builder's own

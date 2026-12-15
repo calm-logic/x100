@@ -511,40 +511,6 @@ fn a_path_in_a_tasks_comment_becomes_a_link_when_its_file_lands() {
 }
 
 #[test]
-fn a_message_aimed_at_a_task_the_agent_left_is_steering_not_lost() {
-    let mut o = settled();
-    let (agent, task) = product(&o);
-    let other = o
-        .state()
-        .tasks()
-        .map(|t| t.task.id)
-        .find(|t| *t != task)
-        .expect("another task");
-    o.open_agent(agent);
-    let team = o.agents();
-    let run = o.vcx.read(|cx| team.read(cx).run().cloned()).unwrap();
-    run.update(&mut o.vcx, |r, cx| r.aim_at_task(Some(other), cx));
-    type_and_send(&mut o, "Is the audience named?");
-    let (client, project) = (o.client.clone(), o.project);
-    pump_until(&mut o.vcx, "the message reached the agent", |_| {
-        client.project(project).unwrap().messages().any(|m| {
-            m.message.body == "Is the audience named?"
-                && m.message.route == Route::BuilderToAgent { to: agent }
-        })
-    });
-    assert_eq!(
-        o.vcx
-            .read(|cx| team.read(cx).run().unwrap().read(cx).task_target()),
-        None
-    );
-    assert_eq!(
-        o.vcx
-            .read(|cx| team.read(cx).run().unwrap().read(cx).draft(cx)),
-        ""
-    );
-}
-
-#[test]
 fn a_tasks_run_opens_in_its_own_tab_and_keeps_that_run_as_it_is_scrolled() {
     let mut o = settled();
     let p = o.state();

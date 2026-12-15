@@ -3,8 +3,8 @@ use std::collections::HashMap;
 use crate::zoom::px;
 use gpui::{Context, Entity, EventEmitter, Focusable, Subscription, Window, div, prelude::*};
 use x100_client::Change;
-use x100_core::fold::{ProjectPart, ProjectState};
-use x100_core::id::{AgentId, ProjectId, TaskId};
+use x100_core::fold::ProjectPart;
+use x100_core::id::{AgentId, ProjectId, RunId, TaskId};
 use x100_core::thread::ThreadKey;
 
 use super::{Dismiss, Host, ThreadPane};
@@ -15,22 +15,21 @@ use crate::tabs::Open;
 use crate::widgets;
 
 #[derive(Default)]
-pub struct Drafts(HashMap<AgentId, String>);
+pub struct Drafts(HashMap<RunId, Draft>);
+
+#[derive(Default)]
+struct Draft {
+    text: String,
+    target: Option<TaskId>,
+    revision: u64,
+    sending: Option<Outcome>,
+}
 
 impl Drafts {
-    pub fn of(&self, agent: AgentId) -> &str {
-        self.0.get(&agent).map_or("", String::as_str)
-    }
-
-    fn keep(&mut self, agent: AgentId, text: String, cx: &mut Context<Self>) {
-        if self.of(agent) == text {
-            return;
-        }
-        if text.is_empty() {
-            self.0.remove(&agent);
-        } else {
-            self.0.insert(agent, text);
-        }
+    fn edit(&mut self, run: RunId, cx: &mut Context<Self>, edit: impl FnOnce(&mut Draft)) {
+        let draft = self.0.get_mut(&run).expect("an open run's draft");
+        edit(draft);
+        draft.revision += 1;
         cx.notify();
     }
 }
@@ -38,12 +37,10 @@ impl Drafts {
 pub struct RunView {
     session: Entity<Session>,
     project: ProjectId,
-    agent: AgentId,
+    key: ThreadKey,
     pane: Entity<ThreadPane>,
     drafts: Entity<Drafts>,
     input: Entity<TextInput>,
-    sending: Option<Outcome>,
-    task_target: Option<TaskId>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -59,11 +56,14 @@ impl RunView {
         drafts: Entity<Drafts>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let agent = key.agent;
-        let pane = cx.new(|cx| ThreadPane::run(session.clone(), project, key, host, cx));
+        let run = key.run;
+        let pane = cx.new(|cx| ThreadPane::run(session.clone(), project, key.clone(), host, cx));
+        drafts.update(cx, |drafts, _| {
+            drafts.0.entry(run).or_default();
+        });
         let input = cx.new(|cx| {
             let mut input = TextInput::new("Message this agent", true, cx);
-            let draft = drafts.read(cx).of(agent).to_owned();
+            let draft = drafts.read(cx).0[&run].text.clone();
             input.set_text(draft, cx);
             input
         });
@@ -74,15 +74,18 @@ impl RunView {
                 InputEvent::Submit => this.send(cx),
                 InputEvent::Changed => {
                     let text = input.read(cx).text().to_owned();
-                    this.drafts.update(cx, |d, cx| d.keep(agent, text, cx));
+                    this.drafts.update(cx, |d, cx| {
+                        d.edit(run, cx, |draft| draft.text = text);
+                    });
                 }
                 InputEvent::Blur => {}
             }),
             cx.observe(&drafts, move |this, drafts, cx| {
-                let text = drafts.read(cx).of(agent).to_owned();
+                let text = drafts.read(cx).0[&run].text.clone();
                 if this.input.read(cx).text() != text {
                     this.input.update(cx, |i, cx| i.set_text(text, cx));
                 }
+                cx.notify();
             }),
             cx.subscribe(&session, |this, _, event, cx| {
                 if let SessionEvent::Changed(change) = event {
@@ -93,12 +96,10 @@ impl RunView {
         Self {
             session,
             project,
-            agent,
+            key,
             pane,
             drafts,
             input,
-            sending: None,
-            task_target: None,
             _subscriptions: subscriptions,
         }
     }
@@ -108,7 +109,7 @@ impl RunView {
     }
 
     pub fn agent(&self) -> AgentId {
-        self.agent
+        self.key.agent
     }
 
     pub fn draft(&self, cx: &gpui::App) -> String {
@@ -123,20 +124,14 @@ impl RunView {
         self.has_focus(window, cx) && !self.draft(cx).is_empty()
     }
 
-    pub fn task_target(&self) -> Option<TaskId> {
-        self.task_target
-    }
-
-    pub fn aim_at_task(&mut self, task: Option<TaskId>, cx: &mut Context<Self>) {
-        self.task_target = task;
-        cx.notify();
-    }
-
-    fn current_task(&self, cx: &gpui::App) -> Option<TaskId> {
-        let current = |p: &ProjectState| p.current_task(self.agent).map(|r| r.task.id);
+    fn task(&self, cx: &gpui::App) -> Option<TaskId> {
         self.session
             .read(cx)
-            .project(self.project, |p, _| current(p))
+            .project(self.project, |p, _| {
+                let run = &p.run(self.key.run)?.run;
+                let task = run.task?;
+                (run.agent == self.key.agent && p.task(task).is_some()).then_some(task)
+            })
             .flatten()
     }
 
@@ -148,65 +143,73 @@ impl RunView {
             Change::Reset => true,
             _ => false,
         };
-        if !ours {
-            return;
+        if ours {
+            cx.notify();
         }
-        let current = self.current_task(cx);
-        self.task_target = self.task_target.filter(|t| Some(*t) == current);
-        cx.notify();
     }
 
     fn send(&mut self, cx: &mut Context<Self>) {
-        let body = self.draft(cx);
-        if body.trim().is_empty() || self.sending == Some(Outcome::Working) {
+        let run = self.key.run;
+        let draft = &self.drafts.read(cx).0[&run];
+        if draft.text.trim().is_empty() || draft.sending == Some(Outcome::Working) {
             return;
         }
-        let (project, agent) = (self.project, self.agent);
+        let (target, revision) = (draft.target, draft.revision);
+        if target.is_some() && target != self.task(cx) {
+            return;
+        }
+        let body = draft.text.clone();
+        let (project, agent) = (self.project, self.key.agent);
         let client = self.session.read(cx).client().clone();
-        let current = self.current_task(cx);
-        self.task_target = self.task_target.filter(|t| Some(*t) == current);
-        let target = self.task_target;
-        let sent = body.clone();
-        let drafts = self.drafts.clone();
-        self.sending = Some(Outcome::Working);
-        notice::run(
-            cx,
-            async move {
-                let Some(task) = target else {
-                    return client.steer(project, agent, body, vec![]).await;
-                };
-                client
-                    .comment(project, x100_core::comment::Target::Task(task), body, None)
-                    .await
-                    .map(drop)
-            },
-            move |this, result, cx| {
-                if result.is_ok() && drafts.read(cx).of(agent) == sent {
-                    drafts.update(cx, |d, cx| d.keep(agent, String::new(), cx));
-                }
-                this.sending = result.err();
-                cx.notify();
-            },
-        );
-        cx.notify();
+        self.drafts.update(cx, |drafts, cx| {
+            drafts.0.get_mut(&run).unwrap().sending = Some(Outcome::Working);
+            cx.notify();
+            notice::run(
+                cx,
+                async move {
+                    match target {
+                        Some(task) => client
+                            .comment(project, x100_core::comment::Target::Task(task), body, None)
+                            .await
+                            .map(drop),
+                        None => client.steer(project, agent, body, vec![]).await,
+                    }
+                },
+                move |drafts, result, cx| {
+                    let draft = drafts.0.get_mut(&run).unwrap();
+                    if result.is_ok() && draft.revision == revision {
+                        draft.text.clear();
+                    }
+                    draft.sending = result.err();
+                    cx.notify();
+                },
+            );
+        });
     }
 }
 
 impl Render for RunView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let target = self.current_task(cx).map(|task| {
+        let run = self.key.run;
+        let draft = &self.drafts.read(cx).0[&run];
+        let sending = draft.sending.clone();
+        let task_target = draft.target;
+        let target = task_target.or_else(|| self.task(cx)).map(|task| {
             widgets::clickable("message-target")
                 .debug_selector(|| "message-target".into())
                 .px(px(16.))
                 .py(px(4.))
-                .child(if self.task_target == Some(task) {
-                    "To current task \u{25be}"
+                .child(if task_target == Some(task) {
+                    "To this run's task \u{25be}"
                 } else {
                     "To agent \u{25be}"
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    let next = (this.task_target != Some(task)).then_some(task);
-                    this.aim_at_task(next, cx);
+                    this.drafts.update(cx, |d, cx| {
+                        d.edit(run, cx, |draft| {
+                            draft.target = (draft.target != Some(task)).then_some(task);
+                        });
+                    });
                 }))
         });
         div()
@@ -217,7 +220,7 @@ impl Render for RunView {
             .children(target)
             .child(crate::thread::composer(
                 &self.input,
-                self.sending.as_ref(),
+                sending.as_ref(),
                 "Send",
                 cx.listener(|this, _, _, cx| this.send(cx)),
             ))
