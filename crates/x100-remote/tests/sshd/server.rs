@@ -51,7 +51,6 @@ impl Server {
             .env(FOLDER, &self.folder)
             .env("X100_TEST_OPERATION", operation)
             .env("X100_TEST_COMMAND", command)
-            .stdout(Stdio::null())
             .spawn()
             .unwrap()
     }

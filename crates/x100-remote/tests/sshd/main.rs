@@ -39,6 +39,7 @@ on_a_server!(
     awkward_commands_and_directories_arrive_exactly,
     the_owners_config_cannot_weaken_a_call,
     a_machine_behind_another_is_not_scanned,
+    a_machine_that_turns_callers_away_for_a_while_says_so,
 );
 
 async fn the_remote_side_is_as_close_to_a_mac_as_linux_gets(server: Server) {
@@ -55,6 +56,7 @@ async fn an_unconfirmed_key_is_refused_and_a_confirmed_one_works(server: Server)
     let address = server.address("box");
     let offered = server.ssh.scan(&address).await.unwrap();
     assert!(offered.len() > 1, "{offered:?}");
+    assert_eq!(offered[0].algorithm, "ssh-ed25519");
     let own = server.own_fingerprints();
     for key in &offered {
         assert!(own.contains(&key.fingerprint()), "{key:?}");
@@ -264,4 +266,15 @@ async fn the_owners_config_cannot_weaken_a_call(server: Server) {
 async fn a_machine_behind_another_is_not_scanned(server: Server) {
     let scanned = server.ssh.scan(&server.address("jumped")).await;
     assert_eq!(scanned, Err(KeyError::BehindAnother));
+}
+
+async fn a_machine_that_turns_callers_away_for_a_while_says_so(server: Server) {
+    for _ in 0..12 {
+        let Err(refused) = server.ssh.scan(&server.address("box")).await else {
+            continue;
+        };
+        assert_eq!(refused, Unreachable::TurnedAway.into());
+        return;
+    }
+    panic!("twelve scans in a row were all answered");
 }

@@ -70,10 +70,13 @@ pub(crate) fn short_digest(bytes: &[u8]) -> String {
 }
 
 pub(crate) fn from_keyscan(said: &str) -> Vec<PublicKey> {
-    said.lines()
+    let mut keys: Vec<PublicKey> = said
+        .lines()
         .filter(|line| !line.starts_with('#'))
         .filter_map(|line| PublicKey::from_words(line.split_ascii_whitespace().skip(1)))
-        .collect()
+        .collect();
+    keys.sort_by_key(|key| (key.algorithm != "ssh-ed25519", key.algorithm.clone()));
+    keys
 }
 
 #[derive(Debug)]
@@ -141,4 +144,28 @@ fn is_for(line: &str, name: &str) -> bool {
 
 fn private(options: &mut OpenOptions) -> &mut OpenOptions {
     options.write(true).mode(0o600)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_come_in_one_order_whatever_order_they_were_scanned_in() {
+        let lines = [
+            "h ssh-rsa AAAA",
+            "# h:22 SSH-2.0-x",
+            "h ssh-ed25519 AAAB",
+            "h ecdsa-sha2-nistp256 AAAC",
+            "h broken !",
+        ];
+        let reversed: Vec<&str> = lines.iter().rev().copied().collect();
+        let keys = from_keyscan(&lines.join("\n"));
+        assert_eq!(keys, from_keyscan(&reversed.join("\n")));
+        let algorithms: Vec<&str> = keys.iter().map(|key| key.algorithm.as_str()).collect();
+        assert_eq!(
+            algorithms,
+            ["ssh-ed25519", "ecdsa-sha2-nistp256", "ssh-rsa"]
+        );
+    }
 }

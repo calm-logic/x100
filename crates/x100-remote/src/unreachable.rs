@@ -33,6 +33,11 @@ pub enum Unreachable {
          account's login shell and its startup files."
     )]
     ShellBroken,
+    #[error(
+        "The machine answered and closed the connection at once. It does that for a while after several attempts in a \
+         row: wait a minute, then try again."
+    )]
+    TurnedAway,
     #[error("ssh could not connect: {said}")]
     Ssh { said: String },
 }
@@ -71,6 +76,9 @@ impl Unreachable {
             || while_connecting("Host is down")
         {
             return Unreachable::NoRoute;
+        }
+        if any(&["kex_exchange_identification", "Not allowed at this time"]) {
+            return Unreachable::TurnedAway;
         }
         Unreachable::Ssh {
             said: last_line(said).to_owned(),
@@ -133,6 +141,10 @@ mod tests {
             (
                 "No RSA host key is known for mini and you have requested strict checking.\nHost key verification failed.",
                 HostKeyChanged,
+            ),
+            (
+                "kex_exchange_identification: Connection closed by remote host",
+                TurnedAway,
             ),
             (
                 "Read from remote host mini: Connection timed out",

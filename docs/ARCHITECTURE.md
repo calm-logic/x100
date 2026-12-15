@@ -3914,13 +3914,16 @@ What the owner decided:
 
 ### Host keys
 
-- `scan` asks `ssh-keyscan` for a host's keys and gives back their fingerprints. It trusts none. `confirm` scans again
-  and writes only the key whose fingerprint the caller names. `forget` removes it and closes its connections.
+- `scan` asks `ssh-keyscan` for a host's keys and gives back their fingerprints, `ssh-ed25519` first. It trusts none.
+  `confirm` scans again and writes only the key whose fingerprint the caller names. `forget` removes it and closes its
+  connections.
 - Keys are listed under a name x100 chooses, given to `ssh` as `HostKeyAlias`, so an address that changes in the owner's
   config does not change which key is expected.
 - Before every call the key on the list must be the one in the target, or the call is refused as unknown. The control
   socket's name holds a hash of the key, so a connection made under an older key is never reused.
 - A host key that is not the confirmed one is `HostKeyChanged`, also when the machine offers another kind of key.
+- OpenSSH 9.8 and later turns a caller away for some seconds after about five scans in a row. That is `TurnedAway`,
+  which says to wait, so a client must not scan in a loop.
 - A machine that the owner's config reaches through another one (`ProxyJump`) cannot be scanned. The connection to that
   other one is made by `ssh` itself under the owner's config and known hosts.
 
