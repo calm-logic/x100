@@ -226,6 +226,8 @@ pub struct Candidate {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MessageRecord {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivered: Option<(crate::id::RunId, Seq)>,
     pub message: Message,
     pub at: Timestamp,
     pub reply: Option<MessageId>,

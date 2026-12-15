@@ -407,7 +407,7 @@ impl ProjectState {
                     _ => None,
                 })
                 .collect();
-            self.builder_read(&read, ch);
+            self.builder_read(&read, id.run, seq, ch);
         }
         let lead_started = matches!(event, LeaseEvent::TurnStarted { .. }) && self.is_lead(agent);
         if lead_started {

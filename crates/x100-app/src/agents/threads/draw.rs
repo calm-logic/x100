@@ -58,8 +58,7 @@ impl ThreadPane {
         if !chat && header.is_none() {
             return None;
         }
-        let raw = !chat && key.is_some_and(|k| !k.is_child()) && self.has_terminal(cx);
-        let place = self.place();
+        let raw = !chat && key.as_ref().is_some_and(|k| !k.is_child()) && self.has_terminal(cx);
         let raw_on = self.raw_on;
         let part = |text: String| {
             div()
@@ -74,7 +73,13 @@ impl ThreadPane {
         let title = if chat {
             "Lead".to_owned()
         } else {
-            header.as_ref()?.title.clone()
+            if key.as_ref().is_some_and(|k| k.is_child()) {
+                header.as_ref()?.title.clone()
+            } else {
+                self.session
+                    .read(cx)
+                    .project(self.project, |p, _| p.name_of(self.agent()))?
+            }
         };
         let orb =
             chat.then(|| Status::lead_orb(self.session.read(cx), self.project, header.as_ref()));
@@ -102,22 +107,6 @@ impl ThreadPane {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme::text())
                     .child(select::label(title)),
-            )
-            .children(
-                header
-                    .as_ref()
-                    .filter(|_| !chat)
-                    .and_then(|h| h.task.clone())
-                    .map(|(task, code)| {
-                        widgets::clickable("thread-task")
-                            .debug_selector(move || format!("thread-task-{place}"))
-                            .flex_none()
-                            .text_color(theme::link())
-                            .on_click(cx.listener(move |_, _, _, cx| {
-                                cx.emit(Open::Task(task));
-                            }))
-                            .child(code)
-                    }),
             )
             .when_some(
                 header.as_ref().filter(|h| !chat && !h.model.is_empty()),
@@ -170,6 +159,55 @@ impl ThreadPane {
                         .child(select::label(why))
                 }))
                 .into_any_element(),
+        )
+    }
+
+    fn task_strip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let key = self.shown_key(cx)?;
+        let (task, code, title) = self.session.read(cx).project(self.project, |p, _| {
+            let task = self
+                .controller
+                .info(&key)
+                .and_then(|i| i.task)
+                .or_else(|| p.run(key.run)?.run.task)
+                .or_else(|| {
+                    let lease = p.lease(p.run(key.run)?.latest()?)?;
+                    lease.state.is_live().then_some(lease.task).flatten()
+                })?;
+            let title = p.task(task)?.task.title.clone();
+            let code =
+                x100_client::roadmap::task_code(*x100_client::roadmap::task_numbers(p).get(&task)?);
+            Some((task, code, title))
+        })??;
+        let place = self.place();
+        Some(
+            widgets::reachable(widgets::tipped(
+                widgets::clickable("thread-task"),
+                format!("{code} · {title}").into(),
+            ))
+            .debug_selector(move || format!("thread-task-{place}"))
+            .flex_none()
+            .flex()
+            .w_full()
+            .items_center()
+            .gap(px(8.))
+            .px(px(16.))
+            .py(px(5.))
+            .bg(theme::raised())
+            .text_size(px(theme::SMALL))
+            .whitespace_nowrap()
+            .child(div().flex_none().text_color(theme::link()).child(code))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_ellipsis()
+                    .overflow_hidden()
+                    .child(title),
+            )
+            .child(icons::drawn(icons::OPEN, 13.))
+            .on_click(cx.listener(move |_, _, _, cx| cx.emit(Open::Task(task))))
+            .into_any_element(),
         )
     }
 
@@ -930,7 +968,9 @@ impl Render for ThreadPane {
                     .history_error()
                     .map(|error| div().child(format!("Could not load earlier turns: {error}"))),
             )
+            .children(self.task_strip(cx))
             .children(self.crumbs(cx))
             .child(body)
+            .children(self.activity(window, cx))
     }
 }

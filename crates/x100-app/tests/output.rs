@@ -79,7 +79,9 @@ fn open_notices(vcx: &mut VisualTestContext, pane: &Entity<ThreadPane>) {
 const TOOK_OVER: &str = "A new connection took over, on fake-brief";
 
 fn lines(item: &ItemShown) -> impl Iterator<Item = &String> {
-    std::iter::once(&item.text).chain(&item.open)
+    std::iter::once(&item.text)
+        .chain(&item.open)
+        .filter(|_| matches!(item.kind, "separator" | "notices"))
 }
 
 fn row_of(client: &Client, project: ProjectId, name: &str) -> &'static str {
@@ -327,7 +329,9 @@ fn every_notice_lines_up_at_the_left_of_the_chat_column_at_150_percent() {
             continue;
         };
         assert!(
-            block.left() >= list.left() && block.right() <= list.right(),
+            block.left() >= list.left()
+                && block.left() - list.left() <= gpui::px(30.)
+                && block.right() <= list.right(),
             "{:?} in a list {list:?}: {block:?}",
             item.text
         );

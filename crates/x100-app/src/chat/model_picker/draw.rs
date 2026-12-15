@@ -408,6 +408,6 @@ impl Render for ModelPicker {
                     .child(center)
                     .child(right),
             )
-            .child(fix)
+            .when(self.project_wide, |d| d.child(fix))
     }
 }

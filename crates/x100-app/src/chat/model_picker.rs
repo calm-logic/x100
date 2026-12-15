@@ -227,6 +227,7 @@ pub enum ModelPickEvent {
 }
 
 pub struct ModelPicker {
+    pub(super) project_wide: bool,
     session: Entity<Session>,
     project: Option<ProjectId>,
     selection: ModelSelection,
@@ -259,6 +260,7 @@ impl ModelPicker {
             project,
             selection,
             rail,
+            project_wide: true,
             root: cx.focus_handle(),
             search,
             _search_obs,

@@ -437,6 +437,41 @@ pub fn run_items(project: &ProjectState, info: &ThreadInfo, view: &View) -> Vec<
         title.push_str(&words::moment(at));
     }
     let mut own = items_for_run(view, &info.key);
+    if !info.key.is_child() && !project.is_lead(info.key.agent) {
+        let mut sent = project
+            .messages()
+            .filter_map(|record| {
+                let (run, after) = record.delivered?;
+                (run == info.key.run).then_some((after, record))
+            })
+            .collect::<Vec<_>>();
+        sent.sort_by_key(|(seq, record)| (*seq, record.message.id));
+        for (after, record) in sent.into_iter().rev() {
+            let pos = own
+                .iter()
+                .position(|row| row.after >= after)
+                .unwrap_or(own.len());
+            own.insert(
+                pos,
+                Shown {
+                    after,
+                    key: format!("{MESSAGE}{}", record.message.id),
+                    item: Item::Posted(Posted {
+                        from: FileFrom::Run {
+                            agent: info.key.agent,
+                            run: info.key.run,
+                        },
+                        by: By::Builder,
+                        at: record.at,
+                        text: String::new(),
+                        files: Vec::new(),
+                        question: None,
+                        answered: None,
+                    }),
+                },
+            );
+        }
+    }
     enrich_posted(project, &mut own);
     let head = project.seq().unwrap_or_default();
     let mut rows = vec![Shown {
@@ -475,7 +510,12 @@ pub fn items_for_run(view: &View, key: &ThreadKey) -> Vec<Shown> {
 pub fn items(view: &View) -> Vec<Shown> {
     let mut out: Vec<Shown> = Vec::new();
     let mut thoughts = 0usize;
-    for (block, after) in view.blocks.iter().zip(view.after.iter().copied()) {
+    for (index, (block, after)) in view
+        .blocks
+        .iter()
+        .zip(view.after.iter().copied())
+        .enumerate()
+    {
         match block {
             Block::Tool(t) if t.spawns() => {
                 if view.subagent_of(&t.call).is_none() {
@@ -529,7 +569,7 @@ pub fn items(view: &View) -> Vec<Shown> {
             Block::Action(a) => work(&mut out, after, Part::Outcome(a.clone())),
             Block::Pack(at, text) => out.push(Shown {
                 after,
-                key: format!("pack:{}", at.at.as_millis()),
+                key: format!("pack:{index}:{}", at.at.as_millis()),
                 item: Item::Pack(at.at, text.chars().count()),
             }),
             Block::Input(at, _, text, _) => out.push(Shown {

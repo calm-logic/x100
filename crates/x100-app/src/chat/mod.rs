@@ -13,6 +13,7 @@ use crate::session::{Session, SessionEvent};
 use crate::tabs::{MainPanel, Open, Tab};
 use crate::zoom::px;
 pub use composer::Composer;
+pub(crate) use composer::popover;
 use gpui::{
     AnyElement, Context, Entity, KeyDownEvent, Subscription, WeakEntity, Window, div, prelude::*,
     relative,
@@ -172,20 +173,39 @@ impl Render for ChatView {
             self.thread = Some(pane);
         }
         let thread = self.thread.as_ref().expect("the lead's thread");
-        let short = short_chat(window);
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .debug_selector(|| "chat-thread".into())
-                    .flex_1()
-                    .min_h_0()
-                    .child(thread.clone()),
-            )
-            .child(dock)
-            .child(
+        conversation(
+            thread.clone(),
+            Some(dock),
+            None,
+            Some(self.composer.clone()),
+            window,
+        )
+    }
+}
+
+pub(crate) fn conversation(
+    thread: Entity<ThreadPane>,
+    dock: Option<Entity<Dock>>,
+    extra: Option<AnyElement>,
+    composer: Option<Entity<Composer>>,
+    window: &Window,
+) -> AnyElement {
+    let short = short_chat(window);
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .debug_selector(|| "chat-thread".into())
+                .flex_1()
+                .min_h_0()
+                .child(thread),
+        )
+        .children(dock)
+        .children(extra)
+        .when_some(composer, |view, composer| {
+            view.child(
                 div()
                     .flex_none()
                     .flex()
@@ -193,11 +213,12 @@ impl Render for ChatView {
                     .px(px(14.))
                     .py(px(if short { 6. } else { 14. }))
                     .max_h(relative(1. - if short { SHORT_SHARE } else { SHARE }))
-                    .child(self.composer.clone()),
+                    .child(composer),
             )
-            .into_any_element()
-    }
+        })
+        .into_any_element()
 }
+
 fn first_run(composer: AnyElement) -> AnyElement {
     div()
         .size_full()

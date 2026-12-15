@@ -15,6 +15,7 @@ mod card;
 mod draw;
 mod notices;
 mod read_files;
+mod subagents;
 
 pub use card::CardShown;
 
@@ -134,6 +135,8 @@ pub struct ThreadPane {
     raw_on: bool,
     raw: Option<Raw>,
     raw_scroll: gpui::ScrollHandle,
+    menu: Option<subagents::Menu>,
+    indicator: std::rc::Rc<std::cell::Cell<gpui::Bounds<gpui::Pixels>>>,
     renders: usize,
     copied: Entity<crate::thread::Copied>,
     pressing: HashMap<String, crate::notice::Outcome>,
@@ -240,6 +243,8 @@ impl ThreadPane {
             raw_on: false,
             raw: None,
             raw_scroll: gpui::ScrollHandle::new(),
+            menu: None,
+            indicator: Default::default(),
             renders: 0,
             copied,
             pressing: HashMap::new(),
@@ -378,6 +383,17 @@ impl ThreadPane {
     }
 
     pub fn toggle(&mut self, key: &str, cx: &mut Context<Self>) {
+        if self.controller.is_open(key)
+            && let Some(index) = self
+                .drawn
+                .iter()
+                .position(|row| row.in_fold && row.shown.key == key)
+            && let Some(parent) = self.drawn[..index].iter().rev().find(|row| !row.in_fold)
+            && let Item::Fold(fold) = &parent.shown.item
+            && !fold.flip.iter().any(|k| self.controller.is_open(k))
+        {
+            self.controller.toggle(&parent.shown.key);
+        }
         self.toggle_all(std::slice::from_ref(&key.to_owned()), cx);
     }
 

@@ -504,6 +504,7 @@ impl ProjectState {
         self.messages.insert(
             m.id,
             MessageRecord {
+                delivered: None,
                 message: m.clone(),
                 at,
                 reply: None,
@@ -592,12 +593,22 @@ impl ProjectState {
         }
     }
 
-    pub(super) fn builder_read(&mut self, messages: &[MessageId], ch: &mut Ch) {
+    pub(super) fn builder_read(
+        &mut self,
+        messages: &[MessageId],
+        run: crate::id::RunId,
+        seq: Seq,
+        ch: &mut Ch,
+    ) {
         for id in messages {
-            if let Some(m) = self.messages.get_mut(id)
-                && m.message.route == Route::BuilderToLead
-                && m.answer == Answer::Unread
-            {
+            let Some(m) = self.messages.get_mut(id) else {
+                continue;
+            };
+            if matches!(m.message.route, Route::BuilderToAgent { .. }) && m.delivered.is_none() {
+                m.delivered = Some((run, seq));
+                ch.record(Record::Message(*id));
+            }
+            if m.message.route == Route::BuilderToLead && m.answer == Answer::Unread {
                 m.answer = if crate::message::asks_nothing(&m.message.body) {
                     Answer::Handled
                 } else {
