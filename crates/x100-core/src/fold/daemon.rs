@@ -65,6 +65,7 @@ pub struct BlockedRecord {
     pub why: Blocked,
     pub since: Timestamp,
     pub told: bool,
+    pub occurrence: Seq,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,7 +119,7 @@ impl DaemonState {
             });
         }
         let mut ch = Changes::new();
-        self.event(e.at, &e.event, &mut ch)
+        self.event(e, &mut ch)
             .map_err(|(record, cause)| FoldError {
                 seq: e.seq,
                 record,
@@ -128,9 +129,10 @@ impl DaemonState {
         Ok(ch)
     }
 
-    fn event(&mut self, at: Timestamp, event: &DaemonEvent, ch: &mut Ch) -> Result<(), Fail> {
+    fn event(&mut self, e: &Envelope<DaemonEvent>, ch: &mut Ch) -> Result<(), Fail> {
         use DaemonEvent as D;
-        match event {
+        let at = e.at;
+        match &e.event {
             D::MachineAdded(m) => {
                 insert_new(&mut self.machines, m.id, m.clone(), Record::Machine(m.id))?;
                 ch.part(DaemonPart::Machines).record(Record::Machine(m.id));
@@ -167,22 +169,42 @@ impl DaemonState {
             }
             D::HarnessBlocked { harness, why } => {
                 let record = Record::Harness(*harness);
-                if !self.harnesses.contains_key(harness) {
-                    return Err(unknown(record));
-                }
-                let (since, told) = match self.blocked.get(harness) {
-                    Some(b) if b.why == *why => (b.since, b.told),
-                    Some(b) => (b.since, false),
-                    None => (at, false),
+                let connection = self.harnesses.get(harness).ok_or(unknown(record))?;
+                let login = connection.login.as_ref().filter(|_| why.holds_the_login());
+                let shared = |id: &HarnessId, block: &BlockedRecord| {
+                    login.is_some_and(|login| self.harnesses[id].login.as_ref() == Some(login))
+                        && block.why.holds_the_login()
                 };
-                self.blocked.insert(
-                    *harness,
-                    BlockedRecord {
-                        why: *why,
-                        since,
-                        told,
-                    },
-                );
+                let existing = self.blocked.get(harness);
+                let occurrence = self
+                    .blocked
+                    .iter()
+                    .find(|(id, block)| shared(id, block))
+                    .map(|(_, block)| block)
+                    .or(existing)
+                    .filter(|block| block.why == *why)
+                    .map_or(e.seq, |block| block.occurrence);
+                let mut block = BlockedRecord {
+                    why: *why,
+                    since: existing.map_or(at, |block| block.since),
+                    told: false,
+                    occurrence,
+                };
+                for (id, other) in &mut self.blocked {
+                    if id != harness && !shared(id, other) {
+                        continue;
+                    }
+                    if other.occurrence == occurrence {
+                        block.told |= other.told;
+                    } else {
+                        *other = BlockedRecord {
+                            since: other.since,
+                            ..block
+                        };
+                        ch.record(Record::Harness(*id));
+                    }
+                }
+                self.blocked.insert(*harness, block);
                 ch.part(DaemonPart::Harnesses).record(record);
             }
             D::HarnessUnblocked { harness } => {

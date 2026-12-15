@@ -4,28 +4,87 @@ use std::rc::Rc;
 
 use crate::zoom::px;
 use gpui::{
-    AnyElement, Bounds, BoxShadow, Context, DispatchPhase, Entity, ExternalPaths, Focusable,
-    Modifiers, MouseButton, MouseMoveEvent, MouseUpEvent, PathBuilder, Pixels, PlatformInput,
-    Subscription, WeakEntity, Window, canvas, div, hsla, point, prelude::*,
+    AnyElement, App, Bounds, BoxShadow, Context, DispatchPhase, Div, Entity, ExternalPaths,
+    Focusable, KeyDownEvent, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    Pixels, PlatformInput, ScrollHandle, SharedString, Stateful, Subscription, WeakEntity, Window,
+    canvas, div, hsla, point, prelude::*,
 };
+use x100_client::ClientError;
+use x100_client::questions::{self, Card};
+use x100_client::thread_view::first_line;
 use x100_core::file::FileRef;
-use x100_core::id::{MessageId, ProjectId};
+use x100_core::fold::Key;
+use x100_core::id::{FileId, MessageId, ProjectId};
+use x100_proto::ErrorCode;
 
-use super::attach;
 use super::model_picker::{
     ModelPickEvent, ModelPicker, ModelSelection, read_catalog, trigger_icon, trigger_label,
 };
 use super::pick::{PickEvent, Picker};
-use crate::glass;
+use super::{Press, attach, icons};
 use crate::input::{InputEvent, TextInput};
 use crate::select;
 use crate::session::Session;
 use crate::theme;
+use crate::widgets::{self, HoverTip};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Reply {
-    Shown,
-    Nothing,
+enum Aim {
+    Answer(MessageId),
+    Apart,
+}
+
+const LOADING: &str = "The project is still loading. Your draft is kept.";
+const ANSWERED: &str = "This question has already been answered, so nothing was sent.";
+
+#[derive(Debug, PartialEq, Eq)]
+enum Fault {
+    Answered(MessageId),
+    Said(String),
+}
+
+impl Fault {
+    fn words(&self) -> &str {
+        match self {
+            Self::Answered(_) => ANSWERED,
+            Self::Said(words) => words,
+        }
+    }
+
+    fn of_send(error: &ClientError, target: Option<MessageId>) -> Self {
+        match (error, target) {
+            (ClientError::Rpc(e), Some(question)) if e.code == ErrorCode::WrongState => {
+                Self::Answered(question)
+            }
+            (ClientError::Rpc(_) | ClientError::NoDaemon(_) | ClientError::Mismatch(_), _) => {
+                Self::Said(format!("Not sent: {error}"))
+            }
+            (
+                ClientError::Disconnected
+                | ClientError::Closed
+                | ClientError::Timeout
+                | ClientError::Protocol(_),
+                _,
+            ) => Self::Said(format!(
+                "Not confirmed: {error}. It may have been sent, so check the chat before you send it again."
+            )),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Sent {
+    text: String,
+    revision: Option<u64>,
+    files: Vec<FileId>,
+}
+
+fn name(card: &Card) -> String {
+    if card.options.is_empty() {
+        format!("\u{201c}{}\u{201d}", first_line(&card.body))
+    } else {
+        first_line(&card.header)
+    }
 }
 
 enum Adding {
@@ -43,10 +102,10 @@ pub struct Composer {
     input: Entity<TextInput>,
     attachments: Vec<FileRef>,
     uploading: usize,
-    reply: Reply,
+    aim: Option<Aim>,
     dock: Option<(WeakEntity<crate::dock::Dock>, Subscription)>,
     sending: bool,
-    error: Option<String>,
+    fault: Option<Fault>,
     adding: Adding,
     picking: Option<(Entity<Picker>, Subscription)>,
     model: ModelSelection,
@@ -57,6 +116,7 @@ pub struct Composer {
     height: Option<f32>,
     resizing: Rc<Cell<Option<(Pixels, f32)>>>,
     input_bounds: Rc<Cell<Bounds<Pixels>>>,
+    draft_scroll: ScrollHandle,
     _subscriptions: [Subscription; 2],
 }
 
@@ -66,7 +126,11 @@ const TALLEST: f32 = 720.;
 
 impl Composer {
     pub fn new(session: Entity<Session>, project: ProjectId, cx: &mut Context<Self>) -> Self {
-        let input = cx.new(|cx| TextInput::new("Write to the project lead", true, cx));
+        let draft_scroll = ScrollHandle::new();
+        let input = cx.new(|cx| {
+            TextInput::new("Write to the project lead", true, cx)
+                .with_caret_scroll(draft_scroll.clone())
+        });
         let subscription = cx.subscribe(&input, |this, _, event, cx| {
             if *event == InputEvent::Submit {
                 this.send(cx);
@@ -79,6 +143,7 @@ impl Composer {
             let has_text = !text.trim().is_empty();
             if has_text != this.has_text {
                 this.has_text = has_text;
+                this.pin(cx);
                 cx.notify();
             }
             let at = text
@@ -94,10 +159,10 @@ impl Composer {
             input,
             attachments: Vec::new(),
             uploading: 0,
-            reply: Reply::Shown,
+            aim: None,
             dock: None,
             sending: false,
-            error: None,
+            fault: None,
             adding: Adding::Idle,
             picking: None,
             model: ModelSelection::default(),
@@ -108,6 +173,7 @@ impl Composer {
             height: None,
             resizing: Rc::default(),
             input_bounds: Rc::default(),
+            draft_scroll,
             _subscriptions: [subscription, typed],
         }
     }
@@ -139,15 +205,23 @@ impl Composer {
         self.input.read(cx).text().to_owned()
     }
 
+    pub fn caret_is_visible(&self, cx: &App) -> bool {
+        let viewport = self.draft_scroll.bounds();
+        self.input.read(cx).painted_caret().is_some_and(|caret| {
+            caret.top() >= viewport.top() && caret.bottom() <= viewport.bottom()
+        })
+    }
+
     pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {
         self.input.update(cx, |i, cx| i.set_text(text, cx));
         self.seen = text.len();
         self.has_text = !text.trim().is_empty();
+        self.pin(cx);
         cx.notify();
     }
 
     pub fn error(&self) -> Option<&str> {
-        self.error.as_deref()
+        self.fault.as_ref().map(Fault::words)
     }
 
     pub fn attachments(&self) -> &[FileRef] {
@@ -173,7 +247,9 @@ impl Composer {
                             Ok(Some(paths)) => c.attach(paths, cx),
                             Ok(None) => {}
                             Err(e) => {
-                                c.error = Some(format!("Could not open a file dialog: {e}"));
+                                c.show_fault(Fault::Said(format!(
+                                    "Could not open a file dialog: {e}"
+                                )));
                                 c.type_path(window, cx);
                             }
                         }
@@ -221,6 +297,7 @@ impl Composer {
 
     fn toggle_model_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.model_picker.take().is_some() {
+            self.focus(window, cx);
             cx.notify();
             return;
         }
@@ -229,13 +306,14 @@ impl Composer {
             (self.session.clone(), Some(self.project), self.model.clone());
         let picker = cx.new(|cx| ModelPicker::new(session, project, current, cx));
         picker.update(cx, |p, cx| p.focus_search(window, cx));
-        let sub = cx.subscribe(&picker, |this, _, event, cx| {
+        let sub = cx.subscribe_in(&picker, window, |this, _, event, window, cx| {
             match event {
                 ModelPickEvent::Changed(sel) => {
                     this.model = sel.clone();
                 }
                 ModelPickEvent::Close => {
                     this.model_picker = None;
+                    this.focus(window, cx);
                 }
             }
             cx.notify();
@@ -261,7 +339,10 @@ impl Composer {
 
     pub fn name(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
         let Some(mention) = x100_core::access::mention(path) else {
-            self.error = Some(format!("{} cannot be named with @", path.display()));
+            self.show_fault(Fault::Said(format!(
+                "{} cannot be named with @",
+                path.display()
+            )));
             return;
         };
         self.input.update(cx, |i, cx| {
@@ -279,12 +360,16 @@ impl Composer {
     }
 
     fn type_path(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let field = cx.new(|cx| TextInput::new("Path to a file, then Enter", false, cx));
-        let submit = cx.subscribe(&field, |this, field, event, cx| {
+        let field = cx.new(|cx| {
+            TextInput::new("Path to a file, then Enter", false, cx)
+                .with_caret_scroll(self.draft_scroll.clone())
+        });
+        let submit = cx.subscribe_in(&field, window, |this, field, event, window, cx| {
             if *event == InputEvent::Submit {
                 let path = crate::platform::expand_home(field.read(cx).text().trim());
                 if !path.is_empty() {
                     this.adding = Adding::Idle;
+                    this.focus(window, cx);
                     this.attach(vec![PathBuf::from(path)], cx);
                 }
             }
@@ -301,32 +386,170 @@ impl Composer {
     }
 
     pub fn follow(&mut self, dock: &Entity<crate::dock::Dock>, cx: &mut Context<Self>) {
-        let watching = cx.observe(dock, |_, _, cx| cx.notify());
+        let watching = cx.observe(dock, |this, _, cx| {
+            this.pin(cx);
+            cx.notify();
+        });
         self.dock = Some((dock.downgrade(), watching));
     }
 
-    fn shown_question(&self, cx: &gpui::App) -> Option<x100_client::questions::Card> {
+    fn shown_question(&self, cx: &App) -> Option<Card> {
         let (dock, _) = self.dock.as_ref()?;
         dock.upgrade()?.read(cx).shown_question().cloned()
     }
 
-    fn target(&self, cx: &gpui::App) -> Option<MessageId> {
-        match self.reply {
-            Reply::Nothing => None,
-            Reply::Shown => self.shown_question(cx).map(|card| card.id),
-        }
+    fn dock_takes_a_digit(&self, cx: &App) -> bool {
+        let dock = self.dock.as_ref().and_then(|(dock, _)| dock.upgrade());
+        dock.is_some_and(|dock| dock.read(cx).takes_a_digit(cx))
     }
 
-    fn answering(&self, cx: &Context<Self>) -> Option<(MessageId, String)> {
-        match self.reply {
-            Reply::Nothing => None,
-            Reply::Shown => self.shown_question(cx).map(|card| (card.id, card.body)),
+    fn question(&self, id: MessageId, cx: &App) -> Option<(Card, bool)> {
+        self.session.read(cx).project(self.project, |p, _| {
+            let m = p.message(id).filter(|m| m.message.is_builder_question())?;
+            Some((questions::card(m), m.reply.is_none()))
+        })?
+    }
+
+    fn drafting(&self) -> bool {
+        self.has_text || !self.attachments.is_empty() || self.uploading > 0
+    }
+
+    fn on_screen(&self, cx: &App) -> Option<Aim> {
+        self.session.read(cx).project(self.project, |_, _| ())?;
+        let shown = self.shown_question(cx);
+        Some(shown.map_or(Aim::Apart, |card| Aim::Answer(card.id)))
+    }
+
+    fn said_by_the_target_line(&self) -> bool {
+        matches!((&self.fault, self.aim), (Some(Fault::Answered(refused)), Some(Aim::Answer(aim))) if *refused == aim)
+    }
+
+    fn pin(&mut self, cx: &App) {
+        if self.drafting() {
+            self.aim = self.aim.or_else(|| self.on_screen(cx));
+            return;
         }
+        if self.said_by_the_target_line() {
+            self.fault = None;
+        }
+        self.aim = None;
+    }
+
+    pub fn answer(&mut self, question: MessageId, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus(window, cx);
+        if !self.question(question, cx).is_some_and(|(_, open)| open) {
+            return;
+        }
+        self.aim = self.drafting().then_some(Aim::Answer(question));
+        self.fault = None;
+        let project = self.project;
+        self.session.update(cx, |s, cx| {
+            s.show_in_stack(project, Key::Question(question), cx)
+        });
+        cx.notify();
+    }
+
+    fn target_line(&self, short: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let aim = self.aim.or_else(|| self.on_screen(cx))?;
+        let red = theme::error();
+        let dock = self.dock.as_ref()?.0.upgrade()?;
+        let dock = dock.read(cx);
+        let (words, about, colour, instead) = match aim {
+            Aim::Answer(question) => {
+                let (card, open) = self.question(question, cx)?;
+                let refused = self.said_by_the_target_line();
+                let name = name(&card);
+                if open && !refused {
+                    let place = dock.place(question).unwrap_or_default();
+                    let words = format!("Answering {name}{place}");
+                    (
+                        words,
+                        card.body,
+                        theme::muted(),
+                        dock.shown_question().cloned(),
+                    )
+                } else {
+                    let colour = if refused { red } else { theme::ask() };
+                    let words = format!("Already answered: {name}");
+                    (words, card.body, colour, dock.next_question().cloned())
+                }
+            }
+            Aim::Apart => {
+                self.aim?;
+                let instead = Some(dock.next_question()?.clone());
+                let words = "Separate message, not an answer".into();
+                (words, String::new(), theme::muted(), instead)
+            }
+        };
+        let instead = instead
+            .filter(|card| aim != Aim::Answer(card.id))
+            .map(|card| self.answer_instead(&card, cx));
+        let apart = matches!(self.aim, Some(Aim::Answer(_))).then(|| self.send_apart(cx));
+        let selector = format!("composer-target: {words}");
+        let line = div()
+            .id("composer-target")
+            .debug_selector(move || selector.clone())
+            .min_w_0()
+            .max_w_full()
+            .whitespace_nowrap()
+            .overflow_hidden()
+            .text_ellipsis()
+            .when(!about.is_empty(), |d| {
+                d.tooltip(move |_, cx| cx.new(|_| HoverTip(about.clone().into())).into())
+            })
+            .child(select::text(words));
+        Some(
+            div()
+                .flex_none()
+                .flex()
+                .when(!short, |d| d.flex_wrap())
+                .items_center()
+                .gap_x(px(6.))
+                .min_h(px(20.))
+                .text_size(px(theme::TINY))
+                .text_color(colour)
+                .when(colour == red, |d| {
+                    d.debug_selector(|| "composer-target-red".into())
+                })
+                .child(line)
+                .children(instead)
+                .children(apart)
+                .into_any_element(),
+        )
+    }
+
+    fn answer_instead(&self, card: &Card, cx: &mut Context<Self>) -> Stateful<Div> {
+        let question = card.id;
+        let label = format!("Answer {}", name(card));
+        let tip = format!("Send this as the answer to: {}", first_line(&card.body));
+        aiming(
+            format!("answer-instead-{question}"),
+            "answer-instead",
+            label,
+            tip,
+        )
+        .on_click(cx.listener(move |this, _, window, cx| this.answer(question, window, cx)))
+    }
+
+    fn send_apart(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        aiming(
+            "send-apart".into(),
+            "send-apart",
+            "Send separately".into(),
+            "Make this its own message. The question stays open".into(),
+        )
+        .on_click(cx.listener(|this, _, window, cx| {
+            this.aim = this.drafting().then_some(Aim::Apart);
+            this.fault = None;
+            this.focus(window, cx);
+            cx.notify();
+        }))
     }
 
     pub fn attach(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         let project = self.project;
         self.uploading += paths.len();
+        self.pin(cx);
         let client = self.session.read(cx).client().clone();
         cx.spawn(async move |this, cx| {
             for path in paths {
@@ -344,8 +567,9 @@ impl Composer {
                             });
                             c.attachments.push(up.file);
                         }
-                        Err(e) => c.error = Some(e),
+                        Err(e) => c.show_fault(Fault::Said(e)),
                     }
+                    c.pin(cx);
                     cx.notify();
                 });
                 if alive.is_err() {
@@ -357,98 +581,143 @@ impl Composer {
         cx.notify();
     }
 
+    pub fn key(
+        &mut self,
+        e: &KeyDownEvent,
+        press: Press,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let empty = !self.drafting() && self.input.read(cx).text().is_empty();
+        if !empty
+            || !self.input.focus_handle(cx).is_focused(window)
+            || e.keystroke.modifiers.modified()
+        {
+            return false;
+        }
+        let Ok(number) = e.keystroke.key.parse::<usize>() else {
+            return false;
+        };
+        if press == Press::Repeated {
+            return true;
+        }
+        let Some(card) = self
+            .shown_question(cx)
+            .filter(|card| (1..=card.options.len()).contains(&number))
+        else {
+            return false;
+        };
+        if self.dock_takes_a_digit(cx) {
+            self.choose(card.id, number, cx);
+        }
+        true
+    }
+
     pub fn choose(&mut self, question: MessageId, number: usize, cx: &mut Context<Self>) {
-        self.send_answer(Some(question), Some(number), cx);
+        self.submit(Some(question), Some(number), Sent::default(), cx);
     }
 
     pub fn send(&mut self, cx: &mut Context<Self>) {
-        let target = self.target(cx);
-        self.send_answer(target, None, cx);
-    }
-
-    fn send_answer(
-        &mut self,
-        target: Option<MessageId>,
-        choice: Option<usize>,
-        cx: &mut Context<Self>,
-    ) {
-        let input = self.input.read(cx);
-        if input.is_composing() {
-            self.error = Some("Finish composing the text before sending.".into());
-            cx.notify();
-            return;
+        if self.input.read(cx).is_composing() {
+            return self.refuse(
+                Fault::Said("Finish composing the text before sending.".into()),
+                cx,
+            );
         }
-        let mut body = input.text().trim().to_owned();
-        let empty = self.attachments.is_empty();
-        if self.sending || (choice.is_none() && body.is_empty() && empty) {
+        self.pin(cx);
+        if self.sending || !self.drafting() {
             return;
         }
         if self.uploading > 0 {
-            self.error = Some("Wait for the files to finish uploading.".into());
-            cx.notify();
+            let wait = "Wait for the files to finish uploading.";
+            return self.refuse(Fault::Said(wait.into()), cx);
+        }
+        let target = match self.aim {
+            Some(Aim::Answer(question)) => Some(question),
+            Some(Aim::Apart) => None,
+            None => return self.refuse(Fault::Said(LOADING.into()), cx),
+        };
+        let sent = Sent {
+            text: self.input_text(cx),
+            revision: Some(self.input.read(cx).revision()),
+            files: self.attachments.iter().map(|f| f.id).collect(),
+        };
+        self.submit(target, None, sent, cx);
+    }
+
+    fn refuse(&mut self, why: Fault, cx: &mut Context<Self>) {
+        self.show_fault(why);
+        cx.notify();
+    }
+
+    fn show_fault(&mut self, fault: Fault) {
+        self.fault = Some(fault);
+        self.draft_scroll.scroll_to_bottom();
+    }
+
+    fn submit(
+        &mut self,
+        target: Option<MessageId>,
+        choice: Option<usize>,
+        sent: Sent,
+        cx: &mut Context<Self>,
+    ) {
+        if self.sending {
             return;
         }
-        let client = self.session.read(cx).client().clone();
-        let files: Vec<_> = self.attachments.iter().map(|f| f.id).collect();
+        if let Some(question) = target
+            && self.question(question, cx).is_some_and(|(_, open)| !open)
+        {
+            return self.refuse(Fault::Answered(question), cx);
+        }
         let prepared = self
             .session
             .read(cx)
             .project(self.project, |p, _| {
-                x100_client::questions::prepare(p, target, choice, &body, !empty)
+                questions::prepare(p, target, choice, sent.text.trim(), !sent.files.is_empty())
             })
-            .unwrap_or_else(|| {
-                if choice.is_some() {
-                    Err("This question has already been answered. Your draft is kept.".into())
-                } else {
-                    Ok((None, body.clone()))
-                }
-            });
-        let (reply, answer) = match prepared {
-            Ok(answer) => answer,
-            Err(error) => {
-                self.error = Some(error);
-                cx.notify();
-                return;
-            }
+            .unwrap_or_else(|| Err(LOADING.into()));
+        let (reply, body) = match prepared {
+            Ok(prepared) => prepared,
+            Err(why) => return self.refuse(Fault::Said(why), cx),
         };
-        body = answer;
+        let client = self.session.read(cx).client().clone();
         let catalog = read_catalog(&self.session, Some(self.project), cx);
         let chosen = catalog.sanitize(&self.model);
+        let pick = x100_core::message::ChatPick {
+            model: chosen.model,
+            effort: chosen.effort,
+            fix_subagents: chosen.fix_subagents,
+        };
         let project = self.project;
         self.sending = true;
         self.model_picker = None;
-        self.error = None;
+        self.fault = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let sent = client
-                .send_chat_with(
-                    project,
-                    body,
-                    files,
-                    reply,
-                    Some(x100_core::message::ChatPick {
-                        model: chosen.model,
-                        effort: chosen.effort,
-                        fix_subagents: chosen.fix_subagents,
-                    }),
-                )
+            let files = sent.files.clone();
+            let result = client
+                .send_chat_with(project, body, files, reply, Some(pick))
                 .await;
-            let _ = this.update(cx, |c, cx| match sent {
-                Ok(_) => {
-                    c.sending = false;
-                    c.input.update(cx, |i, cx| i.set_text("", cx));
-                    c.attachments.clear();
-                    c.reply = Reply::Shown;
-                    cx.notify();
+            let _ = this.update(cx, |c, cx| {
+                c.sending = false;
+                match result {
+                    Ok(_) => c.take_out(&sent, cx),
+                    Err(e) => c.show_fault(Fault::of_send(&e, target)),
                 }
-                Err(e) => {
-                    c.sending = false;
-                    c.error = Some(format!("Not sent: {e}"));
-                    cx.notify();
-                }
+                cx.notify();
             });
         })
         .detach();
+    }
+
+    fn take_out(&mut self, sent: &Sent, cx: &mut Context<Self>) {
+        if sent.revision == Some(self.input.read(cx).revision()) {
+            self.input.update(cx, |i, cx| i.set_text("", cx));
+            self.has_text = false;
+        }
+        self.attachments.retain(|f| !sent.files.contains(&f.id));
+        self.pin(cx);
     }
 
     fn render_attachments(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -481,6 +750,52 @@ impl Composer {
     }
 }
 
+fn aiming(id: String, selector: &'static str, label: String, tip: String) -> Stateful<Div> {
+    let button = widgets::clickable(SharedString::from(id))
+        .debug_selector(move || selector.into())
+        .min_w_0()
+        .max_w_full()
+        .whitespace_nowrap()
+        .overflow_hidden()
+        .text_ellipsis()
+        .px(px(6.))
+        .py(px(2.))
+        .rounded(px(5.))
+        .text_color(theme::text())
+        .child(label.clone());
+    widgets::reachable(widgets::tipped(button, tip.into())).aria_label(label)
+}
+
+fn popover(
+    panel: impl IntoElement,
+    close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    div()
+        .absolute()
+        .bottom_full()
+        .right_0()
+        .pb(px(8.))
+        .child(gpui::deferred(
+            gpui::anchored()
+                .anchor(gpui::Anchor::BottomRight)
+                .snap_to_window_with_margin(px(8.))
+                .child(
+                    div()
+                        .occlude()
+                        .on_mouse_down_out(close)
+                        .rounded(px(10.))
+                        .shadow(vec![BoxShadow {
+                            color: hsla(0., 0., 0., 0.65),
+                            offset: point(px(0.), px(6.)),
+                            blur_radius: px(24.),
+                            spread_radius: px(0.),
+                            inset: false,
+                        }])
+                        .child(panel),
+                ),
+        ))
+}
+
 fn pointing_while_dragging() -> impl IntoElement {
     canvas(
         |_, _, _| {},
@@ -504,71 +819,6 @@ fn pointing_while_dragging() -> impl IntoElement {
     )
     .absolute()
     .size_0()
-}
-
-fn plus_icon() -> impl IntoElement {
-    div().size(px(16.)).child(
-        canvas(
-            |_, _, _| (),
-            |bounds: Bounds<Pixels>, (), window, _| {
-                let s = f32::from(bounds.size.width.min(bounds.size.height));
-                let o = bounds.origin;
-                let at = |x: f32, y: f32| point(o.x + gpui::px(x * s), o.y + gpui::px(y * s));
-                let colour = theme::text();
-                let stroke = px(1.6);
-
-                let mut vertical = PathBuilder::stroke(stroke);
-                vertical.move_to(at(0.50, 0.18));
-                vertical.line_to(at(0.50, 0.82));
-                if let Ok(path) = vertical.build() {
-                    window.paint_path(path, colour);
-                }
-
-                let mut horizontal = PathBuilder::stroke(stroke);
-                horizontal.move_to(at(0.18, 0.50));
-                horizontal.line_to(at(0.82, 0.50));
-                if let Ok(path) = horizontal.build() {
-                    window.paint_path(path, colour);
-                }
-            },
-        )
-        .size_full(),
-    )
-}
-
-fn send_arrow_icon(sending: bool) -> impl IntoElement {
-    let colour = if sending {
-        theme::muted()
-    } else {
-        theme::text()
-    };
-    div().size(px(14.)).child(
-        canvas(
-            |_, _, _| (),
-            move |bounds: Bounds<Pixels>, (), window, _| {
-                let s = f32::from(bounds.size.width.min(bounds.size.height));
-                let o = bounds.origin;
-                let at = |x: f32, y: f32| point(o.x + gpui::px(x * s), o.y + gpui::px(y * s));
-                let stroke = px(1.7);
-
-                let mut shaft = PathBuilder::stroke(stroke);
-                shaft.move_to(at(0.50, 0.84));
-                shaft.line_to(at(0.50, 0.18));
-                if let Ok(path) = shaft.build() {
-                    window.paint_path(path, colour);
-                }
-
-                let mut head = PathBuilder::stroke(stroke);
-                head.move_to(at(0.20, 0.46));
-                head.line_to(at(0.50, 0.16));
-                head.line_to(at(0.80, 0.46));
-                if let Ok(path) = head.build() {
-                    window.paint_path(path, colour);
-                }
-            },
-        )
-        .size_full(),
-    )
 }
 
 impl Composer {
@@ -639,14 +889,21 @@ impl Composer {
 }
 
 impl Render for Composer {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let first = !self
             .session
             .read(cx)
             .project(self.project, |p, _| super::started(p))
             .unwrap_or(true);
+        let short = super::short_chat(window);
+        let gap = px(if short { 4. } else { 8. });
         self.follow_pick(cx);
-        let answering = self.answering(cx);
+        let target = self.target_line(short, cx);
+        let answers = matches!(self.aim, Some(Aim::Answer(_)));
+        let problem = self
+            .error()
+            .filter(|_| !self.said_by_the_target_line())
+            .map(str::to_owned);
         let attachments = self.render_attachments(cx);
         let catalog = read_catalog(&self.session, Some(self.project), cx);
         let active_model = catalog.sanitize(&self.model);
@@ -655,27 +912,123 @@ impl Render for Composer {
         let can_send = !self.input.read(cx).text().trim().is_empty()
             || !self.attachments.is_empty()
             || self.sending;
-        div()
-            .id("composer")
-            .capture_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
-                if this.input.read(cx).text().is_empty()
-                    && e.keystroke.modifiers == gpui::Modifiers::none()
-                    && let Ok(n) = e.keystroke.key.parse::<usize>()
-                    && let Some(card) = this.shown_question(cx)
-                    && n > 0
-                    && n <= card.options.len()
-                {
-                    this.choose(card.id, n, cx);
-                    cx.stop_propagation();
-                }
-            }))
-            .relative()
-            .w_full()
+        let draft = div()
+            .id("composer-draft")
+            .debug_selector(|| "composer-draft".into())
+            .flex_auto()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.draft_scroll)
             .flex()
             .flex_col()
-            .gap(px(8.))
+            .gap(gap)
+            .cursor_text()
+            .on_click(cx.listener(|this, _, window, cx| this.focus(window, cx)))
+            .child(
+                div()
+                    .flex_none()
+                    .when(!short, |d| d.pr(px(24.)))
+                    .when(first && !short && self.height.is_none(), |d| {
+                        d.min_h(px(72.))
+                    })
+                    .child(self.input.clone()),
+            )
+            .child(div().flex_none().child(attachments))
+            .when(cx.has_active_drag(), |d| {
+                d.child(
+                    div()
+                        .debug_selector(|| "drop-files".into())
+                        .text_size(px(theme::TINY))
+                        .text_color(theme::live())
+                        .child("Drop files here to attach them"),
+                )
+                .child(pointing_while_dragging())
+            })
+            .when_some(problem, |d, e| {
+                d.child(
+                    div()
+                        .debug_selector(|| "composer-error".into())
+                        .flex_none()
+                        .text_size(px(theme::TINY))
+                        .text_color(theme::error())
+                        .child(select::text(e)),
+                )
+            })
+            .map(|d| match &self.adding {
+                Adding::Idle => d,
+                Adding::Choosing => d.child(
+                    div()
+                        .debug_selector(|| "choosing-files".into())
+                        .text_size(px(theme::TINY))
+                        .text_color(theme::muted())
+                        .child("Choosing files…"),
+                ),
+                Adding::ByPath { field, .. } => d.child(
+                    div()
+                        .id("attach-path")
+                        .debug_selector(|| "attach-path".into())
+                        .on_click(|_, _, cx| cx.stop_propagation())
+                        .px(px(8.))
+                        .py(px(5.))
+                        .rounded(px(6.))
+                        .bg(theme::bg())
+                        .child(field.clone()),
+                ),
+            });
+        let input = div()
+            .id("composer-input")
+            .debug_selector(|| "composer-input".into())
+            .relative()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .when_some(self.height, |d, h| d.h(px(h)))
+            .child(draft)
+            .when(!short, |d| {
+                d.child(
+                    widgets::reachable(widgets::icon_button(
+                        "composer-maximize",
+                        if self.height.is_some() {
+                            "Make the box small again"
+                        } else {
+                            "Make the box taller"
+                        },
+                        false,
+                    ))
+                    .debug_selector(|| "composer-maximize".into())
+                    .absolute()
+                    .top(px(-2.))
+                    .right(px(-2.))
+                    .size(px(20.))
+                    .rounded(px(5.))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.focus(window, cx);
+                        this.toggle_maximized(cx)
+                    }))
+                    .child(if self.height.is_some() {
+                        icons::restore(13.).into_any_element()
+                    } else {
+                        icons::maximize(13.).into_any_element()
+                    }),
+                )
+            })
+            .child({
+                let bounds = self.input_bounds.clone();
+                canvas(|_, _, _| (), move |b, (), _, _| bounds.set(b))
+                    .absolute()
+                    .inset_0()
+            });
+        div()
+            .id("composer")
+            .relative()
+            .w_full()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap(gap)
             .px(px(12.))
-            .py(px(10.))
+            .py(px(if short { 5. } else { 10. }))
             .rounded(px(12.))
             .bg(gpui::rgb(0x18181a))
             .when(first, |d| {
@@ -692,160 +1045,39 @@ impl Render for Composer {
                 this.attach(paths.paths().to_vec(), cx)
             }))
             .when_some(self.picker().cloned(), |d, picker| {
-                d.child(
-                    div()
-                        .absolute()
-                        .bottom_full()
-                        .left_0()
-                        .right_0()
-                        .pb(px(8.))
-                        .child(gpui::deferred(
-                            div()
-                                .occlude()
-                                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                                    if this.picking.take().is_some() {
-                                        cx.notify();
-                                    }
-                                }))
-                                .rounded(px(10.))
-                                .shadow(vec![BoxShadow {
-                                    color: hsla(0., 0., 0., 0.6),
-                                    offset: point(px(0.), px(6.)),
-                                    blur_radius: px(20.),
-                                    spread_radius: px(0.),
-                                    inset: false,
-                                }])
-                                .child(picker),
-                        )),
-                )
+                let width = self.input_bounds.get().size.width + px(24.);
+                d.child(popover(
+                    div().w(width).min_w(px(300.)).child(picker),
+                    cx.listener(|this, _, _, cx| {
+                        if this.picking.take().is_some() {
+                            cx.notify();
+                        }
+                    }),
+                ))
             })
             .when_some(self.model_picker().cloned(), |d, picker| {
-                d.child(
-                    div()
-                        .absolute()
-                        .bottom_full()
-                        .right_0()
-                        .pb(px(8.))
-                        .child(gpui::deferred(
-                            div()
-                                .occlude()
-                                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                                    if this.model_picker.take().is_some() {
-                                        cx.notify();
-                                    }
-                                }))
-                                .rounded(px(10.))
-                                .shadow(vec![BoxShadow {
-                                    color: hsla(0., 0., 0., 0.65),
-                                    offset: point(px(0.), px(6.)),
-                                    blur_radius: px(24.),
-                                    spread_radius: px(0.),
-                                    inset: false,
-                                }])
-                                .child(picker),
-                        )),
-                )
-            })
-            .when_some(answering, |d, (_, question)| {
-                d.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .text_size(px(theme::TINY))
-                        .text_color(theme::ask())
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .whitespace_nowrap()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .child(select::text(format!("Answering: {question}"))),
-                        )
-                        .child(
-                            crate::widgets::clickable("no-answer")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.reply = Reply::Nothing;
-                                    cx.notify();
-                                }))
-                                .child("×"),
-                        ),
-                )
-            })
-            .child(self.resize_edge(cx))
-            .child(
-                div()
-                    .id("composer-input")
-                    .debug_selector(|| "composer-input".into())
-                    .relative()
-                    .pr(px(24.))
-                    .when(first && self.height.is_none(), |d| d.min_h(px(72.)))
-                    .when_some(self.height, |d, h| d.h(px(h)).overflow_y_scroll())
-                    .cursor_text()
-                    .on_click(cx.listener(|this, _, window, cx| this.focus(window, cx)))
-                    .child(self.input.clone())
-                    .child(
-                        crate::widgets::icon_button(
-                            "composer-maximize",
-                            if self.height.is_some() {
-                                "Make the box small again"
-                            } else {
-                                "Make the box taller"
-                            },
-                            false,
-                        )
-                        .debug_selector(|| "composer-maximize".into())
-                        .absolute()
-                        .top(px(-2.))
-                        .right(px(-2.))
-                        .size(px(20.))
-                        .rounded(px(5.))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.toggle_maximized(cx)
-                        }))
-                        .child(if self.height.is_some() {
-                            super::icons::restore(13.).into_any_element()
-                        } else {
-                            super::icons::maximize(13.).into_any_element()
-                        }),
-                    )
-                    .child({
-                        let bounds = self.input_bounds.clone();
-                        canvas(|_, _, _| (), move |b, (), _, _| bounds.set(b))
-                            .absolute()
-                            .inset_0()
+                d.child(popover(
+                    picker,
+                    cx.listener(|this, _, _, cx| {
+                        if this.model_picker.take().is_some() {
+                            cx.notify();
+                        }
                     }),
-            )
-            .child(attachments)
-            .when(cx.has_active_drag(), |d| {
-                d.child(
-                    div()
-                        .debug_selector(|| "drop-files".into())
-                        .text_size(px(theme::TINY))
-                        .text_color(theme::live())
-                        .child("Drop files here to attach them"),
-                )
-                .child(pointing_while_dragging())
+                ))
             })
-            .when_some(self.error.clone(), |d, e| {
-                d.child(
-                    div()
-                        .debug_selector(|| "composer-error".into())
-                        .text_size(px(theme::TINY))
-                        .text_color(theme::error())
-                        .child(select::text(e)),
-                )
-            })
+            .children(target)
+            .when(!short, |d| d.child(self.resize_edge(cx)))
+            .child(input)
             .child(
                 div()
+                    .debug_selector(|| "composer-actions".into())
                     .min_h(px(28.))
+                    .flex_none()
                     .flex()
                     .items_center()
                     .gap(px(8.))
                     .child(
-                        crate::widgets::clickable("add-files")
+                        widgets::clickable("add-files")
                             .debug_selector(|| "add-files".into())
                             .flex_none()
                             .size(px(28.))
@@ -853,32 +1085,18 @@ impl Render for Composer {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .on_click(cx.listener(|this, _, window, cx| this.add_files(window, cx)))
-                            .child(plus_icon()),
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.focus(window, cx);
+                                this.add_files(window, cx)
+                            }))
+                            .map(|d| widgets::reachable(widgets::tipped(d, "Attach files".into())))
+                            .child(icons::plus(16.)),
                     )
-                    .child(div().flex_1().min_w_0().map(|d| {
-                        match &self.adding {
-                            Adding::Idle => d,
-                            Adding::Choosing => d
-                                .debug_selector(|| "choosing-files".into())
-                                .text_size(px(theme::TINY))
-                                .text_color(theme::muted())
-                                .child("Choosing files…"),
-                            Adding::ByPath { field, .. } => d.child(
-                                div()
-                                    .debug_selector(|| "attach-path".into())
-                                    .px(px(8.))
-                                    .py(px(5.))
-                                    .rounded(px(6.))
-                                    .bg(theme::bg())
-                                    .child(field.clone()),
-                            ),
-                        }
-                    }))
+                    .child(div().flex_1())
                     .child(
-                        crate::widgets::clickable_active("model-picker", model_open)
+                        widgets::clickable_active("model-picker", model_open)
                             .debug_selector(|| "model-picker".into())
-                            .flex_none()
+                            .min_w_0()
                             .max_w(px(210.))
                             .h(px(28.))
                             .px(px(8.))
@@ -890,6 +1108,10 @@ impl Render for Composer {
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.toggle_model_picker(window, cx)
                             }))
+                            .map(|d| {
+                                let tip = model_label.clone().into();
+                                widgets::reachable(widgets::tipped(d, tip))
+                            })
                             .child(trigger_icon(&active_model, &catalog))
                             .child(
                                 div()
@@ -904,12 +1126,15 @@ impl Render for Composer {
                             .child(div().flex_none().text_size(px(10.)).child("▾")),
                     )
                     .when(can_send, |d| {
-                        d.child(
-                            glass::primary_icon("send", send_arrow_icon(self.sending))
-                                .rim_only()
-                                .selector("send")
-                                .on_click(cx.listener(|this, _, _, cx| this.send(cx))),
-                        )
+                        d.child(widgets::send_button(
+                            "send",
+                            if answers { "Send the answer" } else { "Send" },
+                            self.sending,
+                            cx.listener(|this, _, window, cx| {
+                                this.focus(window, cx);
+                                this.send(cx)
+                            }),
+                        ))
                     }),
             )
     }

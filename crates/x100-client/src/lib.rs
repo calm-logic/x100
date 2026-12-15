@@ -193,6 +193,7 @@ pub(crate) enum Target {
         project: ProjectId,
         thread: x100_core::thread::ThreadAddress,
         last: Option<Pos>,
+        open_lead_rows: Option<std::collections::BTreeSet<Pos>>,
         items: mpsc::UnboundedSender<(Option<Pos>, ThreadItem)>,
     },
 }
@@ -361,9 +362,12 @@ impl Client {
         after: Option<Pos>,
     ) -> Result<ThreadStream, ClientError> {
         let (items, rx) = mpsc::unbounded_channel();
+        let thread = thread.into();
         let target = Target::Thread {
             project,
-            thread: thread.into(),
+            open_lead_rows: (thread == x100_core::thread::ThreadAddress::lead())
+                .then(Default::default),
+            thread,
             last: after,
             items,
         };

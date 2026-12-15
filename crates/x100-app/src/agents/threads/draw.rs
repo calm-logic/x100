@@ -9,6 +9,7 @@ use x100_client::thread_view::{
 };
 
 use super::{Host, OPEN_CHARS, RawState, ThreadPane};
+use crate::status::Status;
 use crate::tabs::{Open, opens_refs};
 use crate::{select, theme, widgets};
 
@@ -49,12 +50,18 @@ impl ThreadPane {
     }
 
     fn title(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let key = self.shown_key(cx)?;
-        let info = self.controller.info(&key)?;
-        let header = self.session.read(cx).project(self.project, |p, d| {
-            tv::header(p, d, info, self.controller.view_of(&key))
-        })?;
-        let raw = self.host != Host::Chat && !key.is_child() && self.has_terminal(cx);
+        let chat = self.host == Host::Chat;
+        let key = self.shown_key(cx);
+        let header = key.as_ref().and_then(|key| {
+            let info = self.controller.info(key)?;
+            self.session.read(cx).project(self.project, |p, d| {
+                tv::header(p, d, info, self.controller.view_of(key))
+            })
+        });
+        if !chat && header.is_none() {
+            return None;
+        }
+        let raw = !chat && key.is_some_and(|k| !k.is_child()) && self.has_terminal(cx);
         let place = self.place();
         let raw_on = self.raw_on;
         let part = |text: String| {
@@ -66,7 +73,13 @@ impl ThreadPane {
                 .text_color(theme::muted())
                 .child(select::label(text))
         };
-        let partial = header.partial.clone();
+        let partial = header.as_ref().and_then(|h| h.partial.clone());
+        let title = if chat {
+            "Lead".to_owned()
+        } else {
+            header.as_ref()?.title.clone()
+        };
+        let orb = chat.then(|| self.lead_orb(header.as_ref(), cx));
         let row = div()
             .debug_selector(|| "thread-header".into())
             .flex_none()
@@ -90,32 +103,46 @@ impl ThreadPane {
                     .text_ellipsis()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme::text())
-                    .child(select::label(header.title)),
+                    .child(select::label(title)),
             )
-            .children(header.task.map(|(task, code)| {
-                widgets::clickable("thread-task")
-                    .debug_selector(move || format!("thread-task-{place}"))
-                    .flex_none()
-                    .text_color(theme::link())
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        cx.emit(Open::Task(task));
-                    }))
-                    .child(code)
-            }))
-            .when(!header.model.is_empty(), |d| {
-                d.child(
-                    div()
-                        .debug_selector(|| "thread-model".into())
-                        .flex_initial()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .text_color(theme::muted())
-                        .child(select::label(header.model)),
-                )
-            })
-            .child(part(header.status.to_owned()).debug_selector(|| "thread-status".into()))
+            .children(
+                header
+                    .as_ref()
+                    .filter(|_| !chat)
+                    .and_then(|h| h.task.clone())
+                    .map(|(task, code)| {
+                        widgets::clickable("thread-task")
+                            .debug_selector(move || format!("thread-task-{place}"))
+                            .flex_none()
+                            .text_color(theme::link())
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                cx.emit(Open::Task(task));
+                            }))
+                            .child(code)
+                    }),
+            )
+            .when_some(
+                header.as_ref().filter(|h| !chat && !h.model.is_empty()),
+                |d, header| {
+                    d.child(
+                        div()
+                            .debug_selector(|| "thread-model".into())
+                            .flex_initial()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .text_color(theme::muted())
+                            .child(select::label(header.model.clone())),
+                    )
+                },
+            )
+            .children(
+                header
+                    .filter(|_| !chat)
+                    .map(|h| part(h.status).debug_selector(|| "thread-status".into())),
+            )
             .child(div().flex_1())
+            .children(orb)
             .when(raw, |d| {
                 d.child(
                     widgets::icon_button("raw-terminal", "Raw terminal", raw_on)
@@ -146,6 +173,35 @@ impl ThreadPane {
                 }))
                 .into_any_element(),
         )
+    }
+
+    fn lead_orb(&self, header: Option<&tv::Header>, cx: &gpui::App) -> gpui::Stateful<gpui::Div> {
+        use x100_core::agent::AgentState;
+        let lead = self.agent();
+        let session = self.session.read(cx);
+        let status = session
+            .project(self.project, |p, d| {
+                let waiting = x100_client::waiting::open(p, d).iter().any(|w| {
+                    w.agent().is_none_or(|a| a == lead)
+                        && session
+                            .acknowledgements
+                            .needs_attention(self.project, &w.kind)
+                });
+                let working = p
+                    .agent(lead)
+                    .is_some_and(|a| a.state == AgentState::Working);
+                Status::of(waiting, working)
+            })
+            .unwrap_or(Status::Inactive);
+        let details = header.map_or(["", ""], |h| [h.model.as_str(), h.status.as_str()]);
+        status
+            .orb(
+                "lead-status",
+                &details,
+                format!("lead-status-{}", status.label()),
+                false,
+            )
+            .debug_selector(|| "lead-orb".into())
     }
 
     fn crumbs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -250,8 +306,28 @@ impl ThreadPane {
                     on_ref,
                     cx,
                 );
-                let (session, project) = (self.session.clone(), self.project);
+                let answers = self
+                    .session
+                    .read(cx)
+                    .project(self.project, |p, _| {
+                        let question = super::question_answered(p, &key)?;
+                        Some(tv::first_line(&question.message.body))
+                    })
+                    .flatten();
                 let block = crate::thread::message_block(post.builder())
+                    .children(answers.map(|question| {
+                        let words = format!("Re: {question}");
+                        let selector = format!("answers: {question}");
+                        div()
+                            .debug_selector(move || selector.clone())
+                            .max_w_full()
+                            .whitespace_nowrap()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .text_size(px(theme::TINY))
+                            .text_color(theme::muted())
+                            .child(select::label(words))
+                    }))
                     .children(post.label().map(|label| {
                         div()
                             .text_size(px(theme::TINY))
@@ -270,12 +346,12 @@ impl ThreadPane {
                             .child(md),
                     )
                     .children(previews)
-                    .children(post.answered.clone().map(|label| {
+                    .children(post.answered.is_some().then(|| {
                         div()
                             .debug_selector(|| "answered".into())
                             .text_size(px(theme::SMALL))
                             .text_color(theme::muted())
-                            .child(select::text(format!("Answered: {label}")))
+                            .child(select::text("Answered"))
                     }))
                     .when_some(
                         post.question.zip(self.chat.as_ref()),
@@ -287,14 +363,7 @@ impl ThreadPane {
                                     crate::glass::primary(button, "Answer")
                                         .selector(format!("answer-{id}"))
                                         .on_click(move |_, window, cx| {
-                                            session.update(cx, |s, cx| {
-                                                s.show_in_stack(
-                                                    project,
-                                                    x100_core::fold::Key::Question(id),
-                                                    cx,
-                                                )
-                                            });
-                                            composer.update(cx, |c, cx| c.focus(window, cx))
+                                            composer.update(cx, |c, cx| c.answer(id, window, cx))
                                         }),
                                 ),
                             )

@@ -30,7 +30,10 @@ mod until;
 #[allow(unused_imports)]
 pub use until::{HUNG, until, until_while, working};
 
-use gpui::{Bounds, Modifiers, Pixels, TestAppContext, VisualTestContext, WindowHandle};
+use gpui::{
+    Bounds, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, Pixels, TestAppContext,
+    VisualTestContext, WindowHandle,
+};
 use x100_app::shell::Shell;
 use x100_client::{Client, Options};
 use x100_core::action::AskMeAbout;
@@ -72,17 +75,19 @@ impl Daemon {
     }
 
     pub fn scripted_with(script: &str, env: &[(&str, String)]) -> Daemon {
-        Daemon::start(Some(script), env)
+        Daemon::start(Some(&[("fake.toml", script)]), env)
     }
 
-    fn start(script: Option<&str>, env: &[(&str, String)]) -> Daemon {
+    fn start(scripts: Option<&[(&str, &str)]>, env: &[(&str, String)]) -> Daemon {
         let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a temporary directory");
-        let scripts = match script {
-            Some(script) => {
-                let scripts = dir.path().join("scripts");
-                std::fs::create_dir_all(&scripts).expect("the scripts directory");
-                std::fs::write(scripts.join("fake.toml"), script).expect("the script is written");
-                scripts
+        let scripts = match scripts {
+            Some(scripts) => {
+                let dir = dir.path().join("scripts");
+                std::fs::create_dir_all(&dir).expect("the scripts directory");
+                for (file, script) in scripts {
+                    std::fs::write(dir.join(file), script).expect("the script is written");
+                }
+                dir
             }
             None => PathBuf::from(SCRIPTS),
         };
@@ -126,6 +131,10 @@ impl Daemon {
     pub fn projects_root(&self) -> PathBuf {
         self.dir.path().join("projects")
     }
+
+    pub fn replace_script(&self, name: &str, script: &str) {
+        std::fs::write(self.scripts.join(name), script).expect("the replacement script");
+    }
 }
 
 impl Drop for Daemon {
@@ -156,6 +165,17 @@ fn spawn(dir: &Path, scripts: &Path, at: Timestamp, env: &[(String, String)]) ->
         .expect("x100d starts")
 }
 
+pub fn real_text() -> TestAppContext {
+    let platform = gpui_platform::current_platform(true);
+    let cx = TestAppContext::build_with_text_system(
+        gpui::TestDispatcher::new(0),
+        None,
+        platform.text_system(),
+    );
+    cx.update(x100_app::init);
+    cx
+}
+
 pub struct Run {
     pub rt: tokio::runtime::Runtime,
     pub daemon: Daemon,
@@ -173,6 +193,10 @@ impl Run {
 
     pub fn scripted(script: &str) -> Run {
         Run::with_daemon(Daemon::scripted(script))
+    }
+
+    pub fn scripted_many(scripts: &[(&str, &str)]) -> Run {
+        Run::with_daemon(Daemon::start(Some(scripts), &[]))
     }
 
     pub fn scripted_with(script: &str, env: &[(&str, String)]) -> Run {
@@ -232,6 +256,24 @@ steps = [{ text = "Noted." }]
         events: Vec<(x100_core::party::Actor, x100_core::event::ProjectEvent)>,
     ) {
         self.while_stopped(at, |data| held_command::append(data, project, at, events));
+    }
+
+    pub fn seed_daemon_events(
+        &mut self,
+        at: Timestamp,
+        events: impl IntoIterator<Item = x100_core::event::DaemonEvent>,
+    ) {
+        self.while_stopped(at, |data| {
+            let clock = std::sync::Arc::new(x100_core::time::FakeClock::new(at));
+            let log = x100_store::open_daemon_log(data, clock).expect("the daemon's log");
+            log.append_all(
+                events
+                    .into_iter()
+                    .map(|event| (x100_core::party::Actor::Daemon, event))
+                    .collect(),
+            )
+            .expect("the fixture event is stored");
+        });
     }
 
     pub fn seed_thread(
@@ -647,6 +689,38 @@ pub fn leak(s: String) -> &'static str {
 
 pub fn bounds(vcx: &mut VisualTestContext, selector: &'static str) -> Option<Bounds<Pixels>> {
     vcx.debug_bounds(selector)
+}
+
+pub fn let_go(vcx: &mut VisualTestContext, key: &'static str) {
+    vcx.simulate_event(KeyUpEvent {
+        keystroke: Keystroke::parse(key).unwrap(),
+    });
+}
+
+pub fn press(vcx: &mut VisualTestContext, key: &'static str) {
+    vcx.simulate_keystrokes(key);
+    let_go(vcx, key);
+    pump(vcx);
+}
+
+pub fn repeat_marked_as_held(vcx: &mut VisualTestContext, key: &'static str) {
+    vcx.simulate_event(KeyDownEvent {
+        keystroke: Keystroke::parse(key).unwrap(),
+        is_held: true,
+        prefer_character_input: false,
+    });
+}
+
+pub fn keep_holding(vcx: &mut VisualTestContext, key: &'static str) {
+    for _ in 0..2 {
+        vcx.executor()
+            .advance_clock(x100_app::dock::DECIDE_AFTER * 2);
+        vcx.simulate_keystrokes(key);
+        repeat_marked_as_held(vcx, key);
+        pump(vcx);
+        std::thread::sleep(Duration::from_millis(200));
+        pump(vcx);
+    }
 }
 
 pub fn new_from_picker(vcx: &mut VisualTestContext, name: &str) {

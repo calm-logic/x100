@@ -69,16 +69,10 @@ x100 log --project "$todo" --all -f --until "Wrote to the builder: The todo page
 RUST_LOG=info "$bin/x100-app" --socket "$sock" >"$work/app.log" 2>&1 &
 app=$!
 app_shown
-# The sidebar lists the projects in the order `x100 projects` prints them, a row every 41 pixels.
-pick() {
-  local row
-  row=$(x100 projects | cut -f1 | grep -n "$1" | cut -d: -f1)
-  click 50 $((66 + 41 * (row - 1)))
-}
 answered() { x100 log --project "$1" --all -f --until "$2" --timeout 120 >/dev/null; }
 
 # The shop's Tasks tab: work in progress and planned, finished work filtered out by Status.
-pick "$shop"
+click 50 "$(project_row_y "$shop")"
 click 774 24
 shot roadmap
 # The status filter cleared: the finished work, in place.
@@ -97,7 +91,7 @@ answered "$shop" "a bigger hero is new work"
 shot roadmap-thread
 
 # The todo page's task, with the recording its worker made: its first frame shows at once.
-pick "$todo"
+click 50 "$(project_row_y "$todo")"
 click 774 24
 click 1348 113
 click 760 254

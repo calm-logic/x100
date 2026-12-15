@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use super::{Ch, ProjectPart, ProjectState};
@@ -5,7 +7,7 @@ use crate::action::{ActionState, Request};
 use crate::after_merge::AfterMergeOutcome;
 use crate::agent::{AgentEvent, AgentState, Waiting as AgentWaiting};
 use crate::control::StopTarget;
-use crate::event::ProjectEvent;
+use crate::event::{ProjectEvent, Seq};
 use crate::fold::records::ChatItem;
 use crate::fold::{Answer, DaemonState};
 use crate::git::CommitId;
@@ -63,11 +65,21 @@ pub enum WaitingKind {
     Harness {
         harness: HarnessId,
         why: Blocked,
+        occurrence: Seq,
     },
     AfterMerge {
         commit: CommitId,
         outcome: AfterMergeOutcome,
     },
+}
+
+impl WaitingKind {
+    pub fn harness_occurrence(&self) -> Option<Seq> {
+        match *self {
+            Self::Harness { occurrence, .. } => Some(occurrence),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -136,6 +148,31 @@ pub enum Act {
 }
 
 impl Waiting {
+    pub fn sort_oldest_first<T, P: Ord + Copy>(
+        asked_in_order: &mut Vec<T>,
+        of: impl Fn(&T) -> (P, &Waiting),
+    ) {
+        let mut questions: BTreeMap<P, (Timestamp, Key)> = BTreeMap::new();
+        let mut placed: Vec<_> = std::mem::take(asked_in_order)
+            .into_iter()
+            .map(|item| {
+                let (project, w) = of(&item);
+                let (since, key) = match w.kind {
+                    WaitingKind::Question { .. } => {
+                        let (latest, first) =
+                            questions.entry(project).or_insert((w.since, w.key()));
+                        *latest = w.since.max(*latest);
+                        (*latest, *first)
+                    }
+                    _ => (w.since, w.key()),
+                };
+                ((since, project, key), item)
+            })
+            .collect();
+        placed.sort_by_key(|(place, _)| *place);
+        asked_in_order.extend(placed.into_iter().map(|(_, item)| item));
+    }
+
     pub fn key(&self) -> Key {
         match &self.kind {
             WaitingKind::Held { action, .. } | WaitingKind::Merge { action, .. } => {
@@ -243,7 +280,7 @@ impl ProjectState {
             kind: WaitingKind::Stopped { target: *target },
             since: r.at,
         }));
-        out.sort_by_key(|w| (w.since, w.key()));
+        Waiting::sort_oldest_first(&mut out, |w| ((), w));
         out
     }
 
@@ -651,6 +688,7 @@ impl DaemonState {
                 kind: WaitingKind::Harness {
                     harness,
                     why: b.why,
+                    occurrence: b.occurrence,
                 },
                 since: b.since,
             })

@@ -841,7 +841,7 @@ fn preview(
 pub(crate) fn composer(
     input: &Entity<TextInput>,
     sending: Option<&Outcome>,
-    label: &'static str,
+    tip: &'static str,
     send: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
 ) -> gpui::Div {
     let focus = input.clone();
@@ -871,18 +871,12 @@ pub(crate) fn composer(
                         .on_click(move |_, window, cx| window.focus(&focus.focus_handle(cx), cx))
                         .child(input.clone()),
                 )
-                .child(
-                    glass::primary(
-                        "thread-send",
-                        if sending == Some(&Outcome::Working) {
-                            "Sending\u{2026}"
-                        } else {
-                            label
-                        },
-                    )
-                    .selector("thread-send")
-                    .on_click(send),
-                ),
+                .child(widgets::send_button(
+                    "thread-send",
+                    tip,
+                    sending == Some(&Outcome::Working),
+                    send,
+                )),
         )
         .children(
             sending
@@ -932,7 +926,6 @@ impl Copied {
     }
 }
 
-const COPY: &str = r#"<rect x="8.5" y="8.5" width="12" height="12" rx="2"/><path d="M15.5 8.5V5.5a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3"/>"#;
 const CHECK: &str = r#"<path d="M4 12.5l5 5L20 6.5"/>"#;
 
 pub(crate) struct Hover {
@@ -996,7 +989,7 @@ pub(crate) fn hovered(
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(source.clone()));
                 copied.update(cx, |c, cx| c.mark(id.clone(), cx));
             })
-            .child(icons::drawn(if done { CHECK } else { COPY }, 12.)),
+            .child(icons::drawn(if done { CHECK } else { icons::COPY }, 12.)),
         );
     div()
         .w_full()

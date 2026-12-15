@@ -1,4 +1,6 @@
 mod common;
+#[path = "common/held.rs"]
+mod held;
 
 use std::io::Read as _;
 use std::net::TcpListener;
@@ -167,7 +169,7 @@ fn a_pilot_refuses_the_public_suite_and_plays_a_private_one() {
     }
     common::programs();
 
-    let held = tempfile::tempdir().unwrap();
+    let held = held::directory();
     x100_bench::team::copy_dir(&Path::new(common::TASK).join("suite"), held.path()).unwrap();
     let taken = pilot(Path::new(common::TASK), &out, Some(held.path()));
     assert!(!taken.contains("refuses the suite"), "{taken}");

@@ -128,3 +128,9 @@ clock_stops() {
   touch "$work/clock.stop"
   wait "$clock" || { echo "the clock stopped early: $(cat "$work/clock.log")" >&2; exit 1; }
 }
+
+project_row_y() {
+  local row
+  row=$(x100 projects | cut -f1 | grep -nxF "$1" | cut -d: -f1)
+  echo $((68 + 34 * (row - 1)))
+}

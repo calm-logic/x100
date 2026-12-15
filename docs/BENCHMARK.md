@@ -508,8 +508,8 @@ owner's say-so first.
 After `cargo build --workspace`, run `scripts/test.sh bench`. It selects the `climb`,
 `endings`, `fair`, `reach` and `suite` binaries from `x100-bench` with
 `cargo nextest run --workspace --profile bench`. The default profile excludes these
-binaries and the Docker tests of the sandbox contract. CI pairs the default job with
-`scripts/test.sh ci`, which runs the same benchmark binaries plus the Docker contract.
+binaries, the Docker tests of the sandbox contract and the `sshd` tests of `x100-remote`. CI pairs the default job with
+`scripts/test.sh ci`, which runs the same benchmark binaries plus both sets of Docker tests.
 The bubblewrap contract and the benchmark's small tests run in the default profile.
 
 Use `cargo nextest list --workspace --profile bench` to inspect benchmark selection.

@@ -151,6 +151,10 @@ pub struct MainPanel {
     _subscriptions: [Subscription; 2],
 }
 
+pub struct Opened;
+
+impl EventEmitter<Opened> for MainPanel {}
+
 impl MainPanel {
     pub fn new(session: Entity<Session>, project: ProjectId, cx: &mut Context<Self>) -> Self {
         let subscription = cx.subscribe(&session, |this, session, event, cx| match event {
@@ -262,6 +266,11 @@ impl MainPanel {
     }
 
     pub fn follow(&mut self, open: Open, cx: &mut Context<Self>) {
+        if !matches!(&open, Open::Agent(_) | Open::Ref(_))
+            && !matches!(&open, Open::File(file) if file.is_media(&self.session, cx))
+        {
+            cx.emit(Opened);
+        }
         self.leave();
         match open {
             Open::Tab(tab) => self.show(TabId::Core(tab), cx),

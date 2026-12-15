@@ -1,10 +1,8 @@
-use std::time::Duration;
-
 use gpui::{
     AnyElement, App, BoxShadow, Context, CursorStyle, Entity, FocusHandle, FontWeight,
     KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, PinchEvent,
-    Pixels, Point, ScrollEvent, SharedString, Size, Stateful, Task, Window, div, hsla, img, point,
-    prelude::*, size,
+    Pixels, Point, ScrollEvent, Size, Stateful, Task, Window, div, hsla, img, point, prelude::*,
+    size,
 };
 use x100_client::file_links;
 use x100_core::repo_file::{self, FileKind};
@@ -18,14 +16,13 @@ use crate::viewer::reveal::{self, Way};
 use crate::viewer::video::VideoPlayer;
 use crate::viewer::{Loaded, pdf};
 use crate::zoom::px;
-use crate::{theme, words};
+use crate::{theme, widgets, words};
 
 const MARGIN: f32 = 0.86;
 const KEEP: f32 = 64.;
 const MAX_ZOOM: f32 = 16.;
 const STEP: f32 = 1.25;
 
-const ICON_CLOSE: &str = r#"<path d="M18 6 6 18M6 6l12 12"/>"#;
 const ICON_PREV: &str = r#"<path d="m15 18-6-6 6-6"/>"#;
 const ICON_NEXT: &str = r#"<path d="m9 18 6-6-6-6"/>"#;
 const ICON_ZOOM_OUT: &str = r#"<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M8 11h6"/>"#;
@@ -33,10 +30,6 @@ const ICON_ZOOM_IN: &str =
     r#"<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M11 8v6M8 11h6"/>"#;
 const ICON_FIT: &str = r#"<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>"#;
 const ICON_ACTUAL: &str = r#"<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>"#;
-const ICON_FOLDER: &str =
-    r#"<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>"#;
-const ICON_OPEN: &str =
-    r#"<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>"#;
 const ICON_IMAGE: &str = r#"<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-5-5L5 20"/>"#;
 const ICON_PDF: &str = r#"<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>"#;
 const ICON_VIDEO: &str = r#"<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 4v16M17 4v16M2 9h5M2 15h5M17 9h5M17 15h5"/>"#;
@@ -262,8 +255,7 @@ fn icon_base(
     tip: &'static str,
     size_px: f32,
 ) -> Stateful<gpui::Div> {
-    let tip = SharedString::from(tip);
-    stop_mouse(
+    stop_mouse(widgets::tipped(
         div()
             .id(id)
             .debug_selector(move || selector.into())
@@ -274,10 +266,9 @@ fn icon_base(
             .flex()
             .items_center()
             .justify_center()
-            .text_color(theme::text())
-            .tooltip_show_delay(Duration::from_millis(160))
-            .tooltip(move |_, cx| cx.new(|_| HoverTip(tip.clone())).into()),
-    )
+            .text_color(theme::text()),
+        tip.into(),
+    ))
 }
 
 fn control_button(
@@ -304,23 +295,6 @@ fn floating_circle(
             s.bg(gpui::rgba(0x27272bf2))
                 .border_color(gpui::rgba(0xffffff33))
         })
-}
-
-struct HoverTip(SharedString);
-
-impl Render for HoverTip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .px(px(8.))
-            .py(px(4.))
-            .rounded(px(6.))
-            .bg(gpui::rgba(0x18181bf5))
-            .border_1()
-            .border_color(gpui::rgba(0xffffff1c))
-            .text_size(px(theme::TINY))
-            .text_color(theme::text())
-            .child(self.0.clone())
-    }
 }
 
 impl Lightbox {
@@ -719,7 +693,7 @@ impl Lightbox {
                                 "Show in folder",
                                 34.,
                             )
-                            .child(icons::drawn(ICON_FOLDER, 15.))
+                            .child(icons::drawn(icons::FOLDER, 15.))
                             .on_click(move |_, _, cx| {
                                 reveal::daemon_file(path.clone(), Way::ShowInFolder, cx)
                             }),
@@ -733,7 +707,7 @@ impl Lightbox {
                                 "Open with system app",
                                 34.,
                             )
-                            .child(icons::drawn(ICON_OPEN, 15.))
+                            .child(icons::drawn(icons::OPEN, 15.))
                             .on_click(move |_, _, cx| {
                                 reveal::daemon_file(path.clone(), Way::OpenWithSystem, cx)
                             }),
@@ -741,7 +715,7 @@ impl Lightbox {
                     })
                     .child(
                         floating_circle("lightbox-close", "lightbox-close", "Close (Esc)", 34.)
-                            .child(icons::drawn(ICON_CLOSE, 16.))
+                            .child(icons::drawn(icons::CLOSE, 16.))
                             .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
                     ),
             )
@@ -890,14 +864,7 @@ impl Lightbox {
             .into_any_element()
     }
 
-    fn video_card(
-        name: &str,
-        media_type: &str,
-        size_bytes: u64,
-        absolute: Option<String>,
-    ) -> AnyElement {
-        let open_path = absolute.clone();
-        let folder_path = absolute;
+    fn video_card(openable: bool) -> AnyElement {
         div()
             .size_full()
             .flex()
@@ -908,6 +875,7 @@ impl Lightbox {
                     .id("lightbox-video-fallback")
                     .debug_selector(|| "lightbox-video-fallback".into())
                     .w(px(380.))
+                    .max_w_full()
                     .p(px(28.))
                     .rounded(px(16.))
                     .bg(gpui::rgba(0x18181bf2))
@@ -932,59 +900,14 @@ impl Lightbox {
                     )
                     .child(
                         div()
-                            .text_size(px(theme::ROW_TEXT))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme::text())
-                            .child(name.to_owned()),
-                    )
-                    .child(
-                        div()
                             .text_size(px(theme::SMALL))
                             .text_color(theme::muted())
-                            .child(format!("{media_type} \u{b7} {}", words::size(size_bytes))),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(theme::TINY))
-                            .text_color(theme::dim())
-                            .child("This window cannot play video inline here."),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .gap(px(8.))
-                            .pt(px(6.))
-                            .when_some(open_path, |d, path| {
-                                d.child(
-                                    crate::widgets::button(
-                                        "lightbox-video-open",
-                                        "Open with system app",
-                                    )
-                                    .bg(gpui::rgba(0xffffff16))
-                                    .on_click(
-                                        move |_, _, cx| {
-                                            reveal::daemon_file(
-                                                path.clone(),
-                                                Way::OpenWithSystem,
-                                                cx,
-                                            )
-                                        },
-                                    ),
-                                )
-                            })
-                            .when_some(folder_path, |d, path| {
-                                d.child(
-                                    crate::widgets::button(
-                                        "lightbox-video-folder",
-                                        "Show in folder",
-                                    )
-                                    .bg(gpui::rgba(0xffffff10))
-                                    .on_click(
-                                        move |_, _, cx| {
-                                            reveal::daemon_file(path.clone(), Way::ShowInFolder, cx)
-                                        },
-                                    ),
-                                )
+                            .text_center()
+                            .child(if openable {
+                                "This window cannot play video here. Open it or show it in its \
+                                 folder with the buttons above."
+                            } else {
+                                "This window cannot play video here."
                             }),
                     ),
             ))
@@ -1104,7 +1027,7 @@ impl Render for Lightbox {
                         .shadow(glass_shadow())
                         .child(player.clone())
                         .into_any_element(),
-                    _ => Self::video_card(&name, &media_type, size_bytes, absolute.clone()),
+                    _ => Self::video_card(absolute.is_some()),
                 };
                 base.child(body)
                     .child(self.header_bar(ICON_VIDEO, name, meta, absolute, cx))

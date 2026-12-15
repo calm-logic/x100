@@ -525,6 +525,7 @@ async fn serve(listener: UnixListener, w: Arc<World>, asked: Asked) {
                         send(ok(
                             id,
                             serde_json::to_value(ThreadSubscribed {
+                                refreshed: vec![],
                                 subscription,
                                 info: None,
                             })
@@ -547,6 +548,7 @@ async fn serve(listener: UnixListener, w: Arc<World>, asked: Asked) {
                     send(ok(
                         id,
                         serde_json::to_value(ThreadSubscribed {
+                            refreshed: vec![],
                             subscription,
                             info: Some(info),
                         })

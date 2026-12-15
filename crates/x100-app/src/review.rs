@@ -1004,13 +1004,12 @@ impl Render for ReviewView {
                     )
                     .child(input_box("review-comment-input", &self.comment))
                     .when(ready.is_some(), |d| {
-                        d.child(
-                            div().flex().justify_end().child(
-                                glass::primary("review-comment-send", "Comment")
-                                    .selector("review-comment-send")
-                                    .on_click(cx.listener(|this, _, _, cx| this.post(cx))),
-                            ),
-                        )
+                        d.child(div().flex().justify_end().child(widgets::send_button(
+                            "review-comment-send",
+                            "Comment on this line",
+                            self.is_working(),
+                            cx.listener(|this, _, _, cx| this.post(cx)),
+                        )))
                     })
             })
             .when(send_back.is_some(), |d| {

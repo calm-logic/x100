@@ -132,8 +132,7 @@ fn approve_lands_the_merge() {
 fn alt_n_sends_the_merge_back_after_a_second_on_screen() {
     let mut m = open_merge();
     click(&mut m.vcx, "composer-input");
-    m.vcx.simulate_keystrokes("alt-n");
-    pump(&mut m.vcx);
+    press(&mut m.vcx, "alt-n");
     std::thread::sleep(Duration::from_millis(200));
     pump(&mut m.vcx);
     assert_eq!(

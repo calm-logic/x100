@@ -107,6 +107,13 @@ fn a_long_line_wraps_inside_the_pane_and_a_line_of_thousands_shows_all_on_reques
     let last = leak(format!("review-line-site.html-10-row-{}", rows.len() - 1));
     click(&mut vcx, last);
     assert_eq!(vcx.read(|cx| view.read(cx).picked()), Some(key));
+    icon_with_tip(&mut vcx, "review-comment-send", "Comment on this line");
+    click(&mut vcx, "review-comment-input");
+    vcx.simulate_input("Say which river.");
+    click(&mut vcx, "review-comment-send");
+    pump_until(&mut vcx, "the comment is on its line", |vcx| {
+        bounds(vcx, "review-comment").is_some()
+    });
 
     let bundle = line(&view, &vcx, "vendor.js", 1);
     assert!(bundle.len() > 3_000 && bundle.ends_with("899,900];"));

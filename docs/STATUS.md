@@ -5,6 +5,128 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **One press decides one item, and what is open over the chat keeps the keyboard (2026-12-15).** On
+  `t3/desktop-ui-polish` after da92a5b1, `x100-app` only.
+  - Holding `1` or Alt+Y went on to answer the next question or approve the next item after its one-second wait. A key now has to be
+    let go first. Tab left New project and Settings for the dock beneath, where Enter could answer a question, and clicking
+    a category in Settings left Escape with nothing to reach. An answer confirmed late could erase the same words
+    typed for another question.
+  - Each has a test, and the refused draft's red line, which no test looked at, is now checked.
+  - Not built and not run when written: the code and its tests were only formatted, because the build folders were in
+    use. They wait for the run on the combined branches.
+  - Open: the app's narrow mode and `side.rs` are left to the tab work. The terminal interface was not looked at for held
+    keys.
+- **A draft moves only when told to (2026-12-15).** On `t3/desktop-ui-polish` after 13ffdfb2. Seen in the app: with a
+  draft for Shipping, clicking Express on Carrier threw the draft's text away, and would have sent its files with Express.
+  - An option sends itself alone. Paging, the project's orb and a card leaving no longer move a draft. Only
+    "Answer <name>" and Answer in the chat do. The line over the box names the question, and is the one warning when it
+    is already answered.
+  - A send removes only what it sent, so later edits and uploads stay. A lost connection says "Not confirmed". A press
+    begun on one card, a second press of a double click, and a digit on a card that has just come by itself answer
+    nothing. Digits typed in the model search or the file path field choose nothing.
+  - An answer names its question ("Re: ..."), and an option whose own label starts with `free-form: ` keeps it. Shared
+    controls have accessible names, and Tab reaches the message box's and the dock's.
+  - Checked on Linux under WSL2, `x100-app` only. One full run had 202 of 206 pass. Two of the four failures were tests that now
+    wait a second before a digit, one was a digit refused right after Answer, since fixed, and one was a test whose window was
+    too short. `questions`, `narrow`, `held` and `held_merge` then passed, 40 of 40. Clippy passed before that last fix. Not
+    run on the final code: clippy and the other app tests. The check that each new test fails with its bug put back was
+    stopped for lack of disk before any result. Not run: `real_e2e` (it spends money), other crates and the workspace.
+    Not seen: the app on a screen, a screen reader, macOS and Windows.
+  - Open: the terminal interface still cuts `free-form: ` from such a label in its "Answered:" line.
+- **Answers in the app, desktop polish and Geist (2026-12-15).** On `t3/desktop-ui-polish` after 5276b6a3.
+  - A typed answer could leave its question open. The cross on "Answering" turned answering off for the whole
+    message box, and pressing Answer on the question did not turn it on again. A draft could also answer the wrong question:
+    when another client answered first, the dock moved on and Enter sent the draft to the next card. What a message
+    answers now belongs to its draft (`chat::composer`, `Aim`), and a draft whose question closed is kept, not sent.
+    An answered question keeps no choices in the chat, and its answer is there once, without `free-form:`.
+  - Send, the model list and the dock's actions stay in reach in a 220 px chat. One send control, one tooltip and one
+    set of line icons replace several copies, Unicode glyphs and worded buttons. The lightbox's second set of video buttons, repeated
+    settings titles and the model picker's colours are gone.
+  - Geist and Geist Mono replace Inter and the system's monospaced fonts. A terminal row is 16 px high, where DejaVu
+    Sans Mono gave 14, so a pane shows fewer rows; a cell's width is the same to within 0.03 px.
+  - Checked on Linux under WSL2: clippy and fmt for `x100-app`, and its tests, 197 of 197, with `real_e2e` not run because it
+    spends money. `narrow` and `typography` lay text out with the real fonts. Two `questions` tests were seen to fail with each
+    answer bug put back. Not run here: the other crates' tests and the workspace build. Not seen: the app on a screen, the
+    picker's two desktop dialog icons (not drawn under WSL), macOS and Windows.
+  - Known and not changed: the chat's 220 px minimum holds while its edge is dragged, but making the window narrower
+    can leave it thinner.
+- **Desktop status and harness alerts (owner, 2026-12-15).** The Projects heading has a New project icon.
+  Project rows and the Lead header share green, yellow and grey orbs. The sidebar orb finds the oldest card
+  or dock item that needs attention. Acknowledgements are local to the device, project and block occurrence.
+  Connections blocked on the same login share the occurrence. A return to the same reason after a different
+  one needs attention, even across a disconnect.
+  Reconnecting chat recovers the latest contents of previously open cards, including settlements. The
+  payment refusal names the account, how to restore access and the hourly retry.
+  - On Linux under WSL2, 12 desktop card tests, two capture script checks, seven daemon harness tests,
+    17 core waiting tests and the store's card and stored log checks passed. The tests cover live and
+    offline changes of reason, a retry with the same reason, a block after recovery, a stale press,
+    a failed acknowledgement write, pending questions and reopening. Formatting passed. Not verified
+    on macOS.
+  - Recaptured and inspected `crates/x100-app/screenshots/cards.png` and `sidebar-status.png` on private
+    Xvfb with the isolated checkout's binaries and fake daemon. They show the Projects button, the compact
+    Lead header, Orchard's open and settled cards, Grove's grey orb and Meadow's yellow orb opening its dock.
+    `sidebar-status.png` replaces the earlier `sidebar-count.png`.
+  - The stored log fixture `4ccf4e11/harness` records the occurrences of an open harness card and one cleared
+    after recovery.
+  - Follow-up on WSL2: lead subscriptions resume from the last received position and recover updates to
+    previously open rows. Client and daemon tests cover repeated and overlapping lag, shutdown and invalid event
+    order during resubscription, a slow refresh response, and closure after the response deadline. Router and
+    desktop tests cover a shared login across connection edits and project settings, same-reason retries
+    without repeat notifications, and fresh alerts after recovery or a change of reason. The payment text
+    now makes fallback conditional on the project allowing another working connection.
+- **A question takes one answer (2026-12-15).** Found in review: the daemon took any number of answers to one
+  question, and `questions::prepare` and `terminal_answer` sent typed text for a closed question on, the second
+  with its target dropped, as an unrelated message.
+  - `chat.send` now checks the question inside the commit that writes the answer. The second of two answers gets
+    `wrong_state` and nothing is written. `prepare` and `terminal_answer` refuse text as well as a choice for a
+    closed question and keep the target they were given. Replies to other messages and messages with no target are
+    taken as before. No stored shape changed.
+  - Tests: answers held behind the writer lock while another is written; two clients sending eight answers at once
+    to each of two questions through a real daemon, then a restart; and the inbox over two projects whose questions
+    have different times. The first failed in five of five runs with the check moved outside the commit, the last
+    with one rollback place shared by both projects.
+  - Checked on Linux under WSL2 only, not verified on macOS: all tests of `x100-client` and `x100-proto`, the unit
+    tests and `fernleaf` of `x100-orch`, `questions`, `waiting` and `protocol` of `x100d`, `builder` of `x100-mcp`,
+    `questions` and `held` of `x100-tui`, and clippy on the first four crates. The app's tests and the workspace
+    checks are still to do.
+  - Open: the terminal picks the card on screen again when Enter is pressed (`App::shown_question`), so a draft typed
+    for a question that closed since the last draw goes to the next one. It also drops the attachments of a send
+    the daemon refuses.
+- **Questions wait in the order they were asked (2026-12-15).** Seen in the desktop app: Shipping was asked before
+  Carrier in the same millisecond, the stack showed Carrier first, and MCP's `send` with no id answered Shipping.
+  - `waiting()`, `waiting::open` and `waiting::inbox` sorted by time and then by message id, while
+    `open_questions()` reads the chat's order. All three now use `Waiting::sort_oldest_first`, which keeps
+    questions in the order asked under equal times and a clock set back. No stored shape changed.
+  - Held actions with equal times still sort by action id: their record holds a time and no place in the log.
+    Every client reads that one order, so they agree on it.
+  - Six of seven new tests failed before the fix. The seventh checks that asking a question leaves earlier items
+    in place. On WSL2 at 52a671f8, the workspace build, all 2,021 selected tests, three doctests, clippy with warnings
+    denied and formatting passed. No missing prerequisites. Clippy needed a clean rebuild of x100-core after changing
+    branches. In the desktop, both choosing and typing answered Shipping alone, with Carrier still open after restart.
+    Another client answering while the builder types can still redirect that draft. Not verified on macOS.
+- **Isolated pilot and Homebox fixtures (2026-12-15).** A checkout marker at the top of the machine's temporary
+  folder made the pilot reject its private suite fixture. Isolating the unit test on tmpfs left the end-to-end
+  benchmark exposed. Both tests now choose a writable temporary folder outside a checkout, trying `/var/tmp`
+  if necessary. The pilot still checks the real path and refuses a suite under any checkout.
+  - One terminal run failed to select Host and key after disconnecting. A later event removes a row above that
+    choice. The test now checks that the row's credential is listed while connected and gone before selecting
+    the next option. The original timing was not captured. Both targeted tests, build, clippy and formatting
+    passed on WSL2. Not verified on macOS.
+- **Remote command library (2026-12-15).** The new x100-remote crate runs a command on a confirmed SSH host.
+  The machine settings, agent tool and desktop are separate work. No personal machine was contacted.
+  - The login shell's path lookup no longer uses the command's time allowance. If a supervisor has seen a
+    process group empty, a replacement keeps that fact. A Bash and dash simulation previously picked up a
+    different process after a group number was reused. The same simulation now ignores it. A detached process
+    that loses its parent between scans can still escape observation.
+  - On WSL2 at 945002d4, all 28 selected SSH tests passed against disposable servers. The ignored test is a
+    subprocess helper. At 2c2ff46b with the question order and test fixes, the locked workspace build, all 2,106
+    selected tests, three doctests, clippy with warnings denied, formatting and the separate solo benchmark
+    boundary test passed. No missing prerequisites. Not verified on macOS.
+  - A later run found that the local dash drops a byte from `x¡` at the start of a line in a here document
+    delimited by `x100 end`. Running the same script directly under `/bin/sh` reproduced it. The command
+    property now compares raw bytes from a quoted argument. A separate multiline here document checks raw
+    bytes with a delimiter that shares no prefix with either line. On WSL2 the four exact tests passed with
+    the failing seed replayed, along with the crate's clippy check and workspace formatting.
 - **PO1 (2026-12-15).** On `t3/d098e706` after 26388daf, by `brief-po1.md`: what the project lead writes is its
   message to the builder, and agents have no `post`.
   - Recording: `x100-orch/src/connection/prose.rs` keeps the text rows with no call of the project lead's own after
@@ -51,6 +173,14 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     Each test was seen to fail with its fix taken out. Orchestrator's run on e8b7abd8: build, fmt, doctests and
     `scripts/test.sh` passed, 2014 of 2014, none passed over, the swarm test among them. Clippy asked for one boxed
     value; after that clippy, fmt, the build and all of x100-app's tests passed again.
+- **Daemon and merge test timing (2026-12-15).** The vault test restarts a second before the first
+  message's timestamp. It and the socket test now wait for a matching lead reply logged after the
+  request, so an earlier reply cannot pass the check when the clock moves back. Removing a credential
+  must still leave two observed requests. The merge test waits for completion, checks the command's
+  commit against the log and checks that it includes the worker's change. Tests that read output while
+  a command runs wait for a complete line. Both fixes were independently reviewed. On Linux under WSL2,
+  build, Clippy, formatting, 2,014 workspace tests, three doctests and the separate solo-agent isolation
+  benchmark passed. No prerequisite skips. Not verified on macOS.
 - **UI2 (2026-12-14).** On `t3/52bfda97` after 85e43493, by `brief-ui2.md`.
   - File links, confinement and daemon reads: `x100-core::repo_file` sniffs kinds, sets read caps (2 MiB text,
     Markdown, CSV/TSV or HTML page; 25 MiB image; 50 MiB PDF; 0 bytes for unknown binary) and refuses `.env`,
@@ -238,7 +368,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     review_runs tests, x100-mcp `inbox_lists_an_open_card_and_not_once_it_is_settled`, the terminal's
     `tests/cards.rs` (4) and the app's `tests/cards.rs` (5) and stop-everything test. Stored-log fixtures
     regenerated as `570b3aa2` with a `needs` scenario; the round trip passes.
-  - Screenshots from this build: `cards.png`, `sidebar-count.png`, `tui-cards.png`, `tui-projects-count.png`,
+  - Screenshots: `cards.png`, `sidebar-count.png`, `tui-cards.png`, `tui-projects-count.png`,
     and those of `capture.sh`, `capture-agent-pages.sh` and the three terminal agent pages. `needs.png`,
     `needs-notified.png` and `needs-stopped.png` are deleted. Drawn again from this build and each looked at:
     the review, access, activity, chat-pick, daemon-settings, fix-subagents, questions, reflection, roadmap,

@@ -243,10 +243,10 @@ impl Render for SettingsView {
             })
             .collect();
 
-        let connect_btn = ui::icon_button("harness-add-open", "+")
-            .debug_selector(|| "harness-add-open".into())
-            .on_click(cx.listener(|this, _, _, cx| this.open_connect(cx)))
-            .into_any_element();
+        let connect_btn =
+            ui::add_button("harness-add-open", "harness-add-open", "Connect an account")
+                .on_click(cx.listener(|this, _, _, cx| this.open_connect(cx)))
+                .into_any_element();
 
         let connect_form = self
             .connecting

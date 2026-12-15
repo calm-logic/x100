@@ -305,14 +305,23 @@ pub fn samples() -> Vec<Sample> {
         s(
             SubscribeThread {
                 project: prj,
-                thread: x100_core::thread::ThreadAddress::Run(
-                    ThreadKey::run(agt, drv.run).child("toolu_01"),
-                ),
-                after: None,
+                thread: x100_core::thread::ThreadAddress::Run(ThreadKey::run(agt, drv.run)),
+                after: Some(Pos(42)),
+                refresh: vec![Pos(41)],
             },
             ThreadSubscribed {
                 subscription: SubscriptionId(4),
-                info: Some(thread_info(true)),
+                info: Some(thread_info(false)),
+                refreshed: vec![sample_item(
+                    agt,
+                    drv,
+                    Pos(41),
+                    at(30),
+                    "msg_41",
+                    ItemBody::Thinking {
+                        text: "Reading the migration first.".into(),
+                    },
+                )],
             },
         ),
         s(

@@ -1,3 +1,4 @@
+pub mod acknowledgement;
 pub mod agents;
 pub mod budget;
 pub mod chat;
@@ -23,6 +24,7 @@ pub mod settings;
 pub mod shell;
 pub mod sidebar;
 pub mod specs;
+pub mod status;
 pub mod tabs;
 pub mod tasks;
 pub mod term;
@@ -47,17 +49,22 @@ use crate::shell::Shell;
 
 pub fn init(cx: &mut App) {
     let fonts = [
-        &include_bytes!("../assets/fonts/Inter-Regular.ttf")[..],
-        include_bytes!("../assets/fonts/Inter-Medium.ttf"),
-        include_bytes!("../assets/fonts/Inter-SemiBold.ttf"),
-        include_bytes!("../assets/fonts/Inter-Bold.ttf"),
-        include_bytes!("../assets/fonts/Inter-Italic.ttf"),
+        &include_bytes!("../assets/fonts/Geist-Regular.ttf")[..],
+        include_bytes!("../assets/fonts/Geist-Medium.ttf"),
+        include_bytes!("../assets/fonts/Geist-SemiBold.ttf"),
+        include_bytes!("../assets/fonts/Geist-Bold.ttf"),
+        include_bytes!("../assets/fonts/Geist-Italic.ttf"),
+        include_bytes!("../assets/fonts/Geist-BoldItalic.ttf"),
+        include_bytes!("../assets/fonts/GeistMono-Regular.ttf"),
+        include_bytes!("../assets/fonts/GeistMono-Bold.ttf"),
+        include_bytes!("../assets/fonts/GeistMono-Italic.ttf"),
+        include_bytes!("../assets/fonts/GeistMono-BoldItalic.ttf"),
     ];
     if let Err(e) = cx
         .text_system()
         .add_fonts(fonts.into_iter().map(std::borrow::Cow::Borrowed).collect())
     {
-        ::log::warn!("could not load the bundled Inter font: {e}");
+        ::log::warn!("could not load the bundled fonts: {e}");
     }
     input::bind_keys(cx);
     zoom::init(cx);

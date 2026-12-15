@@ -180,6 +180,7 @@ async fn serve(listener: UnixListener, w: Arc<World>) {
                     send(ok(
                         id,
                         serde_json::to_value(ThreadSubscribed {
+                            refreshed: vec![],
                             subscription,
                             info: Some(w.info.clone()),
                         })

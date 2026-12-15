@@ -12,6 +12,7 @@ use x100_client::daemon_settings::{self, Field, Group, Kind, Row};
 use x100_core::settings::DaemonSetting;
 use x100_proto::{SetDaemonSetting, StopEverything};
 
+use crate::chat::icons;
 use crate::input::{InputEvent, TextInput};
 use crate::notice::{self, Outcome};
 use crate::session::{Session, SessionEvent};
@@ -594,7 +595,13 @@ impl DaemonSettingsView {
             .into_any_element()
     }
 
-    fn group_section(&self, group: Group, rows: &[&Row], cx: &mut Context<Self>) -> AnyElement {
+    fn group_section(
+        &self,
+        group: Group,
+        rows: &[&Row],
+        titled: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let mut items: Vec<AnyElement> = rows.iter().map(|row| self.setting_row(row, cx)).collect();
         if group == Group::Agents {
             items.push(self.stop_row(cx));
@@ -625,12 +632,14 @@ impl DaemonSettingsView {
         div()
             .flex()
             .flex_col()
-            .child(ui::section_heading(
-                group_slug(group),
-                group.title(),
-                None,
-                None,
-            ))
+            .when(titled, |d| {
+                d.child(ui::section_heading(
+                    group_slug(group),
+                    group.title(),
+                    None,
+                    None,
+                ))
+            })
             .child(ui::card(items))
             .into_any_element()
     }
@@ -682,7 +691,12 @@ fn connections_project(
 }
 
 impl Render for DaemonSettingsView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let viewport = window.viewport_size();
+        let compact = viewport.width < px(720.) || viewport.height < px(360.);
+        if compact && !self.focus.is_rendered(window) {
+            self.search.read(cx).focus_handle(cx).focus(window, cx);
+        }
         let query = self.search.read(cx).text().trim().to_ascii_lowercase();
         let searching = !query.is_empty();
         let rows = self.rows.clone();
@@ -695,7 +709,8 @@ impl Render for DaemonSettingsView {
                 .flex()
                 .items_center()
                 .px(px(9.))
-                .py(px(6.))
+                .py(px(if compact { 3. } else { 6. }))
+                .when(compact, |d| d.flex_none().whitespace_nowrap())
                 .rounded(px(6.))
                 .text_size(px(theme::SMALL))
                 .font_weight(if active {
@@ -708,45 +723,67 @@ impl Render for DaemonSettingsView {
                 .child(group.title())
         });
 
-        let sidebar = div()
-            .w(px(210.))
+        let search = div()
+            .debug_selector(|| "daemon-settings-search".into())
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .px(px(8.))
+            .py(px(4.))
+            .when(compact, |d| d.flex_1().min_w_0())
+            .when(!compact, |d| d.mb(px(8.)))
+            .rounded(px(6.))
+            .bg(theme::bg())
+            .child(div().flex_1().min_w_0().child(self.search.clone()))
+            .when(searching, |d| {
+                d.child(
+                    crate::widgets::icon_button("daemon-search-clear", "Clear the search", false)
+                        .debug_selector(|| "daemon-search-clear".into())
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.search.update(cx, |s, cx| s.set_text("", cx));
+                            cx.notify();
+                        }))
+                        .child(icons::drawn(icons::CLOSE, 13.)),
+                )
+            });
+        let close = crate::widgets::icon_button("daemon-settings-close", "Close", false)
+            .debug_selector(|| "daemon-settings-close".into())
+            .child(icons::drawn(icons::CLOSE, 14.))
+            .on_click(cx.listener(|this, _, _, cx| this.close(cx)));
+        let navigation = div()
             .flex_none()
-            .h_full()
             .bg(theme::raised())
             .flex()
             .flex_col()
-            .p(px(10.))
-            .gap(px(2.))
-            .child(
-                div()
-                    .debug_selector(|| "daemon-settings-search".into())
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .px(px(8.))
-                    .py(px(4.))
-                    .mb(px(8.))
-                    .rounded(px(6.))
-                    .bg(theme::bg())
-                    .child(div().flex_1().min_w_0().child(self.search.clone()))
-                    .when(searching, |d| {
-                        d.child(
-                            crate::widgets::icon_button(
-                                "daemon-search-clear",
-                                "Clear the search",
-                                false,
-                            )
-                            .debug_selector(|| "daemon-search-clear".into())
-                            .text_size(px(theme::SMALL))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.search.update(cx, |s, cx| s.set_text("", cx));
-                                cx.notify();
-                            }))
-                            .child("\u{00d7}"),
-                        )
-                    }),
+            .p(px(10.));
+        let (navigation, close) = if compact {
+            (
+                navigation
+                    .debug_selector(|| "daemon-settings-compact".into())
+                    .gap(px(4.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .child(search)
+                            .child(close),
+                    )
+                    .child(div().flex().flex_wrap().gap(px(2.)).children(categories)),
+                None,
             )
-            .children(categories);
+        } else {
+            (
+                navigation
+                    .debug_selector(|| "daemon-settings-sidebar".into())
+                    .w(px(210.))
+                    .h_full()
+                    .gap(px(2.))
+                    .child(search)
+                    .children(categories),
+                Some(close),
+            )
+        };
 
         let mut sections: Vec<AnyElement> = Vec::new();
         if searching {
@@ -756,7 +793,7 @@ impl Render for DaemonSettingsView {
                     .filter(|r| r.field.group() == group && matches_query(r, &query))
                     .collect();
                 if !matched.is_empty() {
-                    sections.push(self.group_section(group, &matched, cx));
+                    sections.push(self.group_section(group, &matched, true, cx));
                 }
             }
         } else {
@@ -764,7 +801,7 @@ impl Render for DaemonSettingsView {
                 .iter()
                 .filter(|r| r.field.group() == self.category)
                 .collect();
-            sections.push(self.group_section(self.category, &matched, cx));
+            sections.push(self.group_section(self.category, &matched, false, cx));
         }
 
         let heading_label = if searching {
@@ -795,11 +832,7 @@ impl Render for DaemonSettingsView {
                             .child(heading_label),
                     ),
             )
-            .child(
-                ui::icon_button("daemon-settings-close", "\u{00d7}")
-                    .debug_selector(|| "daemon-settings-close".into())
-                    .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
-            );
+            .children(close);
 
         let content = div()
             .id("daemon-settings")
@@ -807,7 +840,7 @@ impl Render for DaemonSettingsView {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .px(px(18.))
+            .px(px(if compact { 12. } else { 18. }))
             .pb(px(18.))
             .flex()
             .flex_col()
@@ -829,10 +862,13 @@ impl Render for DaemonSettingsView {
             .id("daemon-settings-modal")
             .debug_selector(|| "daemon-settings-modal".into())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .w(relative(0.88))
-            .max_w(px(940.))
-            .h(relative(0.84))
-            .max_h(px(680.))
+            .when(compact, |d| d.size_full().flex_col())
+            .when(!compact, |d| {
+                d.w(relative(0.88))
+                    .max_w(px(940.))
+                    .h(relative(0.84))
+                    .max_h(px(680.))
+            })
             .rounded(px(12.))
             .bg(theme::bg())
             .overflow_hidden()
@@ -844,22 +880,21 @@ impl Render for DaemonSettingsView {
                 spread_radius: px(0.),
                 inset: false,
             }])
-            .child(sidebar)
+            .child(navigation)
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .h_full()
+                    .min_h_0()
+                    .when(!compact, |d| d.h_full())
                     .flex()
                     .flex_col()
-                    .child(header)
+                    .when(!compact, |d| d.child(header))
                     .child(content),
             );
 
-        div()
-            .id("daemon-settings-backdrop")
+        crate::widgets::confined(div().id("daemon-settings-backdrop"), &self.focus)
             .debug_selector(|| "daemon-settings-backdrop".into())
-            .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                 if e.keystroke.key == "escape" {
                     this.close(cx);
@@ -876,7 +911,7 @@ impl Render for DaemonSettingsView {
             .flex()
             .items_center()
             .justify_center()
-            .p(px(24.))
+            .p(px(if compact { 8. } else { 24. }))
             .child(modal)
     }
 }

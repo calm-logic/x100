@@ -17,6 +17,7 @@ use x100_core::id::ProjectId;
 use x100_core::repo_file::{self, FileKind};
 use x100_proto::{FileFrom, FoundPath, PathContent, ReadPath};
 
+use crate::chat::icons;
 use crate::found::{At, FileTarget};
 use crate::session::{Session, SessionEvent};
 use crate::tabs::{self, Open};
@@ -409,12 +410,10 @@ impl FileView {
         };
         let has_source = matches!(self.body(), Some(Body::Markdown(..) | Body::Html(..)));
         let loaded = self.loaded().is_some();
-        let icon = |id: &'static str, tip: &'static str, glyph: &'static str| {
-            widgets::icon_button(id, tip, false)
+        let icon = |id: &'static str, tip: &'static str, on: bool, paths: &'static str| {
+            widgets::icon_button(id, tip, on)
                 .debug_selector(move || id.into())
-                .text_size(px(theme::SMALL))
-                .text_color(theme::muted())
-                .child(glyph)
+                .child(icons::drawn(paths, 15.))
         };
         div()
             .debug_selector(|| "file-header".into())
@@ -452,30 +451,34 @@ impl FileView {
             )
             .when(has_source, |d| {
                 d.child(
-                    icon("file-source", "Show the source", "</>")
-                        .when(self.source, |b| b.bg(theme::selected()))
-                        .on_click(cx.listener(|this, _, _, cx| {
+                    icon("file-source", "Show the source", self.source, icons::SOURCE).on_click(
+                        cx.listener(|this, _, _, cx| {
                             this.source = !this.source;
                             if this.source {
                                 this.hide(cx);
                             }
                             cx.notify();
-                        })),
+                        }),
+                    ),
                 )
             })
             .child(
-                icon("file-copy-path", "Copy the path", "\u{2398}")
+                icon("file-copy-path", "Copy the path", false, icons::COPY)
                     .on_click(cx.listener(|this, _, _, cx| this.copy_path(cx))),
             )
             .when(loaded, |d| {
                 d.child(
-                    icon("file-show-folder", "Show in folder", "\u{1f5c1}")
+                    icon("file-show-folder", "Show in folder", false, icons::FOLDER)
                         .on_click(cx.listener(|this, _, _, cx| this.reveal(Way::ShowInFolder, cx))),
                 )
                 .child(
-                    icon("file-open-system", "Open with the system's app", "\u{2197}").on_click(
-                        cx.listener(|this, _, _, cx| this.reveal(Way::OpenWithSystem, cx)),
-                    ),
+                    icon(
+                        "file-open-system",
+                        "Open with the system's app",
+                        false,
+                        icons::OPEN,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.reveal(Way::OpenWithSystem, cx))),
                 )
             })
             .into_any_element()
@@ -634,8 +637,9 @@ impl Render for FileView {
             .when(more, |d| {
                 d.child(
                     div().flex_none().p(px(8.)).flex().justify_center().child(
-                        widgets::button("file-more", "Read the next part")
+                        widgets::icon_button("file-more", "Read the next part", false)
                             .debug_selector(|| "file-more".into())
+                            .child(icons::drawn(icons::DOWN, 15.))
                             .on_click(cx.listener(|this, _, _, cx| this.load_more(cx))),
                     ),
                 )

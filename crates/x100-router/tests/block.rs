@@ -89,3 +89,39 @@ fn a_turn_on_a_harness_not_blocked_clears_its_logins_block_and_a_missing_program
         "only the builder mends a missing program"
     );
 }
+
+#[test]
+fn retrying_an_edited_connection_rejoins_the_same_login_alert_until_the_reason_changes() {
+    let mut log = Log::on_one_login();
+    let payment = Blocked::PaymentRefused;
+    log.push(block(&log.state(), CLAUDE, payment));
+    let occurrence = |d: &DaemonState, harness| {
+        let waiting = d.waiting_on(&[harness].into());
+        assert_eq!(waiting.len(), 1);
+        waiting[0].kind.harness_occurrence().unwrap()
+    };
+    let original = occurrence(&log.state(), CLAUDE);
+    assert_eq!(occurrence(&log.state(), CODEX), original);
+
+    let mut edited = log.state().harness(CLAUDE).unwrap().clone();
+    edited.label = Some("Edited".into());
+    log.push(vec![(Actor::Daemon, DaemonEvent::HarnessUpdated(edited))]);
+    assert!(log.state().is_blocked(CLAUDE).is_none());
+    assert_eq!(occurrence(&log.state(), CODEX), original);
+    log.push(block(&log.state(), CODEX, payment));
+    assert_eq!(occurrence(&log.state(), CLAUDE), original);
+    assert_eq!(occurrence(&log.state(), CODEX), original);
+
+    log.push(block(&log.state(), CODEX, Blocked::LoginNeeded));
+    let changed = occurrence(&log.state(), CLAUDE);
+    assert!(changed > original);
+    assert_eq!(occurrence(&log.state(), CODEX), changed);
+    log.push(block(&log.state(), CLAUDE, payment));
+    let returned = occurrence(&log.state(), CODEX);
+    assert!(returned > changed);
+    assert_eq!(occurrence(&log.state(), CLAUDE), returned);
+
+    log.push(unblock(&log.state(), CODEX));
+    log.push(block(&log.state(), CLAUDE, payment));
+    assert!(occurrence(&log.state(), CLAUDE) > returned);
+}

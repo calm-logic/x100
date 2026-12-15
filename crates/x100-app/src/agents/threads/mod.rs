@@ -5,8 +5,9 @@ use x100_client::chrome::Chrome;
 use x100_client::thread_controller::{self as tc, Adapter, Delivery, Synced, ThreadController};
 use x100_client::thread_view::{self as tv, Item, Part, Shown, call_input, call_line, call_output};
 use x100_client::{Change, Client};
-use x100_core::fold::ProjectPart;
+use x100_core::fold::{DaemonPart, MessageRecord, ProjectPart, ProjectState};
 use x100_core::id::{AgentId, ProjectId};
+use x100_core::message::Route;
 use x100_core::thread::{ThreadAddress, ThreadInfo, ThreadItem, ThreadKey};
 use x100_proto::ListThreads;
 
@@ -72,13 +73,20 @@ impl Adapter for Io<'_, '_> {
     fn follow_lead(&mut self) -> Task<()> {
         let (client, project) = (self.client.clone(), self.project);
         self.cx.spawn(async move |this, cx| {
+            let timer = cx.background_executor().clone();
             let lead = ThreadAddress::lead();
-            tc::follow(&client, project, lead, tokio::time::sleep, |delivery| {
-                let Delivery::Rows(rows) = delivery else {
-                    return true;
-                };
-                this.update(cx, |t, cx| t.lead_rows(rows, cx)).is_ok()
-            })
+            tc::follow(
+                &client,
+                project,
+                lead,
+                |wait| timer.timer(wait),
+                |delivery| {
+                    let Delivery::Rows(rows) = delivery else {
+                        return true;
+                    };
+                    this.update(cx, |t, cx| t.lead_rows(rows, cx)).is_ok()
+                },
+            )
             .await;
         })
     }
@@ -176,6 +184,7 @@ impl ThreadPane {
                 SessionEvent::Reveal(project) if *project == this.project => {
                     return cx.notify();
                 }
+                SessionEvent::Open if this.host == Host::Chat => return cx.notify(),
                 SessionEvent::FilesMoved(moved) if moved.reaches(this.project) => {
                     this.markdown.clear();
                     return cx.notify();
@@ -185,6 +194,12 @@ impl ThreadPane {
             };
             let parts = match change {
                 Change::Reset => None,
+                Change::Daemon(changes)
+                    if this.host == Host::Chat
+                        && changes.parts.contains(&DaemonPart::Harnesses) =>
+                {
+                    return cx.notify();
+                }
                 Change::Project { project, changes } if *project == this.project => {
                     Some(&changes.parts)
                 }
@@ -532,12 +547,14 @@ impl ThreadPane {
                     .flatten()
                     .collect();
                 let rows = if self.chat.is_some() {
-                    tv::interleave_lead_chat(
+                    let mut rows = tv::interleave_lead_chat(
                         items,
                         self.controller.lead_view(),
                         project,
                         older_unread,
-                    )
+                    );
+                    say_each_answer_once(&mut rows, project);
+                    rows
                 } else {
                     items
                 };
@@ -548,13 +565,15 @@ impl ThreadPane {
     }
 
     fn reveal(&mut self, cx: &mut Context<Self>) {
-        if self.chat.is_none() || self.session.read(cx).revealing() != Some(self.project) {
+        let session = self.session.read(cx);
+        if self.chat.is_none() || session.revealing() != Some(self.project) {
             return;
         }
-        let oldest_open = self
-            .drawn
-            .iter()
-            .position(|d| matches!(&d.shown.item, Item::Need(need) if need.is_open()));
+        let attention = session.attention_cards(self.project);
+        let oldest_open = self.drawn.iter().position(|d| {
+            matches!(&d.shown.item, Item::Need(need) if need.is_open()
+                && attention.iter().any(|w| w.kind == need.waiting.kind))
+        });
         let Some(at) = oldest_open else {
             return;
         };
@@ -816,5 +835,37 @@ impl ThreadPane {
 
     pub fn raw_shown(&self, cx: &gpui::App) -> Option<RawShown> {
         self.raw.as_ref().map(|r| r.shown(cx))
+    }
+}
+
+fn posted<'a>(project: &'a ProjectState, key: &str) -> Option<&'a MessageRecord> {
+    let (_, id) = key.rsplit_once("message:")?;
+    project.message(id.parse().ok()?)
+}
+
+fn question_answered<'a>(project: &'a ProjectState, key: &str) -> Option<&'a MessageRecord> {
+    let said = posted(project, key).filter(|m| m.message.route == Route::BuilderToLead)?;
+    project
+        .message(said.message.in_reply_to?)
+        .filter(|m| m.message.is_builder_question())
+}
+
+fn say_each_answer_once(rows: &mut [Shown], project: &ProjectState) {
+    for row in rows {
+        let Item::Posted(post) = &mut row.item else {
+            continue;
+        };
+        if post.answered.is_some()
+            && let Some(said) = posted(project, &row.key)
+        {
+            post.text = said.message.body.clone();
+        }
+        let chosen = question_answered(project, &row.key).and_then(|m| m.message.question.as_ref());
+        if let Some(asked) = chosen
+            && !asked.options.iter().any(|o| o.label == post.text)
+            && let Some(typed) = post.text.strip_prefix(x100_client::questions::FREE_FORM)
+        {
+            post.text = typed.to_owned();
+        }
     }
 }

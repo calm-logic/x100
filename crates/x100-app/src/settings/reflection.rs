@@ -222,7 +222,7 @@ impl Render for ReflectionPart {
                     .gap(px(6.))
                     .children(reflected)
                     .child(
-                        ui::primary_button("reflect-now", "Reflect now")
+                        ui::primary_button("reflect-now", "Start")
                             .debug_selector(|| "reflect-now".into())
                             .on_click(cx.listener(|this, _, _, cx| this.reflect(cx))),
                     ),

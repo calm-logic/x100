@@ -7,7 +7,7 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::net::unix::OwnedWriteHalf;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
-use tokio::task::{JoinHandle, JoinSet};
+use tokio::task::{AbortHandle, JoinHandle, JoinSet};
 use x100_proto::{
     BadLine, Call, ClosedBecause, ErrorCode, EventNotice, Hello, Message, Method, Notice, Request,
     Response, RpcError, Subscribe, SubscribeTerminal, SubscribeThread, Subscribed,
@@ -25,49 +25,62 @@ type Active = Arc<Mutex<HashSet<SubscriptionId>>>;
 struct Queued {
     message: Message,
     _permit: Option<OwnedSemaphorePermit>,
+    gates: Vec<watch::Sender<bool>>,
 }
 
 #[derive(Clone)]
 struct Outbox {
+    writer: AbortHandle,
     queue: mpsc::Sender<Queued>,
     permits: Arc<Semaphore>,
     lag_after: Duration,
 }
 
 impl Outbox {
-    async fn response(&self, response: Response) {
+    async fn response(
+        &self,
+        response: Response,
+        gates: Vec<watch::Sender<bool>>,
+    ) -> Result<(), ()> {
         let message = Message::Response(response);
-        let _ = self
-            .queue
-            .send(Queued {
-                message,
-                _permit: None,
-            })
-            .await;
-    }
-
-    async fn notify(&self, notice: Notice) -> Result<(), ()> {
-        let permit =
-            tokio::time::timeout(self.lag_after, Arc::clone(&self.permits).acquire_owned())
-                .await
-                .map_err(drop)?
-                .map_err(drop)?;
-        let message = Message::Notice(notice);
         self.queue
             .send(Queued {
                 message,
-                _permit: Some(permit),
+                _permit: None,
+                gates,
             })
             .await
             .map_err(drop)
     }
 
+    async fn notify(&self, notice: Notice) -> Result<(), ()> {
+        tokio::time::timeout(self.lag_after, async {
+            let permit = Arc::clone(&self.permits)
+                .acquire_owned()
+                .await
+                .map_err(drop)?;
+            self.queue
+                .send(Queued {
+                    message: Message::Notice(notice),
+                    _permit: Some(permit),
+                    gates: Vec::new(),
+                })
+                .await
+                .map_err(drop)
+        })
+        .await
+        .map_err(drop)?
+    }
+
     fn urgent(&self, notice: Notice) {
-        let message = Message::Notice(notice);
-        let _ = self.queue.try_send(Queued {
-            message,
+        let queued = Queued {
+            message: Message::Notice(notice),
             _permit: None,
-        });
+            gates: Vec::new(),
+        };
+        if self.queue.try_send(queued).is_err() {
+            self.writer.abort();
+        }
     }
 }
 
@@ -84,19 +97,20 @@ struct Conn {
     events: Option<SubscriptionId>,
 }
 
-pub(crate) async fn serve(hub: Arc<Hub>, stream: UnixStream, mut shutdown: watch::Receiver<bool>) {
+pub(crate) async fn serve(hub: Arc<Hub>, stream: UnixStream, shutdown: watch::Receiver<bool>) {
     let _conn_guard = hub.track_connection();
     let hub_stop = Arc::clone(&hub);
     let (read, write) = stream.into_split();
     let (queue_tx, queue) = mpsc::channel(hub.config.queue_capacity + RESERVE);
+    let active: Active = Arc::default();
+    let mut writer = JoinSet::new();
+    let task = writer.spawn(write_loop(write, queue, Arc::clone(&active)));
     let out = Outbox {
+        writer: task,
         queue: queue_tx,
         permits: Arc::new(Semaphore::new(hub.config.queue_capacity)),
         lag_after: hub.config.lag_after,
     };
-    let active: Active = Arc::default();
-    let writer = tokio::spawn(write_loop(write, queue, Arc::clone(&active)));
-    let max_line = hub.config.max_line;
     let mut conn = Conn {
         hub,
         out,
@@ -110,52 +124,39 @@ pub(crate) async fn serve(hub: Arc<Hub>, stream: UnixStream, mut shutdown: watch
         events: None,
     };
     let mut reader = BufReader::new(read);
-    let mut buf = Vec::new();
-    let mut refused = false;
-    loop {
-        let line = tokio::select! {
-            biased;
-            _ = shutdown.changed() => {
-                conn.close_all(ClosedBecause::Shutdown);
-                break;
-            }
-            line = read_line(&mut reader, &mut buf, max_line) => line,
-        };
-        match line {
-            Ok(Read::Line) => {
-                conn.handle(&buf).await;
-                if conn.other_build {
-                    break;
-                }
-            }
-            Ok(Read::TooLong) => {
-                let error = RpcError::new(
-                    ErrorCode::TooLarge,
-                    format!("a line is at most {max_line} bytes"),
-                );
-                conn.respond(Response::err(None, error)).await;
-                refused = true;
-                break;
-            }
-            Ok(Read::Eof) | Err(_) => break,
-        }
+    let end = conn.read_requests(&mut reader, shutdown).await;
+    let reader = (end == End::TooLong).then_some(reader);
+    conn.abort_subscriptions();
+    if end == End::WriteStopped {
+        writer.abort_all();
     }
-    for (_, task) in conn.subs.drain() {
-        task.abort();
-    }
+    let subs = std::mem::take(&mut conn.subs);
     let replace_shutdown = conn.replace_shutdown;
     drop(conn);
-    let _ = tokio::time::timeout(Duration::from_secs(2), writer).await;
+    for (_, task) in subs {
+        let _ = task.await;
+    }
+    if end != End::WriteStopped {
+        let _ = tokio::time::timeout(Duration::from_secs(2), writer.join_next()).await;
+    }
+    writer.shutdown().await;
     if replace_shutdown {
         hub_stop.request_stop();
     }
-    if refused {
+    if let Some(mut reader) = reader {
         let _ = tokio::time::timeout(
             Duration::from_secs(1),
             tokio::io::copy(&mut reader, &mut tokio::io::sink()),
         )
         .await;
     }
+}
+
+#[derive(PartialEq, Eq)]
+enum End {
+    Drain,
+    TooLong,
+    WriteStopped,
 }
 
 enum Read {
@@ -189,7 +190,12 @@ async fn read_line<R: AsyncBufRead + Unpin>(
 }
 
 async fn write_loop(mut write: OwnedWriteHalf, mut queue: mpsc::Receiver<Queued>, active: Active) {
-    while let Some(Queued { message, _permit }) = queue.recv().await {
+    while let Some(Queued {
+        message,
+        _permit,
+        gates,
+    }) = queue.recv().await
+    {
         if let Message::Notice(
             Notice::Event(EventNotice::Daemon { subscription, .. })
             | Notice::Event(EventNotice::Project { subscription, .. })
@@ -205,16 +211,70 @@ async fn write_loop(mut write: OwnedWriteHalf, mut queue: mpsc::Receiver<Queued>
         if write.write_all(line.as_bytes()).await.is_err() {
             return;
         }
+        for gate in gates {
+            let _ = gate.send(true);
+        }
     }
     let _ = write.shutdown().await;
 }
 
 impl Conn {
-    async fn respond(&self, response: Response) {
-        self.out.response(response).await;
+    async fn read_requests(
+        &mut self,
+        reader: &mut (impl AsyncBufRead + Unpin),
+        mut shutdown: watch::Receiver<bool>,
+    ) -> End {
+        let max_line = self.hub.config.max_line;
+        let mut buf = Vec::new();
+        loop {
+            let line = tokio::select! {
+                biased;
+                _ = shutdown.changed() => {
+                    self.close_all(ClosedBecause::Shutdown);
+                    return End::Drain;
+                }
+                () = self.out.queue.closed() => return End::WriteStopped,
+                line = read_line(reader, &mut buf, max_line) => line,
+            };
+            match line {
+                Ok(Read::Line) => {
+                    if self.handle(&buf).await.is_err() {
+                        return End::WriteStopped;
+                    }
+                    if self.other_build {
+                        return End::Drain;
+                    }
+                }
+                Ok(Read::TooLong) => {
+                    let error = RpcError::new(
+                        ErrorCode::TooLarge,
+                        format!("a line is at most {max_line} bytes"),
+                    );
+                    return match self.respond(Response::err(None, error)).await {
+                        Ok(()) => End::TooLong,
+                        Err(()) => End::WriteStopped,
+                    };
+                }
+                Ok(Read::Eof) | Err(_) => return End::Drain,
+            }
+        }
     }
 
-    async fn handle(&mut self, line: &[u8]) {
+    async fn respond(&mut self, response: Response) -> Result<(), ()> {
+        let gates = std::mem::take(&mut self.gates);
+        let Some(mut written) = gates.first().map(watch::Sender::subscribe) else {
+            return self.out.response(response, gates).await;
+        };
+        tokio::time::timeout(self.hub.config.subscribe_response_timeout, async {
+            self.out.response(response, gates).await?;
+            written.wait_for(|open| *open).await.map_err(drop)?;
+            Ok(())
+        })
+        .await
+        .map_err(drop)?
+    }
+
+    async fn handle(&mut self, line: &[u8]) -> Result<(), ()> {
         let parsed = match std::str::from_utf8(line) {
             Ok(text) => match self.refuse_other_build(text) {
                 Some(refused) => Err(refused),
@@ -239,10 +299,7 @@ impl Conn {
                 RpcError::new(ErrorCode::InvalidRequest, "a client sends requests only"),
             ),
         };
-        self.respond(response).await;
-        for gate in self.gates.drain(..) {
-            let _ = gate.send(true);
-        }
+        self.respond(response).await
     }
 
     async fn request(&mut self, call: Call) -> Result<Value, RpcError> {
@@ -373,47 +430,41 @@ impl Conn {
             blocking(move || crate::threads::address_info(&store, &address)).await?
         };
         let thread = address.thread_name();
-        let mut items = blocking(move || store.threads.follow_thread(&thread, after))
-            .await
-            .map_err(|e| store_error(&e))?;
+        let (refreshed, items) =
+            blocking(move || store.threads.follow_thread(&thread, after, &p.refresh))
+                .await
+                .map_err(|e| store_error(&e))?;
         let (id, gate) = self.new_subscription();
         let (out, active) = (self.out.clone(), Arc::clone(&self.active));
-        let task = tokio::spawn(async move {
-            let (tx, rx) = mpsc::unbounded_channel();
-            tokio::spawn(async move {
-                let mut cursor = after;
-                while let Some(first_item) = items.recv().await {
-                    let mut batch = vec![first_item];
-                    while batch.len() < crate::threads::MOST_ROWS as usize {
-                        match items.try_recv() {
-                            Ok(next) => batch.push(next),
-                            Err(_) => break,
-                        }
-                    }
-                    for item in &batch {
-                        cursor = Some(match cursor {
-                            Some(prev) => prev.max(item.position),
-                            None => item.position,
-                        });
-                    }
-                    if tx.send((batch, cursor)).is_err() {
-                        return;
-                    }
+        let mut cursor = after;
+        let task = tokio::spawn(forward(
+            items,
+            gate,
+            id,
+            out,
+            active,
+            move |first, items| {
+                let mut rows = vec![first];
+                while rows.len() < crate::threads::MOST_ROWS as usize {
+                    let Ok(next) = items.try_recv() else { break };
+                    rows.push(next);
                 }
-            });
-            forward(rx, gate, id, out, active, move |(rows, cursor)| {
+                cursor = cursor
+                    .into_iter()
+                    .chain(rows.iter().map(|row| row.position))
+                    .max();
                 Notice::ThreadRows(ThreadNotice {
                     subscription: id,
                     rows,
                     cursor,
                 })
-            })
-            .await;
-        });
+            },
+        ));
         self.subs.insert(id, task);
         Ok(serde_json::to_value(ThreadSubscribed {
             subscription: id,
             info: first,
+            refreshed,
         })
         .expect("results serialise"))
     }
@@ -432,7 +483,7 @@ impl Conn {
             id,
             out,
             active,
-            move |(position, chunk)| {
+            move |(position, chunk), _| {
                 Notice::TerminalChunk(TerminalNotice {
                     subscription: id,
                     position,
@@ -457,15 +508,30 @@ impl Conn {
             self.out.urgent(notice);
         }
     }
+
+    fn abort_subscriptions(&self) {
+        for task in self.subs.values() {
+            task.abort();
+        }
+    }
+}
+
+impl Drop for Conn {
+    fn drop(&mut self) {
+        self.abort_subscriptions();
+    }
 }
 
 async fn follow_logs(
     registered: Registered,
     sub: SubscriptionId,
-    gate: watch::Receiver<bool>,
+    mut gate: watch::Receiver<bool>,
     out: Outbox,
     active: Active,
 ) {
+    if gate.wait_for(|open| *open).await.is_err() {
+        return;
+    }
     let Registered {
         daemon,
         projects,
@@ -475,7 +541,7 @@ async fn follow_logs(
     let mut tasks = JoinSet::new();
     let ctx = |gate: &watch::Receiver<bool>| (gate.clone(), out.clone(), Arc::clone(&active));
     let (g, o, a) = ctx(&gate);
-    tasks.spawn(forward(daemon, g, sub, o, a, move |envelope| {
+    tasks.spawn(forward(daemon, g, sub, o, a, move |envelope, _| {
         Notice::Event(EventNotice::Daemon {
             subscription: sub,
             envelope,
@@ -483,7 +549,7 @@ async fn follow_logs(
     }));
     for (project, rx) in projects {
         let (g, o, a) = ctx(&gate);
-        tasks.spawn(forward(rx, g, sub, o, a, move |envelope| {
+        tasks.spawn(forward(rx, g, sub, o, a, move |envelope, _| {
             Notice::Event(EventNotice::Project {
                 subscription: sub,
                 project,
@@ -496,7 +562,7 @@ async fn follow_logs(
             continue;
         };
         let (g, o, a) = ctx(&gate);
-        tasks.spawn(forward(rx, g, sub, o, a, move |envelope| {
+        tasks.spawn(forward(rx, g, sub, o, a, move |envelope, _| {
             Notice::Event(EventNotice::Project {
                 subscription: sub,
                 project,
@@ -512,7 +578,7 @@ async fn forward<T>(
     sub: SubscriptionId,
     out: Outbox,
     active: Active,
-    make: impl Fn(T) -> Notice,
+    mut make: impl FnMut(T, &mut mpsc::UnboundedReceiver<T>) -> Notice,
 ) {
     if gate.wait_for(|open| *open).await.is_err() {
         return;
@@ -521,7 +587,7 @@ async fn forward<T>(
         if !active.lock().expect("active lock").contains(&sub) {
             return;
         }
-        if out.notify(make(item)).await.is_err() {
+        if out.notify(make(item, &mut rx)).await.is_err() {
             if active.lock().expect("active lock").remove(&sub) {
                 out.urgent(Notice::Closed(SubscriptionClosed {
                     subscription: sub,
@@ -530,5 +596,43 @@ async fn forward<T>(
             }
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_full_queue_cannot_silently_drop_a_subscription_close() {
+        let (queue, receiver) = mpsc::channel(1);
+        let writer = tokio::spawn(async move {
+            let _receiver = receiver;
+            std::future::pending::<()>().await;
+        });
+        let out = Outbox {
+            queue,
+            writer: writer.abort_handle(),
+            lag_after: Duration::from_millis(100),
+            permits: Arc::new(Semaphore::new(1)),
+        };
+        let closed = |id| {
+            Notice::Closed(SubscriptionClosed {
+                subscription: SubscriptionId(id),
+                because: ClosedBecause::Lagged,
+            })
+        };
+        out.urgent(closed(1));
+        assert_eq!(out.permits.available_permits(), 1);
+        tokio::time::timeout(Duration::from_secs(2), out.notify(closed(2)))
+            .await
+            .expect("a full queue must also be subject to the lag timeout")
+            .expect_err("no queue space");
+        assert!(!out.queue.is_closed());
+        out.urgent(closed(2));
+        tokio::time::timeout(Duration::from_secs(2), out.queue.closed())
+            .await
+            .expect("the reader must wake up and disconnect the client");
+        assert!(writer.await.unwrap_err().is_cancelled());
     }
 }

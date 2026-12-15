@@ -140,7 +140,8 @@ methods! {
     OpenNeeds, "needs.open", OpenNeeds => NeedList, [NotFound];
 
     /// Follows a thread: the rows after `after` are notified first, then new or updated rows as
-    /// `thread_items` gains them, with none missed or repeated.
+    /// `thread_items` gains them. The result returns current rows at the requested `refresh`
+    /// positions at or before `after`, from the same snapshot as the backlog.
     SubscribeThread, "threads.subscribe", SubscribeThread => ThreadSubscribed, [NotFound];
 
     /// Reads a page of a run's terminal, after a position. Each lease generation of the run has its
@@ -360,8 +361,10 @@ methods! {
     /// project lead, becomes the project's pick (`project.chat_pick`) from this message on, the project lead's
     /// only pin; an empty pick is Auto, and no `pick` leaves it as it is. With `fix_subagents` and
     /// a model, every other agent of the project runs on that model too, each at its own effort;
-    /// left out, it is off. A model no allowed harness offers is `rejected`.
-    SendChat, "chat.send", SendChat => ChatSent, [NotFound, Rejected];
+    /// left out, it is off. A model no allowed harness offers is `rejected`. A question of the project
+    /// lead's takes one answer: with `in_reply_to` naming one already answered, it is `wrong_state` and
+    /// the message is not sent.
+    SendChat, "chat.send", SendChat => ChatSent, [NotFound, WrongState, Rejected];
 
     /// The builder takes back a path given to the project's agents, named as the grant names it.
     /// Answered once every connection of the project that might see it has ended, a turn under way

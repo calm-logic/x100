@@ -11,7 +11,7 @@ use gpui::{
     Point, RenderImage, SharedString, Window, canvas, div, hsla, point, prelude::*, quad, size,
 };
 
-use crate::theme;
+use crate::{theme, widgets};
 use fill::{Fill, Ring};
 
 fn white(a: f32) -> Hsla {
@@ -369,6 +369,7 @@ pub struct Primary {
     icon: Option<AnyElement>,
     outer_glow: bool,
     selector: Option<String>,
+    tip: Option<SharedString>,
     on_click: Option<OnClick>,
 }
 
@@ -379,6 +380,7 @@ pub fn primary(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Prim
         icon: None,
         outer_glow: true,
         selector: None,
+        tip: None,
         on_click: None,
     }
 }
@@ -390,6 +392,7 @@ pub fn primary_icon(id: impl Into<ElementId>, icon: impl IntoElement) -> Primary
         icon: Some(icon.into_any_element()),
         outer_glow: true,
         selector: None,
+        tip: None,
         on_click: None,
     }
 }
@@ -402,6 +405,11 @@ impl Primary {
 
     pub fn selector(mut self, selector: impl Into<String>) -> Self {
         self.selector = Some(selector.into());
+        self
+    }
+
+    pub fn tip(mut self, tip: impl Into<SharedString>) -> Self {
+        self.tip = Some(tip.into());
         self
     }
 
@@ -442,6 +450,7 @@ impl RenderOnce for Primary {
         let on_click = self.on_click;
         let selector = self.selector;
         let is_icon = self.icon.is_some();
+        let named = self.label.clone().or_else(|| self.tip.clone());
         let content = div()
             .relative()
             .top(px(-lift))
@@ -488,6 +497,9 @@ impl RenderOnce for Primary {
                 });
                 window.refresh();
             })
+            .when_some(self.tip, widgets::tipped)
+            .role(gpui::Role::Button)
+            .when_some(named, |d, name| d.aria_label(name))
             .when_some(on_click, |d, f| d.on_click(move |e, w, cx| f(e, w, cx)))
     }
 }

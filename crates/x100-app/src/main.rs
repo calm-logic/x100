@@ -78,6 +78,10 @@ fn main() -> ExitCode {
         if let Some(tabs) = x100_app::tabs::saved::TabsFolder::here() {
             cx.set_global(tabs);
         }
+
+        if let Some(dir) = dirs::config_local_dir() {
+            x100_app::acknowledgement::remember(cx, dir.join("x100").join("acknowledged-needs"));
+        }
         x100_app::platform::startup("fonts and keys set up");
         if let Err(e) = x100_app::start(cx, client, ready, failure.clone(), reduce_motion) {
             eprintln!("x100-app: could not open a window: {e:#}");

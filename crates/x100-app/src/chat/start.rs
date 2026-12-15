@@ -1,7 +1,10 @@
 use std::time::Instant;
 
 use crate::zoom::px;
-use gpui::{Context, Entity, Focusable, KeyDownEvent, Subscription, Window, div, prelude::*};
+use gpui::{
+    App, Context, Entity, FocusHandle, Focusable, KeyDownEvent, Role, ScrollHandle, Subscription,
+    Window, div, prelude::*,
+};
 use x100_client::project_picker::{Choice, ProjectPicker};
 
 use crate::input::{InputEvent, TextInput};
@@ -11,21 +14,29 @@ use crate::{theme, widgets};
 pub struct StartView {
     session: Entity<Session>,
     picker: ProjectPicker,
+    root: FocusHandle,
     input: Entity<TextInput>,
+    sources_scroll: ScrollHandle,
     _changes: Subscription,
     available: (bool, bool),
     opening: Option<Instant>,
 }
 
+impl Focusable for StartView {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.input.focus_handle(cx)
+    }
+}
+
 impl StartView {
-    pub fn new(session: Entity<Session>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(session: Entity<Session>, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| TextInput::new("Search...", false, cx));
-        input.read(cx).focus_handle(cx).focus(window, cx);
         let changes = cx.subscribe(&input, |this: &mut Self, input, change, cx| {
             if *change == InputEvent::Changed {
                 this.picker.text = input.read(cx).text().to_owned();
                 this.picker.selected = 0;
                 this.picker.error = None;
+                this.sources_scroll.scroll_to_item(0);
                 cx.notify();
             }
         });
@@ -49,10 +60,16 @@ impl StartView {
             opening,
             session,
             picker: Default::default(),
+            root: cx.focus_handle(),
             input,
+            sources_scroll: ScrollHandle::new(),
             _changes: changes,
             available: (false, false),
         }
+    }
+
+    pub fn root(&self) -> FocusHandle {
+        self.root.clone()
     }
 
     fn refresh_connections(&mut self, cx: &mut Context<Self>) {
@@ -81,6 +98,7 @@ impl StartView {
         self.opening = None;
         let (gh, gl) = self.available;
         self.picker.select(choice, gh, gl);
+        self.sources_scroll.scroll_to_item(self.picker.selected);
         self.sync_input(cx);
         self.input.read(cx).focus_handle(cx).focus(window, cx);
         if choice == Choice::Repository {
@@ -166,34 +184,41 @@ impl StartView {
             }
             _ => return,
         }
+        self.sources_scroll.scroll_to_item(self.picker.selected);
         cx.stop_propagation();
         cx.notify();
     }
 }
 
 impl Render for StartView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let viewport = window.viewport_size();
+        let compact = viewport.height < px(360.) || viewport.width < px(560.);
+        let gap = px(if compact { 6. } else { 8. });
         let background = div()
             .absolute()
             .inset_0()
             .occlude()
             .bg(gpui::rgba(0x00000088))
+            .when(compact, |d| d.p(px(8.)))
             .flex()
             .items_center()
             .justify_center();
         let (gh, gl) = self.available;
-        let mut panel = div()
+        let panel = widgets::confined(div(), &self.root)
             .debug_selector(|| "project-picker".into())
             .w(px(560.))
             .max_w_full()
+            .max_h_full()
             .bg(theme::raised())
             .rounded_lg()
             .border_1()
             .border_color(theme::line())
-            .p(px(16.))
+            .p(px(if compact { 8. } else { 16. }))
             .flex()
             .flex_col()
-            .gap(px(8.))
+            .gap(gap)
+            .when(compact, |d| d.text_size(px(theme::TEXT)))
             .capture_key_down(cx.listener(Self::key))
             .capture_action(
                 cx.listener(|this, _: &crate::input::Submit, w, cx| this.navigate("enter", w, cx)),
@@ -213,36 +238,49 @@ impl Render for StartView {
             }))
             .child(
                 div()
+                    .debug_selector(|| "project-picker-input".into())
+                    .flex_none()
                     .flex()
                     .items_center()
                     .gap(px(8.))
                     .child(
                         widgets::clickable("picker-back")
+                            .debug_selector(|| "picker-back".into())
+                            .role(Role::Button)
+                            .aria_label("Back")
                             .child("←")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if !this.picker.back() {
                                     this.session.update(cx, |s, cx| s.close_project_picker(cx));
                                 }
                                 this.sync_input(cx);
+                                this.sources_scroll.scroll_to_item(this.picker.selected);
                                 cx.notify();
                             })),
                     )
                     .child(self.input.clone()),
             )
-            .child(if self.picker.input.is_some() {
+            .child(div().flex_none().child(if self.picker.input.is_some() {
                 self.picker.prompt()
             } else if self.picker.providers {
                 "Repository"
             } else {
                 "Sources"
-            });
-        if self.picker.input.is_none() {
-            for (i, choice) in self.picker.rows().into_iter().enumerate() {
-                let required = choice == Choice::GitHub && !gh || choice == Choice::GitLab && !gl;
-                panel = panel.child(
+            }));
+        let sources = self.picker.input.is_none().then(|| {
+            let rows = self
+                .picker
+                .rows()
+                .into_iter()
+                .enumerate()
+                .map(|(i, choice)| {
+                    let required =
+                        choice == Choice::GitHub && !gh || choice == Choice::GitLab && !gl;
                     widgets::clickable(("source", i))
                         .debug_selector(move || format!("project-source-{}", choice.label()))
-                        .p(px(8.))
+                        .flex_none()
+                        .px(px(8.))
+                        .py(px(if compact { 4. } else { 8. }))
                         .rounded_md()
                         .when(i == self.picker.selected, |row| row.bg(theme::line()))
                         .on_click(
@@ -277,23 +315,42 @@ impl Render for StartView {
                                     )
                                 }),
                         )
-                        .child(div().text_color(theme::muted()).child(choice.description())),
-                );
-            }
-        }
+                        .child(
+                            div()
+                                .text_color(theme::muted())
+                                .when(compact, |d| d.text_size(px(theme::SMALL)))
+                                .child(choice.description()),
+                        )
+                });
+            div()
+                .id("project-picker-sources")
+                .debug_selector(|| "project-picker-sources".into())
+                .min_h_0()
+                .overflow_y_scroll()
+                .track_scroll(&self.sources_scroll)
+                .flex()
+                .flex_col()
+                .gap(gap)
+                .children(rows)
+        });
         background
             .child(
                 panel
+                    .children(sources)
                     .when_some(self.picker.error.clone(), |p, e| {
                         p.child(
                             div()
                                 .debug_selector(|| "project-picker-error".into())
+                                .flex_none()
                                 .text_color(theme::error())
                                 .child(e),
                         )
                     })
                     .child(
                         div()
+                            .debug_selector(|| "project-picker-shortcuts".into())
+                            .flex_none()
+                            .when(compact, |d| d.text_size(px(theme::TINY)))
                             .text_color(theme::muted())
                             .child("↑ ↓ Navigate    Enter Select    Backspace Back    Esc Close"),
                     ),

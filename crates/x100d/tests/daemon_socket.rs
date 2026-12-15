@@ -319,20 +319,12 @@ fn dump(client: &Client, project: ProjectId) -> String {
 }
 
 async fn ask(client: &Client, project: ProjectId, body: &str, reply: &str) {
-    let before = client
-        .project(project)
-        .map(|p| p.messages().count())
-        .unwrap_or(0);
-    client.send_chat(project, body, vec![], None).await.unwrap();
+    let sent = client.send_chat(project, body, vec![], None).await.unwrap();
     client
         .wait_for(PROBE_WAIT, |s| {
-            let said = s
-                .projects
-                .get(&project)?
-                .messages()
-                .skip(before)
-                .any(|m| m.message.body.starts_with(reply));
-            said.then_some(())
+            common::lead_replied_after(s.projects.get(&project)?, sent, |body| {
+                body.starts_with(reply)
+            })
         })
         .await
         .unwrap_or_else(|_| panic!("no {reply:?} after {body:?}\n{}", dump(client, project)));

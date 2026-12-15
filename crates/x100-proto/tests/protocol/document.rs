@@ -271,10 +271,6 @@ fn worked_example() -> String {
     use x100_core::testing::fernleaf;
     let log = fernleaf().log;
     let prj = id(x100_core::id::ProjectId::new, 1);
-    let agt = log.iter().find_map(|e| match &e.event {
-        x100_core::event::ProjectEvent::Created { lead, .. } => Some(*lead),
-        _ => None,
-    });
     let n = |k: u64| Id::Number(k);
     let req = |k: u64, c: Call| Message::Request(Request { id: n(k), call: c });
     let ok = |k: u64, method: &str, v: Value| {
@@ -324,20 +320,11 @@ fn worked_example() -> String {
             })),
         ),
         (
-            "The builder opens an agent. The client follows its thread from the start. The same connection carries both subscriptions.",
+            "The client resumes an agent thread after row 42 and asks for the current row 41. The same connection carries both subscriptions.",
             "client",
             req(
                 3,
-                Call::from(SubscribeThread {
-                    project: prj,
-                    thread: x100_core::thread::ThreadAddress::Run(
-                        x100_core::thread::ThreadKey::run(
-                            agt.unwrap(),
-                            id(x100_core::id::RunId::new, 4),
-                        ),
-                    ),
-                    after: None,
-                }),
+                Call::parse("threads.subscribe", sample("threads.subscribe").params).unwrap(),
             ),
         ),
         (

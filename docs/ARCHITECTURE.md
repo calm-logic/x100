@@ -44,12 +44,13 @@ Two rules hold throughout:
 | [The builder's paths outside the project](#the-builders-paths-outside-the-project) | Granting a file or folder by `@` or by approving a request, what sandboxes then show, and the line no grant crosses (R16). |
 | [Evidence](#evidence) | Recordings of finished work, and the rule a report keeps. |
 | [Integrations](#integrations) | Homebox and GitHub, and deploying. |
+| [Commands on another machine](#commands-on-another-machine) | Reaching a machine over SSH, its host key, a run there, and what ends with it. |
 | [Skills and reflection](#skills-and-reflection) | Machine-wide skills library, project overrides, read-only assets and files on disk. |
 | [Outcome signals and reflection without a button](#outcome-signals-and-reflection-without-a-button) | What reflection learns from, and when the project lead reflects by itself. |
 | [The project lead reshapes the team](#the-project-lead-reshapes-the-team) | Removed: there is no team to reshape. |
 | [Store](#store), [Protocol](#protocol), [API resources](#api-resources) | Persistence and what clients talk to. |
 | [Interface](#interface) | The desktop app and the terminal interface. |
-| [Multi-device and remote machines (later)](#multi-device-and-remote-machines-later) | After v1. |
+| [Several machines (later)](#several-machines-later) | After v1: linked daemons, each with its own projects. |
 | [Licence](#licence), [Code from elsewhere](#code-from-elsewhere) | Licensing and provenance. |
 | [Defaults the owner may want to overrule](#defaults-the-owner-may-want-to-overrule) | The proposed defaults most worth a second look. |
 
@@ -126,6 +127,7 @@ says it is a link (not "another daemon is running").
 | `x100-vault` | Encrypted credential store, references, the egress proxy, redaction. |
 | `x100-gate` | Action classification, risk levels, the pause and resume flow. |
 | `x100-integrations` | Services the builder connects once: Homebox and GitHub. Finding a local one, connecting, and the calls. |
+| `x100-remote` | Another machine over the system `ssh`: its host key, a probe, and commands run there, ended with the processes they started that x100 can find, and found out later. |
 | `x100-recorder` | Evidence recordings: a headless Chrome or Chromium on the builder's machine plays steps on a page and the frames become a GIF. |
 | `x100-orch` | Agents: the project lead, lead and worker behaviour, delegation, the inbox, waits, the start pack, runs and their leases, handoff between connections, the tools agents are given, messaging and reporting. |
 | `x100-skills` | The machine-wide skills library, per-project skill overrides, and embedded read-only skill assets. |
@@ -150,6 +152,7 @@ and shown to sandboxes, not run by the builder.
 - `x100-harness`, `x100-jobs`, `x100-router`, `x100-sandbox`, `x100-vault`, `x100-gate`, `x100-skills` and
   `x100-recorder` sit on `x100-core`, use `x100-store` where they persist anything, and do not depend on each other
   except `x100-sandbox` using `x100-skills` to mount read-only skill assets.
+- `x100-remote` depends on `x100-core` only.
 - `x100-orch` sits on all of those, and `x100d` on everything. Reflection is carried out inside `x100-orch`.
 - `x100-client` depends on `x100-core` and `x100-proto` only. The two interfaces and `x100-mcp` depend on
   `x100-client`.
@@ -2474,21 +2477,27 @@ choices for pause, stop and the list as built.
 
 **decided (owner, 2026-12-10; K6c)** The one view is gone. What waits and is not a held action, a merge to review
 or a question (which the dock settles) is a card the daemon writes into the project's lead thread, in time order,
-and settles in place. The dock is unchanged. The sidebar shows each project's count of what is open. Stored shapes
-changed with no migration.
+and settles in place. The dock is unchanged. Stored shapes changed with no migration.
 
 **One derived list.** `ProjectState::waiting()` in `x100-core` gives what waits in one project, oldest first,
 worked out from the folded state alone. Nothing about the list is stored, so a log an earlier build wrote shows its
 waiting items too. Each item has a kind, the record it concerns, since when, and what the builder can do about it
 (`Act`). `Key` tells two items apart across changes, so an item still waiting is the same item. Each kind leaves by
-a fact of the log, never by a mark the builder sets:
+a fact of the log, never by a mark the builder sets.
+
+Items sort by since when, then by key. Questions are the exception: they keep the order the project lead asked
+them, which is their order in the chat, when two have the same time or the clock was set back between them. A
+question sorts at the latest time of any open question asked up to it, so the order of everything else is by time
+and key alone, and a new question never moves what already waits. `since` still says what the clock read.
+`Waiting::sort_oldest_first` is this order for `waiting()`, `x100_client::waiting::open` and `inbox`, where it
+holds for each project's questions.
 
 | Kind | Made from | Leaves when | The builder can |
 |---|---|---|---|
 | Held action | An action in Held. | It is approved or denied. | Approve, Deny |
 | Merge to review | A held action whose request is a merge, held as the project's review setting says (R7). | It is approved or sent back. | Review, Approve, Send back |
 | Check could not run | A merge into main whose check command could not run or ran past its limit (R7). | The check runs again, the merge is sent back, or it is made again on a main that moved. | Review, Check again, Send back |
-| Question | The project lead's message to the builder that asks a written question and calls for a reply, or a message with an explicit structured question when question cards are available. Each is its own item, however many are open. | The builder answers it with a message in reply to it. Clients select the newest open question for an ordinary send; a new thread answers none. | Answer |
+| Question | The project lead's message to the builder that asks a written question and calls for a reply, or a message with an explicit structured question when question cards are available. Each is its own item, however many are open. | The builder answers it with a message in reply to it. Which one a message with no id answers is in [Decision cards](#decision-cards-prd-94); a new thread answers none. | Answer |
 | Budget reached | The project's budget stops turns. | The builder raises it past what was spent. | Raise the budget |
 | Stuck: no room | An agent waits for room and only a setting clears the wait: nothing it may run on is allowed, or nothing runs in its effort range (`RoomWait::Setting`). | Room is found, or the wait's reasons come to something that clears by itself or is an item of its own. | Look at the agent |
 | Stuck: waited too long | An agent that still waits for room after its wait's deadline fired, or after the watchdog told the agent of its parent run of the wait. Nothing is given up: its tasks stay in progress with it (the owner's rule of 2026-12-01, infrastructure never fails a task). Not listed while it is listed as "no room". | Room is found and its wait ends. | Look at the agent |
@@ -2555,9 +2564,9 @@ need's, and its id is `need:<n>`, numbered in the order the cards were written.
 - *What the clients do with them.* A card is a lead-thread item like any post, `Block::Need` in `thread::View` and
   `thread_view::Item::Need` in the clients, which draw it with its buttons, or with how it was settled and none.
   The lead chat is not the lead thread as stored: `interleave_lead_chat` puts the lead thread's posts between the
-  project lead's run rows by time, or in the place of the rows the project lead wrote them in, and while an earlier run of the lead is not read yet it holds back the posts
-  older than the rows it has, so they come in with that run. It never holds back an open card, which the
-  sidebar counts: an open card older than every row read is drawn first. The app shows the lead chat, not its
+  project lead's run rows by time or where the lead wrote them. Then while an earlier run of the lead is not read yet it holds back the posts
+  older than the rows it has, so they come in with that run. It never holds back an open card. An open card
+  older than every row read is drawn first. The app shows the lead chat, not its
   first-run screen, once a project has an open card, though the builder has not written yet. Cards are not
   searchable yet: their stored search text is empty.
   A button does what the old list did (`x100_client::waiting::press`): Review, Look at the agent and Raise the
@@ -2565,6 +2574,12 @@ need's, and its id is `need:<n>`, numbered in the order the cards were written.
   interface reaches them from the card's row, Enter for the first that opens a place and Alt with a letter for
   the rest (**proposed (K6c)**). `needs.open` (`OpenNeeds`) returns a project's open cards, for the MCP's
   `inbox` and `x100 waiting`.
+- *Desktop attention.* The project row and the Lead header use one palette for work, attention and inactivity.
+  An open card or dock item that needs the builder turns the orb yellow even while agents work. The Lead
+  header uses the lead's activity and needs that apply to that agent or the whole project. The sidebar orb
+  reveals the first open card that needs attention or the dock. A harness alert can be acknowledged in the
+  desktop app. An acknowledgement affects the orb and desktop reveal. The card retains its recorded state,
+  and the daemon, terminal and MCP continue to see the open need.
 - The start pack does not carry cards (`pack::entry_line` skips them): the project lead hears of each need by its
   own notices, as before.
 
@@ -2615,10 +2630,10 @@ every agent at once, and a turn that completes on any of them clears them all (`
 `unblock`). A block already there for a missing program is left as it is. A missing program blocks only its own
 harness. The builder's list shows one item per login, naming the harness and the login's directory.
 
-*A refused payment.* Credit does not come back by itself within seconds, so a payment refusal is listed for the
-builder at once ("Codex, terminal cannot be used: its login at ~/.codex was refused for payment (402 Payment
-Required, or out of credit), so every agent passes it over: add credit to the account, or sign in again ...
-The daemon tries it again every 1h"), and its tries wait `PAYMENT_REFUSED_WAIT`, an hour, every time, where a
+*A refused payment.* The builder sees a payment refusal at once. The warning names the provider account or
+login, says it was refused for payment (out of credit or HTTP 402), gives the recovery steps and says when the
+daemon tries again. Agents can use other working connections if the project allows any. Its tries wait
+`PAYMENT_REFUSED_WAIT`, an hour, every time, where a
 refused key waits 10 seconds doubling to 5 minutes (`Blocked::retry_floor`). It is cleared by the paths under
 *The log*: in practice by the hourly try, or the next try after the builder signs in again, since a change to the
 login files brings the try forward to now, or by a credential added or replaced. A refusal from a connection whose
@@ -2700,14 +2715,30 @@ and why the builder is not needed or which item says so:
 item opens its review: the diff, the checks and the evidence ([Review before merge](#review-before-merge)). A check
 that could not run is an item of its own.
 
-**Across projects.** **proposed (K6c)** The count by each project in the sidebar is its open cards plus what
-waits in its dock. The client library works it out from the states the events subscription already holds
+**Across projects.** The clients get the open cards and dock items from the states the events subscription holds
 (`x100_client::waiting::open`, which takes a project's `waiting()` and the daemon's harness needs that project
 allows; `waiting::Open` keeps the counts and says which items are new since it last looked, none on its first).
-The cards are the store's; the count is the same needs, so the two agree without a second read. Clicking the
-count scrolls the chat to the oldest open card, or opens the dock when only the dock has something.
-`waiting::inbox` lists every project's open items for the MCP's `inbox` and `x100 waiting`: the open cards
-from `needs.open` and the dock's items from the fold, oldest first.
+The terminal shows the count. `waiting::inbox` lists every project's open items for the MCP's `inbox` and
+`x100 waiting`. It reads the open cards from `needs.open` and the dock's items from the fold, oldest first.
+
+**Desktop status and acknowledgement.** **decided (owner, 2026-12-15)** Project rows and the Lead header use
+green for working, grey for inactive and yellow when a card or dock item needs attention. Clicking a yellow
+project orb finds the oldest card that needs attention, or opens the dock when only dock items are waiting.
+The agent count and the Lead's model, effort and run state are in their respective tooltips. The Projects
+heading has a New project button.
+
+A harness block's occurrence is the daemon event sequence of its first block or the latest change of reason.
+Connections blocked on the same login share the occurrence. A retry with the same reason keeps it, including
+when an edited connection rejoins a login that is still blocked. Recovery drops it. The chat card carries
+the occurrence in its waiting kind, including when the store updates the existing card in place. The desktop
+keeps an acknowledgement per project and occurrence in its local config. The card, both orbs, navigation and
+notifications use the same acknowledgement rule on the folded state. A notification is issued at most once
+per project and occurrence while the app is open. The button is tied to the occurrence it showed.
+
+After lag or a disconnect, the lead thread subscription resumes from the last position received. The
+subscription result refreshes positions previously seen open from the same snapshot as the backlog. The
+client applies the refreshed rows before the backlog and live notices so it sees in-place changes and
+settlements.
 
 **The notification.** The desktop app uses `notify-rust` 4.19, which GPUI's tree already holds: D-Bus's
 `org.freedesktop.Notifications` on Linux and the notification centre on macOS (built there by hosted CI only;
@@ -2720,8 +2751,8 @@ none at all, whatever the setting: every script that starts the app for a captur
 which sets it, so a capture never reaches the session bus it inherits, the builder's own desktop; a script that
 shows notifications asks lib.sh for a bus of its own. A test reads the scripts and fails on one that starts the
 app without lib.sh. Tests in-process give the window a notifier of their own. Where no notification service answers, nothing is shown and the
-app logs why; the sidebar's count stands by itself. The terminal interface shows the count on its projects list, and no
-system notification.
+app logs why and the sidebar still shows each project's status. The terminal interface shows the count on its
+projects list and sends no system notification.
 
 **Pause.** `ProjectEvent::Paused` and `Resumed`, the builder's alone. While a project is paused:
 
@@ -3897,6 +3928,186 @@ a link to something in an integration. Connections and links are events and fiel
   point them at stand-ins, so no test touches the real Docker, gh or GitHub.
 - **Scripts.** `x100 integrations` prints what is connected.
 
+## Commands on another machine
+
+`x100-remote` runs a command on another machine over SSH, for an agent on this one. It is a library: nothing calls
+it yet. The gate's rows, the agents' tool, the daemon's methods and the clients come next.
+
+What the owner decided:
+
+- **decided (owner, 2026-12-12)** Commands run as the owner's own account on the other machine, not a dedicated one,
+  so nothing contains them there.
+- **decided (owner, 2026-12-12)** A remote command is medium risk, and each machine has a risk floor that can raise
+  it. Not built yet.
+- **decided (owner, 2026-12-12)** x100 keeps its own list of known hosts, filled only after the owner confirms a
+  fingerprint.
+- **decided (owner, 2026-12-15)** Each machine runs its own projects and the app shows them all. Nothing is copied
+  between machines.
+
+**proposed (RM1)** The rest of this section is as built.
+
+### Reaching a machine
+
+- `x100_core::machine::Reach` is `Here` or `Ssh { host, user, port, host_key }`. `SshHost` and `SshUser` hold only
+  letters, digits, `.`, `_` and `-` and never start with `-`; a host may also be an IPv6 address. So neither can be read
+  as an option or as shell, in a stored value as in a typed one. The host may be an alias from the owner's SSH config.
+- x100 runs the system `ssh` program, OpenSSH 8.7 or later, as the user who runs the daemon. It opens no key file and
+  asks for no password. The owner's `~/.ssh/config` applies, and the options x100 gives win over it.
+- The options, in `options.rs`: `BatchMode`; strict host key checking against `<data>/ssh/known_hosts` alone, with the
+  system's list, DNS and key commands off; one master connection per machine that stays ten idle minutes; no
+  forwarding of the agent, ports, X11, tunnels or Kerberos credentials; no local or configured remote command; a plain
+  session that keeps its standard input and stays in the foreground; keepalives every 15 s, three missed at most; 10 s
+  to connect; nothing added to the owner's SSH agent.
+- **`GSSAPIKeyExchange` is off wherever `ssh` knows it.** With it a server need not show a host key, so the confirmed
+  fingerprint would prove nothing. Debian, Ubuntu and some others add the option; `ssh` without it refuses the name. So
+  before every call x100 asks `ssh -G` whether it takes the pin. Yes pins it, "Bad configuration option" means there is
+  nothing to pin, and any other answer refuses the call. An `ssh -G` that does not end within 30 s is named as a program
+  of this computer, not as a machine that does not answer. `IgnoreUnknown` was rejected: `ssh` keeps only the first one,
+  so x100's would replace the owner's and break a config that needs it.
+- **What is left to the owner's config.** The test `pins` gives `ssh -G` a config that contradicts every pin and reads
+  back what `ssh` would do. It also holds a list of every option that OpenSSH 8.9, 9.6, 10.0 and 10.6 print, and fails
+  on one that nobody has judged. Not pinned, and why:
+  - The way to the machine: names, addresses, port, user, `ProxyCommand`, `ProxyJump`, timing. They choose whom `ssh`
+    reaches, and the host key is still checked against the confirmed one under x100's own name for it.
+  - How the owner proves who they are: keys, agent, certificates, host-based, Kerberos. They are not about the
+    machine's identity. Questions for a password are off through `BatchMode`.
+  - Ciphers, key exchanges, host key kinds and stricter checks such as `RevokedHostKeys`. A certificate is accepted only
+    from an authority on the known hosts list, which x100's never has.
+  - Options about forwarding, X11, tunnels, escapes and host key display, which do nothing beside the pins.
+  - **The config can still run programs of the owner's here:** `ProxyCommand`, `Match exec`, and the libraries of
+    `PKCS11Provider` and `SecurityKeyProvider`. x100 trusts that file as `ssh` in a terminal does.
+- **Nothing of the daemon's environment is offered to the machine.** `SendEnv` adds up over a config and cannot be
+  cleared on the command line, so `ssh` is given a config of x100's own, in `<data>/ssh`, that includes the owner's and
+  the system's and then clears it. `SetEnv` is taken by the first value, which is the constant `X100=1`.
+- What `ssh` itself says is read from a log file it writes for the one call (`-E`), removed after it. Standard error
+  also carries what the account's start files print, so no reason is ever read from there.
+- "Permission denied" is the same answer for a key the machine does not know, a key with a passphrase and an agent the
+  daemon was not told of through `SSH_AUTH_SOCK`. The words name all three.
+- A probe, `find`, `end` or `clean` that gets no answer in time retires its connection with `-O stop`: later calls open
+  a new one and the commands running over the old one go on. `forget`, a newly confirmed key and `disconnect` close it
+  with `-O exit`, and that ends what runs over it.
+- **Two kinds of connection are out of reach of `forget` and `disconnect`:** a retired one, and the ones `ssh` opens for
+  runs beyond the sessions the server allows on one connection, 10 by default. Of 13 runs at once, `forget` ends 10.
+  What runs over the others goes on until it ends, reaches its limit or is stopped with `end`.
+- The control socket's path must fit the 104 bytes macOS allows, with the 17 that `ssh` adds while it makes one. A data
+  folder too long for that gets `/tmp/x100-<user id>-<hash>`, which must be ours and closed to others at every call.
+
+### Host keys
+
+- `scan` asks `ssh-keyscan` for a host's keys and gives back their fingerprints, `ssh-ed25519` first. It trusts none.
+  `confirm` scans again and writes only the key whose fingerprint the caller names. `forget` removes it and closes its
+  connections.
+- Keys are listed under a name x100 chooses, given to `ssh` as `HostKeyAlias`, so an address that changes in the owner's
+  config does not change which key is expected.
+- Before every call the key on the list must be the one in the target, or the call is refused as unknown. The control
+  socket's name holds a hash of the key, so a connection made under an older key is never reused.
+- A host key that is not the confirmed one is `HostKeyChanged`, also when the machine offers another kind of key.
+- OpenSSH 9.8 and later turns a caller away for some seconds after about five scans in a row. That is `TurnedAway`,
+  which says to wait, so a client must not scan in a loop.
+- A machine that the owner's config reaches through another one (`ProxyJump`) cannot be scanned. The connection to that
+  other one is made by `ssh` itself under the owner's config and known hosts.
+
+### A run
+
+`ssh` is asked to run one fixed line, `exec /bin/sh -c 'eval "$(dd ...)"'`, that means the same in every login shell.
+The operation's id is its last argument, which is how x100's processes there are found again. It reads a script of a
+known length from standard input. The script holds the command and the directory in single quotes, inside one brace
+group, so a script cut short by a lost link runs nothing. The rest of standard input is the link's pulse: a beat every
+10 s, and `stop`. A run's limit is a `Limit`, which holds at most 24 hours; more is refused, not cut.
+
+- The command runs with `/bin/sh -c` in its directory, which is absolute or relative to the home folder. A `~` is an
+  ordinary character. A space is put before the text, so a command that starts with `-` or `+` is not read as options.
+- It has the umask and the environment that `sshd` and the account's non-interactive shell give, an empty standard
+  input, and the `PATH` of the account's login shell. `zsh -c` reads only `.zshenv`, so without that a Mac would find no
+  `brew`, `node` or `cargo`. Each run asks `$SHELL -l -c` for it, for at most 5 s, before the limit starts to count.
+  What the start files print reaches nobody, and with no answer the `PATH` stays as it was.
+- **Not covered:** whatever is set up only in `.zshrc` or `.bashrc`, which a login shell that is not interactive does
+  not read. `nvm` is the common case. Aliases, shell functions and other variables a login shell sets are not taken
+  over either. Such a command must load what it needs itself.
+- Output goes to the caller's sink as it arrives. The end of each stream is kept up to a cap, with a flag when it was
+  cut. What the login shell prints first is dropped: marks with a random word tell the command's output apart and carry
+  how it ended, so an exit code of 255 is never taken for a failure of `ssh`.
+- `~/.x100-remote/<operation id>` on the machine is made with a plain `mkdir`, which fails when it is there, so an
+  operation never starts twice: the second call gives `AlreadyStarted`, which does not say that nothing ran. A record
+  that was removed while its command runs does not open the way: the process table is asked for the operation's holder
+  before a start. If that table cannot be read, nothing is started and the answer is `Unchecked`, which says that an
+  earlier start may still run. The record holds how the run ended and a stop asked for from another connection. Records
+  older than a week, counted in minutes because macOS rounds days up, are removed by `clean`, except of a run that goes
+  on.
+
+### Ending a run
+
+Three helpers and a supervisor run beside the command, in the session's own process group. A listener passes on the
+link's words, a ticker the time, and a launcher starts the holder, which leads the command's process group and runs the
+command as its child. They all write events to one pipe that the supervisor reads. Nothing that keeps a run alive is a
+file, so a full disk there is not taken for silence. `perl`'s `setpgrp` makes the group where there is a `perl`, as on
+macOS, and `setsid` otherwise. `set -m` was rejected: Debian's `sh` turns it off without a terminal. The holder checks
+with `ps` that it leads its group, and the command is not started if it does not (`NoGroup`).
+
+- A timeout, a stop, a closed link, a link with no beat for 60 s and the command's own end all end the run the same way:
+  TERM, up to 5 s of waiting, then KILL, at most five times. So **what a command leaves in the background ends with it**.
+- **What is ended.** Every second, before TERM and before each KILL, the supervisor reads the process table and gathers
+  the holder's descendants by parent, what it found before, and every member of a group one of them is in. So a command
+  that takes a group of its own, as GNU `timeout` does, is ended too. The session's own group is left out.
+- **How a process is known to be ours.** Each one is remembered with its start, counted in seconds from the start of
+  process 1, which a step of the clock does not change. A number that now belongs to a process with another start is
+  dropped. The holder stays until last, so the group keeps its number; if it is killed, the number still cannot be
+  given out while the group has a member. Before each look x100 asks whether the group still has one, and a group found
+  empty once is never searched again. Both systems give out process numbers in turn, so one cannot come round again in
+  the moments between a look and a signal.
+- **A reason to end that comes before the holder is remembered.** A stop or a lost link can overtake the holder on its
+  way to the supervisor. The supervisor then goes on listening until it hears of the holder, or that none came. If the
+  process that starts the holder is dead and nothing is heard for 10 s, the run ends with an unknown count. A holder
+  that can no longer tell anyone that it starts the command does not start it.
+- **Nothing is counted while something can still be started.** Only the holder starts the command. So it is killed
+  first if the command has not started, and last otherwise, and the count is taken from a look in which it is gone. What
+  that look finds is ended too. A holder that cannot be ended leaves the count unknown.
+- **A look at the process table counts only when it is whole.** `ps` must have ended well, process 1 and the supervisor
+  must be in the table, and no process known to be ours may be missing from it while it still exists. Otherwise what was
+  known stays, nothing is signalled, and the look is tried again. A single line that makes no sense is passed over. A
+  whole-looking table from which only a process not yet known is missing cannot be told from a true one.
+- **An end that could not be checked says so.** After 10 s without a whole look the run ends with `Survivors::Unknown` in
+  place of a count, and the command may still be running. The ticker stays behind and tries every second. Once `ps`
+  works again it ends the command and puts the count into the record, where `find` sees it. While `ps` never works, the
+  command and that ticker go on.
+- **The supervisor leaves the ticker its list.** After each whole look it records the holder, whether its group
+  still exists, and everything found. It also updates an existing list as soon as it sees the group empty.
+  The ticker then stops looking for that group, even if another group takes its number. The supervisor empties `list` when it cannot write it or the run ends. A ticker that has to take
+  over starts from the list, so it also finds what has left the group and lost its parent. Without a list it ends what
+  it finds from the holder, and the count stays unknown. There is also no list where process 1 cannot be seen.
+- The holder carries the number of its own session's first process, so one run never takes over the holder of another.
+- **What is not found:** a process that leaves the group and loses its parent between two whole looks at the table, such
+  as a daemon that detaches at once. Looks are a second apart, and further while `ps` does not work or between the
+  supervisor's last look and the ticker's first. Such a process is not in the count either. **What cannot be ended:** a
+  process of another user, after `sudo`. Processes found and still alive after the last KILL are counted in
+  `Ending::survivors`, and its words say so.
+- **The loss of any one of x100's processes there ends the run** as `Unwatched`: the exit code is not known then, and
+  none is made up. The supervisor notices a dead helper at the next beat or tick, so within about 10 s. If the
+  supervisor is the one killed, the ticker notices within a second, ends the command and writes the record. With both
+  of those killed at once, the command goes on until it ends by itself, and the holder is gone an hour after that.
+- **Time** is the sum of what the clock moved between ticks, each at least 1 s and at most 10 s. Naps that run long do
+  not stretch the limit, a clock that steps moves it by at most 10 s, and a machine that sleeps is charged 10 s for it.
+  The supervisor checks for a stop or lost link during login setup. It starts the command timer when the holder
+  announces that the command is starting.
+- **A stop pressed while the connection is still being made** does not cancel the start: the run starts there and is
+  then ended, and a command that had not begun by then never does.
+- `find` says whether a run is over and how, still goes on, or is `Unknown`, which says that the command may have run. A
+  run whose link was lost gives `Lost`, which is the caller's cue to ask `find`.
+- `end` stops a run from another connection. Where there is no record it leaves one that refuses a later start, and
+  answers `Barred`; the start that was still on its way then gives `EndedFirst`.
+
+### Checks
+
+- `x100_remote::standin`, behind the `testing` feature, is a program in the place of `ssh` that checks the options and
+  runs the remote part in a temporary home. The daemon's tests can use it.
+- `x100-remote --test sshd` runs against a real `sshd` in a container on loopback, in `scripts/test.sh ci`. Its
+  `/bin/sh` is bash 3.2.57, the version macOS ships, its login shell is zsh, and its `PATH` is set in `.zprofile` as
+  Homebrew does it.
+- **Not verified on macOS.** A Mac still has to show: `perl`'s `setpgrp` under Apple's `/bin/sh`, its `ps`, `awk` and
+  `find` with the flags used here, that process 1 is visible there, that `sshd` closes a dropped session's standard
+  input, and Remote Login itself. The stand-in tests are in the default profile, so the hosted macOS job will exercise
+  all but the last two.
+
 ## Skills and reflection
 
 **decided (owner, 2026-12-06; K2-A)** One machine-wide skills library in the daemon's data directory, plus
@@ -4289,6 +4500,14 @@ close. On Windows the relay (see Protocol) starts it inside WSL in the same way.
   `Client::last_error` why the last try failed. After `session::SAY_WHY_AFTER` (3 s) the window says that, in
   the words of `x100_client::words::Connecting`.
 - Thread items are too large for the event stream. Each thread (run, lead or task) is read with `threads.read` and followed with `threads.subscribe` (`ThreadAddress`), opened when its view is.
+- Event, thread and terminal notices start after the daemon has written their subscription response. If the
+  response has not been queued and written within 30 s, the daemon closes the socket and ends every follow on
+  the connection. A live subscription has 10 s to get space in the notice queue before it is closed for lag.
+  If the queue cannot take the closure notice, the daemon disconnects the client so it can resume its follows.
+- The client retries subscriptions that lag, including those closed while another subscription request is in
+  flight. A follow interrupted before its first reply resumes on reconnect. The client handles commands between
+  retries. A shutdown notice ends the session even during a request. An invalid or out-of-order event makes the
+  next session request a fresh snapshot.
 - The same protocol goes over a network transport later, for other devices.
 
 **decided (owner, 2026-11-14)** A client on Windows reaches a daemon inside WSL2 through a relay. The daemon,
@@ -4478,12 +4697,48 @@ only the liquid-glass primary action buttons (`glass::primary`, `glass::primary_
 clickable controls (icon buttons such as the `+` attach button and sidebar settings gear, clickable labels such as
 the model picker and chat thought headers, sidebar items, tab bar items, left-drawer navigation items, and
 secondary actions) use `widgets::clickable` / `widgets::clickable_active`, resting at
-`theme::INTERACTIVE_IDLE_OPACITY` and brightening to full white on hover. The sidebar is resizable by dragging
-between it and the chat panel, gives each project's row a status dot (live, paused or idle) whose tooltip holds the
-agent count, its name, and its count of open items as the row's only number, and opens Settings for every project from a gear icon in its bottom-left corner. The Agents tab reads its tree from `x100_client::team_view::tree`: the lineage of runs from the project lead, one node per run, named by `team_view::label`. A node acts when pressed rather than on release: the tree moves as runs open and close, and gpui drops a click whose element moved between press and release. Worker and project lead
+`theme::INTERACTIVE_IDLE_OPACITY` and brightening to full white on hover. Icons are one set of line drawings
+(`chat::icons`), `widgets::tipped` is the hover tooltip of a control and its accessible name, and
+`widgets::send_button` is the one send control, for the project lead, an agent, a task and a review comment.
+`widgets::reachable` makes a control a Tab stop with a ring and leaves the focus alone on a mouse press. The message box's
+controls, except Send, and the dock's options, arrows and fold have it, and every text input is a Tab stop. Send has Enter,
+and approvals have their own keys. The composer's pickers open in one `popover`, anchored to the
+box and kept inside the window. At the narrowest chat (220 px) the model's label is cut before Send is, and the dock's
+header and actions wrap, as do a setting's label and its control. The sidebar is resizable by dragging
+between it and the chat panel. The Projects heading has a New project icon. Each project row has its name and a
+status orb whose tooltip holds the agent count. A gear in the bottom-left corner opens Settings for every
+project. The Agents tab reads its tree from `x100_client::team_view::tree`: the lineage of runs from the project
+lead, one node per run, named by `team_view::label`. A node acts when pressed rather than on release: the tree
+moves as runs open and close, and gpui drops a click whose element moved between press and release. Worker and project lead
 conversations assemble run blocks and project messages with `x100_client::thread_view`. Task
 discussions use the same message block and scrolling list in the app. A run's header is one line,
-`thread_view::header(..).line()`, with its task a link.
+`thread_view::header(..).line()`, with its task a link. In chat the header reads Lead and the run details are
+in the status orb's tooltip.
+
+The shell measures the viewport in app pixels at the current zoom. Below 710 app pixels it mounts one
+of Projects, Lead and Tabs at a time. The selected project's views keep their entities, including the
+composer and its draft. Opening main content selects Tabs, and revealing a waiting card selects Lead.
+The split clamps rendered columns to their minimum widths and keeps the divider preferences across
+resize and zoom. The project list scrolls between its fixed heading and settings button. A sidebar
+activation shows Lead even when the selected project stays the same. Main opens the requested tab
+while a project is unstarted, and the shell keeps Lead visible through its first message.
+
+In windows shorter than 360 app pixels, the dock and composer share the available chat height. The lead's
+thread gets the remaining space. The composer actions stay below a scrollable draft, and the draft scrolls
+when the caret moves out of view. The dock scrolls through approval details and outcomes before reaching
+the actions. Decision shortcuts there require visible action controls. Folding the dock frees space for
+the lead's thread.
+
+The project picker bounds its panel to the viewport and scrolls only the choices. Moving the selection
+with the keyboard scrolls that choice into view. The daemon settings modal moves its category list above
+the settings on compact viewports and wraps the categories, leaving the settings page its own scroll area.
+
+What is open over the shell holds the keyboard. `Shell::keep_focus_in` takes the topmost of the lightbox, the project
+picker and the daemon settings, focuses it when it opens, and brings the focus back when a click has left nothing
+focused or something drawn beneath it has taken it, so Escape always reaches it. gpui's Tab order spans the
+whole window, so `widgets::confined`, on the picker's panel and the settings, catches Tab and Shift+Tab and steps past
+every stop outside.
+
 `agents.steer` records the builder's message and its inbox delivery in one append under the project writer. For the project lead it is a message in the project's chat, with its history, `@` paths and question tracking.
 The recipient's next turn reads the message and its attachment references through its usual inbox path.
 GPUI has no radial gradient, blur or rounded clip, so the glass's inside
@@ -4686,8 +4941,13 @@ Neither interface holds logic of its own beyond drawing and input.
   says where it is. When it covers the window, the main window opens under it on `Session::connecting`, whose
   `session::Link` is `Connecting` until the window takes the first snapshot (see Protocol for how a session made
 after it does), then `Up`, `Down` or `Failed`, and the cover fades once
-  that window has the focus. The UI font is Inter, bundled in
-  `assets/fonts` (SIL OFL 1.1) and registered by `x100_app::init`. `harnesses.connect` and
+  that window has the focus. The UI font is Geist and the code and terminal font
+  is Geist Mono, on every platform. `x100_app::init` registers the ten static TTFs the app uses from `assets/fonts`: Geist
+  regular, medium, semibold, bold, italic and bold italic, and Geist Mono regular, bold, italic and bold italic. They are
+  unmodified files of the official v1.10.0 release (`geist.zip`, SHA-256
+  `d1d0044f445342e257e83689207d38c0ebb027906b37f353d31ffb773af13232`), with its licence beside them (`OFL.txt`, SIL OFL 1.1).
+  Geist Mono turns on no ligatures, so a code line keeps one glyph for each character. Symbols neither font has,
+  such as a check mark or braille, come from the system's fonts. `harnesses.connect` and
   `harnesses.disconnect` persist multi-account provider entries in
   `DaemonSettings.accounts` (`HarnessAccount` with `HarnessAuth::Login` or `HarnessAuth::ApiKey`), giving each
   account its own `HarnessId`, optional label, vault credential or login path, and distinct router `Account` for
@@ -4728,16 +4988,19 @@ watches the same project in the app. It is a stdio MCP server named `x100`, on t
 - Tested by `crates/x100-mcp/tests/builder.rs` against a real `x100d` on the fake harness, with an MCP client on
   the server's stdio.
 
-## Multi-device and remote machines (later)
+## Several machines (later)
 
-**proposed** Each machine runs `x100d`. One is the project's home and holds the log. Other machines are runners
-that the home daemon starts connections and sandboxes on. Choosing a machine becomes part of finding a connection, and a
-takeover can move an agent to another machine: its sandbox is rebuilt there from its last checkpoint, and work
-done since that checkpoint on a machine that is gone is lost. Phones and other computers are clients of the home
-daemon. Machines talk over the builder's own private network. There is no x100-operated server.
+**decided (owner, 2026-12-15)** Each machine runs its own `x100d`, which owns that machine's projects, their log and
+their agents. Machines are linked once, with a pairing code, and the app shows the projects of all of them, each
+addressed by its machine and its own id there. Nothing is replicated and no agent moves between machines, so a project
+can be reached only while its machine is on. There is no home daemon and there are no runners.
 
-Not decided, and not needed before V2: whether a relay run by the x100 project is acceptable for devices that
-cannot reach each other directly. It contradicts "no server" but is what makes a phone work away from home.
+A command that an agent here runs on another machine is a separate thing and needs no daemon there: see
+[Commands on another machine](#commands-on-another-machine).
+
+Phones and other computers are clients of those daemons, over the builder's own private network. There is no
+x100-operated server. Not decided, and not needed before V2: whether a relay run by the x100 project is acceptable for
+devices that cannot reach each other directly. It contradicts "no server" but is what makes a phone work away from home.
 
 ## Licence
 
@@ -4788,7 +5051,7 @@ None of these blocks work. Each is built as written unless the owner says otherw
     `CLAUDE.local.md`.
 
 One question is left for V2: whether a relay run by the x100 project is acceptable for phones (see
-[Multi-device and remote machines](#multi-device-and-remote-machines-later)).
+[Several machines](#several-machines-later)).
 
 Log selectors share `x100_client::loglines::View`. The projection retains each row's first sequence
 as its reference and its latest represented raw sequence as `through`. Compact excludes only the
@@ -4815,14 +5078,42 @@ goes to the lead as an ordinary message while an approval is on screen. MCP acce
 refusing both together and invalid numbers.
 
 Terminal sends resolve the target id and option label from one immutable project snapshot through
-`questions::terminal_answer`, which takes the card on screen. `questions::prepare` rejects a choice when its card has closed, before
-an app send takes the draft or its attachments. A plain question still accepts an attachment alone;
+`questions::terminal_answer`, which takes the card on screen. `questions::prepare` refuses a choice or typed text for
+a question that has closed, before an app send takes the draft or its attachments, and never drops the target or
+picks another. A plain question still accepts an attachment alone;
 a decision with options needs a choice or nonempty text. Numeric shortcuts require unmodified keys.
+
+In the app, what a message answers belongs to its draft. `chat::composer` holds `Option<Aim>`, `Answer(question)` or
+`Apart`, which is set from the dock when a draft begins and dropped when it is sent or emptied, so no choice outlives
+its draft. The dock only shows cards: its keys and arrows, `SessionEvent::Stack` from the project's orb and an item
+leaving never touch the aim. `Composer::answer` alone sets it on an existing draft, from "Answer <name>" over the box
+and from Answer in the chat. `Composer::choose` submits an option with no text and no files, so it cannot take a draft's.
+A send whose question is no longer open, or whose project is not loaded, is refused with the draft kept and never goes
+out unlinked. `submit` keeps a `Sent`, the text and files that went, and on success `take_out` removes only those, so an
+edit or an upload made while waiting stays. The text is matched by `TextInput::revision`, which every change to it
+raises, and the files by their ids, each apart from the other, so the same words typed again for another question are a
+new draft. `Fault::of_send` says "Not sent" only for an error that proves it; a
+lost connection or a timeout is "Not confirmed".
+
+A press belongs to the card it began on. The dock's elements are keyed by its item, so a button held down while the card
+changes presses nothing, the second press of a double click is dropped, and a digit is taken only from the message
+input, and after `DECIDE_AFTER` on a card that came by itself. `ChatView` sees every key first and calls it `Fresh`
+or `Repeated`, and only a fresh one decides or chooses. gpui marks repeats on macOS, Windows and Wayland but not on X11,
+where it drops the releases between them, so `HeldKey` also remembers the last key until it is released or
+another is pressed. A release that went elsewhere costs one press that does nothing. In the thread, `say_each_answer_once` drops the
+choices of an answered question and the stored `free-form:` prefix from what is drawn, unless the answer is exactly one of
+the question's labels. `question_answered` finds the question named over the builder's answer.
+
+A question takes one answer. A client's snapshot can be behind, so the daemon decides: `chat.send` checks the
+question inside the commit that writes the answer, under the project's writer lock. Of two clients that answer at
+once, the first writes its message and the other gets `wrong_state`, with nothing written. The check reads the
+folded reply, so it holds after a restart. A reply to any other message, and a message with no target, are taken as
+before, so a builder who wants to add to an answer sends an ordinary message.
 
 **The approval stack.** One list holds what waits for the builder to decide in the open project: held approvals,
 held merges and the lead's questions. `x100_client::stack::items` makes it from `waiting()`, in its order (oldest
-first, ties by key), keeping the `Held`, `Merge` and `Question` kinds, each with the acts `Waiting::acts` gives it.
-`stack::settle` says which item shows: the one selected while it is still open; when it leaves, the next open item
+first, questions as they were asked), keeping the `Held`, `Merge` and `Question` kinds, each with the acts
+`Waiting::acts` gives it. `stack::settle` says which item shows: the one selected while it is still open; when it leaves, the next open item
 after it, else the nearest before it; with none selected, the oldest; and something whenever any item waits. A new
 item never changes what is shown, only the count. `stack::shown`, `position`, `step` and `reply_target` read the
 list for both interfaces, and `stack::clip_middle` cuts a request of more than 4,000 characters to its first and

@@ -158,6 +158,14 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked_and_deployed
     screen.wait_for("Homebox is connected", |_| settings().homebox.is_some());
     let connected = settings().homebox.unwrap();
     assert_eq!(connected.way, HomeboxWay::Local);
+    let local_credential_listed = || {
+        client.with_state(|s| {
+            s.daemon
+                .credentials()
+                .any(|r| r.credential.reference == connected.credential)
+        })
+    };
+    assert!(local_credential_listed());
     assert_eq!(std::fs::read_to_string(&log).unwrap(), "exec\n", "one mint");
     let text = screen.wait_for("the connection is shown", |t| t.contains("Connected to"));
     assert!(
@@ -267,10 +275,15 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked_and_deployed
     screen.press(KeyCode::Enter);
     screen.type_text("y");
     screen.press(KeyCode::Enter);
-    screen.wait_for("Homebox is disconnected", |t| {
-        settings().homebox.is_none() && t.contains("Homebox  Not connected.")
+    screen.wait_for("Homebox is disconnected and its credential is gone", |t| {
+        settings().homebox.is_none()
+            && !local_credential_listed()
+            && t.contains("Homebox  Not connected.")
     });
-    assert!(screen.select(&setting(Setting::HomeboxAddress)));
+    assert!(
+        screen.select(&setting(Setting::HomeboxAddress)),
+        "Host and key could not be selected on the disconnected page"
+    );
     screen.press(KeyCode::Enter);
     screen.type_text(&hb.address());
     screen.press(KeyCode::Enter);

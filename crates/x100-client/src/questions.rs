@@ -140,7 +140,10 @@ pub fn prepare(
         }
         return card.answer(choice, text).map(|body| (reply, body));
     }
-    if choice.is_some() {
+    let question = reply
+        .and_then(|id| p.message(id))
+        .is_some_and(|m| m.message.is_builder_question());
+    if question || choice.is_some() {
         return Err("This question has already been answered. Your draft is kept.".into());
     }
     Ok((reply, text.to_owned()))
@@ -152,12 +155,11 @@ pub fn terminal_answer(
     text: &str,
     has_attachments: bool,
 ) -> Result<(Option<MessageId>, String), String> {
-    let card = cards(p).into_iter().find(|c| Some(c.id) == shown);
-    let reply = card.as_ref().map(|c| c.id);
-    let choice = card
-        .filter(|c| !c.options.is_empty())
+    let choice = cards(p)
+        .into_iter()
+        .find(|c| Some(c.id) == shown && !c.options.is_empty())
         .and_then(|_| text.parse::<usize>().ok());
-    prepare(p, reply, choice, text, has_attachments)
+    prepare(p, shown, choice, text, has_attachments)
 }
 
 #[cfg(test)]
@@ -239,5 +241,29 @@ mod reply_tests {
             prepare(b.state(), Some(second), None, "Tomorrow", true).unwrap(),
             (Some(second), "free-form: Tomorrow".into())
         );
+    }
+
+    #[test]
+    fn typed_text_for_a_closed_question_is_refused_and_other_replies_keep_their_target() {
+        let f = x100_core::testing::fernleaf();
+        let mut b = LogBuilder::after(f.log.clone());
+        let closed = Some(f.budget_question);
+        let said = b.builder_says("Answered elsewhere", closed);
+        for has_attachments in [false, true] {
+            for answer in [
+                prepare(b.state(), closed, None, "keep my draft", has_attachments),
+                terminal_answer(b.state(), closed, "keep my draft", has_attachments),
+                terminal_answer(b.state(), closed, "2", has_attachments),
+                terminal_answer(b.state(), closed, "", has_attachments),
+            ] {
+                assert!(answer.unwrap_err().contains("already been answered"));
+            }
+        }
+        let unseen = MessageId::from_u128(9003);
+        for target in [None, Some(said), Some(unseen)] {
+            let sent = Ok((target, "2".to_owned()));
+            assert_eq!(prepare(b.state(), target, None, "2", false), sent);
+            assert_eq!(terminal_answer(b.state(), target, "2", false), sent);
+        }
     }
 }
