@@ -130,17 +130,24 @@ impl Found {
         }
     }
 
-    fn learn(&mut self, asked: Vec<Asked>, found: Option<Vec<Option<FoundPath>>>) {
+    pub fn forget_missing(&mut self, project: ProjectId) {
+        self.known
+            .retain(|(of, ..), found| *of != project || found.is_some());
+    }
+
+    fn learn(&mut self, asked: Vec<Asked>, found: Option<Vec<Option<FoundPath>>>) -> bool {
         let Some(found) = found else {
             for asked in &asked {
                 self.asked.remove(asked);
             }
-            return;
+            return false;
         };
+        let any = found.iter().any(Option::is_some);
         for (asked, found) in asked.into_iter().zip(found) {
             self.asked.remove(&asked);
             self.known.insert(asked, found);
         }
+        any
     }
 }
 
@@ -149,7 +156,7 @@ const BATCH: usize = 200;
 pub async fn answer(
     client: Client,
     mut asks: UnboundedReceiver<Asked>,
-    mut learned: impl FnMut(Box<dyn FnOnce(&mut Found)>) -> bool,
+    mut learned: impl FnMut(Box<dyn FnOnce(&mut Found) -> bool>) -> bool,
 ) {
     while let Some(first) = asks.recv().await {
         let mut batch = vec![first];
@@ -185,5 +192,47 @@ pub async fn answer(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_path_that_was_not_there_is_looked_for_again_once_its_misses_are_forgotten() {
+        let (mut found, mut asks) = Found::new();
+        let (project, other) = (
+            "prj_01JC6Q4ZB0Q1V7XK4N5W1D8M3E".parse().unwrap(),
+            "prj_01JC6Q4ZB0Q1V7XK4N5W1D8M3F".parse().unwrap(),
+        );
+        let from = FileFrom::Main;
+        let link = FileLink {
+            path: "specs/game.md".into(),
+            line: Some(1),
+            col: None,
+        };
+        for p in [project, other] {
+            assert_eq!(found.link(p, from, &link), None);
+            assert!(!found.learn(vec![asks.try_recv().unwrap()], Some(vec![None])));
+            assert_eq!(found.link(p, from, &link), None);
+            assert!(asks.try_recv().is_err(), "a miss is not asked about again");
+        }
+
+        found.forget_missing(project);
+        assert_eq!(found.link(other, from, &link), None);
+        assert!(asks.try_recv().is_err(), "another project keeps its misses");
+        assert_eq!(found.link(project, from, &link), None);
+        let there = FoundPath {
+            path: link.path.clone(),
+            from,
+        };
+        assert!(found.learn(vec![asks.try_recv().unwrap()], Some(vec![Some(there)])));
+        let id = found.link(project, from, &link).expect("it is there now");
+        assert_eq!(found.target(id).unwrap().line(), Some(1));
+
+        found.forget_missing(project);
+        assert_eq!(found.link(project, from, &link), Some(id));
+        assert!(asks.try_recv().is_err(), "what was found stays known");
     }
 }

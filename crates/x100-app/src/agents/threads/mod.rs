@@ -213,9 +213,6 @@ impl ThreadPane {
                 this.controller.clear_history_error();
                 this.read_older(cx);
             }
-            if e.is_following_tail && this.controller.pinned_run().is_some() {
-                this.follow_newest(cx);
-            }
         }));
         let mut pane = Self {
             session,

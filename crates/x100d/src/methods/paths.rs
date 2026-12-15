@@ -20,6 +20,7 @@ const HEAD: usize = 8192;
 struct Place {
     git: Git,
     worktree: Option<PathBuf>,
+    lead: Option<(AgentId, PathBuf)>,
     worktrees: Vec<(String, AgentId)>,
 }
 
@@ -45,6 +46,7 @@ fn place(s: &ProjectState, from: FileFrom) -> Result<Place, RpcError> {
             Some(worktree_of(&git, s, agent))
         }
     };
+    let lead = s.project().map(|p| (p.lead, worktree_of(&git, s, p.lead)));
     let worktrees = s
         .agents()
         .map(|a| (x100_store::short_id(a.id), a.id))
@@ -52,6 +54,7 @@ fn place(s: &ProjectState, from: FileFrom) -> Result<Place, RpcError> {
     Ok(Place {
         git,
         worktree,
+        lead,
         worktrees,
     })
 }
@@ -342,15 +345,29 @@ fn find_at(place: &Place, p: FindPaths) -> Result<FoundPaths, RpcError> {
     let found = named
         .into_iter()
         .map(|f| {
-            f.filter(|f| match f.from {
+            let f = f?;
+            let there = match f.from {
                 FileFrom::Main => {
                     matches!(main.get(&f.path), Some(Entry::File { .. } | Entry::Link))
                 }
                 FileFrom::Worktree { .. } => true,
-            })
+            };
+            if there {
+                Some(f)
+            } else {
+                by_lead(place, f.path)
+            }
         })
         .collect();
     Ok(FoundPaths { found })
+}
+
+fn by_lead(place: &Place, path: String) -> Option<FoundPath> {
+    let (agent, dir) = place.lead.as_ref()?;
+    dir.join(&path).is_file().then_some(FoundPath {
+        path,
+        from: FileFrom::Worktree { agent: *agent },
+    })
 }
 
 fn plain(path: &str) -> Option<String> {

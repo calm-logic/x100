@@ -215,8 +215,9 @@ impl Session {
             async move |this, cx| {
                 crate::found::answer(client, asks, |learn| {
                     this.update(cx, |s, cx| {
-                        learn(&mut s.found.borrow_mut());
-                        cx.emit(SessionEvent::FilesFound);
+                        if learn(&mut s.found.borrow_mut()) {
+                            cx.emit(SessionEvent::FilesFound);
+                        }
                     })
                     .is_ok()
                 })
@@ -339,6 +340,11 @@ impl Session {
         };
         if files_changed {
             self.learn_file_names();
+        }
+        if let Change::Project { project, changes } = &change
+            && x100_client::file_links::may_bring_files(&changes.parts)
+        {
+            self.found.get_mut().forget_missing(*project);
         }
         let mut selection_changed = false;
         if first_snapshot {

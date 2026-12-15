@@ -691,17 +691,18 @@ fn a_task_row_opens_its_runs_thread_in_the_agents_tab_beside_the_tree() {
     assert!(bounds(&mut o.vcx, leak(format!("run-{}", key.run))).is_some());
 
     let pane = o.vcx.read(|cx| agents.read(cx).pane()).unwrap();
-    assert_eq!(o.vcx.read(|cx| pane.read(cx).pinned_run()), Some(key));
-    let at = bounds(&mut o.vcx, "thread-list-agent").unwrap().center();
-    o.vcx.simulate_event(gpui::ScrollEvent {
-        position: at,
-        delta: gpui::ScrollDelta::Lines(gpui::point(0., -5.)),
-        ..Default::default()
-    });
-    pump(&mut o.vcx);
-    assert_eq!(
-        o.vcx.read(|cx| pane.read(cx).pinned_run()),
-        None,
-        "a scroll at the newest row lets the picked run go"
-    );
+    for lines in [-5., 5., -50.] {
+        let at = bounds(&mut o.vcx, "thread-list-agent").unwrap().center();
+        o.vcx.simulate_event(gpui::ScrollEvent {
+            position: at,
+            delta: gpui::ScrollDelta::Lines(gpui::point(0., lines)),
+            ..Default::default()
+        });
+        pump(&mut o.vcx);
+        assert_eq!(
+            o.vcx.read(|cx| pane.read(cx).shown_key(cx)),
+            Some(key.clone()),
+            "a scroll of {lines} lines keeps the opened run"
+        );
+    }
 }

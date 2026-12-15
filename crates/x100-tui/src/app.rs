@@ -677,6 +677,9 @@ impl App {
                         ui.dots.insert(tab);
                     }
                 }
+                if x100_client::file_links::may_bring_files(&changes.parts) {
+                    ui.files.forget_missing();
+                }
                 let id = ui.id;
                 if changes.parts.contains(&x100_core::fold::ProjectPart::Team) {
                     for t in ui.threads_mut() {

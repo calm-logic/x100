@@ -487,8 +487,9 @@ methods! {
 
     /// Which of some paths named in text are files of the project, in one call: each a path
     /// relative to the repository or absolute inside the project's folder or one of its
-    /// worktrees. A relative path is looked for in `from`'s worktree first and at main's head
-    /// next. Each answer is the path relative to where it was found, or null. Nothing is read.
+    /// worktrees. A relative path is looked for in `from`'s worktree first, at main's head
+    /// next, and then in the project lead's worktree. Each answer is the path relative to where
+    /// it was found, or null. Nothing is read.
     FindPaths, "files.find", FindPaths => FoundPaths, [NotFound];
 
     /// Removes a file to save space. The removal is logged.

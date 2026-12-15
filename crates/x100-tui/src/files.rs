@@ -39,6 +39,10 @@ impl Found {
         None
     }
 
+    pub fn forget_missing(&mut self) {
+        self.known.retain(|_, found| found.is_some());
+    }
+
     fn take(&mut self) -> HashMap<FileFrom, Vec<String>> {
         let mut by: HashMap<FileFrom, Vec<String>> = HashMap::new();
         for asked in self.wanted.get_mut().drain() {
@@ -364,6 +368,19 @@ mod tests {
         assert_eq!(found.link(from, "src/main.rs"), Some(main.clone()));
         assert_eq!(found.link(from, "src/gone.rs"), None);
         assert!(found.take().is_empty());
+        found.forget_missing();
+        assert_eq!(found.link(from, "src/main.rs"), Some(main.clone()));
+        assert_eq!(found.link(from, "src/gone.rs"), None);
+        assert_eq!(
+            found.take()[&from],
+            ["src/gone.rs"],
+            "a miss is asked again"
+        );
+        found.learn(
+            from,
+            vec!["src/gone.rs".into()],
+            Some(FoundPaths { found: vec![None] }),
+        );
 
         let mut page = Page::new();
         paragraph(

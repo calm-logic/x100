@@ -163,7 +163,8 @@ impl Builder<'_> {
             Open::Link(s, url) => {
                 let link = match self.file_ref(&url) {
                     Some(found) => Link::Ref(found),
-                    None => Link::Url(url),
+                    None if file_links::is_web(&url) => Link::Url(url),
+                    None => return,
                 };
                 self.cur.links.push((s..end, link));
                 (
@@ -749,7 +750,10 @@ mod tests {
             ]
         );
         assert!(p.text.contains("src/gone.rs is not there"));
-        assert!(p.text.ends_with("a spec, a program, a share, a drive and a file are none."));
+        assert!(
+            p.text
+                .ends_with("a spec, a program, a share, a drive and a file are none.")
+        );
         assert!(
             asked.borrow().contains(&("src/gone.rs".into(), None)),
             "a path that does not resolve was asked about and stays text"
