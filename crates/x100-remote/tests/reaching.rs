@@ -261,7 +261,10 @@ async fn what_the_accounts_shell_prints_is_not_taken_for_ssh() {
     let target = confirmed(&desk.ssh, mini()).await;
     desk.standin.behave(Behaviour::SpeaksLikeSsh);
     let reason = desk.ssh.probe(&target).await.unwrap_err();
-    assert_ne!(reason, Unreachable::HostKeyChanged);
+    assert!(
+        matches!(&reason, Unreachable::Ssh { said } if said.contains("the account's shell there printed")),
+        "{reason:?}"
+    );
     let ended = run(&desk.ssh, &target, &command("true")).await;
     assert_ne!(
         ended,

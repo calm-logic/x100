@@ -81,7 +81,6 @@ async fn every_option_x100_relies_on_holds_against_a_config_that_says_otherwise(
     for (name, pinned) in [
         ("sendenv", vec![]),
         ("setenv", vec!["X100=1"]),
-        ("gssapidelegatecredentials", vec!["no"]),
         ("sessiontype", vec!["default"]),
         ("stdinnull", vec!["no"]),
         ("forkafterauthentication", vec!["no"]),
@@ -115,6 +114,11 @@ async fn every_option_x100_relies_on_holds_against_a_config_that_says_otherwise(
         }
     }
     assert_eq!(wrong, Vec::<String>::new());
+    let kerberos = values("gssapidelegatecredentials");
+    assert!(kerberos.iter().all(|value| *value == "no"), "{kerberos:?}");
     let path = values("controlpath").concat();
-    assert!(path.starts_with(&data.display().to_string()), "{path}");
+    assert!(
+        path.starts_with(&ssh.sockets().display().to_string()),
+        "{path}"
+    );
 }
