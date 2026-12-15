@@ -201,7 +201,7 @@ fn every_tab_shows_what_the_client_holds_after_the_script(o: &mut Open) {
     o.pump_until("main's spec file is listed", |vcx| {
         vcx.read(|cx| {
             let s = specs.read(cx);
-            let listed = s.list().and_then(|l| l.as_ref().ok()).is_some_and(|l| {
+            s.list().and_then(|l| l.as_ref().ok()).is_some_and(|l| {
                 l.files.len() == 1
                     && l.files[0].path == "specs/brief.md"
                     && l.files[0]
@@ -209,8 +209,7 @@ fn every_tab_shows_what_the_client_holds_after_the_script(o: &mut Open) {
                         .iter()
                         .any(|h| h.anchor == "launch" && h.tasks == [launch.task.id])
                     && l.missing.is_empty()
-            });
-            listed
+            })
         })
     });
     assert!(bounds(&mut o.vcx, "spec-file-0").is_some());

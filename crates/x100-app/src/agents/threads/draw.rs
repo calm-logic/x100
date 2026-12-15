@@ -149,9 +149,7 @@ impl ThreadPane {
     }
 
     fn crumbs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.controller.child().is_none() {
-            return None;
-        }
+        self.controller.child()?;
         let trail = self.trail(cx);
         let names: Vec<String> = self
             .session

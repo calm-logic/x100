@@ -45,10 +45,10 @@ impl MainPanel {
         let held = (keys.modifiers.control, keys.modifiers.platform);
         let to = match (keys.key.as_str(), held, keys.modifiers.shift) {
             ("w", held, false) if held == CLOSE_WITH => {
-                return match self.strip.shown() {
-                    Some(shown) => self.close(shown, cx),
-                    None => {}
-                };
+                if let Some(shown) = self.strip.shown() {
+                    self.close(shown, cx);
+                }
+                return;
             }
             ("tab", (false, false), false) => return window.focus_next(cx),
             ("tab", (false, false), true) => return window.focus_prev(cx),

@@ -209,8 +209,7 @@ fn closing_shows_the_right_neighbour_then_the_left_and_an_item_is_gone() {
     let second = open(&mut o, tabs::Open::Task(b));
     let core = order(&mut o)
         .into_iter()
-        .filter(|t| matches!(t, TabId::Core(_)))
-        .next_back()
+        .rfind(|t| matches!(t, TabId::Core(_)))
         .unwrap();
 
     click(&mut o.vcx, name(first));
