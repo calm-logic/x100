@@ -34,6 +34,14 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     Each test was seen to fail with its fix taken out. Orchestrator's run on e8b7abd8: build, fmt, doctests and
     `scripts/test.sh` passed, 2014 of 2014, none passed over, the swarm test among them. Clippy asked for one boxed
     value; after that clippy, fmt, the build and all of x100-app's tests passed again.
+- **Daemon and merge test timing (2026-12-15).** The vault test restarts a second before the first
+  message's timestamp. It and the socket test now wait for a matching lead reply logged after the
+  request, so an earlier reply cannot pass the check when the clock moves back. Removing a credential
+  must still leave two observed requests. The merge test waits for completion, checks the command's
+  commit against the log and checks that it includes the worker's change. Tests that read output while
+  a command runs wait for a complete line. Both fixes were independently reviewed. On Linux under WSL2,
+  build, Clippy, formatting, 2,014 workspace tests, three doctests and the separate solo-agent isolation
+  benchmark passed. No prerequisite skips. Not verified on macOS.
 - **UI2 (2026-12-14).** On `t3/52bfda97` after 85e43493, by `brief-ui2.md`.
   - File links, confinement and daemon reads: `x100-core::repo_file` sniffs kinds, sets read caps (2 MiB text,
     Markdown, CSV/TSV or HTML page; 25 MiB image; 50 MiB PDF; 0 bytes for unknown binary) and refuses `.env`,
