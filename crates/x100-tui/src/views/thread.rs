@@ -79,7 +79,7 @@ pub(super) fn timeline(c: &Ctx, t: &ThreadUi, lead_chat: bool) -> Page {
     let (Some(key), Some(view)) = (t.shown_key(&runs), t.view()) else {
         if lead_chat {
             for row in tv::interleave_lead_chat(vec![], t.lead_view(), c.p, false) {
-                item(&mut page, c, t, &row, false, FileFrom::Main);
+                item(&mut page, c, t, &row, false);
             }
         }
         if page.items.is_empty() && !lead_chat {
@@ -89,14 +89,9 @@ pub(super) fn timeline(c: &Ctx, t: &ThreadUi, lead_chat: bool) -> Page {
     };
     let info = t.info(&key);
     let live = info.is_some_and(tv::live);
-    let from = if lead_chat {
-        FileFrom::Main
-    } else {
-        FileFrom::Worktree { agent: key.agent }
-    };
     if key.is_child() {
-        for shown in tv::folded(tv::items(view), live, |k| t.is_open(k)) {
-            item(&mut page, c, t, &shown, live, from);
+        for shown in tv::folded(tv::items_for_run(view, &key), live, |k| t.is_open(k)) {
+            item(&mut page, c, t, &shown, live);
         }
     } else {
         if let Some(reason) = t.history_error() {
@@ -121,7 +116,7 @@ pub(super) fn timeline(c: &Ctx, t: &ThreadUi, lead_chat: bool) -> Page {
             rows
         };
         for shown in tv::folded(shown_rows, live, |k| t.is_open(k)) {
-            item(&mut page, c, t, &shown, live, from);
+            item(&mut page, c, t, &shown, live);
         }
     }
     if info.is_some() && t.has_terminal(&runs) && !key.is_child() {
@@ -181,14 +176,14 @@ fn block(page: &mut Page, text: &str, indent: usize, width: usize, style: ratatu
     }
 }
 
-fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool, from: FileFrom) {
+fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
     let w = c.width;
     let open = t.is_open(&shown.key);
     match &shown.item {
-        Item::Message { at, text, .. } => said(
+        Item::Message { at, text, from } => said(
             page,
             c,
-            from,
+            *from,
             Said {
                 at: *at,
                 label: None,
@@ -295,7 +290,7 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool, from:
             said(
                 page,
                 c,
-                from,
+                msg.from,
                 Said {
                     at: msg.at,
                     label: msg.label(),

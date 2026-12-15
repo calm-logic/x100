@@ -250,6 +250,13 @@ pub fn interleave_lead_chat(
         posts.retain(|post| floor.is_none_or(|f| post.after >= f) || post.item.is_open_need());
     }
     posts.sort_by_key(|row| row.after);
+    for row in &mut run_rows {
+        match &mut row.item {
+            Item::Message { from, .. } => *from = FileFrom::Main,
+            Item::Posted(post) => post.from = FileFrom::Main,
+            _ => {}
+        }
+    }
     let written = draw_messages_where_written(&mut run_rows, &posts, lead, project);
     run_rows.retain(|row| {
         !matches!(row.item, Item::Message { .. }) || project.shows_narration(row.after)
