@@ -4023,6 +4023,8 @@ What the owner decided:
 - **The gate takes the highest** of what the command's own rows say, the environment's purpose and the machine's floor.
   Compute, preview and development are medium, staging is high, and production is always held, whatever "Ask me about"
   says. A command no row knows goes to the decision model, which can raise the risk and not lower it below the place's.
+  "Ask me about" is read when the command is let through or held, after the model has answered. A change of the setting
+  takes the project's writer lock like that step does, so it comes wholly before or wholly after it.
 - **Every sealed fact is compared with the records again at the start**, right away or after an approval: the machine's
   name, address, key, floor and health, the grant with its name, purpose and directory, the lease, the task and its
   agent, a pause and a stop. One that differs refuses the command with the reason. An approval is for one operation, so
@@ -4042,14 +4044,19 @@ What the owner decided:
 - The thread has one command item per operation: the machine and directory, the command, the output under `[stdout]` and
   `[stderr]`, and the end. It is updated every 300 ms, and every 2 s for a background run. The two streams are shown one
   after the other because SSH does not keep their order.
-- **A start is never repeated.** After a lost link, an unchecked start or a daemon restart the daemon asks the machine to
-  end the operation and how it ended. It asks for up to ten minutes, with pauses from 1 to 30 s, and stops after three
-  answers that nothing is known of it. What it could not find out is recorded as unknown.
+- **A start is never repeated.** After a lost link, an unchecked start or a daemon restart the daemon asks the machine
+  to end the operation and how it ended. It asks for up to ten minutes, with pauses from 1 to 30 s, and stops after
+  three answers that nothing is known of it. What it could not find out is recorded as unknown.
+- **Only the machine it was sent to can say how it ended.** The daemon asks under the sealed address and host key, never
+  under a key confirmed since. After each answer it waits for a confirmation in progress and compares the machine's
+  record with the sealed one. If they differ, the answer does not count and the end is recorded as unknown, since a
+  replacement has no record of the command and would say that it never ran.
 - **What ends a command on the machine:** its time limit, `remote_stop`, a stop of its agent or task, a pause of the
-  project, the grant's withdrawal, the end of its task, a closed project and the daemon's shutdown. A foreground command
-  ends with its connection too. A named one goes on across connections of the same task.
-- **A background run** is a call with a `name`. It returns within about 3 s and its end reaches the agent's inbox. What a
-  foreground command leaves behind with `&` ends with the command, and the tool's description says so.
+  project, the grant's withdrawal, the end of its task, a closed project and the daemon's shutdown. Each event after
+  the one that let the command through is read, so a pause or a stop ends it even if it was lifted at once. A
+  foreground command ends with its connection too. A named one goes on across connections of the same task.
+- **A background run** is a call with a `name`. It returns within about 3 s and its end reaches the agent's inbox. What
+  a foreground command leaves behind with `&` ends with the command, and the tool's description says so.
 - Limits: a foreground command has 10 minutes unless it asks, and at most 2 hours. A named one has at most a day. A
   project has at most 16 commands running or held.
 

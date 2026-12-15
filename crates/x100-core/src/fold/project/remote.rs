@@ -7,6 +7,9 @@ use crate::party::Actor;
 
 type Refusal = Result<(), &'static str>;
 
+const PAUSED: &str = "the project is paused";
+const STOPPED: &str = "the builder stopped the work it belongs to";
+
 impl ProjectState {
     pub fn remote_run(&self, id: ActionId) -> Option<(&ActionRecord, &RemoteOperation)> {
         let record = self.action(id)?;
@@ -48,10 +51,10 @@ impl ProjectState {
 
     pub fn may_go_on_remotely(&self, op: &RemoteOperation) -> Refusal {
         if self.is_paused() {
-            return Err("the project is paused");
+            return Err(PAUSED);
         }
         if self.stop_covering(op.task).is_some() || self.stop_holding(op.actor).is_some() {
-            return Err("the builder stopped the work it belongs to");
+            return Err(STOPPED);
         }
         if !self.works_on(op.actor, op.task) {
             return Err("its task is no longer in progress");
@@ -61,6 +64,18 @@ impl ProjectState {
             return Err("the connection that asked for it ended");
         }
         Ok(())
+    }
+
+    pub fn may_go_on_after(&self, event: &ProjectEvent, op: &RemoteOperation) -> Refusal {
+        match event {
+            ProjectEvent::Paused => Err(PAUSED),
+            ProjectEvent::Stopped(stop)
+                if stop.tasks.contains(&op.task) || stop.agents.contains(&op.actor) =>
+            {
+                Err(STOPPED)
+            }
+            _ => self.may_go_on_remotely(op),
+        }
     }
 
     pub fn may_start_remotely(&self, op: &RemoteOperation) -> Refusal {

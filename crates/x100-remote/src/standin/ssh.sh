@@ -50,7 +50,10 @@ done
 
 knows_kerberos=$(cat "$state/kerberos")
 if [ "$resolve" = yes ]; then
-  [ "$(cat "$state/behaviour")" = hangs-here ] && exec sleep 600
+  case $(cat "$state/behaviour") in
+    hangs-here) exec sleep 600 ;;
+    resolves-slowly) sleep 3 ;;
+  esac
   case $options$knows_kerberos in
     *"|GSSAPIKeyExchange=no|known") echo "gssapikeyexchange no" ;;
     *"|GSSAPIKeyExchange=no|unknown")
@@ -124,6 +127,7 @@ case $(cat "$state/behaviour") in
   no-route) fails_with "ssh: connect to host $host port $port: No route to host" ;;
   times-out) fails_with "ssh: connect to host $host port $port: Connection timed out" ;;
   hangs) exec sleep 600 ;;
+  connects-slowly) sleep 3 ;;
 esac
 
 if ! grep -qxF "$alias $(cat "$state/host_key")" "$known_hosts"; then

@@ -24,6 +24,8 @@ pub enum Behaviour {
     SpeaksLikeSsh,
     LosesLink,
     ScansSlowly,
+    ResolvesSlowly,
+    ConnectsSlowly,
 }
 
 impl Behaviour {
@@ -40,6 +42,8 @@ impl Behaviour {
             Behaviour::SpeaksLikeSsh => "speaks-like-ssh",
             Behaviour::LosesLink => "loses-link",
             Behaviour::ScansSlowly => "scans-slowly",
+            Behaviour::ResolvesSlowly => "resolves-slowly",
+            Behaviour::ConnectsSlowly => "connects-slowly",
         }
     }
 }
@@ -97,6 +101,12 @@ impl Standin {
 
     pub fn behave(&self, behaviour: Behaviour) {
         self.write("behaviour", behaviour.word());
+    }
+
+    pub fn replace(&self) {
+        fs::rename(self.home(), self.folder.join("replaced")).expect("the old home");
+        fs::create_dir(self.home()).expect("the new home");
+        self.change_host_key();
     }
 
     pub fn cut_link(&self) {

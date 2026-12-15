@@ -661,6 +661,25 @@ impl Orchestrator {
         self.shared.sandboxes.set_toolchain(toolchain);
     }
 
+    pub async fn change_setting(
+        &self,
+        project: ProjectId,
+        store: ProjectStore,
+        change: x100_core::project::SettingChange,
+    ) -> Result<(), Refused> {
+        let ctx = self.ctx(project).ok();
+        let event = vec![(
+            Actor::Builder,
+            x100_core::event::ProjectEvent::SettingChanged(change),
+        )];
+        blocking(move || match ctx {
+            Some(ctx) => ctx.writer().append(event).map(drop),
+            None => store.log.append_all(event).map(drop),
+        })
+        .await?;
+        Ok(())
+    }
+
     pub async fn pause(&self, project: ProjectId) -> Result<(), Refused> {
         let ctx = self.ctx(project)?;
         blocking(move || ctx.commit(|s, _| split(control::pause(s)))?).await

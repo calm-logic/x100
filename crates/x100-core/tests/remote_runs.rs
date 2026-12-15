@@ -217,6 +217,30 @@ fn a_foreground_run_ends_with_its_connection_and_a_background_one_does_not() {
 }
 
 #[test]
+fn a_pause_or_a_stop_ends_a_run_even_when_it_is_already_over() {
+    let p = Project::new();
+    let op = p.operation();
+    let stop = |agents, tasks| {
+        let target = x100_core::control::StopTarget::Task(op.task);
+        ProjectEvent::Stopped(x100_core::control::Stop {
+            target,
+            agents,
+            tasks,
+        })
+    };
+    for ending in [
+        ProjectEvent::Paused,
+        stop(vec![op.actor], vec![]),
+        stop(vec![], vec![op.task]),
+    ] {
+        assert!(p.state.may_go_on_after(&ending, &op).is_err(), "{ending:?}");
+    }
+    for other in [ProjectEvent::Resumed, stop(vec![], vec![])] {
+        assert_eq!(p.state.may_go_on_after(&other, &op), Ok(()), "{other:?}");
+    }
+}
+
+#[test]
 fn a_run_is_carried_out_only_on_a_recorded_clean_end() {
     let mut p = Project::new();
     p.ask(p.operation());

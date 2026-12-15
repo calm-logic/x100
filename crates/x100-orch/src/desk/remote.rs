@@ -14,7 +14,7 @@ use x100_core::party::Actor;
 use x100_core::run::Lease;
 use x100_core::time::Clock;
 use x100_core::tool::ToolCall;
-use x100_gate::{Asked, Ruling, Verdict};
+use x100_gate::{Asked, Pending, Ruling, Verdict};
 
 use super::{Desk, Ticket, fence, noted};
 use crate::ctx::{Events, ProjectCtx, Writer};
@@ -30,7 +30,10 @@ const STOPS_WITHIN: Duration = Duration::from_secs(20);
 const LISTED: usize = 10;
 const LISTED_OUTPUT: usize = 2 * 1024;
 
+type Rated = (Classification, Events);
+
 enum Claimed {
+    Unrated(Box<Pending>),
     Held(String),
     Started(Arc<Running>),
 }
@@ -58,20 +61,25 @@ impl Desk {
         } else {
             Err("a command for another machine may not carry a credential value".into())
         };
-        let (action, verdict) = match proposed {
+        let action = match proposed {
             Ok(proposed) => proposed,
             Err(why) => return Err(self.unbound(ticket, clean, why).await),
         };
-        let (ruling, spent) = rule(&shared, &ticket.ctx, verdict, ticket.lease).await;
         let (id, background) = (action.id, operation(&action).is_background());
-        match self.claim(&shared, ticket, action, ruling, spent).await? {
-            Claimed::Held(reply) => Ok(reply),
-            Claimed::Started(running) => {
-                let most = match background {
-                    true => SETTLES_WITHIN,
-                    false => shared.wait_hold,
-                };
-                Ok(self.hear(ticket, id, &running, most).await)
+        let mut rated = None;
+        loop {
+            match self.claim(&shared, ticket, &action, rated.take()).await? {
+                Claimed::Unrated(pending) => {
+                    rated = Some(rate(&shared, &ticket.ctx, *pending, ticket.lease).await);
+                }
+                Claimed::Held(reply) => return Ok(reply),
+                Claimed::Started(running) => {
+                    let most = match background {
+                        true => SETTLES_WITHIN,
+                        false => shared.wait_hold,
+                    };
+                    return Ok(self.hear(ticket, id, &running, most).await);
+                }
             }
         }
     }
@@ -101,30 +109,35 @@ impl Desk {
         &self,
         shared: &Arc<Shared>,
         ticket: &Ticket,
-        action: Action,
-        ruling: Ruling,
-        spent: Events,
+        action: &Action,
+        rated: Option<Rated>,
     ) -> Result<Claimed, String> {
         let _changing = shared.machines.changing.lock().await;
         let (shared, ctx) = (Arc::clone(shared), Arc::clone(&ticket.ctx));
-        let (desk, lease) = (Arc::clone(&ticket.desk), ticket.lease);
+        let (desk, lease, action) = (Arc::clone(&ticket.desk), ticket.lease, action.clone());
         blocking(move || {
             let (id, op) = (action.id, operation(&action));
             let w = ctx.writer();
+            let (ruling, mut events) = match rated {
+                Some((rated, spent)) => (w.read(|s| Ruling::now(s, rated)), spent),
+                None => match w.read(|s| x100_gate::assess(s, &action, None)) {
+                    Verdict::Ruled(ruling) => (ruling, Vec::new()),
+                    Verdict::Ask(pending) => return Ok(Claimed::Unrated(Box::new(pending))),
+                },
+            };
             let mut passes = desk.passes.lock().expect("desk lock");
             let pass = passes.get_mut(&lease).filter(|p| !p.closed);
             let may = match &pass {
                 None => Err("the connection that asked for it ended"),
                 Some(_) => may_start(&shared, &w, op),
             };
-            let mut events = spent;
             if let Err(why) = may {
                 events.extend(turned_down(id, ruling.classification().clone(), why));
                 w.append(events).map_err(|e| e.to_string())?;
                 return Err(format!("the command was not run: {why}"));
             }
             events.extend(gate::ruled(id, &ruling));
-            w.append(events).map_err(|e| e.to_string())?;
+            let recorded = w.append(events).map_err(|e| e.to_string())?;
             if let Some(pass) = pass {
                 pass.last = Some((id, Tool::RemoteRun));
             }
@@ -134,7 +147,13 @@ impl Desk {
                 let reply = json!({ "held": id, "message": words });
                 return Ok(Claimed::Held(reply.to_string()));
             }
-            let running = remote::start(&shared, &ctx, id, op, Told::ByItsCall);
+            let running = remote::start(
+                &shared,
+                &ctx,
+                (id, op),
+                Told::ByItsCall,
+                recorded.first().map(|e| e.seq),
+            );
             Ok(Claimed::Started(running))
         })
         .await
@@ -247,11 +266,12 @@ impl Desk {
             )));
         }
         let event = ActionEvent::Approved;
-        w.append(vec![(
+        let recorded = w.append(vec![(
             Actor::Builder,
             ProjectEvent::Action { action: id, event },
         )])?;
-        remote::start(shared, ctx, id, op, Told::ByInbox);
+        let approved = recorded.first().map(|e| e.seq);
+        remote::start(shared, ctx, (id, op), Told::ByInbox, approved);
         Ok(())
     }
 }
@@ -337,7 +357,7 @@ fn propose(
     ctx: &ProjectCtx,
     lease: Lease,
     input: &RemoteInput,
-) -> Result<(Action, Verdict), String> {
+) -> Result<Action, String> {
     let w = ctx.writer();
     let daemon = shared.daemon.state();
     let op = w.read(|s| bind(s, &daemon, ctx, lease, input))?;
@@ -349,10 +369,9 @@ fn propose(
         agent: op.actor,
         request: Request::Remote(Box::new(op)),
     };
-    let verdict = w.read(|s| x100_gate::assess(s, &action, None));
     w.append(vec![gate::proposal(&action)])
         .map_err(|e| e.to_string())?;
-    Ok((action, verdict))
+    Ok(action)
 }
 
 fn bind(
@@ -448,22 +467,19 @@ fn has_room(state: &ProjectState, op: &RemoteOperation) -> Result<(), String> {
     Ok(())
 }
 
-async fn rule(
+async fn rate(
     shared: &Arc<Shared>,
     ctx: &Arc<ProjectCtx>,
-    verdict: Verdict,
+    pending: Pending,
     lease: Lease,
-) -> (Ruling, Events) {
-    let pending = match verdict {
-        Verdict::Ruled(ruling) => return (ruling, Vec::new()),
-        Verdict::Ask(pending) => pending,
-    };
+) -> Rated {
     let settings = (shared.settings)();
     let (asked, spent) = match settings.active_decision_model() {
         None => (Asked::NotConnected, Vec::new()),
         Some(_) => oneoff::classify(shared, ctx, pending.question(), lease).await,
     };
-    (pending.resolve(asked, settings.decision_threshold), spent)
+    let ruling = pending.resolve(asked, settings.decision_threshold);
+    (ruling.classification().clone(), spent)
 }
 
 fn mine(

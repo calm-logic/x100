@@ -23,6 +23,11 @@ pub enum Says {
         risk: &'static str,
         confidence: f64,
     },
+    LabelsWhenTold {
+        kind: &'static str,
+        risk: &'static str,
+        confidence: f64,
+    },
     Fail(u16),
     Refuse,
     HangUp,
@@ -89,6 +94,7 @@ pub struct StandIn {
     says: Arc<Mutex<Says>>,
     triage: Arc<Mutex<Option<Says>>>,
     received: Arc<Mutex<Vec<Received>>>,
+    told: Arc<tokio::sync::Notify>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -144,6 +150,8 @@ impl StandIn {
         let says = Arc::new(Mutex::new(Says::HangUp));
         let triage: Arc<Mutex<Option<Says>>> = Arc::new(Mutex::new(None));
         let received: Arc<Mutex<Vec<Received>>> = Arc::default();
+        let told: Arc<tokio::sync::Notify> = Arc::default();
+        let tell = Arc::clone(&told);
         let (s, tr, r) = (
             Arc::clone(&says),
             Arc::clone(&triage),
@@ -157,9 +165,10 @@ impl StandIn {
                     Arc::clone(&tr),
                     Arc::clone(&r),
                 );
+                let tell = Arc::clone(&tell);
                 tokio::spawn(async move {
                     if let Ok(tls) = acceptor.accept(tcp).await {
-                        serve(tls, &s, &tr, &r).await;
+                        serve(tls, &s, &tr, &r, &tell).await;
                     }
                 });
             }
@@ -170,12 +179,17 @@ impl StandIn {
             says,
             triage,
             received,
+            told,
             task,
         }
     }
 
     pub fn say(&self, says: Says) {
         *self.says.lock().unwrap() = says;
+    }
+
+    pub fn tell(&self) {
+        self.told.notify_one();
     }
 
     pub fn set_triage(&self, says: Says) {
@@ -192,6 +206,7 @@ async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
     says: &Mutex<Says>,
     triage: &Mutex<Option<Says>>,
     received: &Mutex<Vec<Received>>,
+    told: &tokio::sync::Notify,
 ) {
     let Some((path, headers, body)) = read_request(&mut s).await else {
         return;
@@ -234,6 +249,14 @@ async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
         Says::Slow(wait) => {
             tokio::time::sleep(wait).await;
             let _ = s.shutdown().await;
+        }
+        Says::LabelsWhenTold {
+            kind,
+            risk,
+            confidence,
+        } => {
+            told.notified().await;
+            reply(&mut s, 200, &answer(provider, kind, risk, confidence)).await
         }
         Says::Fail(status) => reply(&mut s, status, &failure(provider, status, &key)).await,
         Says::Refuse => reply(&mut s, 200, &refusal(provider)).await,

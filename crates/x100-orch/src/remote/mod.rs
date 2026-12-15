@@ -10,13 +10,16 @@ use tokio::sync::watch;
 use tokio::task::AbortHandle;
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep, timeout};
 use x100_core::environment::remote::{RemoteOperation, RemoteOutcome, RemoteResult};
-use x100_core::event::ProjectEvent;
+use x100_core::event::{ProjectEvent, Seq};
 use x100_core::id::{ActionId, MachineId, ProjectId};
 use x100_core::inbox::InboxItem;
 use x100_core::party::Actor;
 use x100_core::thread::{ItemBody, NewThreadItem, ThreadKey};
 use x100_core::time::Timestamp;
-use x100_remote::{Command, Directory, Found, Limit, NotRun, Outcome, Run, RunError, Survivors};
+use x100_remote::{
+    Command, Directory, Found, Limit, NotRun, Outcome, Run, RunError, Survivors, Target,
+};
+use x100_store::Follow;
 use x100_vault::Redactor;
 
 use crate::Shared;
@@ -92,9 +95,8 @@ pub(crate) enum Told {
     Already,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Begin {
-    Start,
+    Start(x100_store::Result<Follow<ProjectEvent>>),
     LookUp,
 }
 
@@ -181,11 +183,12 @@ impl Running {
 pub(crate) fn start(
     shared: &Arc<Shared>,
     ctx: &Arc<ProjectCtx>,
-    id: ActionId,
-    op: &RemoteOperation,
+    (id, op): (ActionId, &RemoteOperation),
     told: Told,
+    let_through: Option<Seq>,
 ) -> Arc<Running> {
-    spawn(shared, ctx, (id, op), told, Begin::Start)
+    let follow = ctx.store.log.follow_after(let_through);
+    spawn(shared, ctx, (id, op), told, Begin::Start(follow))
 }
 
 pub(crate) fn look_up_unfinished(shared: &Arc<Shared>, ctx: &Arc<ProjectCtx>) {
@@ -207,7 +210,9 @@ fn spawn(
     begin: Begin,
 ) -> Arc<Running> {
     let running = Arc::new(Running::new(op.machine, &shared.redactor, told));
-    running.lost.store(begin == Begin::LookUp, Ordering::SeqCst);
+    running
+        .lost
+        .store(matches!(begin, Begin::LookUp), Ordering::SeqCst);
     let mut runs = shared.machines.runs.0.lock().expect("remote runs lock");
     runs.insert((ctx.id, id), Arc::clone(&running));
     let drive = Drive {
@@ -237,35 +242,29 @@ struct Drive {
 
 impl Drive {
     async fn drive(self, begin: Begin) {
-        let result = match begin {
-            Begin::Start => self.run().await,
-            Begin::LookUp => self.look_up().await,
-        };
-        let seen_before = match begin {
-            Begin::Start => None,
-            Begin::LookUp => self.shown_before().await,
+        let (result, seen_before) = match begin {
+            Begin::Start(follow) => (self.run(follow).await, None),
+            Begin::LookUp => (self.look_up().await, self.shown_before().await),
         };
         self.settle(result, seen_before).await;
     }
 
-    async fn run(&self) -> RemoteResult {
+    async fn run(&self, follow: x100_store::Result<Follow<ProjectEvent>>) -> RemoteResult {
         let run = match run_of(self.id, &self.op) {
             Ok(run) => run,
             Err(why) => return RemoteResult::not_run(why),
         };
-        let (target, ssh) = match (
-            self.shared.remote(self.op.machine),
-            self.shared.machines.ssh(),
-        ) {
-            (Ok((_, target)), Ok(ssh)) => (target, ssh),
-            (Err(e), _) | (_, Err(e)) => return RemoteResult::not_run(e.to_string()),
+        let (target, ssh) = match (self.sealed_target(), self.shared.machines.ssh()) {
+            (Ok(target), Ok(ssh)) => (target, ssh),
+            (Err(why), _) => return RemoteResult::not_run(why),
+            (_, Err(e)) => return RemoteResult::not_run(e.to_string()),
         };
         self.show(None).await;
         let heard = Arc::clone(&self.running);
         let mut hear = move |chunk: x100_remote::Chunk<'_>| {
             heard.output.lock().expect("output lock").hear(&chunk);
         };
-        let ran = ssh.run(&target, &run, &mut hear, self.told_to_stop());
+        let ran = ssh.run(&target, &run, &mut hear, self.told_to_stop(follow));
         tokio::pin!(ran);
         let mut tick = interval(match self.op.is_background() {
             true => SHOW_BACKGROUND_EVERY,
@@ -296,10 +295,10 @@ impl Drive {
         }
     }
 
-    async fn told_to_stop(&self) {
+    async fn told_to_stop(&self, follow: x100_store::Result<Follow<ProjectEvent>>) {
         let mut stop = self.running.stop.subscribe();
         let log = &self.ctx.store.log;
-        let Ok(mut follow) = log.follow_after(log.last()) else {
+        let Ok(mut follow) = follow else {
             self.running.stop("the project's log cannot be followed");
             return;
         };
@@ -313,9 +312,15 @@ impl Drive {
             }
             tokio::select! {
                 _ = stop.changed() => {}
-                event = follow.recv() => if event.is_none() {
-                    self.running.stop("the project was closed");
-                },
+                event = follow.recv() => {
+                    let may = match event {
+                        Some(e) => log.with_state(|s| s.may_go_on_after(&e.event, &self.op)),
+                        None => Err("the project was closed"),
+                    };
+                    if let Err(why) = may {
+                        self.running.stop(why);
+                    }
+                }
             }
         }
     }
@@ -325,7 +330,19 @@ impl Drive {
         let mut pause = LOOK_AGAIN;
         let mut no_record = 0;
         loop {
-            let why = match self.ask_how_it_ended().await {
+            let answer = self.ask_how_it_ended().await;
+            if !self.is_still_the_machine().await {
+                return RemoteResult {
+                    outcome: RemoteOutcome::Unknown {
+                        why: "the machine was confirmed under another address or host key since, \
+                              so the one it was sent to can no longer be asked"
+                            .into(),
+                    },
+                    survivors: None,
+                    output: None,
+                };
+            }
+            let why = match answer {
                 Ok(Found::Over(ending)) => return self.over(ending),
                 Ok(Found::NotRun(why)) => return RemoteResult::not_run(why.to_string()),
                 Ok(found @ Found::Barred) => return RemoteResult::not_run(found.to_string()),
@@ -353,14 +370,23 @@ impl Drive {
     }
 
     async fn ask_how_it_ended(&self) -> Result<Found, String> {
-        let (_, target) = self
-            .shared
-            .remote(self.op.machine)
-            .map_err(|e| e.to_string())?;
+        let target = self.sealed_target()?;
         let ssh = self.shared.machines.ssh().map_err(|e| e.to_string())?;
         ssh.end(&target, &self.id.into())
             .await
             .map_err(|e| e.to_string())
+    }
+
+    fn sealed_target(&self) -> Result<Target, String> {
+        Target::of(&self.op.reach).ok_or_else(|| "the machine is not reached over SSH".into())
+    }
+
+    async fn is_still_the_machine(&self) -> bool {
+        let _changing = self.shared.machines.changing.lock().await;
+        self.shared.daemon.with_state(|d| {
+            let known = d.machine(self.op.machine);
+            known.is_some_and(|m| m.reach == self.op.reach)
+        })
     }
 
     fn over(&self, ending: x100_remote::Ending) -> RemoteResult {

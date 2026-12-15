@@ -1,26 +1,30 @@
 mod common;
+mod standin;
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use common::{DaemonProc, Env, WAIT};
+use standin::{Says, StandIn};
 use x100_client::{Client, ClientError};
-use x100_core::action::{ActionState, Decision, Request, Risk};
+use x100_core::action::{ActionState, AskMeAbout, Decision, Request, Risk};
 use x100_core::control::StopTarget;
 use x100_core::credential::{CredentialScope, Projects, VaultScope};
+use x100_core::decision::DecisionProvider;
 use x100_core::environment::EnvironmentPurpose::{self, Development, Production, Staging};
 use x100_core::environment::remote::{RemoteOutcome, RemoteResult};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{ActionRecord, ProjectState};
 use x100_core::id::{ActionId, EnvironmentId, MachineId, ProjectId, TaskId};
 use x100_core::machine::MachineHealth;
+use x100_core::project::SettingChange;
 use x100_core::thread::{ItemBody as Item, ThreadItem};
 use x100_core::tool::ToolCall;
 use x100_proto::{
-    AddCredential, AddMachine, ConfirmMachine, DecideAction, ErrorCode, GrantMachine, PauseProject,
-    ProbeMachine, RemoveMachine, ScanMachine, Secret, SetMachineRiskFloor, StopWork,
-    WithdrawMachine,
+    AddCredential, AddMachine, ChangeProjectSetting, ConfirmMachine, DecideAction, ErrorCode,
+    GrantMachine, PauseProject, ProbeMachine, RemoveMachine, ResumeProject, ScanMachine, Secret,
+    SetMachineRiskFloor, StopWork, WithdrawMachine,
 };
 use x100_remote::standin::{Behaviour, Standin};
 
@@ -103,12 +107,17 @@ struct There {
 }
 
 fn spawn(env: &Env, mac: &Standin) -> DaemonProc {
+    spawn_adding(env, mac, &[])
+}
+
+fn spawn_adding(env: &Env, mac: &Standin, extra: &[(&str, String)]) -> DaemonProc {
     let mut args = env.daemon_args(std::path::Path::new(env!(
         "CARGO_BIN_EXE_x100d-fake-harness"
     )));
     args.extend(["--wait-hold-secs".into(), "4".into()]);
     let programs = mac.programs_folder().display().to_string();
-    DaemonProc::spawn_adding(args, &[(x100d::SSH_PROGRAMS_ENV, programs)])
+    let extra = [&[(x100d::SSH_PROGRAMS_ENV, programs)], extra].concat();
+    DaemonProc::spawn_adding(args, &extra)
 }
 
 async fn offered(client: &Client) -> x100_core::machine::HostKey {
@@ -129,11 +138,20 @@ fn refusal<T: std::fmt::Debug>(answer: Result<T, ClientError>) -> (ErrorCode, St
 
 impl There {
     async fn with(purpose: EnvironmentPurpose, risk_floor: Risk, commands: &[&str]) -> There {
-        let env = Env::new();
+        There::in_env(Env::new(), purpose, risk_floor, commands, &[]).await
+    }
+
+    async fn in_env(
+        env: Env,
+        purpose: EnvironmentPurpose,
+        risk_floor: Risk,
+        commands: &[&str],
+        extra: &[(&str, String)],
+    ) -> There {
         std::fs::write(env.scripts.join("fake.toml"), script(commands)).unwrap();
         let mac = Standin::in_folder(&env.dir.path().join("mac"));
         std::fs::create_dir(mac.home().join("work")).unwrap();
-        let mut daemon = spawn(&env, &mac);
+        let mut daemon = spawn_adding(&env, &mac, extra);
         let client = daemon.client(&env).await;
         let project = common::create_project(&client, &env, "fernleaf").await;
         let patient = x100_core::settings::DaemonSetting::TurnsWithoutProgress(250);
@@ -322,6 +340,19 @@ impl There {
             }
             assert!(std::time::Instant::now() < hung, "{name} still grows");
         }
+    }
+
+    async fn until_tried_again(&self, before: usize) {
+        let hung = std::time::Instant::now() + WAIT;
+        while self.sessions() <= before {
+            assert!(std::time::Instant::now() < hung, "never looked up");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    fn sessions(&self) -> usize {
+        let calls = self.mac.calls();
+        calls.iter().filter(|c| c.starts_with("session ")).count()
     }
 
     async fn confirm_the_offered_key(&self) -> Result<(), ClientError> {
@@ -827,4 +858,145 @@ async fn a_hold_is_void_once_the_grant_is_withdrawn() {
     assert_eq!(refusal(late).0, ErrorCode::WrongState);
     there.nothing_ran("withdrawn");
     assert_eq!(told(&there, id).await, 1);
+}
+
+const UNLISTED: &str = "aws s3 ls s3://client-data";
+const HEARD_THEN_LONG: &str = "echo started >> count; echo seen; sleep 300";
+
+async fn lost_to(there: &There, then: Behaviour) -> ActionId {
+    there.mac.behave(Behaviour::LosesLink);
+    let id = there.ask(HEARD_THEN_LONG).await.action.id;
+    there
+        .until_block(id, "heard", |b| b.output.contains("seen"))
+        .await;
+    there.mac.behave(then);
+    let before = there.sessions();
+    there.mac.cut_link();
+    there.until_tried_again(before).await;
+    id
+}
+
+async fn ended_unknown(there: &There, id: ActionId) {
+    let (result, record) = there.ended(id).await;
+    let RemoteOutcome::Unknown { why } = &result.outcome else {
+        panic!("{result:?}");
+    };
+    assert!(why.contains("another address or host key"), "{why}");
+    assert_eq!(result.survivors, None);
+    assert_eq!(record.state, ActionState::Failed);
+    let block = there.until_block(id, "over", |b| !b.streaming).await;
+    assert!(!block.output.contains("did not run"), "{block:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_replacement_machine_is_never_asked_about_a_command_sent_to_the_old_one() {
+    let there = There::with(Development, Risk::Low, &[HEARD_THEN_LONG]).await;
+    let id = lost_to(&there, Behaviour::NoKeyAccepted).await;
+    there.mac.replace();
+    there.mac.behave(Behaviour::Reachable);
+    there.confirm_the_offered_key().await.unwrap();
+    ended_unknown(&there, id).await;
+    assert!(
+        !there.mac.home().join(".x100-remote").exists(),
+        "the replacement was asked"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_machine_replaced_while_it_is_asked_does_not_answer_for_the_old_one() {
+    let there = There::with(Development, Risk::Low, &[HEARD_THEN_LONG]).await;
+    let id = lost_to(&there, Behaviour::ConnectsSlowly).await;
+    there.mac.replace();
+    there.confirm_the_offered_key().await.unwrap();
+    ended_unknown(&there, id).await;
+    assert!(
+        there.mac.home().join(".x100-remote").exists(),
+        "the replacement was not the one that answered"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_pause_that_is_over_before_the_machine_answers_still_ends_the_command() {
+    let there = There::with(Development, Risk::Low, &[TICKS]).await;
+    there.mac.behave(Behaviour::ResolvesSlowly);
+    let id = there.serve(TICKS).await;
+    assert_eq!(there.sessions(), 0);
+    let project = there.project;
+    there
+        .client
+        .request(PauseProject { project })
+        .await
+        .unwrap();
+    there
+        .client
+        .request(ResumeProject { project })
+        .await
+        .unwrap();
+    assert_eq!(
+        there.sessions(),
+        0,
+        "the machine was reached before the pause"
+    );
+    let (result, _) = there.ended(id).await;
+    assert_eq!(
+        result.outcome,
+        RemoteOutcome::Stopped {
+            why: "the project is paused".into()
+        }
+    );
+    there.no_longer_written("ticks").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stricter_setting_made_while_the_decision_model_answers_holds_the_command() {
+    let env = Env::new();
+    let model = StandIn::start(env.dir.path()).await;
+    let host = DecisionProvider::Gemini.host();
+    let extra = [
+        (
+            x100d::PROXY_RESOLVE_ENV,
+            format!("{host}=127.0.0.1:{}", model.port),
+        ),
+        (x100d::PROXY_UPSTREAM_CA_ENV, model.ca.display().to_string()),
+    ];
+    let there = There::in_env(env, Development, Risk::Low, &[UNLISTED], &extra).await;
+    there.mac.replace_tool("aws", "touch ran");
+    let key = "remote-decision-test-key";
+    let provider = DecisionProvider::Gemini;
+    there
+        .client
+        .connect_decision_model(provider, key)
+        .await
+        .unwrap();
+    model.say(Says::LabelsWhenTold {
+        kind: "none_of_these",
+        risk: "low",
+        confidence: 0.99,
+    });
+    let asked = || {
+        let received = model.received();
+        received
+            .iter()
+            .filter(|r| r.body.to_string().contains("client-data") && !r.is_turn_route())
+            .count()
+    };
+    there.call(&format!("RUN: {UNLISTED}")).await;
+    let hung = std::time::Instant::now() + WAIT;
+    while asked() == 0 {
+        assert!(
+            std::time::Instant::now() < hung,
+            "the model was never asked"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let stricter = ChangeProjectSetting {
+        project: there.project,
+        change: SettingChange::AskMeAbout(AskMeAbout::MediumAndUp),
+    };
+    there.client.request(stricter).await.unwrap();
+    model.tell();
+    let record = there.ruled(UNLISTED, BTreeSet::new()).await;
+    assert_eq!(record.classification.unwrap().risk, Risk::Medium);
+    assert_eq!(record.state, ActionState::Held);
+    there.nothing_ran("ran");
 }

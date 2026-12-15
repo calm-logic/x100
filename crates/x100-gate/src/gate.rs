@@ -27,6 +27,10 @@ impl Ruling {
         }
     }
 
+    pub fn now(state: &ProjectState, classification: Classification) -> Self {
+        Ruling::new(level(state), classification)
+    }
+
     pub fn classification(&self) -> &Classification {
         match self {
             Ruling::Allow(c) | Ruling::Hold(c) => c,
