@@ -148,6 +148,15 @@ impl RunView {
         self.has_focus(window, cx) && !self.draft(cx).is_empty()
     }
 
+    fn is_lead(&self, cx: &gpui::App) -> Option<bool> {
+        self.session
+            .read(cx)
+            .project(self.project, |p, _| {
+                p.project().map(|p| p.lead == self.key.agent)
+            })
+            .flatten()
+    }
+
     fn task(&self, cx: &gpui::App) -> Option<TaskId> {
         self.session
             .read(cx)
@@ -179,10 +188,16 @@ impl RunView {
         {
             return;
         }
-        let (target, revision) = (draft.target, draft.revision);
-        if target.is_some() && target != self.task(cx) {
+        let task = self.task(cx);
+        let target = match self.is_lead(cx) {
+            Some(true) if task.is_some() => task,
+            Some(false) => draft.target,
+            _ => return,
+        };
+        if target.is_some() && target != task {
             return;
         }
+        let revision = draft.revision;
         let body = draft.text.clone();
         let (project, agent) = (self.project, self.key.agent);
         let client = self.session.read(cx).client().clone();
@@ -219,7 +234,14 @@ impl Render for RunView {
         let draft = &self.drafts.read(cx).0[&run];
         let sending = draft.sending.clone();
         let task_target = draft.target;
-        let target = task_target.or_else(|| self.task(cx)).map(|task| {
+        let lead = self.is_lead(cx);
+        let task = self.task(cx);
+        let target = if lead == Some(false) {
+            task_target.or(task)
+        } else {
+            None
+        };
+        let target = target.map(|task| {
             let (agent, title) = self
                 .session
                 .read(cx)
@@ -266,19 +288,45 @@ impl Render for RunView {
                     });
                 }))
         });
+        let focus_lead = (lead == Some(true)).then(|| {
+            div().px(px(14.)).py(px(6.)).child(
+                widgets::reachable(widgets::icon_button(
+                    "focus-lead-composer",
+                    "Focus the Lead chat composer",
+                    false,
+                ))
+                .debug_selector(|| "focus-lead-composer".into())
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let project = this.project;
+                    this.session
+                        .update(cx, |_, cx| cx.emit(SessionEvent::FocusLead(project)));
+                }))
+                .child(drawn(CHAT, 16.)),
+            )
+        });
+        let composer = match (lead, task) {
+            (Some(true), Some(_)) => Some("Comment on task"),
+            (Some(false), _) => Some("Send"),
+            _ => None,
+        };
         div()
             .size_full()
             .flex()
             .flex_col()
             .child(div().flex_1().min_h_0().child(self.pane.clone()))
+            .children(focus_lead)
             .children(target)
-            .child(crate::thread::composer(
-                &self.input,
-                sending.as_ref(),
-                "Send",
-                cx.listener(|this, _, _, cx| this.send(cx)),
-            ))
+            .children(composer.map(|label| {
+                crate::thread::composer(
+                    &self.input,
+                    sending.as_ref(),
+                    label,
+                    cx.listener(|this, _, _, cx| this.send(cx)),
+                )
+            }))
     }
 }
 
 const SWITCH: &str = r#"<path d="M4 8h16m-4-4 4 4-4 4M20 16H4m4-4-4 4 4 4"/>"#;
+
+const CHAT: &str = r#"<path d="M3 4h18v12H9l-5 4v-4H3zM7 9h10m-10 4h7"/>"#;

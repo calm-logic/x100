@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{bounds, click, leak, pump, pump_until, test_runtime};
+use common::{bounds, click, icon_with_tip, leak, pump, pump_until, test_runtime};
 use gpui::{
     ElementInputHandler, Entity, InputHandler, TestAppContext, VisualTestContext, WindowHandle,
 };
@@ -28,7 +28,7 @@ use x100_core::evidence::Evidence;
 use x100_core::file::{ContentHash, FileRef};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::git::CommitId;
-use x100_core::id::{ActionId, CommentId, FileId, TaskId};
+use x100_core::id::{ActionId, CommentId, FileId, MessageId, TaskId};
 use x100_core::party::{Actor, Party};
 use x100_core::review::{
     Changed, DiffLine, FileBody, FileDiff, FileStatus, Hunk, LineKind, MergeDiff,
@@ -127,6 +127,7 @@ async fn serve(
                 call.reply(FoundPaths { found });
             }
             Call::ReadMergeDiff(_)
+            | Call::SendChat(_)
             | Call::PostComment(_)
             | Call::SteerAgent(_)
             | Call::SendBackMerge(_)
@@ -408,11 +409,103 @@ fn run_sends_keep_their_recipient_and_revision_when_views_disappear() {
 }
 
 #[test]
+fn the_lead_run_focuses_chat_in_both_views_and_answers_the_open_question() {
+    let f = fernleaf();
+    let at = f
+        .log
+        .iter()
+        .position(|envelope| {
+            matches!(&envelope.event,
+        ProjectEvent::MessageSent(message) if message.id == f.question)
+        })
+        .unwrap();
+    let state = ProjectState::fold(&f.log[..=at]).unwrap();
+    let lead = ThreadKey::run(f.lead, state.latest_run(f.lead).unwrap().run.id);
+    assert!(state.open_questions().any(|q| q.message.id == f.question));
+
+    let mut app = App::open(&state);
+    click(&mut app.vcx, leak(format!("run-{}", lead.run)));
+    assert!(bounds(&mut app.vcx, "thread-input").is_none());
+    icon_with_tip(
+        &mut app.vcx,
+        "focus-lead-composer",
+        "Focus the Lead chat composer",
+    );
+    click(&mut app.vcx, "focus-lead-composer");
+    app.vcx.simulate_input("Forest");
+
+    app.open_tab(Open::Run(lead.clone()));
+    assert!(bounds(&mut app.vcx, "thread-input").is_none());
+    click(&mut app.vcx, "focus-lead-composer");
+    app.vcx.simulate_input(" greens, please.");
+    app.no_request();
+    app.vcx.simulate_keystrokes("enter");
+
+    let response = app.request();
+    assert!(
+        matches!(&response.call, Call::SendChat(p)
+        if p.project == FERNLEAF && p.body == "Forest greens, please."
+            && p.in_reply_to == Some(f.question)),
+        "{:?}",
+        response.call
+    );
+    response.reply(x100_proto::ChatSent {
+        message: MessageId::from_u128(7),
+        granted: vec![],
+    });
+    app.no_request();
+
+    let mut log = LogBuilder::after(f.log[..=at].to_vec());
+    let task = log.open_delegated(
+        Party::Builder,
+        f.lead,
+        "A lead task",
+        "Follow up",
+        Effort::Medium,
+    );
+    let bound = ThreadKey::run(f.lead, log.id(x100_core::id::RunId::new));
+    log.push(
+        Actor::Daemon,
+        ProjectEvent::RunOpened(Run {
+            id: bound.run,
+            agent: bound.agent,
+            task: Some(task),
+            purpose: RunPurpose::Work,
+            parent: Some(lead.run),
+            continues: None,
+        }),
+    );
+    app.push(log.finish().into_iter().skip(at + 1));
+    app.open_tab(Open::Run(bound));
+    pump_until(
+        &mut app.vcx,
+        "the bound lead run has a task comment composer",
+        |vcx| bounds(vcx, "thread-input").is_some() && bounds(vcx, "focus-lead-composer").is_some(),
+    );
+    click(&mut app.vcx, "thread-input");
+    app.vcx.simulate_input("A comment for the task");
+    app.vcx.simulate_keystrokes("enter");
+    let comment = app.request();
+    assert_task_message(&comment, task, "A comment for the task");
+    comment.reply(posted());
+    app.wait_for_send();
+}
+
+#[test]
 fn composition_survives_the_other_view_acknowledging_a_send_and_commits_on_unmark() {
     let f = fernleaf();
     let state = ProjectState::fold(&f.log).unwrap();
     let key = ThreadKey::run(f.backend, f.backend_lease.run);
+    let other = ThreadKey::run(f.tech, state.latest_run(f.tech).unwrap().run.id);
     let mut app = App::open(&state);
+    app.open_tab(Open::Run(other));
+    click(&mut app.vcx, "thread-input");
+    app.vcx.simulate_input("To Tech");
+    app.vcx.simulate_keystrokes("enter");
+    let other_send = app.request();
+    assert!(matches!(&other_send.call, Call::SteerAgent(s) if s.agent == f.tech));
+    let other_view = app.run_view();
+    click(&mut app.vcx, "tab-Agents");
     click(&mut app.vcx, leak(format!("run-{}", key.run)));
     click(&mut app.vcx, "thread-input");
     app.vcx.simulate_input("Hello ");
@@ -431,6 +524,12 @@ fn composition_survives_the_other_view_acknowledging_a_send_and_commits_on_unmar
     app.vcx.update(|window, cx| {
         ime.replace_and_mark_text_in_range(None, "漢", Some(0..1), window, cx);
     });
+    app.no_request();
+    other_send.reply(json!({}));
+    pump_until(&mut app.vcx, "the other run's send has completed", |vcx| {
+        !other_view.read_with(vcx, |run, cx| run.is_sending(cx))
+    });
+    assert_eq!(app.run_draft(), "Hello 漢");
     earlier.reply(json!({}));
     app.wait_for_send();
 
@@ -469,6 +568,28 @@ fn composition_survives_the_other_view_acknowledging_a_send_and_commits_on_unmar
     sent.reply(posted());
     app.wait_for_send();
     assert!(app.run_draft().is_empty());
+
+    click(&mut app.vcx, "thread-input");
+    app.vcx.update(|window, cx| {
+        ime.replace_and_mark_text_in_range(None, "仮", None, window, cx);
+        ime.replace_and_mark_text_in_range(None, "", None, window, cx);
+    });
+    assert!(app.run_draft().is_empty());
+    app.vcx.update(|window, cx| {
+        ime.replace_and_mark_text_in_range(None, "仮", None, window, cx);
+        ime.replace_text_in_range(None, "確", window, cx);
+        ime.replace_and_mark_text_in_range(None, "定", None, window, cx);
+    });
+    click(&mut app.vcx, "composer-input");
+    assert!(bounds(&mut app.vcx, "finish-composition").is_some());
+    click(&mut app.vcx, "finish-composition");
+    app.no_request();
+    assert!(bounds(&mut app.vcx, "finish-composition").is_none());
+    app.vcx.simulate_keystrokes("enter");
+    let sent = app.request();
+    assert_task_message(&sent, f.api, "確定");
+    sent.reply(posted());
+    app.wait_for_send();
 }
 
 fn prepare(log: &mut LogBuilder, task: TaskId, commit: &CommitId) -> ActionId {
@@ -655,6 +776,8 @@ fn a_review_rejects_stale_pages_errors_and_a_diff_for_the_wrong_commit() {
         app.vcx.read(|cx| view.read(cx).picked()),
         Some(("site.txt".into(), 1, false))
     );
+    click(&mut app.vcx, "review-comment-input");
+    app.vcx.simulate_keystrokes("enter");
     click(&mut app.vcx, "review-comment-send");
     app.no_request();
     pending.reply(posted());
@@ -826,8 +949,10 @@ fn review_links_open_current_files_full_logs_recordings_and_report_references() 
     pump_until(&mut app.vcx, "the main fallback has resolved", |vcx| {
         bounds(vcx, "review-file-main-only.txt").is_some()
     });
-    assert!(bounds(&mut app.vcx, "review-file-deleted.txt").is_none());
-    assert!(bounds(&mut app.vcx, "review-file-absent.txt").is_none());
+    for path in ["deleted.txt", "absent.txt"] {
+        assert!(bounds(&mut app.vcx, leak(format!("review-file-text-{path}"))).is_some());
+        assert!(bounds(&mut app.vcx, leak(format!("review-file-{path}"))).is_none());
+    }
     let link = bounds(&mut app.vcx, "review-file-site.txt").unwrap();
     app.vcx
         .simulate_mouse_move(link.center(), None, gpui::Modifiers::none());
@@ -836,7 +961,7 @@ fn review_links_open_current_files_full_logs_recordings_and_report_references() 
     assert!(
         bounds(
             &mut app.vcx,
-            "hover-tip: Open the current file in Frontend’s worktree, with main as a fallback."
+            "hover-tip: Open the current file in Frontend’s latest worktree, with main as a fallback."
         )
         .is_some()
     );

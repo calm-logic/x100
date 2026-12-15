@@ -372,7 +372,11 @@ impl Composer {
         choice: Option<usize>,
         cx: &mut Context<Self>,
     ) {
-        let mut body = self.input.read(cx).text().trim().to_owned();
+        let input = self.input.read(cx);
+        if input.is_composing() {
+            return;
+        }
+        let mut body = input.text().trim().to_owned();
         let empty = self.attachments.is_empty();
         if self.sending || (choice.is_none() && body.is_empty() && empty) {
             return;

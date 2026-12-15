@@ -109,7 +109,8 @@ impl Sidebar {
                 | SessionEvent::Stack(..)
                 | SessionEvent::Reveal(_)
                 | SessionEvent::FilesMoved(_)
-                | SessionEvent::Lightbox => false,
+                | SessionEvent::Lightbox
+                | SessionEvent::FocusLead(_) => false,
             };
             if ours {
                 cx.notify();

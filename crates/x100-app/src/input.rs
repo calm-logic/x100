@@ -616,6 +616,13 @@ impl TextInput {
         }
     }
 
+    fn finish_composition(&mut self, cx: &mut Context<Self>) {
+        if self.marked.take().is_some() {
+            cx.emit(InputEvent::Changed);
+            cx.notify();
+        }
+    }
+
     fn newline(&mut self, _: &Newline, _: &mut Window, cx: &mut Context<Self>) {
         if self.multiline {
             self.insert(self.selection.clone(), "\n");
@@ -678,10 +685,7 @@ impl EntityInputHandler for TextInput {
     }
 
     fn unmark_text(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        if self.marked.take().is_some() {
-            cx.emit(InputEvent::Changed);
-            cx.notify();
-        }
+        self.finish_composition(cx);
     }
 
     fn replace_text_in_range(
@@ -899,5 +903,18 @@ impl Render for TextInput {
             .text_color(if empty { theme::dim() } else { theme::text() })
             .when(!self.multiline, |d| d.whitespace_nowrap().overflow_hidden())
             .child(field)
+            .when(self.is_composing(), |d| {
+                d.child(
+                    crate::widgets::reachable(crate::widgets::button(
+                        "finish-composition",
+                        "Finish composition",
+                    ))
+                    .debug_selector(|| "finish-composition".into())
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.finish_composition(cx);
+                        window.focus(&this.focus, cx);
+                    })),
+                )
+            })
     }
 }

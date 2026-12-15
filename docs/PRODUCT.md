@@ -363,7 +363,10 @@ Each item is tagged:
   A message to the run's task goes to the task named by that run, including an earlier run. A send in progress
   can finish after the run closes. A successful send clears the draft and preserves edits made during the send.
   A failed send leaves the draft and its destination available for retry. The target switch names the agent or
-  task in its tooltip. Text entered through an input method becomes part of the draft when composition ends.
+  task in its tooltip. The project lead's run opens the Lead chat composer, keeping its draft and question
+  target. A lead run with a bound task can still post a comment on that task.
+  Text entered through an input method joins the draft when composition ends. If marked text stays after leaving
+  the field, Finish composition keeps it in the draft for a separate send.
 - **v1** **decided (owner, 2026-12-10)** Opening a run from the lead's chat (a subagent's row, a delegation's row
   or a link) shows it in a side panel beside the chat, which another opening replaces. The panel goes back
   through the runs and tasks it showed, closes, and moves its run into the Agents tab. **proposed (K6b)** The
@@ -690,7 +693,7 @@ Each item is tagged:
   - **v1 (UI3)** Approval and line comments are available after the app reads a diff for the current candidate.
     A new candidate clears the line selection, comment draft, and Send back note. A successful Send back clears
     the note it sent and preserves any later edits. If the diff fails to load, the builder can read it again.
-    The diff shows the candidate. Open current file takes the builder to the live worktree or main copy, with
+    The diff shows the candidate. Open current file takes the builder to the agent's latest worktree or main, with
     the source and fallback in its tooltip. Deleted and unavailable paths appear as text. Report links open
     their usual app targets. Full check logs open as files, and recordings open in the lightbox.
   - **decided (owner, 2026-11-28; R7 round 4)** A line longer than the pane wraps under itself, in the

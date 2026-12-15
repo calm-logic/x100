@@ -15,6 +15,7 @@ pub enum SessionEvent {
     Selected,
     Preview,
     Open,
+    FocusLead(ProjectId),
     Waiting,
     Stack(ProjectId, x100_core::fold::Key),
     Reveal(ProjectId),

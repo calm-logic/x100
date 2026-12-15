@@ -289,6 +289,9 @@ impl ReviewView {
     }
 
     pub fn post(&mut self, cx: &mut Context<Self>) {
+        if self.is_working() {
+            return;
+        }
         let comment = self.comment.read(cx);
         let body = comment.text().trim().to_owned();
         let revision = comment.revision();
@@ -465,7 +468,9 @@ impl ReviewView {
             FileFrom::Main => "Open the current file on main.".into(),
             FileFrom::Worktree { agent } => {
                 let name = session.project(self.project, |p, _| p.name_of(agent))?;
-                format!("Open the current file in {name}’s worktree, with main as a fallback.")
+                format!(
+                    "Open the current file in {name}’s latest worktree, with main as a fallback."
+                )
             }
         };
         Some((target, tip.into()))
@@ -473,7 +478,13 @@ impl ReviewView {
 
     fn file_link(&self, path: String, cx: &Context<Self>) -> gpui::AnyElement {
         let Some((file, tip)) = self.current_file(&path, cx) else {
-            return select::text(path).into_any_element();
+            return div()
+                .debug_selector({
+                    let id = format!("review-file-text-{path}");
+                    move || id.clone()
+                })
+                .child(select::text(path))
+                .into_any_element();
         };
         let id = format!("review-file-{path}");
         widgets::clickable(id.clone())

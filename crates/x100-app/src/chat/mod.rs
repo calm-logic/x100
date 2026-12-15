@@ -61,11 +61,21 @@ impl ChatView {
         let dock =
             cx.new(|cx| Dock::new(session.clone(), project, composer.clone(), main.clone(), cx));
         composer.update(cx, |c, cx| c.follow(&dock, cx));
-        let subscription = cx.subscribe(&session, |_, _, event, cx| {
-            if matches!(event, SessionEvent::Changed(_)) {
-                cx.notify();
-            }
-        });
+        let subscription =
+            cx.subscribe_in(
+                &session,
+                window,
+                |this, session, event, window, cx| match event {
+                    SessionEvent::Changed(_) => cx.notify(),
+                    SessionEvent::FocusLead(project)
+                        if *project == this.project
+                            && session.read(cx).selected() == Some(*project) =>
+                    {
+                        this.composer.update(cx, |c, cx| c.focus(window, cx));
+                    }
+                    _ => {}
+                },
+            );
         Self {
             session,
             project,
