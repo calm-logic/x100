@@ -845,8 +845,13 @@ fn a_refused_key_that_lasts_is_a_passive_card_and_is_notified_once() {
         .unwrap();
     let since = run
         .rt
-        .block_on(client.wait_for(WAIT, |s| s.daemon.blocked().next().map(|(_, b)| b.since)))
-        .expect("the harness is blocked");
+        .block_on(client.wait_for(WAIT, |s| {
+            let p = s.projects.get(&id)?;
+            let since = s.daemon.blocked().next()?.1.since;
+            (p.leases().any(|l| !l.state.is_live()) && p.live_leases().next().is_none())
+                .then_some(since)
+        }))
+        .expect("the harness is blocked and the refused connection has ended");
     pump(&mut vcx);
     assert!(
         cards(window, &mut vcx, id).is_empty(),
@@ -1521,6 +1526,21 @@ fn the_project_and_lead_orbs_turn_green_during_work_and_grey_while_warm() {
         x100_client::thread_view::header(&s.projects[&project], &s.daemon, info, None)
     });
     assert!(header.model.contains("fake-small"));
+    assert_eq!(header.status, "waiting");
+    pump_until(&mut vcx, "the lead header has the warm connection", |vcx| {
+        vcx.read(|cx| {
+            window
+                .read(cx)
+                .unwrap()
+                .project(project)
+                .unwrap()
+                .chat
+                .read(cx)
+                .thread()
+                .and_then(|pane| pane.read(cx).title_text(cx))
+                == Some(header.line())
+        })
+    });
     icon_with_tip(
         &mut vcx,
         "lead-orb",
