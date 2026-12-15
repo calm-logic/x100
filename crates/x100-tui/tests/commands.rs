@@ -185,7 +185,7 @@ fn a_pipeline_makes_a_project_talks_to_its_lead_and_reads_the_log() {
                 .cloned()
         }))
         .expect("the daemon holds it");
-    assert_eq!(m.message.body, "Forest greens");
+    assert_eq!(m.message.body, "free-form: Forest greens");
     assert!(m.message.in_reply_to.is_some(), "it answered the question");
 
     let mut follower = Command::new(X100)

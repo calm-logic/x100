@@ -448,14 +448,13 @@ async fn the_builder_runs_a_project_over_mcp() {
     assert!(settings.contains(&dir), "{settings}");
 
     let chat = call(&mcp, "chat", json!({ "project": project })).await;
-    assert!(chat.contains("Build the MCP demo"), "{chat}");
+    let asked_for = |l: &str| l.contains("you msg_") && l.ends_with("Build the MCP demo");
+    assert!(chat.lines().any(asked_for), "{chat}");
+    id_in(&chat, "The builder wants a demo.", "msg_");
     assert!(chat.contains("Setting it up."), "{chat}");
     let asked = id_in(&chat, ": Colour", "msg_");
-    assert!(
-        chat.lines()
-            .any(|l| l.contains(&asked) && l.contains("open question")),
-        "{chat}"
-    );
+    let tagged = |l: &str| l.contains(&asked) && l.contains("open question");
+    assert!(chat.lines().any(tagged), "{chat}");
     let tasks = call(&mcp, "tasks", json!({})).await;
     assert!(tasks.contains("[Epic]"), "{tasks}");
     let page = id_in(&tasks, "Demo page", "tsk_");

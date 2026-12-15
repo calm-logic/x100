@@ -2,12 +2,16 @@ mod common;
 
 use common::*;
 use x100_core::action::Request;
+use x100_core::action::{AskMeAbout, Decision};
 use x100_core::control::StopTarget;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{Answer, LeaseRecord, ProjectState};
 use x100_core::id::AgentId;
 use x100_core::message::Message;
+use x100_core::party::Actor;
+use x100_core::project::SettingChange;
 use x100_core::run::LeaseState;
+use x100_core::task::TaskState;
 use x100_core::thread::{ItemBody, ThreadItem, ThreadKind};
 use x100_core::time::Clock;
 use x100_core::tool::ToolCall;
@@ -373,7 +377,7 @@ async fn words_before_the_builder_stops_the_lead_are_a_message() {
 }
 
 const HIDDEN_WAIT: &str = r#"{ call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } }, shown = "nothing" }"#;
-const LATE_WAIT_ROW: &str = r#"{ ask = "mcp__x100__wait", input = {} }"#;
+const LATE_WAIT_ROW: &str = r#"{ ask = "mcp__x100__wait", input = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } }"#;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn words_read_late_do_not_answer_what_reached_the_lead_after_them() {
@@ -616,6 +620,126 @@ async fn a_wait_that_was_refused_does_not_swallow_the_answer_after_it() {
     w.settle().await;
     assert_eq!(bodies(&w), ["Blue it is."]);
     w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_before_a_wait_that_was_refused_are_not_the_message_the_answer_is() {
+    let refused = r#"{ call = { wait = { task = "tsk_00000000000000000000000001", progress = { note = "Waiting.", done = 10 } } } }"#;
+    let steps = [&say("Checking."), refused, &say("Blue it is.")];
+    let w = world(&[on("Make it blue.", &steps)]).await;
+    w.say("Make it blue.").await;
+    w.settle().await;
+    assert_eq!(bodies(&w), ["Blue it is."]);
+    w.orch.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_redo_that_says_two_answers_again_sends_neither_twice() {
+    let first = say("Blue it is.");
+    let second = say("And bold.");
+    let mut w = held_world(&[
+        on("You were cut off", &[&first, LOOK, &second, WAIT, LONG]),
+        on("Build the waitlist", &[&first, WAIT, &second, WAIT, LONG]),
+    ])
+    .await;
+    w.send("Build the waitlist").await;
+    w.until("the first answer is sent", |s| {
+        s.agent(w.lead).is_some_and(|a| !a.waits.is_empty())
+    })
+    .await;
+    w.say("And make it bold.").await;
+    w.until("the second answer is sent", |_| said(&w).len() == 2)
+        .await;
+    w.crash().await;
+    for _ in 0..500 {
+        let again = rows(&w, ThreadKind::Run)
+            .iter()
+            .filter(|r| matches!(&r.body, ItemBody::Text { text } if text == "And bold."))
+            .count();
+        if again == 2 && w.state().agent(w.lead).is_some_and(|a| !a.waits.is_empty()) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(bodies(&w), ["Blue it is.", "And bold."]);
+    w.orch.shutdown().await;
+}
+
+fn private(words: &str) -> String {
+    say(&format!("Private: {words}"))
+}
+
+fn assert_nothing_private(w: &World) {
+    for row in rows(w, ThreadKind::Lead) {
+        let shown = format!("{:?}", row.body);
+        assert!(!shown.contains("Private"), "{row:?}");
+        assert!(!shown.contains("Nothing to change."), "{row:?}");
+    }
+    let log = format!("{:?}", w.log());
+    assert!(!log.contains("Private"), "{log}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_approval_of_a_reflections_report_lets_nothing_private_out() {
+    let w = world(&[
+        on(
+            "Your held action was",
+            &[&private("the cache skill is wrong.")],
+        ),
+        on("Reflection: ", &[REFLECTED]),
+    ])
+    .await;
+    let every = SettingChange::AskMeAbout(AskMeAbout::EveryDecision);
+    w.store
+        .log
+        .append(Actor::Builder, ProjectEvent::SettingChanged(every))
+        .unwrap();
+    w.orch.reflect(w.project).await.unwrap();
+    w.until("the report is held", |s| s.held_actions().next().is_some())
+        .await;
+    let held = w.state().held_actions().next().unwrap().action.id;
+    w.orch
+        .decide(w.project, held, Decision::Approved)
+        .await
+        .unwrap();
+    wrote(&w, "Private: the cache skill is wrong.").await;
+    w.settle().await;
+    assert_nothing_private(&w);
+    w.orch.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_finished_reflection_has_no_report_in_the_lead_chat() {
+    let w = world(&[on("Reflection: ", &[REFLECTED])]).await;
+    w.orch.reflect(w.project).await.unwrap();
+    w.until("the reflection is over", |s| {
+        !s.reflections().is_empty() && s.open_reflection().is_none() && quiet(s)
+    })
+    .await;
+    assert_nothing_private(&w);
+    w.orch.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_task_given_up_while_reflecting_says_nothing_of_the_reflection() {
+    let turn = on("", &[&private("the cache skill is wrong.")]);
+    let w = world(&[
+        on(
+            "Build the waitlist",
+            &["{ sleep_ms = 700 }", &say("On it.")],
+        ),
+        turn.replace("steps = [", "repeat = true\nsteps = ["),
+    ])
+    .await;
+    let task = w.send("Build the waitlist").await;
+    w.orch.reflect(w.project).await.unwrap();
+    w.until("the task is given up", |s| {
+        let open = |t: &TaskState| matches!(t, TaskState::Pending(_) | TaskState::InProgress(_));
+        s.task(task).is_some_and(|t| !open(&t.state))
+    })
+    .await;
+    assert_nothing_private(&w);
+    w.orch.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

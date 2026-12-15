@@ -288,6 +288,8 @@ pub struct ActionRecord {
     pub classification: Option<Classification>,
     pub decided: Option<Timestamp>,
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reflects: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

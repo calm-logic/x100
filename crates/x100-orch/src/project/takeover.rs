@@ -363,7 +363,8 @@ fn say_what_the_lead_was_cut_off_after(ctx: &ProjectCtx) -> x100_store::Result<(
     let thread = ThreadKey::run(agent, lease.run).to_string();
     let mut rows = ctx.store.threads.read_turn(&thread, turn)?;
     rows.retain(|r| r.lease == Some(lease));
-    for block in connection::cut_off_after(&rows) {
+    let waits = ctx.store.log.with_state(ProjectState::lead_waits);
+    for block in connection::cut_off_after(&rows, &waits) {
         ctx.commit(|s, clock| {
             let said = crate::turns::lead_said(s, clock, agent, lease.run, block);
             (said.into_iter().collect(), ())

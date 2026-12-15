@@ -91,7 +91,7 @@ fn the_chat_shows_the_conversation_and_sending_reaches_the_lead() {
         .expect("the question's header is tagged");
     assert!(
         text.lines()
-            .nth(tag + 1)
+            .nth(tag + 2)
             .is_some_and(|l| l.contains("Forest greens or ocean blues?")),
         "{text}"
     );

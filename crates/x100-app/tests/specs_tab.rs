@@ -74,7 +74,8 @@ fn a_project_whose_spec_folder_is_empty() -> Open {
         client
             .wait_for(WAIT, |s| {
                 let p = s.projects.get(&project)?;
-                p.open_questions().next().map(|_| ())
+                let mut said = p.messages().filter(|m| m.message.written.is_some());
+                said.next().map(|_| ())
             })
             .await
             .expect("the project lead asks to be told to go");
@@ -107,8 +108,8 @@ fn go_ahead(o: &Open) {
         .client
         .project(o.project)
         .unwrap()
-        .open_questions()
-        .next()
+        .messages()
+        .find(|m| m.message.written.is_some())
         .expect("the lead asks to be told to go")
         .message
         .id;

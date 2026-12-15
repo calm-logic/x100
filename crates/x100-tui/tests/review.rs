@@ -366,7 +366,8 @@ fn a_diff_of_two_pages_hints_next_then_previous() {
         let question = client
             .wait_for(WAIT, |s| {
                 let p = s.projects.get(&project)?;
-                p.open_questions().next().map(|q| q.message.id)
+                let mut said = p.messages().filter(|m| m.message.written.is_some());
+                said.next().map(|m| m.message.id)
             })
             .await
             .expect("the project lead asks to be told to go");

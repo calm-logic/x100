@@ -185,7 +185,13 @@ impl Supervisor {
                     None => Some(End::Failed(Failure::StreamBroke)),
                 },
                 command = commands.recv() => match command {
-                    Some(command) => self.on_command(command),
+                    Some(command) => {
+                        let ended = match command {
+                            Command::LastWords(_) => self.read_what_waits().await,
+                            _ => None,
+                        };
+                        ended.or_else(|| self.on_command(command))
+                    }
                     None => Some(End::Stopped(None)),
                 },
                 Some((id, reply)) = replies.recv() => {
@@ -391,6 +397,15 @@ impl Supervisor {
             }
             Command::Stop(reply) => Some(End::Stopped(Some(reply))),
         }
+    }
+
+    async fn read_what_waits(&mut self) -> Option<End> {
+        while let Ok(message) = self.rx.try_recv() {
+            if let Some(end) = self.on_incoming(message).await {
+                return Some(end);
+            }
+        }
+        None
     }
 
     fn last_words(&mut self) -> Option<End> {
@@ -613,3 +628,6 @@ impl Supervisor {
         let _ = self.output.send(ConnectionOutput::Failed(failure));
     }
 }
+
+#[cfg(test)]
+mod tests;

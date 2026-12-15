@@ -35,11 +35,9 @@ fn a_project_whose_spec_folder_is_empty(run: &Run) -> ProjectId {
             .expect("the first message is sent");
         client
             .wait_for(WAIT, |s| {
-                s.projects
-                    .get(&project)?
-                    .open_questions()
-                    .next()
-                    .map(|_| ())
+                let p = s.projects.get(&project)?;
+                let mut said = p.messages().filter(|m| m.message.written.is_some());
+                said.next().map(|_| ())
             })
             .await
             .expect("the project lead asks to be told to go");

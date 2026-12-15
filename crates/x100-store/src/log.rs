@@ -227,7 +227,7 @@ fn lead_report(
         .task(task)
         .and_then(|r| r.state.assignment())
         .is_some_and(|a| a.delegator == Party::Builder);
-    if automatic || !from_builder {
+    if automatic || !from_builder || state.reflection_of(task).is_some() {
         return None;
     }
     let project_lead = state.project().map(|p| p.lead);

@@ -362,6 +362,7 @@ impl Actor_ {
                         if let Some(exit) = self.catch_up(&control, &mut handle, msgs).await {
                             return exit;
                         }
+                        self.say_what_waited().await;
                         let _ = ack.send(());
                     }
                     Some(Cmd::Interrupt(ack)) => {

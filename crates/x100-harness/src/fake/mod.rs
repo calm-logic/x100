@@ -240,10 +240,10 @@ impl Protocol for FakeProtocol {
                 if !seen {
                     return;
                 }
-                let name = if daemon {
-                    format!("mcp__x100__{name}")
+                let (name, input) = if daemon {
+                    (format!("mcp__x100__{name}"), input[&name].clone())
                 } else {
-                    name
+                    (name, input)
                 };
                 ConnectionOutput::ToolCall { id, name, input }
             }

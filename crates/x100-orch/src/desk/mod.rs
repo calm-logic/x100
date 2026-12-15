@@ -222,10 +222,7 @@ impl Desk {
 
     async fn carry(&self, ticket: &Ticket, call: ToolCall) -> Result<String, String> {
         let (ctx, lease) = (Arc::clone(&ticket.ctx), ticket.lease);
-        tokio::select! {
-            () = ctx.caught_up(lease) => {}
-            () = self.until_closed(lease) => {}
-        }
+        self.caught_up(&ctx, lease).await;
         blocking(move || ctx.commit(|s, _| (connection::prompt_accepted(s, lease), ())))
             .await
             .map_err(|e| format!("the log refused the start of {lease}'s first call: {e}"))?;
@@ -314,10 +311,14 @@ impl Desk {
         match done {
             Err(Outcome::Fenced(why)) => Err(self.refuse(lease, Some(tool), why)),
             Err(Outcome::Refused(why)) => Err(why),
-            Ok(Done::Reply(reply)) if is_wait && holds && !hold::answers_now(&reply) => {
+            Ok(Done::Reply(reply)) if is_wait => {
+                self.caught_up(&ticket.ctx, lease).await;
+                if !holds || hold::answers_now(&reply) {
+                    return Ok(reply);
+                }
                 Ok(self.hold(ticket, reply).await)
             }
-            Ok(Done::Reply(reply)) if !is_wait && holds => Ok(self.steer(ticket, reply).await),
+            Ok(Done::Reply(reply)) if holds => Ok(self.steer(ticket, reply).await),
             Ok(Done::Reply(reply)) => Ok(reply),
             Ok(Done::Recording(pending)) => {
                 crate::evidence::finish(Arc::clone(&ticket.ctx), recorder, pending).await
@@ -407,6 +408,13 @@ impl Desk {
             let why = format!("this token was not given to {lease}: the call is refused");
             self.refuse(lease, None, why)
         })
+    }
+
+    async fn caught_up(&self, ctx: &ProjectCtx, lease: Lease) {
+        tokio::select! {
+            () = ctx.caught_up(lease) => {}
+            () = self.until_closed(lease) => {}
+        }
     }
 
     async fn until_closed(&self, lease: Lease) {

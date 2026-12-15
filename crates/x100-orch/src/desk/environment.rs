@@ -352,6 +352,7 @@ impl Desk {
                 classification: None,
                 decided: None,
                 error: None,
+                reflects: false,
             };
             let ruling = w.read(|s| gate::rule(s, &record.action));
             let op = operation(&record);

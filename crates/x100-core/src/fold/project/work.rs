@@ -66,7 +66,8 @@ impl ProjectState {
             return Err((Some(Record::Action(a.id)), Corrupt::Duplicate));
         }
         self.agent_mut(a.agent)?;
-        self.lead_waits(s.seq, a);
+        self.lead_proposed(s.seq, a);
+        let reflects = self.is_of_a_reflection(a);
         let proposal = matches!(
             &a.request,
             action::Request::Tool {
@@ -96,6 +97,7 @@ impl ProjectState {
                 classification: None,
                 decided: None,
                 error: None,
+                reflects,
             },
         );
         ch.record(Record::Action(a.id));
@@ -518,7 +520,7 @@ impl ProjectState {
             self.builder_answered(m.written.as_ref().map_or(s.seq, |w| w.after), ch);
         }
         if let Some(written) = &m.written {
-            self.lead_turn.answered(written.after);
+            self.lead_turn.answered(written.after, m.id);
         }
         if !matches!(
             m.route,

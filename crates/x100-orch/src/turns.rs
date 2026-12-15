@@ -300,7 +300,7 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
                 let mut summary = format!(
                     "Its agent stopped {turns} times in a row with the task neither reported nor waited on."
                 );
-                let private = state.reflection_of(task).is_some();
+                let private = state.is_lead(e.agent);
                 if let Some(text) = e.last_text.as_deref().filter(|_| !private) {
                     let snippet = clip_output(text);
                     if !snippet.is_empty() {
@@ -371,7 +371,7 @@ pub(crate) fn lead_said(
     let (items, texts): (Vec<String>, Vec<String>) =
         block.words.into_iter().map(|w| (w.row, w.text)).unzip();
     let body = texts.join("\n\n").trim().to_owned();
-    if state.lead_answers_again(after) && last_written(state) == Some(&body) {
+    if state.lead_says_again(after, &body) {
         return None;
     }
     let written = Written {
@@ -397,16 +397,6 @@ fn is_sent(state: &ProjectState, run: RunId, block: &Block) -> bool {
         .messages()
         .filter_map(|m| m.message.written.as_ref())
         .any(|w| w.run == run && block.words.iter().any(|b| w.items.contains(&b.row)))
-}
-
-fn last_written(state: &ProjectState) -> Option<&String> {
-    let mut messages = state.chat().iter().rev().filter_map(|e| match &e.item {
-        ChatItem::Message(m) => state.message(*m),
-        _ => None,
-    });
-    messages
-        .find(|m| m.message.written.is_some())
-        .map(|m| &m.message.body)
 }
 
 pub(crate) fn steers_unread(
