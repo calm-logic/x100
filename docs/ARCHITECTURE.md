@@ -3916,8 +3916,8 @@ What the owner decided:
   to connect; nothing added to the owner's SSH agent.
 - **`GSSAPIKeyExchange` is off wherever `ssh` knows it.** With it a server need not show a host key, so the confirmed
   fingerprint would prove nothing. Debian, Ubuntu and some others add the option; `ssh` without it refuses the name.
-  So before every call x100 asks `ssh -G` whether it takes the pin. Yes pins it, "Bad configuration option" means there is
-  nothing to pin, and any other answer refuses the call. `IgnoreUnknown` was rejected: `ssh` keeps only the first one,
+  So before every call x100 asks `ssh -G` whether it takes the pin. Yes pins it, "Bad configuration option" means there
+  is nothing to pin, and any other answer refuses the call. `IgnoreUnknown` was rejected: `ssh` keeps only the first one,
   so x100's would replace the owner's and break a config that needs it.
 - **What is left to the owner's config.** The test `pins` gives `ssh -G` a config that contradicts every pin and reads
   back what `ssh` would do. It also holds a list of every option that OpenSSH 8.9, 9.6, 10.0 and 10.6 print, and fails
@@ -3985,8 +3985,8 @@ group, so a script cut short by a lost link runs nothing. The rest of standard i
 - `~/.x100-remote/<operation id>` on the machine is made with a plain `mkdir`, which fails when it is there, so an
   operation never starts twice: the second call gives `AlreadyStarted`, which does not say that nothing ran. A record
   that was removed while its command runs does not open the way: the process table is asked for the operation's holder
-  before a start. The record holds how the run ended and a stop asked for from another connection. Records older than a week, counted in minutes
-  because macOS rounds days up, are removed by `clean`, except of a run that goes on.
+  before a start. The record holds how the run ended and a stop asked for from another connection. Records older than a
+  week, counted in minutes because macOS rounds days up, are removed by `clean`, except of a run that goes on.
 
 ### Ending a run
 
