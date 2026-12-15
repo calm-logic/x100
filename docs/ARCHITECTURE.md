@@ -4982,9 +4982,14 @@ Neither interface holds logic of its own beyond drawing and input.
   `runs` (the run listing, headers, the header's "waiting on N subagents" and subagent states) and `fold` (the
   groups of events between messages: `stands_alone` is the rule, true only for a message, a post that is not `By::X100`, a need and a held action, and a `Fold` carries the marks a click flips,
   `fold:` on a member to open it and `shut:` on every member once closed, so a fold's open state survives a
-  merge and a reader's close holds); `wording` has `actions`, `leases`, `project`
+  merge and a reader's close holds) and `notices` (`coalesced` joins the adjacent notices of one run's start into
+  an `Item::Notices`, which keeps the rows it was made from, their short `line` and their full `words`; `notice`
+  names the rows that join, and a `RunBoundary` always begins a new line). The app calls `coalesced` before
+  `folded`, so a line is one row of its fold while the fold's summary still counts each notice. The line has its
+  first row's key, so it stays open as it grows. The terminal does not call it; `wording` has `actions`, `leases`, `project`
   (settings, project setup and jobs) and `tasks`. In the app, `settings` has `connect` (the harness connect form)
-  and `draw`; `tasks`, `chat/model_picker` and `agents/threads` each have a `draw`; `select` has `text` (selectable
+  and `draw`; `tasks`, `chat/model_picker` and `agents/threads` each have a `draw`, and `agents/threads/notices` draws the
+  notice blocks; `select` has `text` (selectable
   text) and `input` has `field` (the text field element).
 - Settings has Integrations, the project's Homebox link and Deploy now. The Homebox key is typed masked. GitHub's
   sign-in by code is offered where the daemon offers it and is untested.

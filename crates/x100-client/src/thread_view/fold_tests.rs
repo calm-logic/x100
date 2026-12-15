@@ -737,3 +737,206 @@ fn over_a_long_mixed_thread_no_two_event_blocks_are_ever_adjacent() {
         );
     }
 }
+
+const FIRST: &str = "gpt-6.3-astra";
+
+fn first_connection(key: &str) -> Shown {
+    separator(
+        key,
+        Separator::ConnectionStarted {
+            first: true,
+            model: FIRST.into(),
+        },
+    )
+}
+
+fn notices_of(rows: &[Shown]) -> Vec<&Notices> {
+    rows.iter()
+        .filter_map(|r| match &r.item {
+            Item::Notices(n) => Some(n),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_runs_start_is_one_line_in_order_that_keeps_every_exact_detail() {
+    let shown = coalesced(vec![
+        woke("woke"),
+        pack("pack", 22_739),
+        first_connection("first"),
+        input("in-1"),
+        input("in-2"),
+    ]);
+    assert_eq!(shape(&shown), ["woke", "in-1", "in-2"]);
+    let [start] = notices_of(&shown)[..] else {
+        panic!("{shown:#?}");
+    };
+    assert_eq!(
+        start.line(),
+        "Woken by its inbox · 10:04 · start pack · first connection on gpt-6.3-astra"
+    );
+    assert_eq!(
+        start.words(),
+        [
+            "Woken by its inbox · 10:04",
+            "Started from a start pack of 22739 characters",
+            "The agent's first connection, on gpt-6.3-astra",
+        ]
+    );
+
+    let changed = coalesced(vec![
+        pack("pack", 9),
+        took_over("new", "fake"),
+        separator(
+            "model",
+            Separator::ModelChanged {
+                model: "fake-two".into(),
+                effort: Some(Effort::High),
+            },
+        ),
+    ]);
+    let [change] = notices_of(&changed)[..] else {
+        panic!("{changed:#?}");
+    };
+    assert_eq!(
+        change.line(),
+        "Start pack · new connection on fake · model changed to fake-two"
+    );
+    assert_eq!(
+        change.words()[2],
+        "The model changed to fake-two at High effort"
+    );
+}
+
+#[test]
+fn runs_that_start_one_after_the_other_never_share_a_line() {
+    let shown = coalesced(vec![
+        started("one", RunStart::New),
+        pack("pack-1", 10),
+        first_connection("first-1"),
+        started("two", RunStart::Resumed),
+        took_over("new-2", "fake"),
+        started("three", RunStart::Handoff),
+        started("four", RunStart::New),
+    ]);
+    assert_eq!(shape(&shown), ["one", "two", "three", "four"]);
+    let lines: Vec<String> = notices_of(&shown).iter().map(|n| n.line()).collect();
+    assert_eq!(
+        lines,
+        [
+            "One · start pack · first connection on gpt-6.3-astra",
+            "Two · new connection on fake",
+        ],
+        "a run that says nothing but its start stays a lone row"
+    );
+}
+
+#[test]
+fn any_other_row_splits_the_notices_around_it_and_is_left_as_it_was() {
+    let others = [
+        message("other"),
+        input("other"),
+        question("other"),
+        notice("other"),
+        need("other"),
+        action("other", vec![Step::Held]),
+        action("other", vec![Step::Held, Step::Denied]),
+        work("other", vec![call("a", "Bash")]),
+        delegated("other"),
+        subagent("other"),
+        separator("other", Separator::Warning("w".into())),
+        separator("other", Separator::Error("e".into())),
+        separator("other", Separator::TurnFailed("f".into())),
+        separator("other", Separator::TurnInterrupted),
+        separator("other", Separator::Compaction(Some("c".into()))),
+        separator("other", Separator::CaptureGap(Partial::SummaryOnly)),
+    ];
+    for other in others {
+        let shown = coalesced(vec![
+            woke("woke"),
+            pack("pack-1", 10),
+            other.clone(),
+            pack("pack-2", 20),
+            took_over("new", "fake"),
+        ]);
+        assert_eq!(shape(&shown), ["woke", "other", "pack-2"], "{other:?}");
+        assert_eq!(shown[1], other);
+        assert_eq!(notices_of(&shown).len(), 2, "{other:?}");
+    }
+}
+
+#[test]
+fn a_fold_counts_the_notices_inside_a_line_and_opens_on_the_line() {
+    let rows = vec![
+        woke("woke"),
+        pack("pack", 10),
+        first_connection("first"),
+        input("in-1"),
+        message("said"),
+    ];
+    let mut open = Open::default();
+    let closed = folded(coalesced(rows.clone()), false, open.has());
+    assert_eq!(shape(&closed), ["fold of 2", "said"]);
+    assert_eq!(
+        fold_of(&closed).summary,
+        "Woke, a start pack, a new connection, an input"
+    );
+    open.flip(fold_of(&closed));
+    let shown = folded(coalesced(rows), false, open.has());
+    assert_eq!(shape(&shown), ["fold of 2", "woke", "in-1", "said"]);
+    assert_eq!(notices_of(&shown).len(), 1);
+}
+
+#[test]
+fn a_start_with_nothing_else_is_its_line_and_stays_open_as_rows_arrive() {
+    let mut rows = vec![woke("woke"), pack("pack", 10)];
+    let open = Open::with(&["woke"]);
+    let alone = folded(coalesced(rows.clone()), true, open.has());
+    assert_eq!(shape(&alone), ["woke"], "a line is not wrapped in a fold");
+    assert_eq!(notices_of(&alone).len(), 1);
+
+    rows.push(first_connection("first"));
+    let grown = folded(coalesced(rows.clone()), true, open.has());
+    assert_eq!(
+        shape(&grown),
+        ["woke"],
+        "the line keeps its key as it grows"
+    );
+    assert_eq!(notices_of(&grown)[0].words().len(), 3);
+
+    rows.push(input("in-1"));
+    let joined = folded(coalesced(rows), true, open.has());
+    assert!(
+        fold_of(&joined).open,
+        "the reader had the line open, so the fold it joins opens"
+    );
+}
+
+#[test]
+fn over_a_long_mixed_thread_no_row_is_lost_moved_or_joined_to_another_run() {
+    for seed in 1..=40 {
+        let mut dice = Dice(seed);
+        let rows: Vec<Shown> = (0..400).map(|n| any_row(&mut dice, n)).collect();
+        let shown = coalesced(rows.clone());
+        let blocks = notices_of(&shown);
+        assert!(!blocks.is_empty(), "seed {seed} joins something");
+        for block in blocks {
+            assert!(block.rows().len() > 1, "seed {seed}");
+            assert!(
+                block.rows()[1..]
+                    .iter()
+                    .all(|r| !matches!(r.item, Item::RunBoundary { .. })),
+                "seed {seed}: a run starts inside another's line"
+            );
+        }
+        let flat: Vec<Shown> = shown
+            .into_iter()
+            .flat_map(|row| match row.item {
+                Item::Notices(n) => n.rows().to_vec(),
+                _ => vec![row],
+            })
+            .collect();
+        assert_eq!(flat, rows, "seed {seed}");
+    }
+}

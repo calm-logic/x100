@@ -12,6 +12,7 @@ use crate::words;
 
 mod fold;
 mod group;
+mod notices;
 mod runs;
 
 pub use fold::{Fold, folded, stands_alone, summary};
@@ -20,6 +21,7 @@ pub use group::{
     FileRead, Group, Kind, Part, call_input, call_line, call_output, clip_chars, first_line, kind,
     notable, one_line, outcome_line,
 };
+pub use notices::{Notices, coalesced};
 pub(crate) use runs::run_title;
 pub use runs::{
     Header, Runs, SubState, action_line, header, is_work, live, number, partial_words, run_state,
@@ -57,6 +59,7 @@ pub enum Item {
     Need(x100_core::need::Need),
     Separator(Stamp, Separator),
     Pack(Timestamp, usize),
+    Notices(Notices),
     Fold(Fold),
 }
 
@@ -174,9 +177,14 @@ impl Item {
             Self::Action(a) => Some(a.at),
             Self::Separator(at, _) => Some(at.at),
             Self::RunBoundary { at, .. } => *at,
+            Self::Notices(n) => n.rows().iter().find_map(|row| row.item.at()),
             Self::Fold(f) => f.at,
         }
     }
+}
+
+pub fn pack_words(chars: usize) -> String {
+    format!("Started from a start pack of {chars} characters")
 }
 
 pub fn plain(text: &str) -> String {

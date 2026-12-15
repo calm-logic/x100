@@ -58,7 +58,28 @@ fn pane(vcx: &VisualTestContext, team: &Entity<AgentsView>) -> Entity<ThreadPane
 
 fn items(vcx: &mut VisualTestContext, pane: &Entity<ThreadPane>) -> Vec<ItemShown> {
     open_folds(vcx, pane);
+    open_notices(vcx, pane);
     vcx.read(|cx| pane.read(cx).items_shown(cx))
+}
+
+fn open_notices(vcx: &mut VisualTestContext, pane: &Entity<ThreadPane>) {
+    pane.update(vcx, |t, cx| {
+        let closed: Vec<String> = t
+            .items_shown(cx)
+            .into_iter()
+            .zip(t.item_keys())
+            .filter(|(i, _)| i.kind == "notices" && i.open.is_empty())
+            .map(|(_, key)| key)
+            .collect();
+        t.toggle_all(&closed, cx);
+    });
+    pump(vcx);
+}
+
+const TOOK_OVER: &str = "A new connection took over, on fake-brief";
+
+fn lines(item: &ItemShown) -> impl Iterator<Item = &String> {
+    std::iter::once(&item.text).chain(&item.open)
 }
 
 fn row_of(client: &Client, project: ProjectId, name: &str) -> &'static str {
@@ -218,9 +239,7 @@ fn research_carries_on_in_the_same_run_after_a_change_of_connection() {
     run.settle(&client, project);
     pump_until(&mut vcx, "the second connection has reported", |vcx| {
         let shown = items(vcx, &pane);
-        let took_over = shown
-            .iter()
-            .position(|i| i.text.starts_with("A new connection took over"));
+        let took_over = shown.iter().position(|i| lines(i).any(|l| l == TOOK_OVER));
         let worked = shown.iter().rposition(|i| i.kind == "work");
         took_over.is_some() && worked > took_over && turn_done(vcx, &pane)
     });
@@ -243,18 +262,11 @@ fn research_carries_on_in_the_same_run_after_a_change_of_connection() {
     let second = vcx.read(|cx| pane.read(cx).shown_key(cx)).unwrap();
     assert_eq!(first, second, "the run's thread goes on across its leases");
     let shown = items(&mut vcx, &pane);
-    assert!(
-        shown
-            .iter()
-            .any(|i| i.kind == "separator" && i.text == "A new connection took over, on fake-brief"),
-        "{shown:#?}"
-    );
     let earlier = shown.iter().position(|i| i.kind == "work");
-    let separator = shown
-        .iter()
-        .position(|i| i.kind == "separator" && i.text.starts_with("A new connection took over"));
+    let took_over = shown.iter().position(|i| lines(i).any(|l| l == TOOK_OVER));
+    assert!(took_over.is_some(), "{shown:#?}");
     assert!(
-        earlier.is_some() && earlier < separator,
+        earlier.is_some() && earlier < took_over,
         "the first lease's turn stays above the takeover: {shown:#?}"
     );
     let runs = vcx.read(|cx| pane.read(cx).run_keys(cx));
@@ -263,7 +275,7 @@ fn research_carries_on_in_the_same_run_after_a_change_of_connection() {
 }
 
 #[test]
-fn a_run_boundary_keeps_its_rules_and_its_whole_text_in_the_chat_column_at_150_percent() {
+fn every_notice_lines_up_at_the_left_of_the_chat_column_at_150_percent() {
     let mut run = Run::start();
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("zoom");
@@ -290,14 +302,14 @@ fn a_run_boundary_keeps_its_rules_and_its_whole_text_in_the_chat_column_at_150_p
     let took_over = |vcx: &mut VisualTestContext| {
         items(vcx, &chat)
             .iter()
-            .position(|i| i.text.starts_with("A new connection took over"))
+            .position(|i| lines(i).any(|l| l.starts_with("A new connection took over")))
     };
     pump_until(&mut vcx, "the lead's takeover is listed", |vcx| {
         took_over(vcx).is_some()
     });
     let took_over = took_over(&mut vcx).unwrap();
     pump_until(&mut vcx, "the takeover is scrolled into view", |vcx| {
-        let drawn = bounds(vcx, leak(format!("separator-text-chat-{took_over}"))).is_some();
+        let drawn = bounds(vcx, leak(format!("notice-chat-{took_over}"))).is_some();
         if !drawn {
             wheel(vcx, "thread-list-chat", 3.);
         }
@@ -306,41 +318,25 @@ fn a_run_boundary_keeps_its_rules_and_its_whole_text_in_the_chat_column_at_150_p
 
     let list = bounds(&mut vcx, "thread-list-chat").expect("the chat's list");
     let shown = items(&mut vcx, &chat);
-    let mut checked = Vec::new();
+    let mut edges = Vec::new();
     for (at, item) in shown.iter().enumerate() {
-        if !matches!(item.kind, "separator" | "pack" | "divider") {
+        if !matches!(item.kind, "separator" | "pack" | "divider" | "notices") {
             continue;
         }
-        let Some(text) = bounds(&mut vcx, leak(format!("separator-text-chat-{at}"))) else {
+        let Some(block) = bounds(&mut vcx, leak(format!("notice-chat-{at}"))) else {
             continue;
         };
-        let row = bounds(&mut vcx, leak(format!("separator-chat-{at}"))).unwrap();
-        let left = bounds(&mut vcx, leak(format!("separator-left-chat-{at}"))).unwrap();
-        let right = bounds(&mut vcx, leak(format!("separator-right-chat-{at}"))).unwrap();
-        let line = format!(
-            "{:?} in a list {list:?}: row {row:?}, text {text:?}, rules {left:?} {right:?}",
+        assert!(
+            block.left() >= list.left() && block.right() <= list.right(),
+            "{:?} in a list {list:?}: {block:?}",
             item.text
         );
-        assert!(
-            row.left() >= list.left() && row.right() <= list.right(),
-            "{line}"
-        );
-        assert!(
-            text.left() >= left.right() && text.right() <= right.left(),
-            "{line}"
-        );
-        assert!(
-            left.size.width >= gpui::px(16.) && right.size.width >= gpui::px(16.),
-            "{line}"
-        );
-        assert!(text.size.height <= row.size.height, "{line}");
-        checked.push(item.text.clone());
+        edges.push((at, block.left()));
     }
+    assert!(edges.iter().any(|(at, _)| *at == took_over), "{edges:?}");
     assert!(
-        checked
-            .iter()
-            .any(|t| t.starts_with("A new connection took over")),
-        "{checked:?} in {shown:#?}"
+        edges.iter().all(|(_, left)| *left == edges[0].1),
+        "{edges:?}"
     );
 }
 

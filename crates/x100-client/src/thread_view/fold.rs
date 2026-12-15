@@ -138,6 +138,11 @@ impl Tally {
                 RunStart::Handoff => self.count("a connection handoff", "{n} connection handoffs"),
                 RunStart::Resumed => self.count("resumed its session", "resumed {n} times"),
             },
+            Item::Notices(notices) => {
+                for row in notices.rows() {
+                    self.add(&row.item, live);
+                }
+            }
             Item::Pack(..) => self.count("a start pack", "{n} start packs"),
             Item::Separator(_, Separator::ConnectionStarted { .. }) => {
                 self.count("a new connection", "{n} new connections")
@@ -233,7 +238,7 @@ impl Tally {
     }
 }
 
-fn with_first(text: &str, case: impl Fn(char) -> String) -> String {
+pub(super) fn with_first(text: &str, case: impl Fn(char) -> String) -> String {
     let mut chars = text.chars();
     chars
         .next()

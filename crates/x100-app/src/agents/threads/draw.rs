@@ -9,6 +9,7 @@ use x100_client::thread_view::{
     first_line,
 };
 
+use super::notices::notice;
 use super::{Host, OPEN_CHARS, RawState, ThreadPane};
 use crate::status::Status;
 use crate::tabs::{Open, opens_refs};
@@ -17,7 +18,7 @@ use crate::{select, theme, widgets};
 const TERMINAL: &str = r#"<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M7 9.5l3 2.5-3 2.5M12.5 15h4.5"/>"#;
 
 impl ThreadPane {
-    fn place(&self) -> &'static str {
+    pub(super) fn place(&self) -> &'static str {
         match self.host {
             Host::Chat => "chat",
             Host::Agents => "agent",
@@ -593,19 +594,16 @@ impl ThreadPane {
                     .into_any_element()
             }
             Item::Need(need) => self.card(&key, &need, cx),
-            Item::RunBoundary { title: text, .. } => separator(place, text, theme::dim()),
+            Item::Notices(notices) => self.notices(i, &key, &notices, open, cx),
+            Item::RunBoundary { title, .. } => notice(&place, title, theme::dim()),
             Item::Separator(at, what) => {
                 let colour = match &what {
                     Separator::TurnFailed(_) | Separator::Error(_) => theme::error(),
                     _ => theme::dim(),
                 };
-                separator(place, what.words(at.turn), colour)
+                notice(&place, what.words(at.turn), colour)
             }
-            Item::Pack(_, chars) => separator(
-                place,
-                format!("Started from a start pack of {chars} characters"),
-                theme::dim(),
-            ),
+            Item::Pack(_, chars) => notice(&place, tv::pack_words(chars), theme::dim()),
         };
         div().w_full().px(px(10.)).child(body).into_any_element()
     }
@@ -850,7 +848,7 @@ fn row(id: SharedString, open: bool) -> gpui::Stateful<gpui::Div> {
         .text_color(theme::muted())
 }
 
-fn chevron(open: bool) -> gpui::Div {
+pub(super) fn chevron(open: bool) -> gpui::Div {
     div()
         .flex_none()
         .text_size(px(theme::TINY))
@@ -889,45 +887,6 @@ fn outcome_row(i: usize, n: usize, text: String, indent: f32, colour: gpui::Rgba
         .text_color(colour)
         .child(glyph("\u{25c6}"))
         .child(line(text))
-        .into_any_element()
-}
-
-fn separator(place: String, text: String, colour: gpui::Rgba) -> AnyElement {
-    let rule = |side: &'static str| {
-        let place = place.clone();
-        div()
-            .debug_selector(move || format!("separator-{side}-{place}"))
-            .flex_1()
-            .min_w(px(16.))
-            .h(px(1.))
-            .bg(theme::line())
-    };
-    div()
-        .debug_selector({
-            let place = place.clone();
-            move || format!("separator-{place}")
-        })
-        .w_full()
-        .flex()
-        .items_center()
-        .gap(px(10.))
-        .px(px(6.))
-        .py(px(8.))
-        .text_size(px(theme::TINY))
-        .text_color(colour)
-        .child(rule("left"))
-        .child(
-            div()
-                .debug_selector({
-                    let place = place.clone();
-                    move || format!("separator-text-{place}")
-                })
-                .flex_initial()
-                .min_w_0()
-                .text_center()
-                .child(select::label(text)),
-        )
-        .child(rule("right"))
         .into_any_element()
 }
 
