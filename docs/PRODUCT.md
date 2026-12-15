@@ -230,7 +230,9 @@ Each item is tagged:
   for the user on this machine, in the platform's local config folder. A thread's run boundary lines wrap
   their words inside the column at any zoom, with a short rule kept on each side.
 - **v1** When the window is too narrow for the desktop split at the current zoom, Projects, Lead and Tabs
-  switch between full-width panes. New project and Settings for every project are in Projects. Following
+  switch between full-width panes. Lead carries its status orb there. Fold the current question or
+  approval to make room for earlier messages. The keyboard shortcuts for closing and changing tabs
+  work only while Tabs is visible. New project and Settings for every project are in Projects. Following
   a task or file opens its pane. Selecting a project opens its Lead pane, including the project already
   selected. Project rows scroll between New project and Settings. The split restores the divider
   settings when there is room again, and switching panes keeps the draft. In a short window, the input
@@ -341,8 +343,9 @@ Each item is tagged:
   lead chat is looked for at main; one in an agent's run is looked for in that agent's worktree first, then at
   main. What neither has is looked for in the project lead's worktree, so a file the lead has written but not
   landed opens from the chat. A path that was not there, or was only in a worktree, is looked for again when the
-  chat or the tasks change, so a link follows its file onto main. Only an `http`, `https` or `mailto` link goes to the browser; a link to anything else that is not
-  a file of the project stays text. A message's attachments are links too. Each agent's guide asks it to link a
+  chat or the tasks change, so a link follows its file onto main. In a started project, `http` and
+  `https` links open in the app, in Preview for the project's server or a browser tab for another site.
+  The system handles `mailto`. Other links outside the project stay text. A message's attachments are links too. Each agent's guide asks it to link a
   file it names as `[name](path:line)`.
 - **v1 proposed (UI2)** A click on a file link opens it beside the chat, scrolled to its line, in a preview made
   for its kind. Its header names the path and where it was read from ("main at 1a2b3c4d", or "Product's

@@ -13,6 +13,38 @@ pub enum Status {
 }
 
 impl Status {
+    pub(crate) fn lead_orb(
+        session: &crate::session::Session,
+        project: x100_core::id::ProjectId,
+        header: Option<&x100_client::thread_view::Header>,
+    ) -> gpui::Stateful<gpui::Div> {
+        use x100_core::agent::AgentState;
+        let status = session
+            .project(project, |p, d| {
+                let Some(lead) = p.project().map(|p| p.lead) else {
+                    return Status::Inactive;
+                };
+                let waiting = x100_client::waiting::open(p, d).iter().any(|w| {
+                    w.agent().is_none_or(|a| a == lead)
+                        && session.acknowledgements.needs_attention(project, &w.kind)
+                });
+                let working = p
+                    .agent(lead)
+                    .is_some_and(|a| a.state == AgentState::Working);
+                Status::of(waiting, working)
+            })
+            .unwrap_or(Status::Inactive);
+        let details = header.map_or(["", ""], |h| [h.model.as_str(), h.status.as_str()]);
+        status
+            .orb(
+                "lead-status",
+                &details,
+                format!("lead-status-{}", status.label()),
+                false,
+            )
+            .debug_selector(|| "lead-orb".into())
+    }
+
     pub(crate) fn of(attention: bool, working: bool) -> Self {
         match (attention, working) {
             (true, _) => Self::Stuck,

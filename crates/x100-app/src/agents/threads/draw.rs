@@ -49,15 +49,10 @@ impl ThreadPane {
         )
     }
 
-    fn title(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn title(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let chat = self.host == Host::Chat;
         let key = self.shown_key(cx);
-        let header = key.as_ref().and_then(|key| {
-            let info = self.controller.info(key)?;
-            self.session.read(cx).project(self.project, |p, d| {
-                tv::header(p, d, info, self.controller.view_of(key))
-            })
-        });
+        let header = self.header(cx);
         if !chat && header.is_none() {
             return None;
         }
@@ -79,7 +74,8 @@ impl ThreadPane {
         } else {
             header.as_ref()?.title.clone()
         };
-        let orb = chat.then(|| self.lead_orb(header.as_ref(), cx));
+        let orb =
+            chat.then(|| Status::lead_orb(self.session.read(cx), self.project, header.as_ref()));
         let row = div()
             .debug_selector(|| "thread-header".into())
             .flex_none()
@@ -161,7 +157,7 @@ impl ThreadPane {
                 .w_full()
                 .flex()
                 .flex_col()
-                .child(row)
+                .when(!chat || !crate::shell::compact(window), |d| d.child(row))
                 .children(partial.map(|why| {
                     div()
                         .debug_selector(|| "thread-partial".into())
@@ -173,35 +169,6 @@ impl ThreadPane {
                 }))
                 .into_any_element(),
         )
-    }
-
-    fn lead_orb(&self, header: Option<&tv::Header>, cx: &gpui::App) -> gpui::Stateful<gpui::Div> {
-        use x100_core::agent::AgentState;
-        let lead = self.agent();
-        let session = self.session.read(cx);
-        let status = session
-            .project(self.project, |p, d| {
-                let waiting = x100_client::waiting::open(p, d).iter().any(|w| {
-                    w.agent().is_none_or(|a| a == lead)
-                        && session
-                            .acknowledgements
-                            .needs_attention(self.project, &w.kind)
-                });
-                let working = p
-                    .agent(lead)
-                    .is_some_and(|a| a.state == AgentState::Working);
-                Status::of(waiting, working)
-            })
-            .unwrap_or(Status::Inactive);
-        let details = header.map_or(["", ""], |h| [h.model.as_str(), h.status.as_str()]);
-        status
-            .orb(
-                "lead-status",
-                &details,
-                format!("lead-status-{}", status.label()),
-                false,
-            )
-            .debug_selector(|| "lead-orb".into())
     }
 
     fn crumbs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -982,7 +949,7 @@ impl Render for ThreadPane {
             .flex_col()
             .bg(theme::bg())
             .overflow_hidden()
-            .children(self.title(cx).or_else(|| self.untitled(cx)))
+            .children(self.title(window, cx).or_else(|| self.untitled(cx)))
             .children(
                 self.controller
                     .history_error()

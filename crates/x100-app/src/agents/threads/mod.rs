@@ -793,12 +793,16 @@ impl ThreadPane {
         })
     }
 
-    pub fn title_text(&self, cx: &gpui::App) -> Option<String> {
+    pub(crate) fn header(&self, cx: &gpui::App) -> Option<x100_client::thread_view::Header> {
         let key = self.shown_key(cx)?;
         let info = self.controller.info(&key)?;
         self.session.read(cx).project(self.project, |p, d| {
-            x100_client::thread_view::header(p, d, info, self.controller.view_of(&key)).line()
+            x100_client::thread_view::header(p, d, info, self.controller.view_of(&key))
         })
+    }
+
+    pub fn title_text(&self, cx: &gpui::App) -> Option<String> {
+        self.header(cx).map(|h| h.line())
     }
 
     pub fn delegated_runs(&self) -> Vec<(usize, ThreadKey)> {

@@ -2588,6 +2588,8 @@ need's, and its id is `need:<n>`, numbered in the order the cards were written.
   the rest (**proposed (K6c)**). `needs.open` (`OpenNeeds`) returns a project's open cards, for the MCP's
   `inbox` and `x100 waiting`.
 - *Desktop attention.* The project row and the Lead header use one palette for work, attention and inactivity.
+  The compact Lead button carries the same orb and tooltip in place of a second heading. A native web view
+  hides when its pane is covered by a model or attachment picker and returns when the picker closes.
   An open card or dock item that needs the builder turns the orb yellow even while agents work. The Lead
   header uses the lead's activity and needs that apply to that agent or the whole project. The sidebar orb
   reveals the first open card that needs attention or the dock. A harness alert can be acknowledged in the

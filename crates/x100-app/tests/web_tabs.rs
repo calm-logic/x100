@@ -90,9 +90,7 @@ fn reopen_with(o: &mut Open, events: Vec<(Actor, ProjectEvent)>) {
 
 fn follow(o: &mut Open, n: u128) {
     let post = leak(format!("post-message:{}", MessageId::from_u128(n)));
-    pump_until(&mut o.vcx, "the message is drawn", |vcx| {
-        bounds(vcx, post).is_some()
-    });
+    pump_until(&mut o.vcx, post, |vcx| bounds(vcx, post).is_some());
     let b = bounds(&mut o.vcx, post).unwrap();
     o.vcx.simulate_click(
         point(b.left() + px(6.), b.top() + px(9.)),
@@ -115,12 +113,29 @@ fn compact_lead_opens_a_web_link_in_tabs_and_hides_it_again_on_return() {
     pump(&mut o.vcx);
     click(&mut o.vcx, "pane-lead");
     assert!(bounds(&mut o.vcx, "tab-strip").is_none());
+    assert!(bounds(&mut o.vcx, "lead-orb").is_some());
+    assert!(bounds(&mut o.vcx, "thread-title").is_none());
+    click(&mut o.vcx, "dock-fold");
+    assert!(bounds(&mut o.vcx, "thread-list-chat").unwrap().size.height >= px(80.));
     follow(&mut o, 0x705);
     assert_eq!(o.vcx.opened_url(), None);
     assert_eq!(o.item(), Some(item("one")));
     assert!(bounds(&mut o.vcx, "browser").is_some());
     let placed = place(&mut o);
+    let place_again = placed.clone();
     helper.wait_for_last(&mut o.vcx, 0, "web page appears", placed);
+    click(&mut o.vcx, "pane-projects");
+    helper.wait_for_last(&mut o.vcx, 0, "Projects covers the page", Command::Hide);
+    o.vcx.simulate_keystrokes("ctrl-tab");
+    assert_eq!(o.item(), Some(item("one")));
+    o.vcx.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-w"
+    } else {
+        "ctrl-w"
+    });
+    assert_eq!(o.items(), [item("one")]);
+    click(&mut o.vcx, "pane-tabs");
+    helper.wait_for_last(&mut o.vcx, 0, "Tabs shows it again", place_again);
     click(&mut o.vcx, "pane-lead");
     helper.wait_for_last(&mut o.vcx, 0, "Lead covers the page", Command::Hide);
     follow(&mut o, 0x705);
@@ -252,6 +267,21 @@ fn a_page_follows_the_window_and_hides_under_all_that_covers_it() {
     assert_ne!(first, smaller);
     helper.wait_for_last(&mut o.vcx, 0, "it follows the window", smaller.clone());
 
+    click(&mut o.vcx, "model-picker");
+    assert!(bounds(&mut o.vcx, "model-picker-popover").is_some());
+    helper.wait_for_last(
+        &mut o.vcx,
+        0,
+        "the picker covers the native page",
+        Command::Hide,
+    );
+    click(&mut o.vcx, "composer-input");
+    helper.wait_for_last(
+        &mut o.vcx,
+        0,
+        "closing the picker restores the page",
+        smaller.clone(),
+    );
     let session = session(&o);
     session.update(&mut o.vcx, |s, cx| s.open_settings(cx));
     helper.wait_for_last(&mut o.vcx, 0, "the settings hide it", Command::Hide);

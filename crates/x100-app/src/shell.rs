@@ -38,6 +38,10 @@ const MIN_CHAT_WIDTH: f32 = 220.;
 pub const MIN_MAIN_WIDTH: f32 = 320.;
 const MIN_SPLIT_WIDTH: f32 = theme::SIDEBAR_WIDTH + MIN_CHAT_WIDTH + MIN_MAIN_WIDTH;
 
+pub(crate) fn compact(window: &Window) -> bool {
+    window.viewport_size().width < px(MIN_SPLIT_WIDTH)
+}
+
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Pane {
     Projects,
@@ -265,6 +269,10 @@ impl Shell {
         cx.notify();
     }
 
+    pub(super) fn tabs_visible(&self) -> bool {
+        self.started && (!self.compact || self.pane == Pane::Main)
+    }
+
     pub fn link_project(&self) -> Option<ProjectId> {
         self.selected.filter(|_| self.started)
     }
@@ -401,6 +409,23 @@ impl Shell {
                         .debug_selector(move || id.into())
                         .role(Role::Button)
                         .aria_label(text)
+                        .when_some(
+                            self.selected.filter(|_| target == Pane::Lead),
+                            |d, project| {
+                                let header = self
+                                    .project(project)
+                                    .and_then(|views| views.chat.read(cx).thread())
+                                    .and_then(|thread| thread.read(cx).header(cx));
+                                d.flex().items_center().child(
+                                    crate::status::Status::lead_orb(
+                                        self.session.read(cx),
+                                        project,
+                                        header.as_ref(),
+                                    )
+                                    .size(px(16.)),
+                                )
+                            },
+                        )
                         .track_focus(focus)
                         .when(target == pane, |d| d.bg(theme::selected()))
                         .focus(|s| s.bg(theme::hover()))
@@ -433,7 +458,7 @@ impl Render for Shell {
         let instead = self.says(cx);
         self.started = self.selected_started(cx);
         let width = f32::from(window.viewport_size().width) / crate::zoom::level();
-        let compact = width < MIN_SPLIT_WIDTH;
+        let compact = compact(window);
         let leaving_compact = self.compact && !compact;
         if compact && !self.compact {
             if self.lead_focus.contains_focused(window, cx) {
@@ -511,7 +536,12 @@ impl Render for Shell {
         if drawn.is_none() {
             self.resizing_chat.set(false);
         }
-        crate::web::frame(drawn.is_none(), cx);
+        let picking = show_lead
+            && views.as_ref().is_some_and(|(chat, _)| {
+                let composer = chat.read(cx).composer().read(cx);
+                composer.model_picker().is_some() || composer.picker().is_some()
+            });
+        crate::web::frame(drawn.is_none() || picking, cx);
 
         let body = div().relative().flex_1().min_w_0().h_full().flex();
         let sidebar_width = self.sidebar_width.min(sidebar_limit(width));

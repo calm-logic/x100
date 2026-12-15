@@ -20,7 +20,12 @@ impl MainPanel {
             || session.settings_open()
             || session.choosing_project
             || session.lightbox().is_some();
-        if is_covered {
+        if is_covered
+            || window
+                .root::<crate::shell::Shell>()
+                .flatten()
+                .is_some_and(|shell| !shell.read(cx).tabs_visible())
+        {
             return;
         }
         let typing = event.context_stack.iter().any(crate::input::takes_text);
