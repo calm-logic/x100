@@ -62,6 +62,10 @@ impl Drop for Mac {
     }
 }
 
+fn quoted(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
+}
+
 fn is_alive(pid: &str) -> bool {
     let shown = std::process::Command::new("ps")
         .args(["-o", "stat=", "-p", pid])
@@ -114,6 +118,26 @@ async fn output_reaches_the_sink_while_the_command_runs() {
         .unwrap();
     assert_eq!(outcome, Outcome::Exited(0));
     assert_eq!(text_of(&output.stdout.bytes), "one\ntwo\n");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_command_sees_the_accounts_own_surroundings_and_nothing_of_x100() {
+    let mac = Mac::new().await;
+    let shows = "umask; trap; env | sed 's/=.*//' | sort | tr '\\n' ' '; ls /dev/fd/ | grep -v '^[012]$' | wc -l";
+    let here = std::process::Command::new("env")
+        .args(["-i", "HOME=/", "USER=x"])
+        .arg(format!("PATH={}", std::env::var("PATH").unwrap()))
+        .args([
+            "/bin/sh",
+            "-c",
+            &format!("cd / && /bin/sh -c {}", quoted(shows)),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(
+        stdout_of(&mac.ssh, &mac.target, shows).await,
+        text_of(&here.stdout)
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

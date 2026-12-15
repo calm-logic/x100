@@ -31,13 +31,15 @@ settle_a_holder_that_was_killed() {
   done
 }
 
-umask 077
 begin
+mask=$(umask)
+umask 077
 mkdir -p "$records"
 if ! mkdir "$record"; then
   [ -d "$record" ] && finish already-started
   finish no-record
 fi
+umask "$mask"
 case $directory in
   /*) ;;
   *) directory=./$directory ;;

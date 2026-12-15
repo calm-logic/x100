@@ -114,6 +114,10 @@ impl Server {
             .count()
     }
 
+    pub fn known_hosts(&self) -> String {
+        fs::read_to_string(self.ssh.sockets().join("known_hosts")).unwrap()
+    }
+
     pub fn ran_a_local_command(&self) -> bool {
         self.folder.join("local").exists()
     }

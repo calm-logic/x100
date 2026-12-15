@@ -54,6 +54,7 @@ async fn the_remote_side_is_as_close_to_a_mac_as_linux_gets(server: Server) {
 async fn an_unconfirmed_key_is_refused_and_a_confirmed_one_works(server: Server) {
     let address = server.address("box");
     let offered = server.ssh.scan(&address).await.unwrap();
+    assert!(offered.len() > 1, "{offered:?}");
     let own = server.own_fingerprints();
     for key in &offered {
         assert!(own.contains(&key.fingerprint()), "{key:?}");
@@ -72,6 +73,7 @@ async fn an_unconfirmed_key_is_refused_and_a_confirmed_one_works(server: Server)
         .confirm(&address, &target.host_key)
         .await
         .unwrap();
+    assert_eq!(server.known_hosts().lines().count(), 1);
     assert_eq!(stdout_of(&server.ssh, &target, "echo hi").await, "hi\n");
 }
 

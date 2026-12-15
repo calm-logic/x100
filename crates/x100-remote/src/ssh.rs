@@ -24,6 +24,7 @@ const GRACE: Duration = Duration::from_secs(5);
 const MARGIN: Duration = Duration::from_secs(30);
 const START: Duration = Duration::from_secs(30);
 const ANSWER: Duration = Duration::from_secs(12);
+const LONGEST_RUN: Duration = Duration::from_secs(24 * 60 * 60);
 const ANSWER_KEPT: usize = 256 * 1024;
 const WEEK_IN_WHOLE_DAYS_BEFORE: &str = "6";
 const LONGEST_CONTROL_PATH: usize = 104 - 1 - ".0123456789abcdef".len();
@@ -191,7 +192,7 @@ impl Ssh {
         sink: &mut (dyn FnMut(Chunk<'_>) + Send),
         stop: impl Future<Output = ()> + Send,
     ) -> Result<(Outcome, Output), RunError> {
-        let limit = whole_seconds(run.limit);
+        let limit = whole_seconds(run.limit.min(LONGEST_RUN));
         let script = Script::new(run.operation.as_str())
             .set("command", run.command.as_str())
             .set("directory", run.directory.as_str())

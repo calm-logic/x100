@@ -8,7 +8,21 @@ use x100_remote::standin::Standin;
 use x100_remote::{Address, Outcome, Ssh};
 
 fn awkward() -> impl Strategy<Value = String> {
-    let piece = prop_oneof![
+    let any_text = any::<char>()
+        .prop_filter("no NUL", |c| *c != '\0')
+        .prop_map(String::from);
+    let piece = prop_oneof![known_to_be_awkward(), any_text];
+    proptest::collection::vec(piece, 1..12).prop_map(|pieces| pieces.concat())
+}
+
+fn awkward_name() -> impl Strategy<Value = String> {
+    proptest::collection::vec(known_to_be_awkward(), 1..8)
+        .prop_map(|pieces| pieces.concat().replace('/', "|"))
+        .prop_filter("a name of its own", |name| name != "." && name != "..")
+}
+
+fn known_to_be_awkward() -> impl Strategy<Value = String> {
+    prop_oneof![
         Just("'".to_owned()),
         Just("\"".to_owned()),
         Just("\n".to_owned()),
@@ -21,21 +35,15 @@ fn awkward() -> impl Strategy<Value = String> {
         Just("~".to_owned()),
         Just("%s*?[a]{b,c}".to_owned()),
         Just("\r\t\u{1}\u{1e}\u{7f}".to_owned()),
-        any::<char>()
-            .prop_filter("no NUL", |c| *c != '\0')
-            .prop_map(String::from),
         "[ -~]{1,6}",
-    ];
-    proptest::collection::vec(piece, 1..12).prop_map(|pieces| pieces.concat())
+    ]
 }
 
 proptest! {
     #![proptest_config(ProptestConfig { cases: 48, ..ProptestConfig::default() })]
 
     #[test]
-    fn the_command_and_its_directory_reach_the_shell_exactly(text in awkward(), name in awkward()) {
-        let name: String = name.replace('/', "|").chars().take(60).collect();
-        prop_assume!(name != "." && name != "..");
+    fn the_command_and_its_directory_reach_the_shell_exactly(text in awkward(), name in awkward_name()) {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         runtime.block_on(async {
             let folder = tempfile::tempdir().unwrap();
