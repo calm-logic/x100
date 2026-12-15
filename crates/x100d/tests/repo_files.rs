@@ -243,8 +243,10 @@ async fn two_run_worktrees_for_one_worker_stay_distinct_and_a_swept_run_follows_
         agent: o.lead(),
         run: runs[1],
     };
+    let rejected = o.read(path, wrong_agent).await;
     assert!(
-        matches!(o.read(path, wrong_agent).await, Err(ClientError::Rpc(e)) if e.code == ErrorCode::NotFound)
+        matches!(&rejected, Err(ClientError::Rpc(e)) if e.code == ErrorCode::NotFound),
+        "{rejected:?}"
     );
     o.finish().await;
 }

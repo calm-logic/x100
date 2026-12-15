@@ -812,18 +812,18 @@ mod tests {
         let again = Some(("fold:run-a", 2));
         let later = Some(("work:run-a:next", 1));
         assert!(cache.request(&target, first).is_none());
-        assert_eq!(cache.plan(drop), [target.clone()]);
+        assert_eq!(cache.plan(drop), std::slice::from_ref(&target));
         cache.finish(&target, Some(pixel(10)));
 
         cache.request(&target, again);
         cache.request(&target, first);
-        assert_eq!(cache.plan(drop), [target.clone()]);
+        assert_eq!(cache.plan(drop), std::slice::from_ref(&target));
         cache.request(&target, later);
         assert!(cache.plan(drop).is_empty());
         cache.finish(&target, Some(pixel(20)));
         let before = cache.request(&target, later).unwrap();
         assert_eq!(before.image.as_bytes(0).unwrap(), &[0, 0, 10, 255]);
-        assert_eq!(cache.plan(drop), [target.clone()]);
+        assert_eq!(cache.plan(drop), std::slice::from_ref(&target));
         let replaced = cache.finish(&target, Some(pixel(30))).unwrap();
         assert_eq!(replaced.image.id, before.image.id);
         for read in [first, again, later, None] {
@@ -839,14 +839,14 @@ mod tests {
         let target = shot(1);
         let read = Some(("fold", 1));
         cache.request(&target, read);
-        assert_eq!(cache.plan(drop), [target.clone()]);
+        assert_eq!(cache.plan(drop), std::slice::from_ref(&target));
         cache.finish(&target, None);
         for _ in 0..5 {
             assert!(cache.request(&target, read).is_none());
             assert!(cache.plan(drop).is_empty());
         }
         cache.request(&target, Some(("fold", 2)));
-        assert_eq!(cache.plan(drop), [target.clone()]);
+        assert_eq!(cache.plan(drop), std::slice::from_ref(&target));
         cache.finish(&target, Some(pixel(42)));
         assert!(cache.request(&target, read).is_some());
     }
