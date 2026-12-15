@@ -2031,8 +2031,9 @@ shared thread for evidence recordings, or the file's own thread for non-evidence
   The lightbox uses the original dimensions for zoom and loads the full image only for the selected
   thumbnail. It checks a hash of the bytes against the thumbnail's source before decoding. A changed
   file or a failed fetch leaves the thumbnail on screen with an explanation and a retry button.
-  Reconnecting retries a failed fetch. Leaving a gallery image releases its full image and any cached
-  GIF animation.
+  Retry explicitly reads the current thumbnail and then fetches the matching full image. A reconnect
+  retries only the version already shown. Leaving a gallery image releases its full image, the cached
+  GIF animation and the animation's textures.
 - **Offline HTML preview.** `viewer::html_page` injects a no-network Content-Security-Policy (`reveal::offline_html`),
   writes the page to a temporary file, and loads its `file://` URL in a `web::PageView` (see [Interface](#interface)) with a
   toggle to show source; where no web view helper is available (Linux without WebKitGTK), it shows the source and

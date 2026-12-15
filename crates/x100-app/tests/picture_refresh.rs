@@ -138,6 +138,15 @@ fn sibling_reads_refresh_a_run_image_in_the_open_lightbox_after_a_failed_refresh
     let lb = open_tile(&mut o, &session);
     full_size(&mut o.vcx, &lb, 160., 80.);
     assert!(o.vcx.read(|cx| original.is_asset_cached(cx)));
+    let mut animation = None;
+    pump_until(&mut o.vcx, "the GIF has painted its frames", |vcx| {
+        vcx.update(|window, cx| {
+            animation = original.clone().get_render_image(window, cx);
+            animation
+                .as_ref()
+                .is_some_and(|image| window.has_image_atlas_entry(image))
+        })
+    });
     let first = bounds(&mut o.vcx, TILE).unwrap().size;
     assert!(first.width > first.height);
 
@@ -155,6 +164,10 @@ fn sibling_reads_refresh_a_run_image_in_the_open_lightbox_after_a_failed_refresh
     assert!(!o.vcx.read(|cx| session.read(cx).thumbnail_failed(&target)));
     assert!(!o.vcx.read(|cx| original.is_asset_cached(cx)));
     assert!(o.vcx.read(|cx| replacement.is_asset_cached(cx)));
+    assert!(
+        !o.vcx
+            .update(|window, _| window.has_image_atlas_entry(animation.as_ref().unwrap()))
+    );
     let last = bounds(&mut o.vcx, TILE).unwrap().size;
     assert!(last.height > last.width);
     assert_eq!(
@@ -187,8 +200,20 @@ fn a_replaced_file_cannot_silently_replace_the_clicked_image_and_the_retry_works
         o.vcx.read(|cx| lb.read(cx).frame().unwrap().image),
         size(800., 400.)
     );
+    click(&mut o.vcx, "lightbox-retry");
+    full_size(&mut o.vcx, &lb, 400., 800.);
+    assert!(bounds(&mut o.vcx, "lightbox-retry").is_none());
+    press(&mut o.vcx, "escape");
+    let tile = bounds(&mut o.vcx, TILE).unwrap();
+    assert!(tile.size.height > tile.size.width);
     png(&path, 800, 400);
     commit_files(&dir, &[], "Restore the first screenshot");
+    let lb = open_tile(&mut o, &session);
+    pump_until(
+        &mut o.vcx,
+        "the earlier version also requires retry",
+        |vcx| bounds(vcx, "lightbox-retry").is_some(),
+    );
     click(&mut o.vcx, "lightbox-retry");
     full_size(&mut o.vcx, &lb, 800., 400.);
     assert!(bounds(&mut o.vcx, "lightbox-retry").is_none());

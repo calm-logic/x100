@@ -156,7 +156,7 @@ enum Media {
 enum Full {
     Idle,
     Loading,
-    Ready(Picture),
+    Ready(Picture, Option<std::sync::Arc<gpui::RenderImage>>),
     Failed(String),
 }
 
@@ -529,8 +529,11 @@ impl Lightbox {
 
     fn release_full(&mut self, cx: &mut App) {
         self._load = None;
-        if let Full::Ready(full) = std::mem::replace(&mut self.full, Full::Idle) {
+        if let Full::Ready(full, animation) = std::mem::replace(&mut self.full, Full::Idle) {
             cx.defer(move |cx| {
+                if let Some(image) = animation {
+                    cx.drop_image(image, None);
+                }
                 if let Some(gif) = full.animated {
                     gif.remove_asset(cx);
                 }
@@ -559,12 +562,44 @@ impl Lightbox {
             .await;
             let _ = this.update(cx, |lb, cx| {
                 lb.full = match loaded {
-                    Ok(picture) => Full::Ready(picture),
+                    Ok(picture) => Full::Ready(picture, None),
                     Err(message) => Full::Failed(message),
                 };
                 cx.notify();
             });
         }));
+    }
+
+    fn retry(&mut self, cx: &mut Context<Self>) {
+        let Media::Pictures { items, at, .. } = &self.media else {
+            return;
+        };
+        let Some((target, _)) = items[*at].source.clone() else {
+            return;
+        };
+        self.full = Full::Loading;
+        let client = self.session.read(cx).client().clone();
+        self._load = Some(cx.spawn(async move |this, cx| {
+            let loaded = picture::load(
+                client,
+                target.clone(),
+                Resolution::Thumbnail,
+                cx.background_executor().clone(),
+            )
+            .await;
+            let _ = this.update(cx, |lb, cx| {
+                match loaded {
+                    Ok(thumbnail) => {
+                        lb.session
+                            .update(cx, |s, cx| s.replace_thumbnail(&target, &thumbnail, cx));
+                        lb.refresh(thumbnail, cx);
+                    }
+                    Err(message) => lb.full = Full::Failed(message),
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
     }
 
     pub(crate) fn refresh(&mut self, thumbnail: Picture, cx: &mut Context<Self>) {
@@ -582,7 +617,7 @@ impl Lightbox {
         };
         let changed = items[index].source != thumbnail.source;
         items[index] = thumbnail;
-        if *at == index && (changed || matches!(self.full, Full::Failed(_))) {
+        if *at == index && (changed || !matches!(self.full, Full::Ready(..))) {
             self.load_current(cx);
             cx.notify();
         }
@@ -1128,9 +1163,19 @@ impl Render for Lightbox {
                 let at = *at;
                 let kind = *kind;
                 let absolute = absolute.clone();
-                let picture = match &self.full {
-                    Full::Ready(full) => full,
-                    _ => &items[at],
+                let (picture, animated) = match &mut self.full {
+                    Full::Ready(full, animation) => {
+                        if animation.is_none()
+                            && let Some(gif) = &full.animated
+                        {
+                            *animation = gif.clone().use_render_image(window, cx);
+                        }
+                        (&*full, animation.clone().map(gpui::ImageSource::from))
+                    }
+                    _ => (
+                        &items[at],
+                        items[at].animated.clone().map(gpui::ImageSource::from),
+                    ),
                 };
                 let image = size(picture.width as f32, picture.height as f32);
                 let frame = match self.frame {
@@ -1161,7 +1206,7 @@ impl Render for Lightbox {
                         format!("{} \u{d7} {}", picture.width, picture.height)
                     }
                 });
-                let media_el = match &picture.animated {
+                let media_el = match animated {
                     Some(gif) => div()
                         .size_full()
                         .relative()
@@ -1173,7 +1218,7 @@ impl Render for Lightbox {
                                 .object_fit(ObjectFit::Fill),
                         )
                         .child(
-                            img(gif.clone())
+                            img(gif)
                                 .id(("lightbox-gif", at))
                                 .absolute()
                                 .inset_0()
@@ -1232,8 +1277,7 @@ impl Render for Lightbox {
                                         .text_color(theme::text())
                                         .child(format!("{message}  Retry"))
                                         .on_click(cx.listener(|lb, _, _, cx| {
-                                            lb.load_current(cx);
-                                            cx.notify();
+                                            lb.retry(cx);
                                         })),
                                 )),
                         )

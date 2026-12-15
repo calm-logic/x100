@@ -679,6 +679,30 @@ impl Session {
         self.pictures.request(target, read)
     }
 
+    pub(crate) fn replace_thumbnail(
+        &mut self,
+        target: &FileTarget,
+        picture: &Picture,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(entry) = self
+            .pictures
+            .entries
+            .iter_mut()
+            .find(|e| &e.target == target)
+        else {
+            return;
+        };
+        if entry.loading || entry.pending {
+            return;
+        }
+        entry.failed = false;
+        if let Some(old) = entry.picture.replace(picture.clone()) {
+            cx.drop_image(old.image, None);
+        }
+        cx.emit(SessionEvent::Preview);
+    }
+
     fn load_thumbnails(&mut self, cx: &mut Context<Self>) {
         for target in self.pictures.plan(|p| cx.drop_image(p.image, None)) {
             let client = self.client.clone();
