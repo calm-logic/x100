@@ -306,7 +306,8 @@ impl Render for RunView {
         });
         let composer = match (lead, task) {
             (Some(true), Some(_)) => Some("Comment on task"),
-            (Some(false), _) => Some("Send"),
+            (Some(false), _) if task_target.is_some() => Some("Comment on this run's task"),
+            (Some(false), _) => Some("Send to agent"),
             _ => None,
         };
         div()

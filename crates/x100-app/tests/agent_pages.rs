@@ -368,10 +368,16 @@ fn a_workers_page_is_its_header_over_its_thread_with_its_task_linked_and_sends_t
     team.update(&mut o.vcx, |t, cx| t.open_agent(lead, cx));
     pump(&mut o.vcx);
     assert!(bounds(&mut o.vcx, "message-target").is_none());
-    icon_with_tip(&mut o.vcx, "thread-send", "Send to agent");
+    assert!(bounds(&mut o.vcx, "thread-send").is_none());
+    icon_with_tip(
+        &mut o.vcx,
+        "focus-lead-composer",
+        "Focus the Lead chat composer",
+    );
     team.update(&mut o.vcx, |t, cx| t.open_agent(agent, cx));
     pump(&mut o.vcx);
 
+    icon_with_tip(&mut o.vcx, "thread-send", "Send to agent");
     type_and_send(&mut o, "Check the new copy.");
     let want = "Check the new copy.";
     let (client, project) = (o.client.clone(), o.project);
@@ -414,7 +420,7 @@ fn a_workers_page_is_its_header_over_its_thread_with_its_task_linked_and_sends_t
     );
 
     click(&mut o.vcx, "message-target");
-    icon_with_tip(&mut o.vcx, "thread-send", "Send to current task");
+    icon_with_tip(&mut o.vcx, "thread-send", "Comment on this run's task");
     type_and_send(&mut o, "Is the audience named?");
     o.follow(tabs::Open::Task(task));
     let thread = o.view::<ThreadView>();
