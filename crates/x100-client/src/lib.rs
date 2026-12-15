@@ -11,6 +11,7 @@ pub mod capacity;
 pub mod chrome;
 pub mod daemon_settings;
 pub mod file_links;
+pub mod found_files;
 pub mod link;
 pub mod loglines;
 pub mod output_log;

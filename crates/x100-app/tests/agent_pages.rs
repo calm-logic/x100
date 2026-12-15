@@ -611,6 +611,62 @@ fn chat_task_and_agent_threads_are_drawn_by_one_list_of_message_blocks() {
 }
 
 #[test]
+fn a_path_in_a_tasks_comment_becomes_a_link_when_its_file_lands() {
+    let mut o = settled();
+    let (_, task) = product(&o);
+    let main = o.main();
+    main.update(&mut o.vcx, |m, cx| m.open_task(task, cx));
+    pump_until(&mut o.vcx, "the task's thread is drawn", |vcx| {
+        bounds(vcx, "thread-list-task").is_some()
+    });
+    let on = x100_core::comment::Target::Task(task);
+    let path = "src/later.rs";
+    let project = o.project;
+    o.run
+        .rt
+        .block_on(o.client.request(x100_proto::PauseProject { project }))
+        .unwrap();
+    o.run
+        .rt
+        .block_on(o.client.comment(project, on, path, None))
+        .unwrap();
+    for _ in 0..20 {
+        pump(&mut o.vcx);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let click = |o: &mut Open| {
+        let at = bounds(&mut o.vcx, "thread-message").expect("the comment is drawn");
+        for down in (8..at.size.height.as_f32() as u32).step_by(8) {
+            o.vcx.simulate_click(
+                gpui::point(at.left() + gpui::px(16.), at.top() + gpui::px(down as f32)),
+                gpui::Modifiers::none(),
+            );
+            pump(&mut o.vcx);
+        }
+        o.stack()
+    };
+    assert!(click(&mut o).is_empty(), "it is not there yet");
+
+    let dir = o.run.rt.block_on(code_dir(&o.client, o.project));
+    commit_files(&dir, &[(path, "fn later() {}\n")], "It lands");
+    o.run
+        .rt
+        .block_on(o.client.send_chat(o.project, "It landed.", vec![], None))
+        .unwrap();
+    for _ in 0..200 {
+        if !click(&mut o).is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    assert!(
+        matches!(o.stack().as_slice(), [Entry::File(_)]),
+        "{:?}",
+        o.stack()
+    );
+}
+
+#[test]
 fn a_message_aimed_at_a_task_the_agent_left_is_steering_not_lost() {
     let mut o = settled();
     let (agent, task) = product(&o);
@@ -686,4 +742,20 @@ fn a_task_row_opens_its_runs_thread_in_the_agents_tab_beside_the_tree() {
         "the tree stays beside it"
     );
     assert!(bounds(&mut o.vcx, leak(format!("run-{}", key.run))).is_some());
+
+    let pane = o.vcx.read(|cx| agents.read(cx).pane()).unwrap();
+    for lines in [-5., 5., -50.] {
+        let at = bounds(&mut o.vcx, "thread-list-agent").unwrap().center();
+        o.vcx.simulate_event(gpui::ScrollEvent {
+            position: at,
+            delta: gpui::ScrollDelta::Lines(gpui::point(0., lines)),
+            ..Default::default()
+        });
+        pump(&mut o.vcx);
+        assert_eq!(
+            o.vcx.read(|cx| pane.read(cx).shown_key(cx)),
+            Some(key.clone()),
+            "a scroll of {lines} lines keeps the opened run"
+        );
+    }
 }

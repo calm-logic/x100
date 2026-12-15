@@ -15,6 +15,14 @@ pub struct FileLink {
 
 const SCHEMES: [&str; 4] = ["http:", "https:", "mailto:", "ftp:"];
 
+pub fn is_web(target: &str) -> bool {
+    target.split_once(':').is_some_and(|(scheme, _)| {
+        ["http", "https", "mailto"]
+            .iter()
+            .any(|s| scheme.eq_ignore_ascii_case(s))
+    })
+}
+
 pub fn target(text: &str) -> Option<FileLink> {
     let text = text.trim();
     let text = text.strip_prefix("file://").unwrap_or(text);
@@ -152,6 +160,24 @@ mod tests {
         assert_eq!(target("https://x100.dev/a.md"), None);
         assert_eq!(target("mailto:ada@x.dev"), None);
         assert_eq!(target(""), None);
+    }
+
+    #[test]
+    fn only_web_and_mail_addresses_are_for_the_browser() {
+        for web in ["https://x100.dev", "HTTP://x100.dev", "mailto:ada@x.dev"] {
+            assert!(is_web(web), "{web}");
+        }
+        for not in [
+            "specs/a.md:1",
+            "calc.exe",
+            "C:/x.exe",
+            "file:///C:/x.exe",
+            "//host/x.exe",
+            "ms-settings:",
+            "",
+        ] {
+            assert!(!is_web(not), "{not}");
+        }
     }
 
     #[test]

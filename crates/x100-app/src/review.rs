@@ -68,7 +68,7 @@ impl ReviewView {
                     this.refresh(cx)
                 }
                 SessionEvent::Changed(Change::Reset) => this.refresh(cx),
-                SessionEvent::FilesFound => {
+                SessionEvent::FilesMoved(moved) if moved.reaches(this.project) => {
                     this.parsed.clear();
                     cx.notify();
                 }
