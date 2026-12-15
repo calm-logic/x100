@@ -141,6 +141,10 @@ pub enum ProjectEvent {
     MergeRemade(Remade),
     MessageSent(Message),
     ChatPickSet(Option<crate::message::ChatPick>),
+    AgentPickSet {
+        agent: AgentId,
+        pick: Option<crate::message::ChatPick>,
+    },
     JobScheduled(Job<ProjectJob>),
     Job {
         job: JobId,

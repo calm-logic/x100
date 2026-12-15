@@ -820,14 +820,14 @@ project, so a run can be held to one model.
 - **The builder's pick in the chat**, which the project lead runs on. The builder sends a message with a model, an
   effort or both picked, and the project keeps the pick (`ProjectEvent::ChatPickSet`, the builder's only, read by
   every client from `Project::chat_pick`) for every later turn of the project lead until the builder picks again or
-  picks Auto. A message sent with no pick leaves it as it is. It is the only pin. A warm project lead connection on another
+  picks Auto. A message sent with no pick leaves it as it is. A warm project lead connection on another
   model is retired (`Unfit::NotPicked`), and one mid-task hands off (`PlannedReason::Picked`). Switching to Auto
   retires nothing: the warm connection on the picked model keeps the project lead's turns until its warm period ends, and
   only the project lead's next new lease is the router's.
 - **Subagents fixed to the pick.** The pick's `fix_subagents` (serde default off, so a pick stored before it
   reads as off; dropped by `ChatPick::normalized` when the pick has no model) holds every other agent to the pick's model. `x100_router::pick_for(project, agent, purpose)` is the one place that says
   what the pick holds a turn to: the whole pick for the project lead's work, the model alone (`Pick::fixed`) for anyone
-  else while the flag is on, nothing otherwise. The orchestrator's turns, the warm-connection checks
+  else while the flag is on, otherwise the recipient's own pick if present. The orchestrator's turns, the warm-connection checks
   (`upkeep`, `hand_off`) and triage all ask it. A fixed turn skips the task's list and its tier, as the project lead's
   pick does, and is recorded as `Chosen::Fixed`. Each agent keeps its own effort, since its task's
   effort is what its delegator set for the work, and the decision model's advice holds where the model offers
@@ -839,6 +839,14 @@ project, so a run can be held to one model.
   project lead's picked effort. A picked model no allowed harness on the machine offers leaves no candidate, and the
   turn waits with `Incompatible::PickNotOffered(model)`, a reason for the builder, rather than run on another
   model. A warm connection on another model is retired, or handed off mid-task, as the project lead's is.
+- **An agent's own pick.** A builder's `agents.steer` can set or clear a model and effort for its recipient
+  (`ProjectEvent::AgentPickSet`, read through `ProjectState::agent_pick`). The writer checks the pick and
+  appends its change, the message and its delivery together. An omitted pick preserves it and an empty pick
+  clears it. The project lead's pick and Fix subagents can only be set through `chat.send`. While Fix subagents
+  or a task's model list governs the work, the saved local pick stays dormant and a new nonempty pick is refused.
+  An allowed installed harness must offer the requested model and effort together within the project's range
+  and meeting the task's minimum. A running turn keeps its lease. The next route or handoff checks the
+  constraints again, without the lead's effort exception. If the pick no longer fits, the turn waits.
 - **A task's list of models.** A delegator hands a task on with `delegate` `models`, an ordered list of model and
   effort pairs, one per harness it wants used, each optionally naming the harness (the account). The list is
   checked against what the allowed harnesses offer, at the efforts they offer and inside the project's range,

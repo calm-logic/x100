@@ -519,4 +519,6 @@ pub struct SteerAgent {
     pub body: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<FileId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pick: Option<x100_core::message::ChatPick>,
 }

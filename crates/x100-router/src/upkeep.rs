@@ -4,7 +4,7 @@ use x100_core::capacity::Account;
 use x100_core::fold::{DaemonState, LeaseRecord, ProjectState};
 use x100_core::money::Percent;
 use x100_core::run::Lease;
-use x100_core::run::{LeaseGrant, PlannedReason, RetireReason};
+use x100_core::run::{LeaseGrant, PlannedReason, RetireReason, RunPurpose};
 use x100_core::task::TaskState;
 use x100_core::time::Timestamp;
 
@@ -97,14 +97,19 @@ pub fn hand_off(world: &World, lease: Lease) -> Option<PlannedReason> {
     let (d, run) = (&rec.grant, &rec.run);
     let project = world.project.project()?;
     let range = project.settings.effort;
-    let needs = crate::rules::needs(world.project, run.agent, range);
-    let mut ask = Ask::new(*world, project, range, needs, Percent::ALL);
     let pick = pick_for(world.project, run.agent, run.purpose);
-    ask.effort = pick.effort.or_else(|| {
-        let model = pick.model.as_ref()?;
-        crate::rules::picked_model_effort(world, model, range, needs)
-    });
-    ask.model = pick.model;
+    let assignment = run
+        .task
+        .and_then(|id| world.project.task(id))
+        .or_else(|| world.project.current_task(run.agent))
+        .and_then(|t| t.state.assignment());
+    let needs = crate::rules::minimum_effort(assignment, range);
+    let mut ask = Ask::new(*world, project, range, needs, Percent::ALL);
+    let listed =
+        run.purpose != RunPurpose::Review && assignment.is_some_and(|a| !a.models.is_empty());
+    if ask.apply_pick(run.agent, &pick, listed, None).is_err() {
+        return Some(PlannedReason::EffortChanged);
+    }
     let c = Candidate {
         harness: d.harness,
         model: &d.model,

@@ -431,11 +431,24 @@ impl Client {
         body: String,
         attachments: Vec<FileId>,
     ) -> Result<(), ClientError> {
+        self.steer_with(project, agent, body, attachments, None)
+            .await
+    }
+
+    pub async fn steer_with(
+        &self,
+        project: ProjectId,
+        agent: x100_core::id::AgentId,
+        body: String,
+        attachments: Vec<FileId>,
+        pick: Option<x100_core::message::ChatPick>,
+    ) -> Result<(), ClientError> {
         self.request(x100_proto::SteerAgent {
             project,
             agent,
             body,
             attachments,
+            pick,
         })
         .await?;
         Ok(())
