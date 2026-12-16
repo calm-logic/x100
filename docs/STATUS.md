@@ -15,7 +15,16 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   passed. In Xvfb, a sample wait showed its fields, progress and deadline without JSON. The
   X11 cursor changed from a text cursor to a hand over both the icon and label, and clicking
   the icon opened the correct task. This check used a temporary DMZ cursor theme. The base
-  virtual display had no cursor theme. Windows and macOS are unverified for this change.
+  virtual display had no cursor theme.
+  The workspace run checked 2,507 passes and 14 failures, with no prerequisite skips. The 14
+  passed on targeted reruns. The composer tests now use the resize handle and Attach button.
+  The terminal test counts the whole group. The daemon method list includes `chat.edit`.
+  Test agents with outstanding children used to rely on exhausting repeated nudges to finish.
+  The reuse scripts now name the parent explicitly and check that premature completion is refused
+  while the parent yields. The deadline and capacity scenarios explicitly report failure for
+  incomplete work. Documentation tests passed. All seven stored scenarios were regenerated at
+  `dfbbafcd3` and passed replay, including the conversation edit. Windows and macOS are unverified
+  for this change.
 
 - **Desktop menus and tab history (2026-12-16).** Clicking the same Tasks header, view button,
   filter icon or filter pill again dismisses its menu. Closing the active tab returns to the most
