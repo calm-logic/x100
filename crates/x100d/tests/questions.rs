@@ -229,6 +229,9 @@ context_window = 200000
 efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 [[turn]]
+when = { input_contains = "Blue" }
+steps = [{ text = "Recorded." }]
+[[turn]]
 when = { input_contains = "Plan delivery" }
 steps = [{call = { ask = { text = "When should it ship?", header = "Shipping", options = [{label = "Today", description = "Now"}, {label = "Later", description = "Tomorrow"}] } }}]
 [[turn]]
