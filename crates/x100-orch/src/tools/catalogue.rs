@@ -15,6 +15,7 @@ pub(crate) enum Tool {
     CancelJob,
     Task,
     Ask,
+    StartThread,
     Comment,
     ReadFile,
     AddFile,
@@ -63,7 +64,7 @@ pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now.
      asked for a deploy, call `deploy` now, before you stop.";
 
 impl Tool {
-    pub const ALL: [Tool; 41] = [
+    pub const ALL: [Tool; 42] = [
         Tool::Delegate,
         Tool::Review,
         Tool::CannotSee,
@@ -75,6 +76,7 @@ impl Tool {
         Tool::CancelJob,
         Tool::Task,
         Tool::Ask,
+        Tool::StartThread,
         Tool::Comment,
         Tool::ReadFile,
         Tool::AddFile,
@@ -120,6 +122,7 @@ impl Tool {
             ToolCall::CancelJob { .. } => Tool::CancelJob,
             ToolCall::Task(_) => Tool::Task,
             ToolCall::Ask { .. } => Tool::Ask,
+            ToolCall::StartThread { .. } => Tool::StartThread,
             ToolCall::Comment { .. } => Tool::Comment,
             ToolCall::ReadFile { .. } => Tool::ReadFile,
             ToolCall::AddFile { .. } => Tool::AddFile,
@@ -170,6 +173,7 @@ impl Tool {
             Tool::CancelJob => "cancel_job",
             Tool::Task => "task",
             Tool::Ask => "ask",
+            Tool::StartThread => "start_thread",
             Tool::Comment => "comment",
             Tool::ReadFile => "read_file",
             Tool::AddFile => "add_file",
@@ -449,6 +453,12 @@ impl Tool {
                  one first. One decision per card. The answer reaches your inbox: `wait` for it. \
                  Returns the question's message id."
             }
+            Tool::StartThread => {
+                "Open a new top-level conversation with the builder in the project chat. Only \
+                 use it for a distinct subject that needs its own conversation. Keep replies and \
+                 progress in the existing thread. The builder sees your name and message. No \
+                 agent is woken and no task or question is closed. Returns the thread id."
+            }
             Tool::Comment => {
                 "Comment on a task (`tsk_...`) or a file (`fil_...`; an evidence file shares its \
                  task's thread), with optional file attachments. It changes nothing about the \
@@ -698,7 +708,7 @@ mod tests {
 
     #[test]
     fn a_work_run_the_lead_and_a_review_run_are_listed_exactly_their_tools() {
-        const WORK: [&str; 29] = [
+        const WORK: [&str; 30] = [
             "delegate",
             "read_merge_request",
             "report",
@@ -707,6 +717,7 @@ mod tests {
             "schedule",
             "cancel_job",
             "task",
+            "start_thread",
             "comment",
             "read_file",
             "add_file",

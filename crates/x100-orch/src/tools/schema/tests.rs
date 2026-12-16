@@ -349,6 +349,10 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 })
                 .to_vec(),
         }],
+        Tool::StartThread => vec![ToolCall::StartThread {
+            title: "Launch timing".into(),
+            body: "The venue changed its opening date.".into(),
+        }],
         Tool::Comment => vec![
             ToolCall::Comment {
                 on: x100_core::comment::Target::Task(task),

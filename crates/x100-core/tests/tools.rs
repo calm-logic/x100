@@ -133,6 +133,10 @@ fn every_tool_call_round_trips_inside_an_action() {
                 recommended: true,
             }],
         },
+        ToolCall::StartThread {
+            title: "Launch timing".into(),
+            body: "The venue changed its opening date.".into(),
+        },
         ToolCall::Comment {
             on: x100_core::comment::Target::File(FileId::from_u128(2)),
             text: "Replaced the screenshot.".into(),

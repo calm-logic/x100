@@ -59,6 +59,7 @@ pub fn rule(
         T::RemoteRun(_) => &rule::REMOTE_UNBOUND,
         T::RemoteStop { .. } => &rule::REMOTE_STOP,
         T::ClassifyBatch { .. } => &rule::CLASSIFY_BATCH,
+        T::StartThread { .. } => &rule::START_THREAD,
         T::ListIntegrations {} => &rule::LIST_INTEGRATIONS,
         T::RecordEvidence { .. } => &rule::RECORD_EVIDENCE,
         T::RequestAccess { .. } => &rule::REQUEST_ACCESS,

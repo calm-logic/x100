@@ -125,6 +125,13 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
             "tool.routine",
         ),
         (
+            ToolCall::StartThread {
+                title: "Launch timing".into(),
+                body: "The venue changed its opening date.".into(),
+            },
+            "tool.start_thread",
+        ),
+        (
             ToolCall::Comment {
                 on: x100_core::comment::Target::Task(t),
                 text: "Done.".into(),
@@ -436,6 +443,7 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::RemoteRun(_) => 44,
         ToolCall::RemoteStatus { .. } => 45,
         ToolCall::RemoteStop { .. } => 46,
+        ToolCall::StartThread { .. } => 47,
     }
 }
 
@@ -447,7 +455,7 @@ fn every_tool_variant_has_a_rule() {
     seen.sort_unstable();
     assert_eq!(
         seen,
-        (0..47).collect::<Vec<_>>(),
+        (0..48).collect::<Vec<_>>(),
         "a case per variant and kind of proposal"
     );
     for (call, expected) in calls {

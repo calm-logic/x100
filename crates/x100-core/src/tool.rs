@@ -97,6 +97,10 @@ pub enum ToolCall {
         header: String,
         options: Vec<crate::message::Choice>,
     },
+    StartThread {
+        title: String,
+        body: String,
+    },
     Comment {
         on: comment::Target,
         text: String,

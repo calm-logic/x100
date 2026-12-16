@@ -66,6 +66,9 @@ fn tool(n: &Names, call: &ToolCall) -> String {
         }
         ToolCall::Task(TaskOp::Cancel { task, .. }) => format!("cancel {}", n.task(*task)),
         ToolCall::Ask { .. } => "ask you to decide".into(),
+        ToolCall::StartThread { title, .. } => {
+            format!("start a chat thread about {}", quote(title))
+        }
         ToolCall::Comment { on, .. } => match on {
             Target::Task(t) => format!("comment on {}", n.task(*t)),
             Target::File(f) => format!("comment on {}", n.file(*f)),

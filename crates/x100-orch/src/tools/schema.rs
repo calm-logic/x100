@@ -214,6 +214,29 @@ pub(crate) fn schema(tool: Tool) -> Value {
             ],
             &[],
         ),
+        Tool::StartThread => object(
+            &[
+                (
+                    "title",
+                    json!({
+                        "type": "string",
+                        "description": "A short, single-line title for the new subject.",
+                        "minLength": 1,
+                        "maxLength": super::talk::MAX_THREAD_TITLE,
+                        "pattern": r"^[^\u0000-\u001f\u007f-\u009f\u2028\u2029]+$",
+                    }),
+                ),
+                (
+                    "body",
+                    json!({
+                        "type": "string",
+                        "description": "The opening message to the builder, without the title or your name.",
+                        "pattern": r"\S",
+                    }),
+                ),
+            ],
+            &[],
+        ),
         Tool::Comment => object(
             &[
                 (

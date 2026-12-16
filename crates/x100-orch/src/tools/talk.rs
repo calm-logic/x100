@@ -16,6 +16,54 @@ use super::{At, Plan, Refusal, STOP_HERE, observe, who};
 use crate::ids::new_id;
 use crate::settle::deliver;
 
+pub(super) const MAX_THREAD_TITLE: usize = 120;
+
+pub(super) fn start_thread(at: &At, title: &str, body: &str) -> Result<Plan, Refusal> {
+    let agent = at.id();
+    if at.state.reflecting_now(agent) || at.state.action(at.ctx.action).is_some_and(|a| a.reflects)
+    {
+        return Err("a private reflection cannot start a conversation with the builder".into());
+    }
+    let conversations = at.state.conversations();
+    if conversations.is_empty() {
+        return Err("the builder must start the project chat first".into());
+    }
+    if title.trim().is_empty()
+        || title.chars().count() > MAX_THREAD_TITLE
+        || title.contains(char::is_control)
+        || title.contains(['\u{2028}', '\u{2029}'])
+    {
+        return Err(format!(
+            "a thread title needs one line of 1 to {MAX_THREAD_TITLE} characters"
+        ));
+    }
+    if body.trim().is_empty() {
+        return Err("a thread needs a nonempty opening message in `body`".into());
+    }
+    let title = title.trim();
+    let subject = title.to_lowercase();
+    if conversations
+        .iter()
+        .any(|c| c.title.to_lowercase() == subject)
+    {
+        return Err(
+            "a conversation with that title already exists. Keep replies in its thread".into(),
+        );
+    }
+    let from = who(at.state, Party::Agent(agent));
+    let id = new_id(at.ctx.clock, MessageId::new);
+    let mut message = Message::new(
+        id,
+        Route::DaemonToBuilder,
+        format!("{title}\nFrom {from}\n\n{body}"),
+    );
+    message.thread = Some(id);
+    Ok(Plan {
+        events: vec![(Actor::Agent(agent), ProjectEvent::MessageSent(message))],
+        ..Plan::default()
+    })
+}
+
 pub(super) fn ask(at: &At, text: &str, header: &str, options: &[Choice]) -> Result<Plan, Refusal> {
     if text.trim().is_empty() {
         return Err("a question needs some text".into());

@@ -219,6 +219,7 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             header,
             options,
         } => talk::ask(&at, text, header, options),
+        ToolCall::StartThread { title, body } => talk::start_thread(&at, title, body),
         ToolCall::Comment {
             on,
             text,
@@ -613,6 +614,12 @@ fn task(at: &At, op: &TaskOp) -> Result<Plan, Refusal> {
 }
 
 pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
+    let message = || {
+        events.iter().find_map(|e| match e {
+            ProjectEvent::MessageSent(m) => Some(m.id),
+            _ => None,
+        })
+    };
     let task = || {
         events.iter().find_map(|e| match e {
             ProjectEvent::TaskOpened { task, .. } => Some(task.id),
@@ -690,12 +697,8 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
                 .collect();
             json!({ "cancelled": cancelled })
         }
-        ToolCall::Ask { .. } | ToolCall::Message { .. } => json!({
-            "message": events.iter().find_map(|e| match e {
-                ProjectEvent::MessageSent(m) => Some(m.id),
-                _ => None,
-            })
-        }),
+        ToolCall::StartThread { .. } => json!({ "thread": message() }),
+        ToolCall::Ask { .. } | ToolCall::Message { .. } => json!({ "message": message() }),
         ToolCall::Comment { .. } => json!({
             "comment": events.iter().find_map(|e| match e {
                 ProjectEvent::Commented(c) => Some(c.id),

@@ -83,6 +83,13 @@ table! {
         Low,
         "Changes the project's own records and nothing outside it.",
     );
+    START_THREAD = row(
+        "tool.start_thread",
+        "start_thread, a new conversation in the project chat",
+        Other,
+        Medium,
+        "Opens a separate conversation with you and posts the agent's message there.",
+    );
     ENV_HTTP_UNBOUND = row(
         "tool.environment_http_unbound",
         "Environment HTTP outside the bound operation path",

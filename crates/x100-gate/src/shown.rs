@@ -227,6 +227,12 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
             format!("Cancel {}: {}", title(state, *task), shorten(reason, 120))
         }
         T::Ask { text, .. } => format!("Ask the builder: {}", shorten(text, 200)),
+        T::StartThread { title, body } => {
+            format!(
+                "Start a new chat thread \"{title}\"\n{}",
+                shorten(body, 200)
+            )
+        }
         T::Comment { on, text, .. } => {
             let on = match on {
                 x100_core::comment::Target::Task(t) => title(state, *t),
