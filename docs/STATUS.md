@@ -5,9 +5,29 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
-- **Project conversations (2026-12-15).** The lead routes questions and answers by conversation
-  within a shared project. Desktop, terminal, command line, MCP and agent-created openings are
-  being checked together, including restart and cross-conversation replies.
+- **Project conversations (2026-12-15).** The first message starts the first conversation. The
+  sidebar lists later conversations under the same project. Agents can open one through the
+  Medium-risk `start_thread` tool. The lead handles one conversation per turn, with one task board
+  and approval queue for the project. The terminal, command line and MCP clients can select a
+  conversation too. The seven stored-log fixtures were regenerated and passed the round trip.
+  - At c660ee64d on WSL2 the locked workspace build, all 2,502 tests selected by the default
+    profile, doc tests, workspace Clippy with warnings denied and formatting passed. The runner
+    listed 40 tests outside this run. The separate benchmark run passed all 15 scenarios, and
+    all 28 selected tests against a temporary local SSH server passed. No prerequisites were
+    skipped. The desktop changes were not verified on macOS or Windows.
+  - The first combined test run caught five failures when the lead held only a reflection. Its
+    ID now stays available to that conversation for reporting and waiting, and unanswered messages
+    still get reminders. All 323 selected orchestration tests passed after the fix.
+  - On WSL2 under Xvfb, a private daemon and a scripted lead drove the
+    [desktop walkthrough](../crates/x100-app/screenshots/project-chats.gif). It shows the name input,
+    agent and builder conversations, the folder picker, Git history and a commit. Closing the last
+    tab expands chat and keeps the project controls in its header. The 125 focused checks passed,
+    including submodules, nested renames, withheld files, worktree selection and restored projects.
+  - The app opens directly and focuses the composer. In five launches per development build with the
+    daemon already running, the median time to a project window fell from 1,220 ms at a374fa2b3 to
+    440 ms at c660ee64d. The median time to see the first message in the daemon's chat fell from
+    1,570 to 900 ms. This includes synthetic typing, Enter and the CLI read. Measured with
+    `crates/x100-app/screenshots/measure-startup.sh` on a 1400 by 900 Xvfb display under WSL2.
 
 - **Combined checks on WSL2 (2026-12-15).** At 2c7dec9c2 the locked workspace build, all 2,396
   tests selected by the default profile, doc tests, workspace Clippy with warnings denied and formatting
