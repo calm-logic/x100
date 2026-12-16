@@ -141,9 +141,9 @@ impl App {
             return Vec::new();
         };
         self.client.with_state(|s| {
-            s.projects
-                .get(&ui.id)
-                .map_or_else(Vec::new, |p| stack::items(p, &s.daemon))
+            s.projects.get(&ui.id).map_or_else(Vec::new, |p| {
+                stack::items_in(p, &s.daemon, self.conversation())
+            })
         })
     }
 

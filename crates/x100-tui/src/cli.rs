@@ -4,9 +4,9 @@ use std::time::{Duration, Instant};
 use tokio::io::AsyncReadExt;
 use x100_client::{Client, ClientError, words};
 use x100_core::action::Decision;
-use x100_core::fold::ChatItem;
+use x100_core::fold::{ChatEntry, ChatItem, ProjectState};
 use x100_core::id::ProjectId;
-use x100_core::message::Route;
+use x100_core::message::{ChatTarget, Route};
 use x100_core::task_search::TaskStatus;
 
 use crate::args::{Command, Follow, USAGE};
@@ -231,8 +231,24 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
             }
             out(&id.to_string())
         }
+        Command::Conversations { project } => {
+            let id = project_for(&client, project, remember)?;
+            let p = client
+                .project(id)
+                .ok_or_else(|| Stop::Failed(format!("no project {id}")))?;
+            for conversation in p.conversations() {
+                let key = match conversation.target {
+                    ChatTarget::Primary => "primary".to_owned(),
+                    ChatTarget::Thread(root) => root.to_string(),
+                    ChatTarget::New => continue,
+                };
+                out(&format!("{key}\t{}", field(&conversation.title)))?;
+            }
+            Ok(())
+        }
         Command::Send {
             project,
+            target,
             message: text,
         } => {
             let id = project_for(&client, project, remember)?;
@@ -243,14 +259,18 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
             let snapshot = client.project(id);
             let (reply, body) = match snapshot {
                 Some(p) => {
-                    let oldest =
-                        x100_client::waiting::question_answered(&p, None).map(|m| m.message.id);
+                    let oldest = p
+                        .open_questions()
+                        .find(|m| p.message_target(m.message.id) == target)
+                        .map(|m| m.message.id);
                     x100_client::questions::terminal_answer(&p, oldest, &body, false)
                         .map_err(Stop::Usage)?
                 }
                 None => (None, body),
             };
-            let sent = client.send_chat(id, body, vec![], reply).await?;
+            let sent = client
+                .send_chat_in(id, body, vec![], reply, None, target)
+                .await?;
             out(&sent.to_string())
         }
         Command::Actions { project } => {
@@ -472,9 +492,13 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
             let id = project_for(&client, project, remember)?;
             log(&client, id, last, raw, housekeeping, follow).await
         }
-        Command::Chat { project, follow } => {
+        Command::Chat {
+            project,
+            target,
+            follow,
+        } => {
             let id = project_for(&client, project, remember)?;
-            chat(&client, id, follow).await
+            chat(&client, id, target, follow).await
         }
     }
 }
@@ -617,7 +641,54 @@ async fn log(
     }
 }
 
-async fn chat(client: &Client, id: ProjectId, follow: Follow) -> Result<(), Stop> {
+fn chat_line(p: &ProjectState, entry: &ChatEntry, target: Option<ChatTarget>) -> Option<String> {
+    let conversation = match entry.item {
+        ChatItem::Message(id) => p.message_target(id),
+        ChatItem::Report { task, .. } => p.task_target(task),
+    };
+    if target.is_some_and(|t| t != conversation) {
+        return None;
+    }
+    let tag = match (target, conversation) {
+        (None, ChatTarget::Thread(root)) => format!("[{root}] "),
+        _ => String::new(),
+    };
+    let (who, text) = match &entry.item {
+        ChatItem::Message(id) => {
+            let m = &p.message(*id)?.message;
+            let who = match m.route {
+                Route::BuilderToLead => "you",
+                Route::DaemonToBuilder => "x100",
+                _ => "lead",
+            };
+            (who, field(&m.body))
+        }
+        ChatItem::Report { task, report } => {
+            let title = p.task(*task).map_or("a task", |t| t.task.title.as_str());
+            (
+                "lead",
+                format!("Report on “{}”: {}", field(title), field(&report.summary)),
+            )
+        }
+    };
+    Some(format!("{}\t{who}\t{tag}{text}", entry.seq.0))
+}
+
+async fn chat(
+    client: &Client,
+    id: ProjectId,
+    target: Option<ChatTarget>,
+    follow: Follow,
+) -> Result<(), Stop> {
+    if let Some(ChatTarget::Thread(root)) = target
+        && client
+            .project(id)
+            .is_none_or(|p| p.message_target(root) != ChatTarget::Thread(root))
+    {
+        return Err(Stop::Failed(format!(
+            "no conversation {root} in project {id}"
+        )));
+    }
     let deadline = follow
         .timeout_secs
         .map(|s| Instant::now() + Duration::from_secs(s));
@@ -625,42 +696,21 @@ async fn chat(client: &Client, id: ProjectId, follow: Follow) -> Result<(), Stop
         until: follow.until.as_deref(),
     };
     let mut changes = client.changes();
-    let mut printed = None;
+    let mut seen = None;
     loop {
-        let lines: Vec<(x100_core::event::Seq, String)> = client
-            .project(id)
-            .map(|p| {
-                p.chat()
-                    .iter()
-                    .filter(|e| Some(e.seq) > printed)
-                    .filter_map(|e| {
-                        let text = match &e.item {
-                            ChatItem::Message(m) => {
-                                let m = p.message(*m)?;
-                                let who = match m.message.route {
-                                    Route::BuilderToLead => "you",
-                                    Route::DaemonToBuilder => "x100",
-                                    _ => "lead",
-                                };
-                                format!("{}\t{who}\t{}", e.seq.0, field(&m.message.body))
-                            }
-                            ChatItem::Report { task, report } => format!(
-                                "{}\tlead\tReport on \u{201c}{}\u{201d}: {}",
-                                e.seq.0,
-                                field(
-                                    &p.task(*task)
-                                        .map_or_else(|| "a task".into(), |t| t.task.title.clone())
-                                ),
-                                field(&report.summary)
-                            ),
-                        };
-                        Some((e.seq, text))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        for (seq, line) in lines {
-            printed = Some(seq);
+        let lines: Vec<String> = client.with_state(|s| {
+            let Some(p) = s.projects.get(&id) else {
+                return Vec::new();
+            };
+            let chat = p.chat();
+            let start = chat.partition_point(|e| Some(e.seq) <= seen);
+            seen = chat.last().map(|e| e.seq);
+            chat[start..]
+                .iter()
+                .filter_map(|e| chat_line(p, e, target))
+                .collect()
+        });
+        for line in lines {
             if printer.line(&line)? {
                 return Ok(());
             }

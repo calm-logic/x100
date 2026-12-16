@@ -24,8 +24,9 @@ pub enum Msg {
     },
     Sent {
         project: ProjectId,
+        target: x100_core::message::ChatTarget,
         draft: Box<Draft>,
-        result: Result<(), ClientError>,
+        result: Result<x100_core::id::MessageId, ClientError>,
     },
     Diff {
         project: ProjectId,

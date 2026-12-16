@@ -392,6 +392,7 @@ fn an_answer_that_may_have_arrived_is_not_sent_again_by_a_second_enter() {
     draft.to = Some(To::Question(a.cards[0].id));
     a.screen.tui.app.on_msg(Msg::Sent {
         project: a.project,
+        target: x100_core::message::ChatTarget::Primary,
         draft: Box::new(draft),
         result: Err(ClientError::Disconnected),
     });
@@ -730,4 +731,70 @@ fn a_failed_upload_and_reopening_allow_immediate_corrections_but_hold_enter() {
         a.screen.tui.app.open_project(a.project);
     }
     a.sent(&[]);
+}
+
+#[test]
+fn conversations_keep_their_drafts_questions_and_uploads_when_switching() {
+    let mut a = Asked::new();
+    a.screen.type_text("Tomorrow");
+    let held = Held::upload(&mut a);
+    a.screen.ctrl('n');
+    let new = a.screen.text();
+    assert!(new.contains("New conversation"), "{new}");
+    assert!(
+        !new.contains("Decision ·") && !new.contains("Tomorrow"),
+        "{new}"
+    );
+    a.screen.type_text("Check the release");
+    held.finish();
+    a.told("Attached plan.txt");
+    assert!(a.screen.tui.app.drafts().unwrap().open.files.is_empty());
+    a.screen.ctrl('l');
+    let primary = a.screen.text();
+    assert!(
+        primary.contains("│Tomorrow") && primary.contains("Attached: [plan.txt]"),
+        "{primary}"
+    );
+    assert_eq!(
+        a.screen.tui.app.drafts().unwrap().open.to,
+        Some(To::Question(a.cards[0].id))
+    );
+    a.screen.ctrl('n');
+    assert!(a.screen.text().contains("│Check the release"));
+    a.screen.clock.advance(Duration::from_secs(1));
+    a.screen.press(KeyCode::Enter);
+    let extra = a
+        .screen
+        .wait_for("the new conversation", |t| t.contains("Chat 2/2"));
+    assert!(!extra.contains("Decision ·"), "{extra}");
+    a.screen.type_text("2");
+    a.screen.press(KeyCode::Enter);
+    a.until("the second message goes to the new conversation", |p| {
+        let first = p
+            .messages()
+            .find(|m| m.message.body == "Check the release")?;
+        let second = p.messages().find(|m| m.message.body == "2")?;
+        for m in [first, second] {
+            assert_eq!(m.message.thread, Some(first.message.id));
+            assert_eq!(m.message.in_reply_to, None);
+            assert!(m.message.attachments.is_empty());
+        }
+        Some(())
+    });
+    a.screen.ctrl('l');
+    let primary = a.screen.text();
+    assert!(
+        primary.contains("Decision · 1 of 3") && primary.contains("│Tomorrow"),
+        "{primary}"
+    );
+    assert!(!primary.contains("Check the release"), "{primary}");
+    a.screen.clock.advance(Duration::from_secs(1));
+    a.screen.press(KeyCode::Enter);
+    a.until("the restored answer goes to the primary question", |p| {
+        let answer = p.message(p.message(a.cards[0].id)?.reply?)?;
+        assert_eq!(answer.message.body, "free-form: Tomorrow");
+        assert_eq!(answer.message.thread, None);
+        assert_eq!(answer.message.attachments.len(), 1);
+        Some(())
+    });
 }

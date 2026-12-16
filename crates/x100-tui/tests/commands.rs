@@ -552,3 +552,68 @@ fn a_machine_is_added_by_its_fingerprint_and_a_project_is_let_use_it() {
     assert_eq!(done(&["machines"]).lines().count(), 1);
     assert_eq!(there.wrong_calls(), Vec::<String>::new());
 }
+
+#[test]
+fn a_send_to_another_conversation_leaves_primary_questions_open() {
+    let run = Run::scripted(
+        include_str!("../../x100-orch/tests/scripts-single/questions.toml"),
+        &[],
+    );
+    let command = |args: &[&str]| {
+        let result = x100(&run, args);
+        assert_eq!(code(&result), 0, "{args:?}: {}", err(&result));
+        out(&result)
+    };
+    let made = command(&["new", "--name", "Conversations"]);
+    let project = made.trim().parse().unwrap();
+    run.rt.block_on(seed_request(&run.client, project));
+    assert!(command(&["conversations"]).is_empty());
+    command(&["send", "Ask me three things"]);
+    command(&[
+        "chat",
+        "-f",
+        "--until",
+        "Restart on current main?",
+        "--timeout",
+        "60",
+    ]);
+    let root = command(&["send", "--conversation", "new", "A second topic"]);
+    let root = root.trim();
+    let follow = command(&["send", "--conversation", root, "2"]);
+    let listed = command(&["conversations"]);
+    let ids: Vec<_> = listed
+        .lines()
+        .map(|l| l.split_once('\t').unwrap().0)
+        .collect();
+    assert_eq!(ids, ["primary", root]);
+    let unrelated = x100(
+        &run,
+        &[
+            "chat",
+            "--conversation",
+            root,
+            "--until",
+            "Ask me three things",
+        ],
+    );
+    assert_eq!(code(&unrelated), 4, "{}", out(&unrelated));
+    let chat = command(&["chat", "--conversation", root, "--until", "A second topic"]);
+    assert!(chat.contains("\tyou\tA second topic"), "{chat}");
+    assert!(!chat.contains("Ask me three things"), "{chat}");
+    let chat = command(&["chat", "--conversation", root]);
+    assert!(chat.lines().any(|l| l.ends_with("\tyou\t2")), "{chat}");
+    let all = command(&["chat"]);
+    assert!(all.contains(&format!("\tyou\t[{root}] 2")), "{all}");
+    let primary = command(&["chat", "--conversation", "primary"]);
+    assert!(primary.contains("Ask me three things"), "{primary}");
+    assert!(!primary.contains("A second topic"), "{primary}");
+    let p = run.caught_up(project);
+    let m = &p.message(follow.trim().parse().unwrap()).unwrap().message;
+    assert_eq!(m.thread, Some(root.parse().unwrap()));
+    assert_eq!(m.in_reply_to, None);
+    assert_eq!(p.open_questions().count(), 3);
+    assert_eq!(
+        code(&x100(&run, &["chat", "--conversation", follow.trim()])),
+        1
+    );
+}

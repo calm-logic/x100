@@ -2463,3 +2463,106 @@ async fn builder_edits_a_paused_project_in_batches() {
     mcp.cancel().await.unwrap();
     server.wait().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn project_conversations_scope_chat_wait_and_question_answers() {
+    let Session {
+        daemon: _daemon,
+        mut server,
+        mcp,
+    } = session(THREE).await;
+    let created = call(
+        &mcp,
+        "new_project",
+        json!({
+            "kind":"new", "name":"Conversations", "message":"Ask me three things"
+        }),
+    )
+    .await;
+    wait_for_since(
+        &mcp,
+        "chat",
+        "Restart on current main?",
+        Some(after(&created)),
+    )
+    .await;
+    let primary = call(&mcp, "chat", json!({"conversation":"primary"})).await;
+    let question = id_in(&primary, "open question", "msg_");
+    let sent = call(
+        &mcp,
+        "send",
+        json!({"conversation":"new","message":"Release schedule"}),
+    )
+    .await;
+    let root = id_in(&sent, "Sent", "msg_");
+    assert!(
+        sent.contains(&format!("conversation={root}")) && !sent.contains("answering"),
+        "{sent}"
+    );
+    let listed = call(&mcp, "conversations", json!({})).await;
+    assert!(
+        listed.starts_with("primary ") && listed.lines().nth(1).unwrap().starts_with(&root),
+        "{listed}"
+    );
+    let (why, rejected) = try_call(
+        &mcp,
+        "send",
+        json!({
+            "conversation":root, "in_reply_to":question, "choice":1
+        }),
+    )
+    .await;
+    assert!(rejected && why.contains("different conversation"), "{why}");
+    let posted = call(
+        &mcp,
+        "post",
+        json!({
+            "to":"lead", "conversation":root, "text":"Check the calendar"
+        }),
+    )
+    .await;
+    assert!(posted.contains(&format!("conversation={root}")), "{posted}");
+    let follow = call(
+        &mcp,
+        "send",
+        json!({"conversation":root, "message":"Review dates"}),
+    )
+    .await;
+    assert!(!follow.contains("answering"), "{follow}");
+    let answer = call(&mcp, "send", json!({"choice":2})).await;
+    assert!(
+        answer.contains(&format!("answering {question}")),
+        "{answer}"
+    );
+    let extra = call(&mcp, "chat", json!({"conversation":root})).await;
+    assert!(
+        extra.contains("Release schedule")
+            && extra.contains("Check the calendar")
+            && extra.contains("Review dates"),
+        "{extra}"
+    );
+    assert!(
+        !extra.contains("open question") && !extra.contains("Ask me three things"),
+        "{extra}"
+    );
+    let all = call(&mcp, "chat", json!({})).await;
+    assert!(
+        all.contains(&format!("[conversation={root}]: Review dates")),
+        "{all}"
+    );
+    let waited = call(
+        &mcp,
+        "wait",
+        json!({
+            "conversation":root, "after":after(&sent), "timeout_secs":1
+        }),
+    )
+    .await;
+    assert!(
+        waited.contains("Review dates") && waited.ends_with(&format!("conversation={root}")),
+        "{waited}"
+    );
+    assert!(!waited.contains(&format!("answers {question}")), "{waited}");
+    mcp.cancel().await.unwrap();
+    let _ = server.wait().await;
+}

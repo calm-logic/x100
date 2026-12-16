@@ -12,7 +12,7 @@ use x100_core::harness::ModelName;
 use x100_core::id::{
     ActionId, AgentId, CommentId, EvidenceId, FileId, MessageId, ProjectId, TaskId,
 };
-use x100_core::message::ChatPick;
+use x100_core::message::{ChatPick, ChatTarget};
 use x100_core::project::SettingChange;
 use x100_core::task_search::{self, TaskFilter};
 use x100_proto::{
@@ -90,9 +90,12 @@ pub async fn call(
         Tool::ChangeDaemonSetting => change_daemon_setting(c, confirms, a).await,
         Tool::ReleaseWindow => release_window(c, a).await,
         Tool::Send => send(c, a).await,
+        Tool::Conversations => read(c, a, |p, _| Ok(view::conversations(p))),
         Tool::Chat => {
             let after = a.number("after").map(Seq);
-            read(c, a, |p, _| Ok(view::chat(p, after)))
+            read(c, a, |p, _| {
+                Ok(view::chat(p, after, conversation(p, a, false)?))
+            })
         }
         Tool::Thread => thread(c, a).await,
         Tool::Specs => specs(c, a).await,
@@ -440,10 +443,8 @@ async fn new_project(c: &Client, a: &Args) -> Result<String, String> {
     if let Some(m) = a.text("message").filter(|m| !m.trim().is_empty()) {
         let sent = c.send_chat(id, m, vec![], None).await.map_err(failed)?;
         let seq = message_seq(c, id, sent).await;
-        out.push_str(&format!(
-            " Sent the first message, {sent}. Follow the project lead's answer with `wait` \
-             project={id} after={seq} until=chat."
-        ));
+        out.push_str(&format!(" Sent the first message, {sent}."));
+        follow_chat(&mut out, id, ChatTarget::Primary, sent, seq);
     }
     Ok(out)
 }
@@ -760,6 +761,42 @@ fn outcome_unknown(files: &[FileId], why: ClientError) -> String {
     out
 }
 
+fn conversation(p: &ProjectState, a: &Args, writing: bool) -> Result<Option<ChatTarget>, String> {
+    let target = match a.text("conversation").map(str::trim) {
+        None => return Ok(None),
+        Some("primary") => ChatTarget::Primary,
+        Some("new") if !writing => return Err("start a conversation with `send`".into()),
+        Some("new") if p.conversations().is_empty() => {
+            return Err("Send the first message before starting another conversation.".into());
+        }
+        Some("new") => ChatTarget::New,
+        Some(id) => {
+            let root = parse::<MessageId>(id)?;
+            if p.message_target(root) != ChatTarget::Thread(root) {
+                return Err(format!("no conversation {root} in this project"));
+            }
+            ChatTarget::Thread(root)
+        }
+    };
+    Ok(Some(target))
+}
+
+fn destination(p: &ProjectState, a: &Args) -> Result<(ChatTarget, Option<MessageId>), String> {
+    let target = conversation(p, a, true)?;
+    let reply = a.text("in_reply_to").map(parse::<MessageId>).transpose()?;
+    let Some(id) = reply else {
+        return Ok((target.unwrap_or_default(), None));
+    };
+    if p.message(id).is_none() {
+        return Err(format!("no message {id} in this project"));
+    }
+    let origin = p.message_target(id);
+    if target.is_some_and(|t| t != origin) {
+        return Err("That reply belongs to a different conversation.".into());
+    }
+    Ok((origin, reply))
+}
+
 async fn send(c: &Client, a: &Args) -> Result<String, String> {
     let id = project(c, a)?;
     let mut body = a.needed("message").to_owned();
@@ -769,30 +806,26 @@ async fn send(c: &Client, a: &Args) -> Result<String, String> {
     if body.trim().is_empty() && a.number("choice").is_none() {
         return Err("the message is empty".into());
     }
-    let in_reply_to = match a.text("in_reply_to") {
-        Some(r) => Some(parse::<MessageId>(r)?),
-        None if a.flag("new_thread").unwrap_or(false) => None,
-        None => read(c, a, |p, _| {
-            Ok(x100_client::waiting::question_answered(p, None).map(|m| m.message.id))
-        })?,
-    };
-    let answered = read(c, a, |p, _| {
-        Ok(in_reply_to
-            .and_then(|m| p.message(m))
-            .is_some_and(|m| m.is_answered_question()))
+    let (target, in_reply_to) = read(c, a, |p, _| {
+        let (target, mut reply) = destination(p, a)?;
+        if reply.is_none() && !a.flag("new_thread").unwrap_or(false) {
+            reply = p
+                .open_questions()
+                .find(|m| p.message_target(m.message.id) == target)
+                .map(|m| m.message.id);
+        }
+        let message = reply.and_then(|id| p.message(id));
+        if message.is_some_and(|m| m.is_answered_question()) {
+            return Err("This question has already been answered, so nothing was sent.".into());
+        }
+        if let Some(m) = message.filter(|m| m.message.is_builder_question()) {
+            body = x100_client::questions::card(m)
+                .answer(a.number("choice").map(|n| n as usize), &body)?;
+        } else if a.number("choice").is_some() {
+            return Err("choice requires an open question".into());
+        }
+        Ok((target, reply))
     })?;
-    if answered {
-        return Err("This question has already been answered, so nothing was sent.".into());
-    }
-    if let Some(card) = read(c, a, |p, _| {
-        Ok(x100_client::questions::cards(p)
-            .into_iter()
-            .find(|q| Some(q.id) == in_reply_to))
-    })? {
-        body = card.answer(a.number("choice").map(|n| n as usize), &body)?;
-    } else if a.number("choice").is_some() {
-        return Err("choice requires an open question".into());
-    }
     let pick = chat_pick(c, a)?;
     let mut uploads = Vec::new();
     for path in a.list("attach") {
@@ -828,6 +861,7 @@ async fn send(c: &Client, a: &Args) -> Result<String, String> {
         attachments: files.clone(),
         in_reply_to,
         pick,
+        target: Some(target),
     };
     let sent = match c.request(request).await {
         Ok(sent) => sent,
@@ -846,10 +880,19 @@ async fn send(c: &Client, a: &Args) -> Result<String, String> {
             g.display()
         ));
     }
-    out.push_str(&format!(
-        " Follow the answer with `wait` project={id} after={seq} until=chat."
-    ));
+    follow_chat(&mut out, id, target, sent.message, seq);
     Ok(out)
+}
+
+fn follow_chat(out: &mut String, id: ProjectId, target: ChatTarget, message: MessageId, seq: u64) {
+    let conversation = match target {
+        ChatTarget::Primary => "primary".to_owned(),
+        ChatTarget::New => message.to_string(),
+        ChatTarget::Thread(root) => root.to_string(),
+    };
+    out.push_str(&format!(
+        " Follow the answer with `wait` project={id} after={seq} until=chat conversation={conversation}."
+    ));
 }
 
 fn parse_skill_scope(raw: &str) -> Result<x100_core::skill::SkillScope, String> {
@@ -1034,7 +1077,7 @@ async fn post(c: &Client, a: &Args) -> Result<String, String> {
         if a.text("file").is_some() || a.number("line").is_some() {
             return Err("`file` and `line` are for a task's merge, not `lead`".into());
         }
-        let in_reply_to = a.text("in_reply_to").map(parse::<MessageId>).transpose()?;
+        let (target, in_reply_to) = read(c, a, |p, _| destination(p, a))?;
         let attachments = a
             .list("attachments")
             .into_iter()
@@ -1048,13 +1091,17 @@ async fn post(c: &Client, a: &Args) -> Result<String, String> {
                 attachments,
                 in_reply_to,
                 pick: None,
+                target: Some(target),
             })
             .await
             .map_err(failed)?;
-        return Ok(format!(
-            "Posted {} to lead chat. Follow with `wait`, then read the chat again.",
-            reply.message
-        ));
+        let seq = message_seq(c, id, reply.message).await;
+        let mut out = format!("Posted {} to lead chat.", reply.message);
+        follow_chat(&mut out, id, target, reply.message, seq);
+        return Ok(out);
+    }
+    if a.text("conversation").is_some() {
+        return Err("`conversation` is only for posts to the project lead".into());
     }
     if !a.list("attachments").is_empty() {
         return Err(
