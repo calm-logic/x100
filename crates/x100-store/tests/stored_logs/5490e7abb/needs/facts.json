@@ -1,0 +1,775 @@
+{
+  "daemon": {
+    "cool_offs": 0,
+    "credentials": {},
+    "events": 10,
+    "harnesses": {
+      "hns_01M6SBQ500GAH1ZCZNTCNPENXQ": {
+        "kind": {
+          "custom": {
+            "name": "fake-openai"
+          }
+        },
+        "models": [
+          "fake-o"
+        ],
+        "tiers": [
+          "mid"
+        ]
+      },
+      "hns_01M6SBQ500KJDHN9S8J4D5J3WF": {
+        "kind": {
+          "custom": {
+            "name": "fake-anthropic"
+          }
+        },
+        "models": [
+          "fake-a"
+        ],
+        "tiers": [
+          "mid"
+        ]
+      }
+    },
+    "jobs": {},
+    "machines": {
+      "mch_01M6SBQ500Q5GQ79XP4JDQAGY7": {
+        "cap": 16,
+        "harnesses": 2,
+        "name": "local"
+      }
+    },
+    "projects": [
+      "prj_01M6SBQ50056A4WHWS96KB9W75",
+      "prj_01M6SBQ500QD3SKD8G6EFHBDDE"
+    ],
+    "settings": {
+      "accounts": [],
+      "build_cleanup_margin": 21474836480,
+      "build_memory_floor": 8589934592,
+      "build_output_cap": 32212254720,
+      "build_slots": 2,
+      "build_slots_dir": null,
+      "compact_at_context": 40,
+      "cool_off": {
+        "nanos": 0,
+        "secs": 600
+      },
+      "decision_threshold": 70,
+      "default_wait_deadline": {
+        "nanos": 0,
+        "secs": 86400
+      },
+      "desktop_notifications": false,
+      "disk_floor": 0,
+      "github": null,
+      "gitlab": false,
+      "homebox": null,
+      "last_turn_limit": {
+        "nanos": 0,
+        "secs": 180
+      },
+      "lead_and_delegators_below": 97,
+      "limit_fallback": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "memory_floor": 0,
+      "minimum_repeat": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "new_work_below": 90,
+      "projects_root": null,
+      "retire_after_age": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "retire_after_tasks": 10,
+      "retire_at_context": 50,
+      "run_without_sandbox": false,
+      "sandbox_programs": [],
+      "stall_timeout": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "start_pack_share": 50,
+      "stuck_connection_after": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "stuck_renudge_after": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "stuck_review_after": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "terminal_connections_per_login": 4,
+      "turns_without_progress": 1,
+      "upgrade_wait": {
+        "nanos": 0,
+        "secs": 1200
+      }
+    }
+  },
+  "projects": {
+    "prj_01M6SBQ50056A4WHWS96KB9W75": {
+      "actions": {
+        "act_01M6SBQ50017W9DV22DJ4660BC": {
+          "agent": "agt_01M6SBQ500NA81VQYJ83WS378J",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ5001EE7892S44C7JWJ3": {
+          "agent": "agt_01M6SBQ500NA81VQYJ83WS378J",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ5003HA0D7WKB76NW22F": {
+          "agent": "agt_01M6SBQ500NA81VQYJ83WS378J",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ50084EVSW8CQZGHQN1C": {
+          "agent": "agt_01M6SBQ500NA81VQYJ83WS378J",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500H90SNDMXCP55V2XH": {
+          "agent": "agt_01M6SBQ500NA81VQYJ83WS378J",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500S97MD1CQ8R4Z5A41": {
+          "agent": "agt_01M6SBQ500NA81VQYJ83WS378J",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        }
+      },
+      "agents": {
+        "agt_01M6SBQ500NA81VQYJ83WS378J": {
+          "connections": 3,
+          "cost": 220000000,
+          "name": "Lead",
+          "open_tasks": 1,
+          "parent": null,
+          "processes": [],
+          "skills": 0,
+          "state": "Waiting(OnWaits)",
+          "waits": 1
+        }
+      },
+      "chat": [
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message"
+      ],
+      "code_dir": "/work/test/alpha",
+      "connections": {
+        "run_01M6SBQ500NY4JA5HWDM8RC97S/1": {
+          "accepted": true,
+          "agent": "agt_01M6SBQ500NA81VQYJ83WS378J",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500KJDHN9S8J4D5J3WF",
+          "launched": true,
+          "model": "fake-a",
+          "purpose": "lead",
+          "session": true,
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        },
+        "run_01M6SBQ500NY4JA5HWDM8RC97S/2": {
+          "accepted": true,
+          "agent": "agt_01M6SBQ500NA81VQYJ83WS378J",
+          "cost": 220000000,
+          "ended": true,
+          "harness": "hns_01M6SBQ500KJDHN9S8J4D5J3WF",
+          "launched": true,
+          "model": "fake-a",
+          "purpose": "lead",
+          "session": true,
+          "state": "Ended",
+          "turns": 2,
+          "why": "wake"
+        },
+        "run_01M6SBQ500NY4JA5HWDM8RC97S/3": {
+          "accepted": true,
+          "agent": "agt_01M6SBQ500NA81VQYJ83WS378J",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500GAH1ZCZNTCNPENXQ",
+          "launched": true,
+          "model": "fake-o",
+          "purpose": "lead",
+          "session": true,
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        }
+      },
+      "events": 103,
+      "files": {},
+      "grants": [],
+      "homebox": false,
+      "intent": "",
+      "jobs": {
+        "job_01M6SBQ5001DWVNQ2CRF5W1GJC": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500CJQPRE2AY0N9J44E": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500F3DMX407N99R92TJ": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500HVNXRZG7H3JXCQN6": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Scheduled"
+        },
+        "job_01M6SBQ500NVJZ9X8W7RABTWGZ": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500V0E98WGHYBMAC7SK": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500XHDTS77M7KVNED5T": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        }
+      },
+      "lead": "agt_01M6SBQ500NA81VQYJ83WS378J",
+      "messages": {
+        "msg_01M6SBQ5004WT8P0R3NVA3KRYC": {
+          "attachments": 0,
+          "body": "SPEND",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_lead"
+        },
+        "msg_01M6SBQ500D0MSK8KD6BTPBT96": {
+          "attachments": 0,
+          "body": "Forest greens or ocean blues?",
+          "in_reply_to": null,
+          "reply": "msg_01M6SBQ500Y2GX0JYEXVHVRA0C",
+          "route": "lead_to_builder"
+        },
+        "msg_01M6SBQ500JRE0GA1GMAZNY6T4": {
+          "attachments": 0,
+          "body": "Spent.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "lead_to_builder"
+        },
+        "msg_01M6SBQ500KHQB53DX5DM1DVYC": {
+          "attachments": 0,
+          "body": "Spent.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "lead_to_builder"
+        },
+        "msg_01M6SBQ500QA492T0KFTPJGT0M": {
+          "attachments": 0,
+          "body": "Heard.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "lead_to_builder"
+        },
+        "msg_01M6SBQ500RYXXPV3FD7FSB4N0": {
+          "attachments": 0,
+          "body": "The project lead is waiting for a connection: what would fit is not allowed in this project.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ500S5J2FXM791SKZWG4": {
+          "attachments": 0,
+          "body": "SCENARIO ALPHA",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_lead"
+        },
+        "msg_01M6SBQ500TDNFF1P078RKGBYH": {
+          "attachments": 0,
+          "body": "Anything new?",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_lead"
+        },
+        "msg_01M6SBQ500TJGX5HHMZT6JN8NV": {
+          "attachments": 0,
+          "body": "SPEND",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_lead"
+        },
+        "msg_01M6SBQ500X8KP0PYXXSVN0YW9": {
+          "attachments": 0,
+          "body": "The project has reached its budget of $100.00. Nothing new starts until the budget is raised.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ500Y2GX0JYEXVHVRA0C": {
+          "attachments": 0,
+          "body": "Ocean blues.",
+          "in_reply_to": "msg_01M6SBQ500D0MSK8KD6BTPBT96",
+          "reply": null,
+          "route": "builder_to_lead"
+        }
+      },
+      "name": "alpha",
+      "preview": null,
+      "reflections": [],
+      "repository": null,
+      "settings": {
+        "allowed": [
+          "hns_01M6SBQ500GAH1ZCZNTCNPENXQ",
+          "hns_01M6SBQ500KJDHN9S8J4D5J3WF"
+        ],
+        "ask_me_about": "high_risk_only",
+        "budget": 500000000,
+        "effort": {
+          "max": "high",
+          "min": "low"
+        },
+        "max_delegation_depth": 4,
+        "max_open_children": 6,
+        "reflection": {
+          "after_accepted": true,
+          "every": "off"
+        },
+        "remote_repo": false,
+        "review": {
+          "check": null,
+          "merges": null
+        },
+        "sandbox": {
+          "build_room": null,
+          "env": {},
+          "show": []
+        },
+        "spec_dir": "specs",
+        "specs": true
+      },
+      "signals": {
+        "steered": 2
+      },
+      "skills": [],
+      "tasks": {
+        "tsk_01M6SBQ5000VXH57S301Z7QSTR": {
+          "ask": "ALPHA: the work.",
+          "assignee": "agt_01M6SBQ500NA81VQYJ83WS378J",
+          "delegator": "builder",
+          "merged": false,
+          "outcome": null,
+          "parent": null,
+          "progress": true,
+          "raised_by": {
+            "agent": "agt_01M6SBQ500NA81VQYJ83WS378J"
+          },
+          "specs": [
+            "specs/request.md#request"
+          ],
+          "state": "InProgress",
+          "summary": null,
+          "thread": 0,
+          "title": "ALPHA: the work"
+        }
+      },
+      "terminals": {},
+      "thread_items": {
+        "agt_01M6SBQ500NA81VQYJ83WS378J": {
+          "action": 24,
+          "connection_started": 3,
+          "input": 10,
+          "text": 3,
+          "tool_call": 6,
+          "tool_result": 6,
+          "turn_ended": 4,
+          "turn_started": 4,
+          "usage": 2
+        }
+      }
+    },
+    "prj_01M6SBQ500QD3SKD8G6EFHBDDE": {
+      "actions": {
+        "act_01M6SBQ50028P8FBVSY0FZVT5B": {
+          "agent": "agt_01M6SBQ500PR89YBJQRPSH8KPY",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ50062G8QZTFSWMCWFR2": {
+          "agent": "agt_01M6SBQ500PR89YBJQRPSH8KPY",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500FG77CC8G1CS0D751": {
+          "agent": "agt_01M6SBQ500PR89YBJQRPSH8KPY",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500MRX7A6V3KB3C61K4": {
+          "agent": "agt_01M6SBQ500PR89YBJQRPSH8KPY",
+          "error": null,
+          "request": "merge",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500N4E9CAQX3QYKWE9M": {
+          "agent": "agt_01M6SBQ500PR89YBJQRPSH8KPY",
+          "error": null,
+          "request": "tool",
+          "state": "Held"
+        },
+        "act_01M6SBQ500R43E7YZ0YB6YTV9Q": {
+          "agent": "agt_01M6SBQ500PR89YBJQRPSH8KPY",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500R4RAHN2XZQWM1H0E": {
+          "agent": "agt_01M6SBQ500RK8E37X9DJ5ZNKQF",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500Y4307VJG35PK25H4": {
+          "agent": "agt_01M6SBQ500QNXZZC9VPF5BXMVZ",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500Z1MH3QVJF5AW8TMA": {
+          "agent": "agt_01M6SBQ500PR89YBJQRPSH8KPY",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        }
+      },
+      "agents": {
+        "agt_01M6SBQ500PR89YBJQRPSH8KPY": {
+          "connections": 2,
+          "cost": 0,
+          "name": "Lead",
+          "open_tasks": 0,
+          "parent": null,
+          "processes": [],
+          "skills": 0,
+          "state": "Working",
+          "waits": 0
+        },
+        "agt_01M6SBQ500QNXZZC9VPF5BXMVZ": {
+          "connections": 1,
+          "cost": 0,
+          "name": "Review of T-002",
+          "open_tasks": 0,
+          "parent": "agt_01M6SBQ500PR89YBJQRPSH8KPY",
+          "processes": [],
+          "skills": 0,
+          "state": "Retired",
+          "waits": 0
+        },
+        "agt_01M6SBQ500RK8E37X9DJ5ZNKQF": {
+          "connections": 1,
+          "cost": 0,
+          "name": "Tech",
+          "open_tasks": 0,
+          "parent": "agt_01M6SBQ500PR89YBJQRPSH8KPY",
+          "processes": [],
+          "skills": 0,
+          "state": "Idle",
+          "waits": 0
+        }
+      },
+      "chat": [
+        "message",
+        "message",
+        "message",
+        "report"
+      ],
+      "code_dir": "/work/test/beta",
+      "connections": {
+        "run_01M6SBQ5004HSS81FHSQP4DBN0/1": {
+          "accepted": true,
+          "agent": "agt_01M6SBQ500PR89YBJQRPSH8KPY",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500KJDHN9S8J4D5J3WF",
+          "launched": true,
+          "model": "fake-a",
+          "purpose": "lead",
+          "session": true,
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        },
+        "run_01M6SBQ5004HSS81FHSQP4DBN0/2": {
+          "accepted": true,
+          "agent": "agt_01M6SBQ500PR89YBJQRPSH8KPY",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500KJDHN9S8J4D5J3WF",
+          "launched": true,
+          "model": "fake-a",
+          "purpose": "lead",
+          "session": true,
+          "state": "Ended",
+          "turns": 2,
+          "why": "wake"
+        },
+        "run_01M6SBQ500WHTK4WV8B61N365M/1": {
+          "accepted": true,
+          "agent": "agt_01M6SBQ500QNXZZC9VPF5BXMVZ",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500KJDHN9S8J4D5J3WF",
+          "launched": true,
+          "model": "fake-a",
+          "purpose": "review",
+          "session": true,
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        },
+        "run_01M6SBQ500XVB5XAHEV61443B3/1": {
+          "accepted": true,
+          "agent": "agt_01M6SBQ500RK8E37X9DJ5ZNKQF",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500KJDHN9S8J4D5J3WF",
+          "launched": true,
+          "model": "fake-a",
+          "purpose": "work",
+          "session": true,
+          "state": "Ended",
+          "turns": 1,
+          "why": "new_task"
+        }
+      },
+      "events": 133,
+      "files": {},
+      "grants": [],
+      "homebox": false,
+      "intent": "",
+      "jobs": {
+        "job_01M6SBQ5001DVRYKNX4KN96FHG": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Scheduled"
+        },
+        "job_01M6SBQ5003DH14JSNZXC3D4KH": {
+          "does": "wake",
+          "fired": 0,
+          "state": "Scheduled"
+        },
+        "job_01M6SBQ50057DR5SHDGFC6Z8AN": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ50059YZ2QXEHV7GYYTJ": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500A87BEPK5942AAXM5": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500B1NWAM4N2CGKX5A5": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500CBECV72D1RTV4ARA": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500FJ6YVSTW3480EVV8": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500R4ST0528H78G1KJV": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500ZJQTY1JX2XWB60J1": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        }
+      },
+      "lead": "agt_01M6SBQ500PR89YBJQRPSH8KPY",
+      "messages": {
+        "msg_01M6SBQ5006YQV6054ZAB10E62": {
+          "attachments": 0,
+          "body": "SCENARIO BETA",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_lead"
+        },
+        "msg_01M6SBQ500E40NZ8AD02DWVRB0": {
+          "attachments": 0,
+          "body": "WRITE",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_lead"
+        },
+        "msg_01M6SBQ500TZBPVCX2YV20406S": {
+          "attachments": 0,
+          "body": "Wrote it.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "lead_to_builder"
+        }
+      },
+      "name": "beta",
+      "preview": null,
+      "reflections": [],
+      "repository": null,
+      "settings": {
+        "allowed": [
+          "hns_01M6SBQ500GAH1ZCZNTCNPENXQ",
+          "hns_01M6SBQ500KJDHN9S8J4D5J3WF"
+        ],
+        "ask_me_about": "every_decision",
+        "budget": 100000000,
+        "effort": {
+          "max": "high",
+          "min": "low"
+        },
+        "max_delegation_depth": 4,
+        "max_open_children": 6,
+        "reflection": {
+          "after_accepted": true,
+          "every": "off"
+        },
+        "remote_repo": false,
+        "review": {
+          "check": null,
+          "merges": null
+        },
+        "sandbox": {
+          "build_room": null,
+          "env": {},
+          "show": []
+        },
+        "spec_dir": "specs",
+        "specs": true
+      },
+      "signals": {
+        "accepted_first_time": 1,
+        "failed": 1,
+        "steered": 1
+      },
+      "skills": [],
+      "tasks": {
+        "tsk_01M6SBQ500S4D9Q5CM1KNM2SG2": {
+          "ask": "BETA: the work.",
+          "assignee": "agt_01M6SBQ500PR89YBJQRPSH8KPY",
+          "delegator": "builder",
+          "merged": false,
+          "outcome": "failed",
+          "parent": null,
+          "progress": true,
+          "raised_by": {
+            "agent": "agt_01M6SBQ500PR89YBJQRPSH8KPY"
+          },
+          "specs": [
+            "specs/request.md#request"
+          ],
+          "state": "InReview",
+          "summary": "Its agent stopped 1 times in a row with the task neither reported nor waited on.",
+          "thread": 1,
+          "title": "BETA: the work"
+        },
+        "tsk_01M6SBQ500ZC2XXDANCAYKG2PG": {
+          "ask": "Write it.",
+          "assignee": "agt_01M6SBQ500RK8E37X9DJ5ZNKQF",
+          "delegator": {
+            "agent": "agt_01M6SBQ500PR89YBJQRPSH8KPY"
+          },
+          "merged": true,
+          "outcome": "completed",
+          "parent": "tsk_01M6SBQ500S4D9Q5CM1KNM2SG2",
+          "progress": false,
+          "raised_by": {
+            "agent": "agt_01M6SBQ500PR89YBJQRPSH8KPY"
+          },
+          "specs": [],
+          "state": "Done",
+          "summary": "Beta is built.",
+          "thread": 1,
+          "title": "Beta work"
+        }
+      },
+      "terminals": {},
+      "thread_items": {
+        "agt_01M6SBQ500PR89YBJQRPSH8KPY": {
+          "action": 24,
+          "connection_started": 2,
+          "input": 7,
+          "text": 1,
+          "tool_call": 6,
+          "tool_result": 6,
+          "turn_ended": 3,
+          "turn_started": 3
+        },
+        "agt_01M6SBQ500QNXZZC9VPF5BXMVZ": {
+          "action": 4,
+          "connection_started": 1,
+          "input": 3,
+          "tool_call": 1,
+          "tool_result": 1,
+          "turn_ended": 1,
+          "turn_started": 1
+        },
+        "agt_01M6SBQ500RK8E37X9DJ5ZNKQF": {
+          "action": 9,
+          "connection_started": 1,
+          "input": 3,
+          "tool_call": 2,
+          "tool_result": 2,
+          "turn_ended": 1,
+          "turn_started": 1
+        }
+      }
+    }
+  }
+}
