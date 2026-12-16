@@ -48,7 +48,7 @@
 
 One person can direct one coding agent well. Ten is hard, and a hundred is impossible without structure. x100
 gives agents the structure people use: a project lead who owns the project, leads who own an area, and workers who do
-the work. You hold one conversation and keep control of everything below it.
+the work. You talk to the project lead and can follow or steer individual tasks.
 
 The name is the goal: one builder in effective control of 100 agents or more.
 
@@ -59,6 +59,10 @@ The name is the goal: one builder in effective control of 100 agents or more.
 Write a brief, attach what you have, and send it. The project lead plans the work, writes the business requirements,
 splits them into tasks and reports back. It asks you only what it cannot decide, and an open question waits
 in the chat until you answer it.
+
+Your first message starts a conversation. Click **+** beside the project name to start another. Each has its own
+history, drafts and questions. All share the same team and task board. Agents can start a conversation too,
+with your approval when the project settings require it.
 
 <p align="center"><img src="docs/media/brief.gif" alt="A new project: the builder sends a brief, and the project lead answers and asks one question" width="860"></p>
 
@@ -71,12 +75,11 @@ the conversation. Each thread keeps its own draft. The task link at the top stay
 
 ### Everything in one window
 
-Specs, Tasks, Files, Budget and Log each show the same project from a different side, and Preview links to the
-team's running build. Specs reads the Markdown files under the repository's spec folder on main, and every other
-tab is a view of one event log, so nothing disagrees with anything else. The Infra
-tab is a placeholder: its map of the project's infrastructure comes after v1.
+Open a file in a tab and click a folder in its path to browse nearby files. Click **main** for the project's
+Git history or the commit ID to see what changed. Close the last tab to give chat the full width. The icons
+for the project views and the pause button stay in the chat header.
 
-<p align="center"><img src="docs/media/tabs.gif" alt="A tour of the tabs: specs, tasks, raising a task, files, budget, the log, the preview with no build yet, and the Infra placeholder" width="860"></p>
+<p align="center"><img src="crates/x100-app/screenshots/project-chats.gif" alt="Starting a project, switching conversations, browsing folders and Git history, then closing the last tab" width="860"></p>
 
 ### Bring your own agents
 
