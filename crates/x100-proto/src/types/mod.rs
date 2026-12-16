@@ -2,6 +2,7 @@ mod daemon;
 mod integrations;
 mod project;
 mod repo_files;
+mod repo_history;
 mod stream;
 mod threads;
 
@@ -11,6 +12,7 @@ pub use daemon::*;
 pub use integrations::*;
 pub use project::*;
 pub use repo_files::*;
+pub use repo_history::*;
 pub use stream::*;
 pub use threads::*;
 

@@ -10,6 +10,7 @@ use x100_core::id::{FileId, ProjectId, TaskId};
 use x100_core::thread::ThreadKey;
 
 use crate::found::FileTarget;
+use crate::git::{self, GitPlace};
 use crate::{theme, web};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,6 +22,7 @@ pub enum Item {
     File(FileTarget),
     Discussion(FileId),
     Page(String),
+    Git(GitPlace),
 }
 
 impl Item {
@@ -28,6 +30,7 @@ impl Item {
         match (self, other) {
             (Item::File(a), Item::File(b)) => a.is_same_file(b),
             (Item::Page(a), Item::Page(b)) => web::is_same_page(a, b),
+            (Item::Git(_), Item::Git(_)) => true,
             _ => self == other,
         }
     }
@@ -41,7 +44,7 @@ impl Item {
                 p.file(*file).is_none()
             }
             Item::File(file) => file.project() != project,
-            Item::Page(_) => false,
+            Item::Page(_) | Item::Git(_) => false,
         }
     }
 
@@ -152,6 +155,11 @@ fn title(
         Item::Page(address) => Title {
             tip: address.clone(),
             ..Title::of(web::short_address(address))
+        },
+        Item::Git(GitPlace::History) => Title::of("Git history"),
+        Item::Git(GitPlace::Commit(commit)) => Title {
+            tip: format!("Commit {}", commit.0),
+            ..Title::of(format!("Commit {}", git::short(commit)))
         },
     }
 }

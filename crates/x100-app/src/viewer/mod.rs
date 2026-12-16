@@ -1,4 +1,5 @@
 pub mod document;
+pub mod folders;
 pub mod pdf;
 pub mod picture;
 pub mod reveal;
@@ -7,8 +8,8 @@ pub mod text;
 pub mod video;
 
 use gpui::{
-    AnyElement, ClipboardItem, Context, Entity, EventEmitter, Subscription, Task, Window, div,
-    prelude::*,
+    AnyElement, ClipboardItem, Context, Div, Entity, EventEmitter, FocusHandle, MouseDownEvent,
+    SharedString, Subscription, Task, Window, div, prelude::*,
 };
 use x100_client::file_links::{self, origin};
 use x100_client::{Client, ClientError};
@@ -16,16 +17,18 @@ use x100_core::id::ProjectId;
 use x100_core::repo_file::{self, FileKind};
 use x100_core::spec;
 use x100_preview::Pages;
-use x100_proto::{FileFrom, FoundPath, PathContent, ReadPath};
+use x100_proto::{FileFrom, FoundPath, PathContent, ReadFrom, ReadPath};
 
-use crate::chat::icons;
+use crate::chat::{self, icons};
 use crate::found::{At, FileTarget};
+use crate::git::{self, GitPlace};
 use crate::session::{Session, SessionEvent};
 use crate::tabs::{self, Open};
 use crate::web::{self, PageHelper, PageView};
 use crate::zoom::px;
 use crate::{refs, theme, widgets, words};
 use document::Document;
+use folders::{FolderPicker, Picked};
 use reveal::Way;
 
 #[derive(Clone)]
@@ -33,6 +36,7 @@ pub struct Loaded {
     pub path: String,
     pub absolute: Option<String>,
     pub origin: String,
+    pub read_from: Option<ReadFrom>,
     pub size: u64,
     pub kind: FileKind,
     pub media_type: String,
@@ -78,9 +82,17 @@ enum State {
     Ready(Box<Loaded>, Body),
 }
 
+struct Browsing {
+    folder: String,
+    picker: Entity<FolderPicker>,
+    previous: Option<FocusHandle>,
+    _picked: Subscription,
+}
+
 pub struct FileView {
     session: Entity<Session>,
     target: FileTarget,
+    browsing: Option<Browsing>,
     state: State,
     source: bool,
     stale: bool,
@@ -102,6 +114,7 @@ impl FileView {
             session,
             source: target.line().is_some(),
             target,
+            browsing: None,
             state: State::Loading,
             stale: false,
             turning: true,
@@ -148,7 +161,70 @@ impl FileView {
         self.source
     }
 
+    pub fn folder_picker(&self) -> Option<&Entity<FolderPicker>> {
+        self.browsing.as_ref().map(|b| &b.picker)
+    }
+
+    fn browse(&mut self, folder: String, window: &mut Window, cx: &mut Context<Self>) {
+        let FileTarget::Repo { project, found, .. } = &self.target else {
+            return;
+        };
+        let project = *project;
+        let (path, from) = match self.loaded() {
+            Some(Loaded {
+                path,
+                read_from: Some(read_from),
+                ..
+            }) => (path, read_from.place()),
+            _ => (&found.path, found.from),
+        };
+        let prefer = path
+            .strip_prefix(folder.as_str())
+            .map(|rest| rest.trim_start_matches('/'))
+            .and_then(|rest| rest.split('/').next())
+            .map(str::to_owned);
+        let session = self.session.clone();
+        let picker =
+            cx.new(|cx| FolderPicker::new(session, project, from, folder.clone(), prefer, cx));
+        let picked = cx.subscribe_in(&picker, window, |this, _, picked: &Picked, window, cx| {
+            this.dismiss(window, cx);
+            if let Picked::File(found) = picked {
+                cx.emit(Open::File(FileTarget::Repo {
+                    project: this.target.project(),
+                    found: found.clone(),
+                    at: None,
+                }));
+            }
+        });
+        let previous = window.focused(cx);
+        let focus = picker.read(cx).focus().clone();
+        window.focus(&focus, cx);
+        self.browsing = Some(Browsing {
+            folder,
+            picker,
+            previous,
+            _picked: picked,
+        });
+        cx.notify();
+    }
+
+    fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(browsing) = self.browsing.take() else {
+            return;
+        };
+        let had_focus = browsing
+            .picker
+            .read(cx)
+            .focus()
+            .contains_focused(window, cx);
+        if let (true, Some(previous)) = (had_focus, browsing.previous) {
+            window.focus(&previous, cx);
+        }
+        cx.notify();
+    }
+
     pub fn turn_to(&mut self, target: FileTarget, cx: &mut Context<Self>) {
+        self.browsing = None;
         self.turning = target.at().is_some();
         self.stale = true;
         match target.at() {
@@ -231,6 +307,7 @@ impl FileView {
             Read::Path(c) => Loaded {
                 next: NextPage::after(&c),
                 origin: self.origin_of(&c, cx),
+                read_from: Some(c.read_from),
                 path: c.path,
                 absolute: Some(c.absolute),
                 size: c.size,
@@ -242,6 +319,7 @@ impl FileView {
                 let sniffed = repo_file::sniff(&file.name, &data);
                 Loaded {
                     origin: "uploaded to x100".into(),
+                    read_from: None,
                     path: file.name,
                     absolute: None,
                     size: file.size,
@@ -275,6 +353,7 @@ impl FileView {
             return false;
         }
         held.origin.clone_from(&read.origin);
+        held.read_from.clone_from(&read.read_from);
         held.absolute.clone_from(&read.absolute);
         held.next = read.next;
         if is_changed {
@@ -402,14 +481,119 @@ impl FileView {
         cx.notify();
     }
 
-    fn header(&self, cx: &mut Context<Self>) -> AnyElement {
-        let (path, origin) = match &self.state {
-            State::Ready(l, _) => (l.path.clone(), l.origin.clone()),
-            _ => match &self.target {
-                FileTarget::Repo { found, .. } => (found.path.clone(), String::new()),
-                FileTarget::Upload { .. } => ("file".into(), String::new()),
-            },
+    fn path_line(&self, cx: &Context<Self>) -> Div {
+        let path = match (self.loaded(), &self.target) {
+            (Some(loaded), _) => loaded.path.as_str(),
+            (None, FileTarget::Repo { found, .. }) => found.path.as_str(),
+            (None, FileTarget::Upload { .. }) => "file",
         };
+        let line = div()
+            .debug_selector(|| "file-path".into())
+            .flex()
+            .items_center()
+            .text_size(px(theme::TEXT))
+            .text_color(theme::text())
+            .whitespace_nowrap();
+        let name = |text: &str| {
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .child(text.to_owned())
+        };
+        if matches!(self.target, FileTarget::Upload { .. }) {
+            return line.child(name(path));
+        }
+        let folders = path.match_indices('/').map(|(end, _)| &path[..end]);
+        let file = path.rsplit('/').next().unwrap_or(path);
+        line.child(self.crumb(0, "", cx))
+            .children(folders.enumerate().map(|(i, folder)| {
+                div()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .child(self.crumb(i + 1, folder, cx))
+                    .child(div().flex_none().text_color(theme::dim()).child("/"))
+            }))
+            .child(name(file).pl(px(3.)))
+    }
+
+    fn crumb(&self, at: usize, folder: &str, cx: &Context<Self>) -> Div {
+        let open = self.browsing.as_ref().filter(|b| b.folder == folder);
+        let selector = format!("file-crumb:/{folder}");
+        let tip = if folder.is_empty() {
+            "Browse the project's files".to_owned()
+        } else {
+            format!("Browse {folder}")
+        };
+        let button = widgets::clickable_active(("file-crumb", at), open.is_some());
+        let button = widgets::reachable(widgets::tipped(button, tip.into()))
+            .debug_selector(move || selector)
+            .aria_expanded(open.is_some())
+            .min_w_0()
+            .overflow_hidden()
+            .text_ellipsis()
+            .px(px(3.))
+            .rounded(px(4.));
+        let button = match folder.rsplit('/').next().filter(|name| !name.is_empty()) {
+            Some(name) => button.child(name.to_owned()),
+            None => button.child(icons::drawn(icons::FOLDER, 14.)),
+        };
+        let folder = folder.to_owned();
+        let button = button.when(open.is_none(), |d| {
+            d.on_click(cx.listener(move |this, _, window, cx| {
+                this.browse(folder.clone(), window, cx);
+            }))
+        });
+        let picker = open.map(|b| {
+            chat::popover(
+                chat::Side::Below,
+                b.picker.clone(),
+                cx.listener(|this, _: &MouseDownEvent, window, cx| this.dismiss(window, cx)),
+            )
+        });
+        div().relative().min_w_0().child(button).children(picker)
+    }
+
+    fn origin_line(&self, cx: &Context<Self>) -> Div {
+        let line = div()
+            .debug_selector(|| "file-origin".into())
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .text_size(px(theme::TINY))
+            .text_color(theme::muted());
+        let Some(loaded) = self.loaded() else {
+            return line.child("");
+        };
+        let Some(ReadFrom::Main { commit }) = &loaded.read_from else {
+            return line.child(loaded.origin.clone());
+        };
+        let link = |id: &'static str, tip: SharedString, text: String, place: GitPlace| {
+            widgets::reachable(widgets::tipped(widgets::clickable(id), tip))
+                .debug_selector(move || id.into())
+                .border_b_1()
+                .border_color(theme::dim())
+                .on_click(cx.listener(move |_, _, _, cx| cx.emit(Open::Git(place.clone()))))
+                .child(text)
+        };
+        let short = git::short(commit).to_owned();
+        line.child(link(
+            "file-origin-main",
+            "Open the Git history of main".into(),
+            "main".into(),
+            GitPlace::History,
+        ))
+        .child("at")
+        .child(link(
+            "file-origin-commit",
+            format!("Open commit {short}").into(),
+            short,
+            GitPlace::Commit(commit.clone()),
+        ))
+    }
+
+    fn header(&self, cx: &mut Context<Self>) -> AnyElement {
         let has_source = matches!(self.body(), Some(Body::Markdown(..) | Body::Html(..)));
         let loaded = self.loaded().is_some();
         let icon = |id: &'static str, tip: &'static str, on: bool, paths: &'static str| {
@@ -433,23 +617,8 @@ impl FileView {
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .child(
-                        div()
-                            .debug_selector(|| "file-path".into())
-                            .text_size(px(theme::TEXT))
-                            .text_color(theme::text())
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .child(path),
-                    )
-                    .child(
-                        div()
-                            .debug_selector(|| "file-origin".into())
-                            .text_size(px(theme::TINY))
-                            .text_color(theme::muted())
-                            .child(origin),
-                    ),
+                    .child(self.path_line(cx))
+                    .child(self.origin_line(cx)),
             )
             .when(has_source, |d| {
                 d.child(

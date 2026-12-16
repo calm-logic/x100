@@ -4,12 +4,13 @@ use std::path::Path;
 
 use sha2::{Digest, Sha256};
 use x100_core::git::CommitId;
+use x100_core::repo_file::credential_file;
 use x100_core::review::{
     ChangeId, Changed, DiffLine, FILE_LINES_MAX, FileBody, FileDiff, FileStatus, Hunk, LineKind,
     generated, paginate,
 };
 
-use super::{Git, name_ok, out, run, run_raw};
+use super::{Git, name_ok, out, run, run_raw, run_up_to};
 use crate::error::{Error, Result, io};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,6 +26,15 @@ pub enum Landed {
     Already,
     Moved { head: CommitId },
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CredentialFiles {
+    Shown,
+    Withheld,
+}
+
+const PAGE_BYTES: usize = 2 * 1024 * 1024;
+const FILE_BYTES: usize = 512 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiffPage {
@@ -345,6 +355,7 @@ impl Git {
         commit: &CommitId,
         page: usize,
         per_page: u32,
+        credentials: CredentialFiles,
     ) -> Result<DiffPage> {
         name_ok(&base.0)?;
         name_ok(&commit.0)?;
@@ -361,9 +372,17 @@ impl Git {
             .map(|(c, page)| Changed { page, ..c })
             .collect();
         let here: Vec<&Changed> = changed.iter().filter(|c| c.page == page).collect();
+        let withheld = |c: &Changed| {
+            credentials == CredentialFiles::Withheld
+                && [Some(&c.path), c.old_path.as_ref()]
+                    .into_iter()
+                    .flatten()
+                    .any(|path| credential_file(path).is_some())
+        };
         let shown = |c: &Changed| -> FileBody {
             let lines = c.added.unwrap_or(0) + c.removed.unwrap_or(0);
             match (c.added, c.removed) {
+                _ if withheld(c) => FileBody::Credentials,
                 (None, _) | (_, None) => FileBody::Binary,
                 _ if generated(&c.path) || marked(&c.path) => FileBody::Generated { lines },
                 _ if lines > FILE_LINES_MAX => FileBody::TooLarge { lines },
@@ -387,7 +406,12 @@ impl Git {
                 old_path: c.old_path.clone(),
                 status: c.status,
                 body: match body {
-                    FileBody::Hunks(_) => FileBody::Hunks(sections.next().unwrap_or_default()),
+                    FileBody::Hunks(_) => match sections.next() {
+                        Some(None) => FileBody::TooLarge {
+                            lines: c.added.unwrap_or(0) + c.removed.unwrap_or(0),
+                        },
+                        read => FileBody::Hunks(read.flatten().unwrap_or_default()),
+                    },
                     other => other,
                 },
             })
@@ -470,15 +494,40 @@ impl Git {
         base: &CommitId,
         commit: &CommitId,
         files: &[&Changed],
-    ) -> Result<Vec<Vec<Hunk>>> {
+    ) -> Result<Vec<Option<Vec<Hunk>>>> {
         if files.is_empty() {
             return Ok(Vec::new());
         }
+        if let Some(text) = self.diff_text(base, commit, files, PAGE_BYTES)? {
+            return Ok(parse_sections(&text).into_iter().map(Some).collect());
+        }
+        let mut left = PAGE_BYTES;
+        files
+            .iter()
+            .map(|file| {
+                let most = left.min(FILE_BYTES);
+                let Some(text) = self.diff_text(base, commit, &[*file], most)? else {
+                    return Ok(None);
+                };
+                left -= text.len().min(left);
+                Ok(Some(parse_sections(&text).into_iter().flatten().collect()))
+            })
+            .collect()
+    }
+
+    fn diff_text(
+        &self,
+        base: &CommitId,
+        commit: &CommitId,
+        files: &[&Changed],
+        most: usize,
+    ) -> Result<Option<String>> {
         let mut args: Vec<String> = [
             "diff",
             "--no-ext-diff",
             "--no-textconv",
             "--no-color",
+            "--submodule=short",
             "-M",
             "-U3",
             &base.0,
@@ -491,8 +540,8 @@ impl Git {
             args.extend(c.old_path.iter().map(|p| format!(":(literal){p}")));
             args.push(format!(":(literal){}", c.path));
         }
-        let o = run(&self.project, args.iter().map(OsStr::new), &[])?;
-        Ok(parse_sections(&String::from_utf8_lossy(&o.stdout)))
+        let text = run_up_to(&self.project, args.iter().map(OsStr::new), most)?;
+        Ok(text.map(|text| String::from_utf8_lossy(&text).into_owned()))
     }
 
     fn marked_generated(&self, commit: &CommitId) -> Box<dyn Fn(&str) -> bool> {
@@ -554,9 +603,13 @@ fn parse_sections(text: &str) -> Vec<Vec<Hunk>> {
     let mut sections: Vec<Vec<Hunk>> = Vec::new();
     let (mut old, mut new) = (0u32, 0u32);
     let mut in_hunk = false;
+    let mut header = "";
     for line in text.lines() {
         if line.starts_with("diff --git ") {
-            sections.push(Vec::new());
+            if line != header {
+                sections.push(Vec::new());
+            }
+            header = line;
             in_hunk = false;
             continue;
         }
@@ -564,7 +617,7 @@ fn parse_sections(text: &str) -> Vec<Vec<Hunk>> {
             continue;
         };
         if let Some(rest) = line.strip_prefix("@@ ") {
-            let Some((ranges, header)) = rest.split_once(" @@") else {
+            let Some((ranges, context)) = rest.split_once(" @@") else {
                 continue;
             };
             let mut it = ranges.split_whitespace();
@@ -579,7 +632,7 @@ fn parse_sections(text: &str) -> Vec<Vec<Hunk>> {
             hunks.push(Hunk {
                 old_start: old,
                 new_start: new,
-                header: header.trim().to_owned(),
+                header: context.trim().to_owned(),
                 lines: Vec::new(),
             });
             in_hunk = true;

@@ -1,5 +1,6 @@
 mod blob;
 mod branch;
+mod history;
 mod private;
 mod private_ref;
 mod review;
@@ -7,8 +8,9 @@ mod snapshot;
 
 use std::ffi::OsStr;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 use x100_core::git::CommitId;
 use x100_core::id::{AgentId, RunId};
@@ -19,7 +21,7 @@ use crate::error::{Error, Result, io};
 pub use blob::Entry;
 pub use branch::MergeOutcome;
 pub use private::{Private, Synced};
-pub use review::{DiffPage, Landed, Prepared};
+pub use review::{CredentialFiles, DiffPage, Landed, Prepared};
 pub use snapshot::{Change, ChangeKind, Diff, Undone};
 
 #[derive(Debug, Clone)]
@@ -295,6 +297,41 @@ where
 {
     let mut c = command(dir, args, env);
     c.output().map_err(io(dir))
+}
+
+fn run_up_to<I, S>(dir: &Path, args: I, most: usize) -> Result<Option<Vec<u8>>>
+where
+    I: IntoIterator<Item = S> + Clone,
+    S: AsRef<OsStr>,
+{
+    let mut child = command(dir, args.clone(), &[])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(io(dir))?;
+    let mut said_out = Vec::new();
+    let read = child
+        .stdout
+        .take()
+        .expect("the output is piped")
+        .take(most as u64 + 1)
+        .read_to_end(&mut said_out);
+    if read.is_err() || said_out.len() > most {
+        let _ = child.kill();
+    }
+    let o = child.wait_with_output().map_err(io(dir))?;
+    read.map_err(io(dir))?;
+    if said_out.len() > most {
+        return Ok(None);
+    }
+    if o.status.success() {
+        return Ok(Some(said_out));
+    }
+    Err(Error::Git {
+        args: describe(args),
+        said: said(&o),
+    })
 }
 
 fn describe<I, S>(args: I) -> String

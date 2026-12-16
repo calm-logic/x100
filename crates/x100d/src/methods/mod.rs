@@ -5,7 +5,9 @@ mod credentials;
 mod daemon;
 mod decision;
 mod files;
+mod folders;
 mod harnesses;
+mod history;
 mod integrations;
 mod machines;
 mod paths;
@@ -113,6 +115,9 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::ReadFile(p) => out(files::read(hub, p).await),
         Call::ReadPath(p) => out(paths::read(hub, p).await),
         Call::FindPaths(p) => out(paths::find(hub, p).await),
+        Call::ListFolder(p) => out(folders::list(hub, p).await),
+        Call::ReadHistory(p) => out(history::read(hub, p).await),
+        Call::ReadCommit(p) => out(history::commit(hub, p).await),
         Call::RemoveFile(p) => out(files::remove(hub, p).await),
         Call::CancelJob(p) => out(agents::cancel_job(hub, p).await),
         Call::DecideAction(p) => out(agents::decide(hub, p).await),

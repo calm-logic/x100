@@ -17,6 +17,7 @@ use x100_core::review::{FileStatus, LineKind, MergeDiff, MergeKey};
 use x100_proto::FileFrom;
 
 use crate::chat::icons::drawn;
+use crate::diff::{self, COLUMNS_BEFORE_LAYOUT, LINE_INSET, MORE, NEXT, PREVIOUS};
 use crate::found::FileTarget;
 use crate::input::{InputEvent, TextInput};
 use crate::notice::{self, Outcome};
@@ -159,17 +160,6 @@ impl ReviewView {
         self.whole.insert(key);
         self.list.remeasure();
         cx.notify();
-    }
-
-    fn columns(&self, window: &Window) -> Option<usize> {
-        let width = self.list.viewport_bounds().size.width;
-        if width <= px(0.) {
-            return None;
-        }
-        let ts = window.text_system();
-        let font = ts.resolve_font(&gpui::font(theme::MONO));
-        let advance = ts.advance(font, px(theme::SMALL), 'm').ok()?.width;
-        (advance > px(0.)).then(|| ((width - px(LINE_INSET)) / advance).floor().max(8.) as usize)
     }
 
     fn live_candidate(&self, cx: &gpui::App) -> Option<Candidate> {
@@ -529,21 +519,8 @@ impl ReviewView {
     }
 
     fn row(&mut self, i: usize, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let text_of = |piece: String| {
-            div()
-                .flex_1()
-                .min_w_0()
-                .overflow_hidden()
-                .child(select::label(piece))
-        };
         let Some(row) = self.rows.get(i).cloned() else {
             return div().into_any_element();
-        };
-        let mono = || {
-            div()
-                .font_family(theme::MONO)
-                .text_size(px(theme::SMALL))
-                .whitespace_nowrap()
         };
         match row {
             Row::File {
@@ -585,13 +562,7 @@ impl ReviewView {
                         .child(select::text(n))
                 }))
                 .into_any_element(),
-            Row::Hunk { header } => mono()
-                .px(px(14.))
-                .py(px(2.))
-                .text_color(theme::dim())
-                .bg(gpui::rgb(0x141418))
-                .child(select::text(header))
-                .into_any_element(),
+            Row::Hunk { header } => diff::hunk(header).into_any_element(),
             Row::Line {
                 path,
                 kind,
@@ -608,44 +579,14 @@ impl ReviewView {
                     removed,
                 });
                 let picked = anchor.is_some() && self.line == anchor;
-                let (mark, bg) = match kind {
-                    LineKind::Added => ("+", gpui::rgba(0x2ea04326)),
-                    LineKind::Removed => ("\u{2212}", gpui::rgba(0xf8514926)),
-                    LineKind::Context => (" ", gpui::rgba(0x00000000)),
-                };
-                let number = |n: Option<u32>| {
-                    div()
-                        .flex_none()
-                        .w(px(42.))
-                        .text_color(theme::dim())
-                        .child(n.map(|n| n.to_string()).unwrap_or_default())
-                };
+                let bg = diff::tint(kind);
                 let selector = match (removed, at) {
                     (true, Some(n)) => format!("review-removed-{path}-{n}"),
                     _ => format!("review-line-{path}-{}", new.unwrap_or(0)),
                 };
                 let key = (path.clone(), at.unwrap_or(0), removed);
                 let (pieces, hidden) = self.drawn(&text, &key);
-                let rows: Vec<_> = pieces
-                    .into_iter()
-                    .enumerate()
-                    .map(|(k, piece)| {
-                        let row_selector = format!("{selector}-row-{k}");
-                        let first = k == 0;
-                        mono()
-                            .debug_selector(move || row_selector.clone())
-                            .w_full()
-                            .flex()
-                            .child(number(old.filter(|_| first)))
-                            .child(number(new.filter(|_| first)))
-                            .child(div().flex_none().w(px(14.)).child(if first {
-                                mark
-                            } else {
-                                " "
-                            }))
-                            .child(text_of(piece))
-                    })
-                    .collect();
+                let rows = diff::line(&selector, kind, old, new, pieces);
                 let line = div()
                     .id(("review-line", i))
                     .debug_selector(move || selector.clone())
@@ -731,14 +672,6 @@ impl ReviewView {
     }
 }
 
-const MORE: &str = r#"<circle cx="5.5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18.5" cy="12" r="1.2"/>"#;
-const PREVIOUS: &str = r#"<path d="M14.5 6l-6 6 6 6"/>"#;
-const NEXT: &str = r#"<path d="M9.5 6l6 6-6 6"/>"#;
-
-const LINE_INSET: f32 = 14. * 2. + 42. * 2. + 14.;
-
-const COLUMNS_BEFORE_LAYOUT: usize = 60;
-
 fn head(text: &'static str) -> gpui::Div {
     div()
         .pt(px(10.))
@@ -763,7 +696,7 @@ fn input_box(id: &'static str, input: &Entity<TextInput>) -> gpui::Stateful<gpui
 
 impl Render for ReviewView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        match self.columns(window) {
+        match diff::columns(&self.list, window) {
             Some(columns) if columns != self.columns => {
                 self.columns = columns;
                 self.list.remeasure();

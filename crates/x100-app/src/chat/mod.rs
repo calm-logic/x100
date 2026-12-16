@@ -12,7 +12,7 @@ use crate::session::{Session, SessionEvent};
 use crate::tabs::{MainPanel, Open, Tab};
 use crate::zoom::px;
 pub use composer::Composer;
-pub(crate) use composer::popover;
+pub(crate) use composer::{Side, popover};
 use gpui::{
     AnyElement, App, Context, Entity, KeyDownEvent, Subscription, WeakEntity, Window, div,
     prelude::*, relative,

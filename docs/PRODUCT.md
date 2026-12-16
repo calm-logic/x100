@@ -442,6 +442,30 @@ Each item is tagged:
   Markdown (as its source) or a CSV (as a table) in place of the chat, at its line, and Esc goes back. An image,
   a PDF or an HTML page shows its kind and size, and `o` opens it with the system's app.
 
+### Folders and Git history
+
+This is in the desktop app. Nothing here changes the repository.
+
+- **v1 proposed** Each folder in a file tab's path is a button, and the folder icon before them stands for the
+  project. A click lists that folder where the file was read from: main, or the same agent's worktree. Folders
+  come first. A folder in the list opens in place, the row above it goes back up, and a file opens in a tab of its
+  own or, for media, in the lightbox. A submodule is listed and does not open. A very long folder says that only
+  its first entries are listed.
+- **v1 proposed** Credential files and folders are not listed. The list says how many it leaves out. A folder that
+  is not in a worktree is refused there and is never shown from main instead.
+- **v1 proposed** For a file read at main, "main" and the commit under the path are links. "main" opens the Git
+  history and the commit opens that exact commit. A project has one Git tab, which moves between the two and comes
+  back after a restart.
+- **v1 proposed** The history lists the commits main reaches, newest first, each with its short hash, subject,
+  author and time. "Older commits" at the end reads the next 50, from the main the list began at.
+- **v1 proposed** A commit shows its message, author, time, full hash and parents, the files it changed with their
+  counts, and the diff of each. A click on a changed file goes to its diff, and a parent opens that commit. A merge
+  is shown against its first parent, and says so. A long diff comes in pages. A binary, generated or very large
+  file is named and says why its lines are not shown, and a credential file's lines are never read.
+- **v1 proposed** All of it works from the keyboard. Tab reaches each folder and link. In a list the arrows, Page
+  Up, Page Down, Home and End move and Enter opens. In the folder list Left goes up, Right enters a folder and
+  Escape closes it. In a commit the same keys scroll, and Escape goes back to the history.
+
 ### Agents
 
 - **v1** **decided (owner, 2026-11-28; changed by the owner's plan of record, 2026-12-05, section 15)** The project lead names each

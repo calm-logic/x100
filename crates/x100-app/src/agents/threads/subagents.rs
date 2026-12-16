@@ -205,6 +205,7 @@ impl ThreadPane {
                 d.children(earlier.into_iter().map(|child| self.child_row(child, cx)))
             });
         crate::chat::popover(
+            crate::chat::Side::Above,
             panel,
             cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
                 if !this.indicator.get().contains(&event.position) {

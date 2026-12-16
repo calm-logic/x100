@@ -445,7 +445,13 @@ pub(crate) fn merge_diff(
         .flatten()
         .ok_or_else(|| Refused::WrongState("the merge made ready cannot be read".into()))?;
     let found = git
-        .diff_page(&base, &commit, page, x100_core::review::PAGE_LINES)
+        .diff_page(
+            &base,
+            &commit,
+            page,
+            x100_core::review::PAGE_LINES,
+            x100_store::git::CredentialFiles::Shown,
+        )
         .map_err(|e| Refused::Rejected(format!("the diff could not be read: {e}")))?;
     if page > 0 && page >= found.pages {
         return Err(Refused::NotFound(format!(

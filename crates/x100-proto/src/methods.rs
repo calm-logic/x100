@@ -548,6 +548,32 @@ methods! {
     /// locations, and a safe symlink resolves to its target. No file contents are returned.
     FindPaths, "files.find", FindPaths => FoundPaths, [NotFound];
 
+    /// Lists one folder of the project's repository: at main's head, or in an agent's or an exact
+    /// run's worktree as it is now. `path` is relative, and empty for the top folder. The answer
+    /// names the source it was read from, so a file picked from it is read there with
+    /// `files.read_path`. Folders come first, then files, links and submodules, each by name, and
+    /// `cut` says the folder holds more than the 2,000 entries listed. Git's own folder, and x100's
+    /// in the top folder, are left out. Credential files and folders are left out too, and
+    /// `withheld` counts them. A missing folder is `not_found`, and nothing else is read in its
+    /// place. `..`, a link that leaves the source and a credential folder are `rejected`.
+    ListFolder, "files.list", ListFolder => Folder, [NotFound, Rejected];
+
+    /// The commits main's head reaches, newest first, 50 at a time from `skip`. Without `head` the
+    /// first page is read at main's head now, and the answer names it. Later pages send that `head`
+    /// back, so they continue the same list when main moves. `head` is a full commit id main
+    /// reaches. A branch, a tag, a short id or an expression is `rejected`, and a commit main does
+    /// not reach is `not_found`. A subject is cut at 300 characters. Nothing in the repository
+    /// changes.
+    ReadHistory, "git.history", ReadHistory => History, [NotFound, Rejected];
+
+    /// One commit main's head reaches, with its message and a page of what it changed: against its
+    /// first parent, or against nothing for a first commit, whose `base` is null. `commit` is
+    /// checked as `head` is by `git.history`. `changed` and `files` hold the files on this page and
+    /// `total` counts every page. Pages, binary, generated and oversized files are as in
+    /// `merges.diff`. A file that is or was at a credential path is named with the body
+    /// `credentials`, and its lines are never read. A message is cut at 16,384 characters.
+    ReadCommit, "git.commit", ReadCommit => CommitDiff, [NotFound, Rejected];
+
     /// Removes a file to save space. The removal is logged. With `unless_used`, a file that a message, a
     /// task, a comment or evidence names is `wrong_state` and stays. The stored bytes go when no other
     /// file has the same.

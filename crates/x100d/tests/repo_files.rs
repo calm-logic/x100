@@ -5,8 +5,10 @@ use std::path::{Path, PathBuf};
 
 use common::*;
 use x100_client::{Client, ClientError, Options};
+use x100_core::git::CommitId;
 use x100_core::id::{AgentId, ProjectId, RunId};
 use x100_core::repo_file::{CREDENTIAL_REFUSAL, FileKind, TEXT_PAGE};
+use x100_core::review::{FileBody, LineKind};
 use x100_proto::*;
 
 struct Opened {
@@ -107,6 +109,274 @@ impl Opened {
         self.stop.now();
         self.task.await.unwrap();
     }
+}
+
+impl Opened {
+    async fn list(&self, path: &str, from: FileFrom) -> Result<Folder, ClientError> {
+        self.client
+            .request(ListFolder {
+                project: self.project,
+                path: path.into(),
+                from,
+            })
+            .await
+    }
+
+    async fn history(&self, head: Option<&str>, skip: u32) -> Result<History, ClientError> {
+        self.client
+            .request(ReadHistory {
+                project: self.project,
+                head: head.map(|id| CommitId(id.to_owned())),
+                skip,
+            })
+            .await
+    }
+
+    async fn commit(&self, commit: &str, page: usize) -> Result<CommitDiff, ClientError> {
+        self.client
+            .request(ReadCommit {
+                project: self.project,
+                commit: CommitId(commit.to_owned()),
+                page,
+            })
+            .await
+    }
+
+    fn head(&self) -> String {
+        git(&self.dir, &["rev-parse", "HEAD"]).trim().to_owned()
+    }
+}
+
+fn code<T: std::fmt::Debug>(answer: Result<T, ClientError>) -> (ErrorCode, String) {
+    match answer {
+        Err(ClientError::Rpc(e)) => (e.code, e.message),
+        other => panic!("an error was expected: {other:?}"),
+    }
+}
+
+fn entries(folder: &Folder) -> Vec<(&str, EntryKind)> {
+    folder
+        .entries
+        .iter()
+        .map(|e| (e.name.as_str(), e.kind))
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_folder_lists_one_level_of_main_and_counts_the_credentials_it_leaves_out() {
+    let o = open().await;
+    std::fs::create_dir_all(o.dir.join("tree")).unwrap();
+    symlink("b.txt", o.dir.join("tree/link")).unwrap();
+    commit_files(
+        &o.dir,
+        &[
+            ("tree/b.txt", "b\n"),
+            ("tree/A.txt", "a\n"),
+            ("tree/deep/x.txt", "x\n"),
+            ("tree/.env", "KEY=never\n"),
+            ("tree/server.pem", "never\n"),
+        ],
+        "A tree",
+    );
+    for path in ["tree", "./tree/", "tree//"] {
+        let folder = o.list(path, FileFrom::Main).await.unwrap();
+        assert_eq!(folder.path, "tree");
+        assert_eq!(
+            entries(&folder),
+            [
+                ("deep", EntryKind::Folder),
+                ("A.txt", EntryKind::File),
+                ("b.txt", EntryKind::File),
+                ("link", EntryKind::Link),
+            ]
+        );
+        assert_eq!((folder.withheld, folder.cut), (2, false));
+        assert_eq!(
+            folder.read_from,
+            ReadFrom::Main {
+                commit: CommitId(o.head())
+            }
+        );
+    }
+    let top = o.list("", FileFrom::Main).await.unwrap();
+    assert_eq!(top.path, "");
+    assert!(entries(&top).contains(&("tree", EntryKind::Folder)));
+
+    let (why, said) = code(o.list("tree/../..", FileFrom::Main).await);
+    assert_eq!(why, ErrorCode::Rejected);
+    assert!(said.contains("`..`"), "{said}");
+    let (why, _) = code(o.list(".git", FileFrom::Main).await);
+    assert_eq!(why, ErrorCode::Rejected);
+    for path in ["gone", "tree/b.txt", "tree/link"] {
+        let (why, _) = code(o.list(path, FileFrom::Main).await);
+        assert_eq!(why, ErrorCode::NotFound, "{path}");
+    }
+    o.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_worktrees_folder_is_listed_as_it_is_now_and_never_answered_from_main() {
+    let o = open().await;
+    let lead = o.lead();
+    let wt = worktree(&o.dir, lead);
+    std::fs::write(wt.join("src/new.rs"), "fn new() {}\n").unwrap();
+    std::fs::write(wt.join("src/.env.local"), "KEY=never\n").unwrap();
+    if !wt.join(".git").exists() {
+        std::fs::write(wt.join(".git"), "gitdir: nowhere\n").unwrap();
+    }
+    symlink(o.dir.parent().unwrap(), wt.join("away")).unwrap();
+    let from = FileFrom::Worktree { agent: lead };
+    let folder = o.list("src", from).await.unwrap();
+    assert!(entries(&folder).contains(&("new.rs", EntryKind::File)));
+    assert!(!folder.entries.iter().any(|e| e.name == ".env.local"));
+    assert_eq!(folder.withheld, 1);
+    assert_eq!(folder.read_from, ReadFrom::Worktree { agent: lead });
+    let top = o.list("", from).await.unwrap();
+    assert!(entries(&top).contains(&("src", EntryKind::Folder)));
+    assert!(entries(&top).contains(&("away", EntryKind::Link)));
+    assert!(!top.entries.iter().any(|e| e.name == ".git"));
+
+    commit_files(&o.dir, &[("landed/a.txt", "a\n")], "Only on main");
+    o.list("landed", FileFrom::Main).await.unwrap();
+    let (why, _) = code(o.list("landed", from).await);
+    assert_eq!(why, ErrorCode::NotFound);
+    let (why, said) = code(o.list("away", from).await);
+    assert_eq!(why, ErrorCode::Rejected);
+    assert!(said.contains("leaves the worktree"), "{said}");
+    o.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn history_pages_stay_on_the_head_they_began_at_and_take_no_other_name() {
+    let o = open().await;
+    for n in 0..55 {
+        let message = format!("Change {n}");
+        git(&o.dir, &["commit", "-q", "--allow-empty", "-m", &message]);
+    }
+    let head = o.head();
+    let count = git(&o.dir, &["rev-list", "--count", "HEAD"]);
+    let count: usize = count.trim().parse().unwrap();
+    let first = o.history(None, 0).await.unwrap();
+    assert_eq!((first.head.0.as_str(), first.skip), (head.as_str(), 0));
+    assert_eq!((first.commits.len(), first.more), (50, true));
+    assert_eq!(first.commits[0].subject, "Change 54");
+
+    commit_files(&o.dir, &[("moved.txt", "x\n")], "Main moves");
+    let rest = o.history(Some(&head), 50).await.unwrap();
+    assert_eq!((rest.head.0.as_str(), rest.skip), (head.as_str(), 50));
+    assert_eq!((rest.commits.len(), rest.more), (count - 50, false));
+    assert_eq!(rest.commits[0].subject, "Change 4");
+    let now = o.history(None, 0).await.unwrap();
+    assert_eq!(now.commits[0].subject, "Main moves");
+
+    git(&o.dir, &["checkout", "-q", "-b", "side"]);
+    commit_files(&o.dir, &[("side.txt", "x\n")], "Not on main");
+    let side = o.head();
+    git(&o.dir, &["checkout", "-q", "main"]);
+    let other = create_project(&o.client, &o.env, "other").await;
+    let other_dir = code_dir(&o.client, other).await;
+    let foreign = git(&other_dir, &["rev-parse", "HEAD"]);
+    let nowhere = "0".repeat(40);
+    for unknown in [side.as_str(), foreign.trim(), nowhere.as_str()] {
+        let (why, _) = code(o.history(Some(unknown), 0).await);
+        assert_eq!(why, ErrorCode::NotFound, "{unknown}");
+        let (why, _) = code(o.commit(unknown, 0).await);
+        assert_eq!(why, ErrorCode::NotFound, "{unknown}");
+    }
+    let parent = format!("{head}^");
+    for name in [
+        "main",
+        "HEAD",
+        "side",
+        &head[..12],
+        parent.as_str(),
+        "--all",
+        "",
+    ] {
+        let (why, _) = code(o.history(Some(name), 0).await);
+        assert_eq!(why, ErrorCode::Rejected, "{name}");
+        let (why, _) = code(o.commit(name, 0).await);
+        assert_eq!(why, ErrorCode::Rejected, "{name}");
+    }
+    o.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_commit_is_read_with_its_files_and_lines_and_the_repository_stays_as_it_was() {
+    let o = open().await;
+    let before_it = o.head();
+    commit_files(
+        &o.dir,
+        &[("src/main.rs", "fn main() { run() }\n")],
+        "Run it\n\nIt did nothing before.",
+    );
+    let head = o.head();
+    git(&o.dir, &["checkout", "-q", "-b", "side", &before_it]);
+    commit_files(&o.dir, &[("side.txt", "side\n")], "Beside it");
+    let side = o.head();
+    git(&o.dir, &["checkout", "-q", "main"]);
+    git(&o.dir, &["merge", "-q", "--no-ff", "-m", "Both", "side"]);
+    let merge = o.head();
+    let root = git(&o.dir, &["rev-list", "--max-parents=0", "HEAD"]);
+    let state = || {
+        [
+            git(&o.dir, &["rev-parse", "main", "side"]),
+            git(&o.dir, &["status", "--porcelain"]),
+            git(&o.dir, &["symbolic-ref", "HEAD"]),
+        ]
+    };
+    let before = state();
+
+    let read = o.commit(&head, 0).await.unwrap();
+    assert_eq!(read.commit.commit.0, head);
+    assert_eq!(read.commit.subject, "Run it");
+    assert_eq!(read.commit.author, "Builder");
+    assert_eq!(read.message.trim(), "It did nothing before.");
+    assert_eq!(read.base, Some(CommitId(before_it)));
+    let total = ChangeTotal {
+        files: 1,
+        added: 1,
+        removed: 1,
+    };
+    assert_eq!((read.total, read.page, read.pages), (total, 0, 1));
+    assert_eq!(read.changed[0].path, "src/main.rs");
+    let FileBody::Hunks(hunks) = &read.files[0].body else {
+        panic!("{:?}", read.files[0].body)
+    };
+    let lines: Vec<(LineKind, &str)> = hunks[0]
+        .lines
+        .iter()
+        .map(|l| (l.kind, l.text.as_str()))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            (LineKind::Removed, "fn main() {}"),
+            (LineKind::Added, "fn main() { run() }"),
+        ]
+    );
+
+    let read = o.commit(&merge, 0).await.unwrap();
+    let parents = [CommitId(head.clone()), CommitId(side)];
+    assert_eq!(read.commit.parents, parents);
+    assert_eq!(read.base, Some(CommitId(head.clone())));
+    let paths: Vec<&str> = read.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        ["side.txt"],
+        "a merge is read against its first parent"
+    );
+
+    let read = o.commit(root.trim(), 0).await.unwrap();
+    assert_eq!(read.base, None);
+    assert!(read.commit.parents.is_empty());
+    let withheld = read.files.iter().find(|f| f.path == "web/.env").unwrap();
+    assert_eq!(withheld.body, FileBody::Credentials);
+    assert!(!format!("{read:?}").contains("never"));
+
+    assert_eq!(code(o.commit(&head, 7).await).0, ErrorCode::NotFound);
+    assert_eq!(state(), before);
+    o.finish().await;
 }
 
 fn worktree(dir: &Path, agent: AgentId) -> PathBuf {
