@@ -138,6 +138,19 @@ async fn the_builders_attachments_reach_agents_with_their_ids_and_are_passed_on(
         vec![plan],
         "the project lead attached the id"
     );
+    let tech = read.state.assignment().unwrap().assignee;
+    let worker_packs = start_packs(&client, project, tech).await;
+    assert!(
+        worker_packs
+            .iter()
+            .any(|text| text.contains("CURRENT TASK:"))
+    );
+    assert!(
+        worker_packs
+            .iter()
+            .all(|text| !text.contains(&plan.to_string())
+                && !text.contains("Read the plan attached."))
+    );
     let shown: Vec<FileId> = read
         .thread
         .iter()
@@ -172,10 +185,8 @@ async fn the_builders_attachments_reach_agents_with_their_ids_and_are_passed_on(
     let project_lead = p.project().unwrap().lead;
     let packs = start_packs(&client, project, project_lead).await;
     assert!(
-        packs.iter().any(|s| s.contains(&format!(
-            "- The builder: SHIP [attached: plan.txt ({plan})]"
-        ))),
-        "a start pack's chat names the file by its id: {packs:#?}"
+        !packs.iter().take(2).any(|s| s.contains(&plan.to_string())),
+        "the file belongs to the delivery only: {packs:#?}"
     );
 
     let brief = until(&client, project, "the builder's task is done", |p| {
@@ -242,6 +253,13 @@ async fn the_builders_attachments_reach_agents_with_their_ids_and_are_passed_on(
     );
 
     let packs = start_packs(&client, project, project_lead).await;
+    assert!(
+        packs.iter().any(|s| s.contains(&format!(
+            "- The builder: SHIP [attached: plan.txt ({plan})]"
+        ))),
+        "a start pack's chat names the file by its id: {packs:#?}"
+    );
+
     assert!(
         packs.iter().any(|s| s.contains("CURRENT TASK:")
             && s.contains(&format!("Read the plan.\nAttached: {plan} (plan.txt)"))),

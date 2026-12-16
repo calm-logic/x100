@@ -111,7 +111,6 @@ pub struct Composer {
     project: ProjectId,
     run: Option<ThreadKey>,
     task: Option<TaskId>,
-    destination_revision: u64,
     input: Entity<TextInput>,
     attachments: Vec<FileRef>,
     uploading: usize,
@@ -172,7 +171,6 @@ impl Composer {
             project,
             run: None,
             task: None,
-            destination_revision: 0,
             input,
             attachments: Vec::new(),
             uploading: 0,
@@ -218,9 +216,7 @@ impl Composer {
         }) else {
             return;
         };
-        if let Some(task) = task {
-            self.task = Some(task);
-        }
+        self.task = task;
         let placeholder: String = if self.task.is_some() {
             "Comment on this task".into()
         } else if key.is_child() {
@@ -238,51 +234,6 @@ impl Composer {
 
     pub fn is_sending(&self) -> bool {
         self.sending
-    }
-
-    fn recipient(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        let key = self.run.as_ref()?;
-        let (task, title, agent) = self.session.read(cx).project(self.project, |p, _| {
-            if p.is_lead(key.agent) {
-                return None;
-            }
-            let task = p.run(key.run)?.run.task?;
-            Some((task, p.task(task)?.task.title.clone(), p.name_of(key.agent)))
-        })??;
-        let (label, tip) = if self.task.is_some() {
-            (
-                "Task",
-                format!("Post on the task “{title}”. Click to switch to agent {agent}."),
-            )
-        } else {
-            (
-                "Agent",
-                format!("Send to agent {agent}. Click to switch to the task “{title}”."),
-            )
-        };
-        let switch = r#"<path d="M4 8h16m-4-4 4 4-4 4M20 16H4m4-4-4 4 4 4"/>"#;
-        Some(
-            widgets::reachable(widgets::tipped(
-                widgets::clickable("message-target"),
-                tip.into(),
-            ))
-            .debug_selector(|| "message-target".into())
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .px(px(4.))
-            .py(px(3.))
-            .text_size(px(theme::TINY))
-            .child(label)
-            .child(icons::drawn(switch, 12.))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.task = this.task.is_none().then_some(task);
-                this.destination_revision += 1;
-                this.focus(window, cx);
-                cx.notify();
-            })),
-        )
     }
 
     pub fn height(&self) -> Option<f32> {
@@ -939,7 +890,6 @@ impl Composer {
             .filter(|_| conversation == ChatTarget::New)
             .map(|d| d.first_send.clone());
         let task = self.task;
-        let destination_revision = self.destination_revision;
         self.sending = true;
         self.model_picker = None;
         if choice.is_none() || !self.said_by_the_target_line() {
@@ -984,10 +934,7 @@ impl Composer {
                     c.begin(draft, *first, cx);
                 }
                 match result {
-                    Ok(_) if destination_revision == c.destination_revision => {
-                        c.take_out(&sent, cx)
-                    }
-                    Ok(_) => {}
+                    Ok(_) => c.take_out(&sent, cx),
                     Err(e) => c.show_fault(Fault::of_send(&e, target)),
                 }
                 cx.notify();
@@ -1468,7 +1415,6 @@ impl Render for Composer {
                         self.run.as_ref().is_some_and(|key| key.is_child()) && self.task.is_none(),
                         |d| d.child(self.parent_line(cx)),
                     )
-                    .children(self.recipient(cx))
                     .child(div().flex_1())
                     .when(self.task.is_none(), |row| {
                         row.child(

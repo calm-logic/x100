@@ -504,13 +504,13 @@ This is in the desktop app. Nothing here changes the repository.
   A subagent created inside a harness has no separate x100 inbox. Its composer says “To parent” and sends
   to the agent that started it. When that parent is Lead the same question and answer rules apply.
   Direct messages to workers appear with their files in the thread that receives them.
-  Each attached file has a remove button. Task comments take text only, so their composer hides the file
-  picker and ignores drops. If a draft has files when switched to Task, remove them or switch back to Agent.
+  Each attached file has a remove button. A worker's composer always sends to the agent. To comment
+  on the task, click the task strip at the top of the pane. Its discussion has a separate text field.
   Sending a message leaves the worker's saved model alone unless the builder changes the selection.
   A message to the run's task goes to the task named by that run, including an earlier run. A send in progress
   can finish after the run closes. A successful send clears the draft and preserves edits made during the send.
-  A failed send leaves the draft and its destination available for retry. The target switch names the agent or
-  task in its tooltip. The project lead's run opens the Lead chat composer, keeping its draft and question
+  A failed send leaves the draft and its destination available for retry.
+  The project lead's run opens the Lead chat composer, keeping its draft and question
   target. A lead run with a bound task can still post a comment on that task.
   Text entered through an input method joins the draft when composition ends. If marked text stays after leaving
   the field, Finish composition keeps it in the draft for a separate send.
@@ -1211,6 +1211,9 @@ say whether its teams climb better than a lone agent or a team that never change
     the start pack's changing part and of the turn's inbox items. So the same model never gets the same prompt
     twice.
   - After three refusals in a row, the agent is held as for any three connection failures; its task stays with it.
+  - The first turn carries the builder's message, a worker's assignment or a reviewer's report
+    once. The start pack gives the background. An agent picking up work later still gets its brief,
+    progress and recent discussion.
   - A turn's inbox items take at most a quarter of the model's window, and never more than 60,000
     characters. What does not fit waits, unhandled, for the agent's next turn, which is told how many wait.
 - **v1** x100 keeps every connection's context under half its window. Before an agent's next turn, a connection past

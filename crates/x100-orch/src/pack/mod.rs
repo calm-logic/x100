@@ -4,12 +4,14 @@ mod items;
 mod tail;
 mod why;
 
+use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use x100_core::fold::{ChatItem, ProjectState, TaskRecord};
+use x100_core::fold::{AgentRecord, ChatItem, ProjectState, TaskRecord};
 use x100_core::harness::{ModelName, Tier};
 use x100_core::id::{AgentId, TaskId};
+use x100_core::inbox::InboxItem;
 use x100_core::job::{JobState, ProjectJob};
 use x100_core::message::Route;
 use x100_core::party::Party;
@@ -465,12 +467,16 @@ fn head_split(
         );
     }
     if let Some(t) = for_.task(state, agent) {
+        let pending = inbox.iter().filter_map(|id| a.items.get(id));
+        let assigned = pending
+            .clone()
+            .any(|item| matches!(item, InboxItem::Task { task } if *task == t.task.id));
         let _ = write!(
             init,
             "\nCURRENT TASK:\nTask: {} ({})\n",
             t.task.id, t.task.title
         );
-        if let Some(a) = t.state.assignment() {
+        if !assigned && let Some(a) = t.state.assignment() {
             let _ = writeln!(init, "Delegated by: {}", party(state, a.delegator));
             let _ = writeln!(init, "Effort: {:?}", a.effort);
         }
@@ -481,12 +487,14 @@ fn head_split(
             t.size.map_or("not set".to_owned(), |s| s.words()),
         );
         init.push_str(&place(state, t.task.id, git));
-        let _ = writeln!(
-            init,
-            "{}{}",
-            t.task.ask,
-            items::attachments(state, &t.task.attachments)
-        );
+        if !assigned {
+            let _ = writeln!(
+                init,
+                "{}{}",
+                t.task.ask,
+                items::attachments(state, &t.task.attachments)
+            );
+        }
         match history.progress.as_ref().or(t.progress.as_ref()) {
             Some(pr) => {
                 let done = pr
@@ -499,11 +507,10 @@ fn head_split(
         }
         let private = keeps_back && state.reflection_of(t.task.id).is_some();
         if !t.thread.is_empty() && !private {
-            let _ = writeln!(
-                init,
-                "Its thread, latest last:\n{}",
-                items::thread_lines(state, &t.thread, THREAD)
-            );
+            let earlier = items::task_history(state, t, pending);
+            if !earlier.is_empty() {
+                let _ = writeln!(init, "Its thread, latest last:\n{earlier}");
+            }
         }
         if let Some(into) = git.and_then(|g| branches::merge_target(g, state, agent, t.task.id)) {
             let _ = writeln!(
@@ -528,7 +535,12 @@ fn head_split(
             t.task.id, t.task.ask
         );
     }
-    let others: Vec<_> = a.open_tasks.iter().rev().skip(1).collect();
+    let others: Vec<_> = a
+        .open_tasks
+        .iter()
+        .rev()
+        .filter(|id| Some(**id) != current && reflecting.is_none_or(|t| **id != t.task.id))
+        .collect();
     if !others.is_empty() {
         init.push_str("\nYOUR OTHER OPEN TASKS (`task` with `read` gives one in full):\n");
         for t in others.into_iter().filter_map(|t| state.task(*t)) {
@@ -562,9 +574,12 @@ fn head_split(
         init.push_str(&recent);
     }
     if state.project().is_some_and(|p| p.lead == agent) {
-        let chat = chat(state, state.input_target(&inbox), &[]);
-        if !chat.is_empty() {
-            let _ = write!(init, "\nYOUR CHAT WITH THE BUILDER, LATEST LAST:\n{chat}");
+        let target = state.input_target(&inbox);
+        if target == state.agent_thread(agent).into() {
+            let chat = chat(state, target, a);
+            if !chat.is_empty() {
+                let _ = write!(init, "\nYOUR CHAT WITH THE BUILDER, LATEST LAST:\n{chat}");
+            }
         }
         let epics = epics(state);
         if !epics.is_empty() {
@@ -578,18 +593,6 @@ fn head_split(
     let business = open_business(state, agent);
     if !business.is_empty() {
         let _ = write!(init, "\nOPEN BUSINESS:\n{business}");
-    }
-    if !inbox.is_empty() {
-        init.push_str("\nYOUR INBOX, NOT YET HANDLED:\n");
-        for id in &inbox {
-            if let Some(item) = a.items.get(id) {
-                let _ = writeln!(
-                    init,
-                    "- {}",
-                    describe(state, agent, item).replace('\n', "\n  ")
-                );
-            }
-        }
     }
     let _ = write!(
         init,
@@ -797,25 +800,34 @@ fn epics(state: &ProjectState) -> String {
 fn chat(
     state: &ProjectState,
     target: x100_core::message::ChatTarget,
-    omit: &[x100_core::id::MessageId],
+    lead: &AgentRecord,
 ) -> String {
+    let pending: HashSet<_> = lead
+        .inbox
+        .unhandled()
+        .filter_map(|id| match lead.items.get(&id)? {
+            InboxItem::Message { message } => Some(*message),
+            _ => None,
+        })
+        .collect();
     let lines: Vec<String> = state
         .chat()
         .iter()
         .rev()
         .filter_map(|entry| match entry.item {
-            ChatItem::Message(m) => state
-                .message(m)
-                .filter(|_| !omit.contains(&m) && state.message_target(m) == target),
+            ChatItem::Message(m) => state.message(m).filter(|record| {
+                let quoted = state.has_multiple_conversations()
+                    && record.reply.is_some_and(|id| pending.contains(&id))
+                    && record.message.attachments.is_empty()
+                    && record.message.body.len() <= items::QUOTE_BYTES;
+                !quoted && !pending.contains(&m) && state.message_target(m) == target
+            }),
             ChatItem::Report { .. } => None,
         })
         .filter_map(|m| {
             let who = match m.message.route {
                 Route::BuilderToLead => "The builder",
                 Route::LeadToBuilder => "You",
-                Route::DaemonToBuilder if m.message.thread == Some(m.message.id) => {
-                    "Thread opened by an agent"
-                }
                 _ => return None,
             };
             let mut body: String = m.message.body.chars().take(CHAT_CHARS).collect();

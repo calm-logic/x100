@@ -440,7 +440,15 @@ fn a_public_start_pack_omits_private_schedules_from_calls_and_the_transcript() {
             .any(|c| c.line(500, 500).contains("PRIVATE-ACTION"))
     );
     let initial = build_split(&store, None, None, f.lead, &million(&f, Some(f.site))).initial;
-    assert!(initial.contains("Public next step?"), "{initial}");
+    let input = store.log.with_state(|s| {
+        let waiting = s.agent(f.lead).unwrap().inbox.waiting().collect();
+        let given = s.taken_at_a_start(f.lead, waiting);
+        turn_input(s, f.lead, None, &given, &[])
+    });
+    assert!(!initial.contains("Public next step?"), "{initial}");
+    assert!(input.contains("Public next step?"), "{input}");
+    assert!(!input.contains("PRIVATE-ACTION"), "{input}");
+    assert!(!input.contains("PRIVATE-TRANSCRIPT"), "{input}");
     assert!(!initial.contains("PRIVATE-ACTION"), "{initial}");
     assert!(!initial.contains("PRIVATE-TRANSCRIPT"), "{initial}");
 }

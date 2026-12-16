@@ -5,6 +5,18 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Agent inputs and worker panes (2026-12-15).** The Lead, a worker and a reviewer each received
+  one copy of their incoming brief or report in a scripted desktop project. The previous build
+  gave each three. Together their initial context and first deliveries went from 7,125 to 5,723
+  characters, excluding system instructions. No live model was run for this comparison.
+  - Worker panes send directly to the worker. In the WSL2 desktop app on Xvfb, clicking the pinned
+    task opened its own comment field. Returning to the worker restored the unsent message.
+  - The locked workspace build, Clippy with warnings denied, formatting and doc tests passed.
+    The workspace run passed 2,502 of 2,504 selected tests. Two tests expected the repeated start
+    pack text. After changing those checks to require a single delivery, all 40 tests across the
+    MCP builder, daemon protocol, attachment and desktop window suites passed. All 15 benchmark
+    scenarios passed. No prerequisites were skipped. Not verified on macOS or Windows.
+
 - **Project conversations (2026-12-15).** The first message starts the first conversation. The
   sidebar lists later conversations under the same project. Agents can open one through the
   Medium-risk `start_thread` tool. The lead handles one conversation per turn, with one task board

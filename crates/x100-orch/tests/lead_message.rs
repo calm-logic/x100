@@ -124,7 +124,11 @@ fn tool_guidance(w: &World) -> Vec<String> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn starting_a_thread_leaves_the_existing_question_open_and_starts_no_turn() {
-    let w = world(&[on("Pick a colour.", &[ASK, START_THREAD])]).await;
+    let w = world(&[
+        on("Pick a colour.", &[ASK, START_THREAD]),
+        on("When is the launch?", &[&say("Next Friday.")]),
+    ])
+    .await;
     w.say("Pick a colour.").await;
     w.settle().await;
     let s = w.state();
@@ -147,6 +151,26 @@ async fn starting_a_thread_leaves_the_existing_question_open_and_starts_no_turn(
         opening.message.body,
         format!("Launch timing\nFrom Lead ({})\n\nThe venue moved.", w.lead)
     );
+    w.orch
+        .send_chat_in(
+            w.project,
+            "When is the launch?".into(),
+            vec![],
+            None,
+            None,
+            Some(s.message_target(opening.message.id)),
+        )
+        .await
+        .unwrap();
+    w.settle().await;
+    let deliveries = inputs(&w);
+    let reply = deliveries
+        .iter()
+        .find(|text| text.contains("When is the launch?"))
+        .unwrap();
+    assert_eq!(reply.matches("Launch timing").count(), 1);
+    assert_eq!(reply.matches("The venue moved.").count(), 1);
+    assert_eq!(w.state().open_questions().count(), 1);
     w.finish().await;
 }
 
@@ -902,6 +926,42 @@ fn inputs(w: &World) -> Vec<String> {
         .collect()
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_first_builder_brief_reaches_the_lead_once_in_the_turn_input() {
+    let title = "Cloud Skipper";
+    let brief = "Cloud Skipper\n\nGlide through the island arches.";
+    let w = world(&[on(title, &[&say("Building the course.")])]).await;
+    let message = w.say(brief).await;
+    w.settle().await;
+    assert_eq!(bodies(&w), ["Building the course."]);
+    let run = rows(&w, ThreadKind::Run);
+    let initial = run
+        .iter()
+        .find_map(|r| match &r.body {
+            ItemBody::Input {
+                kind: InputKind::InitialContext,
+                text,
+                ..
+            } => Some(text),
+            _ => None,
+        })
+        .expect("the first turn starts a connection");
+    assert!(!initial.contains(title), "the start pack repeats the brief");
+    let mut count = 0;
+    for row in &run {
+        if let ItemBody::Input { text, inbox, .. } = &row.body
+            && text.contains(title)
+        {
+            assert_eq!(inbox.len(), 1);
+            assert_eq!(text.matches(brief).count(), 1);
+            assert!(text.contains(&format!("Message: {message}")));
+            count += text.matches(title).count();
+        }
+    }
+    assert_eq!(count, 1);
+    w.orch.shutdown().await;
+}
+
 async fn reflects_behind_a_message(w: &World, words: &str) {
     w.say("Say hello.").await;
     w.until("the project lead works", |s| working(s, w.lead).is_some())
@@ -1082,6 +1142,11 @@ async fn project_conversations_route_questions_and_answers_back_to_their_own_thr
     assert_eq!(threads[0].target, Primary);
     assert_eq!(threads[1].target, Thread(second));
     assert_eq!(threads[1].title, "Pick a colour.");
+    let opening = inputs(&w)
+        .into_iter()
+        .find(|t| t.contains(&format!("Message: {second}")))
+        .unwrap();
+    assert_eq!(opening.matches("Pick a colour.").count(), 1);
     assert_eq!(state.message_target(q), Thread(second));
     let stored = serde_json::to_vec(&state).unwrap();
     assert_eq!(
@@ -1142,7 +1207,7 @@ async fn project_conversations_route_questions_and_answers_back_to_their_own_thr
             _ => None,
         })
         .expect("the lead read the reply");
-    assert!(input.contains("Blue or green?"), "{input}");
+    assert_eq!(input.matches("Blue or green?").count(), 1, "{input}");
     assert!(input.contains("Pick a colour."), "{input}");
     assert!(!input.contains("Continue the original."), "{input}");
     assert_eq!(state.open_questions().count(), 0);

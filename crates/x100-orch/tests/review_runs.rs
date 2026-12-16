@@ -15,7 +15,7 @@ use x100_core::run::RunEvent;
 use x100_core::run::RunPurpose;
 use x100_core::stuck::StuckWork;
 use x100_core::task::{ReviewState, TaskEvent, TaskState, Verdict};
-use x100_core::thread::ThreadKey;
+use x100_core::thread::{InputKind, ItemBody, ThreadKey};
 use x100_core::thread_search::Query;
 use x100_store::thread_search::Reader;
 
@@ -449,6 +449,36 @@ async fn a_review_run_reads_only_what_its_task_shows(brief: &str, reused: bool) 
         "{}",
         s.agent(reviewer).unwrap().name
     );
+
+    for (agent, run) in [(author, author_run), (reviewer, review.run.id)] {
+        let inputs: Vec<_> = w
+            .store
+            .threads
+            .read_agent(agent, None, 10_000)
+            .unwrap()
+            .into_iter()
+            .filter(|(_, row)| row.run_id == Some(run))
+            .filter_map(|(_, row)| match row.body {
+                ItemBody::Input {
+                    kind: InputKind::InitialContext | InputKind::Delivery,
+                    text,
+                    ..
+                } => Some(text),
+                _ => None,
+            })
+            .collect();
+        let prompt = inputs.join("\n");
+        assert_eq!(
+            prompt.matches("Feature.").count(),
+            1,
+            "the task brief for {agent}"
+        );
+        if agent == reviewer {
+            assert_eq!(prompt.matches("Feature written.").count(), 1, "the report");
+            assert!(prompt.contains("Public note: the parser is in."));
+            assert!(!prompt.contains(NEEDLE));
+        }
+    }
 
     let project = w.project_dir();
     assert!(

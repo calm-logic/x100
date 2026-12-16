@@ -256,6 +256,59 @@ fn a_task_whose_heading_main_lost_says_so_in_its_place() {
 }
 
 #[test]
+fn the_worker_gets_pending_comments_once_and_keeps_the_brief_on_reconnect() {
+    let (f, mut state) = scenario();
+    let task = state.task(f.api).unwrap();
+    let brief = task.task.ask.clone();
+    let on = Target::Task(f.api);
+    let latest = CommentId::from_u128(1001);
+    for (id, body) in [
+        (CommentId::from_u128(1000), "Keep the old route."),
+        (latest, "What about redirects?"),
+    ] {
+        push(
+            &mut state,
+            &f,
+            Actor::Builder,
+            ProjectEvent::Commented(Comment {
+                id,
+                on: on.clone(),
+                by: Party::Builder,
+                body: body.into(),
+                in_reply_to: None,
+                at: None,
+                mentions: vec![],
+                evidence: vec![],
+                attachments: vec![],
+            }),
+        );
+    }
+    let item = x100_core::id::InboxItemId::from_u128(1002);
+    push(
+        &mut state,
+        &f,
+        Actor::Daemon,
+        ProjectEvent::Agent {
+            agent: f.backend,
+            event: x100_core::agent::AgentEvent::Delivered {
+                item,
+                what: InboxItem::Comment {
+                    on,
+                    comment: latest,
+                },
+            },
+        },
+    );
+    let pack = pack_of(&state, f.backend);
+    assert!(pack.contains(&brief));
+    let input = turn_input(&state, f.backend, Some(f.api), &[item], &[]);
+    for text in ["Keep the old route.", "What about redirects?"] {
+        assert!(!pack.contains(text));
+        assert_eq!(input.matches(text).count(), 1);
+    }
+}
+
+#[test]
 fn a_reflection_is_given_the_builders_steering_comment() {
     let (f, mut s) = scenario();
     let daily =
@@ -300,7 +353,7 @@ fn a_reflection_is_given_the_builders_steering_comment() {
 }
 
 #[test]
-fn the_initial_context_lists_only_what_the_leads_first_input_gives_it() {
+fn the_leads_first_input_delivers_the_message_once_and_keeps_private_items_back() {
     let (f, mut s) = scenario();
     let clock = x100_core::time::FakeClock::new(f.log.last().unwrap().at);
     let events = crate::reflect::started(&s, &clock, &Vec::new(), |_| {
@@ -408,10 +461,18 @@ fn the_initial_context_lists_only_what_the_leads_first_input_gives_it() {
         !with_a_message.contains("Private recurring reminder"),
         "{with_a_message}"
     );
-    let (_, inbox) = with_a_message
-        .split_once("YOUR INBOX, NOT YET HANDLED:")
-        .expect("the message waits");
-    assert!(inbox.contains("What colour is the footer?"), "{inbox}");
+    assert!(
+        !with_a_message.contains("What colour is the footer?"),
+        "{with_a_message}"
+    );
+    let input = turn_input(&s, f.lead, None, &given(&s), &[]);
+    assert_eq!(
+        input.matches("What colour is the footer?").count(),
+        1,
+        "{input}"
+    );
+    assert!(!input.contains("Private recurring reminder"), "{input}");
+    assert!(!input.contains("Think about the cache skill."), "{input}");
     assert!(
         !with_a_message.contains("Think about the cache skill."),
         "{with_a_message}"

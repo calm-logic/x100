@@ -28,7 +28,7 @@ use x100_core::evidence::Evidence;
 use x100_core::file::{ContentHash, FileRef};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::git::CommitId;
-use x100_core::id::{ActionId, CommentId, FileId, MessageId, TaskId};
+use x100_core::id::{ActionId, AgentId, CommentId, FileId, MessageId, TaskId};
 use x100_core::party::{Actor, Party};
 use x100_core::review::{
     Changed, DiffLine, FileBody, FileDiff, FileStatus, Hunk, LineKind, MergeDiff,
@@ -102,7 +102,25 @@ async fn serve(
                 call.reply(json!({"subscription": 1, "snapshot": snapshot}));
                 subscribed.send(out.clone()).unwrap();
             }
-            Call::ListThreads(_) => call.reply(json!({"threads": []})),
+            Call::ListThreads(list) => {
+                let threads: Vec<_> = snapshot.projects[&list.project]
+                    .runs()
+                    .map(|r| &r.run)
+                    .filter(|r| list.agent.is_none_or(|agent| agent == r.agent))
+                    .map(|r| {
+                        json!({
+                            "key": ThreadKey::run(r.agent, r.id),
+                            "run": r.id,
+                            "task": r.task,
+                            "state": "running",
+                            "entries": 0,
+                            "capture": {"type": "whole"},
+                            "terminal": false
+                        })
+                    })
+                    .collect();
+                call.reply(json!({"threads": threads}));
+            }
             Call::ReadThread(_) => call.reply(json!({"slice": {"rows": [], "more": false}})),
             Call::SubscribeThread(_) => {
                 next_thread += 1;
@@ -280,6 +298,15 @@ fn posted() -> CommentPosted {
     }
 }
 
+fn assert_agent_message(request: &Pending, agent: AgentId, body: &str) {
+    assert!(
+        matches!(&request.call, Call::SteerAgent(s)
+            if s.project == FERNLEAF && s.agent == agent && s.body == body),
+        "{:?}",
+        request.call
+    );
+}
+
 fn assert_task_message(request: &Pending, task: TaskId, body: &str) {
     assert!(
         matches!(&request.call, Call::PostComment(p)
@@ -320,20 +347,25 @@ fn run_sends_keep_their_recipient_and_revision_when_views_disappear() {
     let subagent = old.child("toolu_helper");
 
     app.open_tab(Open::Run(old.clone()));
-    click(&mut app.vcx, "message-target");
-    click(&mut app.vcx, "thread-input");
+    assert!(bounds(&mut app.vcx, "message-target").is_none());
     assert!(bounds(&mut app.vcx, "add-files").is_some());
-    let composer = app
-        .run_view()
-        .read_with(&app.vcx, |v, _| v.composer().clone());
-    composer.update(&mut app.vcx, |v, cx| {
-        v.attach(vec!["not-a-file".into()], cx)
-    });
-    app.no_request();
+    click(&mut app.vcx, "thread-input");
     app.vcx.simulate_input("To the earlier assignment");
     app.close_tab();
     app.open_tab(Open::Run(old.clone()));
     assert_eq!(app.run_draft(), "To the earlier assignment");
+    click(&mut app.vcx, "thread-task-run");
+    assert_eq!(
+        app.vcx.read(|cx| app.main.read(cx).shown_item().cloned()),
+        Some(x100_app::tabs::Item::Task(f.api))
+    );
+    click(&mut app.vcx, "thread-input");
+    app.vcx.simulate_input("On the earlier task");
+    app.submit();
+    let comment = app.request();
+    assert_task_message(&comment, f.api, "On the earlier task");
+    comment.reply(posted());
+    app.close_tab();
 
     app.open_tab(Open::Run(subagent));
     assert_eq!(app.run_draft(), "");
@@ -343,7 +375,7 @@ fn run_sends_keep_their_recipient_and_revision_when_views_disappear() {
     assert_eq!(app.run_draft(), "To the earlier assignment");
     app.submit();
     let earlier = app.request();
-    assert_task_message(&earlier, f.api, "To the earlier assignment");
+    assert_agent_message(&earlier, f.backend, "To the earlier assignment");
 
     app.close_tab();
     app.open_tab(Open::Run(old.clone()));
@@ -371,7 +403,7 @@ fn run_sends_keep_their_recipient_and_revision_when_views_disappear() {
     app.close_tab();
 
     later.refuse("The agent is busy.");
-    earlier.reply(posted());
+    earlier.reply(json!({}));
     app.open_tab(Open::Run(old.clone()));
     pump_until(
         &mut app.vcx,
@@ -394,21 +426,21 @@ fn run_sends_keep_their_recipient_and_revision_when_views_disappear() {
     app.open_tab(Open::Run(new));
     app.wait_for_send();
     assert_eq!(app.run_draft(), "A message to Backend");
-    click(&mut app.vcx, "message-target");
+    assert!(bounds(&mut app.vcx, "message-target").is_none());
     app.submit();
     let retry = app.request();
-    assert_task_message(&retry, task, "A message to Backend");
+    assert_agent_message(&retry, f.backend, "A message to Backend");
 
     app.vcx.simulate_input("!");
     app.vcx.simulate_keystrokes("backspace");
     assert_eq!(app.run_draft(), "A message to Backend");
-    retry.reply(posted());
+    retry.reply(json!({}));
     app.wait_for_send();
     assert_eq!(app.run_draft(), "A message to Backend");
     app.submit();
     let revised = app.request();
-    assert_task_message(&revised, task, "A message to Backend");
-    revised.reply(posted());
+    assert_agent_message(&revised, f.backend, "A message to Backend");
+    revised.reply(json!({}));
     let run = app.view::<RunView>();
     pump_until(&mut app.vcx, "the submitted revision is removed", |vcx| {
         vcx.read(|cx| run.read(cx).draft(cx).is_empty())
@@ -495,6 +527,13 @@ fn the_lead_run_focuses_chat_each_time_it_opens_and_answers_the_open_question() 
         |vcx| bounds(vcx, "thread-input").is_some() && bounds(vcx, "focus-lead-composer").is_some(),
     );
     click(&mut app.vcx, "thread-input");
+    let composer = app
+        .run_view()
+        .read_with(&app.vcx, |v, _| v.composer().clone());
+    composer.update(&mut app.vcx, |v, cx| {
+        v.attach(vec!["not-a-file".into()], cx)
+    });
+    app.no_request();
     app.vcx.simulate_input("A comment for the task");
     app.vcx.simulate_keystrokes("enter");
     assert!(
@@ -645,16 +684,7 @@ fn composition_survives_the_other_view_acknowledging_a_send_and_commits_on_unmar
     app.vcx.simulate_keystrokes("enter");
     click(&mut app.vcx, "thread-send");
     app.no_request();
-    let target_bounds = bounds(&mut app.vcx, "message-target").unwrap();
-    app.vcx
-        .simulate_mouse_move(target_bounds.center(), None, gpui::Modifiers::none());
-    app.vcx.executor().advance_clock(Duration::from_millis(500));
-    pump(&mut app.vcx);
-    let tip = leak(
-        "hover-tip: Send to agent Backend. Click to switch to the task “Build the API”.".into(),
-    );
-    assert!(bounds(&mut app.vcx, tip).is_some());
-    click(&mut app.vcx, "message-target");
+    assert!(bounds(&mut app.vcx, "message-target").is_none());
     assert_eq!(app.run_draft(), "Hello 漢");
     app.vcx.update(|window, cx| {
         assert_eq!(ime.marked_text_range(window, cx), Some(6..7));
@@ -673,8 +703,8 @@ fn composition_survives_the_other_view_acknowledging_a_send_and_commits_on_unmar
     });
     click(&mut app.vcx, "thread-send");
     let sent = app.request();
-    assert_task_message(&sent, f.api, "Hello 漢");
-    sent.reply(posted());
+    assert_agent_message(&sent, f.backend, "Hello 漢");
+    sent.reply(json!({}));
     app.wait_for_send();
     assert!(app.run_draft().is_empty());
 
@@ -703,8 +733,8 @@ fn composition_survives_the_other_view_acknowledging_a_send_and_commits_on_unmar
     assert!(bounds(&mut app.vcx, "finish-composition").is_none());
     app.vcx.simulate_keystrokes("enter");
     let sent = app.request();
-    assert_task_message(&sent, f.api, "確定");
-    sent.reply(posted());
+    assert_agent_message(&sent, f.backend, "確定");
+    sent.reply(json!({}));
     app.wait_for_send();
 }
 

@@ -1567,28 +1567,30 @@ async fn a_file_sent_over_mcp_reaches_the_lead_with_its_id() {
         .project(project)
         .and_then(|p| p.project().map(|p| p.lead))
         .expect("the project has its project lead");
-    let packs: Vec<String> =
-        x100_client::thread_view::read_agent_items(&client, project, project_lead)
-            .await
-            .expect("the threads are read")
-            .into_iter()
-            .filter_map(|e| match e.body {
-                x100_core::thread::ItemBody::Input {
-                    kind:
-                        x100_core::thread::InputKind::StartPack
-                        | x100_core::thread::InputKind::InitialContext,
-                    text,
-                    ..
-                } => Some(text),
-                _ => None,
-            })
-            .collect();
+    let thread = x100_client::thread_view::read_agent_items(&client, project, project_lead)
+        .await
+        .expect("the threads are read");
+    let inputs: Vec<_> = thread
+        .iter()
+        .filter_map(|row| match &row.body {
+            x100_core::thread::ItemBody::Input { text, inbox, .. } => Some((text, inbox)),
+            _ => None,
+        })
+        .collect();
+    let first = inputs
+        .iter()
+        .position(|(_, inbox)| !inbox.is_empty())
+        .expect("a delivery to the lead");
+    assert!(first > 0, "the initial context precedes the delivery");
+    let file = file.to_string();
     assert!(
-        packs.iter().any(|s| s.contains(&format!(
-            "- The builder: Read the plan [attached: plan.txt ({file})]"
-        ))),
-        "the project lead's start pack names the file by its id: {packs:#?}"
+        inputs[..first]
+            .iter()
+            .all(|(text, _)| !text.contains(&file))
     );
+    let delivery = inputs[first].0;
+    assert_eq!(delivery.matches(&file).count(), 1);
+    assert!(delivery.contains(&format!("Read the plan\nAttached: {file} (plan.txt)")));
     mcp.cancel().await.unwrap();
     let _ = server.wait().await;
 }

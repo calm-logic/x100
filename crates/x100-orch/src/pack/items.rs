@@ -1,9 +1,9 @@
 use x100_core::comment::{Said, Target, ThreadEntry};
 use x100_core::evidence::{Shown, Step};
-use x100_core::fold::ProjectState;
+use x100_core::fold::{ProjectState, TaskRecord};
 use x100_core::id::{AgentId, CommentId, FileId, InboxItemId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
-use x100_core::message::Route;
+use x100_core::message::{ChatTarget, Route};
 use x100_core::party::Party;
 use x100_core::stuck::StuckWork;
 use x100_core::task::{Outcome, ReviewState, TaskFailure, TaskState, Verdict};
@@ -117,22 +117,29 @@ fn conversation_context(
     else {
         return String::new();
     };
-    let identity = match target {
-        x100_core::message::ChatTarget::Thread(id) => id.to_string(),
-        _ => "primary".to_owned(),
+    let Some(lead) = state.agent(agent) else {
+        return String::new();
     };
-    let mut text = format!(
-        "Current project conversation ({identity}): {}. Answer this thread only. Tasks are shared across all conversations. Check existing work before raising or delegating a task.",
-        thread.title
-    );
-    if let x100_core::message::ChatTarget::Thread(id) = target
-        && let Some(root) = state.message(id)
-        && root.message.route == Route::DaemonToBuilder
-    {
+    let (identity, opening, delivered) = match target {
+        ChatTarget::Thread(id) => {
+            let opening = state
+                .message(id)
+                .filter(|m| m.message.route == Route::DaemonToBuilder);
+            let delivered = items.iter().any(|i| matches!(lead.items.get(i), Some(InboxItem::Message { message }) if *message == id));
+            (id.to_string(), opening, delivered)
+        }
+        _ => ("primary".to_owned(), None, false),
+    };
+    let mut text = format!("Current project conversation ({identity})");
+    if !delivered && opening.is_none() {
+        let _ = write!(text, ": {}", thread.title);
+    }
+    text.push_str(". Answer this thread only. Tasks are shared across all conversations. Check existing work before raising or delegating a task.");
+    if let Some(root) = opening {
         let _ = write!(
             text,
             "\nOpening note: {}",
-            super::cut(&root.message.body, 1200)
+            super::cut(&root.message.body, super::CHAT_CHARS)
         );
     }
     for task in state
@@ -149,17 +156,8 @@ fn conversation_context(
             super::cut(&task.task.title, 120)
         );
     }
-    if target != state.agent_thread(agent).into()
-        && let Some(lead) = state.agent(agent)
-    {
-        let omit = items
-            .iter()
-            .filter_map(|id| match lead.items.get(id)? {
-                InboxItem::Message { message } => Some(*message),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        let recent = super::chat(state, target, &omit);
+    if target != state.agent_thread(agent).into() {
+        let recent = super::chat(state, target, lead);
         if !recent.is_empty() {
             text.push_str("\nEarlier messages in this conversation, latest last:\n");
             let mut start = recent
@@ -331,7 +329,7 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                     {
                         text.push_str(&format!(
                             "\nQuoted message: {}",
-                            super::cut(&original.message.body, 1200)
+                            super::cut(&original.message.body, QUOTE_BYTES)
                         ));
                     }
                 }
@@ -794,7 +792,7 @@ fn comment_text(state: &ProjectState, on: &Target, id: CommentId) -> String {
             text.push_str(&format!("\nAttached evidence:\n{}", attached.join("\n")));
         }
     }
-    let earlier = thread_lines(state, &thread[..at], THREAD_BEFORE);
+    let earlier = thread_lines(state, thread[..at].iter().rev().take(THREAD_BEFORE).rev());
     if !earlier.is_empty() {
         text.push_str(&format!("\nEarlier in its thread:\n{earlier}"));
     }
@@ -856,7 +854,7 @@ fn line_comment_text(
         ));
     }
     text.push_str(&format!("\n{}:\n{}\n{}", line.file, line.around, c.body));
-    let earlier = thread_lines(state, before, THREAD_BEFORE);
+    let earlier = thread_lines(state, before.iter().rev().take(THREAD_BEFORE).rev());
     if !earlier.is_empty() {
         text.push_str(&format!("\nEarlier in its thread:\n{earlier}"));
     }
@@ -869,12 +867,53 @@ fn line_comment_text(
     text
 }
 
+pub(super) const QUOTE_BYTES: usize = 1200;
 const THREAD_BEFORE: usize = 6;
 
-pub(crate) fn thread_lines(state: &ProjectState, thread: &[ThreadEntry], n: usize) -> String {
-    let skip = thread.len().saturating_sub(n);
-    thread[skip..]
-        .iter()
+pub(super) fn task_history<'a>(
+    state: &ProjectState,
+    task: &TaskRecord,
+    pending: impl Iterator<Item = &'a InboxItem>,
+) -> String {
+    let thread = &task.thread[task.thread.len().saturating_sub(super::THREAD)..];
+    let mut covered = vec![false; thread.len()];
+    for item in pending {
+        match item {
+            InboxItem::Report { task: id }
+                if *id == task.task.id && task.state.report().is_some() =>
+            {
+                if let Some(i) = thread
+                    .iter()
+                    .rposition(|e| matches!(e.said, Said::Report { .. }))
+                {
+                    covered[i] = true;
+                }
+            }
+            InboxItem::Comment { comment, .. } => {
+                if let Some(i) = thread
+                    .iter()
+                    .position(|e| e.comment().is_some_and(|c| c.id == *comment))
+                {
+                    covered[i.saturating_sub(THREAD_BEFORE)..=i].fill(true);
+                }
+            }
+            _ => {}
+        }
+    }
+    thread_lines(
+        state,
+        thread
+            .iter()
+            .zip(covered)
+            .filter_map(|(entry, skip)| (!skip).then_some(entry)),
+    )
+}
+
+fn thread_lines<'a>(
+    state: &ProjectState,
+    entries: impl Iterator<Item = &'a ThreadEntry>,
+) -> String {
+    entries
         .filter_map(|e| match &e.said {
             Said::Comment(c) => {
                 let mut line = format!("- {} ({}): {}", who(state, c.by), c.id, c.body);

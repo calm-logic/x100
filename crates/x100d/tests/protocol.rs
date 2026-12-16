@@ -603,14 +603,10 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
         .await
         .unwrap_err();
     assert_eq!(rpc_code(no), ErrorCode::NotFound);
-    c.send_chat(
-        project,
-        "A site for plants.\nWith a waitlist.",
-        vec![up.file.id],
-        None,
-    )
-    .await
-    .unwrap();
+    let brief = "A site for plants.\nWith a waitlist.";
+    c.send_chat(project, brief, vec![up.file.id], None)
+        .await
+        .unwrap();
     let s = c
         .wait_for(WAIT, |s| {
             let p = &s.projects[&project];
@@ -741,7 +737,8 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
         pack.starts_with("PROJECT:") && pack.contains("NAME: Lead\n"),
         "{pack}"
     );
-    assert!(pack.contains("A site for plants."), "{pack}");
+    assert!(!pack.contains("A site for plants."));
+    assert_eq!(reply.message.body.matches(brief).count(), 1);
     let waits = c
         .request(ReadWaits {
             project,

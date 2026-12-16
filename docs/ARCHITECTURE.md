@@ -438,8 +438,9 @@ guard on decisions. The task board and approval queue stay shared.
 
 The lead takes one conversation per turn. Other conversations wait in the same inbox. Steers
 and held waits respect that boundary. The input names the current conversation and recent
-open project tasks. A fresh connection gets the corresponding chat history. Changing conversations
-also supplies a bounded excerpt of the destination chat with the newest messages kept first.
+open project tasks. On a change of conversation the turn input carries a bounded excerpt of the
+destination chat, keeping the newest messages first. Otherwise a fresh connection gets its recent chat
+in the start pack. An agent's opening note travels with the conversation heading.
 A reply quotes its question. The fold records changes of conversation by log sequence,
 so late prose and transcript rows follow the turn that wrote them. The conversation is recorded
 on proposed actions, new tasks, scheduled delegations and wakes. Reports, delayed approvals and
@@ -805,11 +806,22 @@ two parts so the provider's prompt cache stays hot across agents and restarts (R
      work (none for the builder's task, which lands through the tasks under it). The agent's other open tasks follow, one line
      each with the progress note cut to 160 characters; `task` `read` gives one in full. The project lead also receives
      its latest epics and recent chat.
-  3. Open business (waits, jobs, delegated tasks, awaited messages, held actions) and unhandled inbox items.
+  3. Open business (waits, jobs, delegated tasks, awaited messages and held actions).
   4. Why this lease is starting: a new task, a wake, a planned handoff and its reason, or a takeover with what
      failed and what was in flight.
   5. Running sandbox processes, the daemon tool calls made in the task with their results, and the
      transcript's tail.
+
+Inbox items arrive through the turn input. The start pack leaves out the inbox listing. Recent chat
+excludes messages still in the lead's inbox by ID, including any deferred by the turn's input budget.
+A reply carries its question. When the whole question fits in the quote and has no attachments,
+recent chat skips that copy too.
+
+For a new assignment the task item carries the brief, files, delegator and effort. A connection
+that picks up an existing assignment gets those details in the start pack. The pack keeps task
+priority, size, progress and branch instructions in either case. Its discussion excerpt skips
+the report being delivered for review and the entries included with a pending comment. Earlier
+reports and unrelated comments stay in their original order.
 
 **proposed (2026-11-28, tsk_01M8JSPG12S5G1Y1P6Z1SRF5FP)** Every file the pack or an inbox item shows is named
 with its id, so the agent can pass it on in `attachments` or as `report` evidence: a message's or a task's files
@@ -5160,8 +5172,10 @@ Neither interface holds logic of its own beyond drawing and input.
     reads "Subagent of" and its run's name. On restore the daemon's thread list checks saved child keys.
     `agents::Drafts` holds a `Composer` per exact thread in the project, so a draft outlives a closed tab.
     Lead and run tabs render `chat::conversation` around the same `ThreadPane` and `Composer` types.
-    The sticky task link and activity row sit outside the scrolling list. The subagent menu follows the
-    run's parent links and the harness's thread list. A native child's composer addresses its parent.
+    The sticky task link and activity row sit outside the scrolling list. The worker's composer sends
+    directly to that agent. The link opens the run's task discussion with its own comment field.
+    The subagent menu follows the run's parent links and the harness's thread list.
+    A native child's composer addresses its parent.
     A child of Lead observes the existing question dock without moving the draft in Lead chat.
     `MessageRecord.delivered` gives the first run and event sequence that received a direct builder message.
     The client inserts its bubble once and keeps the diagnostic input in the work group. `Open::Agent` opens the

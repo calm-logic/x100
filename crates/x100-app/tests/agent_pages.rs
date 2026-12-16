@@ -280,7 +280,7 @@ fn type_and_send(o: &mut Open, text: &str, tip: &str) {
 }
 
 #[test]
-fn a_workers_page_is_its_header_over_its_thread_with_its_task_linked_and_sends_two_ways() {
+fn a_workers_composer_messages_the_agent_and_its_sticky_link_opens_the_task_discussion() {
     let mut o = settled();
     let (agent, task) = product(&o);
     let page = o.open_agent(agent);
@@ -372,13 +372,10 @@ fn a_workers_page_is_its_header_over_its_thread_with_its_task_linked_and_sends_t
     );
     assert_eq!(page.read_with(&o.vcx, |run, cx| run.draft(cx)), "");
 
-    click(&mut o.vcx, "message-target");
-    type_and_send(
-        &mut o,
-        "Is the audience named?",
-        "Comment on this run's task",
-    );
-    o.follow(tabs::Open::Task(task));
+    assert!(bounds(&mut o.vcx, "message-target").is_none());
+    click(&mut o.vcx, "thread-task-run");
+    assert_eq!(o.item(), Some(Item::Task(task)));
+    type_and_send(&mut o, "Is the audience named?", "Comment");
     let thread = o.view::<ThreadView>();
     pump_until(&mut o.vcx, "the comment is on the task's thread", |vcx| {
         vcx.read(|cx| {
