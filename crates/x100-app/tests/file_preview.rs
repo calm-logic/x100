@@ -185,6 +185,7 @@ impl Open {
                 from: FileFrom::Main,
             },
             at: None,
+            picked: false,
         };
         main.update(&mut self.vcx, |m, cx| {
             m.follow(tabs::Open::File(target), cx)
@@ -343,6 +344,7 @@ fn later_pages_come_from_where_the_first_was_read_whatever_the_link_says() {
             from: FileFrom::Worktree { agent: lead },
         },
         at: None,
+        picked: false,
     };
     let main = o.main();
     main.update(&mut o.vcx, |m, cx| m.follow(tabs::Open::File(target), cx));

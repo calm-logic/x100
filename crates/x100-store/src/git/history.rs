@@ -9,6 +9,10 @@ use crate::Result;
 const FIELDS: &str = "%H%x00%P%x00%an%x00%ct%x00%s";
 
 impl Git {
+    pub fn head(&self) -> Result<CommitId> {
+        self.resolve_now("HEAD")
+    }
+
     pub fn history(&self, head: &CommitId, skip: u32, count: u32) -> Result<Vec<CommitSummary>> {
         name_ok(&head.0)?;
         let (skip, count) = (format!("--skip={skip}"), format!("--max-count={count}"));

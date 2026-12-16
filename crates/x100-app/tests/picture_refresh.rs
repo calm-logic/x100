@@ -170,6 +170,7 @@ fn sibling_reads_refresh_a_run_image_in_the_open_lightbox_after_a_failed_refresh
             },
         },
         at: None,
+        picked: false,
     };
     let original = gif(&path, 160, 80);
     o.follow(tabs::Open::Run(key.child("first")));

@@ -2,6 +2,7 @@ use std::path::Path;
 
 use x100_core::repo_file::{self, PathRefused, credential_file};
 use x100_proto::{EntryKind, Folder, FolderEntry, ListFolder, ReadFrom, RpcError};
+use x100_store::Git;
 use x100_store::git::Entry;
 
 use super::paths::{Place, inside_worktree, main_head, not_found, place, refused, worktree_source};
@@ -28,7 +29,7 @@ fn list_at(place: &Place, p: &ListFolder) -> Result<Folder, RpcError> {
         let listed = on_main(place, &commit, &path)?;
         return Ok(folder(path, ReadFrom::Main { commit }, listed));
     };
-    let (path, listed) = in_worktree(dir, &path)?;
+    let (path, listed) = in_worktree(&place.git, dir, &path)?;
     Ok(folder(path, worktree_source(p.from), listed))
 }
 
@@ -64,7 +65,7 @@ fn on_main(
         .collect())
 }
 
-fn in_worktree(dir: &Path, path: &str) -> Result<(String, Listed), RpcError> {
+fn in_worktree(git: &Git, dir: &Path, path: &str) -> Result<(String, Listed), RpcError> {
     let (path, real) = if path.is_empty() {
         (String::new(), dir.to_path_buf())
     } else {
@@ -75,14 +76,24 @@ fn in_worktree(dir: &Path, path: &str) -> Result<(String, Listed), RpcError> {
     } else {
         path.as_str()
     };
+    let submodules = git.submodules(dir).unwrap_or_default();
+    let is_submodule = |path: &Path| path.to_str().is_some_and(|p| submodules.contains(p));
+    if Path::new(&path).ancestors().any(is_submodule) {
+        return Err(not_found(format!(
+            "{path} belongs to a submodule, which is not listed"
+        )));
+    }
     let entries = std::fs::read_dir(&real)
         .map_err(|_| not_found(format!("the worktree has no folder {shown}")))?;
     let listed = entries
         .flatten()
         .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
             let kind = entry.file_type().ok()?;
             let kind = if kind.is_symlink() {
                 EntryKind::Link
+            } else if kind.is_dir() && is_submodule(&Path::new(&path).join(&name)) {
+                EntryKind::Submodule
             } else if kind.is_dir() {
                 EntryKind::Folder
             } else if kind.is_file() {
@@ -90,7 +101,7 @@ fn in_worktree(dir: &Path, path: &str) -> Result<(String, Listed), RpcError> {
             } else {
                 return None;
             };
-            Some((entry.file_name().into_string().ok()?, kind))
+            Some((name, kind))
         })
         .collect();
     Ok((path, listed))

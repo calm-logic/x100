@@ -50,14 +50,13 @@ pub(crate) async fn load(
     background: gpui::BackgroundExecutor,
 ) -> Result<Picture, String> {
     let (name, media_type, bytes) = match &target {
-        FileTarget::Repo { project, found, .. } => {
-            let read = client
-                .request(x100_proto::ReadPath {
-                    project: *project,
-                    path: found.path.clone(),
-                    from: found.from,
-                    offset: 0,
-                })
+        FileTarget::Repo {
+            project,
+            found,
+            picked,
+            ..
+        } => {
+            let read = super::read_start(&client, *project, found, *picked)
                 .await
                 .map_err(|e| x100_client::file_links::refusal(&e))?;
             (read.path, read.media_type, read.data.0)

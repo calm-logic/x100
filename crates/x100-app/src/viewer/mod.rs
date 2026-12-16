@@ -17,7 +17,7 @@ use x100_core::id::ProjectId;
 use x100_core::repo_file::{self, FileKind};
 use x100_core::spec;
 use x100_preview::Pages;
-use x100_proto::{FileFrom, FoundPath, PathContent, ReadFrom, ReadPath};
+use x100_proto::{ErrorCode, FileFrom, FoundPath, PathContent, ReadFrom, ReadPath, RpcError};
 
 use crate::chat::{self, icons};
 use crate::found::{At, FileTarget};
@@ -193,6 +193,7 @@ impl FileView {
                     project: this.target.project(),
                     found: found.clone(),
                     at: None,
+                    picked: true,
                 }));
             }
         });
@@ -261,12 +262,17 @@ impl FileView {
         let turning = self.turning;
         self._load = Some(cx.spawn(async move |this, cx| {
             let read = match &target {
-                FileTarget::Repo { project, found, at } => {
+                FileTarget::Repo {
+                    project,
+                    found,
+                    at,
+                    picked,
+                } => {
                     let heading = match at {
                         Some(At::Heading(heading)) if turning => Some(heading.as_str()),
                         _ => None,
                     };
-                    read_path(&client, *project, found, held, heading)
+                    read_path(&client, *project, found, *picked, held, heading)
                         .await
                         .map(Read::Path)
                 }
@@ -799,10 +805,32 @@ enum Read {
     Upload(x100_core::file::FileRef, Vec<u8>),
 }
 
+pub(crate) async fn read_start(
+    client: &Client,
+    project: ProjectId,
+    found: &FoundPath,
+    picked: bool,
+) -> Result<PathContent, ClientError> {
+    let read = client
+        .request(ReadPath {
+            project,
+            path: found.path.clone(),
+            from: found.from,
+            offset: 0,
+        })
+        .await?;
+    if picked && read.read_from.place() != found.from {
+        let gone = format!("the worktree no longer has {}", found.path);
+        return Err(RpcError::new(ErrorCode::NotFound, gone).into());
+    }
+    Ok(read)
+}
+
 async fn read_path(
     client: &Client,
     project: ProjectId,
     found: &FoundPath,
+    picked: bool,
     at_least: usize,
     heading: Option<&str>,
 ) -> Result<PathContent, ClientError> {
@@ -814,7 +842,7 @@ async fn read_path(
             offset,
         })
     };
-    let mut whole = read(found.from, 0).await?;
+    let mut whole = read_start(client, project, found, picked).await?;
     let heading = heading
         .filter(|_| whole.kind == FileKind::Markdown)
         .map(str::to_lowercase);

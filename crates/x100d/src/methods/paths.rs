@@ -136,7 +136,7 @@ fn read_main(place: &Place, rel: String, p: &ReadPath) -> Result<PathContent, Rp
 }
 
 pub(super) fn main_head(git: &Git) -> Result<CommitId, RpcError> {
-    git.resolve("HEAD")
+    git.head()
         .map_err(|e| not_found(format!("could not read main: {e}")))
 }
 

@@ -1,4 +1,5 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
 
 use x100_core::git::CommitId;
 
@@ -15,7 +16,6 @@ pub enum Entry {
 
 impl Git {
     pub fn entries(&self, rev: &str, paths: &[String]) -> Result<HashMap<String, Entry>> {
-        self.sync_in();
         name_ok(rev)?;
         let asked: Vec<&String> = paths
             .iter()
@@ -31,7 +31,6 @@ impl Git {
     }
 
     pub fn folder(&self, commit: &CommitId, path: &str) -> Result<Vec<(String, Entry)>> {
-        self.sync_in();
         name_ok(&commit.0)?;
         let folder = format!("{}:{path}", commit.0);
         let o = run(
@@ -43,12 +42,21 @@ impl Git {
     }
 
     pub fn blob(&self, rev: &str, path: &str) -> Result<Option<Vec<u8>>> {
-        self.sync_in();
         name_ok(rev)?;
         name_ok(path)?;
         let spec = format!("{rev}:{path}");
         let o = run_raw(&self.project, ["cat-file", "blob", &spec], &[])?;
         Ok(o.status.success().then_some(o.stdout))
+    }
+
+    pub fn submodules(&self, worktree: &Path) -> Result<HashSet<String>> {
+        let o = run(worktree, ["ls-files", "-s", "-z"], &[])?;
+        Ok(o.stdout
+            .split(|b| *b == 0)
+            .filter_map(|entry| std::str::from_utf8(entry).ok()?.split_once('\t'))
+            .filter(|(meta, _)| meta.starts_with("160000 "))
+            .map(|(_, path)| path.to_owned())
+            .collect())
     }
 }
 

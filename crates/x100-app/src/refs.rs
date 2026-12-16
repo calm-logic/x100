@@ -38,7 +38,13 @@ pub fn parse_document(
     body: &str,
     cx: &App,
 ) -> Markdown {
-    let FileTarget::Repo { project, found, .. } = document else {
+    let FileTarget::Repo {
+        project,
+        found,
+        picked,
+        ..
+    } = document
+    else {
         return parse(
             session,
             document.project(),
@@ -54,6 +60,7 @@ pub fn parse_document(
                 project: *project,
                 found: found.clone(),
                 at: link.heading.clone().map(At::Heading),
+                picked: *picked,
             };
             return Some(s.target_ref(here));
         }

@@ -22,6 +22,7 @@ fn at(o: &Open, path: &str, from: FileFrom) -> tabs::Open {
             from,
         },
         at: None,
+        picked: false,
     })
 }
 

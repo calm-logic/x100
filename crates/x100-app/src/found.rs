@@ -22,6 +22,8 @@ pub enum FileTarget {
         project: ProjectId,
         found: FoundPath,
         at: Option<At>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        picked: bool,
     },
     Upload {
         project: ProjectId,
@@ -58,10 +60,16 @@ impl FileTarget {
 
     pub fn whole(self) -> Self {
         match self {
-            FileTarget::Repo { project, found, .. } => FileTarget::Repo {
+            FileTarget::Repo {
+                project,
+                found,
+                picked,
+                ..
+            } => FileTarget::Repo {
                 project,
                 found,
                 at: None,
+                picked,
             },
             upload => upload,
         }
@@ -75,6 +83,7 @@ impl FileTarget {
                 from: FileFrom::Main,
             },
             at: heading.map(At::Heading),
+            picked: false,
         }
     }
 
@@ -184,6 +193,7 @@ impl Found {
             project,
             found: found?,
             at: (link.line.map(At::Line)).or_else(|| link.heading.clone().map(At::Heading)),
+            picked: false,
         }))
     }
 

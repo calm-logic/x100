@@ -7,7 +7,6 @@ use gpui::{
 use x100_client::file_links;
 use x100_client::found_files::Moved;
 use x100_core::repo_file::{self, FileKind};
-use x100_proto::ReadPath;
 
 use crate::chat::icons;
 use crate::found::FileTarget;
@@ -15,7 +14,7 @@ use crate::session::{Session, SessionEvent};
 use crate::viewer::picture::{self, Picture, Resolution};
 use crate::viewer::reveal::{self, Way};
 use crate::viewer::video::VideoPlayer;
-use crate::viewer::{Loaded, pdf};
+use crate::viewer::{Loaded, pdf, read_start};
 use crate::zoom::px;
 use crate::{theme, widgets, words};
 
@@ -378,13 +377,12 @@ impl Lightbox {
         let client = self.session.read(cx).client().clone();
         self._load = Some(cx.spawn(async move |this, cx| {
             let fetched = match &target {
-                FileTarget::Repo { project, found, .. } => client
-                    .request(ReadPath {
-                        project: *project,
-                        path: found.path.clone(),
-                        from: found.from,
-                        offset: 0,
-                    })
+                FileTarget::Repo {
+                    project,
+                    found,
+                    picked,
+                    ..
+                } => read_start(&client, *project, found, *picked)
                     .await
                     .map(|c| Loaded {
                         path: c.path,
