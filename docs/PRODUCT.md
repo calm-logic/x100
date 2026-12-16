@@ -216,7 +216,8 @@ Each item is tagged:
     is shown, at the new line or heading. Pictures, GIFs, PDFs and videos open in the lightbox instead.
   - A tab has a small close button, and a middle click closes it too. Closing the shown tab shows its right
     neighbour, else its left. A closed core tab is an icon at the right end, before Pause, named by its tooltip;
-    a click brings it back where it was.
+    a click brings it back where it was. Closing the last tab gives the whole width to the chat.
+    Its header keeps the fixed icons and Pause. Opening a tab restores the panel and its previous width.
   - A tab, or a closed tab's icon, shows a dot when something in it changed while it was not shown.
   - Evidence and attachments live inline inside task comment threads rather than in a separate Files tab.
 - **v1 proposed (UI3)** How the tabs behave where the owner's words leave it open:

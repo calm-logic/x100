@@ -53,6 +53,11 @@ impl ThreadPane {
         };
         let orb =
             chat.then(|| Status::lead_orb(self.session.read(cx), self.project, header.as_ref()));
+        let merged = self
+            .chat
+            .as_ref()
+            .and_then(|chat| chat.main.upgrade())
+            .filter(|main| main.read(cx).strip().shown().is_none());
         let row = div()
             .debug_selector(|| "thread-header".into())
             .flex_none()
@@ -110,8 +115,11 @@ impl ThreadPane {
                     .filter(|_| !chat)
                     .map(|h| part(h.status).debug_selector(|| "thread-status".into())),
             )
-            .child(div().flex_1())
+            .when(merged.is_none(), |row| row.child(div().flex_1()))
             .children(orb)
+            .when_some(merged, |row, bar| {
+                row.py(px(4.)).child(div().flex_1().min_w_0().child(bar))
+            })
             .when(raw, |d| {
                 d.child(
                     widgets::reachable(widgets::icon_button(

@@ -46,7 +46,7 @@ spec_file() {
   mkdir -p "$dir/$(dirname "$path")"
   printf '%s' "$text" >"$dir/$path"
   git -C "$dir" add "$path"
-  git -C "$dir" -c user.name=Builder -c user.email=b@example.invalid commit -qm "The spec"
+  git -C "$dir" -c user.name=Builder -c user.email=b@example.invalid commit -qm "${4:-The spec}"
 }
 
 request_spec() {

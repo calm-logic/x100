@@ -100,6 +100,7 @@ enum Adding {
 }
 
 struct LeadDock {
+    first_send: Rc<tokio::sync::Mutex<Option<MessageId>>>,
     dock: WeakEntity<crate::dock::Dock>,
     conversation: Entity<ChatTarget>,
     _watching: Subscription,
@@ -523,6 +524,7 @@ impl Composer {
             cx.notify();
         });
         self.dock = Some(LeadDock {
+            first_send: dock.read(cx).first_send.clone(),
             dock: dock.downgrade(),
             conversation: dock.read(cx).conversation().clone(),
             _watching: watching,
@@ -931,6 +933,11 @@ impl Composer {
             None => destination.as_ref().map(|d| *d.read(cx)),
         }
         .unwrap_or_default();
+        let opening = self
+            .dock
+            .as_ref()
+            .filter(|_| conversation == ChatTarget::New)
+            .map(|d| d.first_send.clone());
         let task = self.task;
         let destination_revision = self.destination_revision;
         self.sending = true;
@@ -940,6 +947,15 @@ impl Composer {
         }
         cx.notify();
         cx.spawn(async move |this, cx| {
+            let mut first = match &opening {
+                Some(opening) => Some(opening.lock().await),
+                None => None,
+            };
+            let conversation = first
+                .as_deref()
+                .copied()
+                .flatten()
+                .map_or(conversation, ChatTarget::Thread);
             let files = sent.files.clone();
             let result = match (agent, task) {
                 (_, Some(task)) => client
@@ -955,6 +971,11 @@ impl Composer {
                     .await
                     .map(Some),
             };
+            if let (Ok(Some(id)), ChatTarget::New, Some(root)) =
+                (&result, conversation, first.as_deref_mut())
+            {
+                *root = Some(*id);
+            }
             let _ = this.update(cx, |c, cx| {
                 c.sending = false;
                 if let (Ok(Some(first)), ChatTarget::New, Some(draft)) =

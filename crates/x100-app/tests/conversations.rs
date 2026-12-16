@@ -603,6 +603,14 @@ fn alt_y_right_after_switching_conversations_does_not_approve_the_card_there() {
     let p = g.client.project(project).unwrap();
     assert_eq!(p.held_actions().count(), 1, "the chat only just opened");
 
+    g.vcx.simulate_resize(size(px(600.), px(800.)));
+    pump(&mut g.vcx);
+    click(&mut g.vcx, "pane-tabs");
+    g.settle_dock();
+    click(&mut g.vcx, "pane-lead");
+    press(&mut g.vcx, "alt-y");
+    pump(&mut g.vcx);
+    assert_eq!(g.client.project(project).unwrap().held_actions().count(), 1);
     g.settle_dock();
     press(&mut g.vcx, "alt-y");
     pump_for(
@@ -621,18 +629,7 @@ fn a_subagent_tabs_draft_and_file_go_to_the_conversation_they_were_started_in() 
     let mut g = started();
     let other = g.send_from_another_client("Price the seeds", ChatTarget::New);
     g.until_drawn(row(other));
-    let p = g.client.project(g.project).unwrap();
-    let lead = p.project().unwrap().lead;
-    let run = p.latest_run(lead).unwrap().run.id;
-    let child = ThreadKey::run(lead, run).child("toolu_beds");
-    g.vcx
-        .read(|cx| {
-            let shell = g.window.read(cx).unwrap();
-            shell.project(g.project).unwrap().main.clone()
-        })
-        .update(&mut g.vcx, |m, cx| m.follow(Open::Run(child), cx));
-    g.until_drawn("run-destination: To parent");
-
+    open_child(&mut g);
     let composer = g.type_in_subagent_tab("Dig the beds deeper");
     let path = g.run.daemon.dir.path().join("depth.txt");
     std::fs::write(&path, "40 cm").unwrap();
@@ -745,4 +742,42 @@ fn a_conversation_keeps_its_scroll_and_its_selected_text_while_another_is_open()
     }
     assert_eq!(bounds(&mut g.vcx, post), Some(at));
     assert_eq!(selected(&mut g), chosen);
+}
+
+fn open_child(g: &mut Garden) {
+    let p = g.client.project(g.project).unwrap();
+    let lead = p.project().unwrap().lead;
+    let run = p.latest_run(lead).unwrap().run.id;
+    let child = ThreadKey::run(lead, run).child("toolu_beds");
+    g.vcx
+        .read(|cx| {
+            let shell = g.window.read(cx).unwrap();
+            shell.project(g.project).unwrap().main.clone()
+        })
+        .update(&mut g.vcx, |m, cx| m.follow(Open::Run(child), cx));
+    g.until_drawn("run-destination: To parent");
+}
+
+#[test]
+fn two_composers_start_only_one_conversation() {
+    let mut g = started();
+    click(&mut g.vcx, PLUS);
+    open_child(&mut g);
+    let child = g.type_in_subagent_tab("Add the pots too");
+    let lead = g.composer();
+    g.vcx.update(|_, cx| {
+        lead.update(cx, |c, cx| {
+            c.set_text("Price the seeds", cx);
+            c.send(cx);
+        });
+        child.update(cx, |c, cx| c.send(cx));
+    });
+    let seeds = g.stored("Price the seeds");
+    let pots = g.stored("Add the pots too");
+    g.until_sent(&lead);
+    g.until_sent(&child);
+    let p = g.client.project(g.project).unwrap();
+    assert_eq!(p.conversations().len(), 2);
+    assert_eq!(p.message_target(seeds), p.message_target(pots));
+    assert_ne!(p.message_target(seeds), ChatTarget::Primary);
 }

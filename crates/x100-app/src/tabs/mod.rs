@@ -25,9 +25,7 @@ use crate::found::FileTarget;
 use crate::git::{GitPlace, GitView};
 use crate::markdown::{OnRef, Ref};
 use crate::session::{Session, SessionEvent};
-use crate::theme;
 use crate::viewer::FileView;
-use crate::zoom::px;
 use bar::Bar;
 pub use item::{Item, Title};
 pub use strip::{Strip, TabId};
@@ -477,20 +475,10 @@ impl MainPanel {
 
 impl Render for MainPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let shown = self.strip.shown();
-        let body = match shown.map(|id| self.view(id, cx)) {
-            Some(view) => view.into_any_element(),
-            None => div()
-                .debug_selector(|| "no-tab".into())
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(px(theme::TEXT))
-                .text_color(theme::dim())
-                .child("No tab is open. An icon at the top right brings one back.")
-                .into_any_element(),
+        let Some(shown) = self.strip.shown() else {
+            return self.draw_bar(window, cx).into_any_element();
         };
+        let body = self.view(shown, cx);
         div()
             .size_full()
             .flex()
@@ -498,5 +486,6 @@ impl Render for MainPanel {
             .min_w_0()
             .child(self.draw_bar(window, cx))
             .child(div().flex_1().min_h_0().child(body))
+            .into_any_element()
     }
 }

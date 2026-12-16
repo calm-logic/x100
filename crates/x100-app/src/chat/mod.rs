@@ -150,6 +150,7 @@ impl ChatView {
 
     fn lead_chat(&self) -> LeadChat {
         LeadChat {
+            main: self.main.clone(),
             composer: self.composer.clone(),
             conversation: self.conversation.clone(),
         }

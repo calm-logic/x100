@@ -122,6 +122,7 @@ pub struct ItemShown {
 }
 
 pub struct LeadChat {
+    pub main: gpui::WeakEntity<crate::tabs::MainPanel>,
     pub composer: Entity<crate::chat::Composer>,
     pub conversation: Entity<ChatTarget>,
 }

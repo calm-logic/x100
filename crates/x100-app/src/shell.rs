@@ -26,6 +26,7 @@ pub struct ProjectViews {
     pub main: Entity<MainPanel>,
     chats: Vec<Entity<ChatView>>,
     _main: Subscription,
+    _layout: Subscription,
 }
 
 impl ProjectViews {
@@ -41,7 +42,28 @@ impl ProjectViews {
         let chat = cx.new(|cx| ChatView::new(session, project, target, shown, window, cx));
         let dock = chat.read(cx).dock().clone();
         main.update(cx, |m, cx| m.follow_dock(&dock, cx));
+        let mut empty = main.read(cx).strip().shown().is_none();
+        let layout = cx.observe(&main, move |this, main, cx| {
+            let now = main.read(cx).strip().shown().is_none();
+            if now == empty {
+                return;
+            }
+            empty = now;
+            if this.selected != Some(project) {
+                return;
+            }
+            if empty {
+                if this.pane != Pane::Projects {
+                    this.pane = Pane::Lead;
+                    this.focus_project = Some(project);
+                }
+            } else {
+                this.reveal_main(project, cx);
+            }
+            cx.notify();
+        });
         Self {
+            _layout: layout,
             chats: vec![chat.clone()],
             chat,
             _main: cx.subscribe(&main, move |this, _, _: &crate::tabs::Opened, cx| {
@@ -131,6 +153,7 @@ pub struct Shell {
     selected: Option<ProjectId>,
     focus_project: Option<ProjectId>,
     pane: Pane,
+    lead_visible: bool,
     compact: bool,
     lead_focus: FocusHandle,
     main_focus: FocusHandle,
@@ -209,6 +232,7 @@ impl Shell {
             selected,
             focus_project: None,
             pane: Pane::Lead,
+            lead_visible: false,
             compact: false,
             lead_focus: cx.focus_handle(),
             main_focus: cx.focus_handle(),
@@ -441,7 +465,13 @@ impl Shell {
             )
     }
 
-    fn compact_controls(&self, pane: Pane, selected: bool, cx: &Context<Self>) -> Div {
+    fn compact_controls(
+        &self,
+        pane: Pane,
+        selected: bool,
+        merged: Option<Entity<MainPanel>>,
+        cx: &Context<Self>,
+    ) -> Div {
         div()
             .debug_selector(|| "compact-panes".into())
             .flex()
@@ -453,7 +483,12 @@ impl Shell {
                 [
                     (Pane::Projects, "pane-projects", "Projects", true),
                     (Pane::Lead, "pane-lead", "Lead", selected),
-                    (Pane::Main, "pane-tabs", "Tabs", self.started),
+                    (
+                        Pane::Main,
+                        "pane-tabs",
+                        "Tabs",
+                        self.started && merged.is_none(),
+                    ),
                 ]
                 .into_iter()
                 .zip(&self.pane_controls)
@@ -497,6 +532,9 @@ impl Shell {
                         }))
                 }),
             )
+            .when_some(merged, |d, bar| {
+                d.items_center().child(div().flex_1().min_w_0().child(bar))
+            })
     }
 }
 
@@ -551,6 +589,13 @@ impl Render for Shell {
             main.update(cx, |m, cx| m.follow(open, cx));
         }
 
+        let merged = views
+            .as_ref()
+            .filter(|(_, main)| self.started && main.read(cx).strip().shown().is_none())
+            .map(|(_, main)| main.clone());
+        if merged.is_some() && self.pane == Pane::Main {
+            self.pane = Pane::Lead;
+        }
         let pane = match (selected, self.started, self.pane) {
             (None, _, _) => Pane::Projects,
             (Some(_), false, Pane::Main) => Pane::Lead,
@@ -558,11 +603,21 @@ impl Render for Shell {
         };
         let show_sidebar = !compact || (pane == Pane::Projects && instead.is_none());
         let show_lead = !compact || pane == Pane::Lead;
-        let show_main = !compact || pane == Pane::Main;
+        let show_main = merged.is_none() && (!compact || pane == Pane::Main);
+        if show_lead
+            && !self.lead_visible
+            && let Some((chat, _)) = &views
+        {
+            chat.read(cx)
+                .dock()
+                .clone()
+                .update(cx, |dock, cx| dock.came_into_view(cx));
+        }
+        self.lead_visible = show_lead;
         let focus_project = self
             .focus_project
             .take()
-            .is_some_and(|p| compact && Some(p) == selected);
+            .is_some_and(|p| Some(p) == selected);
         let restore_focus =
             leaving_compact && self.pane_controls.iter().any(|f| f.is_focused(window));
         if restore_focus && pane == Pane::Main {
@@ -614,7 +669,7 @@ impl Render for Shell {
                 .track_focus(&self.lead_focus)
                 .child(chat.cached(StyleRefinement::default().size_full())),
             Some((chat, main)) => {
-                let share = if compact {
+                let share = if !show_main || compact {
                     1.
                 } else {
                     let (min, max) = chat_limits(width - sidebar_width);
@@ -639,7 +694,7 @@ impl Render for Shell {
                     )
                 })
                 .when(show_main, |body| body.child(slot))
-                .when(!compact, |body| {
+                .when(!compact && show_main, |body| {
                     self.divider(body, Divider::Chat, relative(share).into(), cx)
                 })
             }
@@ -701,7 +756,7 @@ impl Render for Shell {
                 )
             })
             .when(compact, |d| {
-                d.child(self.compact_controls(pane, selected.is_some(), cx))
+                d.child(self.compact_controls(pane, selected.is_some(), merged, cx))
             })
             .when(
                 compact && !settings_open && !choosing_project && !lightbox_open,

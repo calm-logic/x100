@@ -227,10 +227,12 @@ impl Render for StartView {
                             .role(Role::Button)
                             .aria_label("Back")
                             .child("←")
-                            .on_click(cx.listener(|this, _, _, cx| {
+                            .on_click(cx.listener(|this, _, window, cx| {
                                 if !this.picker.back() {
                                     this.session.update(cx, |s, cx| s.close_project_picker(cx));
+                                    return;
                                 }
+                                this.input.read(cx).focus_handle(cx).focus(window, cx);
                                 this.sync_input(cx);
                                 this.sources_scroll.scroll_to_item(this.picker.selected);
                                 cx.notify();

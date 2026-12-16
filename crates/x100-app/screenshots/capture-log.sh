@@ -49,20 +49,7 @@ planned=$(task "$shop" "Add a newsletter link" NewIdea)
 RUST_LOG=info "$bin/x100-app" --socket "$work/data/x100d.sock" >"$work/app.log" 2>&1 &
 app=$!
 
-window() {
-  for w in $(xwininfo -root -tree | grep '"x100' | awk '{print $1}'); do
-    if [[ $(xprop -id "$w" _NET_WM_PID | awk '{print $3}') == "$app" ]] &&
-      xwininfo -id "$w" | grep -q IsViewable; then
-      echo "$w"
-      return
-    fi
-  done
-}
-# The window needs about 7 seconds after it appears before input lands, and the opening ball is
-# a window of the app's too, so the main window is picked once the ball has closed.
-sleep 9
-until [[ -n $(window) ]]; do sleep 0.2; done
-id=$(window)
+app_shown
 drive() { python3 -I "$here/xtest.py" "$id" "$@"; }
 shot() {
   xwd -id "$id" -silent -out "$work/$1.xwd"

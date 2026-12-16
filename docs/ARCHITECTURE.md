@@ -431,7 +431,10 @@ itself in `Message.thread`. Its ID identifies that conversation on later message
 checks the root and the reply destination together. With no explicit target a reply follows
 the question, and an ordinary message goes to Primary. The sidebar derives titles from the first
 nonempty line. A new draft becomes a saved conversation on successful send. Each desktop
-conversation retains its own composer and scroll position while the project panel stays shared.
+conversation retains its own composer and scroll position. The live thread pane moves between them
+and shares one set of subscriptions. The lead and its children serialize the first sends to a new
+conversation so later sends follow the opening message. Returning to the lead restarts the one-second
+guard on decisions. The task board and approval queue stay shared.
 
 The lead takes one conversation per turn. Other conversations wait in the same inbox. Steers
 and held waits respect that boundary. The input names the current conversation and recent
@@ -440,7 +443,9 @@ also supplies a bounded excerpt of the destination chat with the newest messages
 A reply quotes its question. The fold records changes of conversation by log sequence,
 so late prose and transcript rows follow the turn that wrote them. The conversation is recorded
 on proposed actions, new tasks, scheduled delegations and wakes. Reports, delayed approvals and
-reminders follow that origin even after the lead changes conversations. The clients
+reminders follow that origin even after the lead changes conversations. A builder subtask inherits its
+parent's conversation. A nudge first considers unfinished work here, then work in another conversation
+and goes to the conversation that owns the task. The clients
 filter questions per conversation and keep open project needs and approvals visible throughout.
 
 `start_thread` is a Medium risk tool for lead and work runs. It requires an existing conversation,
@@ -5129,6 +5134,9 @@ Neither interface holds logic of its own beyond drawing and input.
 - **As built (UI3, 2026-12-15).** The app's main panel is one strip of tabs (`x100-app/src/tabs/`), by the owner's
   words of 2026-12-15 quoted in `PRODUCT.md`, "The app window". They replace the side panel of 2026-12-10, and
   `side::SidePanel` is gone.
+  - With no tab open the shell omits the divider and gives the chat the full width. The main panel
+    renders only its controls in the lead header, or beside the compact pane buttons. Its saved split
+    remains in place for the next opening.
   - `strip::Strip` is the state, with no GPUI in it: the core tabs, each open or closed, the opened items, their order
     and the one shown. A property test holds that no run of operations loses a core tab or shows a tab that is not
     there. `item::Item` is what an item tab holds (a task, a file, a run, a discussion, a review or a page), what

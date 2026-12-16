@@ -299,10 +299,29 @@ fn every_tab_can_be_closed_and_an_icon_brings_one_back() {
         click(&mut o.vcx, close_of(*id));
     }
     assert_eq!(order(&mut o), []);
-    assert!(bounds(&mut o.vcx, "no-tab").is_some());
+    for hidden in ["main-panel", "chat-resize-handle", "tab-strip"] {
+        assert!(bounds(&mut o.vcx, hidden).is_none(), "{hidden}");
+    }
+    let header = bounds(&mut o.vcx, "thread-header").unwrap();
+    for id in [icon(Tab::Log), "pause"] {
+        let button = bounds(&mut o.vcx, id).unwrap();
+        assert!(header.contains(&button.center()));
+    }
     click(&mut o.vcx, icon(Tab::Log));
     assert_eq!(order(&mut o), [TabId::Core(Tab::Log)]);
-    assert!(bounds(&mut o.vcx, "no-tab").is_none());
+    assert!(bounds(&mut o.vcx, "main-panel").is_some());
+    assert!(bounds(&mut o.vcx, "chat-resize-handle").is_some());
+    o.vcx
+        .simulate_resize(gpui::size(gpui::px(450.), gpui::px(500.)));
+    pump(&mut o.vcx);
+    click(&mut o.vcx, "tab-Log-close");
+    assert!(bounds(&mut o.vcx, "pane-tabs").is_none());
+    assert!(bounds(&mut o.vcx, "main-panel").is_none());
+    assert!(bounds(&mut o.vcx, "chat-panel").is_some());
+    assert!(bounds(&mut o.vcx, "pause").is_some());
+    click(&mut o.vcx, icon(Tab::Log));
+    assert!(bounds(&mut o.vcx, "main-panel").is_some());
+    assert_eq!(o.tab(), Some(Tab::Log));
 }
 
 #[test]

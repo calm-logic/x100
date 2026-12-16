@@ -34,6 +34,7 @@ pub fn alt_key(key: &str) -> String {
 pub const DECIDE_AFTER: Duration = Duration::from_secs(1);
 
 pub struct Dock {
+    pub(crate) first_send: std::rc::Rc<tokio::sync::Mutex<Option<MessageId>>>,
     session: Entity<Session>,
     project: ProjectId,
     conversation: Entity<ChatTarget>,
@@ -95,6 +96,7 @@ impl Dock {
             _ => {}
         });
         let mut dock = Self {
+            first_send: Default::default(),
             session,
             project,
             conversation,
@@ -146,7 +148,7 @@ impl Dock {
         self.session.read(cx).conversation(self.project) == *self.conversation.read(cx)
     }
 
-    fn came_into_view(&mut self, cx: &App) {
+    pub(crate) fn came_into_view(&mut self, cx: &App) {
         self.appeared = Some(cx.background_executor().now());
         self.came_by_itself = true;
     }

@@ -466,10 +466,15 @@ impl MainPanel {
             .px(px(8.))
             .py(px(4.))
             .items_center()
-            .children(self.end(Way::Back, cx))
-            .child(self.strip_of_tabs(window, cx))
-            .child(Self::measured(cx))
-            .children(self.end(Way::On, cx))
+            .when(self.strip.shown().is_some(), |bar| {
+                bar.children(self.end(Way::Back, cx))
+                    .child(self.strip_of_tabs(window, cx))
+                    .child(Self::measured(cx))
+                    .children(self.end(Way::On, cx))
+            })
+            .when(self.strip.shown().is_none(), |bar| {
+                bar.child(div().flex_1())
+            })
             .children(self.icons(cx))
             .children(self.lead_run(cx))
             .children(
