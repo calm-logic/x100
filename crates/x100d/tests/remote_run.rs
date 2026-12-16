@@ -461,6 +461,16 @@ async fn one_approval_is_one_run_of_exactly_the_command_shown() {
     assert_eq!(held.state, ActionState::Held);
     there.nothing_ran("count");
     let id = held.action.id;
+    let cards = there
+        .client
+        .with_state(|s| x100_client::stack::items(&s.projects[&there.project], &s.daemon));
+    let card = cards
+        .iter()
+        .filter_map(x100_client::stack::Item::approval)
+        .find(|a| a.action == id)
+        .expect("the held command has an approval card");
+    assert_eq!(card.kind, "remote command");
+    assert_eq!(card.details, [command]);
     there.decide(id, Decision::Approved).await.unwrap();
     let (result, record) = there.ended(id).await;
     assert!(result.succeeded(), "{result:?}");

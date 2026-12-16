@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use x100_core::action::{Request, Risk};
+use x100_core::action::{ActionKind, Request, Risk};
 use x100_core::fold::{Act, DaemonState, Key, ProjectState, Waiting, WaitingKind};
 use x100_core::id::{ActionId, AgentId, MessageId, TaskId};
 use x100_core::thread::ThreadKey;
@@ -138,7 +138,11 @@ fn approval(
         what,
         details,
         risk: classified.map(|c| c.risk),
-        kind: classified.map_or_else(String::new, |c| wording::kind(c.kind).to_owned()),
+        kind: match (request, classified.map(|c| c.kind)) {
+            (Request::Remote(_), Some(ActionKind::Other)) => "remote command".into(),
+            (_, Some(kind)) => wording::kind(kind).to_owned(),
+            (_, None) => String::new(),
+        },
         why: classified.map_or_else(String::new, |c| c.why.clone()),
         merge: matches!(request, Request::Merge { .. }),
     })

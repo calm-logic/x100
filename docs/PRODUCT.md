@@ -1215,6 +1215,8 @@ say whether its teams climb better than a lone agent or a team that never change
   If you change it while the decision model is assessing a local command, remote command or outgoing request,
   the new setting applies to that decision.
 - **v1** A waiting action shows what it is, why it was flagged, and Approve and Deny.
+  A remote command shows the machine, directory and command. Its risk line says "remote command"
+  unless the classifier identified a more specific action.
   - **v1 (owner, 2026-12-08)** Held actions, held merges and the project lead's questions share one stack, shown
     one item at a time in a dock between the chat and the box the builder writes in. It is in the lead chat of
     the app and on the Chat tab of the terminal interface, and it holds every agent's items, oldest first. The

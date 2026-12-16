@@ -75,7 +75,7 @@ within 240 "the end of the command" passed
 reported() { x100 chat --project "$project" | grep -q "passed"; }
 within 240 "the lead's answer" reported
 sleep 3
-click 655 52
+click 1354 16
 sleep 3
 for row in 763 734 734; do
   click 1140 "$row"
