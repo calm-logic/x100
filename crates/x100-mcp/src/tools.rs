@@ -16,6 +16,7 @@ pub enum Tool {
     ChangeDaemonSetting,
     ReleaseWindow,
     Send,
+    Conversations,
     Chat,
     Thread,
     Specs,
@@ -98,6 +99,17 @@ const PROJECT: Param = opt(
     "The project's id (prj_...) or its name. May be left out when there is only one project.",
 );
 const PROJECT_REQUIRED: Param = req("project", Kind::Text, "The project's id (prj_...).");
+const CHAT_FILTER: Param = opt(
+    "conversation",
+    Kind::Text,
+    "Limit chat lines to primary or a msg_... id from `conversations`. By default read all conversations.",
+);
+const CHAT_DESTINATION: Param = opt(
+    "conversation",
+    Kind::Text,
+    "Use primary (default), a msg_... id from `conversations`, or new to start another conversation \
+     after the first. Replies stay in the original message's conversation.",
+);
 const AFTER_SEQ: Param = opt(
     "after",
     Kind::Number,
@@ -308,12 +320,13 @@ pub(crate) const TOOLS: &[Spec] = &[
         tool: Tool::Send,
         name: "send",
         about: "Send a message to the project's project lead, the only agent the builder talks to. It \
-                answers the project lead's oldest open question unless \
+                answers the oldest open question in that conversation unless \
                 `in_reply_to` names another or `new_thread` is set. A path written with @ \
                 (@/a/path) is given to the project's agents to read and write. Returns the \
                 message's id; follow the answer with `wait`.",
         params: &[
             PROJECT,
+            CHAT_DESTINATION,
             opt("message", Kind::Text, "A free-form answer or message."),
             opt(
                 "choice",
@@ -328,7 +341,7 @@ pub(crate) const TOOLS: &[Spec] = &[
             opt(
                 "new_thread",
                 Kind::Flag,
-                "Answer no question, even if one is open.",
+                "Skip automatic answers in this conversation. Use conversation=new to start another.",
             ),
             opt(
                 "attach",
@@ -360,11 +373,18 @@ pub(crate) const TOOLS: &[Spec] = &[
         ],
     },
     Spec {
+        tool: Tool::Conversations,
+        name: "conversations",
+        about: "List project lead conversations in creation order with ids and titles. They share the project's tasks.",
+        params: &[PROJECT],
+    },
+    Spec {
         tool: Tool::Chat,
         name: "chat",
         about: "Read the chat with the project lead, oldest first: each line's sequence number, who, and \
-                the text, with open questions marked. Ends with what the project lead is doing now.",
-        params: &[PROJECT, AFTER_SEQ],
+                the text, with open questions marked. An unfiltered read ends with what the project \
+                lead is doing now.",
+        params: &[PROJECT, CHAT_FILTER, AFTER_SEQ],
     },
     Spec {
         tool: Tool::Thread,
@@ -442,11 +462,12 @@ pub(crate) const TOOLS: &[Spec] = &[
         about: "Post on a task (tsk_... or T-NNN), a file (fil_...), or the project lead chat \
                 (`lead`). Carries no \
                 state changes. With `file` and `line` on a task under review, anchors the post to \
-                a line of the merge diff.",
+                a line of the merge diff. Only lead accepts `conversation`.",
         params: &[
             PROJECT,
             req("to", Kind::Text, "Target: task id, file id, or \"lead\"."),
             req("text", Kind::Text, "The post text."),
+            CHAT_DESTINATION,
             opt(
                 "attachments",
                 Kind::List,
@@ -1029,9 +1050,11 @@ pub(crate) const TOOLS: &[Spec] = &[
                 event (the default), a line in the chat that is not yours (the project lead's or \
                 x100's), something new waiting for you, or the team going idle. Gives up after \
                 `timeout_secs` (default 60) and says so. Pass the sequence number it ends with as \
-                `after` next time to follow the work without polling.",
+                `after` next time to follow the work without polling. A conversation filter limits \
+                chat lines and the chat trigger. Log and inbox remain project-wide.",
         params: &[
             PROJECT,
+            CHAT_FILTER,
             opt(
                 "raw",
                 Kind::Flag,

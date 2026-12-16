@@ -34,6 +34,7 @@ pub(super) async fn wait(c: &Client, a: &Args) -> Result<String, String> {
         .projects
         .get(&id)
         .ok_or("The project is no longer held.")?;
+    let target = super::conversation(initial, a, false)?;
     let now = initial.seq();
     let after = a.number("after").map(Seq).or(now);
     if after > now {
@@ -64,6 +65,7 @@ pub(super) async fn wait(c: &Client, a: &Args) -> Result<String, String> {
             let done = match until {
                 "chat" => p.chat().iter().any(|e| {
                     Some(e.seq) > after
+                        && target.is_none_or(|t| t == view::chat_target(p, &e.item))
                         && match e.item {
                             ChatItem::Message(m) => p
                                 .message(m)
@@ -85,7 +87,8 @@ pub(super) async fn wait(c: &Client, a: &Args) -> Result<String, String> {
         (
             p.and_then(|p| p.seq()),
             words::project_name(p),
-            p.map(|p| view::chat_lines(p, after)).unwrap_or_default(),
+            p.map(|p| view::chat_lines(p, after, target))
+                .unwrap_or_default(),
             p.map(view::lead).unwrap_or_default(),
         )
     };
@@ -151,5 +154,8 @@ pub(super) async fn wait(c: &Client, a: &Args) -> Result<String, String> {
             format!(" until={until}")
         }
     ));
+    if let Some(filter) = a.text("conversation") {
+        out.push_str(&format!(" conversation={}", filter.trim()));
+    }
     Ok(out)
 }

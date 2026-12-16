@@ -9,7 +9,7 @@ use x100_core::comment::Target;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::{ChatItem, DaemonState, Key, ProjectState, Stuck, Waiting, WaitingKind};
 use x100_core::id::{FileId, ProjectId, TaskId};
-use x100_core::message::Route;
+use x100_core::message::{ChatTarget, Route};
 use x100_core::party::Party;
 use x100_core::spec::{SpecList, SpecText};
 use x100_core::task_search::{self, TaskStatus};
@@ -121,12 +121,47 @@ pub fn lead(p: &ProjectState) -> String {
     )
 }
 
-pub(crate) fn chat_lines(p: &ProjectState, after: Option<Seq>) -> Vec<String> {
+pub fn conversations(p: &ProjectState) -> String {
+    let mut out = String::new();
+    for conversation in p.conversations() {
+        let id = match conversation.target {
+            ChatTarget::Primary => "primary".to_owned(),
+            ChatTarget::Thread(root) => root.to_string(),
+            ChatTarget::New => continue,
+        };
+        let _ = writeln!(out, "{id}  {}", block(&conversation.title));
+    }
+    if out.is_empty() {
+        out.push_str("No conversations yet. Send the first message with `send`.");
+    }
+    out
+}
+
+pub(crate) fn chat_target(p: &ProjectState, item: &ChatItem) -> ChatTarget {
+    match item {
+        ChatItem::Message(m) => p.message_target(*m),
+        ChatItem::Report { task, .. } => p.task_target(*task),
+    }
+}
+
+pub(crate) fn chat_lines(
+    p: &ProjectState,
+    after: Option<Seq>,
+    target: Option<ChatTarget>,
+) -> Vec<String> {
     let open: Vec<_> = p.open_questions().map(|m| m.message.id).collect();
     p.chat()
         .iter()
         .filter(|e| Some(e.seq) > after)
         .filter_map(|e| {
+            let conversation = chat_target(p, &e.item);
+            if target.is_some_and(|t| t != conversation) {
+                return None;
+            }
+            let tag = match conversation {
+                ChatTarget::Thread(root) => format!(" [conversation={root}]"),
+                _ => String::new(),
+            };
             let text = match &e.item {
                 ChatItem::Message(id) => {
                     let m = p.message(*id)?;
@@ -157,13 +192,13 @@ pub(crate) fn chat_lines(p: &ProjectState, after: Option<Seq>) -> Vec<String> {
                         format!(" [{}]", tags.join("; "))
                     };
                     format!(
-                        "#{} {who} {id}{tags}: {}",
+                        "#{} {who} {id}{tag}{tags}: {}",
                         e.seq.0,
                         block(&x100_client::questions::display(&m.message))
                     )
                 }
                 ChatItem::Report { task, report } => format!(
-                    "#{} project lead reports on {}: {}",
+                    "#{} project lead reports on {}{tag}: {}",
                     e.seq.0,
                     task_named(p, *task),
                     block(&report.summary)
@@ -174,14 +209,16 @@ pub(crate) fn chat_lines(p: &ProjectState, after: Option<Seq>) -> Vec<String> {
         .collect()
 }
 
-pub fn chat(p: &ProjectState, after: Option<Seq>) -> String {
-    let lines = chat_lines(p, after);
+pub fn chat(p: &ProjectState, after: Option<Seq>, target: Option<ChatTarget>) -> String {
+    let lines = chat_lines(p, after, target);
     let mut out = if lines.is_empty() {
         "Nothing in the chat yet.\n".to_owned()
     } else {
         lines.join("\n") + "\n"
     };
-    out.push_str(&lead(p));
+    if target.is_none() {
+        out.push_str(&lead(p));
+    }
     out
 }
 
@@ -1182,7 +1219,7 @@ mod lead_tests {
         let d = DaemonState::default();
         let views = [
             ("lead", lead(&p)),
-            ("chat", chat(&p, None)),
+            ("chat", chat(&p, None, None)),
             (
                 "specs",
                 specs(
