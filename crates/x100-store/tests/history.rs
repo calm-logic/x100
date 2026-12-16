@@ -198,3 +198,41 @@ fn a_deleted_file_cannot_select_the_withheld_contents_of_its_replacement_folder(
         assert!(!format!("{page:?}").contains("omitted fixture"));
     }
 }
+
+#[test]
+fn a_gitlink_is_a_file_in_the_patch_even_though_it_names_a_folder() {
+    let (dir, git) = repository();
+    let dir = dir.path();
+    let base = commit(dir, &[("readme", "Submodule example\n")], "Initial");
+    let link = format!("160000,{},library", base.0);
+    sh(dir, &["update-index", "--add", "--cacheinfo", &link]);
+    sh(dir, &["commit", "-qm", "Add library"]);
+    let head = git.head().unwrap();
+    let page = changes(&git, &head, CredentialFiles::Withheld);
+    let expected = format!("Subproject commit {}", base.0);
+    assert_eq!(
+        lines(&page.files[0]),
+        [(LineKind::Added, expected.as_str())]
+    );
+}
+
+#[test]
+fn a_rename_into_a_folder_with_the_original_name_keeps_its_patch() {
+    let (dir, git) = repository();
+    let dir = dir.path();
+    let text = "unchanged line\n".repeat(20);
+    commit(dir, &[("tool", &text)], "Before");
+    std::fs::remove_file(dir.join("tool")).unwrap();
+    let head = commit(
+        dir,
+        &[
+            ("tool/run", &format!("{text}new line\n")),
+            ("tool/private.env", "other\n"),
+        ],
+        "Move tool",
+    );
+    let page = changes(&git, &head, CredentialFiles::Withheld);
+    let moved = page.files.iter().find(|f| f.path == "tool/run").unwrap();
+    assert_eq!(moved.old_path.as_deref(), Some("tool"));
+    assert!(lines(moved).contains(&(LineKind::Added, "new line")));
+}

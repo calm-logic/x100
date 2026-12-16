@@ -2132,6 +2132,9 @@ shared thread for evidence recordings, or the file's own thread for non-evidence
   and a message at 16,384.
 - **Credentials in diffs.** `diff_page` takes `CredentialFiles`. `git.commit` passes `Withheld`: a file whose new
   or old path is a credential path gets the body `FileBody::Credentials`, and git is never asked for its lines.
+  A file can become a folder in the same commit. The patch request excludes changed descendants outside the
+  requested paths, keeping both ends of a rename and the gitlink for a submodule. The raw path records must
+  match the requested files before the viewer pairs them with hunks. The same check applies to single-file reads.
   Reviews pass `Shown`, as before, because a reviewer has to see what would land.
 - **Desktop.** `viewer::folders::FolderPicker` is the list under a breadcrumb and `git::GitView` is the Git tab.
   A file chosen in the list opens as a `FileTarget::Repo` with `picked` set. `viewer::read_start`, which tabs and

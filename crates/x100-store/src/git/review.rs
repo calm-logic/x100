@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
@@ -397,7 +398,7 @@ impl Git {
             .filter(|(_, b)| matches!(b, FileBody::Hunks(_)))
             .map(|(c, _)| *c)
             .collect();
-        let mut sections = self.hunks(base, commit, &wanted)?.into_iter();
+        let mut sections = self.hunks(base, commit, &wanted, &changed)?.into_iter();
         let files = here
             .iter()
             .zip(bodies)
@@ -494,11 +495,14 @@ impl Git {
         base: &CommitId,
         commit: &CommitId,
         files: &[&Changed],
+        changes: &[Changed],
     ) -> Result<Vec<Option<Vec<Hunk>>>> {
         if files.is_empty() {
             return Ok(Vec::new());
         }
-        if let Some(text) = self.diff_text(base, commit, files, PAGE_BYTES)? {
+        let mut paths: Vec<_> = changes.iter().flat_map(changed_paths).collect();
+        paths.sort_unstable();
+        if let Some(text) = self.diff_text(base, commit, files, &paths, PAGE_BYTES)? {
             let sections = parse_sections(&text);
             if sections.len() == files.len() {
                 return Ok(sections.into_iter().map(Some).collect());
@@ -509,7 +513,7 @@ impl Git {
             .iter()
             .map(|file| {
                 let most = left.min(FILE_BYTES);
-                let Some(text) = self.diff_text(base, commit, &[*file], most)? else {
+                let Some(text) = self.diff_text(base, commit, &[*file], &paths, most)? else {
                     return Ok(None);
                 };
                 left -= text.len().min(left);
@@ -523,6 +527,7 @@ impl Git {
         base: &CommitId,
         commit: &CommitId,
         files: &[&Changed],
+        paths: &[&str],
         most: usize,
     ) -> Result<Option<String>> {
         let mut args: Vec<String> = [
@@ -542,16 +547,25 @@ impl Git {
         ]
         .map(str::to_owned)
         .to_vec();
-        for c in files {
-            for path in c.old_path.iter().chain([&c.path]) {
-                args.push(format!(":(literal){path}"));
-                args.push(format!(":(exclude,literal){path}/"));
+        let want: BTreeSet<_> = files.iter().copied().flat_map(changed_paths).collect();
+        for path in &want {
+            args.push(format!(":(literal){path}"));
+            let prefix = format!("{path}/");
+            let start = paths.partition_point(|p| *p < prefix.as_str());
+            for &child in paths[start..].iter().take_while(|p| p.starts_with(&prefix)) {
+                if !want.contains(child) {
+                    args.push(format!(":(exclude,literal){child}"));
+                }
             }
         }
         let Some(bytes) = run_up_to(&self.project, args.iter().map(OsStr::new), most)? else {
             return Ok(None);
         };
-        Ok(checked_patch(&bytes, files).map(|patch| String::from_utf8_lossy(patch).into_owned()))
+        let patch = checked_patch(&bytes, files).ok_or_else(|| Error::Git {
+            args: "diff --raw --patch".into(),
+            said: "The paths in the patch did not match the requested files.".into(),
+        })?;
+        Ok(Some(String::from_utf8_lossy(patch).into_owned()))
     }
 
     fn marked_generated(&self, commit: &CommitId) -> Box<dyn Fn(&str) -> bool> {
@@ -609,6 +623,13 @@ fn old_range(line: &str) -> Option<(u32, u32)> {
     Some((start, count))
 }
 
+fn changed_paths(file: &Changed) -> impl Iterator<Item = &str> {
+    file.old_path
+        .as_deref()
+        .into_iter()
+        .chain([file.path.as_str()])
+}
+
 fn checked_patch<'a>(bytes: &'a [u8], files: &[&Changed]) -> Option<&'a [u8]> {
     let split = bytes.windows(2).position(|pair| pair == [0, 0])?;
     let mut fields = bytes[..split].split(|b| *b == 0);
@@ -618,7 +639,7 @@ fn checked_patch<'a>(bytes: &'a [u8], files: &[&Changed]) -> Option<&'a [u8]> {
         if !header.starts_with(b":") || (*status == b'R') != file.old_path.is_some() {
             return None;
         }
-        for path in file.old_path.iter().chain([&file.path]) {
+        for path in changed_paths(file) {
             if fields.next()? != path.as_bytes() {
                 return None;
             }
