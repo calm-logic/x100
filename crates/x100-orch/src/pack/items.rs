@@ -37,6 +37,14 @@ pub fn turn_input_within(
     let mut parts = Vec::new();
     let mut given = Vec::new();
     let mut used = 0;
+    if state.is_lead(agent) && state.has_multiple_conversations() {
+        let context = conversation_context(state, items);
+        let header = super::cut(&context, (budget / 4).min(3200));
+        if !header.is_empty() {
+            used = header.len();
+            parts.push(header.to_owned());
+        }
+    }
     let mut left = 0;
     for id in items {
         let Some(item) = a.items.get(id) else {
@@ -44,9 +52,9 @@ pub fn turn_input_within(
         };
         if given.is_empty() || left == 0 {
             let mut text = describe(state, agent, item);
-            if given.is_empty() && text.len() > budget {
+            if given.is_empty() && text.len() > budget.saturating_sub(used) {
                 const CUT: &str = "\n[cut: this item is longer than you can be given]";
-                let kept = super::cut(&text, budget.saturating_sub(CUT.len())).len();
+                let kept = super::cut(&text, budget.saturating_sub(used + CUT.len())).len();
                 text.truncate(kept);
                 text.push_str(CUT);
             }
@@ -85,6 +93,47 @@ pub fn turn_input_within(
         parts.push(format!("Current task: {task_id}"));
     }
     (parts.join("\n\n---\n\n"), given)
+}
+
+fn conversation_context(state: &ProjectState, items: &[InboxItemId]) -> String {
+    use std::fmt::Write as _;
+    let target = state.input_target(items);
+    let Some(thread) = state
+        .conversations()
+        .into_iter()
+        .find(|c| c.target == target)
+    else {
+        return String::new();
+    };
+    let mut text = format!(
+        "Current project conversation: {}. Answer this thread only. Tasks are shared across all conversations. Check existing work before raising or delegating a task.",
+        thread.title
+    );
+    if let x100_core::message::ChatTarget::Thread(id) = target
+        && let Some(root) = state.message(id)
+        && root.message.route == Route::DaemonToBuilder
+    {
+        let _ = write!(
+            text,
+            "\nOpening note: {}",
+            super::cut(&root.message.body, 1200)
+        );
+    }
+    for task in state
+        .opened_tasks()
+        .iter()
+        .rev()
+        .filter(|t| !t.state.is_finished() && state.reflection_of(t.task.id).is_none())
+        .take(12)
+    {
+        let _ = write!(
+            text,
+            "\nOpen project task {}: {}",
+            task.task.id,
+            super::cut(&task.task.title, 120)
+        );
+    }
+    text
 }
 
 fn reviewed(

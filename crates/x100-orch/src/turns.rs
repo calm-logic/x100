@@ -316,7 +316,14 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
         let open = a.open_tasks.iter().any(|t| Some(*t) != closed);
         let woken = match unanswered(state, e.agent, &e.given).filter(|_| !answered) {
             Some((messages, turns)) if turns >= e.limit => {
-                out.push(route::notice(clock, not_answered(state, &messages)));
+                let thread = messages
+                    .first()
+                    .and_then(|id| state.message(*id)?.message.thread);
+                out.push(route::notice_in(
+                    clock,
+                    not_answered(state, &messages),
+                    thread,
+                ));
                 false
             }
             Some((messages, turns)) => {
@@ -395,6 +402,7 @@ pub(crate) fn lead_said(
         attachments: Vec::new(),
         in_reply_to: None,
         question: None,
+        thread: state.lead_thread_at(after),
         written: Some(written),
     };
     Some((Actor::Agent(agent), ProjectEvent::MessageSent(message)))

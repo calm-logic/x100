@@ -1,6 +1,7 @@
 mod access;
 mod after_merge;
 mod control;
+mod conversations;
 mod entities;
 mod gate;
 mod lineage;
@@ -103,6 +104,8 @@ pub struct ProjectState {
     pub(super) tasks: BTreeMap<TaskId, TaskRecord>,
     pub(super) messages: BTreeMap<MessageId, MessageRecord>,
     pub(super) chat: Vec<ChatEntry>,
+    #[serde(default, skip_serializing_if = "conversations::Conversations::empty")]
+    conversations: conversations::Conversations,
     pub(super) jobs: BTreeMap<JobId, JobRecord<ProjectJob>>,
     pub(super) actions: BTreeMap<ActionId, ActionRecord>,
     pub(super) files: BTreeMap<FileId, FileRecord>,

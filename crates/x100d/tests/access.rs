@@ -269,6 +269,7 @@ impl Run {
     async fn send(&self, project: ProjectId, body: &str) -> Result<ChatSent, String> {
         self.client
             .request(SendChat {
+                target: None,
                 project,
                 body: body.into(),
                 attachments: vec![],

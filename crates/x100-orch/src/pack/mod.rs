@@ -562,7 +562,7 @@ fn head_split(
         init.push_str(&recent);
     }
     if state.project().is_some_and(|p| p.lead == agent) {
-        let chat = chat(state);
+        let chat = chat(state, state.input_target(&inbox));
         if !chat.is_empty() {
             let _ = write!(init, "\nYOUR CHAT WITH THE BUILDER, LATEST LAST:\n{chat}");
         }
@@ -794,18 +794,23 @@ fn epics(state: &ProjectState) -> String {
     out
 }
 
-fn chat(state: &ProjectState) -> String {
+fn chat(state: &ProjectState, target: x100_core::message::ChatTarget) -> String {
     let lines: Vec<String> = state
         .chat()
         .iter()
         .filter_map(|entry| match entry.item {
-            ChatItem::Message(m) => state.message(m),
+            ChatItem::Message(m) => state
+                .message(m)
+                .filter(|_| state.message_target(m) == target),
             ChatItem::Report { .. } => None,
         })
         .filter_map(|m| {
             let who = match m.message.route {
                 Route::BuilderToLead => "The builder",
                 Route::LeadToBuilder => "You",
+                Route::DaemonToBuilder if m.message.thread == Some(m.message.id) => {
+                    "Thread opened by an agent"
+                }
                 _ => return None,
             };
             let mut body: String = m.message.body.chars().take(CHAT_CHARS).collect();

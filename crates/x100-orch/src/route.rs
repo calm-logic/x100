@@ -534,6 +534,14 @@ pub(crate) fn block(shared: &Shared, harness: HarnessId, why: Blocked, lease: Le
 }
 
 pub(crate) fn notice(clock: &dyn Clock, body: String) -> (Actor, ProjectEvent) {
+    notice_in(clock, body, None)
+}
+
+pub(crate) fn notice_in(
+    clock: &dyn Clock,
+    body: String,
+    thread: Option<MessageId>,
+) -> (Actor, ProjectEvent) {
     (
         Actor::Daemon,
         ProjectEvent::MessageSent(Message {
@@ -543,6 +551,7 @@ pub(crate) fn notice(clock: &dyn Clock, body: String) -> (Actor, ProjectEvent) {
             attachments: Vec::new(),
             in_reply_to: None,
             question: None,
+            thread,
             written: None,
         }),
     )

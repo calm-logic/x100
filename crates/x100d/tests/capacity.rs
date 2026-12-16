@@ -203,6 +203,7 @@ async fn a_nearly_spent_window_queues_new_agents_until_its_reset_then_starts_the
     let run = Run::start(SCRIPT).await;
     run.client
         .request(SendChat {
+            target: None,
             project: run.project,
             body: "Start: go".into(),
             attachments: vec![],
@@ -511,6 +512,7 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
     seed_request(&client, project).await;
     client
         .request(SendChat {
+            target: None,
             project,
             body: "Start: go".into(),
             attachments: vec![],
@@ -699,6 +701,7 @@ async fn a_limit_through_the_daemon_spends_the_login_until_the_time_in_the_zone_
     let run = Run::start(LIMITED).await;
     run.client
         .request(SendChat {
+            target: None,
             project: run.project,
             body: "Start: go".into(),
             attachments: vec![],
@@ -805,6 +808,7 @@ async fn a_reset_that_fell_due_while_the_daemon_was_stopped_fires_when_it_starts
     let sent = std::time::Instant::now();
     client
         .request(SendChat {
+            target: None,
             project,
             body: "Start: go".into(),
             attachments: vec![],

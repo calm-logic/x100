@@ -5,6 +5,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Project conversations (2026-12-15).** The lead routes questions and answers by conversation
+  within a shared project. Desktop, terminal, command line, MCP and agent-created openings are
+  being checked together, including restart and cross-conversation replies.
+
 - **Combined checks on WSL2 (2026-12-15).** At 2c7dec9c2 the locked workspace build, all 2,396
   tests selected by the default profile, doc tests, workspace Clippy with warnings denied and formatting
   passed. The runner reported 40 tests outside this run and no missing prerequisites. The 15 end-to-end

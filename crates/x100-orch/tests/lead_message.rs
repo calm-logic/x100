@@ -941,3 +941,104 @@ async fn a_stop_keeps_the_words_that_came_with_it() {
     assert_eq!(bodies(&w), [words.join("\n\n")]);
     w.orch.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn project_conversations_route_questions_and_answers_back_to_their_own_thread() {
+    use x100_core::message::ChatTarget::{New, Primary, Thread};
+    let w = world(&[
+        on("A plain opening.", &[&say("First response.")]),
+        on("Pick a colour.", &[ASK]),
+        on("Continue the original.", &[&say("Still in the original.")]),
+        on("Green", &[&say("I will use green.")]),
+    ])
+    .await;
+    assert!(w.state().conversations().is_empty());
+    let first = w.say("A plain opening.").await;
+    w.settle().await;
+    let second = w
+        .orch
+        .send_chat_in(
+            w.project,
+            "Pick a colour.".into(),
+            vec![],
+            None,
+            None,
+            Some(New),
+        )
+        .await
+        .unwrap()
+        .message;
+    w.settle().await;
+    let state = w.state();
+    let q = state
+        .open_questions()
+        .next()
+        .expect("a question")
+        .message
+        .id;
+    let threads = state.conversations();
+    assert_eq!(threads.len(), 2);
+    assert_eq!(threads[0].target, Primary);
+    assert_eq!(threads[1].target, Thread(second));
+    assert_eq!(threads[1].title, "Pick a colour.");
+    assert_eq!(state.message_target(q), Thread(second));
+    let stored = serde_json::to_vec(&state).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<ProjectState>(&stored).unwrap(),
+        state
+    );
+    for target in [Primary, New, Thread(first), Thread(q)] {
+        assert!(
+            w.orch
+                .send_chat_in(
+                    w.project,
+                    "Green".into(),
+                    vec![],
+                    Some(q),
+                    None,
+                    Some(target)
+                )
+                .await
+                .is_err()
+        );
+    }
+    assert!(
+        w.orch
+            .send_chat_in(
+                w.project,
+                "Wrong destination".into(),
+                vec![],
+                None,
+                None,
+                Some(Thread(first))
+            )
+            .await
+            .is_err()
+    );
+    assert_eq!(w.state().chat().len(), state.chat().len());
+    w.say("Continue the original.").await;
+    w.settle().await;
+    assert_eq!(w.state().open_questions().count(), 1);
+    let answer = w
+        .orch
+        .send_chat(w.project, "Green".into(), vec![], Some(q))
+        .await
+        .unwrap();
+    w.settle().await;
+    let state = w.state();
+    assert_eq!(state.message_target(answer.message), Thread(second));
+    assert_eq!(state.open_questions().count(), 0);
+    assert_eq!(
+        bodies(&w),
+        [
+            "First response.",
+            "Still in the original.",
+            "I will use green."
+        ]
+    );
+    assert_eq!(
+        said(&w).iter().map(|m| m.thread).collect::<Vec<_>>(),
+        [None, None, Some(second)]
+    );
+    w.orch.shutdown().await;
+}

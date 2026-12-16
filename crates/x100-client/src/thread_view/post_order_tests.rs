@@ -149,6 +149,7 @@ fn written(items: &[&str]) -> (ProjectState, View, Vec<Shown>) {
         attachments: vec![],
         in_reply_to: None,
         question: None,
+        thread: None,
         written: Some(x100_core::message::Written {
             run: lease.run,
             items: items.iter().map(|i| (*i).to_owned()).collect(),

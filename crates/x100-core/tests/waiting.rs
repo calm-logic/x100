@@ -59,6 +59,7 @@ fn a_spent_budget_and_a_question_wait_until_the_budget_is_raised_and_the_builder
             attachments: vec![],
             in_reply_to: Some(f.budget_question),
             question: None,
+            thread: None,
             written: None,
         }),
     );
@@ -111,6 +112,7 @@ fn only_the_builders_reply_answers_a_question_of_the_leads() {
                 attachments: vec![],
                 in_reply_to: Some(question),
                 question: None,
+                thread: None,
                 written: None,
             }),
         );
@@ -1343,6 +1345,7 @@ fn opened_at(opens: &[(Opens, u64)]) -> (Vec<x100_core::event::Envelope<ProjectE
                         attachments: vec![],
                         in_reply_to: None,
                         question: Some(x100_core::testing::a_question(["Yes", "No"])),
+                        thread: None,
                         written: None,
                     }),
                 );

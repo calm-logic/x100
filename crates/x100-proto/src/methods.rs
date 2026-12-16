@@ -406,6 +406,9 @@ methods! {
     /// left out, it is off. A model no allowed harness offers is `rejected`. A question of the project
     /// lead's takes one answer: with `in_reply_to` naming one already answered, it is `wrong_state` and
     /// the message is not sent.
+    /// `target` is `"primary"`, `"new"` or `{"thread":"msg_..."}` with the opening message id.
+    /// Omit it to follow the message being answered or use the first conversation. A different
+    /// target from the reply is rejected. The first send starts the primary conversation.
     SendChat, "chat.send", SendChat => ChatSent, [NotFound, WrongState, Rejected];
 
     /// The builder takes back a path given to the project's agents, named as the grant names it.

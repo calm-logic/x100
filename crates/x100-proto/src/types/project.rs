@@ -199,6 +199,8 @@ pub struct Reflecting {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SendChat {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<x100_core::message::ChatTarget>,
     pub project: ProjectId,
     pub body: String,
     pub attachments: Vec<FileId>,

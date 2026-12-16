@@ -214,6 +214,7 @@ async fn fernleaf_runs_through_the_daemon() {
     ));
     run.client
         .request(SendChat {
+            target: None,
             project,
             body: "Forest greens.".into(),
             attachments: vec![],

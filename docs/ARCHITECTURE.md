@@ -421,6 +421,31 @@ Stateright, plus property tests.
 
 ## Agents and runs
 
+### Project conversations
+
+**Decided (owner, 2026-12-15).** A project has many top-level conversations with one lead.
+Each conversation uses the same project, task tree, grants, approvals and routing settings.
+
+**As built.** The first builder message anchors Primary. Each further opening message names
+itself in `Message.thread`. Its ID identifies that conversation on later messages. The writer
+checks the root and the reply destination together. With no explicit target a reply follows
+the question, and an ordinary message goes to Primary. The sidebar derives titles from the first
+nonempty line. A new draft becomes a saved conversation on successful send. Each desktop
+conversation retains its own composer and scroll position while the project panel stays shared.
+
+The lead takes one conversation per turn. Other conversations wait in the same inbox. Steers
+and held waits respect that boundary. The input names the current conversation and recent
+open project tasks. A fresh connection gets the corresponding chat history. A warm connection
+can retain context from earlier turns. The fold records changes of conversation by log sequence,
+so late prose and transcript rows follow the turn that wrote them. Tasks and proposed actions
+carry their conversation through the fold, including reports and delayed approvals. The clients
+filter questions per conversation and keep open project needs and approvals visible throughout.
+
+`start_thread` is a Medium risk tool for lead and work runs. It requires an existing conversation,
+a unique single-line title of up to 120 characters and a nonempty opening note. The gate applies
+before publication. An approved note names its author and adds a sidebar row without changing
+selection or waking the lead. Review and private reflection work cannot open threads.
+
 **decided (owner, 2026-12-05)** The project's top agent is called the lead, in prose the project lead: every label,
 message, tool description and document that a person or an agent reads says so. The agent's seeded name is "Lead",
 and its role group is "Project lead". The agents below it are shown by the name their delegator gave them (owner's plan of record, 2026-12-05,

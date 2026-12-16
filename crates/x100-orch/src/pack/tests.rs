@@ -364,6 +364,7 @@ fn the_initial_context_lists_only_what_the_leads_first_input_gives_it() {
         attachments: vec![],
         in_reply_to: None,
         question: None,
+        thread: None,
         written: None,
     };
     let what = InboxItem::Message {

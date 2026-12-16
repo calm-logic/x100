@@ -25,6 +25,7 @@ fn asking() -> Message {
                 },
             ],
         }),
+        thread: None,
         written: None,
     }
 }

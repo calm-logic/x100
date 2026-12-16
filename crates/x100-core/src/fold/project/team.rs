@@ -395,10 +395,16 @@ impl ProjectState {
             }),
         ))?;
         let agent = rec.run.agent;
-        let a = self.agent_mut(agent)?;
-        for item in a.inbox.apply(id, event).map_err(on(record))? {
-            a.items.remove(&item);
+        let removed = self
+            .agent_mut(agent)?
+            .inbox
+            .apply(id, event)
+            .map_err(on(record))?;
+        for item in removed {
+            self.conversations.remove(item);
+            self.agent_mut(agent)?.items.remove(&item);
         }
+        let a = self.agent_mut(agent)?;
         if let LeaseEvent::TurnStarted { given } | LeaseEvent::ItemsGiven { given, .. } = event {
             let read: Vec<MessageId> = given
                 .iter()
@@ -411,6 +417,8 @@ impl ProjectState {
         }
         let lead_started = matches!(event, LeaseEvent::TurnStarted { .. }) && self.is_lead(agent);
         if lead_started {
+            self.conversations
+                .start(seq, event.read().unwrap_or_default());
             self.lead_turn.started();
         }
         if let Some(read) = event.read() {

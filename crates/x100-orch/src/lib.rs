@@ -341,6 +341,19 @@ impl Orchestrator {
         in_reply_to: Option<MessageId>,
         pick: Option<x100_core::message::ChatPick>,
     ) -> Result<Sent, Refused> {
+        self.send_chat_in(project, body, attachments, in_reply_to, pick, None)
+            .await
+    }
+
+    pub async fn send_chat_in(
+        &self,
+        project: ProjectId,
+        body: String,
+        attachments: Vec<FileId>,
+        in_reply_to: Option<MessageId>,
+        pick: Option<x100_core::message::ChatPick>,
+        target: Option<x100_core::message::ChatTarget>,
+    ) -> Result<Sent, Refused> {
         let ctx = self.ctx(project)?;
         let daemon = self.shared.daemon.clone();
         let private = self.shared.sandboxes.private().clone();
@@ -353,6 +366,7 @@ impl Orchestrator {
                 attachments,
                 in_reply_to,
                 pick,
+                target,
             )
         })
         .await

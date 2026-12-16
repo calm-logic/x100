@@ -66,6 +66,7 @@ impl ProjectState {
             return Err((Some(Record::Action(a.id)), Corrupt::Duplicate));
         }
         self.agent_mut(a.agent)?;
+        self.remember_action(a.id, a.agent);
         self.lead_proposed(s.seq, a);
         let reflects = self.is_of_a_reflection(a);
         let proposal = matches!(
@@ -199,8 +200,9 @@ impl ProjectState {
         if self.tasks.contains_key(&task.id) {
             return Err((Some(record), Corrupt::Duplicate));
         }
+        self.remember_task(task);
         if Some(task.raised_by) == self.project.as_ref().map(|p| Party::Agent(p.lead)) {
-            self.builder_answered(s.seq, ch);
+            self.builder_answered(s.seq, self.task_target(task.id), ch);
         }
         if let Some(parent) = task.parent {
             let whole = self
@@ -347,11 +349,14 @@ impl ProjectState {
             && next
                 .assignment()
                 .is_some_and(|a| a.delegator == Party::Builder);
-        if to_builder && matches!(event, TaskEvent::Reported(_)) {
+        if to_builder
+            && matches!(event, TaskEvent::Reported(_))
+            && self.task_target(id) == self.lead_thread_at(s.seq).into()
+        {
             self.lead_reported_to_the_builder();
         }
         if to_builder && matches!(event, TaskEvent::Delegated(_) | TaskEvent::Reported(_)) {
-            self.builder_answered(s.seq, ch);
+            self.builder_answered(s.seq, self.task_target(id), ch);
         }
         let rec = self.tasks.get_mut(&id).ok_or(unknown(record))?;
         rec.revision = s.seq.0;
@@ -501,6 +506,7 @@ impl ProjectState {
             }
         }
         let at = m.written.as_ref().map_or(s.at, |w| w.at);
+        self.conversations.sent(m);
         self.messages.insert(
             m.id,
             MessageRecord {
@@ -512,7 +518,11 @@ impl ProjectState {
             },
         );
         if m.route == Route::LeadToBuilder {
-            self.builder_answered(m.written.as_ref().map_or(s.seq, |w| w.after), ch);
+            self.builder_answered(
+                m.written.as_ref().map_or(s.seq, |w| w.after),
+                m.thread.into(),
+                ch,
+            );
         }
         if let Some(written) = &m.written {
             self.lead_turn.answered(written.after, m.id);
@@ -583,10 +593,11 @@ impl ProjectState {
         Ok(())
     }
 
-    fn builder_answered(&mut self, written: Seq, ch: &mut Ch) {
+    fn builder_answered(&mut self, written: Seq, target: crate::message::ChatTarget, ch: &mut Ch) {
         let unread = self.lead_turn.unread_at(written);
         for (id, m) in &mut self.messages {
-            if m.answer == Answer::Read && !unread.contains(id) {
+            if target == m.message.thread.into() && m.answer == Answer::Read && !unread.contains(id)
+            {
                 m.answer = Answer::Handled;
                 ch.record(Record::Message(*id));
             }

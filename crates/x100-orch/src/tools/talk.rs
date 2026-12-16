@@ -35,6 +35,11 @@ pub(super) fn ask(at: &At, text: &str, header: &str, options: &[Choice]) -> Resu
                 attachments: Vec::new(),
                 in_reply_to: None,
                 question: Some(question),
+                thread: if at.state.action(at.ctx.action).is_some() {
+                    at.state.action_thread(at.ctx.action)
+                } else {
+                    at.state.lead_thread_at(at.state.seq().unwrap_or_default())
+                },
                 written: None,
             }),
         )],
@@ -80,6 +85,7 @@ pub(super) fn message(
                 attachments: attachments.to_vec(),
                 in_reply_to,
                 question: None,
+                thread: None,
                 written: None,
             }),
         ),

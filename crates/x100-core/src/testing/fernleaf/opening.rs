@@ -101,6 +101,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
             attachments: vec![sketch],
             in_reply_to: None,
             question: None,
+            thread: None,
             written: None,
         }),
     );

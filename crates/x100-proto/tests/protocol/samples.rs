@@ -774,6 +774,7 @@ pub fn samples() -> Vec<Sample> {
         s(StopEverything {}, Done {}),
         s(
             SendChat {
+                target: Some(x100_core::message::ChatTarget::Primary),
                 project: prj,
                 body: "Use the green from the sketch.".into(),
                 attachments: vec![],

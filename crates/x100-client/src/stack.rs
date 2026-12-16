@@ -78,6 +78,20 @@ pub fn items(p: &ProjectState, daemon: &DaemonState) -> Vec<Item> {
         .collect()
 }
 
+pub fn items_in(
+    p: &ProjectState,
+    daemon: &DaemonState,
+    target: x100_core::message::ChatTarget,
+) -> Vec<Item> {
+    items(p, daemon)
+        .into_iter()
+        .filter(|i| {
+            i.question()
+                .is_none_or(|q| p.message_target(q.id) == target)
+        })
+        .collect()
+}
+
 fn item(
     p: &ProjectState,
     names: &Names,

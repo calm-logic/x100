@@ -285,6 +285,21 @@ Each item is tagged:
 
 ### Chat
 
+- **Decided (owner, 2026-12-15).** The first message starts the project's first conversation.
+  Use + beside a started project to start another. The sidebar lists the conversations under their
+  project. Each has its own history, questions, attachments and unsent draft. The same project lead
+  coordinates all of them using one task list, team, model choice, budget and approval queue.
+  A conversation is a way to organise work within a project. The lead can draw on other work in
+  the project and takes one conversation at a time.
+- **v1** The project lead and working agents can open a conversation with an attributed note.
+  It appears without taking focus. At Medium risk and above or Every decision, the builder reviews
+  the opening first. A private reflection cannot start a conversation. The project's status button
+  takes you to the conversation that needs an answer.
+- **v1** In terminal chat, Ctrl-N starts a conversation and Ctrl-L cycles through them.
+  Use `x100 conversations` to list them. The command line and builder MCP accept `conversation`
+  on a send or a chat read. Use `primary` or the opening message ID, or `new` for a fresh send.
+  Unfiltered reads cover the whole project.
+
 - **v1** Free-form messages to the project lead. The website's canned prompts are a demo device.
 - **v1** A model and effort picker sits to the left of the Send button, defaulting to Auto. Press Escape or click
   the button again to return to the draft. The three panes list the project's enabled harnesses and the models discovered

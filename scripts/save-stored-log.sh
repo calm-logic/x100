@@ -33,6 +33,7 @@ terminal       threads       what_a_terminal_connection_showed_only_on_its_scree
 needs          waiting       each_need_is_one_card_in_its_projects_lead_thread_and_settles_in_place
 harness        needs_leases  a_harness_card_stays_open_across_a_restart_and_settles_once
 remote         remote_run    a_command_runs_once_on_the_machine_and_is_one_block_in_the_thread
+conversations  questions     project_conversations_keep_their_own_questions_across_restart
 "
 
 mkdir -p "$root/target/tmp"

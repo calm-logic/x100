@@ -49,6 +49,7 @@ fn asked_after(wait: Duration, back: Duration) -> Asked {
                 attachments: vec![],
                 in_reply_to: None,
                 question: Some(x100_core::testing::a_question(["Yes", "No"])),
+                thread: None,
                 written: None,
             }),
         );

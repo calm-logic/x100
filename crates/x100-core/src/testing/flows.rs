@@ -65,6 +65,7 @@ impl LogBuilder {
                 attachments: vec![],
                 in_reply_to,
                 question: None,
+                thread: None,
                 written: None,
             };
             b.push(Actor::Agent(from), ProjectEvent::MessageSent(m));
@@ -83,6 +84,9 @@ impl LogBuilder {
             attachments: vec![],
             in_reply_to: None,
             question: None,
+            thread: self
+                .state
+                .lead_thread_at(self.state.seq().unwrap_or_default()),
             written: Some(Written {
                 run: lease.run,
                 items: vec![format!("x100:{lease}:{id}")],
@@ -104,6 +108,9 @@ impl LogBuilder {
             attachments: vec![],
             in_reply_to: None,
             question: Some(a_question(options)),
+            thread: self
+                .state
+                .lead_thread_at(self.state.seq().unwrap_or_default()),
             written: None,
         };
         self.push(Actor::Agent(from), ProjectEvent::MessageSent(m));
@@ -119,6 +126,7 @@ impl LogBuilder {
             attachments: vec![],
             in_reply_to,
             question: None,
+            thread: None,
             written: None,
         };
         self.push(Actor::Builder, ProjectEvent::MessageSent(m));

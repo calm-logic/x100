@@ -27,6 +27,7 @@ fn relay(env: &Env) -> Launch {
 async fn answered(client: &Client, project: ProjectId, body: &str) {
     let sent = client
         .request(SendChat {
+            target: None,
             project,
             body: body.into(),
             attachments: vec![],

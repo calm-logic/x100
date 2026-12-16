@@ -164,11 +164,20 @@ impl ProjectState {
     pub fn taken_at_a_start(&self, agent: AgentId, items: Vec<InboxItemId>) -> Vec<InboxItemId> {
         let public = |i: &InboxItemId| self.is_for_a_reflection(agent, *i) == Some(false);
         let private = !items.iter().any(public);
-        self.of_one_kind(agent, items, private)
+        let mut selected = self.of_one_kind(agent, items, private);
+        if self.is_lead(agent) {
+            let thread = self.input_target(&selected);
+            selected.retain(|id| self.input_target(&[*id]) == thread);
+        }
+        selected
     }
 
     pub fn taken_in_a_turn(&self, agent: AgentId, items: Vec<InboxItemId>) -> Vec<InboxItemId> {
-        self.of_one_kind(agent, items, self.lead_turn.reflecting())
+        let mut selected = self.of_one_kind(agent, items, self.lead_turn.reflecting());
+        if self.is_lead(agent) {
+            selected.retain(|id| self.conversations.for_item(*id) == self.conversations.current());
+        }
+        selected
     }
 
     fn of_one_kind(
@@ -312,7 +321,11 @@ impl ProjectState {
     }
 
     pub(super) fn lead_was_sent(&mut self, agent: AgentId, id: InboxItemId, item: &InboxItem) {
-        if self.is_lead(agent) && self.arrives_private(agent, item) {
+        if !self.is_lead(agent) {
+            return;
+        }
+        self.remember_item(id, item);
+        if self.arrives_private(agent, item) {
             self.lead_turn.private.insert(id);
         }
     }

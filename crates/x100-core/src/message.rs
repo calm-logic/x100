@@ -8,6 +8,8 @@ use crate::time::Timestamp;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Message {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<MessageId>,
     pub id: MessageId,
     pub route: Route,
     pub body: String,
@@ -27,6 +29,27 @@ pub struct Written {
     pub after: Seq,
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatTarget {
+    #[default]
+    Primary,
+    New,
+    Thread(MessageId),
+}
+
+impl From<Option<MessageId>> for ChatTarget {
+    fn from(thread: Option<MessageId>) -> Self {
+        thread.map_or(Self::Primary, Self::Thread)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Conversation {
+    pub target: ChatTarget,
+    pub title: String,
+}
+
 impl Message {
     pub fn new(id: MessageId, route: Route, body: impl Into<String>) -> Message {
         Message {
@@ -36,6 +59,7 @@ impl Message {
             attachments: vec![],
             in_reply_to: None,
             question: None,
+            thread: None,
             written: None,
         }
     }

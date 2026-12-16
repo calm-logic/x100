@@ -822,6 +822,7 @@ async fn send(c: &Client, a: &Args) -> Result<String, String> {
         }
     }
     let request = SendChat {
+        target: None,
         project: id,
         body,
         attachments: files.clone(),
@@ -1041,6 +1042,7 @@ async fn post(c: &Client, a: &Args) -> Result<String, String> {
             .collect::<Result<Vec<_>, _>>()?;
         let reply = c
             .request(SendChat {
+                target: None,
                 project: id,
                 body: text.to_owned(),
                 attachments,

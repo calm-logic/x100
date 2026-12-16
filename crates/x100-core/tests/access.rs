@@ -81,6 +81,7 @@ impl Log {
             attachments: Vec::new(),
             in_reply_to: None,
             question: None,
+            thread: None,
             written: None,
         };
         self.push(by, ProjectEvent::MessageSent(message)).unwrap();

@@ -8,6 +8,7 @@ use x100_proto::{LogId, LogPage, Page, ReadLog, SendChat};
 
 fn say(project: x100_core::id::ProjectId, body: &str) -> SendChat {
     SendChat {
+        target: None,
         project,
         body: body.into(),
         attachments: vec![],

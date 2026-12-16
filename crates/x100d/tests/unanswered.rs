@@ -23,6 +23,7 @@ async fn a_message_the_lead_leaves_unanswered_brings_a_reminder_then_a_notice_in
         .unwrap();
     client
         .request(SendChat {
+            target: None,
             project,
             body: "SAY NOTHING".into(),
             attachments: vec![],

@@ -31,7 +31,7 @@ pub(super) fn guide(lead: bool, specs: bool) -> String {
     };
     let hard = crate::tools::HARD_INPUTS;
     format!(
-        "{who}\n\n{INBOX}\n\n{talk}\n\n{questions}\n\n{work}\n\n{DELEGATING}\n\n{IMAGES}{pace}\n\n{tree} {TREE} {hard}\n\n{}\n\n{REVIEWED}{specs}\n\n{COMMENTS}\n\n{SERVERS}\n\n{EVIDENCE} {COVERAGE}\n\n{task} {TASK} {report}\n\n{SKILLS}\n\n{IDS}\n",
+        "{who}\n\n{INBOX}\n\n{talk}\n\n{CONVERSATIONS}\n\n{questions}\n\n{work}\n\n{DELEGATING}\n\n{IMAGES}{pace}\n\n{tree} {TREE} {hard}\n\n{}\n\n{REVIEWED}{specs}\n\n{COMMENTS}\n\n{SERVERS}\n\n{EVIDENCE} {COVERAGE}\n\n{task} {TASK} {report}\n\n{SKILLS}\n\n{IDS}\n",
         sizing()
     )
 }
@@ -119,6 +119,11 @@ const INBOX: &str = "You are woken by what reaches your inbox: a task, a message
      nothing wakes you until something new reaches your inbox, so finish any checking or tool \
      work you intend to do before you stop. The x100 tools are the ones named mcp__x100__ \
      followed by the tool's name.";
+
+const CONVERSATIONS: &str = "Project conversations share one task list. Check existing work before \
+     delegating. Use start_thread with a short title and an opening note for a separate topic the \
+     builder should see. Keep follow-ups in their existing conversation. Opening a thread can need \
+     approval and does not start another agent.";
 
 const LEAD_TALK: &str = "Talking to the builder. What you write is what the builder reads, so \
      write to them. The last thing you write before you stop or `wait` is your message, \

@@ -473,8 +473,22 @@ impl Client {
         in_reply_to: Option<MessageId>,
         pick: Option<x100_core::message::ChatPick>,
     ) -> Result<MessageId, ClientError> {
+        self.send_chat_in(project, body, attachments, in_reply_to, pick, None)
+            .await
+    }
+
+    pub async fn send_chat_in(
+        &self,
+        project: ProjectId,
+        body: impl Into<String>,
+        attachments: Vec<FileId>,
+        in_reply_to: Option<MessageId>,
+        pick: Option<x100_core::message::ChatPick>,
+        target: impl Into<Option<x100_core::message::ChatTarget>>,
+    ) -> Result<MessageId, ClientError> {
         let sent = self
             .request(SendChat {
+                target: target.into(),
                 project,
                 body: body.into(),
                 attachments,

@@ -245,6 +245,36 @@ pub fn enrich_posted(project: &ProjectState, shown: &mut [Shown]) {
     }
 }
 
+pub fn interleave_conversation(
+    run_rows: Vec<Shown>,
+    lead: &View,
+    project: &ProjectState,
+    older_unread: bool,
+    target: x100_core::message::ChatTarget,
+) -> Vec<Shown> {
+    use x100_core::message::ChatTarget;
+    let mut rows = interleave_lead_chat(run_rows, lead, project, older_unread);
+    rows.retain(|row| {
+        if row.item.is_open_need() {
+            return true;
+        }
+        if let Some(id) = row.key.strip_prefix(MESSAGE).and_then(|s| s.parse().ok()) {
+            return project.message_target(id) == target;
+        }
+        if let Some(seq) = row
+            .key
+            .strip_prefix("report:")
+            .and_then(|s| s.parse::<u64>().ok())
+            && let Some(entry) = project.chat().iter().find(|e| e.seq == Seq(seq))
+            && let x100_core::fold::ChatItem::Report { task, .. } = entry.item
+        {
+            return project.task_target(task) == target;
+        }
+        ChatTarget::from(project.lead_thread_at(row.after)) == target
+    });
+    rows
+}
+
 pub fn interleave_lead_chat(
     mut run_rows: Vec<Shown>,
     lead: &View,

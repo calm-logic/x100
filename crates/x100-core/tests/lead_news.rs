@@ -382,6 +382,7 @@ fn words_stored_late_answer_only_what_was_read_before_the_wait_they_came_before(
             attachments: vec![],
             in_reply_to: None,
             question: None,
+            thread: None,
             written: Some(Written {
                 run: lead.run,
                 items: vec!["late".into()],
@@ -422,4 +423,45 @@ fn the_chat_keeps_the_order_of_the_log_when_the_clock_stands_still_or_steps_back
             .collect();
         assert_eq!(last, sent);
     }
+}
+
+#[test]
+fn a_second_conversation_cannot_steer_the_first_or_consume_its_answer() {
+    use x100_core::message::ChatTarget::{Primary, Thread};
+    let (mut b, lead, f) = lead_at_rest();
+    let first = b.builder_says("First question", None);
+    let primary = waiting(&b, &f);
+    let id = b.id(MessageId::new);
+    let mut second = Message::new(id, Route::BuilderToLead, "Second question\nWith detail");
+    second.thread = Some(id);
+    b.push(Actor::Builder, ProjectEvent::MessageSent(second));
+    let queued = b.deliver(f.lead, InboxItem::Message { message: id });
+    let given = b.state().taken_at_a_start(f.lead, waiting(&b, &f));
+    assert_eq!(given, primary);
+    let event = LeaseEvent::TurnStarted { given };
+    b.push(Actor::Daemon, ProjectEvent::Lease { lease: lead, event });
+    assert!(b.state().taken_in_a_turn(f.lead, vec![queued]).is_empty());
+    let event = LeaseEvent::TurnEnded;
+    b.push(Actor::Daemon, ProjectEvent::Lease { lease: lead, event });
+    assert_eq!(answer(&b, first), Answer::Read);
+    b.turn(lead, 1000, |b| {
+        let reply = b.lead_writes(lead, "Second answer");
+        assert_eq!(b.state().message_target(reply), Thread(id));
+        let (task, _) = b.delegate(
+            lead,
+            "Design",
+            "Choose a colour",
+            "Plan the palette",
+            Effort::Low,
+        );
+        assert_eq!(b.state().task_target(task), Thread(id));
+        assert!(b.state().tasks().any(|t| t.task.id == task));
+    });
+    assert_eq!(answer(&b, id), Answer::Handled);
+    assert_eq!(answer(&b, first), Answer::Read);
+    assert_eq!(b.state().message_target(first), Primary);
+    assert_eq!(
+        b.state().conversations().last().unwrap().title,
+        "Second question"
+    );
 }

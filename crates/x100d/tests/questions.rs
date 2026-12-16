@@ -215,3 +215,88 @@ async fn two_clients_answering_one_question_leave_one_answer_and_the_other_is_re
     assert_eq!(cards(&p), asked[2..]);
     daemon.terminate();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn project_conversations_keep_their_own_questions_across_restart() {
+    use x100_core::message::ChatTarget::{New, Primary, Thread};
+    let env = Env::new();
+    std::fs::write(env.scripts.join("fake.toml"), r#"
+[harness]
+name = "fake-project-chats"
+[[model]]
+model = "fake-one"
+context_window = 200000
+efforts = ["low", "medium", "high"]
+price = { input = 1.0, output = 5.0 }
+[[turn]]
+when = { input_contains = "Plan delivery" }
+steps = [{call = { ask = { text = "When should it ship?", header = "Shipping", options = [{label = "Today", description = "Now"}, {label = "Later", description = "Tomorrow"}] } }}]
+[[turn]]
+when = { input_contains = "Plan colour" }
+steps = [{call = { ask = { text = "Which colour?", header = "Colour", options = [{label = "Red", description = "Warm"}, {label = "Blue", description = "Cool"}] } }}]
+[[turn]]
+repeat = true
+steps = [{ text = "Recorded." }]
+"#).unwrap();
+    let mut daemon = env.spawn();
+    let client = env.client().await;
+    let project = create_project(&client, &env, "plans").await;
+    client
+        .send_chat(project, "Plan delivery", vec![], None)
+        .await
+        .unwrap();
+    let root = client
+        .send_chat_in(project, "Plan colour", vec![], None, None, New)
+        .await
+        .unwrap();
+    let original = until(&client, project, "two open questions", |p| {
+        (cards(p).len() == 2 && !working(p)).then(|| cards(p))
+    })
+    .await;
+    assert_eq!(original[0].header, "Shipping");
+    assert_eq!(original[1].header, "Colour");
+    daemon.terminate();
+    daemon = env.spawn();
+    let client = env.client().await;
+    until(&client, project, "both questions restored", |p| {
+        (cards(p) == original).then_some(())
+    })
+    .await;
+    let state = client.state();
+    let p = &state.projects[&project];
+    assert_eq!(
+        p.conversations()
+            .iter()
+            .map(|c| (c.target, c.title.as_str()))
+            .collect::<Vec<_>>(),
+        [(Primary, "Plan delivery"), (Thread(root), "Plan colour")]
+    );
+    for (target, card) in [(Primary, &original[0]), (Thread(root), &original[1])] {
+        let items = x100_client::stack::items_in(p, &state.daemon, target);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].question(), Some(card));
+    }
+    assert!(x100_client::stack::items_in(p, &state.daemon, New).is_empty());
+    let question = Some(original[1].id);
+    assert!(
+        matches!(client.send_chat_in(project,"Blue",vec![],question,None,Primary).await, Err(ClientError::Rpc(e)) if e.message.contains("another conversation"))
+    );
+    let answer = client
+        .send_chat(project, "Blue", vec![], question)
+        .await
+        .unwrap();
+    until(
+        &client,
+        project,
+        "the colour answer stays in its conversation",
+        |p| {
+            (p.message_target(answer) == Thread(root)
+                && cards(p) == original[..1]
+                && p.messages()
+                    .any(|m| m.message.body == "Recorded." && m.message.thread == Some(root)))
+            .then_some(())
+        },
+    )
+    .await;
+    daemon.terminate();
+}

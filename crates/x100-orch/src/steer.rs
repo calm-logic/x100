@@ -100,6 +100,7 @@ fn steer_events(
         route: Route::BuilderToAgent { to: agent },
         body,
         attachments,
+        thread: None,
         question: None,
         written: None,
         in_reply_to: None,

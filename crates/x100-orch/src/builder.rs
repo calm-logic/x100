@@ -132,6 +132,7 @@ pub(crate) fn send_chat(
     attachments: Vec<FileId>,
     in_reply_to: Option<MessageId>,
     pick: Option<x100_core::message::ChatPick>,
+    target: Option<x100_core::message::ChatTarget>,
 ) -> Result<Sent, Refused> {
     let private = ctx.store.log.with_state(|s| private.with_project(s));
     let mut named: Vec<(String, Found)> = Vec::new();
@@ -177,6 +178,26 @@ pub(crate) fn send_chat(
             }
         }
         let id = new_id(clock, MessageId::new);
+        use x100_core::message::ChatTarget;
+        let reply = in_reply_to.map(|to| s.message_target(to));
+        if target.is_some() && reply.is_some() && target != reply {
+            return refused(Refused::Rejected(
+                "the reply belongs to another conversation".into(),
+            ));
+        }
+        let thread = match target.or(reply).unwrap_or_default() {
+            ChatTarget::Primary => None,
+            ChatTarget::New if s.conversations().is_empty() => None,
+            ChatTarget::New => Some(id),
+            ChatTarget::Thread(root) if s.message_target(root) == ChatTarget::Thread(root) => {
+                Some(root)
+            }
+            ChatTarget::Thread(_) => {
+                return refused(Refused::NotFound(
+                    "no such conversation in this project".into(),
+                ));
+            }
+        };
         let message = Message {
             id,
             route: Route::BuilderToLead,
@@ -184,6 +205,7 @@ pub(crate) fn send_chat(
             attachments: attachments.clone(),
             in_reply_to,
             question: None,
+            thread,
             written: None,
         };
         let mut events = Vec::new();
@@ -219,7 +241,7 @@ pub(crate) fn send_chat(
                 "Your message gave every agent of this project, to read and write:\n{}",
                 said.join("\n")
             );
-            events.push(crate::route::notice(clock, body));
+            events.push(crate::route::notice_in(clock, body, thread));
         }
         events.push(deliver(clock, lead, InboxItem::Message { message: id }));
         let granted = named.into_iter().map(|(_, f)| f.path).collect();
@@ -604,6 +626,7 @@ mod tests {
                 vec![],
                 question,
                 None,
+                None,
             )
         }
 
@@ -619,6 +642,7 @@ mod tests {
                 attachments: vec![],
                 in_reply_to: Some(self.f.budget_question),
                 question: None,
+                thread: None,
                 written: None,
             };
             (by, ProjectEvent::MessageSent(reply))
