@@ -449,6 +449,10 @@ fn a_thread_an_agent_starts_is_listed_without_taking_the_draft_and_opens_from_it
     click(&mut g.vcx, row(thread));
     assert_eq!(g.active(), ChatTarget::Thread(thread));
     let said = g.until_said("Comparing the seed suppliers here.");
+    assert!(
+        said.iter()
+            .any(|s| s == "Comparing the seed suppliers here.")
+    );
     assert!(!said.iter().any(|t| t == FIRST), "{said:#?}");
     assert_eq!(g.draft(), (String::new(), vec![]));
     g.say("Use the cheapest");

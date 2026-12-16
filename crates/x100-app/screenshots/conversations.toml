@@ -1,0 +1,26 @@
+[harness]
+name = "fake-conversations"
+
+[[model]]
+model = "fake-small"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { input_contains = "Launch checklist" }
+steps = [
+  { call = { start_thread = { title = "Accessibility", body = "I opened this thread to track keyboard and contrast checks for the launch." } } },
+  { text = "The launch checklist covers brand approval, page copy and accessibility. I’ll keep them on the same project board." }
+]
+
+[[turn]]
+when = { input_contains = "Brand direction" }
+steps = [
+  { text = "I compared the two directions in [the brand studies](brand/studies.md). The blue palette keeps the links legible on the cream background." }
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "I’ll use that direction." }]

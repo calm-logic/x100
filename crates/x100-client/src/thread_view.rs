@@ -201,6 +201,18 @@ pub fn enrich_posted(project: &ProjectState, shown: &mut [Shown]) {
             && let Some(m) = project.message(id)
         {
             post.text = crate::questions::display(&m.message);
+            if m.message.route == x100_core::message::Route::DaemonToBuilder
+                && m.message.thread == Some(id)
+                && let Some((header, note)) = m.message.body.split_once("\n\n")
+                && let Some((title, author)) = header.split_once("\nFrom ")
+                && let Some((name, agent)) = author.rsplit_once(" (")
+                && agent
+                    .strip_suffix(')')
+                    .is_some_and(|id| id.parse::<x100_core::id::AgentId>().is_ok())
+            {
+                post.by = By::Named(format!("{title} · {name}"));
+                post.text = note.to_owned();
+            }
             post.files = m
                 .message
                 .attachments
