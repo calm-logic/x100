@@ -5,6 +5,17 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Desktop menus and tab history (2026-12-16).** Clicking the same Tasks header, view button,
+  filter icon or filter pill again dismisses its menu. Closing the active tab returns to the most
+  recently used open tab. Each project saves that history separately from the visible tab order.
+  Both reported interactions failed in GPUI tests before the changes. The updated tests cover
+  returning to Tasks with another task on the right, keyboard closing, dragging and restarting.
+  On Linux under WSL2 the locked workspace build, formatting, Clippy with warnings denied and
+  documentation tests passed. The workspace run passed 2,511 tests with no prerequisite skips.
+  One unrelated x100-remote test, `an_operation_whose_record_is_removed_while_it_runs_never_starts_again`,
+  timed out after 600 seconds and passed in 2.2 seconds on its own. This change was not built on
+  Windows or verified on macOS.
+
 - **Shorter agent inputs and desktop legibility (2026-12-16).** Run traces separate the system
   prompt, initial context and current input. Agents can load workflow, model, spec and activity
   references on demand. In the same scripted delivery-note project, system instructions plus

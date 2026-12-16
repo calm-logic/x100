@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -31,6 +31,7 @@ pub struct Strip {
     closed: BTreeSet<Tab>,
     absent: BTreeSet<Tab>,
     shown: Option<TabId>,
+    recent: Vec<TabId>,
     next: u32,
 }
 
@@ -38,6 +39,8 @@ pub struct Strip {
 pub struct Saved {
     tabs: Vec<SavedTab>,
     shown: Option<usize>,
+    #[serde(default)]
+    recent: Vec<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -54,6 +57,7 @@ impl Default for Strip {
             closed: BTreeSet::new(),
             absent: BTreeSet::new(),
             shown: Some(TabId::Core(Tab::Tasks)),
+            recent: Vec::new(),
             next: 0,
         }
     }
@@ -66,8 +70,10 @@ impl Strip {
             closed: BTreeSet::new(),
             absent: BTreeSet::new(),
             shown: None,
+            recent: Vec::new(),
             next: 0,
         };
+        let mut ids = vec![None; saved.tabs.len()];
         for (at, tab) in saved.tabs.into_iter().enumerate() {
             let id = match tab {
                 SavedTab::Core { tab, closed } if !strip.has_core(tab) => {
@@ -80,13 +86,18 @@ impl Strip {
                 SavedTab::Item(item) => strip.find(&item).unwrap_or_else(|| strip.push(item)),
                 _ => continue,
             };
-            if saved.shown == Some(at) {
-                strip.shown = Some(id);
-            }
+            ids[at] = Some(id);
         }
         for tab in Tab::ALL {
             if !strip.has_core(tab) {
                 strip.slots.push(Slot::Core(tab));
+            }
+        }
+        for at in saved.recent.into_iter().chain(saved.shown) {
+            if let Some(&Some(id)) = ids.get(at)
+                && strip.is_drawn(id)
+            {
+                strip.show(id);
             }
         }
         strip.settle();
@@ -94,6 +105,12 @@ impl Strip {
     }
 
     pub fn saved(&self) -> Saved {
+        let positions: BTreeMap<_, _> = self
+            .slots
+            .iter()
+            .enumerate()
+            .map(|(at, slot)| (slot.id(), at))
+            .collect();
         Saved {
             tabs: self
                 .slots
@@ -106,7 +123,8 @@ impl Strip {
                     Slot::Item(_, item) => SavedTab::Item(item.clone()),
                 })
                 .collect(),
-            shown: self.shown.and_then(|id| self.slot(id)),
+            shown: self.shown.map(|id| positions[&id]),
+            recent: self.recent.iter().map(|id| positions[id]).collect(),
         }
     }
 
@@ -161,7 +179,7 @@ impl Strip {
             }
             None => self.push(item),
         };
-        self.shown = Some(id);
+        self.show(id);
         id
     }
 
@@ -171,8 +189,9 @@ impl Strip {
         {
             self.closed.remove(&tab);
         }
-        if self.is_drawn(id) {
-            self.shown = Some(id);
+        if self.shown != Some(id) && self.is_drawn(id) {
+            self.recent.retain(|other| *other != id);
+            self.recent.extend(self.shown.replace(id));
         }
     }
 
@@ -192,7 +211,9 @@ impl Strip {
             return;
         }
         if self.shown == Some(id) {
-            self.shown = self.beside(id);
+            self.shown = self.recent.pop().or_else(|| self.beside(id));
+        } else {
+            self.recent.retain(|other| *other != id);
         }
         match id {
             TabId::Core(tab) => {
@@ -225,6 +246,8 @@ impl Strip {
     }
 
     pub fn set_absent(&mut self, absent: BTreeSet<Tab>) {
+        self.recent
+            .retain(|id| !matches!(id, TabId::Core(tab) if absent.contains(tab)));
         self.absent = absent;
         self.settle();
     }
@@ -247,6 +270,7 @@ impl Strip {
             .find(|id| **id == tasks)
             .or(tabs.first())
             .copied();
+        self.recent.retain(|id| Some(*id) != self.shown);
     }
 
     fn beside(&self, id: TabId) -> Option<TabId> {

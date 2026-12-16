@@ -147,6 +147,16 @@ fn a_task_row_opens_the_task_in_its_own_tab_and_the_list_keeps_its_place() {
     click(&mut o.vcx, leak(format!("task-row-{}", row.number)));
     assert_eq!(shown(&o), Some(id), "the same task has one tab");
     assert_eq!(o.items().len(), 1);
+    let other = two_tasks(&o).into_iter().find(|t| *t != row.id).unwrap();
+    let right = open(&mut o, tabs::Open::Task(other));
+    click(&mut o.vcx, "tab-Tasks");
+    click(&mut o.vcx, leak(format!("task-row-{}", row.number)));
+    assert_eq!(shown(&o), Some(id));
+    assert!(order(&mut o).ends_with(&[id, right]));
+    click(&mut o.vcx, close_of(id));
+    assert_eq!(shown(&o), Some(TabId::Core(Tab::Tasks)));
+    assert_eq!(o.view::<TasksView>().entity_id(), list.entity_id());
+    assert_eq!(o.items(), [Item::Task(other)]);
 }
 
 #[test]
@@ -209,23 +219,19 @@ fn an_open_file_shows_what_lands_on_main_where_it_was_scrolled() {
 }
 
 #[test]
-fn closing_shows_the_right_neighbour_then_the_left_and_an_item_is_gone() {
+fn closing_retraces_visits_and_removes_the_item() {
     let mut o = settled();
     let [a, b] = two_tasks(&o);
     let first = open(&mut o, tabs::Open::Task(a));
     let second = open(&mut o, tabs::Open::Task(b));
-    let core = order(&mut o)
-        .into_iter()
-        .rfind(|t| matches!(t, TabId::Core(_)))
-        .unwrap();
 
     click(&mut o.vcx, name(first));
     let tip = format!("Close {}", title(&o, first));
     icon_with_tip(&mut o.vcx, close_of(first), &tip);
     click(&mut o.vcx, close_of(first));
-    assert_eq!(shown(&o), Some(second), "the right neighbour");
+    assert_eq!(shown(&o), Some(second), "the last task viewed");
     click(&mut o.vcx, close_of(second));
-    assert_eq!(shown(&o), Some(core), "else the left one");
+    assert_eq!(shown(&o), Some(TabId::Core(Tab::Tasks)));
     assert_eq!(o.items(), []);
     let main = o.main();
     assert!(o.vcx.read(|cx| main.read(cx).strip().icons().is_empty()));
@@ -446,7 +452,7 @@ fn keys_close_and_turn_tabs_only_outside_a_text_box_and_reach_every_button() {
     assert_eq!(shown(&o), Some(item));
     o.vcx.simulate_keystrokes(close);
     assert_eq!(o.items(), []);
-    assert_ne!(shown(&o), None);
+    assert_eq!(shown(&o), tabs.first().copied());
 
     click(&mut o.vcx, "tab-Budget");
     leave_the_text_box(&mut o);
@@ -752,6 +758,15 @@ fn a_restart_keeps_order_closed_tabs_items_and_the_shown_one_and_drops_what_is_g
     assert_eq!(left, ["stays.txt"]);
     let other = folder.join(format!("{}.json", o.project));
     assert!(other.is_file(), "kept per project on this machine");
+    let restored = shown(&o).unwrap();
+    click(&mut o.vcx, close_of(restored));
+    assert!(matches!(
+        o.item(),
+        Some(Item::File(FileTarget::Repo { found, .. })) if found.path == "stays.txt"
+    ));
+    let remaining = shown(&o).unwrap();
+    click(&mut o.vcx, close_of(remaining));
+    assert_eq!(shown(&o), Some(TabId::Core(Tab::Tasks)));
 }
 
 #[test]

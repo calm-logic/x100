@@ -1996,8 +1996,9 @@ with the tasks above it for context (`Row::context`), in tree order. `x100_clien
 control for both interfaces: the choices the project offers, the table column whose header holds it (Task holds
 level, priority, size, under, spec and opened; Agents the assignee; Status the status), and a pill's words. The
 app's Tasks tab has a row above the view that stays put: search on the left and the form factor (Table, Timeline,
-Chart) on the right, and in Timeline and Chart the filter icon and the pills. The terminal interface's `f` toggles
-between the open statuses and every status.
+Chart) on the right, and in Timeline and Chart the filter icon and the pills. A Tasks menu closes on a press
+outside it. While the menu is open, its anchor has no click listener, so releasing that press cannot reopen it.
+The terminal interface's `f` toggles between the open statuses and every status.
 
 **Timeline and chart.** `x100_client::timeline::lay_out` lays the tasks the filter passes out in one lane per
 assignee (the tasks nobody holds last), each task under the tasks above it, a heading shown once for the run of
@@ -5148,9 +5149,12 @@ Neither interface holds logic of its own beyond drawing and input.
     renders only its controls in the lead header, or beside the compact pane buttons. Its saved split
     remains in place for the next opening.
   - `strip::Strip` is the state, with no GPUI in it: the core tabs, each open or closed, the opened items, their order
-    and the one shown. A property test holds that no run of operations loses a core tab or shows a tab that is not
-    there. `item::Item` is what an item tab holds (a task, a file, a run, a discussion, a review or a page), what
-    makes two of them the same, and their titles.
+    and the one shown. A separate list keeps earlier visits, once per tab. Closing the current tab selects the
+    most recently visited tab still open. Dragging changes only the strip order, which also determines keyboard
+    cycling. The saved list uses slot positions so that restored items can get new IDs. Property tests check that
+    every core tab is accounted for and every tab in the history is open and appears only once.
+    `item::Item` defines what an item tab holds (a task, a file, a run, a discussion, a review or a page),
+    how to tell whether two items are the same and how to title them.
   - Every opening is a `tabs::Open` that goes through `MainPanel::follow`, which emits `tabs::Opened`, so a shell that
     shows one panel at a time knows when to turn to this one. A view emits `Open` and never opens a tab itself.
   - `Item::Run` holds a `ThreadKey`, so each run, and each subagent a harness started inside one (`ThreadKey::call`),

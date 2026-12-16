@@ -398,8 +398,8 @@ impl TasksView {
         self.refresh(cx);
     }
 
-    pub fn open_menu(&mut self, menu: Menu, cx: &mut Context<Self>) {
-        self.menu = (self.menu != Some(menu)).then_some(menu);
+    fn open_menu(&mut self, menu: Menu, cx: &mut Context<Self>) {
+        self.menu = Some(menu);
         cx.notify();
     }
 

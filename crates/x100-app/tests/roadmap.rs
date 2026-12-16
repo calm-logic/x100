@@ -792,6 +792,48 @@ fn task_rows_have_no_stop_button_show_their_workers_and_open_over_the_whole_pane
     });
 }
 
+#[test]
+fn clicking_an_open_menu_anchor_dismisses_it_and_another_anchor_switches_menus() {
+    let mut o = shop();
+    let tasks = o.open::<TasksView>(Tab::Tasks);
+    for anchor in [
+        "tasks-head-status",
+        "tasks-head-agents",
+        "tasks-head-task",
+        "tasks-form",
+    ] {
+        o.click(anchor.into());
+        assert!(bounds(&mut o.vcx, "tasks-popover").is_some(), "{anchor}");
+        o.click(anchor.into());
+        assert_eq!(o.vcx.read(|cx| tasks.read(cx).menu()), None, "{anchor}");
+        assert!(bounds(&mut o.vcx, "tasks-popover").is_none(), "{anchor}");
+    }
+    o.click("tasks-head-status".into());
+    o.click("tasks-head-agents".into());
+    assert_eq!(
+        o.vcx.read(|cx| tasks.read(cx).menu()),
+        Some(Menu::Column(Column::Agents))
+    );
+    o.click("tasks-form".into());
+    assert_eq!(o.vcx.read(|cx| tasks.read(cx).menu()), Some(Menu::Form));
+    o.click("tasks-form-timeline".into());
+    o.click("tasks-filter".into());
+    o.click("tasks-field-level".into());
+    assert!(bounds(&mut o.vcx, "tasks-menu-level").is_some());
+    o.click("tasks-filter".into());
+    assert!(bounds(&mut o.vcx, "tasks-popover").is_none());
+    o.click("tasks-filter".into());
+    o.click("tasks-field-level".into());
+    o.click("tasks-choice-level-0".into());
+    o.click("tasks-pill-level".into());
+    assert!(bounds(&mut o.vcx, "tasks-popover").is_none());
+    o.click("tasks-pill-level".into());
+    assert!(bounds(&mut o.vcx, "tasks-menu-level").is_some());
+    o.click("tasks-pill-clear-level".into());
+    assert!(bounds(&mut o.vcx, "tasks-pill-level").is_none());
+    assert!(bounds(&mut o.vcx, "tasks-popover").is_none());
+}
+
 fn filter_of(vcx: &VisualTestContext, tasks: &Entity<TasksView>) -> TaskFilter {
     vcx.read(|cx| tasks.read(cx).filter().clone())
 }

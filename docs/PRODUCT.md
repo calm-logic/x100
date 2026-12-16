@@ -214,9 +214,11 @@ Each item is tagged:
   - A task, a file or spec, a run, a file's discussion, a merge to review and a web page each open in a tab of
     their own. A click on a link or row that names one opens its tab and shows it. When it is open already its tab
     is shown, at the new line or heading. Pictures, GIFs, PDFs and videos open in the lightbox instead.
-  - A tab has a small close button, and a middle click closes it too. Closing the shown tab shows its right
-    neighbour, else its left. A closed core tab is an icon at the right end, before Pause, named by its tooltip;
-    a click brings it back where it was. Closing the last tab gives the whole width to the chat.
+  - A tab has a small close button, and a middle click closes it too. Closing the shown tab returns to the last
+    tab you used that is still open. For example, opening a task from Tasks and closing it takes you back to Tasks.
+    If no earlier tab remains, the tab on the right opens, or the one on the left at the end of the strip.
+    Closing a background tab leaves the shown tab in place. A closed core tab is an icon at the right end, before
+    Pause, named by its tooltip. A click brings it back where it was. Closing the last tab gives the whole width to the chat.
     Its header keeps the fixed icons and Pause. Opening a tab restores the panel and its previous width.
   - A tab, or a closed tab's icon, shows a dot when something in it changed while it was not shown.
   - Evidence and attachments live inline inside task comment threads rather than in a separate Files tab.
@@ -232,9 +234,8 @@ Each item is tagged:
     and Pause can be reached at the smallest window and the largest text.
   - Ctrl+W (Cmd+W on macOS) closes the shown tab, and Ctrl+Tab and Ctrl+Shift+Tab show the next and the previous
     one, only outside a text box or a terminal. Every tab and button can be reached with Tab.
-  - Every tab can be closed. With none shown the panel says how to bring one back.
-  - The order, the closed tabs, the opened things and the shown one are kept per project on this machine, and come
-    back after a restart. What is gone by then is dropped without a word. None of it goes to the daemon.
+  - Each project keeps its tab order, recent visits, closed tabs, open items and selection on this machine across
+    restarts. What is gone by then is dropped without a word. None of it goes to the daemon.
   - A tab that is not shown draws nothing and keeps its filters, folds and place.
 - **v1** **decided (owner, 2026-12-15: "no orange text - make it monochrome for `code-text` and other non-link
   text, make links blue")** Only a link has a colour in text, and it is blue, in code too. Code spans and names take
@@ -726,7 +727,8 @@ This is in the desktop app. Nothing here changes the repository.
   stays put while the list scrolls: the search button opens a field that filters as it is typed over titles,
   descriptions and comments (Escape clears it), and the dropdown switches between Table, Timeline and Chart, kept per
   project while the app runs. In Timeline and Chart the table's header is left out; a filter icon lists every field
-  and opens one's filter, the same as in Table, and the set filters show as pills in the row. The timeline has a lane
+  and opens one's filter, the same as in Table, and the set filters show as pills in the row. Clicking the header,
+  button or pill for an open menu closes it. Clicking a different one switches menus in one click. The timeline has a lane
   per worker that folds, its tasks grouped under the tasks they are under, each a bar from when its work started to
   when it finished, and the work not started after now in the order it will run, urgent first; it scrolls sideways.
   The chart stacks the tasks the filter passes by the status each had at the end of each bar, over 24 hours, 7 days,

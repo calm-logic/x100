@@ -25,6 +25,17 @@ fn form_icon(form: Form) -> &'static str {
     }
 }
 
+fn menu_anchor(
+    button: gpui::Stateful<Div>,
+    menu: Menu,
+    open: bool,
+    cx: &Context<TasksView>,
+) -> gpui::Stateful<Div> {
+    button.aria_expanded(open).when(!open, |button| {
+        button.on_click(cx.listener(move |this, _, _, cx| this.open_menu(menu, cx)))
+    })
+}
+
 fn popover(
     anchor: gpui::Anchor,
     width: f32,
@@ -183,9 +194,7 @@ impl TasksView {
                         .child(
                             widgets::icon_button("tasks-filter", "Filter", listing)
                                 .debug_selector(|| "tasks-filter".into())
-                                .on_click(
-                                    cx.listener(|this, _, _, cx| this.open_menu(Menu::Fields, cx)),
-                                )
+                                .map(|d| menu_anchor(d, Menu::Fields, listing, cx))
                                 .child(filter_icon(listing)),
                         )
                         .when(listing, |d| {
@@ -210,10 +219,9 @@ impl TasksView {
                         .flex_none()
                         .min_w_0()
                         .cursor_pointer()
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.menu = Some(Menu::Field(f));
-                            cx.notify();
-                        }))
+                        .map(|d| {
+                            menu_anchor(d, Menu::Field(f), self.menu == Some(Menu::Field(f)), cx)
+                        })
                         .child(pill(key, Some(w), cx, move |this, cx| {
                             this.clear_field(f, cx)
                         }))
@@ -234,7 +242,7 @@ impl TasksView {
                     .rounded(px(8.))
                     .when(form_open, |d| d.bg(theme::selected()))
                     .text_size(px(theme::SMALL))
-                    .on_click(cx.listener(|this, _, _, cx| this.open_menu(Menu::Form, cx)))
+                    .map(|d| menu_anchor(d, Menu::Form, form_open, cx))
                     .child(drawn(form_icon(self.form), 14.))
                     .child(self.form.label())
                     .child(div().text_size(px(theme::TINY)).child("\u{25be}")),
@@ -323,8 +331,7 @@ impl TasksView {
                     .rounded(px(6.))
                     .text_size(px(theme::SMALL))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.menu = Some(Menu::Field(f));
-                        cx.notify();
+                        this.open_menu(Menu::Field(f), cx);
                     }))
                     .child(div().flex_none().child(f.label()))
                     .child(
@@ -361,8 +368,7 @@ impl TasksView {
                         .debug_selector(|| "tasks-field-back".into())
                         .size(px(20.))
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.menu = Some(Menu::Fields);
-                            cx.notify();
+                            this.open_menu(Menu::Fields, cx);
                         }))
                         .child(drawn(BACK, 12.)),
                 )
@@ -481,9 +487,7 @@ impl TasksView {
                     .text_size(px(theme::TINY))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme::dim())
-                    .on_click(
-                        cx.listener(move |this, _, _, cx| this.open_menu(Menu::Column(column), cx)),
-                    )
+                    .map(|d| menu_anchor(d, Menu::Column(column), open, cx))
                     .child(name.to_uppercase()),
             )
             .when(set, |d| {

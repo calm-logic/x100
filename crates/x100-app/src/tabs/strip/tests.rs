@@ -52,7 +52,7 @@ fn a_new_strip_shows_tasks_and_opens_a_tab_for_each_thread() {
 }
 
 #[test]
-fn closing_the_shown_tab_shows_its_right_neighbour_else_its_left_and_another_changes_nothing() {
+fn closing_returns_through_recent_tabs_and_skips_closed_background_tabs() {
     let mut strip = Strip::default();
     let (a, b, c) = (
         strip.open(task(1)),
@@ -65,7 +65,36 @@ fn closing_the_shown_tab_shows_its_right_neighbour_else_its_left_and_another_cha
     strip.close(b);
     assert_eq!(strip.shown(), Some(c));
     strip.close(c);
+    assert_eq!(strip.shown(), Some(core(Tab::Tasks)));
+}
+
+#[test]
+fn without_an_earlier_visit_closing_uses_the_right_neighbour_then_the_left() {
+    let mut strip = Strip::default();
+    strip.close(core(Tab::Tasks));
+    assert_eq!(strip.shown(), Some(core(Tab::Budget)));
+    let last = strip.open(task(1));
+    strip.close(core(Tab::Budget));
+    strip.close(last);
     assert_eq!(strip.shown(), Some(core(Tab::Settings)));
+}
+
+#[test]
+fn following_an_existing_task_returns_to_tasks_even_after_dragging_and_restarting() {
+    let mut strip = Strip::default();
+    let a = strip.open(task(1));
+    let b = strip.open(task(2));
+    strip.show(core(Tab::Tasks));
+    let order = strip.tabs();
+    assert_eq!(strip.open(task(1)), a);
+    assert_eq!(strip.tabs(), order);
+    strip.move_before(b, Some(a));
+    let mut restored = Strip::restore(strip.saved());
+    restored.close(restored.find(&task(1)).unwrap());
+    assert_eq!(restored.shown(), Some(core(Tab::Tasks)));
+    restored.close(core(Tab::Tasks));
+    assert_eq!(restored.shown(), restored.find(&task(2)));
+    assert_eq!(restored.items().count(), 1);
 }
 
 #[test]
@@ -267,6 +296,10 @@ proptest! {
             }
             let unique: BTreeSet<TabId> = tabs.iter().copied().collect();
             prop_assert_eq!(unique.len(), tabs.len());
+            let history: BTreeSet<_> = strip.recent.iter().copied().collect();
+            prop_assert_eq!(history.len(), strip.recent.len());
+            prop_assert!(history.is_subset(&unique));
+            prop_assert!(!strip.shown().is_some_and(|id| history.contains(&id)));
         }
     }
 
