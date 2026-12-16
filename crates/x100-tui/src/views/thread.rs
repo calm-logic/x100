@@ -193,7 +193,7 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
             },
             text,
         ),
-        Item::Input { text, .. } => {
+        Item::Input { kind, text, .. } => {
             open_row(
                 page,
                 w,
@@ -202,7 +202,7 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
                     open,
                     indent: 0,
                     glyph: "↳",
-                    text: &format!("Input · {}", first_line(text)),
+                    text: &x100_client::thread_view::input_words(*kind, text),
                     style: DIM,
                 },
             );
@@ -325,10 +325,7 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
         }
         Item::Pack(_, chars) => {
             page.styled(
-                clip(
-                    &format!("── Started from a start pack of {chars} characters ──"),
-                    w,
-                ),
+                clip(&format!("── System prompt · {chars} characters ──"), w),
                 DIM,
             );
         }

@@ -2,7 +2,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use tokio::sync::mpsc;
-use x100_core::fold::{DaemonState, Project};
 use x100_core::inbox::InboxItem;
 use x100_core::run::{Failure, LeaseEvent, LeaseGrant, LeaseStart, Run, RunPurpose, View};
 use x100_core::thread::{InputKind, ItemBody};
@@ -218,7 +217,7 @@ impl Actor_ {
             source: Some(format!("x100:{lease}:start_pack")),
             ..Entry::of(ItemBody::Input {
                 kind: InputKind::StartPack,
-                text: split.full(),
+                text: split.system.clone(),
                 inbox: Vec::new(),
             })
         })
@@ -473,30 +472,23 @@ impl Actor_ {
             .map(|d| (d.model.clone(), self.offer.as_ref().map(|o| o.tier)));
         blocking(move || {
             let installed = shared.installed();
-            let (mut allowed_models, images) = ctx.store.log.with_state(|s| {
+            let images = ctx.store.log.with_state(|s| {
                 let (Some(project), Some(current)) = (s.project(), s.lease(lease)) else {
-                    return (String::new(), String::new());
+                    return String::new();
                 };
                 let run = &current.run;
                 let assigned = s.image_assignment(run.agent, run.task, run.purpose);
                 shared.daemon.with_state(|d| {
-                    (
-                        format_allowed_models(d, project),
-                        crate::images::guidance(project, d, &installed, current, assigned),
-                    )
+                    crate::images::guidance(project, d, &installed, current, assigned)
                 })
             });
-            if !images.is_empty() {
-                allowed_models.push('\n');
-                allowed_models.push_str(&images);
-            }
             let pack = pack::Pack {
                 why,
                 workspace,
                 window_tokens: window,
                 share_percent: share,
                 connection_model,
-                allowed_models,
+                images: images.clone(),
                 cap,
                 task,
             };
@@ -511,34 +503,4 @@ impl Actor_ {
         })
         .await
     }
-}
-
-fn format_allowed_models(d: &DaemonState, project: &Project) -> String {
-    let mut lines = Vec::new();
-    for h in d
-        .harnesses()
-        .filter(|h| project.settings.allowed.contains(&h.id))
-    {
-        let models: Vec<_> = h
-            .models
-            .iter()
-            .map(|m| format!("{} ({})", m.model.0, m.tier.name()))
-            .collect();
-        let provider = h
-            .kind
-            .provider()
-            .and_then(|p| serde_json::to_value(p).ok())
-            .and_then(|v| v.as_str().map(str::to_owned))
-            .unwrap_or_else(|| h.kind.name().to_owned());
-        let label = match &h.label {
-            Some(l) => format!("{}, {l}", h.kind.name()),
-            None => h.kind.name().to_owned(),
-        };
-        lines.push(format!(
-            "- provider `{provider}` ({label}, harness `{}`): {}",
-            h.id,
-            models.join(", ")
-        ));
-    }
-    lines.join("\n")
 }

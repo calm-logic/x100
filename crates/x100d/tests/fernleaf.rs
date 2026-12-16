@@ -358,7 +358,7 @@ async fn fernleaf_runs_through_the_daemon() {
         s.lease(research[0]).unwrap().state,
         LeaseState::Ended(EndReason::Retired(RetireReason::WarmTooLong))
     );
-    let pack = common::start_pack(&run.client, project, research[1])
+    let pack = common::initial_context(&run.client, project, research[1])
         .await
         .expect("a start pack");
     assert!(pack.contains("Three found; pricing to recheck."), "{pack}");

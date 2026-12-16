@@ -10,6 +10,13 @@ use x100_core::testing::{Fernleaf, fernleaf};
 
 use super::*;
 
+fn reference(s: &ProjectState, agent: AgentId, task: Option<TaskId>, system: &str) -> String {
+    assert!(system.contains("x100:workflow"));
+    let guide = workflow(s.purpose_of(agent, task), s.is_lead(agent), s.specs_on());
+    assert!(!system.contains(&guide));
+    guide
+}
+
 fn scenario() -> (Fernleaf, ProjectState) {
     let f = fernleaf();
     let state = ProjectState::fold(&f.log).expect("the scenario folds");
@@ -50,7 +57,7 @@ fn pack_of(state: &ProjectState, agent: AgentId) -> String {
         window_tokens: 200_000,
         share_percent: 10,
         connection_model: None,
-        allowed_models: String::new(),
+        images: String::new(),
         cap: None,
         task: None,
     };
@@ -58,9 +65,36 @@ fn pack_of(state: &ProjectState, agent: AgentId) -> String {
 }
 
 #[test]
-fn a_removed_recording_leaves_the_start_pack() {
+fn waking_in_another_conversation_keeps_the_shared_board_but_leaves_out_the_old_brief() {
+    let f = fernleaf();
+    let mut b = x100_core::testing::LogBuilder::after(f.log);
+    let lease = b
+        .state()
+        .live_leases()
+        .find(|d| d.run.agent == f.lead)
+        .unwrap()
+        .lease;
+    b.turn(lease, 1000, |_| {});
+    let task = b.state().current_task(f.lead).unwrap().task.id;
+    assert!(pack_of(b.state(), f.lead).contains(&format!("CURRENT TASK:\nTask: {task}")));
+    let message = "When is the next release?";
+    b.builder_starts_thread(message);
+    let s = b.state();
+    let pack = pack_of(s, f.lead);
+    assert!(!pack.contains("CURRENT TASK:"), "{pack}");
+    assert!(!pack.contains(message));
+    let items: Vec<_> = s.agent(f.lead).unwrap().inbox.waiting().collect();
+    let input = turn_input(s, f.lead, None, &items, &[]);
+    assert_eq!(input.matches(message).count(), 1);
+    assert!(input.contains("Open project task "), "{input}");
+    assert!(!input.contains("Current task: "));
+}
+
+#[test]
+fn recordings_are_available_in_task_activity_until_removed() {
     let (f, mut s) = scenario();
     let before = pack_of(&s, f.backend);
+    let activity = |s: &ProjectState| items::task_history(s, s.task(f.api).unwrap());
     let gif = FileId::from_u128(950);
     push(
         &mut s,
@@ -69,7 +103,8 @@ fn a_removed_recording_leaves_the_start_pack() {
         file(gif, f.backend, Some(f.api)),
     );
     let pack = pack_of(&s, f.backend);
-    assert!(pack.contains(&format!("- Recording {gif}.gif")), "{pack}");
+    assert_eq!(pack, before);
+    assert!(activity(&s).contains(&format!("- Recording {gif}.gif")));
 
     push(
         &mut s,
@@ -78,6 +113,7 @@ fn a_removed_recording_leaves_the_start_pack() {
         ProjectEvent::FileRemoved { file: gif },
     );
     assert_eq!(pack_of(&s, f.backend), before);
+    assert!(!activity(&s).contains(&gif.to_string()));
 }
 
 #[test]
@@ -344,7 +380,11 @@ fn a_reflection_is_given_the_builders_steering_comment() {
     for (by, event) in events {
         push(&mut s, &f, by, event);
     }
-    let pack = pack_of(&s, f.lead);
+    let context = pack_of(&s, f.lead);
+    let task = s.open_reflection().unwrap().reflection.task;
+    assert!(context.contains(&task.to_string()));
+    assert!(!context.contains("The hero image is too tall."));
+    let pack = describe(&s, f.lead, &InboxItem::Task { task });
     assert!(
         pack.contains(&format!("#{} a steering comment from the builder", said.0)),
         "{pack}"
@@ -399,7 +439,7 @@ fn the_leads_first_input_delivers_the_message_once_and_keeps_private_items_back(
         window_tokens: 200_000,
         share_percent: 10,
         connection_model: None,
-        allowed_models: String::new(),
+        images: String::new(),
         cap: None,
         task: None,
     };
@@ -491,7 +531,7 @@ fn static_system_prompt_puts_shared_project_prefix_first_and_keeps_volatile_stat
         window_tokens: 200_000,
         share_percent: 50,
         connection_model: None,
-        allowed_models: String::new(),
+        images: String::new(),
         cap: None,
         task: None,
     };
@@ -607,7 +647,7 @@ fn imported_folder_start_pack_describes_the_scope_of_project_specs() {
         window_tokens: 200_000,
         share_percent: 50,
         connection_model: None,
-        allowed_models: String::new(),
+        images: String::new(),
         cap: None,
         task: None,
     };
@@ -621,13 +661,13 @@ fn imported_folder_start_pack_describes_the_scope_of_project_specs() {
         &history::History::default(),
     );
     assert!(
-        sys.contains("never a single task, import, or project setup"),
+        reference(&s, lead, None, &sys).contains("never a single task, import, or project setup"),
         "guide must warn against task-scoped specs: {sys}"
     );
 }
 
 #[test]
-fn specs_summary_lives_in_volatile_init_and_place_flags_dropped_headings() {
+fn specs_are_read_on_demand_and_place_flags_dropped_headings() {
     let (f, mut s) = scenario();
     let repo = repo("# BRD\n## BRD-1: Fast sync\n## BRD-2: Offline mode\n");
     let task = linked_task(
@@ -647,7 +687,7 @@ fn specs_summary_lives_in_volatile_init_and_place_flags_dropped_headings() {
         window_tokens: 200_000,
         share_percent: 50,
         connection_model: None,
-        allowed_models: String::new(),
+        images: String::new(),
         cap: None,
         task: None,
     };
@@ -664,7 +704,10 @@ fn specs_summary_lives_in_volatile_init_and_place_flags_dropped_headings() {
         !sys.contains("PROJECT SPECS"),
         "volatile spec summary must stay out of static sys prompt"
     );
-    assert!(init.contains("PROJECT SPECS"), "{init}");
+    assert!(sys.contains("x100:specs"));
+    assert!(!init.contains("PROJECT SPECS"));
+    let init = specs_section(&s, f.tech, None, &repo.git).unwrap();
+    assert!(init.contains("PROJECT SPECS"));
     assert!(
         init.contains("BRD-1: Fast sync (`specs/brd.md#brd-1-fast-sync`)"),
         "{init}"
@@ -679,31 +722,10 @@ fn specs_summary_lives_in_volatile_init_and_place_flags_dropped_headings() {
 }
 
 #[test]
-fn with_no_spec_file_the_pack_says_so_and_that_the_first_top_level_task_needs_no_link() {
+fn the_specs_reference_explains_the_first_task_when_no_specs_exist() {
     let (f, s) = scenario();
     let repo = repo("Notes with no heading.\n");
-    let for_ = Pack {
-        why: LeaseStart::Wake,
-        workspace: "Your working directory is a worktree.".into(),
-        window_tokens: 200_000,
-        share_percent: 50,
-        connection_model: None,
-        allowed_models: String::new(),
-        cap: None,
-        task: None,
-    };
-    let init_of = |agent| {
-        head_split(
-            &s,
-            agent,
-            &for_,
-            None,
-            None,
-            Some(&repo.git),
-            &history::History::default(),
-        )
-        .1
-    };
+    let init_of = |agent| specs_section(&s, agent, None, &repo.git).unwrap();
     let none = "PROJECT SPECS: none yet. Until the project has a spec file, a task at the top of \
                 the tree needs no spec link.";
     let first = "You may write a spec file in your checkout and commit it on your branch first";
@@ -728,7 +750,7 @@ fn with_specs_off_the_pack_names_no_specs_and_turned_on_names_them_again() {
         window_tokens: 200_000,
         share_percent: 50,
         connection_model: None,
-        allowed_models: String::new(),
+        images: String::new(),
         cap: None,
         task: None,
     };
@@ -747,10 +769,12 @@ fn with_specs_off_the_pack_names_no_specs_and_turned_on_names_them_again() {
     let pack = |s: &ProjectState| pack_of(s, f.tech);
     let task = linked_task(&mut s, &f, 957, &["specs/brd.md#waitlist"]);
     let on = pack(&s);
-    assert!(on.contains("PROJECT SPECS") && on.contains("Specs. The project's specs"));
+    assert!(on.contains("x100:specs"));
+    assert!(reference(&s, f.tech, None, &on).contains("Specs. The project's specs"));
     let epic = ", specs specs/brd.md#waitlist";
     let lead_on = pack_of(&s, f.lead);
-    assert!(lead_on.contains(epic), "{lead_on}");
+    assert!(!lead_on.contains(epic));
+    assert!(epics(&s).contains(epic));
     let placed = place(&s, task, Some(&repo.git));
     assert_eq!(placed, "Spec: specs/brd.md#waitlist\n");
     let specs = |on| ProjectEvent::SettingChanged(x100_core::project::SettingChange::Specs(on));
@@ -758,7 +782,8 @@ fn with_specs_off_the_pack_names_no_specs_and_turned_on_names_them_again() {
     let off = pack(&s);
     assert!(!off.contains("PROJECT SPECS"), "{off}");
     assert!(!off.contains("`specs`"), "{off}");
-    let lead_off = pack_of(&s, f.lead);
+    assert!(!off.contains("x100:specs"));
+    let lead_off = epics(&s);
     assert!(
         lead_off.contains("(Linked work)") && !lead_off.contains("brd.md"),
         "{lead_off}"
@@ -779,7 +804,7 @@ fn the_lead_keeps_work_in_internal_rounds_and_a_delegator_starts_fresh_or_reuses
         window_tokens: 200_000,
         share_percent: 50,
         connection_model: None,
-        allowed_models: String::new(),
+        images: String::new(),
         cap: None,
         task: None,
     };
@@ -793,6 +818,7 @@ fn the_lead_keeps_work_in_internal_rounds_and_a_delegator_starts_fresh_or_reuses
         None,
         &history::History::default(),
     );
+    let lead_sys = reference(&s, f.lead, None, &lead_sys);
     assert!(
         lead_sys.contains("as many internal rounds as it needs")
             && lead_sys.contains("Never ask the builder to edit code"),
@@ -808,6 +834,7 @@ fn the_lead_keeps_work_in_internal_rounds_and_a_delegator_starts_fresh_or_reuses
         None,
         &history::History::default(),
     );
+    let tech_sys = reference(&s, f.tech, None, &tech_sys);
     assert!(
         tech_sys.contains("By default it is a fresh agent")
             && tech_sys.contains("reuse when that run's context is relevant to the new piece")
@@ -858,7 +885,7 @@ fn lead_pack_warns_against_idle_checking_promises_and_shows_failed_epic_recovery
         window_tokens: 200_000,
         share_percent: 50,
         connection_model: None,
-        allowed_models: String::new(),
+        images: String::new(),
         cap: None,
         task: None,
     };
@@ -889,13 +916,16 @@ fn lead_pack_warns_against_idle_checking_promises_and_shows_failed_epic_recovery
         None,
         &history::History::default(),
     );
+    assert!(lead_sys.contains("Never promise"));
+    let lead_sys = reference(&s, f.lead, None, &lead_sys);
     assert!(
         lead_sys.contains("If you stop with no open task and no `wait`, nothing wakes you")
             && lead_sys.contains("I'll check on that"),
         "{lead_sys}"
     );
+    assert!(!lead_init.contains("Recovery:"));
     assert!(
-        lead_init.contains(&format!(
+        recent_tasks(&s, f.lead).contains(&format!(
             "Recovery: resume {} with `task` `update` and your progress, or `report` to submit a new report directly.",
             f.brief
         )),
@@ -939,33 +969,22 @@ fn five_hundred_long_calls_keep_the_newest_and_count_the_rest() {
 
 #[test]
 fn the_whole_pack_stays_inside_its_budget_whatever_the_sections_hold() {
-    let (f, _) = scenario();
-    let calls: Vec<_> = (0..500)
-        .map(|i| call(i + 1, f.api, "q".repeat(5_000)))
-        .collect();
-    let budget = 60_000;
-    let split = assemble(
-        "S".repeat(5_000),
-        "head\n".repeat(2_000),
-        &calls,
-        budget,
-        |room| "tail line\n".repeat(room / 5),
-    );
-    assert!(split.system.len() + split.initial.len() <= budget);
-    assert!(split.initial.contains("DAEMON TOOL CALLS"));
-    assert!(split.initial.contains("YOUR TRANSCRIPT, LATEST LAST"));
+    for budget in [1024, 60_000] {
+        let split = assemble("S".repeat(500), "🌿".repeat(25000), budget);
+        assert!(split.system.len() + split.initial.len() <= budget);
+        assert!(split.initial.starts_with("🌿"));
+        assert!(split.initial.contains("[cut:"));
+    }
 }
 
 #[test]
 fn a_head_alone_over_the_budget_is_cut_with_a_note() {
-    let split = assemble("S".repeat(100), "h".repeat(10_000), &[], 1_000, |_| {
-        String::new()
-    });
+    let split = assemble("S".repeat(100), "h".repeat(10_000), 1_000);
     assert!(split.system.len() + split.initial.len() <= 1_000);
     assert!(
         split
             .initial
-            .contains("[cut: this start pack is over its budget]")
+            .contains("[cut: initial context is over its budget]")
     );
 }
 
@@ -1028,7 +1047,8 @@ fn every_agent_is_told_to_size_the_tasks_it_raises_or_delegates_with_the_scale()
     );
     for agent in [f.lead, f.tech, f.backend] {
         let pack = pack_of(&s, agent);
-        assert!(pack.contains(&said), "{pack}");
+        assert!(pack.contains("set its `size`"));
+        assert!(reference(&s, agent, None, &pack).contains(&said));
     }
 }
 
@@ -1166,7 +1186,7 @@ fn a_review_run_reads_the_work_it_reviews_and_every_agent_names_the_hard_inputs(
             window_tokens: 200_000,
             share_percent: 50,
             connection_model: None,
-            allowed_models: String::new(),
+            images: String::new(),
             cap: None,
             task,
         };
@@ -1210,7 +1230,7 @@ fn a_review_run_reads_the_work_it_reviews_and_every_agent_names_the_hard_inputs(
     ];
     let reviewed = "You do not review the work you delegate";
     for agent in [f.lead, f.tech, f.backend] {
-        let text = sys(agent, None);
+        let text = reference(&s, agent, None, &sys(agent, None));
         for what in &coverage {
             assert!(text.contains(what), "{agent} is not told {what:?}");
         }
@@ -1220,7 +1240,8 @@ fn a_review_run_reads_the_work_it_reviews_and_every_agent_names_the_hard_inputs(
         assert!(text.contains(reviewed), "{agent} is not told {reviewed:?}");
     }
     let task = s.review_run_of(reviewer).unwrap().run.task;
-    let text = sys(reviewer, task);
+    let system = sys(reviewer, task);
+    let text = format!("{system}{}", reference(&s, reviewer, task, &system));
     for what in &review {
         assert!(text.contains(what), "the reviewer is not told {what:?}");
     }
@@ -1239,6 +1260,7 @@ fn a_task_handed_on_whole_is_done_at_its_merge_and_the_lead_tells_the_builder() 
                 follows a merge, so tell the builder yourself.";
     for agent in [f.lead, f.tech, f.backend] {
         let pack = pack_of(&s, agent);
+        let pack = reference(&s, agent, None, &pack);
         assert!(pack.contains(done), "{agent}: {pack}");
         assert!(
             !pack.contains("the task is back with you to `report`"),
@@ -1251,28 +1273,7 @@ fn a_task_handed_on_whole_is_done_at_its_merge_and_the_lead_tells_the_builder() 
 #[test]
 fn every_agent_but_the_lead_paces_the_build_and_bounds_its_tests() {
     let (f, s) = scenario();
-    let for_ = Pack {
-        why: LeaseStart::Wake,
-        workspace: "Your working directory is a worktree.".into(),
-        window_tokens: 200_000,
-        share_percent: 50,
-        connection_model: None,
-        allowed_models: String::new(),
-        cap: None,
-        task: None,
-    };
-    let sys = |agent| {
-        head_split(
-            &s,
-            agent,
-            &for_,
-            None,
-            None,
-            None,
-            &history::History::default(),
-        )
-        .0
-    };
+    let sys = |agent| reference(&s, agent, None, &pack_of(&s, agent));
     let pace = [
         "start an independent evaluator at the same time as the build, not after it",
         "Build with at most two agents at first, and only along clean boundaries in the code",
@@ -1326,7 +1327,7 @@ fn no_start_pack_says_the_retired_title_for_an_agent_named_leader() {
         window_tokens: 200_000,
         share_percent: 50,
         connection_model: None,
-        allowed_models: String::new(),
+        images: String::new(),
         cap: None,
         task: None,
     };
@@ -1381,7 +1382,8 @@ fn start_pack_lists_on_demand_skills_within_limit_and_omits_memory_and_scratchpa
         let end = pack[start..].find("\n\n").unwrap_or(pack.len() - start);
         assert!(end <= x100_skills::SKILLS_LIMIT);
     }
-    assert!(pack_of(&s, f.lead).contains("SKILL executive-summary"));
+    assert!(pack_of(&s, f.lead).contains("executive-summary"));
+    assert!(!pack_of(&s, f.lead).contains("SKILL executive-summary"));
     assert!(!pack_of(&s, f.backend).contains("executive-summary"));
 }
 
@@ -1439,7 +1441,7 @@ fn a_takeover_pack_shows_the_latest_text_progress_post_not_the_older_note() {
         window_tokens: 200_000,
         share_percent: 10,
         connection_model: None,
-        allowed_models: String::new(),
+        images: String::new(),
         cap: None,
         task: Some(task),
     };

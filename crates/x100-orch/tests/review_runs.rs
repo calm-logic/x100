@@ -120,23 +120,23 @@ when = { start_pack_contains = "PURPOSE: review\n", input_contains = "Part V, fi
 steps = [{ call = { review = { task = "{{input:Report on}}", verdict = { send_back = { note = "Add the tests." } } } } }]
 
 [[turn]]
-when = { start_pack_contains = "PURPOSE: review\n", system_pack_contains = "(Nudged part), which", input_contains = "Part N is in." }
+when = { start_pack_contains = "PURPOSE: review\n", initial_context_contains = "(Nudged part), which", input_contains = "Part N is in." }
 steps = [{ text = "Reading N." }]
 
 [[turn]]
-when = { start_pack_contains = "PURPOSE: review\n", system_pack_contains = "(Nudged part), which", input_contains = "with no verdict on the report you review" }
+when = { start_pack_contains = "PURPOSE: review\n", initial_context_contains = "(Nudged part), which", input_contains = "with no verdict on the report you review" }
 steps = [{ call = { review = { task = "{{input:Task}}", verdict = "accept" } } }]
 
 [[turn]]
-when = { start_pack_contains = "PURPOSE: review\n", system_pack_contains = "x100 closed it: give a verdict before you stop.", input_contains = "Report on: " }
+when = { start_pack_contains = "PURPOSE: review\n", initial_context_contains = "x100 closed it: give a verdict before you stop.", input_contains = "Report on: " }
 steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]
 
 [[turn]]
-when = { start_pack_contains = "PURPOSE: review\n", system_pack_contains = "(Replaced part), which", input_contains = "Part R is in." }
+when = { start_pack_contains = "PURPOSE: review\n", initial_context_contains = "(Replaced part), which", input_contains = "Part R is in." }
 steps = [{ text = "Reading R." }]
 
 [[turn]]
-when = { start_pack_contains = "PURPOSE: review\n", system_pack_contains = "(Replaced part), which", input_contains = "with no verdict on the report you review" }
+when = { start_pack_contains = "PURPOSE: review\n", initial_context_contains = "(Replaced part), which", input_contains = "with no verdict on the report you review" }
 repeat = true
 steps = [{ text = "Still reading R." }]
 
@@ -475,7 +475,12 @@ async fn a_review_run_reads_only_what_its_task_shows(brief: &str, reused: bool) 
         );
         if agent == reviewer {
             assert_eq!(prompt.matches("Feature written.").count(), 1, "the report");
-            assert!(prompt.contains("Public note: the parser is in."));
+            assert!(!prompt.contains("Public note: the parser is in."));
+            assert!(
+                w.system_prompt(s.leases_of_run(review.run.id).next().unwrap().lease)
+                    .unwrap()
+                    .contains("`thread`")
+            );
             assert!(!prompt.contains(NEEDLE));
         }
     }

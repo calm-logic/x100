@@ -1,7 +1,6 @@
 mod guide;
 mod history;
 mod items;
-mod tail;
 mod why;
 
 use std::collections::HashSet;
@@ -10,7 +9,7 @@ use std::path::Path;
 
 use x100_core::fold::{AgentRecord, ChatItem, ProjectState, TaskRecord};
 use x100_core::harness::{ModelName, Tier};
-use x100_core::id::{AgentId, TaskId};
+use x100_core::id::{AgentId, InboxItemId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{JobState, ProjectJob};
 use x100_core::message::Route;
@@ -24,7 +23,6 @@ pub use items::{describe, turn_input, turn_input_within};
 pub(crate) use why::{last_turn, moved_on};
 
 use items::party;
-use tail::transcript_tail;
 
 use crate::branches;
 use crate::tools::who;
@@ -41,17 +39,11 @@ pub(crate) fn turn_budget(window_tokens: u64, cap: Option<usize>) -> usize {
         .min(cap.unwrap_or(usize::MAX))
 }
 const PACK_CHARS: usize = 100_000;
-const TAIL_CHARS: usize = 20_000;
-const CALLS_SHARE_PERCENT: usize = 10;
 const RECENT_CALLS: usize = 20;
 const CALL_ARG_CHARS: usize = 300;
 const CALL_RESULT_CHARS: usize = 300;
-const TRANSCRIPT_ENTRIES: u64 = 400;
-const RESULT_CHARS: usize = 400;
-const TEXT_CHARS: usize = 4_000;
 const RECENT_TASKS: usize = 5;
-const CHAT_MESSAGES: usize = 20;
-const CHAT_CHARS: usize = 2_000;
+const CHAT_MESSAGES: usize = 3;
 const EPICS: usize = 10;
 const THREAD: usize = 10;
 const OTHER_NOTE_CHARS: usize = 160;
@@ -62,17 +54,32 @@ pub(crate) struct Pack {
     pub window_tokens: u64,
     pub share_percent: u8,
     pub connection_model: Option<(ModelName, Option<Tier>)>,
-    pub allowed_models: String,
+    pub images: String,
     pub cap: Option<usize>,
     pub task: Option<TaskId>,
 }
 
 impl Pack {
-    fn task<'s>(&self, state: &'s ProjectState, agent: AgentId) -> Option<&'s TaskRecord> {
-        match self.task {
-            Some(t) => state.task(t),
+    fn starting<'s>(
+        &self,
+        state: &'s ProjectState,
+        agent: AgentId,
+    ) -> (Vec<InboxItemId>, Option<&'s TaskRecord>) {
+        let Some(a) = state.agent(agent) else {
+            return (Vec::new(), None);
+        };
+        let inbox = state.taken_at_a_start(agent, a.inbox.unhandled().collect());
+        let mut task = match self.task {
+            Some(id) => state.task(id),
             None => state.current_task(agent),
+        };
+        if state.is_lead(agent) && state.has_multiple_conversations() && !inbox.is_empty() {
+            let target = state.input_target(&inbox);
+            task = task
+                .filter(|t| state.task_target(t.task.id) == target)
+                .or_else(|| state.work_in(agent, target).and_then(|id| state.task(id)));
         }
+        (inbox, task)
     }
 }
 
@@ -82,6 +89,7 @@ pub(crate) struct Split {
     pub initial: String,
 }
 
+#[cfg(test)]
 impl Split {
     pub(crate) fn full(&self) -> String {
         if self.initial.is_empty() {
@@ -101,9 +109,9 @@ pub(crate) fn build_split(
 ) -> Split {
     let (window_tokens, share_percent) = (for_.window_tokens, for_.share_percent);
     let state = store.log.state();
-    let task = for_.task(&state, agent).map(|t| t.task.id);
+    let (_, task) = for_.starting(&state, agent);
     let mut history = task
-        .map(|t| history::history(store, agent, t))
+        .map(|t| history::history(store, agent, t.task.id))
         .unwrap_or_default();
     history
         .calls
@@ -123,8 +131,8 @@ pub(crate) fn build_split(
             "\nPROCESSES RUNNING IN YOUR SANDBOX (started with start_process, still serving; \
              stop one with stop_process):\n",
         );
-        for (name, p) in running {
-            let _ = write!(initial, "- {}: {}", name.0, p.command);
+        for (name, p) in running.iter().take(6) {
+            let _ = write!(initial, "- {}: {}", name.0, one_line(&p.command, 180));
             if let Some(exposed) = p.exposed {
                 let _ = write!(
                     initial,
@@ -144,35 +152,13 @@ pub(crate) fn build_split(
         Some(cap) => budget.min(system.len().saturating_add(cap)),
         None => budget,
     };
-    assemble(system, initial, &history.calls, budget, |room| {
-        transcript_tail(store, &state, agent, room)
-    })
+    assemble(system, initial, budget)
 }
 
-fn assemble(
-    system: String,
-    mut initial: String,
-    calls: &[history::Call],
-    budget: usize,
-    tail: impl FnOnce(usize) -> String,
-) -> Split {
-    let share = |percent: usize| budget / 100 * percent;
-    let calls = calls_section(calls, share(CALLS_SHARE_PERCENT));
-    if !calls.is_empty() {
-        initial
-            .push_str("\nDAEMON TOOL CALLS IN THIS TASK (each took effect; do not repeat them):\n");
-        initial.push_str(&calls);
-    }
-    let room = budget
-        .saturating_sub(system.len() + initial.len())
-        .min(TAIL_CHARS);
-    let tail = tail(room);
-    if !tail.is_empty() {
-        let _ = write!(initial, "\nYOUR TRANSCRIPT, LATEST LAST:\n{tail}");
-    }
+fn assemble(system: String, mut initial: String, budget: usize) -> Split {
     let ceiling = budget.saturating_sub(system.len());
     if initial.len() > ceiling {
-        const NOTE: &str = "\n[cut: this start pack is over its budget]\n";
+        const NOTE: &str = "\n[cut: initial context is over its budget]\n";
         let kept = cut(&initial, ceiling.saturating_sub(NOTE.len())).len();
         initial.truncate(kept);
         if ceiling >= NOTE.len() {
@@ -215,11 +201,38 @@ fn calls_section(calls: &[history::Call], max: usize) -> String {
     }
 }
 
-fn always(lead: bool) -> &'static [&'static str] {
-    match lead {
-        true => &[x100_skills::EXECUTIVE_SUMMARY],
-        false => &[],
+pub(crate) fn workflow(purpose: RunPurpose, lead: bool, specs: bool) -> String {
+    match purpose {
+        RunPurpose::Review => guide::review_guide(specs),
+        RunPurpose::Work | RunPurpose::Lead => guide::guide(lead, specs),
     }
+}
+
+pub(crate) fn activity(store: &ProjectStore, agent: AgentId, task: Option<TaskId>) -> String {
+    let state = store.log.state();
+    let mut out = String::new();
+    if let Some(t) = task.and_then(|id| state.task(id))
+        && state.reflection_of(t.task.id).is_none()
+    {
+        let history = history::history(store, agent, t.task.id);
+        let calls: Vec<_> = history
+            .calls
+            .into_iter()
+            .filter(|c| state.action(c.action).is_some_and(|a| !a.reflects))
+            .collect();
+        let _ = writeln!(
+            out,
+            "Recent actions in this task:\n{}",
+            calls_section(&calls, 10_000)
+        );
+        let _ = writeln!(out, "Task discussion:\n{}", items::task_history(&state, t));
+    }
+    let _ = writeln!(out, "Open business:\n{}", open_business(&state, agent));
+    let _ = writeln!(out, "Recent tasks:\n{}", recent_tasks(&state, agent));
+    if state.is_lead(agent) {
+        let _ = writeln!(out, "Project epics:\n{}", epics(&state));
+    }
+    out
 }
 
 fn hidden(lead: bool) -> &'static [&'static str] {
@@ -230,18 +243,17 @@ fn hidden(lead: bool) -> &'static [&'static str] {
 }
 
 fn skills_section(data_dir: Option<&Path>, project_dir: Option<&Path>, lead: bool) -> String {
-    let always = always(lead);
     let hidden = hidden(lead);
     let Some(data_dir) = data_dir else {
-        return x100_skills::builtin_section(always, hidden);
+        return x100_skills::builtin_section(&[], hidden);
     };
     let repo = match project_dir {
         Some(dir) => x100_skills::Skills::for_project(data_dir, dir),
         None => x100_skills::Skills::library(data_dir),
     };
-    repo.skills_section(always, hidden).unwrap_or_else(|e| {
+    repo.skills_section(&[], hidden).unwrap_or_else(|e| {
         eprintln!("x100: could not read skills for start pack: {e}");
-        x100_skills::builtin_section(always, hidden)
+        x100_skills::builtin_section(&[], hidden)
     })
 }
 
@@ -280,7 +292,7 @@ const RULES_FILE: &str = "AGENTS.md";
 const LEAD_FIRST_SPEC: &str = " You may write a spec file in your checkout and commit it on your \
      branch first, then raise the task that links it; the spec lands on main with that task's merge.";
 
-fn specs_section(
+pub(crate) fn specs_section(
     state: &ProjectState,
     agent: AgentId,
     task: Option<x100_core::id::TaskId>,
@@ -331,9 +343,7 @@ fn head_split(
     let Some(a) = state.agent(agent) else {
         return (String::new(), String::new());
     };
-    let unhandled: Vec<_> = a.inbox.unhandled().collect();
-    let inbox = state.taken_at_a_start(agent, unhandled.clone());
-    let keeps_back = inbox.len() < unhandled.len();
+    let (inbox, task) = for_.starting(state, agent);
     let mut sys = String::new();
     let mut init = String::new();
     if let Some(project) = state.project() {
@@ -344,7 +354,10 @@ fn head_split(
         let lead = state.is_lead(agent);
         let purpose = state.purpose_of(agent, for_.task);
         let place = match state.parent_of(agent) {
-            _ if purpose == RunPurpose::Review => reviews(state, agent),
+            _ if purpose == RunPurpose::Review => {
+                let _ = writeln!(init, "{}", reviews(state, agent));
+                "You are the independent reviewer.".to_owned()
+            }
             _ if lead => "You are the project lead, and you answer to the builder.".to_owned(),
             Some(parent) => format!(
                 "You were started by {} for one piece of its work.",
@@ -353,10 +366,7 @@ fn head_split(
             None => "You are no longer on the project.".to_owned(),
         };
         let specs = state.specs_on();
-        let how = match purpose {
-            RunPurpose::Review => guide::review_guide(specs),
-            RunPurpose::Work | RunPurpose::Lead => guide::guide(lead, specs),
-        };
+        let how = guide::brief(lead, purpose == RunPurpose::Review, specs);
         let _ = write!(sys, "\nHOW YOU WORK:\n{how}");
         let _ = write!(sys, "\nYOUR WORKING DIRECTORY:\n{}\n", for_.workspace);
         if let Some(check) = state
@@ -386,6 +396,9 @@ fn head_split(
             let _ = write!(sys, "\n{skills}");
         }
 
+        if purpose != RunPurpose::Review {
+            sys.push_str("\nUse `load_skill` with x100:activity for recent work and x100:models for delegation options.\n");
+        }
         let _ = writeln!(sys, "\nNAME: {}", a.name);
         let _ = writeln!(sys, "PURPOSE: {}", purpose_word(purpose));
         let _ = writeln!(sys, "Your id: {agent}");
@@ -393,7 +406,7 @@ fn head_split(
         let range = project.settings.effort;
         let _ = writeln!(
             sys,
-            "The project's effort range: {:?} to {:?}.",
+            "Project effort range: {:?} to {:?}.",
             range.min(),
             range.max()
         );
@@ -420,9 +433,7 @@ fn head_split(
                     cmd.command, cmd.port
                 );
             }
-            (None, None) => {
-                init.push_str("PREVIEW: none yet.\n\n");
-            }
+            (None, None) => {}
         }
     }
     match &for_.connection_model {
@@ -445,28 +456,10 @@ fn head_split(
         }
         None => {}
     }
-    init.push_str(
-        "\nUse an explicit `delegate.models` list to choose stronger models for hard \
-         architecture, security, concurrency or merge work. Follow the builder's model \
-         instructions for that work. For example, specify Opus on every subtask if the \
-         builder asks for Opus for every agent. If asked for Opus for agents that \
-         delegate and Sonnet for the rest, put the corresponding model first on each task's \
-         list. Pass the instruction down to each agent you delegate to. Include compatible \
-         entries on other allowed harnesses so the task can fail over.",
-    );
-    let task = for_.task(state, agent).map(|t| t.task.id);
-    if let Some(section) = git.and_then(|git| specs_section(state, agent, task, git)) {
-        init.push_str(&section);
+    if !for_.images.is_empty() {
+        let _ = writeln!(init, "{}", for_.images.trim());
     }
-    if !for_.allowed_models.trim().is_empty() {
-        let _ = write!(
-            init,
-            "\nALLOWED HARNESSES & MODELS (for `models` on `delegate`, the ordered model and \
-             effort pairs a task runs on; leave it out for the daemon to choose):\n{}\n",
-            for_.allowed_models.trim_end()
-        );
-    }
-    if let Some(t) = for_.task(state, agent) {
+    if let Some(t) = task {
         let pending = inbox.iter().filter_map(|id| a.items.get(id));
         let assigned = pending
             .clone()
@@ -491,7 +484,7 @@ fn head_split(
             let _ = writeln!(
                 init,
                 "{}{}",
-                t.task.ask,
+                one_line(&t.task.ask, 480),
                 items::attachments(state, &t.task.attachments)
             );
         }
@@ -501,27 +494,18 @@ fn head_split(
                     .done
                     .map(|d| format!(" ({}% done)", d.value()))
                     .unwrap_or_default();
-                let _ = writeln!(init, "Progress note{done}: {}", pr.note);
+                let _ = writeln!(init, "Progress note{done}: {}", one_line(&pr.note, 360));
             }
             None => init.push_str("No progress note yet.\n"),
-        }
-        let private = keeps_back && state.reflection_of(t.task.id).is_some();
-        if !t.thread.is_empty() && !private {
-            let earlier = items::task_history(state, t, pending);
-            if !earlier.is_empty() {
-                let _ = writeln!(init, "Its thread, latest last:\n{earlier}");
-            }
         }
         if let Some(into) = git.and_then(|g| branches::merge_target(g, state, agent, t.task.id)) {
             let _ = writeln!(
                 init,
-                "Your work on it lands on `{into}` as one commit when accepted. In your working directory, \
-                 `git diff --stat {into}...HEAD` lists what you changed and \
-                 `git diff {into}...HEAD -- <path>` shows one file."
+                "Your work on it lands on `{into}` as one commit when accepted."
             );
         }
     }
-    let current = for_.task(state, agent).map(|t| t.task.id);
+    let current = task.map(|t| t.task.id);
     let reflecting = state
         .open_reflection()
         .filter(|r| {
@@ -531,8 +515,8 @@ fn head_split(
     if let Some(t) = reflecting {
         let _ = write!(
             init,
-            "\nYOUR REFLECTION, BESIDE YOUR OTHER WORK (task {}):\n{}\n",
-            t.task.id, t.task.ask
+            "\nYOUR REFLECTION, BESIDE YOUR OTHER WORK (task {}). Read its task when resuming privately.\n",
+            t.task.id
         );
     }
     let others: Vec<_> = a
@@ -540,10 +524,12 @@ fn head_split(
         .iter()
         .rev()
         .filter(|id| Some(**id) != current && reflecting.is_none_or(|t| **id != t.task.id))
+        .filter(|id| !state.is_lead(agent) || state.task_target(**id) == state.input_target(&inbox))
         .collect();
     if !others.is_empty() {
         init.push_str("\nYOUR OTHER OPEN TASKS (`task` with `read` gives one in full):\n");
-        for t in others.into_iter().filter_map(|t| state.task(*t)) {
+        let omitted = others.len().saturating_sub(6);
+        for t in others.into_iter().take(6).filter_map(|t| state.task(*t)) {
             let note = t.progress.as_ref().map_or("no note".to_owned(), |p| {
                 one_line(&p.note, OTHER_NOTE_CHARS)
             });
@@ -551,9 +537,12 @@ fn head_split(
                 init,
                 "- {}: {}{} ({note})",
                 t.task.id,
-                t.task.title,
+                one_line(&t.task.title, 100),
                 marked(t)
             );
+        }
+        if omitted > 0 {
+            let _ = writeln!(init, "{omitted} more open tasks. Use task search.");
         }
     }
     let queue = state.queue_words(agent);
@@ -562,16 +551,12 @@ fn head_split(
             "\nYOUR QUEUE (tasks given to you that start, in this order, after the one you are on; \
              nothing to do on them yet, and no reason to report on them):\n",
         );
-        for line in queue {
-            let _ = writeln!(init, "- {line}");
+        for line in queue.iter().take(3) {
+            let _ = writeln!(init, "- {}", one_line(line, 150));
         }
-    }
-    let recent = recent_tasks(state, agent);
-    if !recent.is_empty() {
-        init.push_str(
-            "\nYOUR RECENT TASKS, LATEST LAST (what you reported, and your last note):\n",
-        );
-        init.push_str(&recent);
+        if queue.len() > 3 {
+            let _ = writeln!(init, "{} more queued.", queue.len() - 3);
+        }
     }
     if state.project().is_some_and(|p| p.lead == agent) {
         let target = state.input_target(&inbox);
@@ -581,18 +566,10 @@ fn head_split(
                 let _ = write!(init, "\nYOUR CHAT WITH THE BUILDER, LATEST LAST:\n{chat}");
             }
         }
-        let epics = epics(state);
-        if !epics.is_empty() {
-            let _ = write!(
-                init,
-                "\nTHE EPICS AT THE TOP OF THE TASK TREE, LATEST LAST (new work for one of them goes \
-                 under it):\n{epics}"
-            );
-        }
     }
     let business = open_business(state, agent);
     if !business.is_empty() {
-        let _ = write!(init, "\nOPEN BUSINESS:\n{business}");
+        let _ = write!(init, "\nOPEN BUSINESS:\n{}", brief_list(&business));
     }
     let _ = write!(
         init,
@@ -732,7 +709,7 @@ fn recent_tasks(state: &ProjectState, agent: AgentId) -> String {
             out,
             "- {} \"{}\"{}, {}, {outcome}. Report: {}",
             t.task.id,
-            t.task.title,
+            one_line(&t.task.title, 100),
             marked(t),
             TaskStatus::of(state, t).name(),
             report.summary
@@ -830,7 +807,7 @@ fn chat(
                 Route::LeadToBuilder => "You",
                 _ => return None,
             };
-            let mut body: String = m.message.body.chars().take(CHAT_CHARS).collect();
+            let mut body = cut(&m.message.body, 400).to_owned();
             if body.len() < m.message.body.len() {
                 body.push('…');
             }
@@ -879,7 +856,12 @@ fn open_business(state: &ProjectState, agent: AgentId) -> String {
             }
             ProjectJob::Routine(_) => continue,
         };
-        let _ = writeln!(b, "- Job {} {what}, next at {due}", j.job.id);
+        let _ = writeln!(
+            b,
+            "- Job {} {}, next at {due}",
+            j.job.id,
+            one_line(&what, 160)
+        );
     }
     for t in state.tasks() {
         let Some(asg) = t.state.assignment() else {
@@ -908,7 +890,7 @@ fn open_business(state: &ProjectState, agent: AgentId) -> String {
             TaskStatus::of(state, t).name()
         );
         if let Some(note) = t.handed_notes.get(&agent) {
-            let _ = writeln!(b, "  Your note on it: {}", note.note);
+            let _ = writeln!(b, "  Your note on it: {}", one_line(&note.note, 160));
         }
         if let TaskState::InReview(a, r, x100_core::task::ReviewState::Requested) = &t.state
             && a.delegator == me
@@ -918,7 +900,7 @@ fn open_business(state: &ProjectState, agent: AgentId) -> String {
                 b,
                 "  Reported failed: {}. Its Review run decides: send it back, discard it, or \
                  accept it as failed, and you hear the verdict.",
-                items::failure(f)
+                one_line(&items::failure(f), 160)
             );
         }
     }
@@ -927,7 +909,8 @@ fn open_business(state: &ProjectState, agent: AgentId) -> String {
         let _ = writeln!(
             b,
             "- Message {} awaits a reply: {}",
-            m.message.id, m.message.body
+            m.message.id,
+            one_line(&m.message.body, 160)
         );
     }
     for h in state.held_actions().filter(|h| h.action.agent == agent) {
@@ -935,10 +918,23 @@ fn open_business(state: &ProjectState, agent: AgentId) -> String {
         let _ = writeln!(
             b,
             "- Action {} is held for the builder's decision: {why}",
-            h.action.id
+            h.action.id,
+            why = one_line(why, 160)
         );
     }
     b
+}
+
+fn brief_list(text: &str) -> String {
+    let lines = text.lines().count();
+    if lines <= 10 {
+        return text.to_owned();
+    }
+    format!(
+        "{}\n… {} more. Load x100:activity for details.\n",
+        text.lines().take(10).collect::<Vec<_>>().join("\n"),
+        lines - 10
+    )
 }
 
 fn one_line(s: &str, max: usize) -> String {

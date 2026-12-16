@@ -5,6 +5,23 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Shorter agent inputs and desktop legibility (2026-12-16).** Run traces separate the system
+  prompt, initial context and current input. Agents can load workflow, model, spec and activity
+  references on demand. In the same scripted delivery-note project, system instructions plus
+  initial context went from 22,036 to 3,414 characters for the Lead, 16,610 to 3,327 for the
+  writer and 7,832 to 2,963 for review. Each brief or report appeared once in its delivery.
+  These counts exclude provider wrappers and tool definitions. The installed Codex CLI with
+  a local test provider received a builder message and a task comment during shell work, each
+  once in the original turn. No live model or provider cache hit rate was tested.
+  Desktop starts and resets at 110% and keeps a saved zoom. The OpenAI mark has no tile,
+  controls are larger and muted text is brighter. Inspected the Linux picker under Xvfb.
+  On Linux under WSL2 the locked workspace build, formatting, documentation tests and workspace
+  Clippy with warnings denied passed. The workspace run passed 2,503 tests and failed four.
+  After updating reviewer fixtures and the expected file summary, all 588 tests in the affected
+  suites passed, including the four failures and two new tests. No prerequisites were skipped.
+  The full suite was not rerun after those changes. This revision was not built on Windows or
+  verified on macOS.
+
 - **Agent inputs and worker panes (2026-12-15).** The Lead, a worker and a reviewer each received
   one copy of their incoming brief or report in a scripted desktop project. The previous build
   gave each three. Together their initial context and first deliveries went from 7,125 to 5,723

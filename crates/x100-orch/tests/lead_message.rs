@@ -485,7 +485,7 @@ async fn whole_words_before_a_failure_are_a_message_and_the_redo_is_shown_them()
     w.settle().await;
     assert_eq!(bodies(&w), ["Blue it is.", "And the footer is blue too."]);
     let redo = *w.starts().last().unwrap();
-    let pack = w.start_pack(redo).expect("the redo has a start pack");
+    let pack = w.initial_context(redo).expect("the redo has a start pack");
     assert!(pack.contains("You: Blue it is."), "{pack}");
     w.finish().await;
 }

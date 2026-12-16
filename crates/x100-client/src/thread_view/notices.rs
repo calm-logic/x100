@@ -18,7 +18,7 @@ fn notice(item: &Item) -> Option<Notice> {
             words: title.clone(),
         }),
         Item::Pack(_, chars) => Some(Notice {
-            brief: "start pack".into(),
+            brief: "system prompt".into(),
             words: pack_words(*chars),
         }),
         Item::Separator(at, what) => {

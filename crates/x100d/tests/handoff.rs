@@ -24,6 +24,7 @@ fn finished_after_takeover(word: &str) -> String {
 when = {{ start_pack_contains = "You take over", input_contains = "A task for you: SCENARIO {word}" }}
 repeat = true
 steps = [
+  {{ call = {{ load_skill = {{ name = "x100:activity" }} }} }},
   {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "{word} finished after the takeover.", coverage = [{{ spec = "specs/request.md#request", requirement = "Hand work between connections", met = true, how = "The work described by the task reached the reported state." }}] }} }} }},
 ]
 "#
@@ -35,6 +36,7 @@ const HELPED: &str = r#"
 when = { start_pack_contains = "You take over", input_contains = "Helped." }
 repeat = true
 steps = [
+  { call = { load_skill = { name = "x100:activity" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "KILL finished after the takeover.", coverage = [{ spec = "specs/request.md#request", requirement = "Hand work between connections", met = true, how = "The work described by the task reached the reported state." }] } } },
 ]
 "#;
@@ -157,13 +159,7 @@ async fn a_killed_connection_is_taken_over_by_the_other_provider_which_finishes_
     );
 
     let pack = rig.start_pack(new.lease).await;
-    let calls = pack
-        .split("DAEMON TOOL CALLS IN THIS TASK")
-        .nth(1)
-        .expect("the calls are listed");
-    for name in ["- delegate ", "- ask ", "- schedule ", "- task "] {
-        assert!(calls.contains(name), "{name} in\n{pack}");
-    }
+    assert!(!pack.contains("DAEMON TOOL CALLS IN THIS TASK"));
     assert!(pack.contains("KILL-NOTE"), "{pack}");
     assert!(
         pack.contains(&format!(
@@ -205,6 +201,20 @@ async fn a_killed_connection_is_taken_over_by_the_other_provider_which_finishes_
         seen.ends_with(&[first, new.lease]),
         "one record, the first connection's entries and then the second's: {seen:?}"
     );
+    let calls = transcript
+        .iter()
+        .find_map(|e| match &e.body {
+            Item::ToolResult {
+                output,
+                is_error: false,
+                ..
+            } if output.contains("Recent actions in this task") => Some(output),
+            _ => None,
+        })
+        .expect("a takeover can look up the calls");
+    for name in ["- delegate ", "- ask ", "- schedule ", "- task "] {
+        assert!(calls.contains(name), "{name} in\n{calls}");
+    }
     assert!(transcript.iter().any(|e| {
         e.lease == Some(new.lease)
             && matches!(

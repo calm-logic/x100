@@ -137,7 +137,7 @@ Researched against `agy 1.5.14` and verified against `agy 1.5.26`, the tested ve
   as JSON-RPC 2.0 lines on stdin and stdout.
 - **Handshake.** `initialize` (`protocolVersion: 1`, returns `agentInfo.version`), `authenticate`
   (`methodId: "gemini-api-key"`, API-key harness only), `session/new` (with `cwd`, `mcpServers`, and
-  `_meta.antigravity.systemPrompt.append` for the start pack) or `session/resume` (with `sessionId`), then
+  `_meta.antigravity.systemPrompt.append` for the stable instructions) or `session/resume` (with `sessionId`), then
   `session/set_config_option` for `model` and `thought_level` (`low`, `medium`, `high`, or `xhigh` when the
   model offers it; `Max` clamps to `high` on models that do not list `xhigh`).
 - **Stream.** `session/update` notifications carry `agent_message_chunk` (text), `tool_call`, `tool_call_update`
@@ -261,8 +261,8 @@ second turn that kept context, compacted on `/compact`, and stopped with nothing
   --append-system-prompt-file PACK --permission-mode bypassPermissions "first prompt"`, with a clean
   environment and `DISABLE_AUTOUPDATER`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=75`,
   `CLAUDE_CODE_MAX_RETRIES=1`, `CLAUDE_CODE_DISABLE_CLAUDE_MDS`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY`. `--bare`
-  cannot be used: it reads no subscription login. The start pack goes in the appended system prompt (41 KB
-  arrived whole), not in a paste, which Claude treats as possibly untrusted.
+  cannot be used: it reads no subscription login. The stable instructions go in the appended system prompt
+  (41 KB arrived whole in the original test). The first turn labels changing context separately from current input.
 - **First-run screens** are avoided by seeding `.claude.json` in the config directory with
   `hasCompletedOnboarding`, a theme, and `hasTrustDialogAccepted` for the worktree. `settings` needs
   `skipDangerousModePermissionPrompt`.

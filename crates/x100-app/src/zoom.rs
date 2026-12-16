@@ -6,6 +6,7 @@ use gpui::{App, Global, KeyBinding, Pixels, Window, actions};
 actions!(zoom, [ZoomIn, ZoomOut, ZoomReset]);
 
 pub const LEVELS: [f32; 11] = [0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
+const DEFAULT: f32 = 1.1;
 const REM: f32 = 16.;
 
 #[cfg(target_os = "macos")]
@@ -14,7 +15,7 @@ const KEYS: [&str; 5] = ["cmd-=", "cmd-+", "cmd-shift-=", "cmd--", "cmd-0"];
 const KEYS: [&str; 5] = ["ctrl-=", "ctrl-+", "ctrl-shift-=", "ctrl--", "ctrl-0"];
 
 thread_local! {
-    static LEVEL: Cell<f32> = const { Cell::new(1.0) };
+    static LEVEL: Cell<f32> = const { Cell::new(DEFAULT) };
 }
 
 pub fn px(value: f32) -> Pixels {
@@ -47,7 +48,8 @@ impl Zoom {
             .as_ref()
             .and_then(|f| std::fs::read_to_string(f).ok())
             .and_then(|s| s.trim().parse::<f32>().ok())
-            .map_or(1.0, nearest)
+            .filter(|level| level.is_finite())
+            .map_or(DEFAULT, nearest)
     }
 
     fn save(&self, level: f32) {
@@ -66,7 +68,7 @@ fn nearest(level: f32) -> f32 {
     LEVELS
         .into_iter()
         .min_by(|a, b| (a - level).abs().total_cmp(&(b - level).abs()))
-        .unwrap_or(1.0)
+        .unwrap_or(DEFAULT)
 }
 
 pub fn init(cx: &mut App) {
@@ -81,7 +83,7 @@ pub fn init(cx: &mut App) {
     ]);
     cx.on_action(|_: &ZoomIn, cx| step(cx, 1));
     cx.on_action(|_: &ZoomOut, cx| step(cx, -1));
-    cx.on_action(|_: &ZoomReset, cx| set(cx, 1.0));
+    cx.on_action(|_: &ZoomReset, cx| set(cx, DEFAULT));
 }
 
 pub fn remember(cx: &mut App, zoom: Zoom) {
@@ -91,10 +93,8 @@ pub fn remember(cx: &mut App, zoom: Zoom) {
 }
 
 fn step(cx: &mut App, by: isize) {
-    let at = LEVELS
-        .iter()
-        .position(|l| *l == nearest(level()))
-        .unwrap_or(5);
+    let current = level();
+    let at = LEVELS.iter().position(|l| *l == current).unwrap();
     let next = at.saturating_add_signed(by).min(LEVELS.len() - 1);
     set(cx, LEVELS[next]);
 }
@@ -126,6 +126,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("x100").join("zoom");
         let zoom = Zoom::at(file.clone());
+        assert_eq!(zoom.saved(), 1.1);
+        zoom.save(1.0);
         assert_eq!(zoom.saved(), 1.0);
         zoom.save(1.5);
         assert_eq!(zoom.saved(), 1.5);
@@ -133,7 +135,9 @@ mod tests {
         assert_eq!(zoom.saved(), 2.0);
         std::fs::write(&file, "0.1\n").unwrap();
         assert_eq!(zoom.saved(), 0.5);
+        std::fs::write(&file, "NaN").unwrap();
+        assert_eq!(zoom.saved(), 1.1);
         std::fs::write(&file, "not a number\n").unwrap();
-        assert_eq!(zoom.saved(), 1.0);
+        assert_eq!(zoom.saved(), 1.1);
     }
 }

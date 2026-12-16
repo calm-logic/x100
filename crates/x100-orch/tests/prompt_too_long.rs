@@ -209,6 +209,11 @@ async fn with_no_wider_model_each_connection_gets_less_and_the_third_refusal_hol
     listed_held(&w, 3, last);
 
     let dev = s.agents().find(|a| a.name == "Dev").unwrap().id;
+    let prompts: Vec<_> = ds
+        .iter()
+        .map(|d| w.system_prompt(d.lease).unwrap())
+        .collect();
+    assert!(prompts.windows(2).all(|p| p[0] == p[1]));
     let packs: Vec<usize> = w
         .store
         .threads
@@ -217,7 +222,7 @@ async fn with_no_wider_model_each_connection_gets_less_and_the_third_refusal_hol
         .into_iter()
         .filter_map(|(_, e)| match e.body {
             ItemBody::Input {
-                kind: InputKind::StartPack,
+                kind: InputKind::InitialContext,
                 text,
                 ..
             } => Some(text.len()),

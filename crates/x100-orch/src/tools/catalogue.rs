@@ -326,7 +326,7 @@ impl Tool {
                  return the task, agent and run ids. Name the agent for its work with `name` (not \
                  Lead). Set `image_generation` to true for original images to require a Codex login. \
                  Effort clamps into the project's range; `priority` orders queued work; \
-                 `models` lists ordered model/effort pairs from ALLOWED HARNESSES & MODELS (or \
+                 `models` lists ordered model/effort pairs from `load_skill` (name `x100:models`) (or \
                  leave it out for the tier below yours). Link spec headings as `path#anchor` with \
                  `specs` while specs are on. Set `parent` when holding multiple tasks, or hand on \
                  a whole held task with `task: { held }` or `raised` instead of opening a single \
@@ -483,10 +483,10 @@ impl Tool {
                  the builder can open it. Returns the address."
             }
             Tool::LoadSkill => {
-                "Load a skill by name and read its instructions. Your start pack \
-                 lists the skills you can load, each with when to use it; load one when the work \
-                 in front of you is what it describes. Returns the skill's SKILL.md and any \
-                 read-only asset path."
+                "Read a listed skill and its asset path, or a reference by name: x100:workflow for \
+                 role instructions, x100:specs for project headings when enabled. Outside reviews, \
+                 x100:models lists current allowed models, efforts and harness ids for delegation, \
+                 and x100:activity shows recent tasks, discussion and actions."
             }
             Tool::StartProcess => {
                 "Start a long-running command, such as a dev server, in your sandbox, run by \

@@ -360,16 +360,15 @@ impl Render for ModelPicker {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .when(!can_fix, |d| d.opacity(0.45))
                     .when(can_fix, |d| {
                         d.cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| this.toggle_fix_subagents(cx)))
                     })
                     .tooltip(move |_, cx| cx.new(|_| crate::widgets::HoverTip(tip.into())).into())
-                    .child(crate::settings::ui::checkbox(
-                        "model-fix-subagents-box",
-                        fixed,
-                    ))
+                    .child(
+                        crate::settings::ui::checkbox("model-fix-subagents-box", fixed)
+                            .when(!can_fix, |d| d.opacity(0.45)),
+                    )
                     .child(
                         div()
                             .text_size(px(theme::SMALL))

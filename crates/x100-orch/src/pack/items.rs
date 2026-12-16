@@ -134,29 +134,29 @@ fn conversation_context(
     if !delivered && opening.is_none() {
         let _ = write!(text, ": {}", thread.title);
     }
-    text.push_str(". Answer this thread only. Tasks are shared across all conversations. Check existing work before raising or delegating a task.");
-    if let Some(root) = opening {
-        let _ = write!(
-            text,
-            "\nOpening note: {}",
-            super::cut(&root.message.body, super::CHAT_CHARS)
-        );
-    }
-    for task in state
-        .opened_tasks()
-        .iter()
-        .rev()
-        .filter(|t| !t.state.is_finished() && state.reflection_of(t.task.id).is_none())
-        .take(12)
-    {
-        let _ = write!(
-            text,
-            "\nOpen project task {}: {}",
-            task.task.id,
-            super::cut(&task.task.title, 120)
-        );
-    }
+    text.push_str(". Answer this thread only. Tasks are shared across all conversations.");
     if target != state.agent_thread(agent).into() {
+        if let Some(root) = opening {
+            let _ = write!(
+                text,
+                "\nOpening note: {}",
+                super::one_line(&root.message.body, 320)
+            );
+        }
+        for task in state
+            .opened_tasks()
+            .iter()
+            .rev()
+            .filter(|t| !t.state.is_finished() && state.reflection_of(t.task.id).is_none())
+            .take(4)
+        {
+            let _ = write!(
+                text,
+                "\nOpen project task {}: {}",
+                task.task.id,
+                super::one_line(&task.task.title, 90)
+            );
+        }
         let recent = super::chat(state, target, lead);
         if !recent.is_empty() {
             text.push_str("\nEarlier messages in this conversation, latest last:\n");
@@ -794,7 +794,10 @@ fn comment_text(state: &ProjectState, on: &Target, id: CommentId) -> String {
     }
     let earlier = thread_lines(state, thread[..at].iter().rev().take(THREAD_BEFORE).rev());
     if !earlier.is_empty() {
-        text.push_str(&format!("\nEarlier in its thread:\n{earlier}"));
+        text.push_str(&format!(
+            "\nEarlier in its thread:\n{}",
+            super::one_line(&earlier, 320)
+        ));
     }
     let finished = matches!(on, Target::Task(t)
         if state.task(*t).is_some_and(|r| r.state.is_finished()));
@@ -856,7 +859,10 @@ fn line_comment_text(
     text.push_str(&format!("\n{}:\n{}\n{}", line.file, line.around, c.body));
     let earlier = thread_lines(state, before.iter().rev().take(THREAD_BEFORE).rev());
     if !earlier.is_empty() {
-        text.push_str(&format!("\nEarlier in its thread:\n{earlier}"));
+        text.push_str(&format!(
+            "\nEarlier in its thread:\n{}",
+            super::one_line(&earlier, 320)
+        ));
     }
     text.push_str(
         "\nAnswer in its thread with `comment` and `in_reply_to`. The merge stays held while the \
@@ -868,44 +874,12 @@ fn line_comment_text(
 }
 
 pub(super) const QUOTE_BYTES: usize = 1200;
-const THREAD_BEFORE: usize = 6;
+const THREAD_BEFORE: usize = 1;
 
-pub(super) fn task_history<'a>(
-    state: &ProjectState,
-    task: &TaskRecord,
-    pending: impl Iterator<Item = &'a InboxItem>,
-) -> String {
-    let thread = &task.thread[task.thread.len().saturating_sub(super::THREAD)..];
-    let mut covered = vec![false; thread.len()];
-    for item in pending {
-        match item {
-            InboxItem::Report { task: id }
-                if *id == task.task.id && task.state.report().is_some() =>
-            {
-                if let Some(i) = thread
-                    .iter()
-                    .rposition(|e| matches!(e.said, Said::Report { .. }))
-                {
-                    covered[i] = true;
-                }
-            }
-            InboxItem::Comment { comment, .. } => {
-                if let Some(i) = thread
-                    .iter()
-                    .position(|e| e.comment().is_some_and(|c| c.id == *comment))
-                {
-                    covered[i.saturating_sub(THREAD_BEFORE)..=i].fill(true);
-                }
-            }
-            _ => {}
-        }
-    }
+pub(super) fn task_history(state: &ProjectState, task: &TaskRecord) -> String {
     thread_lines(
         state,
-        thread
-            .iter()
-            .zip(covered)
-            .filter_map(|(entry, skip)| (!skip).then_some(entry)),
+        task.thread[task.thread.len().saturating_sub(super::THREAD)..].iter(),
     )
 }
 
@@ -1103,9 +1077,11 @@ fn since_review(state: &ProjectState, reader: AgentId, t: &x100_core::fold::Task
         .iter()
         .filter(|e| from.is_none_or(|f| e.seq > f))
         .filter_map(|e| match &e.said {
-            Said::Comment(c) if c.by != Party::Agent(reader) => {
-                Some(format!("- {}: {}", party(state, c.by), c.body.trim()))
-            }
+            Said::Comment(c) if c.by != Party::Agent(reader) => Some(format!(
+                "- {}: {}",
+                party(state, c.by),
+                super::one_line(&c.body, 180)
+            )),
             Said::Check(run) if !run.outcome.passed() => {
                 Some(format!("- The check `{}` failed.", run.of.command))
             }
@@ -1115,7 +1091,10 @@ fn since_review(state: &ProjectState, reader: AgentId, t: &x100_core::fold::Task
     if lines.is_empty() {
         return String::new();
     }
-    format!("\nNew on its thread:\n{}", lines.join("\n"))
+    format!(
+        "\nNew on its thread:\n{}",
+        lines[lines.len().saturating_sub(3)..].join("\n")
+    )
 }
 
 fn merge_request(change: Option<&x100_core::review::ChangeSummary>) -> String {
@@ -1135,7 +1114,7 @@ fn merge_request(change: Option<&x100_core::review::ChangeSummary>) -> String {
         c.added,
         c.removed
     );
-    for f in &c.files {
+    for f in c.files.iter().take(5) {
         out.push_str(&format!(
             "\n  {} {} {}",
             f.path,
@@ -1143,16 +1122,19 @@ fn merge_request(change: Option<&x100_core::review::ChangeSummary>) -> String {
             counts(f.added, f.removed)
         ));
     }
-    let (files, added, removed) = c.left_out();
+    let (mut files, mut added, mut removed) = c.left_out();
+    for f in c.files.iter().skip(5) {
+        files += 1;
+        added += f.added.unwrap_or_default();
+        removed += f.removed.unwrap_or_default();
+    }
     if files > 0 {
         out.push_str(&format!(
             "\n  and {files} more file{}, +{added} -{removed}, not listed.",
             if files == 1 { "" } else { "s" }
         ));
     }
-    out.push_str(&format!(
-        "\nRead it with `read_merge_request`, or in your sandbox with `git diff {base} {commit}`."
-    ));
+    out.push_str("\nRead it with `read_merge_request`.");
     out
 }
 

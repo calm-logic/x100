@@ -266,10 +266,10 @@ Each item is tagged:
   run's model, effort and state. Projects can be archived
   (hidden into a collapsible Archived section at the bottom of the sidebar, with one-click Restore) or permanently
   deleted from project Settings. The website's demo shows one project only because it is scripted.
-- **v1 (owner, 2026-12-08)** Ctrl+= or Ctrl++ zooms the app in, Ctrl+- zooms out and Ctrl+0 goes back to
-  100% (Cmd on macOS). Zoom steps from 50% to 200% and scales text and layout together. The app remembers it
-  for the user on this machine, in the platform's local config folder. A thread's run boundary lines wrap
-  their words inside the column at any zoom, with a short rule kept on each side.
+- **v1 (owner, 2026-12-16)** The desktop opens at 110% unless the builder has saved another zoom.
+  Ctrl+= or Ctrl++ zooms in, Ctrl+- zooms out and Ctrl+0 restores 110% (Cmd on macOS). Zoom steps
+  from 50% to 200% and scales text and layout together. The app remembers the choice on this machine.
+  Secondary labels and placeholders use brighter greys. The sidebar and closed panel icons are larger.
 - **v1** When the window is too narrow for the desktop split at the current zoom, Projects, Lead and Tabs
   switch between full-width panes. Lead carries its status orb there. Fold the current question or
   approval to make room for earlier messages. The keyboard shortcuts for closing and changing tabs
@@ -305,7 +305,8 @@ Each item is tagged:
 - **v1** A model and effort picker sits to the left of the Send button, defaulting to Auto. Press Escape or click
   the button again to return to the draft. The three panes list the project's enabled harnesses and the models discovered
   at runtime from the installed agent CLIs (cached on disk and refreshed on rescan or binary update).
-  The picker shows the original colour logos for Claude, Codex and Antigravity on the left,
+  The picker and composer show the white OpenAI mark on a transparent background for Codex.
+  Claude and Antigravity keep their original colours. The picker has the providers on the left,
   searchable model choices for the chosen provider in the center, and that model's supported effort levels on the
   right. A model or effort picked and sent with a message becomes the project's pick for the project lead, kept by the
   daemon with the project, not by the app: the project lead runs on it for every later turn (follow-up reports, comments
@@ -541,16 +542,16 @@ This is in the desktop app. Nothing here changes the repository.
   or a subagent opening its run. The newest group of a run that is still working stays as it was left and its
   line counts on as rows arrive. **(owner, 2026-12-11)** Only three things stand outside every group: a
   message (the agent's or the builder's words, a question's text, a report or a comment included), a need card,
-  and a held action until it is settled. Everything else is inside: dividers of every kind (a start pack, a new
+  and a held action until it is settled. Everything else is inside: dividers of every kind (a system prompt, a new
   connection, a woken or resumed run, a handoff), inputs, warnings, errors and failed turns, work, x100's own
   notices, delegations and subagents. So two groups never touch. Warning, error and failed-turn text is shown
   without the terminal's colour codes. A lone row between two messages stays a row. A group opens on its own when it forms around a row the reader had open,
   or when two groups merge and either was open; once the reader closes it, it stays closed.
 - **v1 (owner, 2026-12-15)** In the app's threads, the lead's chat included, a divider is a small block at the
-  left with no rules beside it. The notices of how a run starts (its reason and time, its start pack, a
+  left with no rules beside it. The notices of how a run starts (its reason and time, its system prompt, a
   connection, a change of model) that follow one another join into one line in the order they came, such as
-  "Woken by its inbox · 15 Dec 22:13:36 · start pack · first connection on gpt-6.3-astra". A click opens the
-  line on each notice's full words, the start pack's size included. Closed, the line is cut with an ellipsis
+  "Woken by its inbox · 15 Dec 22:13:36 · system prompt · first connection on gpt-6.3-astra". A click opens the
+  line on each notice's full words, the size of the system prompt included. Closed, the line is cut with an ellipsis
   where the column is narrow or zoomed. Open, every notice wraps. A run never shares a line with another run,
   and any other row between two notices keeps them apart: warnings, errors, failed and interrupted turns,
   compactions and capture gaps stay blocks of their own. A lone notice shows its full words. A line counts as
@@ -600,8 +601,10 @@ This is in the desktop app. Nothing here changes the repository.
   Every client shows a wait as "Waiting on inbox", with its deadline. A waiting agent spends nothing.
 - **v1 (builder, 2026-11-28)** On Claude Code and Codex an agent keeps its session while it waits: what reaches
   it answers its `wait` inside the same turn, with no new turn, start pack or branch update. While Codex works,
-  x100 sends a comment from the builder or supervisor on the running task straight into the turn, even during
-  a shell command. This works with a login or an API key. Claude Code gets the steer on its next x100 tool
+  x100 sends direct builder messages and comments from the builder or supervisor on the running task
+  straight into the turn, even during a shell command. A message to the lead in a different conversation
+  waits for its own turn. A private reflection stays separate. Both Codex logins and API keys support this.
+  Claude Code gets the steer on its next x100 tool
   result. If Codex refuses a steer, x100 can give it on the next x100 tool result, including a held wait. Steering
   leaves the command, its worktree and any permission request alone. A stop ends the running turn.
   **proposed** A wait that has heard nothing for four minutes says so and is called again.
@@ -630,8 +633,8 @@ This is in the desktop app. Nothing here changes the repository.
   report. The project lead may write or change a spec file in its own checkout and commit it on its branch before
   it raises the task that links it; the spec lands on main with that task's merge. There is no spec tool.
 - **v1** A project with no spec file yet needs none to start: while the spec folder on main and on the project
-  lead's committed branch holds no Markdown file with a heading, a top-level task needs no link, and the start pack
-  says so in one line instead of listing the specs. Once a spec file exists, every top-level task links a heading.
+  lead's committed branch holds no Markdown file with a heading, a top-level task needs no link.
+  An agent can load `x100:specs` for the current rule and heading links. Once a spec file exists, every top-level task links a heading.
   **(Owner, 2026-12-09.)**
 - **v1** Specs say what the project is and must do: its business goals, product capabilities and architecture,
   never a single task or the act of importing or setting up the project. Tasks carry open work, build status and
@@ -1212,8 +1215,10 @@ say whether its teams climb better than a lone agent or a team that never change
     twice.
   - After three refusals in a row, the agent is held as for any three connection failures; its task stays with it.
   - The first turn carries the builder's message, a worker's assignment or a reviewer's report
-    once. The start pack gives the background. An agent picking up work later still gets its brief,
-    progress and recent discussion.
+    once. The trace separates the stable system prompt, initial context and current input. A wake gives
+    the agent a short summary of the task, progress and outstanding work. It can read the full task and
+    discussion with `task` and `thread`. The longer role guide, specs, recent activity and delegation options
+    are available through `load_skill`. The full model list, examples and transcript stay out of the prompt.
   - A turn's inbox items take at most a quarter of the model's window, and never more than 60,000
     characters. What does not fit waits, unhandled, for the agent's next turn, which is told how many wait.
 - **v1** x100 keeps every connection's context under half its window. Before an agent's next turn, a connection past
@@ -1399,7 +1404,7 @@ say whether its teams climb better than a lone agent or a team that never change
   default. Agents load skills by name with `load_skill`, and each load records the resolved origin and commit
   revision. Per-agent notes, scratchpads and memory compaction are removed (clean slate).
 - **v1 (owner, 2026-12-06; K2-A)** Built-in skills ship with x100 and are seeded into the machine library on daemon
-  startup: `executive-summary` (always loaded for the project lead) and on-demand skills (`build-and-verify`,
+  startup. The project lead can load `executive-summary` on demand, alongside the other skills (`build-and-verify`,
   `design`, `brand-kit` with read-only starter templates, `brand-voice`, and the two orchestration skills below).
   Seeding adds missing built-ins, refreshes
   unedited built-ins when shipped text changes, and leaves any builder-edited built-in untouched.

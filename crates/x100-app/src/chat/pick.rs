@@ -155,7 +155,7 @@ fn entry_row(
 }
 
 impl Render for Picker {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let granted = self.granted(cx);
         let parent = self.dir.parent().map(Path::to_path_buf);
         let listing = match &self.entries {
@@ -191,7 +191,7 @@ impl Render for Picker {
         div()
             .id("picker")
             .debug_selector(|| "picker".into())
-            .max_h(px(360.))
+            .max_h(px(360.).min(window.viewport_size().height * 0.4))
             .overflow_y_scroll()
             .flex()
             .flex_col()

@@ -348,7 +348,10 @@ fn assert_run_fills_the_view(vcx: &mut VisualTestContext) {
     let input = bounds(vcx, "thread-input").expect("the worker draft");
     let actions = bounds(vcx, "thread-actions").expect("the worker composer actions");
     let panel = bounds(vcx, "main-panel").expect("the main panel");
-    assert!(head.size.height < gpui::px(40.), "one line: {head:?}");
+    assert!(
+        head.size.height < x100_app::zoom::px(40.),
+        "one line: {head:?}"
+    );
     assert_eq!(
         (head.left(), head.size.width),
         (panel.left(), panel.size.width),

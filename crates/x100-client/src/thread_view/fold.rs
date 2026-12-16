@@ -143,7 +143,7 @@ impl Tally {
                     self.add(&row.item, live);
                 }
             }
-            Item::Pack(..) => self.count("a start pack", "{n} start packs"),
+            Item::Pack(..) => self.count("a system prompt", "{n} system prompts"),
             Item::Separator(_, Separator::ConnectionStarted { .. }) => {
                 self.count("a new connection", "{n} new connections")
             }

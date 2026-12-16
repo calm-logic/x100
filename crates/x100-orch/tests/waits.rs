@@ -323,10 +323,15 @@ steps = [
         },
         "the takeover is the same run's next lease generation"
     );
-    let pack = w.start_pack(leases[1]).expect("a start pack");
+    let pack = w.initial_context(leases[1]).expect("a start pack");
     assert!(pack.contains("Waiting for the morning check."), "{pack}");
     assert!(pack.contains("which failed"), "{pack}");
-    assert!(pack.contains("DAEMON TOOL CALLS IN THIS TASK"), "{pack}");
+    assert!(!pack.contains("DAEMON TOOL CALLS IN THIS TASK"), "{pack}");
+    assert!(
+        w.system_prompt(leases[1])
+            .unwrap()
+            .contains("x100:activity")
+    );
     assert!(matches!(s.task(brief).unwrap().state, TaskState::Done(..)));
     w.finish().await;
 }

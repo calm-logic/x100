@@ -3,7 +3,8 @@ use x100_core::event::Seq;
 use x100_core::fold::ProjectState;
 use x100_core::run::{Lease, LeaseStart};
 use x100_core::thread::{
-    ActionBlock, Block, Partial, Stamp, Step, Subagent, ThreadInfo, ThreadKey, Tool, TurnEnd, View,
+    ActionBlock, Block, InputKind, Partial, Stamp, Step, Subagent, ThreadInfo, ThreadKey, Tool,
+    TurnEnd, View,
 };
 use x100_core::time::Timestamp;
 use x100_proto::FileFrom;
@@ -38,6 +39,7 @@ pub struct Shown {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Item {
     Input {
+        kind: InputKind,
         at: Timestamp,
         text: String,
     },
@@ -183,8 +185,16 @@ impl Item {
     }
 }
 
+pub fn input_words(kind: InputKind, text: &str) -> String {
+    match kind {
+        InputKind::InitialContext => "Initial context".to_owned(),
+        InputKind::Steer => format!("Steering · {}", first_line(text)),
+        _ => format!("Input · {}", first_line(text)),
+    }
+}
+
 pub fn pack_words(chars: usize) -> String {
-    format!("Started from a start pack of {chars} characters")
+    format!("System prompt · {chars} characters")
 }
 
 pub fn plain(text: &str) -> String {
@@ -617,10 +627,11 @@ pub fn items(view: &View) -> Vec<Shown> {
                 key: format!("pack:{index}:{}", at.at.as_millis()),
                 item: Item::Pack(at.at, text.chars().count()),
             }),
-            Block::Input(at, _, text, _) => out.push(Shown {
+            Block::Input(at, kind, text, _) => out.push(Shown {
                 after,
                 key: format!("input:{}:{}", at.at.as_millis(), out.len()),
                 item: Item::Input {
+                    kind: *kind,
                     at: at.at,
                     text: text.clone(),
                 },

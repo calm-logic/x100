@@ -8,13 +8,14 @@ use x100_core::fold::{ProjectPart, ProjectState};
 use x100_core::id::ProjectId;
 use x100_core::message::ChatTarget;
 
+use crate::chat::icons;
 use crate::select;
 use crate::session::{Session, SessionEvent};
 use crate::status::Status;
 use crate::{theme, widgets, words};
 
 fn settings_icon() -> impl IntoElement {
-    div().flex_none().size(px(16.)).child(
+    div().flex_none().size(px(20.)).child(
         canvas(
             |_, _, _| (),
             |bounds: Bounds<Pixels>, (), window, _| {
@@ -22,7 +23,7 @@ fn settings_icon() -> impl IntoElement {
                 let cx = f32::from(bounds.origin.x) + s * 0.5;
                 let cy = f32::from(bounds.origin.y) + s * 0.5;
                 let colour = theme::text();
-                let stroke = px(1.35);
+                let stroke = px(1.6);
 
                 let r_inner = s * 0.15;
                 let inner_pts: Vec<_> = (0..16)
@@ -237,13 +238,11 @@ fn add_conversation(line: &ProjectLine, cx: &Context<Sidebar>) -> gpui::Stateful
         false,
     ))
     .debug_selector(move || format!("new-conversation-{name}"))
-    .size(px(20.))
-    .text_size(px(theme::ROW_TEXT))
     .on_click(cx.listener(move |this, _, _, cx| {
         cx.stop_propagation();
         this.open_conversation(id, ChatTarget::New, cx);
     }))
-    .child("+")
+    .child(icons::plus(18.))
 }
 
 fn conversation_rows(line: &ProjectLine, open: bool, cx: &Context<Sidebar>) -> Vec<AnyElement> {
@@ -454,9 +453,9 @@ impl Render for Sidebar {
                     .child(
                         widgets::icon_button("new-project", "New project", new_active)
                             .debug_selector(|| "new-project".into())
-                            .text_size(px(18.))
+                            .size(px(28.))
                             .on_click(cx.listener(|this, _, _, cx| this.start_new(cx)))
-                            .child("+"),
+                            .child(icons::plus(20.)),
                     ),
             )
             .child(
@@ -500,7 +499,7 @@ impl Render for Sidebar {
                 )
                 .debug_selector(|| "daemon-settings-open".into())
                 .self_start()
-                .size(px(28.))
+                .size(px(32.))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.session.update(cx, |s, cx| s.open_settings(cx))
                 }))

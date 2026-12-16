@@ -518,7 +518,7 @@ fn a_runs_start_is_one_line_at_the_left_that_opens_on_its_exact_details() {
     let mut p = starting_run(&mut cx, 2400.);
     let (_, line) = p.texts()[1].clone();
     let title = line
-        .strip_suffix(" \u{b7} start pack \u{b7} first connection on gpt-6.3-astra")
+        .strip_suffix(" \u{b7} system prompt \u{b7} first connection on gpt-6.3-astra")
         .unwrap_or_else(|| panic!("{line}"))
         .to_owned();
     assert!(p.has("separator", "Warning: The disk is slow."));
@@ -543,7 +543,7 @@ fn a_runs_start_is_one_line_at_the_left_that_opens_on_its_exact_details() {
         details(&p),
         [
             title.as_str(),
-            "Started from a start pack of 22739 characters",
+            "System prompt · 22739 characters",
             "The agent's first connection, on gpt-6.3-astra",
         ]
     );
@@ -625,7 +625,10 @@ fn a_live_connections_terminal_is_asked_to_take_the_panes_size_once_and_again_wh
             .is_some_and(|r| r.screen.iter().any(|l| !l.trim().is_empty()))
     });
     let screen = p.pane.read_with(&p.vcx, |t, _| t.raw_terminal()).unwrap();
-    assert_eq!(p.vcx.read(|cx| screen.read(cx).font_size()), Some(FONT));
+    assert_eq!(
+        p.vcx.read(|cx| screen.read(cx).font_size()),
+        Some(FONT * x100_app::zoom::level())
+    );
     assert_eq!(p.asked.resized(), []);
 
     let resized = |p: &mut Pane, n: usize| {

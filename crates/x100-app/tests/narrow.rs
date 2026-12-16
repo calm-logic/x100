@@ -74,7 +74,10 @@ fn drag_divider(vcx: &mut VisualTestContext, selector: &'static str, x: Pixels) 
 fn narrowest_chat(vcx: &mut VisualTestContext) {
     drag_divider(vcx, "chat-resize-handle", px(0.));
     let width = f32::from(drawn(vcx, "chat-panel").size.width);
-    assert!((width - CHAT).abs() <= 2., "the chat is {width} wide");
+    assert!(
+        (width - f32::from(zoom::px(CHAT))).abs() <= 2.,
+        "the chat is {width} wide"
+    );
 }
 
 fn three_questions() -> (Run, x100_client::Client, ProjectId, Vec<MessageId>) {
@@ -641,7 +644,7 @@ fn a_220px_chat_keeps_send_the_model_list_and_the_questions_controls_in_reach() 
         Some(asked[0]),
         "a number still answers the card in a narrow chat"
     );
-    vcx.simulate_resize(size(px(900.), px(900.)));
+    vcx.simulate_resize(size(px(900.), zoom::px(1100.)));
     let question = client.with_state(|s| {
         let asked = s.projects[&project].message(asked[0]).unwrap();
         leak(format!("answers: {}", asked.message.body))
@@ -651,7 +654,7 @@ fn a_220px_chat_keeps_send_the_model_list_and_the_questions_controls_in_reach() 
     });
     inside(&mut vcx, "chat-panel", question);
     assert!(
-        drawn(&mut vcx, question).size.height < px(24.),
+        drawn(&mut vcx, question).size.height < zoom::px(24.),
         "the question takes one line"
     );
 }
@@ -668,7 +671,10 @@ fn a_held_merges_actions_wrap_inside_a_220px_dock_and_keep_their_words_and_keys(
     vcx.simulate_resize(size(px(1500.), px(900.)));
     pump(&mut vcx);
     let tops = actions.map(|a| drawn(&mut vcx, a).center().y);
-    assert!(tops.iter().all(|y| *y == tops[0]), "one row: {tops:?}");
+    assert!(
+        tops.iter().all(|y| (*y - tops[0]).abs() <= px(0.5)),
+        "one row: {tops:?}"
+    );
 
     vcx.simulate_resize(size(px(900.), px(900.)));
     pump(&mut vcx);

@@ -204,14 +204,17 @@ async fn the_builders_task_accepted_starts_a_reflection_that_never_holds_up_the_
         .copied()
         .unwrap();
     assert_ne!(lease, replaced);
-    let pack = w.start_pack(lease).unwrap();
+    let pack = w.initial_context(lease).unwrap();
     assert!(
         pack.contains("YOUR REFLECTION, BESIDE YOUR OTHER WORK"),
         "{pack}"
     );
-    assert!(pack.contains("SIGNALS SINCE THE LAST REFLECTION"), "{pack}");
     assert!(
-        pack.contains(&format!("#{accepted} accepted first time")),
+        !pack.contains("SIGNALS SINCE THE LAST REFLECTION"),
+        "{pack}"
+    );
+    assert!(
+        !pack.contains(&format!("#{accepted} accepted first time")),
         "{pack}"
     );
     w.assert_log_folds();

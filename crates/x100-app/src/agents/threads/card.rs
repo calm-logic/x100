@@ -257,8 +257,7 @@ impl ThreadPane {
                 .px(px(10.))
                 .py(px(5.))
                 .text_size(px(theme::SMALL))
-                .text_color(theme::muted())
-                .opacity(0.4)
+                .text_color(theme::dim())
                 .child(label)
                 .into_any_element();
         }

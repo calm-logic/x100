@@ -497,14 +497,23 @@ pub(super) fn model_button(
 
 fn provider_icon(provider: &ProviderGroup, size: f32) -> AnyElement {
     static CLAUDE: OnceLock<Arc<Image>> = OnceLock::new();
-    static CODEX: OnceLock<Arc<Image>> = OnceLock::new();
+    static OPENAI: OnceLock<Arc<Image>> = OnceLock::new();
     static ANTIGRAVITY: OnceLock<Arc<Image>> = OnceLock::new();
     let frame = div().flex_none().size(px(size));
-    let (cache, bytes): (_, &[u8]) = match provider {
-        ProviderGroup::ClaudeCode => (&CLAUDE, include_bytes!("../../assets/providers/claude.png")),
-        ProviderGroup::Codex => (&CODEX, include_bytes!("../../assets/providers/codex.png")),
+    let (cache, format, bytes): (_, _, &[u8]) = match provider {
+        ProviderGroup::ClaudeCode => (
+            &CLAUDE,
+            ImageFormat::Png,
+            include_bytes!("../../assets/providers/claude.png"),
+        ),
+        ProviderGroup::Codex => (
+            &OPENAI,
+            ImageFormat::Svg,
+            include_bytes!("../../assets/providers/openai.svg"),
+        ),
         ProviderGroup::Antigravity => (
             &ANTIGRAVITY,
+            ImageFormat::Png,
             include_bytes!("../../assets/providers/antigravity.png"),
         ),
         ProviderGroup::Custom(name) => {
@@ -520,7 +529,7 @@ fn provider_icon(provider: &ProviderGroup, size: f32) -> AnyElement {
                 .into_any_element();
         }
     };
-    let logo = cache.get_or_init(|| Arc::new(Image::from_bytes(ImageFormat::Png, bytes.to_vec())));
+    let logo = cache.get_or_init(|| Arc::new(Image::from_bytes(format, bytes.to_vec())));
     frame
         .child(img(logo.clone()).size_full().object_fit(ObjectFit::Contain))
         .into_any_element()

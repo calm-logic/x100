@@ -127,7 +127,7 @@ pub fn page(
             Block::Pack(at, text) => {
                 let _ = writeln!(
                     out,
-                    "{} start pack ({} characters)",
+                    "{} system prompt ({} characters)",
                     words::moment(at.at),
                     text.chars().count()
                 );

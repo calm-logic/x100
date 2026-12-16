@@ -183,7 +183,7 @@ fn spec(dir: &std::path::Path, model: &str, env: Vec<(String, String)>) -> Conne
         wrap: CommandWrapper::identity(),
         expose: Expose::nothing(),
         tmp: None,
-        start_pack: "You are a test agent.".into(),
+        system_prompt: "You are a test agent.".into(),
         initial_context: String::new(),
         tools: None,
         env,

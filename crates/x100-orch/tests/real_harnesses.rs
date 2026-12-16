@@ -393,6 +393,18 @@ async fn codex_gets_a_task_comment_during_a_shell_command_before_its_first_x100_
     let Some(run) = codex(false).await else {
         return;
     };
+    exercise_live_delivery(run, false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn codex_gets_a_builder_message_in_the_running_turn_without_repeating_context() {
+    let Some(run) = codex(false).await else {
+        return;
+    };
+    exercise_live_delivery(run, true).await;
+}
+
+async fn exercise_live_delivery(run: Run, direct: bool) {
     let started = run.dir.path().join("started");
     let release = run.dir.path().join("release");
     let task = run
@@ -429,23 +441,33 @@ async fn codex_gets_a_task_comment_during_a_shell_command_before_its_first_x100_
         .unwrap()
         .unwrap();
     let marker = "BRD-STEER-DURING-SHELL";
-    run.orch
-        .comment(
-            run.project,
-            x100_core::comment::Target::Task(task),
-            marker.into(),
-            None,
-            None,
-        )
-        .await
-        .unwrap();
+    if direct {
+        run.orch
+            .send_chat(run.project, marker.into(), vec![], None)
+            .await
+            .unwrap();
+    } else {
+        run.orch
+            .comment(
+                run.project,
+                x100_core::comment::Target::Task(task),
+                marker.into(),
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+    }
     run.until("the steer is given before the shell returns", |s| {
         let a = s.agent(run.lead).unwrap();
-        a.inbox.held_by(lease).any(|id| {
-            matches!(
-                a.items.get(&id),
-                Some(x100_core::inbox::InboxItem::Comment { .. })
-            )
+        a.inbox.held_by(lease).any(|id| match a.items.get(&id) {
+            Some(x100_core::inbox::InboxItem::Comment { .. }) => !direct,
+            Some(x100_core::inbox::InboxItem::Message { message }) => {
+                direct
+                    && s.message(*message)
+                        .is_some_and(|m| m.message.body == marker)
+            }
+            _ => false,
         })
     })
     .await;
@@ -462,6 +484,24 @@ async fn codex_gets_a_task_comment_during_a_shell_command_before_its_first_x100_
     .await;
     let requests = run.provider.requests();
     assert_eq!(requests.len(), 3);
+    let initial = "Initial context from x100 (background only)";
+    let prefix = requests[0].body["input"].as_array().unwrap();
+    for request in &requests {
+        let input = request.body["input"].as_array().unwrap();
+        assert!(
+            input.starts_with(prefix),
+            "steering preserves the first request's prefix"
+        );
+        let roles = |needle: &str| {
+            input
+                .iter()
+                .filter(|i| i.to_string().contains(needle))
+                .map(|i| i["role"].as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(roles(initial), vec![Some("user")]);
+        assert_eq!(roles("x100:workflow"), vec![Some("developer")]);
+    }
     for request in &requests[1..] {
         let input = request.body["input"].to_string();
         assert_eq!(

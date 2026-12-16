@@ -41,7 +41,7 @@ enum Phase {
 }
 
 pub(crate) struct CodexRpc {
-    start_pack: String,
+    system_prompt: String,
     pending_initial: Option<String>,
     model: String,
     effort: &'static str,
@@ -151,7 +151,7 @@ fn user_message_text(item: &Value) -> Option<String> {
 impl CodexRpc {
     pub(crate) fn new(spec: &ConnectionSpec, price: Price, attached: bool) -> Self {
         Self {
-            start_pack: spec.start_pack.clone(),
+            system_prompt: spec.system_prompt.clone(),
             pending_initial: (!spec.initial_context.is_empty())
                 .then(|| spec.initial_context.clone()),
             model: spec.model.0.clone(),
@@ -251,7 +251,7 @@ impl CodexRpc {
                         "cwd": self.cwd,
                         "approvalPolicy": self.approval,
                         "sandbox": "danger-full-access",
-                        "developerInstructions": self.start_pack,
+                        "developerInstructions": self.system_prompt,
                         "ephemeral": !self.persist,
                     });
                     self.request(Request::ThreadStart, "thread/start", params, fx);
@@ -966,10 +966,7 @@ impl Protocol for CodexRpc {
             Input::Turn(text) => {
                 self.phase = Some(Phase::Turn);
                 self.turn_seq += 1;
-                let text = match self.pending_initial.take() {
-                    Some(init) => format!("{init}\n\n---\n\n{text}"),
-                    None => text,
-                };
+                let text = crate::protocol::turn_text(&mut self.pending_initial, text);
                 let params = json!({
                     "threadId": thread,
                     "input": [{ "type": "text", "text": text, "text_elements": [] }],
@@ -1019,7 +1016,7 @@ mod tests {
             wrap: CommandWrapper::identity(),
             expose: crate::Expose::nothing(),
             tmp: None,
-            start_pack: String::new(),
+            system_prompt: String::new(),
             initial_context: String::new(),
             tools: None,
             env: Vec::new(),

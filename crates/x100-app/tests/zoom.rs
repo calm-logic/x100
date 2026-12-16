@@ -25,6 +25,11 @@ fn zoom_steps_within_its_bounds_scales_the_layout_and_is_remembered() {
     pump_until(&mut vcx, "the picker is drawn", |vcx| {
         bounds(vcx, row).is_some()
     });
+    assert_eq!(zoom::level(), 1.1);
+    let at_default = bounds(&mut vcx, row).unwrap().size;
+    vcx.simulate_keystrokes(&keys("-"));
+    pump(&mut vcx);
+    assert_eq!(zoom::level(), 1.0);
     let at_one = bounds(&mut vcx, row).unwrap().size;
     let saved = || std::fs::read_to_string(&file).unwrap().trim().to_owned();
 
@@ -32,6 +37,8 @@ fn zoom_steps_within_its_bounds_scales_the_layout_and_is_remembered() {
     pump(&mut vcx);
     assert_eq!(zoom::level(), 1.1);
     assert_eq!(saved(), "1.1");
+    assert_eq!(bounds(&mut vcx, row).unwrap().size, at_default);
+    assert!(at_default.height > at_one.height);
     for _ in 0..3 {
         vcx.simulate_keystrokes(&keys("+"));
     }
@@ -61,8 +68,9 @@ fn zoom_steps_within_its_bounds_scales_the_layout_and_is_remembered() {
     assert_eq!(saved(), "0.5");
     vcx.simulate_keystrokes(&keys("0"));
     pump(&mut vcx);
-    assert_eq!(zoom::level(), 1.0);
-    assert_eq!(bounds(&mut vcx, row).unwrap().size, at_one);
+    assert_eq!(zoom::level(), 1.1);
+    assert_eq!(saved(), "1.1");
+    assert_eq!(bounds(&mut vcx, row).unwrap().size, at_default);
 
     std::fs::write(&file, "1.5\n").unwrap();
     vcx.update(|_, cx| zoom::remember(cx, Zoom::at(file.clone())));

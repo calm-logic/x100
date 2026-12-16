@@ -422,7 +422,7 @@ impl MainPanel {
             .debug_selector(move || format!("tab-icon-{}", tab.name()))
             .relative()
             .on_click(cx.listener(move |this, _, _, cx| this.show(TabId::Core(tab), cx)))
-            .child(icons::drawn(drawing(tab), 14.))
+            .child(icons::drawn(drawing(tab), 18.))
             .when(self.unseen.contains(&tab), |d| d.child(changed_dot()))
             .into_any_element()
         };
@@ -444,7 +444,7 @@ impl MainPanel {
         ))
         .debug_selector(|| "lead-run".into())
         .on_click(cx.listener(move |this, _, _, cx| this.follow(Open::Agent(lead), cx)))
-        .child(icons::drawn(icons::TERMINAL, 14.));
+        .child(icons::drawn(icons::TERMINAL, 18.));
         Some(button.into_any_element())
     }
 
@@ -543,7 +543,7 @@ fn drawing(tab: Tab) -> &'static str {
 
 fn pause_icon(paused: bool) -> impl IntoElement {
     let colour = theme::text();
-    div().flex_none().size(px(12.)).child(
+    div().flex_none().size(px(16.)).child(
         canvas(
             |_, _, _| (),
             move |bounds: Bounds<Pixels>, (), window, _| {

@@ -33,7 +33,7 @@ fn million(_f: &Fernleaf, task: Option<TaskId>) -> Pack {
         window_tokens: 1_000_000,
         share_percent: 50,
         connection_model: None,
-        allowed_models: String::new(),
+        images: String::new(),
         cap: None,
         task,
     }
@@ -127,11 +127,8 @@ fn a_pack_carries_no_diff_of_a_merged_change_and_names_main_where_its_work_lands
     assert!(!full.contains("unrelated"), "{}", split.initial);
     assert!(full.len() < 100_000, "{}", full.len());
     let into = "main";
-    let line = format!(
-        "Your work on it lands on `{into}` as one commit when accepted. In your working directory, \
-         `git diff --stat {into}...HEAD` lists what you changed and \
-         `git diff {into}...HEAD -- <path>` shows one file."
-    );
+    let line = format!("Your work on it lands on `{into}` as one commit when accepted.");
+    assert!(!split.initial.contains("git diff"));
     assert!(split.initial.contains(&line), "{}", split.initial);
     let named = git(&worktree, &["diff", "--stat", &format!("{into}...HEAD")]);
     assert!(named.contains("src/api.rs"), "{named}");
@@ -157,40 +154,23 @@ fn a_task_that_merges_into_main_names_no_branch() {
 }
 
 #[test]
-fn the_transcript_tail_stays_within_its_cap_on_a_million_token_window() {
+fn a_long_transcript_does_not_change_the_prompt_or_the_initial_context() {
     let f = fernleaf();
     let (_store_dir, store) = store_of(&f);
-    let mut first_pos = None;
-    let mut thread = None;
-    for i in 0..2_000 {
-        let text = format!("tail entry {i:04} {}", "z".repeat(480));
-        let (_, item) = store.threads.upsert(said(&f, i, text)).unwrap();
-        first_pos.get_or_insert(item.position.0);
-        thread.get_or_insert(item.thread);
+    let load = || build_split(&store, None, None, f.backend, &million(&f, None));
+    let before = load();
+    for i in 0..2000 {
+        store
+            .threads
+            .upsert(said(
+                &f,
+                i,
+                format!("tail entry {i:04} {}", "z".repeat(480)),
+            ))
+            .unwrap();
     }
-    let thread = thread.unwrap();
-    let first_pos = first_pos.unwrap();
-    let split = build_split(&store, None, None, f.backend, &million(&f, None));
-    const HEADING: &str = "YOUR TRANSCRIPT, LATEST LAST:\n";
-    let at = split.initial.find(HEADING).expect("a transcript section");
-    let tail = &split.initial[at + HEADING.len()..];
-    assert!(tail.len() <= TAIL_CHARS, "{}", tail.len());
-    assert!(tail.len() > TAIL_CHARS - 1_000, "{}", tail.len());
-    let last = tail.lines().last().unwrap();
-    let oldest = tail
-        .lines()
-        .next()
-        .and_then(|l| l.strip_prefix("tail entry "))
-        .and_then(|l| l[..4].parse::<u64>().ok())
-        .expect("the tail starts with an entry");
-    assert_eq!(
-        last,
-        format!(
-            "[earlier entries: read them with `thread`, thread = {thread}, before = {}]",
-            first_pos + oldest
-        )
-    );
-    assert!(tail.contains("tail entry 1999 "));
+    assert_eq!(before, load());
+    assert!(before.system.contains("`thread`"));
 }
 
 #[test]
@@ -204,7 +184,7 @@ fn a_million_token_models_pack_is_at_most_its_cap() {
     let split = build_split(&store, None, None, f.backend, &million(&f, Some(f.api)));
     let sent = split.system.len() + split.initial.len();
     assert!(sent <= PACK_CHARS, "{sent}");
-    assert!(split.initial.contains("YOUR TRANSCRIPT, LATEST LAST"));
+    assert!(!split.initial.contains("tail entry"));
 
     let note = format!("{} NOTE-END", "n".repeat(300_000));
     store
@@ -220,11 +200,9 @@ fn a_million_token_models_pack_is_at_most_its_cap() {
     let split = build_split(&store, None, None, f.backend, &million(&f, Some(f.api)));
     let sent = split.system.len() + split.initial.len();
     assert!(sent <= PACK_CHARS, "{sent}");
-    assert!(
-        split
-            .initial
-            .ends_with("\n[cut: this start pack is over its budget]\n")
-    );
+    assert!(split.initial.contains(&"n".repeat(360)));
+    assert!(!split.initial.contains(&"n".repeat(361)));
+    assert!(split.initial.contains("WHY THIS LEASE IS STARTING"));
     assert!(!split.initial.contains("NOTE-END"));
 }
 
@@ -341,7 +319,7 @@ fn a_turns_input_has_an_absolute_cap() {
 }
 
 #[test]
-fn the_earlier_entries_hint_names_the_thread_of_an_earlier_connection() {
+fn an_earlier_connections_messages_stay_in_its_thread() {
     let f = fernleaf();
     let (_store_dir, store) = store_of(&f);
     let earlier = Lease::first(RunId::from_u128(77_001));
@@ -361,21 +339,24 @@ fn the_earlier_entries_hint_names_the_thread_of_an_earlier_connection() {
             ))
             .unwrap();
     }
-    for i in 0..TRANSCRIPT_ENTRIES as usize {
+    for i in 0..400 {
         store
             .threads
             .upsert(said(&f, i, format!("short {i}")))
             .unwrap();
     }
     let split = build_split(&store, None, None, f.backend, &million(&f, None));
-    let last = split.initial.lines().last().unwrap_or_default().to_owned();
+    assert!(!split.initial.contains("earlier entry"));
+    assert!(!split.initial.contains("short 399"));
     assert_eq!(
-        last,
-        format!(
-            "[earlier entries: read them with `thread`, thread = {earlier_thread}, before = 4]"
-        ),
-        "{}",
-        split.initial
+        store
+            .threads
+            .read_agent_tail(f.backend, 500)
+            .unwrap()
+            .iter()
+            .filter(|r| r.thread == earlier_thread.to_string())
+            .count(),
+        3
     );
 }
 

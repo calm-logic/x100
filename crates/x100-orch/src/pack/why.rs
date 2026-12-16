@@ -71,9 +71,14 @@ fn continued(state: &ProjectState, from: x100_core::id::RunId, conversation: &st
             let outcome = t.state.report().map_or_else(
                 || "no report".to_owned(),
                 |r| match r.outcome {
-                    x100_core::task::Outcome::Completed => format!("its report: {}", r.summary),
+                    x100_core::task::Outcome::Completed => {
+                        format!("its report: {}", super::one_line(&r.summary, 200))
+                    }
                     x100_core::task::Outcome::Failed(_) => {
-                        format!("its report of a failure: {}", r.summary)
+                        format!(
+                            "its report of a failure: {}",
+                            super::one_line(&r.summary, 200)
+                        )
                     }
                 },
             );
@@ -205,8 +210,11 @@ fn in_flight(h: &Handoff, history: &History) -> String {
                 );
             };
             let result = match &call.result {
-                Some(Ok(r)) => format!("it took effect, and its result was: {r}"),
-                Some(Err(e)) => format!("it was refused: {e}"),
+                Some(Ok(r)) => format!(
+                    "it took effect, and its result was: {}",
+                    super::one_line(r, 240)
+                ),
+                Some(Err(e)) => format!("it was refused: {}", super::one_line(e, 240)),
                 None => "it is still being carried out".into(),
             };
             format!(

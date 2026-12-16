@@ -106,7 +106,7 @@ pub async fn run(
             wrap: sandbox.wrap(),
             expose: Expose::nothing(),
             tmp: Some(sandbox.tmp()),
-            start_pack: start_pack(&ctx.task.brief),
+            system_prompt: start_pack(&ctx.task.brief),
             initial_context: String::new(),
             tools: None,
             env: way.env.clone(),

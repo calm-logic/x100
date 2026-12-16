@@ -224,7 +224,7 @@ fn assert_handed_over(w: &World, old: &LeaseRecord, new: &LeaseRecord) {
     assert_eq!(h.cause, HandoffCause::Planned(PlannedReason::ContextFull));
     assert_eq!(h.in_flight, InFlight::Nothing);
     let pack = w
-        .start_pack(new.lease)
+        .initial_context(new.lease)
         .expect("the new connection's start pack");
     assert!(pack.contains("FULL-NOTE: half done"), "{pack}");
     assert!(pack.contains("You take over"), "{pack}");

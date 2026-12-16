@@ -1127,7 +1127,7 @@ impl Composer {
                     cx.stop_propagation();
                     resizing.set(Some((
                         event.position.y,
-                        f32::from(bounds.get().size.height),
+                        f32::from(bounds.get().size.height) / crate::zoom::level(),
                     )));
                 }
             })

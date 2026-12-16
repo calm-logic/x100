@@ -29,6 +29,10 @@ pub(crate) fn run(
     let skills = Skills::for_project(data_dir, &store.dir);
     let fail = |e: x100_skills::Error| e.to_string();
     match plan {
+        RecallPlan::Activity { task } => Ok(Done {
+            events: Vec::new(),
+            reply: crate::pack::activity(store, agent, *task),
+        }),
         RecallPlan::LoadSkill { name } => {
             let loaded = skills.read(None, name).map_err(fail)?;
             let reply = format_loaded(&loaded);

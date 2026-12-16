@@ -91,7 +91,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
                     array(
                         model_choice(),
                         "The models and efforts to run the task on, in the order to try them, \
-                         one per harness you want used, from ALLOWED HARNESSES & MODELS. The \
+                         one per harness you want used, from `load_skill` (name `x100:models`). The \
                          task runs on the first that can, and moves down the list when one runs \
                          out or fails. With no eligible entry, the daemon tries the task's \
                          preferred tier first and chooses by price within each tier.",
@@ -284,7 +284,10 @@ pub(crate) fn schema(tool: Tool) -> Value {
             &[],
         ),
         Tool::SetPreview => object(&[("url", text("The address to preview."))], &[]),
-        Tool::LoadSkill => object(&[("name", text("The skill's name."))], &[]),
+        Tool::LoadSkill => object(
+            &[("name", text("A listed skill name or x100 reference."))],
+            &[],
+        ),
         Tool::StartProcess => object(
             &[
                 ("name", text("A name for the process, unique among yours.")),
@@ -1396,7 +1399,7 @@ fn model_choice() -> Value {
         &[
             (
                 "model",
-                text("An allowed model's name, from ALLOWED HARNESSES & MODELS."),
+                text("An allowed model's name, from `load_skill` (name `x100:models`)."),
             ),
             (
                 "effort",
@@ -1407,7 +1410,7 @@ fn model_choice() -> Value {
             "harness",
             id(
                 HarnessId::PREFIX,
-                "The harness, the account, to run it on, from ALLOWED HARNESSES & MODELS. Leave \
+                "The harness, the account, to run it on, from `load_skill` (name `x100:models`). Leave \
                  it out for any allowed harness that offers the model.",
             ),
         )],

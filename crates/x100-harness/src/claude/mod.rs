@@ -325,7 +325,7 @@ impl Harness for ClaudeCode {
             args: args.into_iter().map(Into::into).collect(),
         })?;
         let protocol = stream::ClaudeStream::new(
-            spec.start_pack.clone(),
+            spec.system_prompt.clone(),
             spec.initial_context.clone(),
             spec.tools.is_some(),
             persist.then_some(session_id),

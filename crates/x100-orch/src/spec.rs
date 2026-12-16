@@ -16,20 +16,14 @@ pub(crate) const PERMISSIONS: Permissions = Permissions::AllowAll;
 
 pub(crate) fn workspace(hands_out: bool, contained: bool, toolchain: Option<&str>) -> String {
     let place = if hands_out {
-        "Your working directory is your own copy of the project, on a git branch of its own that \
-         takes main in each time you are woken, for checking the work your agents land: read it, run its \
-         tests, start it. Do not change its files: nothing in it lands. Each task's work lands on \
-         main as one commit when its delegator accepts it."
+        "Your copy takes in main on wake. Inspect and test it. Do not change its files: nothing \
+         in it lands."
     } else {
-        "Your working directory is your own copy of the project, on a git branch of its own. \
-         Change files only there; they are committed when you report."
+        "Work only in your project checkout. Your changes are committed when you report."
     };
     let rules = if contained {
-        "You run in a sandbox of your own: you may run commands, install and build what the work \
-         needs, and change anything in your working directory and your home. Nothing else of \
-         the machine is there. Web requests go out through x100's proxy. To leave a server or \
-         other long-running command running after you stop, start it with `start_process`, \
-         since commands you start yourself end with you."
+        "Sandboxed. Install and build here. Web requests use the project proxy. Use `start_process` \
+         for servers that must survive this connection."
     } else {
         "You run without a sandbox, on the builder's own machine and account: run only what the \
          work needs, and change nothing outside your working directory."
@@ -104,7 +98,7 @@ pub(crate) fn build(
     lease: Lease,
     choice: &Choice,
     dir: PathBuf,
-    start_pack: String,
+    system_prompt: String,
     placed: &Placed,
     tools: x100_harness::ToolEndpoint,
     session: SessionOpts,
@@ -121,7 +115,7 @@ pub(crate) fn build(
         wrap: placed.wrap.clone(),
         expose: placed.expose.clone(),
         tmp: placed.tmp.clone(),
-        start_pack,
+        system_prompt,
         initial_context: session.initial_context,
         tools: Some(tools),
         env,

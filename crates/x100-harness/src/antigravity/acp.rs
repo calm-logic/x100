@@ -61,7 +61,7 @@ struct PendingApproval {
 }
 
 pub(crate) struct AntigravityAcp {
-    start_pack: String,
+    system_prompt: String,
     pending_initial: Option<String>,
     model: String,
     effort: Effort,
@@ -94,7 +94,7 @@ pub(crate) struct AntigravityAcp {
 impl AntigravityAcp {
     pub(crate) fn new(spec: &ConnectionSpec, price: Price, api_key_auth: bool) -> Self {
         Self {
-            start_pack: spec.start_pack.clone(),
+            system_prompt: spec.system_prompt.clone(),
             pending_initial: (!spec.initial_context.is_empty())
                 .then(|| spec.initial_context.clone()),
             model: spec.model.0.clone(),
@@ -158,13 +158,16 @@ impl AntigravityAcp {
         }
     }
 
-    fn session_meta(&self, with_start_pack: bool) -> Value {
+    fn session_meta(&self, with_system_prompt: bool) -> Value {
         let mut antigravity = serde_json::Map::new();
         if self.tools.is_some() {
             antigravity.insert("eagerMcpServers".into(), json!([TOOLS_SERVER]));
         }
-        if with_start_pack && !self.start_pack.is_empty() {
-            antigravity.insert("systemPrompt".into(), json!({ "append": self.start_pack }));
+        if with_system_prompt && !self.system_prompt.is_empty() {
+            antigravity.insert(
+                "systemPrompt".into(),
+                json!({ "append": self.system_prompt }),
+            );
         }
         json!({ "antigravity": antigravity })
     }
@@ -745,10 +748,7 @@ impl Protocol for AntigravityAcp {
                 self.seen_tools.clear();
                 self.subagent_calls.clear();
                 self.emitted_results.clear();
-                let text = match self.pending_initial.take() {
-                    Some(init) => format!("{init}\n\n---\n\n{text}"),
-                    None => text,
-                };
+                let text = crate::protocol::turn_text(&mut self.pending_initial, text);
                 self.request(
                     Request::Prompt,
                     "session/prompt",
@@ -914,7 +914,7 @@ mod tests {
             wrap: CommandWrapper::identity(),
             expose: crate::Expose::nothing(),
             tmp: None,
-            start_pack: "STATIC-START-PACK".into(),
+            system_prompt: "STATIC-START-PACK".into(),
             initial_context: "VOLATILE-INIT".into(),
             tools: Some(ToolEndpoint {
                 url: "http://127.0.0.1:9000/mcp".into(),
@@ -1248,7 +1248,7 @@ mod tests {
         assert_eq!(req["method"], "session/prompt");
         assert_eq!(
             req["params"]["prompt"][0]["text"],
-            "VOLATILE-INIT\n\n---\n\nhello"
+            "Initial context from x100 (background only)\nVOLATILE-INIT\n\nCurrent input\nhello"
         );
 
         p.line(

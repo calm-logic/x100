@@ -275,7 +275,7 @@ impl Rig {
     }
 
     pub async fn start_pack(&self, lease: Lease) -> String {
-        crate::common::start_pack(&self.client, self.project, lease)
+        crate::common::initial_context(&self.client, self.project, lease)
             .await
             .expect("a start pack")
     }

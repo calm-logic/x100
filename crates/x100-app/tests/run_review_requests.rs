@@ -833,6 +833,8 @@ fn a_review_rejects_stale_pages_errors_and_a_diff_for_the_wrong_commit() {
     );
     let held_a = prepare(&mut log, f.landing, &a);
     let mut app = App::open(log.state());
+    app.vcx
+        .simulate_resize(gpui::size(gpui::px(1560.), gpui::px(1050.)));
     app.open_tab(Open::Review(f.landing));
     let view = app.view::<ReviewView>();
     let late_a = expect_page(&mut app, f.landing, 0);

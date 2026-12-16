@@ -30,7 +30,7 @@ steps = [
 # The lead's pack tells it to size what it raises and hands out, with the scale, and shows the size
 # of the story it holds.
 [[turn]]
-when = { start_pack_contains = "Sizing. When you raise a task with `task` or `delegate` one, set its `size`.", input_contains = "A task for you: Waitlist form" }
+when = { start_pack_contains = "When creating work, set its `size`.", input_contains = "A task for you: Waitlist form" }
 steps = [
   { call = { task = { size = { task = "{{input:Task}}", size = 5, why = "It is bigger than it looks." } } } },
   { call = { task = { raise = { title = "Field list", ask = "Which fields the form has.", attachments = [], parent = "{{input:Task}}", size = 5 } } }, save = "fields" },

@@ -36,7 +36,7 @@ struct ActiveBlock {
 }
 
 pub(crate) struct ClaudeStream {
-    start_pack: String,
+    system_prompt: String,
     pending_initial: Option<String>,
     expects_tools: bool,
     session: Option<String>,
@@ -61,14 +61,14 @@ type StreamedSources = HashMap<(Option<String>, String), VecDeque<(StreamKind, S
 
 impl ClaudeStream {
     pub(crate) fn new(
-        start_pack: String,
+        system_prompt: String,
         initial_context: String,
         expects_tools: bool,
         session: Option<String>,
         lease: Lease,
     ) -> Self {
         Self {
-            start_pack,
+            system_prompt,
             pending_initial: (!initial_context.is_empty()).then_some(initial_context),
             expects_tools,
             session,
@@ -566,7 +566,7 @@ impl Protocol for ClaudeStream {
         fx.send_json(&json!({
             "type": "control_request",
             "request_id": INIT,
-            "request": { "subtype": "initialize", "appendSystemPrompt": self.start_pack },
+            "request": { "subtype": "initialize", "appendSystemPrompt": self.system_prompt },
         }));
     }
 
@@ -606,10 +606,7 @@ impl Protocol for ClaudeStream {
             Input::Turn(text) => {
                 self.phase = Some(Phase::Turn);
                 self.turn_seq += 1;
-                let text = match self.pending_initial.take() {
-                    Some(init) => format!("{init}\n\n---\n\n{text}"),
-                    None => text,
-                };
+                let text = crate::protocol::turn_text(&mut self.pending_initial, text);
                 fx.send_json(&Self::user(&text));
             }
             Input::Compact => {

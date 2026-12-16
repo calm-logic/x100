@@ -262,10 +262,15 @@ fn the_view_asks_for_its_panes_size_in_cells_once_and_again_only_when_it_changes
             (right.x - origin.x, below.y - origin.y)
         })
         .unwrap();
-    let fits = |room: f32, cell: gpui::Pixels| (px(room - 16.) / cell).floor() as u16;
+    let fits = |room: f32, cell: gpui::Pixels| {
+        ((px(room) - x100_app::zoom::px(16.)) / cell).floor() as u16
+    };
     assert_eq!(first.cols, fits(1000., cell.0), "{first:?}");
     assert_eq!(first.rows, fits(600., cell.1), "{first:?}");
-    assert_eq!(vcx.read(|cx| view.read(cx).font_size()), Some(FONT));
+    assert_eq!(
+        vcx.read(|cx| view.read(cx).font_size()),
+        Some(FONT * x100_app::zoom::level())
+    );
 
     for _ in 0..3 {
         vcx.update(|window, _| window.refresh());
@@ -302,7 +307,10 @@ fn a_recorded_screen_is_shown_whole_and_moved_sideways_when_wider_than_the_room(
     replay(&view, &mut vcx, &rec.bytes, &rec.reads);
     vcx.simulate_resize(size(px(500.), px(300.)));
     vcx.run_until_parked();
-    assert_eq!(vcx.read(|cx| view.read(cx).font_size()), Some(FONT));
+    assert_eq!(
+        vcx.read(|cx| view.read(cx).font_size()),
+        Some(FONT * x100_app::zoom::level())
+    );
     assert_eq!(
         vcx.read(|cx| view.read(cx).grid().size()),
         Size {
@@ -316,9 +324,9 @@ fn a_recorded_screen_is_shown_whole_and_moved_sideways_when_wider_than_the_room(
     let first = vcx.read(|cx| view.read(cx).cell_center(0, 0)).unwrap();
     let second = vcx.read(|cx| view.read(cx).cell_center(1, 0)).unwrap();
     let cell = second.y - first.y;
-    assert_eq!(first.y, px(8.) + cell / 2.);
+    assert_eq!(first.y, x100_app::zoom::px(8.) + cell / 2.);
     let height = vcx.update(|window, cx| view.update(cx, |v, _| v.height(window)));
-    assert_eq!(height, cell * lines as f32 + px(16.));
+    assert_eq!(height, cell * lines as f32 + x100_app::zoom::px(16.));
     assert_eq!(vcx.read(|cx| view.read(cx).panned()), Some(px(0.)));
 
     vcx.simulate_event(ScrollEvent {

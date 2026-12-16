@@ -411,6 +411,8 @@ fn a_page_follows_the_window_and_hides_under_all_that_covers_it() {
     open_page(&mut o, "two");
     helper.wait_for_last(&mut o.vcx, 0, "another page's tab hides it", Command::Hide);
     helper.wait_for_last(&mut o.vcx, 1, "and is placed itself", smaller);
+    o.vcx.simulate_resize(size(px(1500.), px(900.)));
+    pump(&mut o.vcx);
     click(&mut o.vcx, "tab-Tasks");
     helper.wait_for_last(&mut o.vcx, 1, "any other tab hides it", Command::Hide);
 

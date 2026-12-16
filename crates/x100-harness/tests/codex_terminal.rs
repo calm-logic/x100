@@ -112,7 +112,7 @@ async fn codex_in_a_terminal_edits_calls_a_tool_keeps_context_and_replays() {
     s.provider.reply(ping());
     s.provider.reply(Reply::Text("Done one.".into()));
     let mut spec = s.spec(1);
-    spec.start_pack = "You are the x100 test agent. START-PACK-MARKER".into();
+    spec.system_prompt = "You are the x100 test agent. START-PACK-MARKER".into();
     spec.tools = Some(endpoint(&s.provider.mcp_url()));
     let mut w = s.start(spec).await;
     assert!(w.handle.info().session.is_some(), "the thread's id");

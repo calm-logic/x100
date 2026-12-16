@@ -304,15 +304,15 @@ fn the_reviewer_sees_an_item_not_met_first_and_the_merge_request() {
             "Merge request: x100/{backend}-{api} at cccccccccccc, against main at bbbbbbbbbbbb: 14 files, +91 -14."
         ),
         "  src/f0.rs deleted +0 -1",
-        "  src/f11.rs modified +11 -1",
-        "  and 2 more files, +25 -2, not listed.",
+        "  src/f4.rs modified +4 -1",
+        "  and 9 more files, +81 -9, not listed.",
         "`read_merge_request`",
-        "git diff bbbbbbbbbbbb cccccccccccc",
         "Read the merge request before you accept",
     ] {
         assert!(text.contains(words), "{words:?} is not in: {text}");
     }
-    assert!(!text.contains("src/f12.rs"), "{text}");
+    assert!(!text.contains("src/f5.rs"), "{text}");
+    assert!(!text.contains("git diff "), "{text}");
 }
 
 #[test]

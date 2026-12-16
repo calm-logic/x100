@@ -653,7 +653,7 @@ trait Harness {
 // compacts.
 ```
 
-**proposed** Every harness must take the start pack as its instructions, call the daemon's tools, stream what it
+**proposed** Every harness must accept the system prompt and initial context separately, call the daemon's tools, stream what it
 does and what it spends, end a turn, and stop when told. The rest is optional, and the daemon works without it.
 A harness that cannot take a further turn gets a new connection for each turn, and one that cannot compact is
 retired instead.
@@ -677,7 +677,7 @@ models and prices. The terminal way is the default where a local login exists.
 |---|---|---|
 | Program | The harness's own interactive program (`claude`, `codex`), unmodified, in a pseudo-terminal in the agent's sandbox. | A child process with structured output, as M3 built: stream-json in and out for Claude Code, `codex app-server` on stdio for Codex. |
 | Credential | The login the builder already has. | The key, held by reference and swapped in by the proxy. |
-| Input | The start pack as appended instructions, each turn as typed input. The daemon's tools through the harness's MCP settings. | Structured. |
+| Input | The system prompt as appended instructions, initial context once before the first typed input. The daemon's tools through the harness's MCP settings. | Structured. |
 | Turn ends, failures, usage | The harness's own hooks, which post to the daemon, and the state the program reports on its terminal. | The structured output. |
 | Opening the agent shows | The terminal's bytes, recorded per lease and followed live. | The transcript, rendered as a terminal. |
 
@@ -789,39 +789,29 @@ was decided. Agents keep it current with `task` `update`, and `wait` cannot be c
 - **Accepted exception: the lead chat's merge.** The lead chat keeps its current look until K6, which interleaves the lead stream with the project lead's run rows by time. Each client does that interleave in `x100_client::thread_view::interleave_lead_chat`. Serving it from the daemon would need a cursor across two threads that K6 replaces, so the one client-side merge stays until K6.
   - **K6c kept it, and that needs the owner.** The K6c brief asked to delete the merge (then `merge_lead_view`, renamed `interleave_lead_chat` in the K6c repair) so the clients read the lead thread as stored. It holds no needs: it puts the project lead's own run rows (its words, its tool calls, and K6b's delegated rows that open a run's tab) between the lead thread's posts by time. The lead thread does not store those rows, so deleting it would take the project lead's own run out of its chat, against K6b's decided chat. The orchestrator kept it and reported it to the owner. Removing it needs the run rows written into the lead thread too, or the owner's word that the lead chat drops them.
 
-**proposed** Every fresh connection starts from a **start pack** the daemon builds from those records, split into
-two parts so the provider's prompt cache stays hot across agents and restarts (R17):
+**As built (2026-12-16)** A **start pack** is the daemon's internal name for the two parts of
+connection setup. The run shows them separately, followed by the input that starts the turn.
 
-- **Static system prompt** (sent as the harness's appended system prompt or developer instructions, ordered from
-  most shared to most specific):
-  1. Project-wide static sections: project name and intent, role guide, workspace rules, check command before merge, the repository's `AGENTS.md` on main (R12), and the skills catalogue.
-  2. Agent-static sections: the agent's name and id, and for the project lead its own section of the guide.
-- **Volatile initial context** (prepended once to the connection's first user turn, never frozen in the system
-  prompt):
-  1. A compact summary of the spec files at main's head: each file and its top two levels of headings with their
-     `path#anchor` links, within its byte budget (`specs::summary`).
-  2. The current task, its place in the task tree (the tasks above it and the spec links on its
-     branch), its progress note, the end of its thread, and main, where its work lands when accepted,
-     with the `git diff --stat <main>...HEAD` and `git diff <main>...HEAD -- <path>` that show the agent's own
-     work (none for the builder's task, which lands through the tasks under it). The agent's other open tasks follow, one line
-     each with the progress note cut to 160 characters; `task` `read` gives one in full. The project lead also receives
-     its latest epics and recent chat.
-  3. Open business (waits, jobs, delegated tasks, awaited messages and held actions).
-  4. Why this lease is starting: a new task, a wake, a planned handoff and its reason, or a takeover with what
-     failed and what was in flight.
-  5. Running sandbox processes, the daemon tool calls made in the task with their results, and the
-     transcript's tail.
+- **System prompt.** `ConnectionSpec.system_prompt` holds the project and role, workspace and repository
+  rules, a short skill index and the agent's identity. Shared instructions precede agent-specific text.
+  Codex receives developer instructions. Claude Code and Antigravity use their system prompt settings.
+  This keeps the prefix stable across changes to the inbox, current work and model catalogue.
+- **Initial context.** A fresh connection gets the reason for starting, model and delegation tier, image
+  availability, current task and progress, and short summaries of other work and running processes.
+  The lead also gets the preview status and up to three recent messages in the same conversation.
+  A resumed session gets changes of assignment and current image guidance. The adapters label this
+  background once at the beginning of the first user turn, with a boundary before the current input.
+- **Current input.** Inbox items arrive here, including the builder's words and attachments, a new
+  assignment's full brief or a report to review. Recent chat leaves out pending messages and questions
+  already quoted in full without files. A change of conversation brings a short excerpt from the
+  destination. The lead gets its current task from that conversation, with the project board shared. Further turns and steers use the same session without repeating the setup.
 
-Inbox items arrive through the turn input. The start pack leaves out the inbox listing. Recent chat
-excludes messages still in the lead's inbox by ID, including any deferred by the turn's input budget.
-A reply carries its question. When the whole question fits in the quote and has no attachments,
-recent chat skips that copy too.
-
-For a new assignment the task item carries the brief, files, delegator and effort. A connection
-that picks up an existing assignment gets those details in the start pack. The pack keeps task
-priority, size, progress and branch instructions in either case. Its discussion excerpt skips
-the report being delivered for review and the entries included with a pending comment. Earlier
-reports and unrelated comments stay in their original order.
+The agent can ask `load_skill` for `x100:workflow` (the full guide for its role) and `x100:specs`
+(heading links and the rules for linking tasks). A lead or worker can also ask for `x100:models`
+(the project's allowed models and effort levels) and `x100:activity` (recent work, calls and discussion).
+The description of `delegate` points to the live catalogue, so a model change does not rewrite the tool
+description. The agent reads a task in full with `task` and earlier messages or evidence with `thread`.
+A reviewer keeps its existing limits on whose work it can read.
 
 **proposed (2026-11-28, tsk_01M8JSPG12S5G1Y1P6Z1SRF5FP)** Every file the pack or an inbox item shows is named
 with its id, so the agent can pass it on in `attachments` or as `report` evidence: a message's or a task's files
@@ -830,20 +820,11 @@ evidence, in a comment's item and in thread lines, as `[file: name (fil_…)]`; 
 project lead's recent chat as `[attached: name (fil_…), …]`. The current task lists its own files after its ask. The agent
 opens one by its id with `read_file`, among the agents' tools below.
 
-The pack takes at most a set share of the new model's context window, and no section can push it past that.
-**proposed (2026-11-30, the owner)** It also takes at most 100,000 characters, about 25,000 tokens, whatever
-the window (`pack::PACK_CHARS`): the owner keeps a connection's context under half its window, and a pack of
-100,000 tokens on a million-token model was already pushing that before the work began. The share applies
-when it is smaller. The tool calls take at most 10% of the budget, 10,000 characters at the cap: the latest 20 are shown with their arguments and results clipped to
-300 characters, and earlier ones are counted by tool (a brief lives in its task, so clipping loses nothing
-durable). **proposed (2026-11-30)** The pack carries no diff of the agent's work. A diff from the commit the
-task began on counted everything the branch had merged since, and reached 500,000 characters; the agent asks
-git for its own work against the branch named in its task instead. The transcript tail gets what is left, at
-most 20,000 characters whatever the window, each text entry cut to 4,000, and ends with the position to read
-back from with `thread`. A final hard ceiling cuts the volatile part to what the system prompt leaves
-of the budget, with a note saying so. The system prompt is never cut: it is the guide and the
-agent's name, and each of its sections is bounded. Older transcript is what gets cut, which is why the progress note matters. A fresh task, a wake after a long wait, a planned handoff and a takeover after
-a crash all start a connection the same way. They differ only in what the records hold.
+The configured share of the model window and a 100,000-byte ceiling bound the setup budget.
+The system prompt stays intact. The initial context takes what remains and marks a cut when it has room.
+There is no automatic transcript tail or patch. The agent can check the branch against the merge target.
+On request, `x100:activity` gives up to 20 recent task calls in 10,000 bytes, with arguments and results
+clipped to 300 bytes each and earlier calls counted by tool. It omits reflection calls.
 
 **proposed** A failure takeover always rebuilds from the start pack, even when the new connection uses the same
 harness, so a broken provider session is never replayed. Healthy warm connections stopped for capacity
@@ -1596,9 +1577,8 @@ Review run, and only for its own task (`tools/catalogue.rs` `Tool::listed`, `too
   `read_merge_request`, `record_evidence`, `cannot_see` and `comment` must name its own task; `task` `search` is allowed but changes to
   tasks are refused. The schema still lists every `task` op, and the restriction holds at call time. **proposed
   (K5d)** Thread scope is the Review purpose's isolation: no parent, no lead thread, no run outside its lineage.
-- **Its guide.** The start pack carries `PURPOSE: review` after `NAME`, and the guide is the review guide: who it is,
-  the REVIEW text, the hard inputs and the verdict. A Work or Lead guide instead says that reviews come back as
-  `Reviewed`.
+- **Its guide.** The system prompt names the review role and its limits. The full review guide,
+  including hard inputs and verdict rules, is available through `x100:workflow`.
 - **The builder's tasks.** A task delegated by the builder is still reviewed by the builder (`tasks.review`), and so
   is a task whose Review run told the builder it cannot see the work, while it waits.
 
@@ -1749,8 +1729,9 @@ that read it and ended its turn without a report or another `wait` has left its 
 such turn (`turns::unfinished`); counting it as waiting left a lead idle for ever with its worker's report read
 and its task open (tsk_01M8JJVSTY92NFNZE6SKAFR9BD, `x100d/tests/done_on_main.rs`).
 
-**As built (2026-12-15)** A steer is a builder or supervisor comment on the running task, a direct builder
-message to the agent or a message from above it in the run lineage. The project loop tells the busy connection
+**As built (2026-12-16)** A steer is a builder or supervisor comment on the running task, a direct builder
+message to the agent or a message from above it in the run lineage. Builder messages to the lead can steer
+its current conversation. Other conversations and private turns stay separate. The project loop tells the busy connection
 when a comment or message arrives and when the project resumes. Both Codex adapters announce `SteerReady`
 once `turn/start` gives the turn id. A user item that completed first confirms input only if the id matches.
 Once the prompt is accepted and the turn id is known, the connection checks the inbox for arrivals during
@@ -1875,8 +1856,8 @@ their report. There is no spec tool (owner's plan of record, 2026-12-05, section
 be made, read or stored outside that range: it deserialises from a whole number and refuses the rest with the
 scale in the message. The five meanings are one table in that module, from which both the array of meanings and
 the one-line text `size::guidance()` are made; the descriptions of `task` `raise`, `delegate` and `task` `size`, the
-`size` property's schema, the `set_task_size` parameter of the builder's MCP, the sizing paragraph of the project lead's
-and leads' start packs and every refusal quote it. It is set the way priority is, by an event after the task opens:
+`size` property's schema, the `set_task_size` parameter of the builder's MCP, the sizing paragraph of
+`x100:workflow` and every refusal quote it. It is set the way priority is, by an event after the task opens:
 `TaskEvent::SizeSet { size, why }`, with the event's actor saying who. `task` `raise` and `delegate` take an optional
 `size` and append `SizeSet` with the reason "set when raised" or "set when delegated"; a task handed on with
 `task: { held }` keeps the size its own delegator gave it, and a `size` in that call is refused. Later changes are
@@ -2284,7 +2265,8 @@ completed report carries its merge request and its coverage, both in the `Report
 
 - **`change`** (`ChangeSummary`): the task's branch, the commit the report was made at, the newest commit it
   shares with main, every file's count of lines added and deleted for the first 12 files (`SUMMARY_FILES`),
-  and the totals, so what is left out is said. The plan leaves it empty, since it reads no git; the desk fills it
+  and the totals. The incoming report lists up to five paths with totals for the rest. The reviewer opens
+  the full change through `read_merge_request`. The desk fills the summary
   once the report's commit is made (`summarize_reports` in `desk/carry.rs`, `branches::change_of`). A failed
   report, one the daemon makes, and one that cannot be read have none; the reviewer is told to read the branch.
 - **`coverage`** (`Vec<Covered>`): each requirement of the ask as the worker breaks it down, or a spec heading
@@ -4417,8 +4399,8 @@ materializes embedded skill assets.
   loads, listings, pack builds and reflection never seed, and a failed seed is logged and leaves resolution on the
   shipped text. A built-in removed from the library resolves to its shipped text and returns to the library at
   the next start.
-- **Built-in skills.** Seven skills ship embedded in `x100-skills`: `executive-summary` (always loaded for the
-  project lead) and six on-demand skills (`build-and-verify`, `design`, `brand-kit` with `templates/` assets,
+- **Built-in skills.** Seven on-demand skills ship in `x100-skills`: `executive-summary` (listed for the
+  project lead) and six others (`build-and-verify`, `design`, `brand-kit` with `templates/` assets,
   `brand-voice`, and the two orchestration skills of K2-B below).
 - **Base revisions on write.** `skills.write` (used by the app, `x100 skills write`, and builder MCP `write_skill`)
   writes to `SkillScope::Library` or `SkillScope::Project` and requires `base_revision: Option<CommitId>` matching
@@ -4436,7 +4418,7 @@ materializes embedded skill assets.
   skills cannot replace shipped assets or confer sandbox permissions: only the name, description and version in
   the front matter are read, and a skill's assets path comes from its name alone.
 - **Start pack budget.** The static system prompt carries the skills catalogue within `SKILLS_LIMIT` (6 KiB),
-  with always-loaded skills in full and on-demand skills listed by name and description.
+  listing each skill by name and description. The agent loads the full text when needed.
 
 **As built (K2-B, 2026-12-06): the orchestration helper and its two skills.** Two built-in skills,
 `orchestrate-plan` and `orchestrate` (on demand, so the start pack lists them in a line each within
@@ -4660,8 +4642,8 @@ in `docs/BENCHMARK.md`, and what Track C, learning across tasks, measures.
 - **What it is given.** The task's ask carries the trigger, why it matters, and the signals since the last reflection, strongest and newest first: by agent with each signal's
   event, kind, strength, task and words, then the events by skill, by model and effort, and counts by kind, cut at
   6,000 characters with the rest left to `read_log`. The ask is in the log, so what the project lead was given is
-  recorded; it reaches a warm connection in the turn's input, and a new one in its start pack, which shows an open
-  reflection that is not the current task under "YOUR REFLECTION, BESIDE YOUR OTHER WORK".
+  recorded. The assignment carries it in the private turn's input. While the lead does other work,
+  initial context gives the open reflection's task ID so the lead can read it when resuming privately.
 - **What comes out.** The same as Reflect now: corrections, compactions, skill edits and new skills, and team
   skill changes held for the builder. Each `Proposal` carries `signals: Vec<Seq>`, stored with a default of none. Each
   cited event must have made a signal, and while a reflection that was given signals is open a proposal must cite
@@ -4951,6 +4933,11 @@ conversations assemble run blocks and project messages with `x100_client::thread
 discussions use the same message block and scrolling list in the app. A run's header is one line,
 `thread_view::header(..).line()`, with its task a link. In chat the header reads Lead and the run details are
 in the status orb's tooltip.
+
+Desktop zoom defaults and resets to 110%. Saved levels are absolute. Sidebar controls use 24, 28
+and 32 app pixels for a conversation, a project and global settings. Idle button text must keep at
+least 4.5 to 1 contrast even in the dimmest grey on a message background. The model picker and
+composer use the same bundled OpenAI vector mark for Codex.
 
 The shell measures the viewport in app pixels at the current zoom. Below 710 app pixels it mounts one
 of Projects, Lead and Tabs at a time. The selected project's views keep their entities, including the

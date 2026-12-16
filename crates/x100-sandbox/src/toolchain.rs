@@ -101,10 +101,7 @@ impl Toolchain {
         });
         let playwright = self.playwright.as_ref().map(|_| {
             format!(
-                "Playwright {PLAYWRIGHT} and its Chromium are installed: `npx playwright test`, \
-                 `require('playwright')` and `@playwright/test` work from any folder with no \
-                 download. Do not download browsers; to add Playwright to a package.json, use \
-                 exactly {PLAYWRIGHT}, since no other version has its browser here."
+                "Playwright {PLAYWRIGHT} and its Chromium are installed. Do not download browsers. Pin this exact version."
             )
         });
         match (node, playwright) {

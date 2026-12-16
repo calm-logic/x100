@@ -60,7 +60,10 @@ fn each_run_opens_in_a_tab_named_by_its_task_with_its_state_and_a_header_of_one_
     });
     assert_eq!(o.items().len(), nodes.len(), "its tab is shown again");
     let header = bounds(&mut o.vcx, "thread-header").unwrap();
-    assert!(header.size.height < gpui::px(40.), "one line: {header:?}");
+    assert!(
+        header.size.height < x100_app::zoom::px(40.),
+        "one line: {header:?}"
+    );
     for part in ["thread-title", "thread-status"] {
         let b = bounds(&mut o.vcx, part).unwrap_or_else(|| panic!("{part}"));
         assert!(header.contains(&b.center()), "{part} {b:?} in {header:?}");
@@ -292,7 +295,7 @@ fn a_workers_composer_messages_the_agent_and_its_sticky_link_opens_the_task_disc
     assert!(
         link.top() >= head.bottom() - gpui::px(1.)
             && link.bottom() <= list.top() + gpui::px(1.)
-            && link.size.height < gpui::px(40.),
+            && link.size.height < x100_app::zoom::px(40.),
         "{head:?} {link:?}"
     );
     assert!(

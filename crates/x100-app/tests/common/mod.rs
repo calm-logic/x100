@@ -803,8 +803,17 @@ pub fn open_folds(vcx: &mut VisualTestContext, pane: &gpui::Entity<x100_app::age
 pub fn icon_with_tip(vcx: &mut VisualTestContext, selector: &'static str, tip: &str) {
     let icon = bounds(vcx, selector).unwrap_or_else(|| panic!("nothing drawn as {selector}"));
     assert_eq!(icon.size.width, icon.size.height, "{selector} is square");
+    let sidebar_size = match selector {
+        "daemon-settings-open" => Some(32.),
+        "new-project" => Some(28.),
+        _ if selector.starts_with("new-conversation-") => Some(24.),
+        _ => None,
+    };
     assert!(
-        icon.size.width <= gpui::px(28.),
+        match sidebar_size {
+            Some(size) => (icon.size.width - x100_app::zoom::px(size)).abs() <= gpui::px(1.),
+            None => icon.size.width <= x100_app::zoom::px(28.) + gpui::px(0.5),
+        },
         "{selector} is small: {icon:?}"
     );
     vcx.simulate_mouse_move(icon.center(), None, Modifiers::none());

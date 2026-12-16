@@ -129,9 +129,27 @@ when = { input_contains = "Task: " }
 repeat = true
 steps = [
   { context = 10000 },
+  { call = { load_skill = { name = "x100:activity" } } },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done." } } },
 ]
 "#;
+
+fn lookup(w: &World, agent: AgentId, needle: &str) -> String {
+    w.store
+        .threads
+        .read_agent(agent, None, 1000)
+        .unwrap()
+        .into_iter()
+        .find_map(|(_, row)| match row.body {
+            x100_core::thread::ItemBody::ToolResult {
+                output,
+                is_error: false,
+                ..
+            } if output.contains(needle) => Some(output),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("missing lookup {needle}"))
+}
 
 fn cheap() -> String {
     format!("{CHEAP}{TURNS}")
@@ -278,7 +296,7 @@ async fn a_resumed_agent_receives_its_new_image_assignment_in_the_initial_contex
     let dev = leases(&s, agent(&s, "Dev"));
     assert_eq!(dev[1].grant.why, LeaseStart::Resumed { from: dev[0].lease });
     assert!(
-        w.start_pack(dev[0].lease)
+        w.initial_context(dev[0].lease)
             .unwrap()
             .contains("A Codex login is a potential route.")
     );
@@ -384,13 +402,15 @@ async fn a_full_connection_ends_with_its_task_and_its_reuse_starts_fresh_naming_
         "a full session is not resumed"
     );
     let pack = w
-        .start_pack(ds[1].lease)
+        .initial_context(ds[1].lease)
         .expect("the new connection's start pack");
     assert!(
         pack.contains(&format!("Continues: {}\n", ds[0].lease.run)),
         "{pack}"
     );
-    assert!(pack.contains("YOUR RECENT TASKS"), "{pack}");
+    assert!(!pack.contains("YOUR RECENT TASKS"));
+    assert_eq!(pack.matches("The big job is done.").count(), 1);
+    let pack = lookup(&w, dev, "Recent tasks:");
     assert!(pack.contains("\"big-one\""), "{pack}");
     assert!(pack.contains("Report: The big job is done."), "{pack}");
     assert!(
@@ -745,6 +765,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Manager\n", input_contains = "Start the leaf." }
 steps = [
+  { call = { load_skill = { name = "x100:models" } } },
   { call = { delegate = { name = "Leaf", task = { new = { title = "Leaf work", ask = "Do the work.", attachments = [] } }, effort = "low" } }, save = "leaf" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Leaf." } } } },
 ]
@@ -778,16 +799,22 @@ async fn each_delegate_goes_one_tier_below_its_delegators_actual_tier() {
     let leaf = &leases(&s, role_id(&s, "Leaf"))[0];
     assert_eq!(leaf.grant.model.0, "small");
     assert_eq!(leaf.grant.effort, Effort::Low);
-    let pack = w.start_pack(manager.lease).unwrap();
+    let pack = w.initial_context(manager.lease).unwrap();
     assert!(pack.contains(
         "Your connection uses `mid-cheap` on the Mid tier. The automatic target for the agents \
          you delegate to is Small."
     ));
+    assert!(!pack.contains("architecture, security, concurrency or merge"));
+    let system = w.system_prompt(manager.lease).unwrap();
+    assert!(system.contains("x100:models"));
+    assert!(!system.contains("mid-cheap"));
+    let pack = lookup(&w, manager.run.agent, "Allowed models and efforts");
+    assert!(pack.contains("mid-cheap") && pack.contains("small"));
     assert!(pack.contains("architecture, security, concurrency or merge"));
-    assert!(pack.contains("Opus for agents that delegate and Sonnet for the rest"));
+    assert!(!pack.contains("Opus for agents that delegate and Sonnet for the rest"));
     assert!(pack.contains("other allowed harnesses so the task can fail over"));
     assert!(
-        w.start_pack(leaf.lease)
+        w.initial_context(leaf.lease)
             .unwrap()
             .contains("Your connection uses `small` on the Small tier.")
     );
@@ -825,7 +852,7 @@ async fn a_review_run_takes_its_delegators_tier_not_its_authors() {
     );
     let lease = s.leases_of_run(review.run.id).next().unwrap().lease;
     assert!(
-        !w.start_pack(lease)
+        !w.initial_context(lease)
             .unwrap()
             .contains("CODEX IMAGE GENERATION")
     );
@@ -1097,18 +1124,19 @@ async fn image_delegation_waits_for_the_login_even_with_a_cheaper_key_and_a_fixe
         assert_eq!(choice.harness, harness_id(3));
         assert_eq!(choice.effort, Effort::Medium);
         for agent in [w.lead, role_id(&s, "Manager")] {
-            let pack = w.start_pack(leases(&s, agent)[0].lease).unwrap();
-            assert!(pack.contains("use x100's `delegate` with `image_generation: true`"));
+            let pack = w.initial_context(leases(&s, agent)[0].lease).unwrap();
+            let system = w.system_prompt(leases(&s, agent)[0].lease).unwrap();
+            assert!(system.contains("use x100's `delegate` with `image_generation: true`"));
             assert!(pack.contains("A Codex login is a potential route."));
             assert!(pack.contains("Omit `models`."));
-            assert!(pack.contains("Never ask the builder for an API key"));
-            assert!(pack.contains("silently substitute stock images"));
+            assert!(system.contains("Never ask the builder for an API key"));
+            assert!(system.contains("silently substitute stock images"));
             assert!(!pack.contains("fake-image-login"));
         }
-        let pack = w.start_pack(leaf.lease).unwrap();
+        let pack = w.initial_context(leaf.lease).unwrap();
         assert!(pack.contains("You are the image subagent on a Codex login."));
         assert!(pack.contains("If present, use `image_gen` directly."));
-        assert!(pack.contains("do not delegate it again"));
+        assert!(pack.contains("Do not delegate it again"));
         w.finish().await;
     }
 }
@@ -1211,7 +1239,7 @@ async fn image_delegation_requires_an_allowed_login_that_the_chat_pick_permits()
         assert!(!s.agents().any(|a| a.name == "Leaf"));
         assert!(!s.tasks().any(|t| t.task.title == "Leaf work"));
         for agent in [w.lead, role_id(&s, "Manager")] {
-            let pack = w.start_pack(leases(&s, agent)[0].lease).unwrap();
+            let pack = w.initial_context(leases(&s, agent)[0].lease).unwrap();
             assert!(pack.contains(reason));
             assert!(!pack.contains("A Codex login is a potential route."));
         }

@@ -594,10 +594,7 @@ impl Protocol for ClaudeTerminal {
                 self.phase = Some(Phase::Turn);
                 self.turn += 1;
                 self.idle = false;
-                let text = match self.pending_initial.take() {
-                    Some(init) => format!("{init}\n\n---\n\n{text}"),
-                    None => text,
-                };
+                let text = crate::protocol::turn_text(&mut self.pending_initial, text);
                 let text = text.replace('\x1b', "");
                 let mut paste = b"\x1b[200~".to_vec();
                 paste.extend_from_slice(text.as_bytes());

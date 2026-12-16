@@ -223,7 +223,7 @@ impl Field {
             F::UpgradeWait => "Wait for a quiet moment to upgrade",
             F::LastTurnLimit => "Last turn of a handoff",
             F::TurnsWithoutProgress => "Turns without progress",
-            F::StartPackShare => "Start pack, at most",
+            F::StartPackShare => "Startup context, at most",
             F::CoolOff => "Cool-off after a provider fails",
             F::TerminalConnectionsPerLogin => "Terminal connections per login",
             F::NewWorkBelow => "New work waits past",

@@ -477,6 +477,7 @@ fn is_steer(
 ) -> bool {
     if let Some(InboxItem::Message { message }) = item {
         return s.message(*message).is_some_and(|m| match m.message.route {
+            Route::BuilderToLead => s.is_lead(agent),
             Route::BuilderToAgent { to } => to == agent,
             Route::Between { from, to } => {
                 to == agent && from != agent && s.descends_from(agent, from)

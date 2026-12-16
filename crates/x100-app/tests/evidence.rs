@@ -54,14 +54,14 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "PURPOSE: review\n", system_pack_contains = "(Build the todo page), which", input_contains = "Evidence: build-the-todo-page.gif" }
+when = { start_pack_contains = "PURPOSE: review\n", initial_context_contains = "(Build the todo page), which", input_contains = "Evidence: build-the-todo-page.gif" }
 steps = [
   { call = { comment = { on = "{{input:Report on}}", text = "Reviewed with the page's recording." } } },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "PURPOSE: review\n", system_pack_contains = "(The todo feature), which", input_contains = "Evidence: build-the-todo-page.gif" }
+when = { start_pack_contains = "PURPOSE: review\n", initial_context_contains = "(The todo feature), which", input_contains = "Evidence: build-the-todo-page.gif" }
 steps = [
   { call = { comment = { on = "{{input:Report on}}", text = "Reviewed with the feature's recording." } } },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },

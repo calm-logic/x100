@@ -196,16 +196,11 @@ async fn fernleaf_runs_as_an_organisation() {
 
     let first_pack = |a: AgentId| {
         let lease = s.agent(a).unwrap().leases[0];
-        w.start_pack(lease).expect("a start pack")
+        w.system_prompt(lease).expect("the system prompt")
     };
     let lead_pack = first_pack(lead);
-    assert!(
-        lead_pack.contains(
-            "\nSKILL executive-summary (follow it where it says it applies):\n---\nname: executive-summary\n"
-        ),
-        "{lead_pack}"
-    );
-    assert!(lead_pack.contains("It does not apply to your own work"));
+    assert!(lead_pack.contains("executive-summary"), "{lead_pack}");
+    assert!(!lead_pack.contains("It does not apply to your own work"));
     let tech_pack = first_pack(tech);
     assert!(
         tech_pack.contains("SKILLS YOU CAN LOAD (`load_skill`, by name):\n"),
@@ -302,7 +297,7 @@ async fn fernleaf_runs_as_an_organisation() {
         first.state,
         LeaseState::Ended(EndReason::Retired(RetireReason::WarmTooLong))
     );
-    let pack = w.start_pack(leases[1]).expect("a start pack");
+    let pack = w.initial_context(leases[1]).expect("a start pack");
     assert!(pack.contains("Three found; pricing to recheck."), "{pack}");
     assert!(pack.contains("retired (WarmTooLong)"), "{pack}");
     let woken = given_in(&log, leases[1]);

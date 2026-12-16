@@ -428,7 +428,7 @@ async fn a_reuse_after_its_session_expired_starts_fresh_names_the_earlier_thread
         now[0].session, was[0].session,
         "the expired session is gone"
     );
-    let pack = w.start_pack(now[0].lease).expect("the start pack");
+    let pack = w.initial_context(now[0].lease).expect("the start pack");
     assert!(pack.contains(&format!("Continues: {a}\n")), "{pack}");
     assert!(
         pack.contains(&ThreadKey::run(dev, a).to_string()),
@@ -925,7 +925,7 @@ async fn a_reuse_whose_model_is_no_longer_allowed_starts_fresh_and_says_why() {
         "{:?}",
         now[0].grant.why
     );
-    let pack = w.start_pack(now[0].lease).expect("the start pack");
+    let pack = w.initial_context(now[0].lease).expect("the start pack");
     assert!(
         pack.contains("its session ran on dear, and this connection runs on fake-one"),
         "{pack}"

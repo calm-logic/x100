@@ -32,7 +32,7 @@ pub(crate) fn spec(model: &str) -> ConnectionSpec {
         wrap: CommandWrapper::identity(),
         expose: Expose::nothing(),
         tmp: None,
-        start_pack: String::new(),
+        system_prompt: String::new(),
         initial_context: String::new(),
         tools: None,
         env: Vec::new(),

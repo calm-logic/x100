@@ -31,6 +31,14 @@ when = { input_contains = "CRASH" }
 steps = [{ crash = 3 }]
 
 [[turn]]
+when = { input_contains = "READ_REFERENCE" }
+repeat = true
+steps = [
+  { call = { load_skill = { name = "{{input:Reference}}" } }, save = "result" },
+  { text = "loaded: {{result}}" },
+]
+
+[[turn]]
 when = { input_contains = "LOAD_BRAND_KIT" }
 repeat = true
 steps = [
@@ -445,6 +453,25 @@ async fn deleting_a_project_removes_its_orchestration_directory() {
         .unwrap();
     assert!(!orch_dir.exists());
     assert!(!r.project_dir().exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_lead_can_get_its_guidance_and_live_context_on_demand() {
+    let r = rig("references").await;
+    let first = r.say("PING").await;
+    assert_eq!(first, "pong");
+    let system = r.newest_pack(0).await;
+    for (name, detail) in [
+        ("x100:models", "fake-small"),
+        ("x100:workflow", "as many internal rounds as it needs"),
+        ("x100:activity", "Recent tasks:"),
+        ("x100:specs", "PROJECT SPECS"),
+        ("executive-summary", "It does not apply to your own work"),
+    ] {
+        assert!(system.contains(name) && !system.contains(detail), "{name}");
+        let loaded = r.say(&format!("READ_REFERENCE\nReference: {name}")).await;
+        assert!(loaded.contains(detail), "{name}: {loaded}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

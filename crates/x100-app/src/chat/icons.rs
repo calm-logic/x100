@@ -9,7 +9,6 @@ use gpui::{
 
 use crate::theme;
 
-const STROKE: &str = "#9b9ba1";
 pub(crate) const CLOSE: &str = r#"<path d="M18 6 6 18M6 6l12 12"/>"#;
 pub(crate) const COPY: &str = r#"<rect x="8.5" y="8.5" width="12" height="12" rx="2"/><path d="M15.5 8.5V5.5a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3"/>"#;
 pub(crate) const DOWN: &str = r#"<path d="M12 5v14M6 13l6 6 6-6"/>"#;
@@ -36,7 +35,7 @@ fn image(paths: &'static str) -> Arc<Image> {
         .entry(paths)
         .or_insert_with(|| {
             let svg = format!(
-                r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{STROKE}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{paths}</svg>"#
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#{:06x}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{paths}</svg>"##, theme::MUTED
             );
             Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes()))
         })

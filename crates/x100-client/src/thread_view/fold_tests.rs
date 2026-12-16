@@ -28,10 +28,28 @@ fn input(key: &str) -> Shown {
     row(
         key,
         Item::Input {
+            kind: x100_core::thread::InputKind::Delivery,
             at: at(1),
             text: "A message from the builder.".into(),
         },
     )
+}
+
+#[test]
+fn changing_context_and_in_session_messages_have_distinct_labels() {
+    let text = "A message from the builder.\nPlease use blue.";
+    assert_eq!(
+        input_words(InputKind::InitialContext, text),
+        "Initial context"
+    );
+    assert_eq!(
+        input_words(InputKind::Builder, text),
+        "Input · A message from the builder."
+    );
+    assert_eq!(
+        input_words(InputKind::Steer, text),
+        "Steering · A message from the builder."
+    );
 }
 
 fn woke(key: &str) -> Shown {
@@ -399,7 +417,7 @@ fn the_summary_says_what_the_fold_holds_in_the_order_it_came() {
             ],
             false
         ),
-        "A new connection, a start pack"
+        "A new connection, a system prompt"
     );
     assert_eq!(
         summary(
@@ -641,7 +659,7 @@ fn the_owners_run_of_dividers_inputs_warnings_errors_and_work_is_one_fold() {
     let fold = fold_of(&shown);
     assert_eq!(
         fold.summary,
-        "2 start packs, 2 new connections, 4 inputs, a warning, an error, a turn failed, \
+        "2 system prompts, 2 new connections, 4 inputs, a warning, an error, a turn failed, \
          ran 1 command, used 15 tools and took 7 x100 actions"
     );
     assert!(
@@ -774,13 +792,13 @@ fn a_runs_start_is_one_line_in_order_that_keeps_every_exact_detail() {
     };
     assert_eq!(
         start.line(),
-        "Woken by its inbox · 10:04 · start pack · first connection on gpt-6.3-astra"
+        "Woken by its inbox · 10:04 · system prompt · first connection on gpt-6.3-astra"
     );
     assert_eq!(
         start.words(),
         [
             "Woken by its inbox · 10:04",
-            "Started from a start pack of 22739 characters",
+            "System prompt · 22739 characters",
             "The agent's first connection, on gpt-6.3-astra",
         ]
     );
@@ -801,7 +819,7 @@ fn a_runs_start_is_one_line_in_order_that_keeps_every_exact_detail() {
     };
     assert_eq!(
         change.line(),
-        "Start pack · new connection on fake · model changed to fake-two"
+        "System prompt · new connection on fake · model changed to fake-two"
     );
     assert_eq!(
         change.words()[2],
@@ -825,7 +843,7 @@ fn runs_that_start_one_after_the_other_never_share_a_line() {
     assert_eq!(
         lines,
         [
-            "One · start pack · first connection on gpt-6.3-astra",
+            "One · system prompt · first connection on gpt-6.3-astra",
             "Two · new connection on fake",
         ],
         "a run that says nothing but its start stays a lone row"
@@ -880,7 +898,7 @@ fn a_fold_counts_the_notices_inside_a_line_and_opens_on_the_line() {
     assert_eq!(shape(&closed), ["fold of 2", "said"]);
     assert_eq!(
         fold_of(&closed).summary,
-        "Woke, a start pack, a new connection, an input"
+        "Woke, a system prompt, a new connection, an input"
     );
     open.flip(fold_of(&closed));
     let shown = folded(coalesced(rows), false, open.has());

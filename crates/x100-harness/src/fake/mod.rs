@@ -114,7 +114,7 @@ impl Harness for FakeHarness {
         });
         let protocol = FakeProtocol {
             start: ToFake::Start {
-                start_pack: spec.start_pack.clone(),
+                start_pack: spec.system_prompt.clone(),
                 initial_context: spec.initial_context.clone(),
                 model: spec.model.0.clone(),
                 effort: spec.effort,

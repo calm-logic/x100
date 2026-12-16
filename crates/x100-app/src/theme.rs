@@ -22,13 +22,14 @@ pub fn text() -> Rgba {
     rgb(0xffffff)
 }
 pub fn body() -> Rgba {
-    rgb(0xc9c9ce)
+    rgb(0xd6d6da)
 }
+pub const MUTED: u32 = 0xbcbcc4;
 pub fn muted() -> Rgba {
-    rgb(0x9b9ba1)
+    rgb(MUTED)
 }
 pub fn dim() -> Rgba {
-    rgb(0x6c6c70)
+    rgb(0xa6a6ae)
 }
 pub fn live() -> Rgba {
     rgb(0x2fd27a)
@@ -70,4 +71,30 @@ pub const TEXT: f32 = 14.5;
 pub const SMALL: f32 = 13.;
 pub const TINY: f32 = 12.;
 pub const ROW_TEXT: f32 = 15.;
-pub const INTERACTIVE_IDLE_OPACITY: f32 = 0.62;
+pub const INTERACTIVE_IDLE_OPACITY: f32 = 0.85;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn luminance(rgb: Rgba) -> f32 {
+        let linear = |c: f32| ((c + 0.055) / 1.055).powf(2.4);
+        linear(rgb.r) * 0.2126 + linear(rgb.g) * 0.7152 + linear(rgb.b) * 0.0722
+    }
+
+    #[test]
+    fn even_the_dimmest_idle_text_is_legible_on_message_and_panel_backgrounds() {
+        for background in [bg(), raised(), mine(), theirs()] {
+            let foreground = Rgba {
+                a: INTERACTIVE_IDLE_OPACITY,
+                ..dim()
+            };
+            let contrast =
+                (luminance(background.blend(foreground)) + 0.05) / (luminance(background) + 0.05);
+            assert!(contrast >= 4.5, "{background:?}: {contrast}");
+        }
+        for pair in [dim(), muted(), body(), text()].windows(2) {
+            assert!(luminance(pair[0]) < luminance(pair[1]));
+        }
+    }
+}

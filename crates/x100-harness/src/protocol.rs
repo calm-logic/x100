@@ -9,6 +9,16 @@ use crate::handle::InputError;
 use crate::output::{ConnectionOutput, Decision, PermissionId};
 use crate::terminal::Reported;
 
+pub(crate) fn turn_text(initial: &mut Option<String>, delivery: String) -> String {
+    match initial.take() {
+        Some(context) => format!(
+            "Initial context from x100 (background only)\n{}\n\nCurrent input\n{delivery}",
+            context.trim()
+        ),
+        None => delivery,
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(crate) enum Input {
     Turn(String),

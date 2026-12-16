@@ -347,7 +347,7 @@ impl ThreadPane {
                     cx,
                 )
             }
-            Item::Input { text, .. } => {
+            Item::Input { kind, text, .. } => {
                 let k = key.clone();
                 div()
                     .w_full()
@@ -357,7 +357,7 @@ impl ThreadPane {
                         row(format!("input-{i}").into(), open)
                             .on_click(cx.listener(move |this, _, _, cx| this.toggle(&k, cx)))
                             .child(glyph("\u{21b3}"))
-                            .child(line(format!("Input · {}", first_line(&text))))
+                            .child(line(x100_client::thread_view::input_words(kind, &text)))
                             .child(chevron(open)),
                     )
                     .when(open, |d| d.child(text_block(&text, theme::body())))

@@ -1,4 +1,5 @@
 use x100_core::event::Seq;
+use x100_core::fold::{DaemonState, Project};
 use x100_core::skill::{SkillChange, SkillName};
 
 use super::{At, Plan, Refusal};
@@ -10,6 +11,7 @@ pub(crate) const QUERY_WORDS: usize = 8;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RecallPlan {
     LoadSkill { name: SkillName },
+    Activity { task: Option<x100_core::id::TaskId> },
     SearchLog { query: String, limit: usize },
     ReadLog { from: Seq, to: u64 },
     CommitSkill { change: SkillChange },
@@ -29,7 +31,38 @@ fn query(text: &str) -> Result<(), Refusal> {
     Ok(())
 }
 
-pub(crate) fn load_skill(_at: &At, name: &SkillName) -> Result<Plan, Refusal> {
+pub(crate) fn load_skill(at: &At, name: &SkillName) -> Result<Plan, Refusal> {
+    if let Some(topic) = name.0.strip_prefix("x100:") {
+        let reply = match topic {
+            "workflow" => crate::pack::workflow(at.purpose(), at.is_lead(), at.state.specs_on()),
+            "models" if at.purpose() != x100_core::run::RunPurpose::Review => {
+                let daemon = at.ctx.daemon.ok_or("no model catalogue is available")?;
+                format_allowed_models(daemon, at.project)
+            }
+            "specs" if at.state.specs_on() => {
+                let git =
+                    crate::ctx::git_of(at.state).ok_or("no project directory is available")?;
+                crate::pack::specs_section(at.state, at.id(), at.lease_task(), &git)
+                    .ok_or("could not read the project's specs")?
+            }
+            "activity" if at.purpose() != x100_core::run::RunPurpose::Review => {
+                return Ok(plan(RecallPlan::Activity {
+                    task: at
+                        .lease_task()
+                        .or_else(|| at.state.current_task(at.id()).map(|t| t.task.id)),
+                }));
+            }
+            _ => {
+                return Err(format!(
+                    "no x100 reference named {topic} is available to this run"
+                ));
+            }
+        };
+        return Ok(Plan {
+            reply: Some(reply),
+            ..Plan::default()
+        });
+    }
     x100_skills::validate_name(name).map_err(|e| e.to_string())?;
     Ok(plan(RecallPlan::LoadSkill { name: name.clone() }))
 }
@@ -43,4 +76,48 @@ pub(crate) fn search_log(_at: &At, text: &str, limit: Option<u32>) -> Result<Pla
         query: text.to_owned(),
         limit,
     }))
+}
+
+fn format_allowed_models(d: &DaemonState, project: &Project) -> String {
+    let mut lines = Vec::new();
+    for h in d
+        .harnesses()
+        .filter(|h| project.settings.allowed.contains(&h.id))
+    {
+        let models: Vec<_> = h
+            .models
+            .iter()
+            .map(|m| {
+                format!(
+                    "{} ({}, {})",
+                    m.model.0,
+                    m.tier.name(),
+                    m.levels
+                        .iter()
+                        .map(|(effort, _)| format!("{effort:?}").to_lowercase())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            })
+            .collect();
+        let provider = h
+            .kind
+            .provider()
+            .and_then(|p| serde_json::to_value(p).ok())
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .unwrap_or_else(|| h.kind.name().to_owned());
+        let label = match &h.label {
+            Some(l) => format!("{}, {l}", h.kind.name()),
+            None => h.kind.name().to_owned(),
+        };
+        lines.push(format!(
+            "- provider `{provider}` ({label}, harness `{}`): {}",
+            h.id,
+            models.join(", ")
+        ));
+    }
+    format!(
+        "Allowed models and efforts. Follow the builder’s model choices and pass them down. Pick stronger models for hard architecture, security, concurrency or merge work. Include compatible alternatives on other allowed harnesses so the task can fail over.\n{}",
+        lines.join("\n")
+    )
 }

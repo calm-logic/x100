@@ -296,6 +296,7 @@ fn a_stopped_task_and_a_pause_are_open_cards_beside_a_settled_one_and_start_agai
     pause(&run, &client, id);
 
     let (window, mut vcx) = run.open(client.clone());
+    vcx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(1100.)));
     let stopped = drawn_card(window, &mut vcx, id, "the stopped task's card", |c| {
         open(c, "Stopped")
     });
@@ -765,7 +766,7 @@ fn each_project_has_one_status_orb_beside_its_name() {
             && bounds(vcx, pending_orb("Orchard")).is_some()
             && bounds(vcx, "project-Meadow").is_some()
     });
-    let pad = gpui::px(8.5);
+    let pad = x100_app::zoom::px(8.5);
     for name in ["Orchard", "Meadow"] {
         let shown = bounds(&mut vcx, leak(format!("project-name-{name}"))).unwrap();
         let needed = text_width(&mut vcx, name);
@@ -783,7 +784,7 @@ fn each_project_has_one_status_orb_beside_its_name() {
         assert!(label.right() <= orb.left());
         assert!(row.right() - orb.right() <= pad);
         assert!(orb.size.width >= gpui::px(24.) && orb.size.height >= gpui::px(24.));
-        assert_eq!(dot.size.width, gpui::px(7.));
+        assert!((dot.size.width - x100_app::zoom::px(7.)).abs() <= gpui::px(0.5));
         for other in ["Working", "Inactive", "Stuck"]
             .into_iter()
             .filter(|s| *s != state)

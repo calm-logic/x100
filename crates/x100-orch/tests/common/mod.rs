@@ -543,7 +543,15 @@ impl World {
         self.store.log.state()
     }
 
-    pub fn start_pack(&self, lease: Lease) -> Option<String> {
+    pub fn system_prompt(&self, lease: Lease) -> Option<String> {
+        self.recorded_input(lease, InputKind::StartPack)
+    }
+
+    pub fn initial_context(&self, lease: Lease) -> Option<String> {
+        self.recorded_input(lease, InputKind::InitialContext)
+    }
+
+    fn recorded_input(&self, lease: Lease, expected: InputKind) -> Option<String> {
         let agent = self.state().lease(lease)?.run.agent;
         let mut after = None;
         loop {
@@ -551,11 +559,11 @@ impl World {
             let (last, _) = page.last()?;
             after = Some(*last);
             let found = page.into_iter().find_map(|(_, item)| match item.body {
-                ItemBody::Input {
-                    kind: InputKind::StartPack,
-                    text,
-                    ..
-                } if item.lease == Some(lease) => Some(text),
+                ItemBody::Input { kind, text, .. }
+                    if item.lease == Some(lease) && kind == expected =>
+                {
+                    Some(text)
+                }
                 _ => None,
             });
             if found.is_some() {

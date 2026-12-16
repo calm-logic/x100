@@ -104,7 +104,7 @@ async fn claude_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() 
     });
     s.provider.reply(Reply::Text("Edited.".into()));
     let mut spec = s.spec(1);
-    spec.start_pack = "You are the x100 test agent. START-PACK-MARKER".into();
+    spec.system_prompt = "You are the x100 test agent. START-PACK-MARKER".into();
     spec.tools = Some(endpoint(&s.provider.mcp_url()));
     let mut handle = s.start(spec).await;
 

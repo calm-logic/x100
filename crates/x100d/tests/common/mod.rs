@@ -69,6 +69,19 @@ pub async fn caught_up(client: &Client, project: ProjectId) -> ProjectState {
 }
 
 pub async fn start_pack(client: &Client, project: ProjectId, lease: Lease) -> Option<String> {
+    recorded_input(client, project, lease, InputKind::StartPack).await
+}
+
+pub async fn initial_context(client: &Client, project: ProjectId, lease: Lease) -> Option<String> {
+    recorded_input(client, project, lease, InputKind::InitialContext).await
+}
+
+async fn recorded_input(
+    client: &Client,
+    project: ProjectId,
+    lease: Lease,
+    expected: InputKind,
+) -> Option<String> {
     let agent = caught_up(client, project).await.lease(lease)?.run.agent;
     let thread = ThreadAddress::Run(ThreadKey::run(agent, lease.run));
     let mut after = None;
@@ -83,11 +96,9 @@ pub async fn start_pack(client: &Client, project: ProjectId, lease: Lease) -> Op
             .await
             .ok()?;
         let found = page.slice.rows.into_iter().find_map(|r| match r.body {
-            ItemBody::Input {
-                kind: InputKind::StartPack,
-                text,
-                ..
-            } if r.lease == Some(lease) => Some(text),
+            ItemBody::Input { kind, text, .. } if r.lease == Some(lease) && kind == expected => {
+                Some(text)
+            }
             _ => None,
         });
         if found.is_some() || !page.slice.more {

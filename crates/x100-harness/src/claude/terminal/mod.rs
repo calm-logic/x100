@@ -354,7 +354,7 @@ impl Harness for ClaudeTerminal {
                 "settings.json",
                 &self.settings(port, &secret, &status_line).to_string(),
             )?;
-            let pack = write("start-pack.md", &spec.start_pack)?;
+            let pack = write("start-pack.md", &spec.system_prompt)?;
             let mcp = match &spec.tools {
                 Some(tools) => Some(write(
                     "mcp.json",

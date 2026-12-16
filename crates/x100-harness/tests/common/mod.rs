@@ -36,7 +36,7 @@ pub fn spec(n: u128, dir: &Path, model: &str, effort: Effort) -> ConnectionSpec 
         wrap: CommandWrapper::identity(),
         expose: Expose::nothing(),
         tmp: None,
-        start_pack: "You are a test agent.".into(),
+        system_prompt: "You are a test agent.".into(),
         initial_context: String::new(),
         tools: None,
         env: Vec::new(),
