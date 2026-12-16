@@ -76,9 +76,16 @@ impl Dock {
                 }
             }
             SessionEvent::Changed(Change::Reset) => this.refresh(cx),
+            SessionEvent::Selected
+                if session.read(cx).selected() == Some(this.project) && this.is_current(cx) =>
+            {
+                let dock = cx.weak_entity();
+                cx.defer(move |cx| {
+                    let _ = dock.update(cx, |dock, cx| dock.came_into_view(cx));
+                });
+            }
             SessionEvent::Stack(project, key)
-                if *project == this.project
-                    && session.read(cx).conversation(*project) == *this.conversation.read(cx) =>
+                if *project == this.project && this.is_current(cx) =>
             {
                 this.refresh(cx);
                 this.folded.remove(key);
@@ -135,6 +142,15 @@ impl Dock {
             .is_some_and(|at| cx.background_executor().now().duration_since(at) >= DECIDE_AFTER)
     }
 
+    fn is_current(&self, cx: &App) -> bool {
+        self.session.read(cx).conversation(self.project) == *self.conversation.read(cx)
+    }
+
+    fn came_into_view(&mut self, cx: &App) {
+        self.appeared = Some(cx.background_executor().now());
+        self.came_by_itself = true;
+    }
+
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let conversation = *self.conversation.read(cx);
         let items = self
@@ -146,8 +162,7 @@ impl Dock {
         let shown = stack::settle(&items, self.shown, &before);
         let changed = items != self.items || shown != self.shown;
         if shown != self.shown {
-            self.appeared = Some(cx.background_executor().now());
-            self.came_by_itself = true;
+            self.came_into_view(cx);
             self.scroll = ScrollHandle::new();
         }
         self.shown = shown;

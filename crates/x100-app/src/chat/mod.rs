@@ -7,7 +7,7 @@ mod pick;
 mod start;
 pub(crate) mod thumbs;
 
-use crate::agents::{LeadChat, ThreadPane};
+use crate::agents::{LeadChat, Place, ThreadPane};
 use crate::dock::{Dock, SHARE, SHORT_SHARE};
 use crate::session::{Session, SessionEvent};
 use crate::tabs::{MainPanel, Open, Tab};
@@ -39,6 +39,13 @@ pub fn started(p: &ProjectState) -> bool {
     })
 }
 
+fn title(p: &ProjectState, target: ChatTarget) -> String {
+    p.conversations()
+        .into_iter()
+        .find(|c| c.target == target)
+        .map_or_else(|| "New conversation".into(), |c| c.title)
+}
+
 pub(crate) fn has_card(p: &ProjectState, d: &x100_core::fold::DaemonState) -> bool {
     x100_client::waiting::open(p, d)
         .iter()
@@ -59,6 +66,7 @@ pub struct ChatView {
     composer: Entity<Composer>,
     dock: Entity<Dock>,
     thread: Option<Entity<ThreadPane>>,
+    place: Option<Place>,
     _thread: Vec<Subscription>,
     _subscription: Subscription,
 }
@@ -110,6 +118,7 @@ impl ChatView {
             composer,
             dock,
             thread: None,
+            place: None,
             _thread: Vec::new(),
             _subscription: subscription,
         }
@@ -125,11 +134,38 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let before = from.read(cx).composer.clone();
+        let (before, thread) = from.update(cx, |from, _| {
+            from._thread.clear();
+            (from.composer.clone(), from.thread.take())
+        });
         self.composer.update(cx, |c, cx| {
             c.share_pick(&before, cx);
             c.focus(window, cx);
         });
+        let Some(thread) = thread else { return };
+        let (chat, place) = (self.lead_chat(), self.place.take());
+        let left = thread.update(cx, |pane, cx| pane.turn_to(chat, place, cx));
+        from.update(cx, |from, _| from.place = Some(left));
+        self.hold(thread, window, cx);
+    }
+
+    fn lead_chat(&self) -> LeadChat {
+        LeadChat {
+            composer: self.composer.clone(),
+            conversation: self.conversation.clone(),
+        }
+    }
+
+    fn hold(&mut self, thread: Entity<ThreadPane>, window: &mut Window, cx: &mut Context<Self>) {
+        self._thread = vec![
+            cx.subscribe(&thread, |this, _, open: &Open, cx| {
+                this.follow(open.clone(), cx)
+            }),
+            cx.subscribe_in(&thread, window, |this, _, go: &Go, window, cx| {
+                this.go(go, window, cx)
+            }),
+        ];
+        self.thread = Some(thread);
     }
 
     pub fn composer(&self) -> &Entity<Composer> {
@@ -191,20 +227,9 @@ impl Render for ChatView {
         };
         if self.thread.is_none() {
             let (session, project) = (self.session.clone(), self.project);
-            let chat = LeadChat {
-                composer: self.composer.clone(),
-                conversation: self.conversation.clone(),
-            };
+            let chat = self.lead_chat();
             let pane = cx.new(|cx| ThreadPane::lead(session, project, project_lead, chat, cx));
-            self._thread = vec![
-                cx.subscribe(&pane, |this, _, open: &Open, cx| {
-                    this.follow(open.clone(), cx)
-                }),
-                cx.subscribe_in(&pane, window, |this, _, go: &Go, window, cx| {
-                    this.go(go, window, cx)
-                }),
-            ];
-            self.thread = Some(pane);
+            self.hold(pane, window, cx);
         }
         let thread = self.thread.as_ref().expect("the lead's thread");
         conversation(

@@ -868,6 +868,9 @@ fn text_block(text: &str, colour: gpui::Rgba) -> AnyElement {
 impl Render for ThreadPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
+        if let Some(chat) = &self.chat {
+            select::region_of(cx.entity_id(), chat.conversation.entity_id(), window, cx);
+        }
         self.rebuild(cx);
         self.reveal(cx);
         let body = if self.raw_on {

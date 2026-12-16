@@ -21,11 +21,7 @@ pub struct Drafts(HashMap<ThreadKey, Entity<Composer>>);
 impl Drafts {
     pub(crate) fn follow(&self, dock: &Entity<crate::dock::Dock>, cx: &mut App) {
         for composer in self.0.values() {
-            composer.update(cx, |composer, cx| {
-                if composer.has_lead_dock() {
-                    composer.follow(dock, cx);
-                }
-            });
+            composer.update(cx, |composer, cx| composer.turn_to(dock, cx));
         }
     }
 }
