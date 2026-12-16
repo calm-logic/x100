@@ -248,8 +248,8 @@ impl ThreadPane {
                         move || format!("post-{key}")
                     })
                     .child(md);
-                let message = if let Some((id, composer)) = post.question.zip(self.chat.as_ref()) {
-                    let composer = composer.clone();
+                let message = if let Some((id, chat)) = post.question.zip(self.chat.as_ref()) {
+                    let composer = chat.composer.clone();
                     let button: SharedString = format!("answer-{key}").into();
                     let reply = widgets::reachable(widgets::icon_button(
                         button,

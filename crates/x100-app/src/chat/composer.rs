@@ -15,6 +15,7 @@ use x100_client::thread_view::first_line;
 use x100_core::file::FileRef;
 use x100_core::fold::Key;
 use x100_core::id::{FileId, MessageId, ProjectId, TaskId};
+use x100_core::message::ChatTarget;
 use x100_core::thread::ThreadKey;
 use x100_proto::ErrorCode;
 
@@ -97,6 +98,12 @@ enum Adding {
     },
 }
 
+struct LeadDock {
+    dock: WeakEntity<crate::dock::Dock>,
+    conversation: Entity<ChatTarget>,
+    _watching: Subscription,
+}
+
 pub struct Composer {
     session: Entity<Session>,
     project: ProjectId,
@@ -107,7 +114,7 @@ pub struct Composer {
     attachments: Vec<FileRef>,
     uploading: usize,
     aim: Option<Aim>,
-    dock: Option<(WeakEntity<crate::dock::Dock>, Subscription)>,
+    dock: Option<LeadDock>,
     sending: bool,
     fault: Option<Fault>,
     adding: Adding,
@@ -225,7 +232,7 @@ impl Composer {
         &self.input
     }
 
-    pub(crate) fn is_sending(&self) -> bool {
+    pub fn is_sending(&self) -> bool {
         self.sending
     }
 
@@ -508,16 +515,32 @@ impl Composer {
             this.pin(cx);
             cx.notify();
         });
-        self.dock = Some((dock.downgrade(), watching));
+        self.dock = Some(LeadDock {
+            dock: dock.downgrade(),
+            conversation: dock.read(cx).conversation().clone(),
+            _watching: watching,
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn has_lead_dock(&self) -> bool {
+        self.dock.is_some()
+    }
+
+    pub(super) fn share_pick(&mut self, other: &Entity<Composer>, cx: &mut Context<Self>) {
+        let other = other.read(cx);
+        self.model = other.model.clone();
+        self.daemon_pick = other.daemon_pick.clone();
+        cx.notify();
     }
 
     fn shown_question(&self, cx: &App) -> Option<Card> {
-        let (dock, _) = self.dock.as_ref()?;
-        dock.upgrade()?.read(cx).shown_question().cloned()
+        let dock = self.dock.as_ref()?.dock.upgrade()?;
+        dock.read(cx).shown_question().cloned()
     }
 
     fn dock_takes_a_digit(&self, cx: &App) -> bool {
-        let dock = self.dock.as_ref().and_then(|(dock, _)| dock.upgrade());
+        let dock = self.dock.as_ref().and_then(|d| d.dock.upgrade());
         dock.is_some_and(|dock| dock.read(cx).takes_a_digit(cx))
     }
 
@@ -570,7 +593,7 @@ impl Composer {
     fn target_line(&self, short: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let aim = self.aim.or_else(|| self.on_screen(cx))?;
         let red = theme::error();
-        let dock = self.dock.as_ref()?.0.upgrade()?;
+        let dock = self.dock.as_ref()?.dock.upgrade()?;
         let dock = dock.read(cx);
         let (words, about, colour, instead) = match aim {
             Aim::Answer(question) => {
@@ -843,6 +866,15 @@ impl Composer {
                 .daemon_pick
                 .as_ref()
                 .is_some_and(|old| *old != pick.clone().normalized());
+        let destination = self.dock.as_ref().map(|d| d.conversation.clone());
+        let conversation = match reply {
+            Some(question) => self
+                .session
+                .read(cx)
+                .project(project, |p, _| p.message_target(question)),
+            None => destination.as_ref().map(|d| *d.read(cx)),
+        }
+        .unwrap_or_default();
         let task = self.task;
         let destination_revision = self.destination_revision;
         self.sending = true;
@@ -857,30 +889,50 @@ impl Composer {
                 (_, Some(task)) => client
                     .comment(project, x100_core::comment::Target::Task(task), body, None)
                     .await
-                    .map(drop),
-                (Some(agent), _) => {
-                    client
-                        .steer_with(project, agent, body, files, changed.then_some(pick))
-                        .await
-                }
-                _ => client
-                    .send_chat_with(project, body, files, reply, Some(pick))
+                    .map(|_| None),
+                (Some(agent), _) => client
+                    .steer_with(project, agent, body, files, changed.then_some(pick))
                     .await
-                    .map(drop),
+                    .map(|()| None),
+                _ => client
+                    .send_chat_in(project, body, files, reply, Some(pick), conversation)
+                    .await
+                    .map(Some),
             };
             let _ = this.update(cx, |c, cx| {
                 c.sending = false;
+                if let (Ok(Some(first)), ChatTarget::New, Some(draft)) =
+                    (&result, conversation, &destination)
+                {
+                    c.begin(draft, *first, cx);
+                }
                 match result {
-                    Ok(()) if destination_revision == c.destination_revision => {
+                    Ok(_) if destination_revision == c.destination_revision => {
                         c.take_out(&sent, cx)
                     }
-                    Ok(()) => {}
+                    Ok(_) => {}
                     Err(e) => c.show_fault(Fault::of_send(&e, target)),
                 }
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    fn begin(&self, draft: &Entity<ChatTarget>, first: MessageId, cx: &mut Context<Self>) {
+        let began = draft.update(cx, |target, cx| {
+            let is_new = *target == ChatTarget::New;
+            if is_new {
+                *target = ChatTarget::Thread(first);
+                cx.notify();
+            }
+            is_new
+        });
+        if began {
+            let project = self.project;
+            self.session
+                .update(cx, |s, cx| s.conversation_begun(project, first, cx));
+        }
     }
 
     fn take_out(&mut self, sent: &Sent, cx: &mut Context<Self>) {

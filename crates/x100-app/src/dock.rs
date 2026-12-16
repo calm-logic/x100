@@ -12,6 +12,7 @@ use x100_client::{Change, ClientError};
 use x100_core::action::{Decision, Risk};
 use x100_core::fold::{Act, Key, ProjectPart};
 use x100_core::id::{ActionId, MessageId, ProjectId};
+use x100_core::message::ChatTarget;
 use x100_proto::ErrorCode;
 
 use crate::chat::{Composer, Press};
@@ -35,6 +36,7 @@ pub const DECIDE_AFTER: Duration = Duration::from_secs(1);
 pub struct Dock {
     session: Entity<Session>,
     project: ProjectId,
+    conversation: Entity<ChatTarget>,
     composer: Entity<Composer>,
     main: WeakEntity<MainPanel>,
     items: Vec<Item>,
@@ -45,18 +47,20 @@ pub struct Dock {
     outcomes: HashMap<ActionId, Outcome>,
     scroll: ScrollHandle,
     scrolled_actions: Option<usize>,
-    _subscription: Subscription,
+    _subscriptions: [Subscription; 2],
 }
 
 impl Dock {
     pub fn new(
         session: Entity<Session>,
         project: ProjectId,
+        conversation: Entity<ChatTarget>,
         composer: Entity<Composer>,
         main: WeakEntity<MainPanel>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let subscription = cx.subscribe(&session, |this, _, event, cx| match event {
+        let begun = cx.observe(&conversation, |this, _, cx| this.refresh(cx));
+        let subscription = cx.subscribe(&session, |this, session, event, cx| match event {
             SessionEvent::Changed(Change::Project {
                 project, changes, ..
             }) if *project == this.project => {
@@ -72,7 +76,10 @@ impl Dock {
                 }
             }
             SessionEvent::Changed(Change::Reset) => this.refresh(cx),
-            SessionEvent::Stack(project, key) if *project == this.project => {
+            SessionEvent::Stack(project, key)
+                if *project == this.project
+                    && session.read(cx).conversation(*project) == *this.conversation.read(cx) =>
+            {
                 this.refresh(cx);
                 this.folded.remove(key);
                 this.show(*key, cx);
@@ -83,6 +90,7 @@ impl Dock {
         let mut dock = Self {
             session,
             project,
+            conversation,
             composer,
             main,
             items: Vec::new(),
@@ -93,10 +101,14 @@ impl Dock {
             outcomes: HashMap::new(),
             scroll: ScrollHandle::new(),
             scrolled_actions: None,
-            _subscription: subscription,
+            _subscriptions: [subscription, begun],
         };
         dock.refresh(cx);
         dock
+    }
+
+    pub(crate) fn conversation(&self) -> &Entity<ChatTarget> {
+        &self.conversation
     }
 
     pub fn shown_question(&self) -> Option<&Card> {
@@ -124,10 +136,11 @@ impl Dock {
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
+        let conversation = *self.conversation.read(cx);
         let items = self
             .session
             .read(cx)
-            .project(self.project, stack::items)
+            .project(self.project, |p, d| stack::items_in(p, d, conversation))
             .unwrap_or_default();
         let before: Vec<Key> = self.items.iter().map(|i| i.key).collect();
         let shown = stack::settle(&items, self.shown, &before);

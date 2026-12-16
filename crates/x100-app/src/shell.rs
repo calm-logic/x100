@@ -11,6 +11,7 @@ use gpui::{
 use x100_client::Change;
 use x100_core::fold::ProjectPart;
 use x100_core::id::ProjectId;
+use x100_core::message::ChatTarget;
 
 use crate::chat::{self, ChatView, StartView};
 use crate::select;
@@ -23,7 +24,60 @@ use crate::{theme, widgets};
 pub struct ProjectViews {
     pub chat: Entity<ChatView>,
     pub main: Entity<MainPanel>,
+    chats: Vec<Entity<ChatView>>,
     _main: Subscription,
+}
+
+impl ProjectViews {
+    fn new(
+        session: Entity<Session>,
+        project: ProjectId,
+        target: ChatTarget,
+        window: &mut Window,
+        cx: &mut Context<Shell>,
+    ) -> Self {
+        let main = cx.new(|cx| MainPanel::new(session.clone(), project, cx));
+        let shown = main.downgrade();
+        let chat = cx.new(|cx| ChatView::new(session, project, target, shown, window, cx));
+        let dock = chat.read(cx).dock().clone();
+        main.update(cx, |m, cx| m.follow_dock(&dock, cx));
+        Self {
+            chats: vec![chat.clone()],
+            chat,
+            _main: cx.subscribe(&main, move |this, _, _: &crate::tabs::Opened, cx| {
+                this.reveal_main(project, cx);
+            }),
+            main,
+        }
+    }
+
+    fn turn_to(
+        &mut self,
+        session: Entity<Session>,
+        project: ProjectId,
+        target: ChatTarget,
+        window: &mut Window,
+        cx: &mut Context<Shell>,
+    ) {
+        if self.chat.read(cx).target(cx) == target {
+            return;
+        }
+        let visited = self
+            .chats
+            .iter()
+            .find(|chat| chat.read(cx).target(cx) == target)
+            .cloned();
+        let chat = visited.unwrap_or_else(|| {
+            let shown = self.main.downgrade();
+            let chat = cx.new(|cx| ChatView::new(session, project, target, shown, window, cx));
+            self.chats.push(chat.clone());
+            chat
+        });
+        let before = std::mem::replace(&mut self.chat, chat.clone());
+        chat.update(cx, |chat, cx| chat.take_over(&before, window, cx));
+        let dock = chat.read(cx).dock().clone();
+        self.main.update(cx, |m, cx| m.follow_dock(&dock, cx));
+    }
 }
 
 struct Modal {
@@ -480,21 +534,12 @@ impl Render for Shell {
 
         let views = selected.map(|project| {
             let session = self.session.clone();
-            let views = self.projects.entry(project).or_insert_with(|| {
-                let main = cx.new(|cx| MainPanel::new(session.clone(), project, cx));
-                let shown = main.downgrade();
-                let chat = cx.new(|cx| ChatView::new(session, project, shown, window, cx));
-                main.update(cx, |m, cx| {
-                    m.lead_dock = Some(chat.read(cx).dock().downgrade())
-                });
-                ProjectViews {
-                    chat,
-                    _main: cx.subscribe(&main, move |this, _, _: &crate::tabs::Opened, cx| {
-                        this.reveal_main(project, cx);
-                    }),
-                    main,
-                }
-            });
+            let target = session.read(cx).conversation(project);
+            let views = self
+                .projects
+                .entry(project)
+                .or_insert_with(|| ProjectViews::new(session.clone(), project, target, window, cx));
+            views.turn_to(session, project, target, window, cx);
             (views.chat.clone(), views.main.clone())
         });
         if let Some((_, main)) = &views

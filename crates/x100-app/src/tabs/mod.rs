@@ -134,7 +134,7 @@ pub struct MainPanel {
     titles: HashMap<TabId, Title>,
     unseen: BTreeSet<Tab>,
     drafts: Entity<Drafts>,
-    pub(crate) lead_dock: Option<gpui::WeakEntity<crate::dock::Dock>>,
+    lead_dock: Option<gpui::WeakEntity<crate::dock::Dock>>,
     lead: Option<AgentId>,
     views: HashMap<TabId, Held>,
     drawn: Option<TabId>,
@@ -264,6 +264,11 @@ impl MainPanel {
 
     fn is_paused(&self, cx: &gpui::App) -> bool {
         self.state(cx, |p| p.is_paused()).unwrap_or(false)
+    }
+
+    pub(crate) fn follow_dock(&mut self, dock: &Entity<crate::dock::Dock>, cx: &mut Context<Self>) {
+        self.lead_dock = Some(dock.downgrade());
+        self.drafts.update(cx, |drafts, cx| drafts.follow(dock, cx));
     }
 
     fn leave(&mut self) {

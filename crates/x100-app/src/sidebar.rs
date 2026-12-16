@@ -1,11 +1,12 @@
 use crate::zoom::px;
 use gpui::{
-    Bounds, Context, Entity, EventEmitter, FontWeight, PathBuilder, Pixels, ScrollHandle,
-    SharedString, Subscription, Window, canvas, div, point, prelude::*,
+    AnyElement, Bounds, Context, Entity, EventEmitter, FontWeight, PathBuilder, Pixels,
+    ScrollHandle, SharedString, Subscription, Window, canvas, div, point, prelude::*,
 };
 use x100_client::Change;
-use x100_core::fold::ProjectPart;
+use x100_core::fold::{ProjectPart, ProjectState};
 use x100_core::id::ProjectId;
+use x100_core::message::ChatTarget;
 
 use crate::select;
 use crate::session::{Session, SessionEvent};
@@ -86,6 +87,38 @@ pub struct ProjectLine {
     pub archived: bool,
     pub open: usize,
     pub status: Status,
+    pub conversations: Vec<ConversationLine>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConversationLine {
+    pub target: ChatTarget,
+    pub title: String,
+    pub active: bool,
+}
+
+impl ConversationLine {
+    fn key(&self) -> String {
+        match self.target {
+            ChatTarget::Primary => "primary".into(),
+            ChatTarget::New => "new".into(),
+            ChatTarget::Thread(first) => first.to_string(),
+        }
+    }
+}
+
+fn conversations(p: &ProjectState, active: ChatTarget) -> Vec<ConversationLine> {
+    let line = |target, title| ConversationLine {
+        target,
+        title,
+        active: target == active,
+    };
+    let draft = (active == ChatTarget::New).then(|| line(active, "New conversation".into()));
+    p.conversations()
+        .into_iter()
+        .map(|c| line(c.target, c.title))
+        .chain(draft)
+        .collect()
 }
 
 pub struct Sidebar {
@@ -106,8 +139,12 @@ impl Sidebar {
                 SessionEvent::Changed(Change::Project { changes, .. }) => {
                     changes.parts.contains(&ProjectPart::Sidebar)
                         || changes.parts.contains(&ProjectPart::Team)
+                        || changes.parts.contains(&ProjectPart::Chat)
                 }
-                SessionEvent::Changed(_) | SessionEvent::Selected | SessionEvent::Open => true,
+                SessionEvent::Changed(_)
+                | SessionEvent::Selected
+                | SessionEvent::ConversationBegun
+                | SessionEvent::Open => true,
                 SessionEvent::Preview
                 | SessionEvent::Waiting
                 | SessionEvent::Stack(..)
@@ -144,6 +181,9 @@ impl Sidebar {
                         archived: entry.archived,
                         open,
                         status: Status::of(open > 0, p.is_some_and(|p| p.is_live())),
+                        conversations: p
+                            .map(|p| conversations(p, session.conversation(id)))
+                            .unwrap_or_default(),
                     }
                 })
                 .collect()
@@ -178,6 +218,69 @@ impl Sidebar {
         });
         cx.emit(ProjectOpened(project));
     }
+
+    fn open_conversation(&self, project: ProjectId, target: ChatTarget, cx: &mut Context<Self>) {
+        let opened = self
+            .session
+            .update(cx, |s, cx| s.select_conversation(project, target, cx));
+        if opened {
+            cx.emit(ProjectOpened(project));
+        }
+    }
+}
+
+fn add_conversation(line: &ProjectLine, cx: &Context<Sidebar>) -> gpui::Stateful<gpui::Div> {
+    let (id, name) = (line.id, line.name.clone());
+    widgets::reachable(widgets::icon_button(
+        SharedString::from(format!("new-conversation-{id}")),
+        "New conversation",
+        false,
+    ))
+    .debug_selector(move || format!("new-conversation-{name}"))
+    .size(px(20.))
+    .text_size(px(theme::ROW_TEXT))
+    .on_click(cx.listener(move |this, _, _, cx| {
+        cx.stop_propagation();
+        this.open_conversation(id, ChatTarget::New, cx);
+    }))
+    .child("+")
+}
+
+fn conversation_rows(line: &ProjectLine, open: bool, cx: &Context<Sidebar>) -> Vec<AnyElement> {
+    let project = line.id;
+    line.conversations
+        .iter()
+        .map(|conversation| {
+            let on = open && conversation.active;
+            let target = conversation.target;
+            let key = conversation.key();
+            let selector = format!("conversation-{}-{key}", line.name);
+            widgets::reachable(widgets::tipped(
+                div().id(SharedString::from(format!("conversation-{project}-{key}"))),
+                conversation.title.clone().into(),
+            ))
+            .debug_selector(move || selector.clone())
+            .aria_selected(on)
+            .cursor_pointer()
+            .flex_none()
+            .ml(px(14.))
+            .px(px(8.))
+            .py(px(3.))
+            .rounded(px(7.))
+            .text_size(px(theme::SMALL))
+            .whitespace_nowrap()
+            .overflow_hidden()
+            .text_ellipsis()
+            .text_color(if on { theme::text() } else { theme::muted() })
+            .when(on, |d| d.bg(theme::selected()))
+            .when(!on, |d| d.hover(|s| s.bg(theme::hover())))
+            .on_click(
+                cx.listener(move |this, _, _, cx| this.open_conversation(project, target, cx)),
+            )
+            .child(select::label(conversation.title.clone()))
+            .into_any_element()
+        })
+        .collect()
 }
 
 fn status_orb(line: &ProjectLine, cx: &Context<Sidebar>) -> gpui::Stateful<gpui::Div> {
@@ -216,11 +319,14 @@ impl Render for Sidebar {
         let lines = self.lines(cx);
         let (archived_lines, active_lines): (Vec<_>, Vec<_>) =
             lines.into_iter().partition(|l| l.archived);
-        let rows = active_lines.into_iter().map(|line| {
+        let rows = active_lines.into_iter().flat_map(|line| {
             let on = Some(line.id) == selected;
             let id = line.id;
             let status = status_orb(&line, cx);
-            div()
+            let begun = !line.conversations.is_empty();
+            let add = begun.then(|| add_conversation(&line, cx));
+            let conversations = conversation_rows(&line, on, cx);
+            let project = div()
                 .id(SharedString::from(id.to_string()))
                 .cursor_pointer()
                 .debug_selector({
@@ -234,8 +340,8 @@ impl Render for Sidebar {
                 .px(px(8.))
                 .py(px(4.))
                 .rounded(px(8.))
-                .when(on, |d| d.bg(theme::selected()))
-                .when(!on, |d| d.hover(|s| s.bg(theme::hover())))
+                .when(on && !begun, |d| d.bg(theme::selected()))
+                .when(!on || begun, |d| d.hover(|s| s.bg(theme::hover())))
                 .on_click(cx.listener(move |this, _, _, cx| this.open_project(id, false, cx)))
                 .child(
                     div()
@@ -251,19 +357,23 @@ impl Render for Sidebar {
                         .text_color(if on { theme::text() } else { theme::muted() })
                         .child(select::label(line.name)),
                 )
-                .child(status)
+                .children(add)
+                .child(status);
+            std::iter::once(project.into_any_element()).chain(conversations)
         });
         let archived_count = archived_lines.len();
         let show_archive = self.show_archive;
         let archived_rows: Vec<_> = if show_archive {
             archived_lines
                 .into_iter()
-                .map(|line| {
+                .flat_map(|line| {
                     let on = Some(line.id) == selected;
                     let id = line.id;
                     let unarchive_sel = format!("unarchive-{}", line.name);
                     let row_sel = format!("project-{}", line.name);
-                    div()
+                    let begun = !line.conversations.is_empty();
+                    let conversations = conversation_rows(&line, on, cx);
+                    let project = div()
                         .flex_none()
                         .flex()
                         .items_center()
@@ -282,7 +392,7 @@ impl Render for Sidebar {
                             .px(px(8.))
                             .py(px(6.))
                             .rounded(px(8.))
-                            .when(on, |d| d.bg(theme::selected()))
+                            .when(on && !begun, |d| d.bg(theme::selected()))
                             .on_click(
                                 cx.listener(move |this, _, _, cx| this.open_project(id, false, cx)),
                             )
@@ -310,7 +420,8 @@ impl Render for Sidebar {
                                     this.unarchive(id, cx);
                                 }))
                                 .child("Restore"),
-                        )
+                        );
+                    std::iter::once(project.into_any_element()).chain(conversations)
                 })
                 .collect()
         } else {
