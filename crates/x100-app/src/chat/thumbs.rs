@@ -27,6 +27,7 @@ pub fn images(
                     project,
                     found,
                     at: None,
+                    picked: false,
                 })
             }
             _ => None,

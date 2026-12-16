@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
@@ -704,6 +704,54 @@ fn a_sandboxs_commit_is_taken_into_its_own_branch_and_the_daemons_moves_reach_it
     assert_eq!(fs::read_to_string(own_ref(&p)).unwrap().trim(), tip.0);
     git.remove_worktree(agent).unwrap();
     assert!(!p.refs.exists());
+}
+
+#[test]
+fn reading_main_leaves_a_sandboxs_commit_and_its_refs_where_they_are() {
+    let (_dir, git) = project_with_history();
+    let agent = AgentId::from_u128(7);
+    let branch = format!("x100/{agent}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    let private = git.private_for(&wt, &branch).unwrap();
+    let commit = commit_inside(&git, &wt, &private, "feature.txt");
+    write(&git.project_dir().join("later.txt"), "later\n");
+    sh(git.project_dir(), &["add", "-A"]);
+    sh(git.project_dir(), &["commit", "-qm", "later"]);
+    let upstream = private.common.with_file_name("upstream").join("main");
+    let state = || {
+        (
+            sh(git.project_dir(), &["for-each-ref"]),
+            fs::read_to_string(&upstream).unwrap(),
+        )
+    };
+    let before = state();
+
+    let head = git.head().unwrap();
+    assert_eq!(head.0, sh(git.project_dir(), &["rev-parse", "main"]).trim());
+    assert!(git.folder(&head, "src").unwrap().len() > 1);
+    let asked = ["src/main.rs".to_owned()];
+    assert_eq!(git.entries(&head.0, &asked).unwrap().len(), 1);
+    assert!(git.blob(&head.0, "src/main.rs").unwrap().is_some());
+    assert_eq!(git.history(&head, 0, 1).unwrap()[0].subject, "later");
+    assert_eq!(state(), before);
+    assert!(!has(&git, &commit));
+
+    assert_eq!(git.resolve(&branch).unwrap().0, commit);
+    assert_ne!(state(), before, "there was a commit and a ref to take");
+}
+
+#[test]
+fn a_worktrees_submodules_are_the_ones_its_own_index_holds() {
+    let (_dir, git) = project_with_history();
+    let agent = AgentId::from_u128(7);
+    let branch = format!("x100/{agent}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    assert!(git.submodules(&wt).unwrap().is_empty());
+    let link = format!("160000,{},vendor/lib \u{e9}", git.head().unwrap().0);
+    sh(&wt, &["update-index", "--add", "--cacheinfo", &link]);
+    let found = git.submodules(&wt).unwrap();
+    assert_eq!(found, HashSet::from(["vendor/lib \u{e9}".to_owned()]));
+    assert!(git.submodules(git.project_dir()).unwrap().is_empty());
 }
 
 #[test]

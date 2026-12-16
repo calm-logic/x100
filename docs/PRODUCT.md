@@ -452,7 +452,8 @@ This is in the desktop app. Nothing here changes the repository.
   own or, for media, in the lightbox. A submodule is listed and does not open. A very long folder says that only
   its first entries are listed.
 - **v1 proposed** Credential files and folders are not listed. The list says how many it leaves out. A folder that
-  is not in a worktree is refused there and is never shown from main instead.
+  is not in a worktree is refused there and is never shown from main instead. The same holds for a file or
+  picture chosen in a worktree's list that is removed before it opens.
 - **v1 proposed** For a file read at main, "main" and the commit under the path are links. "main" opens the Git
   history and the commit opens that exact commit. A project has one Git tab, which moves between the two and comes
   back after a restart.

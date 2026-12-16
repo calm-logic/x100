@@ -12,6 +12,7 @@ use x100_app::tabs::{self, Item};
 use x100_app::viewer::FileView;
 use x100_app::viewer::folders::FolderPicker;
 use x100_core::git::CommitId;
+use x100_proto::{FileFrom, FoundPath, PauseProject};
 
 const STUDIES: &str = "brand/studies.md";
 
@@ -40,11 +41,19 @@ fn short(commit: &CommitId) -> &str {
 }
 
 fn show_file(o: &mut Open, path: &str) -> Entity<FileView> {
-    o.follow(tabs::Open::File(FileTarget::main(
-        o.project,
-        path.into(),
-        None,
-    )));
+    show_from(o, path, FileFrom::Main)
+}
+
+fn show_from(o: &mut Open, path: &str, from: FileFrom) -> Entity<FileView> {
+    o.follow(tabs::Open::File(FileTarget::Repo {
+        project: o.project,
+        found: FoundPath {
+            path: path.into(),
+            from,
+        },
+        at: None,
+        picked: false,
+    }));
     pump(&mut o.vcx);
     let file: Entity<FileView> = o.view();
     let drawn = file.clone();
@@ -166,6 +175,70 @@ fn the_folder_list_is_worked_with_the_keyboard_alone() {
     press(&mut o.vcx, "escape");
     assert!(picker(&o, &file).is_none());
     assert_eq!(shown_path(&o).as_deref(), Some(STUDIES));
+}
+
+#[test]
+fn a_file_picked_in_a_worktree_is_refused_once_it_is_gone_and_a_link_still_reads_main() {
+    let (mut o, dir) = branded();
+    let project = o.project;
+    o.run
+        .rt
+        .block_on(o.client.request(PauseProject { project }))
+        .expect("no turn brings main into the worktree");
+    commit_files(&dir, &[("brand/mark.png", "main's picture\n")], "A mark");
+    let lead = o.state().project().unwrap().lead;
+    let from = FileFrom::Worktree { agent: lead };
+    let brand = x100_store::Git::new(&dir).worktree_path(lead).join("brand");
+    std::fs::create_dir_all(&brand).unwrap();
+    for name in ["studies.md", "notes.txt", "mark.png"] {
+        std::fs::write(brand.join(name), "the worktree's\n").unwrap();
+    }
+
+    let file = show_from(&mut o, STUDIES, from);
+    click(&mut o.vcx, "file-crumb:/brand");
+    assert!(listed(&mut o, &file, "brand").contains(&"notes.txt".to_owned()));
+    std::fs::remove_file(brand.join("notes.txt")).unwrap();
+    click(&mut o.vcx, "folder-row-notes.txt");
+    assert_eq!(shown_path(&o).as_deref(), Some("brand/notes.txt"));
+    let notes: Entity<FileView> = o.view();
+    let read = notes.clone();
+    pump_until(&mut o.vcx, "the picked file is answered", move |vcx| {
+        vcx.read(|cx| read.read(cx).refused().is_some() || read.read(cx).loaded().is_some())
+    });
+    let refused = o.vcx.read(|cx| notes.read(cx).refused().map(str::to_owned));
+    assert_eq!(
+        refused.as_deref(),
+        Some("the worktree no longer has brand/notes.txt")
+    );
+
+    let linked = show_from(&mut o, "brand/notes.txt", from);
+    let text = o
+        .vcx
+        .read(|cx| linked.read(cx).loaded().unwrap().data.clone());
+    assert_eq!(text, b"notes\n", "a link falls back to main");
+
+    let file = show_from(&mut o, STUDIES, from);
+    click(&mut o.vcx, "file-crumb:/brand");
+    assert!(listed(&mut o, &file, "brand").contains(&"mark.png".to_owned()));
+    std::fs::remove_file(brand.join("mark.png")).unwrap();
+    click(&mut o.vcx, "folder-row-mark.png");
+    let session = o
+        .vcx
+        .read(|cx| o.window.read(cx).unwrap().session().clone());
+    let error = move |vcx: &gpui::VisualTestContext| {
+        vcx.read(|cx| {
+            let lightbox = session.read(cx).lightbox()?;
+            lightbox.read(cx).error().map(str::to_owned)
+        })
+    };
+    let answered = error.clone();
+    pump_until(&mut o.vcx, "the picked picture is answered", move |vcx| {
+        answered(vcx).is_some()
+    });
+    assert_eq!(
+        error(&o.vcx).as_deref(),
+        Some("the worktree no longer has brand/mark.png")
+    );
 }
 
 #[test]

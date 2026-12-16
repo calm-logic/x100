@@ -379,6 +379,79 @@ async fn a_commit_is_read_with_its_files_and_lines_and_the_repository_stays_as_i
     o.finish().await;
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn folders_and_history_are_read_without_taking_a_sandboxs_commit() {
+    let o = open().await;
+    let repository = x100_store::Git::new(&o.dir);
+    let agent = AgentId::from_u128(90);
+    let branch = format!("x100/{agent}");
+    let wt = repository.create_worktree(agent, &branch, "main").unwrap();
+    let private = repository.private_for(&wt, &branch).unwrap();
+    let made = git(
+        &o.dir,
+        &["commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Inside"],
+    );
+    let own = private.refs.join("heads").join(&branch);
+    std::fs::write(&own, format!("{made}\n")).unwrap();
+    commit_files(&o.dir, &[("later.txt", "later\n")], "Main moves");
+    let upstream = private.common.with_file_name("upstream").join("main");
+    let state = || {
+        [
+            git(&o.dir, &["for-each-ref"]),
+            std::fs::read_to_string(&upstream).unwrap(),
+            std::fs::read_to_string(&own).unwrap(),
+        ]
+    };
+    let before = state();
+
+    let lead = o.lead();
+    worktree(&o.dir, lead);
+    o.list("", FileFrom::Main).await.unwrap();
+    o.list("src", FileFrom::Main).await.unwrap();
+    let from = FileFrom::Worktree { agent: lead };
+    o.list("src", from).await.unwrap();
+    let head = o.head();
+    o.history(None, 0).await.unwrap();
+    o.history(Some(&head), 0).await.unwrap();
+    o.commit(&head, 0).await.unwrap();
+    assert_eq!(code(o.commit(&made, 0).await).0, ErrorCode::NotFound);
+    assert_eq!(state(), before);
+
+    assert_eq!(repository.resolve(&branch).unwrap().0, made);
+    assert_ne!(state(), before, "there was a commit to take");
+    o.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_submodule_in_a_worktree_is_named_as_one_and_not_listed() {
+    let o = open().await;
+    let lead = o.lead();
+    let wt = worktree(&o.dir, lead);
+    git(&wt, &["init", "-q"]);
+    std::fs::create_dir_all(wt.join("vendor/lib/deep")).unwrap();
+    std::fs::create_dir_all(wt.join("vendor/plain")).unwrap();
+    std::fs::write(wt.join("vendor/lib/a.txt"), "a\n").unwrap();
+    symlink("vendor/lib", wt.join("lib")).unwrap();
+    let link = format!("160000,{},vendor/lib", o.head());
+    git(&wt, &["update-index", "--add", "--cacheinfo", &link]);
+
+    let from = FileFrom::Worktree { agent: lead };
+    let folder = o.list("vendor", from).await.unwrap();
+    assert_eq!(
+        entries(&folder),
+        [("plain", EntryKind::Folder), ("lib", EntryKind::Submodule),]
+    );
+    let top = o.list("", from).await.unwrap();
+    assert!(entries(&top).contains(&("vendor", EntryKind::Folder)));
+    assert!(entries(&top).contains(&("lib", EntryKind::Link)));
+    for path in ["vendor/lib", "vendor/lib/deep", "lib"] {
+        let (why, said) = code(o.list(path, from).await);
+        assert_eq!(why, ErrorCode::NotFound, "{path}");
+        assert!(said.contains("submodule"), "{said}");
+    }
+    o.finish().await;
+}
+
 fn worktree(dir: &Path, agent: AgentId) -> PathBuf {
     let wt = dir
         .join(".x100/worktrees")

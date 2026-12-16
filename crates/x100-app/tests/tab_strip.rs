@@ -34,6 +34,7 @@ fn file(o: &Open, path: &str, line: Option<u32>) -> tabs::Open {
             from: FileFrom::Main,
         },
         at: line.map(At::Line),
+        picked: false,
     })
 }
 

@@ -380,6 +380,7 @@ fn zoom_and_resize_keep_the_panes_and_question_reply_reachable() {
             from: FileFrom::Main,
         },
         at: None,
+        picked: false,
     };
     for _ in 0..2 {
         main.update(&mut vcx, |m, cx| m.follow(Open::File(file.clone()), cx));

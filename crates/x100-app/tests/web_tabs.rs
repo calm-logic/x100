@@ -400,6 +400,7 @@ fn a_page_follows_the_window_and_hides_under_all_that_covers_it() {
                 from: x100_proto::FileFrom::Main,
             },
             at: None,
+            picked: false,
         };
         x100_app::lightbox::open_target(&entity, target, cx);
     });
