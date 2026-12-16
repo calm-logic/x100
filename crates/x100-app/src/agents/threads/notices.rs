@@ -3,7 +3,6 @@ use gpui::{AnyElement, Context, div, prelude::*};
 use x100_client::thread_view::Notices;
 
 use super::ThreadPane;
-use super::draw::chevron;
 use crate::{select, theme, widgets};
 
 impl ThreadPane {
@@ -40,8 +39,7 @@ impl ThreadPane {
                     .whitespace_nowrap()
                     .text_ellipsis()
                     .child(select::label(notices.line())),
-            )
-            .child(chevron(open));
+            );
         let details = if open { notices.words() } else { vec![] };
         let block = notice_block(&place, theme::muted()).child(head).children(
             details.into_iter().enumerate().map(|(n, words)| {

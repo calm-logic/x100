@@ -139,15 +139,19 @@ async fn run(
     url: &str,
     steps: &[Step],
 ) -> Result<Vec<play::Frame>, String> {
+    let (width, height, steps) = match steps {
+        [Step::Viewport { width, height }, rest @ ..] => (*width, *height, rest),
+        _ => (WIDTH, HEIGHT, steps),
+    };
     let refuse = serve::Refusing::start().await?;
     let profile = tempfile::tempdir().map_err(|e| format!("no profile directory: {e}"))?;
     let config = BrowserConfig::builder()
         .chrome_executable(exe)
         .user_data_dir(profile.path())
-        .window_size(WIDTH, HEIGHT)
+        .window_size(width, height)
         .viewport(Viewport {
-            width: WIDTH,
-            height: HEIGHT,
+            width,
+            height,
             ..Viewport::default()
         })
         .arg(("proxy-server", refuse.address().as_str()))

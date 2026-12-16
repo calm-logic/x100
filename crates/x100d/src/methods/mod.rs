@@ -88,6 +88,7 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
             .await
             .map(|()| x100_proto::Done {})
             .map_err(refused)),
+        Call::EditConversation(p) => out(projects::edit_conversation(hub, p).await),
         Call::RenameProject(p) => out(projects::rename(hub, p).await),
         Call::ArchiveProject(p) => out(projects::archive(hub, p).await),
         Call::DeleteProject(p) => out(projects::delete(hub, p).await),

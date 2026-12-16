@@ -42,12 +42,15 @@ impl Picker {
         cx: &mut Context<Self>,
     ) -> Self {
         let field = cx.new(|cx| TextInput::new("A folder or a file, then Enter", false, cx));
-        let submit = cx.subscribe(&field, |this, field, event, cx| {
-            if *event == InputEvent::Submit {
-                let typed = crate::platform::expand_home(field.read(cx).text().trim());
-                this.go(PathBuf::from(typed), cx);
-            }
-        });
+        let submit = cx.subscribe(
+            &field,
+            |this, field, event: &crate::input::InputEvent, cx| {
+                if *event == InputEvent::Submit {
+                    let typed = crate::platform::expand_home(field.read(cx).text().trim());
+                    this.go(PathBuf::from(typed), cx);
+                }
+            },
+        );
         let start = cx.try_global::<PickFrom>().map_or_else(
             || std::env::home_dir().unwrap_or_else(|| PathBuf::from("/")),
             |from| from.0.clone(),

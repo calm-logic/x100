@@ -632,6 +632,7 @@ fn a_task_comments_own_row_is_the_rated_outcome_even_across_pages() {
     let id = log.propose_tool(
         log.lead,
         ToolCall::Comment {
+            contains_evidence: false,
             on: Target::Task(task),
             text: format!(" {body}  "),
             attachments: vec![],

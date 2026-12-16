@@ -14,62 +14,20 @@ use crate::words;
 pub enum Form {
     #[default]
     Table,
+    Kanban,
     Timeline,
     Chart,
 }
 
 impl Form {
-    pub const EVERY: [Form; 3] = [Form::Table, Form::Timeline, Form::Chart];
+    pub const EVERY: [Form; 4] = [Form::Table, Form::Kanban, Form::Timeline, Form::Chart];
 
     pub fn label(self) -> &'static str {
         match self {
             Form::Table => "Table",
+            Form::Kanban => "Kanban",
             Form::Timeline => "Timeline",
             Form::Chart => "Chart",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Column {
-    Task,
-    Agents,
-    Status,
-}
-
-impl Column {
-    pub const EVERY: [Column; 3] = [Column::Task, Column::Agents, Column::Status];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Column::Task => "Task",
-            Column::Agents => "Agents",
-            Column::Status => "Status",
-        }
-    }
-
-    pub fn fields(self) -> &'static [Field] {
-        match self {
-            Column::Task => &[
-                Field::Level,
-                Field::Priority,
-                Field::Size,
-                Field::Under,
-                Field::Spec,
-                Field::Opened,
-            ],
-            Column::Agents => &[Field::Assignee],
-            Column::Status => &[Field::Status],
-        }
-    }
-
-    pub fn is_set(self, filter: &TaskFilter) -> bool {
-        self.fields().iter().any(|f| f.is_set(filter))
-    }
-
-    pub fn clear(self, filter: &mut TaskFilter) {
-        for f in self.fields() {
-            f.clear(filter);
         }
     }
 }
@@ -147,13 +105,6 @@ impl Field {
             Field::Spec => "spec",
             Field::Opened => "opened",
         }
-    }
-
-    pub fn column(self) -> Column {
-        Column::EVERY
-            .into_iter()
-            .find(|c| c.fields().contains(&self))
-            .expect("every field has a column")
     }
 
     pub fn offered(self, p: &ProjectState) -> bool {

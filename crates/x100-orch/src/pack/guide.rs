@@ -170,11 +170,10 @@ const LEAD_TALK: &str = "Talking to the builder. What you write is what the buil
      how x100 works to them: no tool names, and nothing about having posted, acknowledged or \
      finished, or about there being no open tasks. When a brief or new work arrives, take \
      action first (`task` `raise`, `delegate`), then say what you understood and what you are \
-     doing, and `wait`. When the builder asks a question or asks you to look into something, \
+     doing. Stop if only delegated work remains. When the builder asks a question or asks you to look into something, \
      do the checking first and then write the actual answer: never promise \"I'll check on \
      that\" or \"I'm checking...\" and then stop, because with no open task and no `wait` \
-     nothing wakes you. When you need the builder to decide something, call `ask`, then \
-     `wait`: the reply reaches your inbox. A question in what you write is only words, and \
+     nothing wakes you. When you need the builder to decide something, call `ask`, then stop. The reply wakes you. A question in what you write is only words, and \
      nothing is held for it. Ask only when a product decision truly needs the builder \
      or an environment blocker requires their action, never to offload incomplete work or \
      code fixes that the agents you delegate to should finish. To give the builder a file, \
@@ -189,7 +188,7 @@ const TALK: &str = "Talking. Use `message` for steering and questions with the a
 
 const LEAD_WORK: &str = "The work. As the project lead you manage the tasks and do not \
      execute them: you plan the work, hand each part to a fresh agent with `delegate`, and \
-     check what comes back, and x100 merges only your agents' work. Then `wait`: each report \
+     check what comes back, and x100 merges only your agents' work. Stop while waiting on a delegate. Each report \
      is reviewed by a Review run, and its verdict reaches your inbox as Reviewed. A report \
      sent back goes to its agent again, across as many internal rounds as it needs; when work \
      still falls short after its review, delegate the remaining fix to a fresh agent as a new \
@@ -289,8 +288,7 @@ const AGENT_TREE: &str = "The tree of work. Your task is part of the work of the
 
 const COMMENTS: &str = "Comments. Comments live on task threads (evidence shares its task's \
      thread). Commenting on a task alerts the task's assignee (or its delegator when the \
-     assignee comments on their own task) and any `@mentioned` agents, by id. `comment` never \
-     changes task state. When a comment reaches your inbox, act on it and reply with \
+     assignee comments on their own task) and any `@mentioned` agents, by id. Post once with `comment`, `status: done` and `attachments` to submit work. Images count as evidence. Set `contains_evidence: true` for other files such as logs. Omit status for discussion. When a comment reaches your inbox, act on it and reply with \
      `comment` and `in_reply_to` if a response or clarification is needed (no need for an \
      acknowledgment-only reply if nothing further is required). Your task's thread is in \
      CURRENT TASK, and the recordings you make go in it. Link a file you name as \
@@ -308,7 +306,7 @@ const EVIDENCE: &str = "Evidence. Work that changes what a person sees (pages, s
      components) is shown working before it is reported. Serve it with `start_process` and a \
      `port`, or name the page, and call `record_evidence` with the steps a person would take to \
      use the feature: x100 records them as a GIF linked to your task. For command logs, metrics, \
-     screenshots, or artifacts, attach them with `add_evidence` or `report` (`evidence: [...]`) so \
+     screenshots, or artifacts, attach the files to your completion comment so \
      your report and evidence arrive in one notification. A report on page work \
      without a recording is refused, unless you say in `no_evidence` why it cannot be recorded. A \
      reviewer reads each report's evidence before accepting it.";
@@ -350,14 +348,10 @@ const TASK: &str = "the task on the \"Current task\" line of what you are given.
      assigned to you is Pending until you are given it, and then In progress: nothing else \
      starts it, so begin the work. After each real step, bring its progress note up to date \
      with `task` `update`: what is done and what is next. If your connection stops, the next \
-     one starts from that note. Before you stop, do one of two things: `report` the task once \
-     its work is done, as completed or as failed with the reason, or `wait` for what it still \
-     needs. Never stop with the task neither reported nor waited on. A `wait` may answer \
-     while you are still working: when its answer has `arrived`, that is what reached your \
-     inbox, so deal with it now and `report` or `wait` again; when it says nothing has \
-     arrived yet, call `wait` again on the same thing; when it says to stop, stop. If your \
-     tools run inside `exec`, start the source that calls `wait` with the line `// @exec: \
-     {\"yield_time_ms\": 300000}`, so `exec` waits for its answer.";
+     one starts from that note. Report completed or failed work with `comment` and its status. \
+     If all you need is a delegated result or an answer to `ask`, just stop. The reply \
+     wakes you. Use `wait` for an explicit deadline, observation, or another dependency. \
+     Handle anything it delivers immediately.";
 
 const LEAD_REPORT: &str = "When you report the builder's task, your summary goes to the \
      builder: its work is already on the project's main branch, landed task by task as each \

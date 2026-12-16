@@ -83,6 +83,7 @@ impl Target {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Step {
+    Viewport { width: u32, height: u32 },
     Click(String),
     Type { into: String, text: String },
     Press(String),
@@ -93,6 +94,7 @@ pub enum Step {
 impl Step {
     pub fn describe(&self) -> String {
         match self {
+            Step::Viewport { width, height } => format!("viewport {width}×{height}"),
             Step::Click(s) => format!("click {s}"),
             Step::Type { into, text } => format!("type \"{text}\" into {into}"),
             Step::Press(k) => format!("press {k}"),
@@ -103,6 +105,11 @@ impl Step {
 
     pub fn check(&self) -> Result<(), String> {
         match self {
+            Step::Viewport { width, height }
+                if !(240..=1920).contains(width) || !(240..=1200).contains(height) =>
+            {
+                Err("viewport width must be 240 to 1920 and height 240 to 1200".into())
+            }
             Step::Click(s) | Step::Type { into: s, .. } if s.trim().is_empty() => {
                 Err("a click or a typing step needs a CSS selector".into())
             }

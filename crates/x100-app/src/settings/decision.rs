@@ -460,7 +460,7 @@ fn first_unconfigured(configured: &[ConfiguredDecisionModel]) -> Option<Decision
 
 fn key_field(cx: &mut Context<DecisionPart>) -> (Entity<TextInput>, Subscription) {
     let key = cx.new(|cx| TextInput::new("API key", false, cx).masked());
-    let submit = cx.subscribe(&key, |this, _, event, cx| {
+    let submit = cx.subscribe(&key, |this, _, event: &crate::input::InputEvent, cx| {
         if *event == InputEvent::Submit {
             this.connect(cx);
         }

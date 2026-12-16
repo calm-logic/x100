@@ -117,7 +117,7 @@ fn work_between_messages_folds_into_one_summary_row_and_a_message_breaks_it() {
         .collect();
     assert_eq!(
         summaries,
-        ["Changed 1 file and ran 1 command", "Ran 2 commands"]
+        ["Changed 1 file and ran 3 commands", "Ran 2 commands"]
     );
     assert!(matches!(&shown[3].item, Item::Group(g) if g.running()));
 }

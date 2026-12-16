@@ -48,6 +48,8 @@ pub enum ToolCall {
         what: String,
     },
     Report {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        post: Option<Box<TaskPost>>,
         task: TaskId,
         outcome: AgentOutcome,
         summary: String,
@@ -102,6 +104,8 @@ pub enum ToolCall {
         body: String,
     },
     Comment {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        contains_evidence: bool,
         on: comment::Target,
         text: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -355,8 +359,62 @@ pub enum Proposal {
     },
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct TaskPost {
+    pub attachments: Vec<FileId>,
+    pub in_reply_to: Option<CommentId>,
+    pub mentions: Vec<AgentId>,
+    pub contains_evidence: bool,
+}
+
 impl ToolCall {
     pub fn from_model(mut call: serde_json::Value) -> Result<ToolCall, String> {
+        if let Some(input) = call.get("comment")
+            && let Some(status) = input.get("status")
+        {
+            let ToolCall::Comment {
+                on,
+                text,
+                attachments,
+                in_reply_to,
+                mentions,
+                contains_evidence,
+            } = serde_json::from_value(call.clone()).map_err(|e| e.to_string())?
+            else {
+                return Err("expected a comment".into());
+            };
+            let comment::Target::Task(task) = on else {
+                return Err("A status change needs a task id.".into());
+            };
+            let outcome = match status.as_str() {
+                Some("done") => AgentOutcome::Completed,
+                Some("failed") => AgentOutcome::Failed {
+                    reason: text.clone(),
+                },
+                _ => return Err("Use done or failed for status.".into()),
+            };
+            let coverage = match input.get("coverage") {
+                Some(items) => serde_json::from_value(items.clone()).map_err(|e| e.to_string())?,
+                None => Vec::new(),
+            };
+            return Ok(ToolCall::Report {
+                task,
+                outcome,
+                summary: text,
+                post: Some(Box::new(TaskPost {
+                    attachments,
+                    in_reply_to,
+                    mentions,
+                    contains_evidence,
+                })),
+                evidence: Vec::new(),
+                coverage,
+                no_evidence: input
+                    .get("no_evidence")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_owned),
+            });
+        }
         let proposal = call
             .get_mut("propose_change")
             .and_then(serde_json::Value::as_object_mut);

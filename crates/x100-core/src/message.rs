@@ -50,6 +50,22 @@ pub struct Conversation {
     pub title: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConversationEdit {
+    Rename(String),
+    Remove,
+    Fork(ForkPoint),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ForkPoint {
+    pub source: ChatTarget,
+    pub through: Seq,
+    pub key: String,
+    pub narration: Option<String>,
+}
+
 impl Message {
     pub fn new(id: MessageId, route: Route, body: impl Into<String>) -> Message {
         Message {

@@ -223,6 +223,7 @@ impl ProjectState {
         self.tasks.insert(
             task.id,
             TaskRecord {
+                transitions: Vec::new(),
                 revision: s.seq.0,
                 builder_request_id: None,
                 milestone: None,
@@ -469,6 +470,11 @@ impl ProjectState {
         }
         if let Some(note) = back_with.and_then(|agent| rec.handed_notes.remove(&agent)) {
             rec.progress = Some(note);
+        }
+        let before = crate::task_search::TaskStatus::from_state(&rec.state);
+        let after = crate::task_search::TaskStatus::from_state(&next);
+        if before != after {
+            rec.transitions.push((s.seq, before, after));
         }
         rec.state = next;
         ch.part(ProjectPart::Tasks)

@@ -216,3 +216,25 @@ async fn only_an_address_on_loopback_is_recorded() {
         assert!(why.contains(url), "{url}: {why}");
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_narrow_recording_uses_the_requested_size_from_the_first_frame() {
+    let Some(browser) = browser() else { return };
+    let (port, _) = server("<p>Small screen</p>".into()).await;
+    let capture = browser
+        .record(
+            Start::Url(format!("http://127.0.0.1:{port}/")),
+            vec![
+                Step::Viewport {
+                    width: 390,
+                    height: 844,
+                },
+                Step::Wait(50),
+            ],
+        )
+        .await
+        .unwrap();
+    let (w, h, frames, _) = read_gif(&capture.gif);
+    assert_eq!((w, h), (390, 844));
+    assert!(frames > 0);
+}

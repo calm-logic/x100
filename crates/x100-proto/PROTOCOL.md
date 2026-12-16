@@ -1860,6 +1860,30 @@ Errors: not_found, wrong_state, rejected
 {}
 ```
 
+### `chat.edit`
+
+Renames, removes or forks a project conversation. A fork returns a new target and sends no input. Removal keeps project tasks and the log.
+
+Params type `EditConversation`, result type `EditedConversation`.
+
+Errors: not_found, wrong_state, rejected
+
+```json params
+{
+  "edit": {
+    "rename": "Delivery"
+  },
+  "project": "prj_01M74XBRM00000000000000001",
+  "target": "primary"
+}
+```
+
+```json result
+{
+  "target": "primary"
+}
+```
+
 ### `projects.archive`
 
 Archives or unarchives a project in the sidebar.

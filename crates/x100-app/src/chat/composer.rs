@@ -130,10 +130,11 @@ pub struct Composer {
     resizing: Rc<Cell<Option<(Pixels, f32)>>>,
     input_bounds: Rc<Cell<Bounds<Pixels>>>,
     draft_scroll: ScrollHandle,
-    _subscriptions: [Subscription; 2],
+    paste_number: u64,
+    pasted: std::collections::HashSet<FileId>,
+    _subscriptions: [Subscription; 3],
 }
 
-const MAXIMIZED: f32 = 420.;
 const SHORTEST: f32 = 36.;
 const TALLEST: f32 = 720.;
 
@@ -141,10 +142,27 @@ impl Composer {
     pub fn new(session: Entity<Session>, project: ProjectId, cx: &mut Context<Self>) -> Self {
         let draft_scroll = ScrollHandle::new();
         let input = cx.new(|cx| {
-            TextInput::new("Write to the project lead", true, cx)
+            TextInput::new("Write a message", true, cx)
+                .with_images()
                 .with_caret_scroll(draft_scroll.clone())
         });
-        let subscription = cx.subscribe(&input, |this, _, event, cx| {
+        let paste = cx.subscribe(
+            &input,
+            |this, input, event: &crate::input::PastedImage, cx| {
+                if this.task.is_some() {
+                    return this.refuse(
+                        Fault::Said("Task comments cannot include files.".into()),
+                        cx,
+                    );
+                }
+                let image = &event.0;
+                this.paste_number += 1;
+                let name = format!("image-{}.{}", this.paste_number, image.format.extension());
+                input.update(cx, |t, cx| t.insert_marker(&name, cx));
+                this.upload(vec![(PathBuf::from(name), Some(image.bytes.clone()))], cx);
+            },
+        );
+        let subscription = cx.subscribe(&input, |this, _, event: &InputEvent, cx| {
             if *event == InputEvent::Submit {
                 this.send(cx);
             }
@@ -190,7 +208,9 @@ impl Composer {
             resizing: Rc::default(),
             input_bounds: Rc::default(),
             draft_scroll,
-            _subscriptions: [subscription, typed],
+            paste_number: 0,
+            pasted: Default::default(),
+            _subscriptions: [subscription, typed, paste],
         }
     }
 
@@ -238,14 +258,6 @@ impl Composer {
 
     pub fn height(&self) -> Option<f32> {
         self.height
-    }
-
-    pub fn toggle_maximized(&mut self, cx: &mut Context<Self>) {
-        self.height = match self.height {
-            Some(_) => None,
-            None => Some(MAXIMIZED),
-        };
-        cx.notify();
     }
 
     fn drag_to(&mut self, y: Pixels, cx: &mut Context<Self>) {
@@ -448,16 +460,20 @@ impl Composer {
             TextInput::new("Path to a file, then Enter", false, cx)
                 .with_caret_scroll(self.draft_scroll.clone())
         });
-        let submit = cx.subscribe_in(&field, window, |this, field, event, window, cx| {
-            if *event == InputEvent::Submit {
-                let path = crate::platform::expand_home(field.read(cx).text().trim());
-                if !path.is_empty() {
-                    this.adding = Adding::Idle;
-                    this.focus(window, cx);
-                    this.attach(vec![PathBuf::from(path)], cx);
+        let submit = cx.subscribe_in(
+            &field,
+            window,
+            |this, field, event: &crate::input::InputEvent, window, cx| {
+                if *event == InputEvent::Submit {
+                    let path = crate::platform::expand_home(field.read(cx).text().trim());
+                    if !path.is_empty() {
+                        this.adding = Adding::Idle;
+                        this.focus(window, cx);
+                        this.attach(vec![PathBuf::from(path)], cx);
+                    }
                 }
-            }
-        });
+            },
+        );
         window.focus(&field.focus_handle(cx), cx);
         self.adding = Adding::ByPath {
             field,
@@ -697,6 +713,10 @@ impl Composer {
     }
 
     pub fn attach(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        self.upload(paths.into_iter().map(|path| (path, None)).collect(), cx)
+    }
+
+    fn upload(&mut self, paths: Vec<(PathBuf, Option<Vec<u8>>)>, cx: &mut Context<Self>) {
         let project = self.project;
         if self.task.is_some() {
             return self.refuse(
@@ -709,10 +729,12 @@ impl Composer {
         self.pin(cx);
         let client = self.session.read(cx).client().clone();
         cx.spawn(async move |this, cx| {
-            for path in paths {
+            for (path, bytes) in paths {
+                let pasted = bytes.is_some();
+                let marker = path.to_string_lossy().into_owned();
                 let read = cx.background_spawn({
                     let path = path.clone();
-                    async move { std::fs::read(path) }
+                    async move { bytes.map_or_else(|| std::fs::read(path), Ok) }
                 });
                 let uploaded = attach::upload(client.clone(), project, path, read.await).await;
                 let alive = this.update(cx, |c, cx| {
@@ -722,10 +744,18 @@ impl Composer {
                             c.session.update(cx, |s, _| {
                                 s.keep_image(up.file.id, &up.file.media_type, &up.bytes)
                             });
+                            if pasted {
+                                c.pasted.insert(up.file.id);
+                            }
                             c.attachments.push(up.file);
                             c.draft_scroll.scroll_to_bottom();
                         }
-                        Err(e) => c.show_fault(Fault::Said(e)),
+                        Err(e) => {
+                            if pasted {
+                                c.input.update(cx, |t, cx| t.remove_marker(&marker, cx));
+                            }
+                            c.show_fault(Fault::Said(e))
+                        }
                     }
                     c.pin(cx);
                     cx.notify();
@@ -964,6 +994,7 @@ impl Composer {
             self.input.update(cx, |i, cx| i.set_text("", cx));
             self.has_text = false;
         }
+        self.pasted.retain(|id| !sent.files.contains(id));
         self.attachments.retain(|f| !sent.files.contains(&f.id));
         self.pin(cx);
     }
@@ -999,6 +1030,13 @@ impl Composer {
                         .on_click(cx.listener(
                             move |this, _, window, cx| {
                                 cx.stop_propagation();
+                                if this.pasted.remove(&id)
+                                    && let Some(file) = this.attachments.iter().find(|f| f.id == id)
+                                {
+                                    this.input.update(cx, |input, cx| {
+                                        input.remove_marker(&file.name, cx)
+                                    });
+                                }
                                 this.attachments.retain(|file| file.id != id);
                                 this.pin(cx);
                                 this.focus(window, cx);
@@ -1285,35 +1323,6 @@ impl Render for Composer {
             .flex_col()
             .when_some(self.height.filter(|_| !short), |d, h| d.h(px(h)))
             .child(draft)
-            .when(!short, |d| {
-                d.child(
-                    widgets::reachable(widgets::icon_button(
-                        "composer-maximize",
-                        if self.height.is_some() {
-                            "Make the box small again"
-                        } else {
-                            "Make the box taller"
-                        },
-                        false,
-                    ))
-                    .debug_selector(|| "composer-maximize".into())
-                    .absolute()
-                    .top(px(-2.))
-                    .right(px(-2.))
-                    .size(px(20.))
-                    .rounded(px(5.))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.focus(window, cx);
-                        this.toggle_maximized(cx)
-                    }))
-                    .child(if self.height.is_some() {
-                        icons::restore(13.).into_any_element()
-                    } else {
-                        icons::maximize(13.).into_any_element()
-                    }),
-                )
-            })
             .child({
                 let bounds = self.input_bounds.clone();
                 canvas(|_, _, _| (), move |b, (), _, _| bounds.set(b))

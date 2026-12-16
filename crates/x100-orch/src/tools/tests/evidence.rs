@@ -16,6 +16,7 @@ use super::{Scene, scene};
 
 fn report(task: TaskId, no_evidence: Option<&str>) -> ToolCall {
     ToolCall::Report {
+        post: None,
         task,
         outcome: AgentOutcome::Completed,
         summary: "Done.".into(),
@@ -149,6 +150,7 @@ fn work_that_changed_no_pages_needs_no_recording() {
     let mut s = scene();
     s.pages = vec!["index.html".into()];
     let failed = ToolCall::Report {
+        post: None,
         task: s.f.api,
         outcome: AgentOutcome::Failed {
             reason: "Blocked.".into(),
@@ -347,4 +349,54 @@ fn a_second_recording_of_a_task_gets_a_name_of_its_own() {
     };
     let second = s.call(s.f.backend, &record(s.f.api, page)).unwrap();
     assert_eq!(second.record.unwrap().name, name.replace(".gif", "-2.gif"));
+}
+
+#[test]
+fn a_single_comment_can_complete_work_and_mark_its_images_or_all_files_as_evidence() {
+    let mut s = scene();
+    let agent = s.f.backend;
+    let task = s.f.api;
+    let files = [FileId::from_u128(888), FileId::from_u128(889)];
+    for (id, name, media) in [
+        (files[0], "wide.png", "image/png"),
+        (files[1], "build.txt", "text/plain"),
+    ] {
+        let file = FileRef {
+            id,
+            name: name.into(),
+            media_type: media.into(),
+            size: 10,
+            hash: ContentHash(format!("sha256:{id}")),
+            added_by: Party::Agent(agent),
+            attached_to: None,
+            evidence: None,
+        };
+        push(
+            &mut s,
+            vec![(Actor::Agent(agent), ProjectEvent::FileAdded(file))],
+        );
+    }
+    let post = |files: &[FileId], all| {
+        ToolCall::from_model(serde_json::json!({"comment":{"on":task,"text":"Verified.","attachments":files,"status":"done","contains_evidence":all}})).unwrap()
+    };
+    for all in [false, true] {
+        let after = s.folds(agent, &post(&files, all));
+        let _ = reported(&after, task);
+        let comments = after
+            .task(task)
+            .unwrap()
+            .thread
+            .iter()
+            .filter_map(|entry| match &entry.said {
+                x100_core::comment::Said::Comment(c) if c.body == "Verified." => Some(c),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(comments.len(), 1);
+        assert_eq!(comments[0].attachments, files);
+        assert_eq!(comments[0].evidence.len(), if all { 2 } else { 1 });
+    }
+    let missing = FileId::from_u128(990);
+    let error = s.refused(agent, &post(&[files[0], missing], true));
+    assert!(error.contains(&missing.to_string()), "{error}");
 }

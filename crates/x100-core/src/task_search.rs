@@ -25,7 +25,11 @@ pub enum TaskStatus {
 
 impl TaskStatus {
     pub fn of(_state: &ProjectState, task: &TaskRecord) -> TaskStatus {
-        match &task.state {
+        Self::from_state(&task.state)
+    }
+
+    pub(crate) fn from_state(state: &TaskState) -> Self {
+        match state {
             TaskState::Cancelled(..) => TaskStatus::Cancelled,
             TaskState::Open => TaskStatus::Open,
             TaskState::Pending(_) => TaskStatus::Pending,

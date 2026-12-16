@@ -178,7 +178,7 @@ impl Credentials {
     fn start_adding(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let name = cx.new(|cx| TextInput::new("Name, such as Stripe test key", false, cx));
         let value = cx.new(|cx| TextInput::new("Value", false, cx).masked());
-        let submit = cx.subscribe(&value, |this, _, event, cx| {
+        let submit = cx.subscribe(&value, |this, _, event: &crate::input::InputEvent, cx| {
             if *event == InputEvent::Submit {
                 this.add(cx);
             }

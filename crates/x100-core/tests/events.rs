@@ -124,6 +124,10 @@ fn project_events() -> Vec<ProjectEvent> {
                 .collect(),
             build_room: Some(x100_core::capacity::ByteCount::gib(70)),
         })),
+        P::ConversationEdited {
+            root: x100_core::id::MessageId::from_u128(9),
+            edit: x100_core::message::ConversationEdit::Remove,
+        },
         P::Renamed(Identity {
             name: "Fernleaf shop".into(),
             intent: "A waitlist page for a plant shop.".into(),
@@ -1149,6 +1153,7 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::CodeDirSet { .. } => "CodeDirSet",
         P::Opened(_) => "Opened",
         P::Renamed(_) => "Renamed",
+        P::ConversationEdited { .. } => "ConversationEdited",
         P::SettingChanged(_) => "SettingChanged",
         P::PreviewSet { .. } => "PreviewSet",
         P::AgentAdded(_) => "AgentAdded",
@@ -1269,7 +1274,7 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 65);
+    round_trip(&project_events(), project_variant, 66);
 }
 
 #[test]

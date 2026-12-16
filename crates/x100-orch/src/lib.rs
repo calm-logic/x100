@@ -388,6 +388,16 @@ impl Orchestrator {
         Ok(())
     }
 
+    pub async fn edit_conversation(
+        &self,
+        project: ProjectId,
+        target: x100_core::message::ChatTarget,
+        edit: x100_core::message::ConversationEdit,
+    ) -> Result<x100_core::message::ChatTarget, Refused> {
+        let ctx = self.ctx(project)?;
+        blocking(move || builder::edit_conversation(&ctx, target, edit)).await
+    }
+
     pub async fn rename(&self, project: ProjectId, name: String) -> Result<(), Refused> {
         let ctx = self.ctx(project)?;
         blocking(move || builder::rename(&ctx, name)).await

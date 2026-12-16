@@ -136,7 +136,16 @@ fn conversation_context(
     }
     text.push_str(". Answer this thread only. Tasks are shared across all conversations.");
     if target != state.agent_thread(agent).into() {
-        if let Some(root) = opening {
+        if let Some(point) = state.fork_point(target) {
+            text.push_str("\nForked conversation. Continue from the copied exchange only.");
+            if let Some(note) = &point.narration {
+                let _ = write!(
+                    text,
+                    "\nLast progress at the fork: {}",
+                    super::one_line(note, 640)
+                );
+            }
+        } else if let Some(root) = opening {
             let _ = write!(
                 text,
                 "\nOpening note: {}",

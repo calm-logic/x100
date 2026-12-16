@@ -113,12 +113,32 @@ impl ThreadPane {
         let needs_attention = card.needs_attention;
         let harness = matches!(card.waiting.kind, WaitingKind::Harness { .. });
         let acknowledge = (harness && needs_attention).then(|| self.acknowledge_button(&card, cx));
-        let buttons: Vec<AnyElement> = card
+        let mut buttons: Vec<AnyElement> = card
             .acts
             .iter()
             .enumerate()
             .map(|(n, act)| self.button(&card, *act, n == 0, busy, cx))
             .collect();
+        if let WaitingKind::Stuck {
+            why: x100_core::fold::Stuck::GaveUp { task, .. },
+            ..
+        } = card.waiting.kind
+        {
+            let id = format!("{}-open-task", card.selector());
+            buttons.insert(
+                0,
+                widgets::reachable(widgets::clickable(id.clone()))
+                    .debug_selector(move || id.clone())
+                    .px(px(8.))
+                    .py(px(4.))
+                    .text_color(theme::link())
+                    .child("Open task")
+                    .on_click(
+                        cx.listener(move |_, _, _, cx| cx.emit(crate::tabs::Open::Task(task))),
+                    )
+                    .into_any_element(),
+            );
+        }
         let selector = card.selector();
         let state = outcome.map(|o| {
             let selector = format!("{selector}-{}", if busy { "working" } else { "error" });

@@ -67,6 +67,7 @@ impl ThreadView {
                             matches!(
                                 p,
                                 ProjectPart::Files
+                                    | ProjectPart::Chat
                                     | ProjectPart::Team
                                     | ProjectPart::Looks
                                     | ProjectPart::Specs
@@ -91,7 +92,7 @@ impl ThreadView {
                 }
                 _ => {}
             }),
-            cx.subscribe(&input, |this, _, event, cx| {
+            cx.subscribe(&input, |this, _, event: &crate::input::InputEvent, cx| {
                 if *event == InputEvent::Submit {
                     this.send(cx);
                 }
@@ -211,7 +212,25 @@ impl ThreadView {
         let now = self
             .session
             .read(cx)
-            .project(self.project, |p, _| Thread::read(p, on))
+            .project(self.project, |p, _| {
+                let mut thread = Thread::read(p, on)?;
+                if let Target::Task(task) = thread.on {
+                    let title = p
+                        .conversations()
+                        .into_iter()
+                        .find(|c| c.target == p.task_target(task))
+                        .map(|c| c.title)
+                        .unwrap_or_else(|| "Project".into());
+                    for entry in &mut thread.entries {
+                        if let Who::Agent { id, name } = &mut entry.who
+                            && p.is_lead(*id)
+                        {
+                            name.clone_from(&title);
+                        }
+                    }
+                }
+                Some(thread)
+            })
             .flatten();
         if now == self.model {
             return;
@@ -310,6 +329,7 @@ impl ThreadView {
                 card(&e, "asked").child(text).into_any_element()
             }
             What::Comment {
+                attachments,
                 queued_for,
                 body,
                 answers,
@@ -326,16 +346,33 @@ impl ThreadView {
                     .map(|ev| render_evidence(&self.session, self.project, ev, cx))
                     .collect();
                 let quote = line.as_ref().map(|l| format!("On {l}")).or(answers.clone());
-                let did = if body.is_empty() && !evidence.is_empty() {
-                    "recorded evidence"
-                } else {
-                    "commented"
-                };
-                card(&e, did)
+                card(&e, "")
                     .children(
                         quote.map(|text| div().text_color(theme::dim()).child(select::text(text))),
                     )
                     .children(text)
+                    .children(attachments.iter().map(|file| {
+                        let id = file.id;
+                        div()
+                            .child(preview(
+                                &self.session,
+                                self.project,
+                                file.id,
+                                &file.name,
+                                &file.media_type,
+                                cx,
+                            ))
+                            .child(
+                                widgets::reachable(widgets::clickable(format!(
+                                    "attachment-{i}-{id}"
+                                )))
+                                .text_color(theme::link())
+                                .child(file.name.clone())
+                                .on_click(
+                                    cx.listener(move |_, _, _, cx| cx.emit(Open::Discussion(id))),
+                                ),
+                            )
+                    }))
                     .children(ev_cards)
                     .when(
                         matches!(e.who, Who::Builder) && !queued_for.is_empty(),
@@ -401,32 +438,9 @@ impl ThreadView {
                         .child(select::text(words.clone())),
                 )
                 .into_any_element(),
-            What::Report {
-                failed,
-                summary,
-                recordings,
-            } => {
-                let text = self.markdown(i, summary, cx);
-                let head = if *failed {
-                    "reported it could not be done"
-                } else {
-                    "reported it done"
-                };
-                card(&e, head)
-                    .child(text)
-                    .when(*recordings > 0, |d| {
-                        d.child(
-                            div()
-                                .text_size(px(theme::TINY))
-                                .text_color(theme::dim())
-                                .child(select::text(match recordings {
-                                    1 => "With 1 recording".to_owned(),
-                                    n => format!("With {n} recordings"),
-                                })),
-                        )
-                    })
-                    .into_any_element()
-            }
+            What::Report { summary, .. } => card(&e, "")
+                .child(self.markdown(i, summary, cx))
+                .into_any_element(),
             What::Recording {
                 file,
                 name,
@@ -468,14 +482,14 @@ impl ThreadView {
                     })
                 };
                 match evidence {
-                    Some(ev) => card(&e, "recorded the work")
+                    Some(ev) => card(&e, "")
                         .child(evidence_box(
                             ev,
                             Some(shot),
                             Some(format!("{name} \u{b7} {media_type}")),
                         ))
                         .into_any_element(),
-                    None => card(&e, "recorded the work")
+                    None => card(&e, "")
                         .child(shot)
                         .child(
                             div()
@@ -491,13 +505,21 @@ impl ThreadView {
             id: format!("entry-{i}").into(),
             at: e.at,
             source: e.what.text().to_owned(),
-            builder: matches!(e.who, Who::Builder),
+            fork: None,
         };
         div()
             .w_full()
             .px(px(14.))
             .py(px(5.))
             .child(hovered(body, hover, &self.copied, cx))
+            .children(e.transitions.iter().map(|line| {
+                div()
+                    .debug_selector(|| "task-transition".into())
+                    .py(px(3.))
+                    .text_color(theme::muted())
+                    .text_size(px(theme::SMALL))
+                    .child(select::text(line.clone()))
+            }))
             .into_any_element()
     }
 
@@ -517,6 +539,8 @@ fn byline(e: &Entry, did: &str) -> gpui::Div {
         .text_size(px(theme::TINY))
         .child(
             div()
+                .min_w_0()
+                .truncate()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme::text())
                 .child(select::text(e.who.name().to_owned())),
@@ -957,7 +981,7 @@ pub(crate) struct Hover {
     pub id: SharedString,
     pub at: x100_core::time::Timestamp,
     pub source: String,
-    pub builder: bool,
+    pub fork: Option<gpui::AnyElement>,
 }
 
 pub(crate) fn hovered(
@@ -978,8 +1002,7 @@ pub(crate) fn hovered(
             move || format!("hover-row-{id}")
         })
         .h(px(18.))
-        .when(hover.builder, |d| d.self_end())
-        .when(!hover.builder, |d| d.self_start())
+        .self_end()
         .flex()
         .items_center()
         .gap(px(8.))
@@ -1015,7 +1038,8 @@ pub(crate) fn hovered(
                 copied.update(cx, |c, cx| c.mark(id.clone(), cx));
             })
             .child(icons::drawn(if done { CHECK } else { icons::COPY }, 12.)),
-        );
+        )
+        .children(hover.fork);
     div()
         .w_full()
         .flex()

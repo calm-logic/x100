@@ -117,7 +117,7 @@ pub fn named(p: &ProjectState, found: Ref) -> Option<Named> {
             let m = p.message(id)?;
             let name = match m.message.route {
                 Route::BuilderToLead | Route::BuilderToAgent { .. } => "your message".to_owned(),
-                Route::LeadToBuilder => "the project lead's message".to_owned(),
+                Route::LeadToBuilder => "the reply".to_owned(),
                 Route::DaemonToBuilder => "x100's notice".to_owned(),
                 Route::Between { from, .. } => format!("message from {}", p.name_of(from)),
             };
@@ -216,10 +216,7 @@ mod tests {
                 p.task(f.site).unwrap().task.title
             ))
         );
-        assert_eq!(
-            name(Ref::Message(f.question)).as_deref(),
-            Some("the project lead's message")
-        );
+        assert_eq!(name(Ref::Message(f.question)).as_deref(), Some("the reply"));
         assert_eq!(
             name(Ref::File(f.sketch)),
             Some(p.file(f.sketch).unwrap().file.name.clone())

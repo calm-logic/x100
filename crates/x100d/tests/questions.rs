@@ -258,6 +258,14 @@ steps = [{ text = "Recorded." }]
     .await;
     assert_eq!(original[0].header, "Shipping");
     assert_eq!(original[1].header, "Colour");
+    client
+        .request(x100_proto::EditConversation {
+            project,
+            target: Thread(root),
+            edit: x100_core::message::ConversationEdit::Rename("Garden colour".into()),
+        })
+        .await
+        .unwrap();
     daemon.terminate();
     daemon = env.spawn();
     let client = env.client().await;
@@ -272,7 +280,7 @@ steps = [{ text = "Recorded." }]
             .iter()
             .map(|c| (c.target, c.title.as_str()))
             .collect::<Vec<_>>(),
-        [(Primary, "Plan delivery"), (Thread(root), "Plan colour")]
+        [(Primary, "Plan delivery"), (Thread(root), "Garden colour")]
     );
     for (target, card) in [(Primary, &original[0]), (Thread(root), &original[1])] {
         let items = x100_client::stack::items_in(p, &state.daemon, target);

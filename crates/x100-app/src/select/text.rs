@@ -17,6 +17,7 @@ pub struct SelectableText {
     element_id: Option<ElementId>,
     raw_text: SharedString,
     styled: StyledText,
+    icons: Vec<(usize, &'static str)>,
     inherit_cursor: bool,
     clickable_ranges: Vec<Range<usize>>,
     click_listener: Option<LinkClick>,
@@ -28,6 +29,7 @@ pub fn text(text: impl Into<SharedString>) -> SelectableText {
         element_id: None,
         styled: StyledText::new(raw.clone()),
         raw_text: raw,
+        icons: Vec::new(),
         inherit_cursor: false,
         clickable_ranges: Vec::new(),
         click_listener: None,
@@ -47,6 +49,7 @@ pub fn styled(
         element_id: None,
         styled: StyledText::new(raw.clone()).with_highlights(highlights),
         raw_text: raw,
+        icons: Vec::new(),
         inherit_cursor: false,
         clickable_ranges: Vec::new(),
         click_listener: None,
@@ -54,6 +57,11 @@ pub fn styled(
 }
 
 impl SelectableText {
+    pub(crate) fn with_icons(mut self, icons: Vec<(usize, &'static str)>) -> Self {
+        self.icons = icons;
+        self
+    }
+
     pub fn inherit_cursor(mut self) -> Self {
         self.inherit_cursor = true;
         self
@@ -144,6 +152,22 @@ impl Element for SelectableText {
         }
         let _ = text_layout.paint_foreground(window, cx);
 
+        for &(index, paths) in &self.icons {
+            let Some(mut origin) = text_layout.position_for_index(index) else {
+                continue;
+            };
+            let side = text_layout.line_height() * 0.74;
+            origin.y += (text_layout.line_height() - side) * 0.5;
+            let icon = crate::chat::icons::image(paths);
+            let _ = window.paint_svg(
+                Bounds::new(origin, gpui::size(side, side)),
+                paths.into(),
+                Some(&icon.bytes),
+                Default::default(),
+                theme::link().into(),
+                cx,
+            );
+        }
         let over_link = !self.clickable_ranges.is_empty()
             && text_layout
                 .index_for_position(window.mouse_position())
@@ -199,6 +223,23 @@ impl Element for SelectableText {
 
         if let (Some(global_id), Some(click_listener)) = (global_id, self.click_listener.take()) {
             let ranges = std::mem::take(&mut self.clickable_ranges);
+            {
+                let layout = text_layout.clone();
+                let hitbox = hitbox.clone();
+                let links = ranges.clone();
+                window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                    if phase != DispatchPhase::Bubble || !hitbox.is_hovered(window) {
+                        return;
+                    }
+                    let on_link = layout
+                        .index_for_position(event.position)
+                        .ok()
+                        .is_some_and(|i| links.iter().any(|r| r.contains(&i)));
+                    if on_link != over_link {
+                        cx.notify(view);
+                    }
+                });
+            }
             let click_listener = Rc::new(RefCell::new(Some(click_listener)));
             window.with_element_state::<LinkState, _>(global_id, |state, window| {
                 let state = state.unwrap_or_default();

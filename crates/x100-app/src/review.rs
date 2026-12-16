@@ -96,7 +96,7 @@ impl ReviewView {
                 }
                 _ => {}
             }),
-            cx.subscribe(&comment, |this, _, event, cx| {
+            cx.subscribe(&comment, |this, _, event: &crate::input::InputEvent, cx| {
                 if *event == InputEvent::Submit {
                     this.post(cx);
                 }

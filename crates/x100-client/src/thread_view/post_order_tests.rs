@@ -401,3 +401,30 @@ fn an_older_conversation_keeps_its_messages_when_only_a_newer_run_is_loaded() {
     assert_eq!(view(ChatTarget::Thread(root)), ["Other work"]);
     assert!(view(ChatTarget::New).is_empty());
 }
+
+#[test]
+fn a_builder_bubble_replaces_its_delivery_but_preserves_other_news() {
+    let (project, lead, at, you) = first_message();
+    let id = items(&lead)[0]
+        .key
+        .strip_prefix(MESSAGE)
+        .unwrap()
+        .to_owned();
+    let input = |text: String| Shown {
+        after: ASKED,
+        key: "input".into(),
+        item: Item::Input {
+            kind: InputKind::Delivery,
+            at,
+            text,
+        },
+    };
+    let delivery = format!(
+        "A message from the builder.\nMessage: {id}\nFrom: builder\n{you}\n\n---\n\nCurrent project conversation (primary): Garden"
+    );
+    let rows = interleave_lead_chat(vec![input(delivery.clone())], &lead, &project, false);
+    assert_eq!(order(&rows), [you]);
+    let mixed = format!("{delivery}\n\n---\n\nA task for you: verify the build");
+    let rows = interleave_lead_chat(vec![input(mixed)], &lead, &project, false);
+    assert!(rows.iter().any(|r|matches!(&r.item,Item::Input{text,..} if text.contains("verify the build")&&!text.contains(&id))));
+}

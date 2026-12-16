@@ -291,6 +291,7 @@ fn work_raised_at_the_top_or_under_finished_work_is_pending_with_the_lead_at_onc
     s.state = s.folds(
         s.f.lead,
         &ToolCall::Report {
+            post: None,
             task: epic,
             outcome: AgentOutcome::Completed,
             summary: "The waitlist is in.".into(),
@@ -712,6 +713,7 @@ fn review_discard_closes_task_without_merge_and_update_project_settings_is_tier1
     s.state = s.folds(
         s.f.backend,
         &ToolCall::Report {
+            post: None,
             task: s.f.api,
             outcome: x100_core::tool::AgentOutcome::Completed,
             summary: "Strategy A result: 120ms".into(),
@@ -852,6 +854,7 @@ fn a_delegator_hands_a_task_it_holds_with_nothing_under_it_to_a_fresh_agent() {
     );
 
     let report = ToolCall::Report {
+        post: None,
         task: footer,
         outcome: AgentOutcome::Completed,
         summary: "Footer polished.".into(),

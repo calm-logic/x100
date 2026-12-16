@@ -133,6 +133,12 @@ pub struct TaskOutcome {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskRecord {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub transitions: Vec<(
+        Seq,
+        crate::task_search::TaskStatus,
+        crate::task_search::TaskStatus,
+    )>,
     #[serde(default)]
     pub revision: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]

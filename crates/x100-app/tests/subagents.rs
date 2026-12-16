@@ -13,7 +13,12 @@ fn show(o: &mut Open, indicator: &'static str, key: &ThreadKey) -> &'static str 
     click(&mut o.vcx, indicator);
     assert!(bounds(&mut o.vcx, "subagents-menu").is_some());
     let selector = leak(format!("open-subagent-{key}"));
-    let open = o.state().run(key.run).unwrap().is_open();
+    let state = o.state();
+    let open = state.run(key.run).unwrap().is_open()
+        && state
+            .live_lease_of(key.run)
+            .and_then(|l| state.lease(l))
+            .is_some_and(|l| l.state != x100_core::run::LeaseState::Warm);
     assert_eq!(bounds(&mut o.vcx, selector).is_some(), open);
     if !open {
         click(&mut o.vcx, "subagents-more");

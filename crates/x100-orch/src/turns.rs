@@ -230,6 +230,31 @@ fn review_replaced(
     (stalled && state.reviews_of_latest_report(task) < 2).then_some(task)
 }
 
+fn expects_reply(state: &ProjectState, agent: AgentId, task: TaskId) -> bool {
+    use x100_core::task::TaskState;
+    if state.is_lead(agent)
+        && state
+            .open_questions()
+            .any(|m| state.message_target(m.message.id) == state.task_target(task))
+    {
+        return true;
+    }
+    let Some(parent) = state.task(task) else {
+        return false;
+    };
+    parent.children.iter().any(|child| {
+        let Some(child) = state.task(*child) else {
+            return false;
+        };
+        let (TaskState::Pending(a) | TaskState::InProgress(a) | TaskState::InReview(a, ..)) =
+            &child.state
+        else {
+            return false;
+        };
+        a.delegator == Party::Agent(agent) && a.assignee != agent
+    })
+}
+
 fn unfinished(state: &ProjectState, agent: AgentId, lease: Lease, waited: bool) -> Option<TaskId> {
     let a = state.agent(agent)?;
     if let Some(task) = reviewing(state, lease) {
@@ -243,6 +268,18 @@ fn unfinished(state: &ProjectState, agent: AgentId, lease: Lease, waited: bool) 
             .work_in(agent, state.agent_thread(agent).into())
             .or_else(|| a.open_tasks.last().copied())?,
         None => *a.open_tasks.last()?,
+    };
+    let task = if expects_reply(state, agent, task) {
+        if pinned.is_some() {
+            return None;
+        }
+        a.open_tasks
+            .iter()
+            .rev()
+            .copied()
+            .find(|id| !expects_reply(state, agent, *id))?
+    } else {
+        task
     };
     let to_come = a.inbox.waiting().any(|i| {
         a.inbox.wakes(i)
@@ -316,7 +353,10 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
             }
             None => {}
         }
-        let open = a.open_tasks.iter().any(|t| Some(*t) != closed);
+        let open = a
+            .open_tasks
+            .iter()
+            .any(|t| Some(*t) != closed && !expects_reply(state, e.agent, *t));
         let woken = match unanswered(state, e.agent, &e.given).filter(|_| !answered) {
             Some((messages, turns)) if turns >= e.limit => {
                 let thread = messages
@@ -692,7 +732,15 @@ mod tests {
     }
 
     #[test]
-    fn a_task_in_primary_keeps_its_nudge_without_suppressing_another_conversations_reminder() {
+    fn an_agent_can_yield_to_its_delegates_but_a_leaf_still_needs_to_finish() {
+        let f = fernleaf();
+        let state = ProjectState::fold(&f.log).unwrap();
+        assert!(expects_reply(&state, f.tech, f.site));
+        assert!(!expects_reply(&state, f.backend, f.api));
+    }
+
+    #[test]
+    fn a_delegating_task_in_primary_yields_without_suppressing_another_conversations_reminder() {
         let f = fernleaf();
         let mut b = LogBuilder::after(f.log);
         let lease = b
@@ -718,7 +766,9 @@ mod tests {
             assert_eq!(unanswered(b.state(), f.lead, &given), Some((vec![root], 1)));
             let input = crate::pack::turn_input(b.state(), f.lead, None, &given, &[]);
             assert!(!input.contains("Current task: "), "{input}");
-            let primary = unfinished(b.state(), f.lead, lease, false).unwrap();
+            let primary = b.state().current_task(f.lead).unwrap().task.id;
+            assert!(expects_reply(b.state(), f.lead, primary));
+            assert_eq!(unfinished(b.state(), f.lead, lease, false), None);
             assert_eq!(
                 b.state().task_target(primary),
                 x100_core::message::ChatTarget::Primary

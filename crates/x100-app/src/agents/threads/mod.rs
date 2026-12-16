@@ -13,9 +13,10 @@ use x100_proto::ListThreads;
 
 mod card;
 mod draw;
+mod fork;
 mod notices;
 mod read_files;
-mod subagents;
+pub(crate) mod subagents;
 
 pub use card::CardShown;
 
@@ -24,8 +25,6 @@ use crate::markdown::Markdown;
 use crate::session::{Session, SessionEvent};
 use crate::tabs::Open;
 use crate::term::{Sizing, TerminalView};
-
-const OPEN_CHARS: usize = 6_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Host {
@@ -146,6 +145,9 @@ pub struct ThreadPane {
     raw: Option<Raw>,
     raw_scroll: gpui::ScrollHandle,
     menu: Option<subagents::Menu>,
+    tick: Option<gpui::Task<()>>,
+    forking: Option<crate::notice::Outcome>,
+    detail: Option<String>,
     indicator: std::rc::Rc<std::cell::Cell<gpui::Bounds<gpui::Pixels>>>,
     renders: usize,
     copied: Entity<crate::thread::Copied>,
@@ -239,7 +241,9 @@ impl ThreadPane {
         let subscription = cx.subscribe(&session, move |this, _, event, cx| {
             let change = match event {
                 SessionEvent::Changed(change) => change,
-                SessionEvent::Reveal(project) if *project == this.project => {
+                SessionEvent::Reveal(project) | SessionEvent::FocusLead(project)
+                    if *project == this.project =>
+                {
                     return cx.notify();
                 }
                 SessionEvent::Open if this.host == Host::Chat => return cx.notify(),
@@ -290,6 +294,9 @@ impl ThreadPane {
             raw: None,
             raw_scroll: gpui::ScrollHandle::new(),
             menu: None,
+            tick: None,
+            forking: None,
+            detail: None,
             indicator: Default::default(),
             renders: 0,
             copied,
@@ -345,7 +352,23 @@ impl ThreadPane {
 
     fn listed(&mut self, threads: Option<Vec<ThreadInfo>>, cx: &mut Context<Self>) {
         let mut io = self.io(cx);
-        if self.controller.listed(threads, &mut io) {
+        let changed = self.controller.listed(threads, &mut io);
+        if self.host == Host::Chat {
+            let native: Vec<_> = self
+                .controller
+                .infos()
+                .iter()
+                .filter(|i| i.key.is_child() && i.state == x100_core::thread::ThreadState::Running)
+                .cloned()
+                .collect();
+            self.session.update(cx, |s, cx| {
+                if s.native.get(&self.project) != Some(&native) {
+                    s.native.insert(self.project, native);
+                    cx.notify();
+                }
+            });
+        }
+        if changed {
             self.dirty = true;
             self.sync(cx);
         }
@@ -633,6 +656,25 @@ impl ThreadPane {
     }
 
     fn reveal(&mut self, cx: &mut Context<Self>) {
+        if let Some((project, target, key)) = &self.session.read(cx).jump.clone()
+            && *project == self.project
+            && self
+                .chat
+                .as_ref()
+                .is_some_and(|c| c.conversation.read(cx) == target)
+        {
+            if let Some(i) = self.drawn.iter().position(|r| r.shown.key == *key) {
+                self.list.set_follow_mode(FollowMode::Normal);
+                self.list.scroll_to(gpui::ListOffset {
+                    item_ix: i,
+                    offset_in_item: gpui::px(0.),
+                });
+                self.session.update(cx, |s, _| s.jump = None);
+            } else {
+                self.read_older(cx);
+            }
+            return;
+        }
         let session = self.session.read(cx);
         if self.chat.is_none() || session.revealing() != Some(self.project) {
             return;

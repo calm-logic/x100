@@ -303,6 +303,9 @@ methods! {
     /// Renames a project. Its intent and code directory stay.
     RenameProject, "projects.rename", RenameProject => Done, [NotFound, WrongState, Rejected];
 
+    /// Renames, removes or forks a project conversation. A fork returns a new target and sends no input. Removal keeps project tasks and the log.
+    EditConversation, "chat.edit", EditConversation => EditedConversation, [NotFound, WrongState, Rejected];
+
     /// Archives or unarchives a project in the sidebar.
     ArchiveProject, "projects.archive", ArchiveProject => Done, [NotFound];
 

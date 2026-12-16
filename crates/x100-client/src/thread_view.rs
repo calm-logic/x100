@@ -19,8 +19,8 @@ mod runs;
 pub use fold::{Fold, folded, stands_alone, summary};
 
 pub use group::{
-    FileRead, Group, Kind, Part, call_input, call_line, call_output, clip_chars, first_line, kind,
-    notable, one_line, outcome_line,
+    Edit, FileRead, Group, Kind, Part, activity_label, call_input, call_line, call_output,
+    clip_chars, display_output, first_line, kind, notable, one_line, outcome_line,
 };
 pub use notices::{Notices, coalesced};
 pub(crate) use runs::run_title;
@@ -277,24 +277,80 @@ pub fn interleave_conversation(
     use x100_core::message::ChatTarget;
     let defer_older_posts = older_unread && !project.has_multiple_conversations();
     let mut rows = interleave_lead_chat(run_rows, lead, project, defer_older_posts);
-    rows.retain(|row| {
+    let fork = project.fork_point(target);
+    let entries = project
+        .chat()
+        .iter()
+        .map(|entry| {
+            let (key, origin) = match entry.item {
+                x100_core::fold::ChatItem::Message(id) => {
+                    (format!("{MESSAGE}{id}"), project.message_target(id))
+                }
+                x100_core::fold::ChatItem::Report { task, .. } => {
+                    (format!("report:{}", entry.seq.0), project.task_target(task))
+                }
+            };
+            (key, (entry.seq, origin))
+        })
+        .collect::<std::collections::HashMap<_, _>>();
+    let mut before = true;
+    rows.retain_mut(|row| {
         if row.item.is_open_need() {
             return true;
         }
-        if let Some(id) = row.key.strip_prefix(MESSAGE).and_then(|s| s.parse().ok()) {
-            return project.message_target(id) == target;
+        if fork.is_some_and(|point| point.key == row.key) {
+            before = false;
         }
-        if let Some(seq) = row
-            .key
-            .strip_prefix("report:")
-            .and_then(|s| s.parse::<u64>().ok())
-            && let Some(entry) = project.chat().iter().find(|e| e.seq == Seq(seq))
-            && let x100_core::fold::ChatItem::Report { task, .. } = entry.item
-        {
-            return project.task_target(task) == target;
+        let (seq, origin) = entries.get(&row.key).copied().unwrap_or_else(|| {
+            (
+                row.after,
+                ChatTarget::from(project.lead_thread_at(row.after)),
+            )
+        });
+        if origin == target {
+            if fork.is_some()
+                && let Item::Posted(post) = &mut row.item
+                && post.by == By::X100
+                && row.key == format!("{MESSAGE}{}", project.conversation_root(target).unwrap())
+            {
+                post.by = By::Thread;
+            }
+            return true;
         }
-        ChatTarget::from(project.lead_thread_at(row.after)) == target
+        if fork.is_none() || !project.conversation_contains(target, origin, seq) {
+            return false;
+        }
+        match &mut row.item {
+            Item::Posted(post) => {
+                post.question = None;
+                post.answered = None;
+                true
+            }
+            Item::Message { .. } => before || fork.is_some_and(|point| point.key == row.key),
+            _ => false,
+        }
     });
+    if let Some(point) = fork
+        && let Some(text) = &point.narration
+        && !rows.iter().any(|r| r.key == point.key)
+        && let Some(i) = rows.iter().position(|r| {
+            r.key == format!("{MESSAGE}{}", project.conversation_root(target).unwrap())
+        })
+        && let Some(at) = rows[i].item.at()
+    {
+        rows.insert(
+            i,
+            Shown {
+                after: point.through,
+                key: point.key.clone(),
+                item: Item::Message {
+                    at,
+                    text: text.clone(),
+                    from: FileFrom::Main,
+                },
+            },
+        );
+    }
     rows
 }
 
@@ -310,6 +366,43 @@ pub fn interleave_lead_chat(
         let floor = run_rows.iter().map(|row| row.after).min();
         posts.retain(|post| floor.is_none_or(|f| post.after >= f) || post.item.is_open_need());
     }
+    let visible: std::collections::HashSet<_> = posts
+        .iter()
+        .filter_map(|post| post.key.strip_prefix(MESSAGE))
+        .collect();
+    run_rows.retain_mut(|row| {
+        let Item::Input { text, .. } = &mut row.item else {
+            return true;
+        };
+        let divider = "\n\n---\n\n";
+        let mut duplicate = false;
+        let kept = text
+            .split(divider)
+            .filter(|part| {
+                let mut lines = part.lines();
+                if lines.next() == Some("A message from the builder.")
+                    && lines
+                        .next()
+                        .and_then(|l| l.strip_prefix("Message: "))
+                        .is_some_and(|id| visible.contains(id.trim()))
+                {
+                    duplicate = true;
+                    return false;
+                }
+                true
+            })
+            .collect::<Vec<_>>();
+        if !duplicate {
+            return true;
+        }
+        if kept.iter().all(|part| {
+            part.starts_with("Current project conversation") || part.starts_with("Current task: ")
+        }) {
+            return false;
+        }
+        *text = kept.join(divider);
+        true
+    });
     posts.sort_by_key(|row| row.after);
     for row in &mut run_rows {
         match &mut row.item {

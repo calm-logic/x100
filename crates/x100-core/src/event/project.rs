@@ -46,6 +46,10 @@ pub enum ProjectEvent {
     },
     Opened(Opened),
     Renamed(Identity),
+    ConversationEdited {
+        root: crate::id::MessageId,
+        edit: crate::message::ConversationEdit,
+    },
     SettingChanged(SettingChange),
     PreviewSet {
         url: String,

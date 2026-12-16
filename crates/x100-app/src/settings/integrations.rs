@@ -610,7 +610,7 @@ impl IntegrationsPart {
 
 fn key_field(cx: &mut Context<IntegrationsPart>) -> (Entity<TextInput>, Subscription) {
     let key = cx.new(|cx| TextInput::new("API key, hbk_…", false, cx).masked());
-    let submit = cx.subscribe(&key, |this, _, event, cx| {
+    let submit = cx.subscribe(&key, |this, _, event: &crate::input::InputEvent, cx| {
         if *event == InputEvent::Submit {
             this.connect_address(cx);
         }

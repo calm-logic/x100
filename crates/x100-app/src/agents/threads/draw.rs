@@ -10,7 +10,7 @@ use x100_client::thread_view::{
 };
 
 use super::notices::notice;
-use super::{Host, OPEN_CHARS, RawState, ThreadPane};
+use super::{Host, RawState, ThreadPane};
 use crate::status::Status;
 use crate::tabs::{Open, opens_refs};
 use crate::{select, theme, widgets};
@@ -43,13 +43,16 @@ impl ThreadPane {
         };
         let partial = header.as_ref().and_then(|h| h.partial.clone());
         let title = if chat {
-            "Lead".to_owned()
+            self.session.read(cx).thread_title(self.project)
         } else if key.as_ref().is_some_and(|k| k.is_child()) {
             header.as_ref()?.title.clone()
         } else {
-            self.session
-                .read(cx)
-                .project(self.project, |p, _| p.name_of(self.agent()))?
+            let session = self.session.read(cx);
+            session
+                .project(self.project, |p, _| {
+                    (!p.is_lead(self.agent())).then(|| p.name_of(self.agent()))
+                })?
+                .unwrap_or_else(|| session.thread_title(self.project))
         };
         let orb =
             chat.then(|| Status::lead_orb(self.session.read(cx), self.project, header.as_ref()));
@@ -218,16 +221,15 @@ impl ThreadPane {
         let Some((shown, in_fold)) = self.drawn.get(i).map(|d| (d.shown.clone(), d.in_fold)) else {
             return div().into_any_element();
         };
-        let live = self
-            .controller
-            .loaded_key()
-            .and_then(|k| self.controller.info(k))
-            .is_some_and(tv::live);
+
         let open = self.controller.is_open(&shown.key);
         let key = shown.key.clone();
         let place = format!("{}-{i}", self.place());
         let body = match shown.item {
             Item::Posted(post) => {
+                if let Some(link) = self.fork_link(&key, cx) {
+                    return link;
+                }
                 let id: SharedString = key.clone().into();
                 let from = post.from;
                 let parsed = crate::refs::parse(&self.session, self.project, from, &post.text, cx);
@@ -314,7 +316,7 @@ impl ThreadPane {
                     id: format!("{i}").into(),
                     at: post.at,
                     source: post.text.clone(),
-                    builder: post.builder(),
+                    fork: self.fork(i, &key, shown.after, None, cx),
                 };
                 crate::thread::hovered(block, hover, &self.copied, cx)
             }
@@ -335,8 +337,8 @@ impl ThreadPane {
                 let hover = crate::thread::Hover {
                     id: format!("{i}").into(),
                     at,
+                    fork: self.fork(i, &key, shown.after, Some(text.clone()), cx),
                     source: text,
-                    builder: false,
                 };
                 crate::thread::hovered(
                     crate::thread::message_block(false)
@@ -357,16 +359,29 @@ impl ThreadPane {
                         row(format!("input-{i}").into(), open)
                             .on_click(cx.listener(move |this, _, _, cx| this.toggle(&k, cx)))
                             .child(glyph("\u{21b3}"))
-                            .child(line(x100_client::thread_view::input_words(kind, &text)))
-                            .child(chevron(open)),
+                            .child(line(x100_client::thread_view::input_words(kind, &text))),
                     )
-                    .when(open, |d| d.child(text_block(&text, theme::body())))
+                    .when(open, |d| {
+                        d.child(self.text_block(
+                            format!("input-{i}-body"),
+                            &text,
+                            theme::body(),
+                            cx,
+                        ))
+                    })
                     .into_any_element()
             }
             Item::Group(group) => {
                 let previews = (!in_fold)
                     .then(|| self.read_previews(&place, &key, group.file_reads(), cx))
                     .flatten();
+                let previews = (!in_fold).then(|| {
+                    div()
+                        .w_full()
+                        .children(previews)
+                        .children(self.changes(&key, group.edits(), cx))
+                        .into_any_element()
+                });
                 self.group(i, &key, &group, open, previews, cx)
             }
             Item::Fold(fold) => {
@@ -379,15 +394,20 @@ impl ThreadPane {
                             .debug_selector(move || format!("fold-failed-{i}"))
                     })
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_all(&flip, cx)))
-                    .child(icons::drawn(icons::WORK, 17.))
-                    .child(line(fold.summary))
-                    .child(chevron(fold.open));
+                    .child(command_icon())
+                    .child(shine(
+                        format!("shine-fold-{i}"),
+                        fold.summary,
+                        fold.running && self.busy(cx),
+                        cx,
+                    ));
                 div()
                     .w_full()
                     .flex()
                     .flex_col()
                     .child(summary)
                     .children(previews)
+                    .children(self.changes(&key, fold.edits, cx))
                     .into_any_element()
             }
             Item::Delegated(t, None) => div()
@@ -406,125 +426,110 @@ impl ThreadPane {
                 )
                 .into_any_element(),
             Item::Delegated(t, Some(run)) => {
-                let named = self
+                let card = self
                     .session
                     .read(cx)
-                    .project(self.project, |p, _| {
-                        x100_client::team_view::run_label(p, run.run)
+                    .project(self.project, |p, d| {
+                        let r = p.run(run.run)?;
+                        let lease = r.latest().and_then(|l| p.lease(l));
+                        let detail = r
+                            .run
+                            .task
+                            .and_then(|id| p.task(id))
+                            .map(|task| task.task.title.clone())
+                            .unwrap_or_else(|| call_line(&t));
+                        let provider = lease.and_then(|l| {
+                            Some(crate::chat::ProviderGroup::for_model(
+                                &l.grant.model,
+                                &d.harness(l.grant.harness)?.kind,
+                            ))
+                        });
+                        let state = if r.is_open() {
+                            if super::subagents::active(p, &run, None) {
+                                "Running"
+                            } else if lease.is_some() {
+                                "Idle"
+                            } else {
+                                "Queued"
+                            }
+                        } else {
+                            "Finished"
+                        };
+                        Some(RunCard {
+                            title: p.name_of(run.agent),
+                            detail,
+                            state,
+                            provider,
+                            elapsed: crate::words::duration(
+                                r.closed.unwrap_or_else(crate::words::now).since(r.opened),
+                            ),
+                        })
                     })
-                    .flatten()
-                    .unwrap_or_else(|| call_line(&t));
-                div()
+                    .flatten();
+                widgets::reachable(widgets::clickable(format!("delegated-{i}")))
+                    .debug_selector(move || format!("delegated-{place}"))
                     .w_full()
-                    .child(
-                        row(format!("delegated-{i}").into(), false)
-                            .debug_selector({
-                                let at = place.clone();
-                                move || format!("delegated-{at}")
-                            })
-                            .child(glyph("\u{2197}"))
-                            .child(line(format!("Delegated {named}")))
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .text_color(theme::link())
-                                    .child("\u{203a}"),
-                            )
-                            .on_click(cx.listener(move |_, _, _, cx| {
-                                cx.emit(Open::Run(run.clone()));
-                            })),
-                    )
+                    .children(card.map(|c| c.draw(i, cx)))
+                    .on_click(cx.listener(move |_, _, _, cx| cx.emit(Open::Run(run.clone()))))
                     .into_any_element()
             }
             Item::Subagent(sub) => {
-                let state = tv::sub_state(&sub, live);
-                let dot = match state {
-                    SubState::Working => theme::live(),
-                    SubState::Failed => theme::ask(),
-                    SubState::Done | SubState::Unfinished => theme::dim(),
-                };
-                let call = sub.call.clone();
-                let model = [sub.kind.clone(), sub.model.clone()]
+                let child = self.controller.child_key(&key, &sub.call, &self.runs(cx));
+                let active = child.as_ref().is_some_and(|k| {
+                    self.session
+                        .read(cx)
+                        .project(self.project, |p, _| {
+                            super::subagents::active(p, k, self.controller.info(k))
+                        })
+                        .unwrap_or(false)
+                });
+                let state = tv::sub_state(&sub, active);
+                let info = self
+                    .controller
+                    .loaded_key()
+                    .and_then(|k| self.controller.info(k));
+                let model = sub
+                    .model
+                    .clone()
+                    .or_else(|| info.and_then(|i| i.model.clone()))
+                    .unwrap_or_default();
+                let provider = self
+                    .session
+                    .read(cx)
+                    .project(self.project, |_, d| {
+                        let h = d.harness(info?.harness?)?;
+                        Some(crate::chat::ProviderGroup::for_model(
+                            &x100_core::harness::ModelName(model.clone()),
+                            &h.kind,
+                        ))
+                    })
+                    .flatten();
+                let mut detail = [sub.kind.clone(), Some(model)]
                     .into_iter()
                     .flatten()
+                    .filter(|v| !v.is_empty())
                     .collect::<Vec<_>>()
                     .join(" · ");
-                let elapsed = tv::sub_elapsed(&sub, crate::words::now());
-                let partial = (!sub.partial.is_empty()).then(|| tv::partial_words(&sub.partial));
-                div()
+                if !sub.partial.is_empty() {
+                    detail.push_str(&format!(" · Partial: {}", tv::partial_words(&sub.partial)));
+                }
+                let card = RunCard {
+                    title: tv::sub_title(&sub),
+                    detail,
+                    provider,
+                    state: if state == SubState::Working {
+                        "Running"
+                    } else {
+                        state.word()
+                    },
+                    elapsed: tv::sub_elapsed(&sub, crate::words::now()),
+                };
+                widgets::reachable(widgets::clickable(format!("subagent-{i}")))
+                    .debug_selector(move || format!("subagent-{i}"))
                     .w_full()
-                    .px(px(6.))
-                    .py(px(4.))
-                    .child(
-                        widgets::clickable_active(format!("subagent-{i}"), true)
-                            .debug_selector(move || format!("subagent-{i}"))
-                            .w_full()
-                            .flex()
-                            .flex_col()
-                            .gap(px(4.))
-                            .px(px(12.))
-                            .py(px(9.))
-                            .rounded(px(10.))
-                            .border_1()
-                            .border_color(theme::line())
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| {
-                                    this.open_child_from(i, &call, cx)
-                                }),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(8.))
-                                    .child(widgets::dot(8., dot))
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .overflow_hidden()
-                                            .whitespace_nowrap()
-                                            .text_ellipsis()
-                                            .text_size(px(theme::TEXT))
-                                            .child(select::label(tv::sub_title(&sub))),
-                                    )
-                                    .child(
-                                        div()
-                                            .flex_none()
-                                            .text_size(px(theme::SMALL))
-                                            .text_color(dot)
-                                            .child(state.word()),
-                                    )
-                                    .child(
-                                        div()
-                                            .flex_none()
-                                            .text_size(px(theme::SMALL))
-                                            .text_color(theme::muted())
-                                            .child(elapsed),
-                                    )
-                                    .child(
-                                        div()
-                                            .flex_none()
-                                            .text_color(theme::muted())
-                                            .child("\u{203a}"),
-                                    ),
-                            )
-                            .when(!model.is_empty(), |d| {
-                                d.child(
-                                    div()
-                                        .pl(px(16.))
-                                        .text_size(px(theme::SMALL))
-                                        .text_color(theme::muted())
-                                        .child(select::label(model)),
-                                )
-                            })
-                            .children(partial.map(|why| {
-                                div()
-                                    .pl(px(16.))
-                                    .text_size(px(theme::TINY))
-                                    .text_color(theme::muted())
-                                    .child(select::label(format!("Partial: {why}")))
-                            })),
+                    .child(card.draw(i, cx))
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.open_child_from(i, &sub.call, cx)),
                     )
                     .into_any_element()
             }
@@ -537,8 +542,14 @@ impl ThreadPane {
                     .child(
                         row(format!("action-{i}").into(), open)
                             .debug_selector(move || format!("action-{i}"))
-                            .child(glyph("\u{25c6}"))
-                            .child(line(tv::action_line(&a)))
+                            .child(command_icon())
+                            .child(line(
+                                if matches!(a.standing(), x100_core::thread::Step::CarriedOut) {
+                                    a.brief.text.clone()
+                                } else {
+                                    tv::action_line(&a)
+                                },
+                            ))
                             .when(held, |d| {
                                 d.child(
                                     widgets::clickable(format!("open-in-chat-{i}"))
@@ -575,6 +586,72 @@ impl ThreadPane {
         div().w_full().px(px(10.)).child(body).into_any_element()
     }
 
+    fn changes(&self, key: &str, edits: Vec<tv::Edit>, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        use x100_core::review::LineKind;
+        edits
+            .into_iter()
+            .enumerate()
+            .map(|(n, edit)| {
+                let id = format!("{key}:diff:{n}");
+                let open = self.controller.is_open(&id);
+                let lines = edit.diff.lines().count();
+                let shown = if open { lines } else { lines.min(8) };
+                let path = edit.path.clone();
+                div()
+                    .w_full()
+                    .my(px(4.))
+                    .rounded(px(8.))
+                    .overflow_hidden()
+                    .bg(theme::raised())
+                    .child(
+                        row(id.clone().into(), open)
+                            .debug_selector(move || format!("edit-{path}"))
+                            .on_click(cx.listener(move |this, _, _, cx| this.toggle(&id, cx)))
+                            .child(line(edit.path.clone()))
+                            .when(lines > 8, |d| d.child(format!("{} lines", lines))),
+                    )
+                    .when(lines == 0, |d| {
+                        d.child(
+                            div()
+                                .px(px(10.))
+                                .text_color(theme::dim())
+                                .child("No diff supplied"),
+                        )
+                    })
+                    .children(edit.diff.lines().take(shown).map(|l| {
+                        let kind = match l.as_bytes().first() {
+                            Some(b'+') => LineKind::Added,
+                            Some(b'-') => LineKind::Removed,
+                            _ => LineKind::Context,
+                        };
+                        div()
+                            .w_full()
+                            .px(px(10.))
+                            .bg(crate::diff::tint(kind))
+                            .font_family(theme::MONO)
+                            .text_size(px(theme::TINY))
+                            .child(select::text(l.to_owned()))
+                    }))
+                    .into_any_element()
+            })
+            .collect()
+    }
+
+    fn busy(&self, cx: &gpui::App) -> bool {
+        self.shown_key(cx).is_some_and(|key| {
+            self.session
+                .read(cx)
+                .project(self.project, |p, _| {
+                    super::subagents::active(p, &key, self.controller.info(&key))
+                        && self.chat.as_ref().is_none_or(|chat| {
+                            *chat.conversation.read(cx)
+                                == x100_core::message::ChatTarget::from(p.agent_thread(key.agent))
+                        })
+                })
+                .unwrap_or(false)
+        })
+    }
+
     fn group(
         &self,
         i: usize,
@@ -584,11 +661,13 @@ impl ThreadPane {
         previews: Option<AnyElement>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let failures = group.failures();
         let mut parts: Vec<AnyElement> = Vec::new();
         if open {
             for (n, part) in group.parts.iter().enumerate() {
-                parts.push(self.part(i, n, key, part, cx));
+                if !matches!(part, Part::Outcome(a) if matches!(a.standing(),x100_core::thread::Step::CarriedOut))
+                {
+                    parts.push(self.part(i, n, key, part, cx));
+                }
             }
         }
         let k = key.to_owned();
@@ -600,13 +679,13 @@ impl ThreadPane {
                 row(format!("work-{i}").into(), open)
                     .debug_selector(move || format!("work-{i}"))
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle(&k, cx)))
-                    .child(icons::drawn(icons::WORK, 17.))
-                    .child(line(group.summary()))
-                    .when(failures > 0, |d| d.text_color(theme::error()))
-                    .when(group.running(), |d| {
-                        d.child(div().flex_none().text_color(theme::live()).child("running"))
-                    })
-                    .child(chevron(open)),
+                    .child(command_icon())
+                    .child(shine(
+                        format!("shine-work-{i}"),
+                        group.summary(),
+                        group.running() && self.busy(cx),
+                        cx,
+                    )),
             )
             .children(previews)
             .children(parts)
@@ -626,11 +705,7 @@ impl ThreadPane {
         let failed = part.failed();
         let k = part_key.clone();
         let toggle = cx.listener(move |this, _, _, cx| this.toggle(&k, cx));
-        let colour = if failed {
-            theme::error()
-        } else {
-            theme::muted()
-        };
+        let colour = theme::muted();
         let body = match part {
             Part::Thinking { text, .. } => div()
                 .w_full()
@@ -640,11 +715,16 @@ impl ThreadPane {
                     row(format!("thinking-{i}-{n}").into(), open)
                         .debug_selector(move || format!("thinking-{i}-{n}"))
                         .on_click(toggle)
-                        .child(glyph("\u{25cc}"))
-                        .child(line(first_line(text)))
-                        .child(chevron(open)),
+                        .child(icons::drawn(icons::BRAIN, 17.))
+                        .child(line(if open {
+                            "Thought".into()
+                        } else {
+                            first_line(text)
+                        })),
                 )
-                .when(open, |d| d.child(text_block(text, theme::muted()))),
+                .when(open, |d| {
+                    d.child(self.text_block(format!("thought-{i}-{n}"), text, theme::muted(), cx))
+                }),
             Part::Call { tool, outcome } => div()
                 .w_full()
                 .flex()
@@ -653,38 +733,45 @@ impl ThreadPane {
                     row(format!("call-{i}-{n}").into(), open)
                         .debug_selector(move || format!("call-{i}-{n}"))
                         .on_click(toggle)
-                        .child(glyph(if tv::kind(&tool.name) == tv::Kind::Command {
-                            "\u{203a}_"
-                        } else {
-                            "\u{2022}"
-                        }))
-                        .child(line(call_line(tool)))
+                        .child(command_icon())
+                        .child(shine(
+                            format!("shine-call-{i}-{n}"),
+                            if tool.result.is_none() {
+                                tv::activity_label(tool)
+                            } else {
+                                call_line(tool)
+                            },
+                            tool.result.is_none() && self.busy(cx),
+                            cx,
+                        ))
                         .when(failed, |d| {
-                            d.child(div().flex_none().text_color(theme::error()).child("failed"))
-                        })
-                        .when(tool.result.is_none(), |d| {
-                            d.child(div().flex_none().text_color(theme::live()).child("running"))
-                        })
-                        .child(chevron(open)),
+                            d.child(div().flex_none().text_color(theme::muted()).child("failed"))
+                        }),
                 )
                 .children(
                     outcome
                         .as_ref()
-                        .filter(|_| open || failed)
+                        .filter(|a| {
+                            (open || failed)
+                                && !matches!(a.standing(), x100_core::thread::Step::CarriedOut)
+                        })
                         .map(|a| outcome_row(i, n, tv::outcome_line(a), 24., colour)),
                 )
                 .when(open, |d| {
-                    d.child(text_block(&call_input(tool), theme::body()))
-                        .children(call_output(tool).map(|(out, error)| {
-                            text_block(
-                                &tv::clip_chars(out, OPEN_CHARS),
-                                if error {
-                                    theme::error()
-                                } else {
-                                    theme::muted()
-                                },
-                            )
-                        }))
+                    d.child(self.text_block(
+                        format!("args-{i}-{n}"),
+                        &call_input(tool),
+                        theme::body(),
+                        cx,
+                    ))
+                    .children(call_output(tool).map(|(out, _)| {
+                        self.text_block(
+                            format!("output-{i}-{n}"),
+                            &tv::display_output(tool, out),
+                            theme::muted(),
+                            cx,
+                        )
+                    }))
                 }),
             Part::Outcome(a) => {
                 div()
@@ -815,11 +902,8 @@ fn row(id: SharedString, open: bool) -> gpui::Stateful<gpui::Div> {
         .text_color(theme::muted())
 }
 
-pub(super) fn chevron(open: bool) -> gpui::Div {
-    div()
-        .flex_none()
-        .text_size(px(theme::TINY))
-        .child(if open { "\u{25b4}" } else { "\u{25be}" })
+fn command_icon() -> impl IntoElement {
+    icons::drawn(r#"<path d="m4 5 6 6-6 6m9 1h7"/>"#, 17.)
 }
 
 fn glyph(g: &'static str) -> gpui::Div {
@@ -831,6 +915,45 @@ fn glyph(g: &'static str) -> gpui::Div {
         .child(g)
 }
 
+pub(super) fn shine(id: String, text: String, active: bool, cx: &gpui::App) -> AnyElement {
+    use gpui::AnimationExt;
+    if !active || cx.reduce_motion() {
+        return line(text).into_any_element();
+    }
+    let animation = gpui::Animation::new(std::time::Duration::from_millis(2800))
+        .repeat_synced()
+        .with_max_fps(12.);
+    let len = text.chars().count().max(1) as f32;
+    div()
+        .flex_1()
+        .min_w_0()
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .text_ellipsis()
+        .with_animation(SharedString::from(id), animation, move |d, phase| {
+            let center = phase * 2.8 / 1.35 * 1.6 - 0.3;
+            let spans = text.char_indices().enumerate().filter_map(|(n, (i, ch))| {
+                let alpha = 1. - ((n as f32 / len - center) / 0.3).abs();
+                if alpha <= 0. {
+                    return None;
+                }
+                let color = theme::muted().blend(gpui::Rgba {
+                    a: alpha,
+                    ..theme::text()
+                });
+                Some((
+                    i..i + ch.len_utf8(),
+                    gpui::HighlightStyle {
+                        color: Some(color.into()),
+                        ..Default::default()
+                    },
+                ))
+            });
+            d.child(select::styled(text.clone(), spans).inherit_cursor())
+        })
+        .into_any_element()
+}
+
 fn line(text: String) -> gpui::Div {
     div()
         .flex_1()
@@ -839,6 +962,78 @@ fn line(text: String) -> gpui::Div {
         .whitespace_nowrap()
         .text_ellipsis()
         .child(select::label(text))
+}
+
+struct RunCard {
+    title: String,
+    detail: String,
+    state: &'static str,
+    elapsed: String,
+    provider: Option<crate::chat::ProviderGroup>,
+}
+
+impl RunCard {
+    fn draw(self, i: usize, cx: &gpui::App) -> gpui::Div {
+        let icon = self
+            .provider
+            .map(|p| crate::chat::model_picker::provider_icon(&p, 21.))
+            .unwrap_or_else(|| icons::drawn(icons::BRAIN, 21.).into_any_element());
+        div()
+            .w_full()
+            .py(px(8.))
+            .px(px(6.))
+            .flex()
+            .items_center()
+            .gap(px(9.))
+            .text_size(px(theme::SMALL))
+            .text_color(theme::muted())
+            .child(
+                div().relative().flex_none().child(icon).child(
+                    div()
+                        .absolute()
+                        .right(px(-2.))
+                        .bottom(px(-2.))
+                        .size(px(9.))
+                        .rounded_full()
+                        .bg(if self.state == "Running" {
+                            theme::link()
+                        } else {
+                            theme::dim()
+                        }),
+                ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .overflow_hidden()
+                            .text_color(theme::text())
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(self.title),
+                    )
+                    .child(
+                        div()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .overflow_hidden()
+                            .child(shine(
+                                format!("shine-agent-{i}"),
+                                self.detail,
+                                self.state == "Running",
+                                cx,
+                            )),
+                    ),
+            )
+            .when(self.state != "Running", |d| d.child(self.state))
+            .child(self.elapsed)
+    }
 }
 
 fn outcome_row(i: usize, n: usize, text: String, indent: f32, colour: gpui::Rgba) -> AnyElement {
@@ -852,25 +1047,100 @@ fn outcome_row(i: usize, n: usize, text: String, indent: f32, colour: gpui::Rgba
         .py(px(2.))
         .text_size(px(theme::TINY))
         .text_color(colour)
-        .child(glyph("\u{25c6}"))
+        .child(command_icon())
         .child(line(text))
         .into_any_element()
 }
 
-fn text_block(text: &str, colour: gpui::Rgba) -> AnyElement {
-    div()
-        .w_full()
-        .ml(px(24.))
-        .my(px(2.))
-        .px(px(10.))
-        .py(px(7.))
-        .rounded(px(8.))
-        .bg(theme::raised())
-        .font_family(theme::MONO)
-        .text_size(px(theme::TINY))
-        .text_color(colour)
-        .child(select::text(tv::clip_chars(text, OPEN_CHARS)))
-        .into_any_element()
+impl ThreadPane {
+    pub(super) fn context_text(&self, id: String, text: &str, cx: &Context<Self>) -> AnyElement {
+        use crate::markdown::{self, Ref};
+        let project = self.project;
+        let session = self.session.clone();
+        let shell = id.starts_with("args-") || id == "live-step";
+        let open = opens_refs(cx);
+        let on_ref: markdown::OnRef = std::rc::Rc::new(move |found, window, cx| {
+            if let Ref::Message(id) = found
+                && let Some(target) = session
+                    .read(cx)
+                    .project(project, |p, _| {
+                        p.chat()
+                            .iter()
+                            .any(
+                                |e| matches!(e.item,x100_core::fold::ChatItem::Message(m) if m==id),
+                            )
+                            .then(|| p.message_target(id))
+                    })
+                    .flatten()
+            {
+                session.update(cx, |s, cx| {
+                    s.jump_to(project, target, format!("message:{id}"), cx)
+                });
+                return;
+            }
+            open(found, window, cx);
+        });
+        self.session
+            .read(cx)
+            .project(project, |p, _| {
+                markdown::context_text(
+                    shell,
+                    id.into(),
+                    text,
+                    &|found| {
+                        let mut named = crate::refs::named(p, found)?;
+                        if let Ref::Message(id) = found
+                            && p.chat().iter().any(
+                                |e| matches!(e.item,x100_core::fold::ChatItem::Message(m) if m==id),
+                            )
+                            && !p.removed_conversation(p.message_target(id))
+                        {
+                            named.link = true;
+                            named.name = p
+                                .message(id)?
+                                .message
+                                .body
+                                .lines()
+                                .find(|s| !s.trim().is_empty())
+                                .map(|s| s.trim().chars().take(48).collect())
+                                .unwrap_or(named.name);
+                        }
+                        if !named.link {
+                            return None;
+                        }
+                        named.color = theme::link().into();
+                        Some(named)
+                    },
+                    on_ref,
+                )
+            })
+            .unwrap_or_else(|| select::text(text.to_owned()).into_any_element())
+    }
+    fn text_block(
+        &self,
+        id: String,
+        text: &str,
+        colour: gpui::Rgba,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        div()
+            .w_full()
+            .pl(px(24.))
+            .child(
+                div()
+                    .w_full()
+                    .my(px(2.))
+                    .px(px(10.))
+                    .py(px(7.))
+                    .rounded(px(8.))
+                    .bg(theme::raised())
+                    .font_family(theme::MONO)
+                    .text_size(px(theme::TINY))
+                    .text_color(colour)
+                    .child(self.context_text(id, text, cx)),
+            )
+            .into_any_element()
+    }
 }
 
 impl Render for ThreadPane {
@@ -901,6 +1171,7 @@ impl Render for ThreadPane {
                     .map(|error| div().child(format!("Could not load earlier turns: {error}"))),
             )
             .children(self.task_strip(cx))
+            .children(self.forking.as_ref().map(crate::notice::line))
             .child(body)
             .children(self.activity(window, cx))
     }

@@ -4,7 +4,7 @@ use common::*;
 use gpui::{Modifiers, MouseButton, VisualTestContext, point, px};
 
 #[test]
-fn the_composer_maximizes_restores_and_follows_a_drag_of_its_top_edge() {
+fn the_composer_has_no_expand_button_and_follows_a_drag_of_its_top_edge() {
     let mut run = Run::start();
     let client = run.client();
     let (_window, mut vcx) = run.open(client);
@@ -14,18 +14,7 @@ fn the_composer_maximizes_restores_and_follows_a_drag_of_its_top_edge() {
     };
     let fitted = height(&mut vcx);
 
-    icon_with_tip(&mut vcx, "composer-maximize", "Make the box taller");
-    click(&mut vcx, "composer-maximize");
-    let maximized = height(&mut vcx);
-    assert!(
-        maximized > fitted + 200.,
-        "maximized is taller: {fitted} then {maximized}"
-    );
-
-    icon_with_tip(&mut vcx, "composer-maximize", "Make the box small again");
-    click(&mut vcx, "composer-maximize");
-    assert_eq!(height(&mut vcx), fitted, "restored to the size of its text");
-
+    assert!(bounds(&mut vcx, "composer-maximize").is_none());
     let edge = bounds(&mut vcx, "composer-resize")
         .expect("top edge")
         .center();

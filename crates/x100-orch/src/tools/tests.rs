@@ -784,6 +784,7 @@ fn a_report_on_a_merged_task_says_it_is_done_and_how_to_tell_the_builder() {
     let refused = s.refused(
         s.f.lead,
         &ToolCall::Report {
+            post: None,
             task: s.f.smoke,
             outcome: AgentOutcome::Completed,
             summary: "Smoke tests pass.".into(),
@@ -957,6 +958,7 @@ fn a_review_run_changes_no_task_and_works_on_no_task_but_its_own() {
         done: Some(Percent::new(50).unwrap()),
     };
     let comment = |on| ToolCall::Comment {
+        contains_evidence: false,
         on,
         text: "A note.".into(),
         attachments: vec![],
@@ -1056,6 +1058,7 @@ fn a_review_run_changes_no_task_and_works_on_no_task_but_its_own() {
             models: vec![],
         },
         ToolCall::Report {
+            post: None,
             task,
             outcome: AgentOutcome::Completed,
             summary: "Reviewed.".into(),
@@ -1088,6 +1091,7 @@ fn a_review_run_changes_no_task_and_works_on_no_task_but_its_own() {
 fn only_the_assignee_reports_updates_or_waits_on_its_task() {
     let s = scene();
     let report = |task| ToolCall::Report {
+        post: None,
         task,
         outcome: AgentOutcome::Completed,
         summary: "Done.".into(),
@@ -1357,6 +1361,7 @@ fn a_completed_report_waits_for_the_work_delegated_under_it() {
     let mut s = scene();
     let (lead, epic) = (s.f.lead, s.f.brief);
     let report = |outcome| ToolCall::Report {
+        post: None,
         task: epic,
         outcome,
         summary: "Launched.".into(),
@@ -1503,6 +1508,7 @@ fn lead_can_resume_or_report_a_failed_builder_task_from_in_review() {
     assert_eq!(sent_back_after_resume, sent_back_before);
 
     let report = ToolCall::Report {
+        post: None,
         task: epic,
         outcome: AgentOutcome::Completed,
         summary: "All tests pass and the work is ready.".into(),
@@ -1572,6 +1578,7 @@ fn lead_can_resume_or_report_a_failed_builder_task_from_in_review() {
         s.refused(
             child_assignee,
             &ToolCall::Report {
+                post: None,
                 task: child_id,
                 outcome: AgentOutcome::Completed,
                 summary: "retry".into(),
@@ -1849,6 +1856,7 @@ fn first_class_codebases_environments_evidence_and_vault_scopes() {
 fn a_comment_never_interrupts_or_changes_task_state() {
     let s = scene();
     let comment = ToolCall::Comment {
+        contains_evidence: false,
         on: x100_core::comment::Target::Task(s.f.api),
         text: "Check the edge case.".into(),
         attachments: vec![],
@@ -1945,6 +1953,7 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
     let named =
         |state: &ProjectState, role: &str| state.agents().find(|a| a.name == role).expect(role).id;
     let report = ToolCall::Report {
+        post: None,
         task: story,
         outcome: AgentOutcome::Completed,
         summary: "Done.".into(),
@@ -2399,6 +2408,7 @@ fn a_comment_goes_on_a_task_or_its_evidence_and_nowhere_else() {
         .call(
             s.f.backend,
             &ToolCall::Comment {
+                contains_evidence: false,
                 on: x100_core::comment::Target::Task(s.f.api),
                 text: "API note".into(),
                 attachments: vec![s.f.sketch],
@@ -2441,6 +2451,7 @@ fn a_comment_goes_on_a_task_or_its_evidence_and_nowhere_else() {
         .call(
             s.f.backend,
             &ToolCall::Comment {
+                contains_evidence: false,
                 on: x100_core::comment::Target::File(evidence_file_id),
                 text: "File note".into(),
                 attachments: vec![],
@@ -2457,6 +2468,7 @@ fn a_comment_goes_on_a_task_or_its_evidence_and_nowhere_else() {
         s.refused(
             s.f.backend,
             &ToolCall::Comment {
+                contains_evidence: false,
                 on: x100_core::comment::Target::File(s.f.sketch),
                 text: "Standalone file".into(),
                 attachments: vec![],

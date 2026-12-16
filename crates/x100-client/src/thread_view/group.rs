@@ -92,10 +92,9 @@ pub fn kind(tool: &str) -> Kind {
         | "fileChange"
         | "file_change"
         | "replace" => Kind::Change,
-        "Bash" | "shell" | "exec_command" | "local_shell" | "run_command" | "run_shell_command"
-        | "commandExecution" | "command_execution" | "execute_command" | "BashOutput" => {
-            Kind::Command
-        }
+        "command" | "Bash" | "shell" | "exec_command" | "local_shell" | "run_command"
+        | "run_shell_command" | "commandExecution" | "command_execution" | "execute_command"
+        | "BashOutput" => Kind::Command,
         "Read" | "read_file" | "view_file" | "view_image" | "LS" | "list_dir"
         | "list_directory" | "readFile" => Kind::Read,
         "Grep" | "Glob" | "grep_search" | "find_by_name" | "WebSearch" | "WebFetch"
@@ -149,68 +148,27 @@ impl Group {
     }
 
     pub fn summary(&self) -> String {
-        join_and(&self.phrases()) + &tail(self.failures(), self.denied())
+        self.summary_with(self.edits().len())
     }
 
-    pub(super) fn phrases(&self) -> Vec<String> {
-        let count = |k: Kind| self.tools().filter(|t| kind(&t.name) == k).count();
-        let (files, commands, reads, searches, others) = (
-            self.file_count(Kind::Change),
-            count(Kind::Command),
-            self.file_count(Kind::Read),
-            count(Kind::Search),
-            count(Kind::Other),
-        );
-        let outcomes = self
+    pub(super) fn summary_with(&self, files: usize) -> String {
+        let commands = self
             .parts
             .iter()
-            .filter(|p| matches!(p, Part::Outcome(a) if !outcome_denied(a)))
+            .filter(|p| !matches!(p, Part::Thinking { .. }))
             .count();
-        let thoughts = self
-            .parts
-            .iter()
-            .filter(|p| matches!(p, Part::Thinking { .. }))
-            .count();
-        let plural = |n: usize, one: &str, many: &str| {
-            if n == 1 {
-                format!("1 {one}")
-            } else {
-                format!("{n} {many}")
-            }
-        };
-        let thought = match thoughts {
-            1 => "once".to_owned(),
-            n => format!("{n} times"),
-        };
-        parts_of(&[
-            (files, "Changed", plural(files, "file", "files")),
-            (commands, "ran", plural(commands, "command", "commands")),
-            (reads, "read", plural(reads, "file", "files")),
-            (searches, "searched", plural(searches, "time", "times")),
-            (others, "used", plural(others, "tool", "tools")),
-            (
-                outcomes,
-                "took",
-                plural(outcomes, "x100 action", "x100 actions"),
-            ),
-            (thoughts, "thought", thought),
-        ])
-    }
-
-    fn file_count(&self, action: Kind) -> usize {
-        let mut paths: Vec<String> = Vec::new();
-        let mut unnamed = 0;
-        for t in self.tools() {
-            if kind(&t.name) != action {
-                continue;
-            }
-            match path_of(&t.input) {
-                Some(p) if !paths.contains(&p) => paths.push(p),
-                Some(_) => {}
-                None => unnamed += 1,
-            }
+        if commands == 0 {
+            return "Thought".into();
         }
-        paths.len() + unnamed
+        let prefix = match files {
+            0 => "Ran".into(),
+            1 => "Changed 1 file and ran".into(),
+            n => format!("Changed {n} files and ran"),
+        };
+        format!(
+            "{prefix} {commands} command{}",
+            if commands == 1 { "" } else { "s" }
+        )
     }
 
     pub(super) fn attach_outcomes(&mut self) {
@@ -331,40 +289,208 @@ pub fn notable(a: &ActionBlock) -> bool {
             .any(|(_, s)| matches!(s, Step::Held | Step::Approved | Step::Denied))
 }
 
-fn parts_of(each: &[(usize, &str, String)]) -> Vec<String> {
-    let mut out = Vec::new();
-    for (n, verb, what) in each {
-        if *n == 0 {
-            continue;
-        }
-        let verb = if out.is_empty() {
-            let mut c = verb.chars();
-            match c.next() {
-                Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
-                None => String::new(),
-            }
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Edit {
+    pub path: String,
+    pub from: FileFrom,
+    pub diff: String,
+}
+
+pub(super) fn combine(edits: impl IntoIterator<Item = Edit>) -> Vec<Edit> {
+    let mut out: Vec<Edit> = Vec::new();
+    for edit in edits {
+        if let Some(old) = out
+            .iter_mut()
+            .find(|e| e.path == edit.path && e.from == edit.from)
+        {
+            old.diff.push('\n');
+            old.diff.push_str(&edit.diff);
         } else {
-            (*verb).to_owned()
-        };
-        out.push(format!("{verb} {what}"));
+            out.push(edit);
+        }
     }
     out
 }
 
-pub(super) fn tail(failed: usize, denied: usize) -> String {
-    [(failed, "failed"), (denied, "denied")]
-        .into_iter()
-        .filter(|(n, _)| *n > 0)
-        .map(|(n, word)| format!(" \u{b7} {n} {word}"))
-        .collect()
+fn patch(input: &Value) -> String {
+    if let Some(diff) = input["diff"].as_str() {
+        let prefix = match input["kind"]["type"]
+            .as_str()
+            .or_else(|| input["kind"].as_str())
+        {
+            Some("add") => "+",
+            Some("delete") => "-",
+            _ => return diff.to_owned(),
+        };
+        return diff
+            .lines()
+            .map(|line| format!("{prefix}{line}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+    }
+    if let Some(edits) = input["edits"].as_array() {
+        return edits.iter().map(patch).collect::<Vec<_>>().join("\n");
+    }
+    let mut lines = Vec::new();
+    for (prefix, keys) in [
+        ("-", ["old_string", "old_str", "oldText"]),
+        ("+", ["new_string", "new_str", "content"]),
+    ] {
+        if let Some(text) = keys.iter().find_map(|k| input[*k].as_str()) {
+            lines.extend(text.lines().map(|l| format!("{prefix}{l}")));
+        }
+    }
+    lines.join("\n")
 }
 
-pub(super) fn join_and(parts: &[String]) -> String {
-    match parts {
-        [] => "Did nothing".into(),
-        [one] => one.clone(),
-        [init @ .., last] => format!("{} and {last}", init.join(", ")),
+impl Group {
+    pub fn edits(&self) -> Vec<Edit> {
+        let mut edits = Vec::new();
+        for part in &self.parts {
+            let Part::Call { tool, outcome } = part else {
+                continue;
+            };
+            if kind(&tool.name) != Kind::Change
+                || !matches!(tool.result, Some((_, false)))
+                || outcome.as_ref().is_some_and(|a| {
+                    matches!(
+                        a.standing(),
+                        Step::Held | Step::Denied | Step::Failed { .. }
+                    )
+                })
+            {
+                continue;
+            }
+            let mut add = |path: String, diff: String| {
+                edits.push(Edit {
+                    path,
+                    from: self.from,
+                    diff,
+                })
+            };
+            let input = &tool.input;
+            if let Some(changes) = input["changes"].as_array() {
+                for change in changes {
+                    if let Some(path) = path_of(change) {
+                        add(path, patch(change));
+                    }
+                }
+            } else if let Some(path) = path_of(input) {
+                add(path, patch(input));
+            } else if let Some(text) = input["patch"]
+                .as_str()
+                .or_else(|| input["input"].as_str())
+                .or_else(|| input.as_str())
+            {
+                for section in text.split("*** ") {
+                    let Some((title, body)) = section.split_once('\n') else {
+                        continue;
+                    };
+                    if let Some((_, path)) = title.split_once(" File: ") {
+                        add(path.to_owned(), body.trim_end().to_owned());
+                    }
+                }
+            }
+        }
+        combine(edits)
     }
+}
+
+pub fn activity_label(t: &Tool) -> String {
+    let name = short_name(&t.name);
+    if kind(name) == Kind::Command
+        && let Some(command) = command_of(&t.input)
+    {
+        let mut words = command.split_whitespace().peekable();
+        while let Some(word) = words.next() {
+            let word = word
+                .trim_matches(['\'', '"'])
+                .rsplit(['/', '\\'])
+                .next()
+                .unwrap_or(word);
+            if word == "cd" {
+                words
+                    .by_ref()
+                    .take_while(|w| !matches!(*w, "&&" | ";" | "||"))
+                    .for_each(drop);
+                continue;
+            }
+            if matches!(word, "env" | "sudo" | "exec" | "command")
+                || word.contains('=')
+                || word.starts_with('-')
+            {
+                continue;
+            }
+            if matches!(word, "bash" | "sh" | "zsh" | "pwsh" | "powershell")
+                && words.peek().is_some_and(|f| f.starts_with('-'))
+            {
+                words.next();
+                continue;
+            }
+            return format!("Running {word}");
+        }
+    }
+    match name {
+        "task" if t.input.get("raise").is_some() => "Creating a task",
+        "task" if t.input.get("update").is_some() => "Updating a task",
+        "task" if t.input.get("search").is_some() => "Searching tasks",
+        "task" if t.input.get("cancel").is_some() => "Cancelling a task",
+        "task" if t.input.get("size").is_some() => "Sizing a task",
+        "task" => "Reading a task",
+        "cannot_see" => "Reporting a visibility issue",
+        "record_evidence" => "Recording the work",
+        "add_evidence" => "Attaching evidence",
+        "search_log" => "Searching agent log",
+        "thread" => "Reading agent thread",
+        "read_merge_request" => "Reading a merge request",
+        "message" => "Sending a message",
+        "add_file" => "Attaching a file",
+        "start_process" => "Starting a process",
+        "stop_process" => "Stopping a process",
+        "set_preview" => "Setting the preview",
+        "load_skill" => "Loading a skill",
+        "cancel_job" => "Cancelling a job",
+        "request_access" => "Requesting access",
+        "propose_change" => "Proposing a change",
+        "deploy" => "Deploying",
+        "list_integrations" => "Reading integrations",
+        "list_secrets" => "Listing secrets",
+        "list_codebases" => "Listing codebases",
+        "add_codebase" => "Adding a codebase",
+        "list_environments" | "environments" => "Listing environments",
+        "env_http" => "Requesting an environment URL",
+        "remote_run" => "Running a remote command",
+        "remote_status" => "Checking a remote command",
+        "remote_stop" => "Stopping a remote command",
+        "upsert_environment" => "Updating an environment",
+        "update_project_settings" => "Updating project settings",
+        "link_project" => "Linking a project",
+        "upsert_homebox" => "Updating Homebox",
+        "raise" => "Creating a task",
+        "delegate" => "Delegating a task",
+        "read_log" | "log" | "read_thread" => "Reading agent log",
+        "tasks" | "roadmap" => "Reading tasks",
+        "ask" => "Asking a question",
+        "wait" => "Waiting for updates",
+        "report" => "Reporting results",
+        "review" => "Reviewing work",
+        "comment" => "Commenting on a task",
+        "schedule" => "Scheduling work",
+        "start_thread" => "Starting a thread",
+        "progress" => "Updating progress",
+        "merge_request" => "Reading a merge request",
+        "send" => "Sending a message",
+        "Agent" | "Task" | "spawn_agent" | "invoke_subagent" => "Waiting on a subagent",
+        _ => {
+            return match kind(name) {
+                Kind::Change => "Editing files".into(),
+                Kind::Read => "Reading a file".into(),
+                Kind::Search => "Searching".into(),
+                _ => format!("Running {}", name.replace('_', " ")),
+            };
+        }
+    }
+    .into()
 }
 
 fn path_of(input: &Value) -> Option<String> {
@@ -405,7 +531,12 @@ fn command_of(input: &Value) -> Option<String> {
 }
 
 fn ran_elsewhere(t: &Tool) -> Option<(&str, String)> {
-    t.call.parse::<ActionId>().ok()?;
+    if kind(&t.name) != Kind::Command
+        && t.call.parse::<ActionId>().is_err()
+        && t.input.get("command").is_none()
+    {
+        return None;
+    }
     let place = t.input.get("cwd")?.as_str()?;
     Some((place, command_of(&t.input)?))
 }
@@ -415,6 +546,18 @@ pub fn call_line(t: &Tool) -> String {
         return format!("{place} $ {}", one_line(&command, 400));
     }
     let short = short_name(&t.name);
+    if short == "wait" {
+        let mut line = "Waiting for updates".to_owned();
+        if let Some(progress) = t.input.get("progress") {
+            if let Some(done) = progress["done"].as_u64() {
+                line.push_str(&format!(" · {done}%"))
+            }
+            if let Some(note) = progress["note"].as_str() {
+                line.push_str(&format!(" · {}", one_line(note, 240)))
+            }
+        }
+        return line;
+    }
     if short == "report"
         && let Some(summary) = t.input.get("summary").and_then(Value::as_str)
     {
@@ -449,6 +592,7 @@ pub fn call_line(t: &Tool) -> String {
     match &t.input {
         Value::Null => short.to_owned(),
         Value::Object(o) if o.is_empty() => short.to_owned(),
+        _ if internal(t) => short.replace('_', " "),
         other => format!("{short} {}", one_line(&other.to_string(), 300)),
     }
 }
@@ -467,7 +611,91 @@ fn telling(value: &Value) -> Option<&str> {
         .or_else(|| map.values().find_map(telling))
 }
 
+fn internal(t: &Tool) -> bool {
+    t.name.starts_with("mcp__x100__") || t.name.starts_with("mcp_x100_")
+}
+
+fn fields(value: &Value, depth: usize, out: &mut String) {
+    let indent = "  ".repeat(depth);
+    match value {
+        Value::Object(map) if !map.is_empty() => {
+            for (k, v) in map {
+                out.push('\n');
+                out.push_str(&indent);
+                out.push_str(&k.replace('_', " "));
+                out.push(':');
+                if k == "deadline"
+                    && map.contains_key("waiting_on")
+                    && let Some(ms) = v.as_u64()
+                {
+                    out.push(' ');
+                    out.push_str(&crate::words::when_full(
+                        Timestamp::from_millis(ms),
+                        &crate::words::local_zone(),
+                    ));
+                } else {
+                    fields(v, depth + 1, out);
+                    if k == "done"
+                        && map.contains_key("note")
+                        && v.as_u64().is_some_and(|n| n <= 100)
+                    {
+                        out.push('%');
+                    }
+                }
+            }
+        }
+        Value::Array(items) if !items.is_empty() => {
+            for v in items {
+                out.push('\n');
+                out.push_str(&indent);
+                out.push('•');
+                fields(v, depth + 1, out);
+            }
+        }
+        Value::String(s) if s.contains('\n') => {
+            for line in s.split('\n') {
+                out.push('\n');
+                if !line.is_empty() {
+                    out.push_str(&indent);
+                    out.push_str(line);
+                }
+            }
+        }
+        _ => {
+            out.push(' ');
+            match value {
+                Value::Array(_) => out.push_str("(empty list)"),
+                Value::Object(_) => out.push_str("(empty object)"),
+                Value::String(s) if s.is_empty() => out.push_str("(empty text)"),
+                Value::String(s) => out.push_str(s),
+                _ => out.push_str(&value.to_string()),
+            }
+        }
+    }
+}
+
+pub fn display_output(t: &Tool, text: &str) -> String {
+    let text = super::plain(text);
+    if internal(t)
+        && let Ok(value @ (Value::Array(_) | Value::Object(_))) =
+            serde_json::from_str::<Value>(&text)
+    {
+        let mut out = String::new();
+        fields(&value, 0, &mut out);
+        return out.trim_start().to_owned();
+    }
+    text
+}
+
 pub fn call_input(t: &Tool) -> String {
+    if internal(t) {
+        let mut out = format!("x100 {}", short_name(&t.name));
+        if !t.input.is_null() && !t.input.as_object().is_some_and(|o| o.is_empty()) {
+            fields(&t.input, 1, &mut out);
+        }
+        return out;
+    }
+
     if let Some((place, command)) = ran_elsewhere(t) {
         return format!("{place} $ {command}");
     }
@@ -535,6 +763,35 @@ mod tests {
     }
 
     #[test]
+    fn internal_calls_show_fields_and_multiline_results_without_changing_external_output() {
+        for name in ["mcp__x100__wait", "mcp_x100_wait"] {
+            let Part::Call { tool, .. } = read(
+                name,
+                json!({"task":"tsk_example","progress":{"done":5,"note":"Review"}}),
+            ) else {
+                unreachable!()
+            };
+            let input = call_input(&tool);
+            assert!(input.starts_with("x100 wait\n"));
+            assert!(input.contains("  progress:\n    done: 5%\n    note: Review"));
+            assert!(input.contains("  task: tsk_example"));
+            let output=json!({"arrived":"first\n\nsecond","waiting_on":"inbox","files":["log.txt","test.png"]}).to_string();
+            let shown = display_output(&tool, &output);
+            assert!(shown.contains("arrived:\n  first\n\n  second"));
+            assert!(shown.contains("files:\n  • log.txt\n  • test.png"));
+            assert!(shown.contains("waiting on: inbox"));
+            assert_eq!(display_output(&tool, "plain result"), "plain result");
+            let Part::Call { tool, .. } =
+                read("command", json!({"command":"cat a.json","cwd":"/src"}))
+            else {
+                unreachable!()
+            };
+            assert_eq!(call_input(&tool), "/src $ cat a.json");
+            assert_eq!(display_output(&tool, &output), output);
+        }
+    }
+
+    #[test]
     fn agent_attachment_reads_use_the_agent_schema_across_providers() {
         let file = FileId::from_u128(7);
         let call = json!(ToolCall::ReadFile { file });
@@ -553,7 +810,7 @@ mod tests {
     }
 
     #[test]
-    fn a_repeated_path_counts_once_in_the_read_summary() {
+    fn repeated_reads_still_count_as_commands() {
         let group = Group {
             from: FileFrom::Main,
             parts: vec![
@@ -562,6 +819,65 @@ mod tests {
                 read("read_file", json!({"path": "two.txt"})),
             ],
         };
-        assert_eq!(group.summary(), "Read 2 files");
+        assert_eq!(group.summary(), "Ran 3 commands");
+    }
+
+    #[test]
+    fn edits_keep_their_patches_and_count_distinct_files() {
+        let mut failed = read(
+            "Edit",
+            json!({"file_path":"lost","old_string":"xx","new_string":"yy"}),
+        );
+        if let Part::Call { tool, .. } = &mut failed {
+            tool.result = Some(("failed".into(), true));
+        }
+        let g = Group {
+            from: FileFrom::Main,
+            parts: vec![
+                read(
+                    "file_change",
+                    json!({"changes":[{"path":"a","kind":{"type":"add"},"diff":"hello"},{"path":"b","diff":"-old\n+new"}]}),
+                ),
+                read(
+                    "Edit",
+                    json!({"file_path":"a","old_string":"hello","new_string":"bye"}),
+                ),
+                failed,
+            ],
+        };
+        assert_eq!(g.summary(), "Changed 2 files and ran 3 commands");
+        assert_eq!(g.edits()[0].diff, "+hello\n-hello\n+bye");
+        assert_eq!(g.edits()[1].diff, "-old\n+new");
+    }
+    #[test]
+    fn activity_names_the_program_or_task_operation() {
+        for (name, input, label) in [
+            (
+                "command",
+                json!({"command":"bash -lc 'python3 main.py'"}),
+                "Running python3",
+            ),
+            (
+                "Bash",
+                json!({"command":"cd /tmp && sed -n 3p a"}),
+                "Running sed",
+            ),
+            (
+                "mcp__x100__task",
+                json!({"raise":{"title":"Demo"}}),
+                "Creating a task",
+            ),
+            (
+                "mcp_x100_task",
+                json!({"read":{"task":"T-001"}}),
+                "Reading a task",
+            ),
+            ("mcp_x100_read_log", json!({}), "Reading agent log"),
+        ] {
+            let Part::Call { tool, .. } = read(name, input) else {
+                panic!()
+            };
+            assert_eq!(activity_label(&tool), label);
+        }
     }
 }

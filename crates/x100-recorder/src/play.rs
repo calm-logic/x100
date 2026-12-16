@@ -92,6 +92,7 @@ async fn one(
             tokio::time::sleep(ms(u64::from(*n))).await;
             snap(page, frames, ms(700)).await
         }
+        Step::Viewport { .. } => Err("viewport must be the first step".into()),
         Step::Visit(path) => {
             let url = format!("{origin}{path}");
             page.goto(url.as_str())

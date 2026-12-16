@@ -367,3 +367,41 @@ fn changed_by(
             task: at_task,
         })
 }
+
+pub(crate) fn attached_evidence(
+    state: &ProjectState,
+    files: &[FileId],
+    all: bool,
+    done: bool,
+) -> Vec<EvidenceDraft> {
+    let mut seen = std::collections::HashSet::new();
+    files
+        .iter()
+        .filter_map(|id| {
+            if !seen.insert(*id) {
+                return None;
+            }
+            let file = &state.file(*id)?.file;
+            let image = file.media_type.starts_with("image/");
+            if !(all || done && image) {
+                return None;
+            }
+            use x100_core::evidence::EvidenceKind;
+            let kind = match &file.evidence {
+                Some(ev) => EvidenceKind::BrowserRecording {
+                    of: ev.of.clone(),
+                    steps: ev.steps.clone(),
+                },
+                None => EvidenceKind::Artifact {
+                    media_type: file.media_type.clone(),
+                },
+            };
+            Some(EvidenceDraft {
+                file: Some(*id),
+                summary: file.name.clone(),
+                captured_on: None,
+                kind,
+            })
+        })
+        .collect()
+}

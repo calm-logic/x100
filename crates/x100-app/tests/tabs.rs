@@ -236,8 +236,8 @@ fn every_tab_shows_what_the_client_holds_after_the_script(o: &mut Open) {
     });
 
     let tasks = o.open::<TasksView>(Tab::Tasks);
-    let want = Roadmap::read(&state, &Folding::default());
-    assert!(want.rows.len() >= 2 && want.finished >= 1, "{want:?}");
+    let want = Roadmap::read(&state, &Folding::everything());
+    assert!(want.rows.len() >= 2, "{want:?}");
     o.pump_until("the rows show the roadmap", |vcx| {
         shown_rows(vcx, &tasks) == want.rows
     });
@@ -246,8 +246,8 @@ fn every_tab_shows_what_the_client_holds_after_the_script(o: &mut Open) {
             && want
                 .rows
                 .iter()
-                .all(|t| t.branch != x100_core::task::Phase::Done),
-        "the script leaves work in progress, and nothing finished is in sight: {want:?}"
+                .any(|t| t.branch == x100_core::task::Phase::Done),
+        "the script leaves work in progress, and finished rows remain in sight: {want:?}"
     );
 
     assert!(
@@ -627,7 +627,7 @@ fn running_without_a_sandbox_is_shown_and_set_from_settings() {
 
 fn one_task_changing_redraws_its_row_alone(o: &mut Open) {
     let tasks = o.open::<TasksView>(Tab::Tasks);
-    o.click("tasks-pill-clear-status".into());
+    assert!(bounds(&mut o.vcx, "tasks-pill-status").is_none());
     let all = Folding::everything();
     let rows = |vcx: &VisualTestContext| -> Vec<(Row, usize)> {
         vcx.read(|cx| {

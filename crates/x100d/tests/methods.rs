@@ -24,6 +24,7 @@ fn every_method_is_real_and_listed_here() {
         "projects.set",
         "projects.rename",
         "chat.send",
+        "chat.edit",
         "files.upload",
         "files.read",
         "files.read_path",

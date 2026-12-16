@@ -217,10 +217,10 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
                 failure: TaskFailure::Assignee { reason },
                 ..
             } => format!(
-                "{} reported {} failed: {}",
+                "{} could not finish {}. {}",
                 n.agent(*agent),
                 n.task(*task),
-                wording::snippet(reason)
+                reason.trim()
             ),
             Stuck::GaveUp { task, failure, .. } => {
                 format!(

@@ -29,7 +29,7 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Target: " }
 repeat = true
 steps = [
-  { call = { delegate = { name = "{{input:Name}}", task = { new = { title = "{{input:Start}}", ask = "Target: {{input:Target}}", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "{{input:Name}}", task = { new = { title = "{{input:Start}}", ask = "Target: {{input:Target}}", attachments = [], parent = "{{input:Current task}}" } }, effort = "low" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Handed on." } } },
 ]
 
@@ -37,7 +37,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Start: " }
 repeat = true
 steps = [
-  { call = { delegate = { name = "{{input:Name}}", task = { new = { title = "{{input:Start}}", ask = "As named.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "{{input:Name}}", task = { new = { title = "{{input:Start}}", ask = "As named.", attachments = [], parent = "{{input:Current task}}" } }, effort = "low" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Handed on." } } },
 ]
 
@@ -45,20 +45,20 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Reuse: " }
 repeat = true
 steps = [
-  { call = { delegate = { reuse = "{{input:Run}}", task = { new = { title = "{{input:Reuse}}", ask = "As named.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { reuse = "{{input:Run}}", task = { new = { title = "{{input:Reuse}}", ask = "As named.", attachments = [], parent = "{{input:Current task}}" } }, effort = "low" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Handed on again." } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Many: " }
 steps = [
-  { call = { delegate = { name = "C1", task = { new = { title = "hold-1", ask = "Hold.", attachments = [] } }, effort = "low" } } },
-  { call = { delegate = { name = "C2", task = { new = { title = "hold-2", ask = "Hold.", attachments = [] } }, effort = "low" } } },
-  { call = { delegate = { name = "C3", task = { new = { title = "hold-3", ask = "Hold.", attachments = [] } }, effort = "low" } } },
-  { call = { delegate = { name = "C4", task = { new = { title = "hold-4", ask = "Hold.", attachments = [] } }, effort = "low" } } },
-  { call = { delegate = { name = "C5", task = { new = { title = "hold-5", ask = "Hold.", attachments = [] } }, effort = "low" } } },
-  { call = { delegate = { name = "C6", task = { new = { title = "hold-6", ask = "Hold.", attachments = [] } }, effort = "low" } } },
-  { call = { delegate = { name = "C7", task = { new = { title = "hold-7", ask = "Hold.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "C1", task = { new = { title = "hold-1", ask = "Hold.", attachments = [], parent = "{{input:Current task}}" } }, effort = "low" } } },
+  { call = { delegate = { name = "C2", task = { new = { title = "hold-2", ask = "Hold.", attachments = [], parent = "{{input:Current task}}" } }, effort = "low" } } },
+  { call = { delegate = { name = "C3", task = { new = { title = "hold-3", ask = "Hold.", attachments = [], parent = "{{input:Current task}}" } }, effort = "low" } } },
+  { call = { delegate = { name = "C4", task = { new = { title = "hold-4", ask = "Hold.", attachments = [], parent = "{{input:Current task}}" } }, effort = "low" } } },
+  { call = { delegate = { name = "C5", task = { new = { title = "hold-5", ask = "Hold.", attachments = [], parent = "{{input:Current task}}" } }, effort = "low" } } },
+  { call = { delegate = { name = "C6", task = { new = { title = "hold-6", ask = "Hold.", attachments = [], parent = "{{input:Current task}}" } }, effort = "low" } } },
+  { call = { delegate = { name = "C7", task = { new = { title = "hold-7", ask = "Hold.", attachments = [], parent = "{{input:Current task}}" } }, effort = "low" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Handed out." } } },
 ]
 
@@ -66,7 +66,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Cancel: " }
 steps = [
   { call = { task = { cancel = { task = "{{input:Cancel}}", reason = "No longer needed." } } } },
-  { call = { delegate = { name = "C8", task = { new = { title = "hold-8", ask = "Hold.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { name = "C8", task = { new = { title = "hold-8", ask = "Hold.", attachments = [], parent = "{{input:Current task}}" } }, effort = "low" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "One more." } } },
 ]
 
@@ -82,7 +82,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Dear: " }
 repeat = true
 steps = [
-  { call = { delegate = { name = "{{input:Name}}", task = { new = { title = "{{input:Dear}}", ask = "As named.", attachments = [] } }, effort = "low", models = [{ model = "dear", effort = "low" }] } } },
+  { call = { delegate = { name = "{{input:Name}}", task = { new = { title = "{{input:Dear}}", ask = "As named.", attachments = [], parent = "{{input:Current task}}" } }, effort = "low", models = [{ model = "dear", effort = "low" }] } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Handed on." } } },
 ]
 
@@ -354,6 +354,27 @@ async fn handled(w: &World, body: &str) {
     .await;
 }
 
+async fn handed_off(w: &World, body: &str) {
+    let task = w.send(body).await;
+    w.until("the parent yields while its child is still working", |s| {
+        s.task(task)
+            .is_some_and(|t| matches!(t.state, TaskState::InProgress(_)) && !t.children.is_empty())
+            && matches!(
+                s.agent(w.lead).unwrap().state,
+                x100_core::agent::AgentState::Idle
+            )
+    })
+    .await;
+    let report = last_call(w, w.lead, "report");
+    assert!(
+        report.refused
+            && report.output.contains(&task.to_string())
+            && report.output.contains("still has work delegated"),
+        "{}",
+        report.output
+    );
+}
+
 async fn finished(w: &World, body: &str, title: &str) {
     handled(w, body).await;
     assert!(
@@ -461,7 +482,7 @@ async fn a_reuse_after_its_session_expired_starts_fresh_names_the_earlier_thread
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_reuse_is_refused_while_the_agent_has_an_open_run_and_to_another_delegator() {
     let w = World::new(Setup::new(SCRIPT)).await;
-    handled(&w, "Start: hold-a\nName: Dev").await;
+    handed_off(&w, "Start: hold-a\nName: Dev").await;
     let a = run_of(&w.state(), "hold-a");
     handled(&w, &format!("Reuse: again\nRun: {a}")).await;
     let busy = last_call(&w, w.lead, "delegate");
@@ -520,7 +541,7 @@ async fn a_reuse_is_refused_for_a_retired_agent_and_a_failed_run() {
         retired.output
     );
 
-    handled(&w, "Start: crash-a\nName: Crashy").await;
+    handed_off(&w, "Start: crash-a\nName: Crashy").await;
     w.until("Crashy is held after its connections failed", |s| {
         named(s, "Crashy").first().is_some_and(|c| {
             s.leases()
@@ -569,7 +590,7 @@ async fn a_reused_delegator_lists_and_reads_the_children_of_its_earlier_run() {
 async fn the_lead_lists_its_child_runs_with_their_state_and_another_agent_lists_none_of_them() {
     let w = World::new(Setup::new(SCRIPT)).await;
     finished(&w, "Start: parent-work\nName: Dev", "parent-work").await;
-    handled(&w, "Start: hold-b\nName: Holder").await;
+    handed_off(&w, "Start: hold-b\nName: Holder").await;
     let s = w.state();
     let (lead_run, dev_run, holder_run, grand) = (
         lead_run(&s, w.lead),
@@ -657,7 +678,7 @@ async fn the_lead_lists_its_child_runs_with_their_state_and_another_agent_lists_
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_delegation_four_below_the_lead_is_admitted_and_a_fifth_is_refused_by_its_setting() {
     let w = World::new(Setup::new(SCRIPT)).await;
-    handled(&w, "Start: deep-1\nName: Deeper").await;
+    handed_off(&w, "Start: deep-1\nName: Deeper").await;
     w.until("four delegations below the lead", |s| {
         named(s, "Deeper").len() >= 4
     })
@@ -685,7 +706,7 @@ async fn a_delegation_four_below_the_lead_is_admitted_and_a_fifth_is_refused_by_
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_seventh_open_child_is_refused_by_its_setting_and_a_closed_child_frees_a_place() {
     let w = World::new(Setup::new(SCRIPT)).await;
-    handled(&w, "Many: hold").await;
+    handed_off(&w, "Many: hold").await;
     let s = w.state();
     let minted: Vec<usize> = (1..=7).map(|n| named(&s, &format!("C{n}")).len()).collect();
     assert_eq!(minted, vec![1, 1, 1, 1, 1, 1, 0], "six are admitted");
@@ -699,7 +720,7 @@ async fn a_seventh_open_child_is_refused_by_its_setting_and_a_closed_child_frees
         seventh.output
     );
     let one = task_titled(&s, "hold-1").unwrap();
-    handled(&w, &format!("Cancel: {one}")).await;
+    handed_off(&w, &format!("Cancel: {one}")).await;
     let s = w.state();
     assert!(
         s.run(run_of(&s, "hold-1")).is_some_and(|r| !r.is_open()),
@@ -713,7 +734,7 @@ async fn a_seventh_open_child_is_refused_by_its_setting_and_a_closed_child_frees
 async fn runs_list_says_a_run_is_reusable_exactly_when_delegate_reuses_it() {
     let w = World::new(Setup::new(SCRIPT)).await;
     finished(&w, "Start: first\nName: Ann", "first").await;
-    handled(&w, "Start: hold-c\nName: Holder").await;
+    handed_off(&w, "Start: hold-c\nName: Holder").await;
     let s = w.state();
     let rows = serde_json::to_value(s.run_rows()).unwrap();
     let listed = |run: RunId| {
@@ -765,7 +786,7 @@ async fn a_scheduled_reuse_continues_the_run_when_it_fires() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_scheduled_reuse_whose_agent_is_busy_when_it_fires_is_refused_and_the_scheduler_told() {
     let w = World::new(Setup::new(SCRIPT)).await;
-    handled(&w, "Start: hold-x\nName: Dev").await;
+    handed_off(&w, "Start: hold-x\nName: Dev").await;
     let dev = named(&w.state(), "Dev")[0];
     w.until("Dev holds hold-x", |s| {
         s.open_run(dev, task_titled(s, "hold-x")).is_some()
@@ -823,7 +844,7 @@ async fn a_fired_delegation_past_max_open_children_is_refused_and_the_scheduler_
         !last_call(&w, w.lead, "schedule").refused,
         "nothing is open yet"
     );
-    handled(&w, "Start: hold-y\nName: Holder").await;
+    handed_off(&w, "Start: hold-y\nName: Holder").await;
     w.clock_to(START + HOUR).await;
     let notes = told(&w, w.lead).await;
     w.settle().await;

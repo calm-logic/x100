@@ -1,5 +1,6 @@
 mod chart;
 mod draw;
+mod kanban;
 mod timeline_view;
 
 use std::collections::HashMap;
@@ -13,7 +14,7 @@ use gpui::{
 };
 use x100_client::Change;
 use x100_client::roadmap::{Folding, Roadmap, Row, Status};
-use x100_client::task_view::{self, Column, Field, Form, Value};
+use x100_client::task_view::{self, Field, Form, Value};
 use x100_client::timeline::{self, Timeline};
 use x100_core::fold::{ProjectPart, ProjectState, Record};
 use x100_core::id::{AgentId, ProjectId, TaskId};
@@ -31,14 +32,21 @@ use crate::{notice, select, theme, widgets};
 
 pub const ROW_HEIGHT: f32 = 52.;
 const INDENT: f32 = 18.;
-const WORKERS_W: f32 = 140.;
-const STATUS_W: f32 = 130.;
+fn phase(status: Status) -> TaskStatus {
+    match status {
+        Status::Open => TaskStatus::Open,
+        Status::Pending => TaskStatus::Pending,
+        Status::InProgress | Status::Stopped => TaskStatus::InProgress,
+        Status::InReview { .. } => TaskStatus::InReview,
+        Status::Failed | Status::Done => TaskStatus::Done,
+        Status::Cancelled => TaskStatus::Cancelled,
+    }
+}
 
 pub(crate) fn status_colour(status: Status) -> Rgba {
     match status {
-        Status::InReview { failed: true, .. } | Status::Failed | Status::Stopped => theme::ask(),
-        Status::InProgress | Status::InReview { .. } => theme::live(),
-        Status::Open | Status::Pending | Status::Cancelled | Status::Done => theme::dim(),
+        Status::InReview { failed: true, .. } | Status::Failed | Status::Stopped => theme::error(),
+        _ => status_hue(phase(status)),
     }
 }
 
@@ -103,22 +111,6 @@ impl TaskRow {
     }
 }
 
-fn columns(
-    task: impl IntoElement,
-    workers: impl IntoElement,
-    status: impl IntoElement,
-) -> gpui::Div {
-    div()
-        .w_full()
-        .flex()
-        .items_center()
-        .gap(px(12.))
-        .px(px(16.))
-        .child(div().flex_1().min_w_0().child(task))
-        .child(div().flex_none().w(px(WORKERS_W)).child(workers))
-        .child(div().flex_none().w(px(STATUS_W)).child(status))
-}
-
 impl Render for TaskRow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
@@ -180,7 +172,17 @@ impl Render for TaskRow {
                                 theme::text()
                             })
                             .when(m.depth == 0, |d| d.font_weight(FontWeight::MEDIUM))
-                            .when(m.live, |d| d.child(widgets::dot(7., theme::live())))
+                            .child(
+                                widgets::dot(9., status_colour(m.status))
+                                    .id(("task-status", number))
+                                    .debug_selector(move || format!("task-status-{number}"))
+                                    .aria_label(m.status.label())
+                                    .tooltip_show_delay(Duration::from_millis(160))
+                                    .tooltip(move |_, cx| {
+                                        cx.new(|_| HoverTip(SharedString::from(m.status.label())))
+                                            .into()
+                                    }),
+                            )
                             .child(
                                 div()
                                     .min_w_0()
@@ -212,47 +214,12 @@ impl Render for TaskRow {
                             .child(select::label(about.join(" \u{b7} "))),
                     ),
             );
-        let max_shown = 4usize;
-        let overflow = m.workers.len().saturating_sub(max_shown);
-        let agents = div()
+        div()
+            .w_full()
+            .px(px(16.))
             .flex()
             .items_center()
-            .gap(px(5.))
-            .debug_selector(move || format!("task-agents-{number}"))
-            .children(m.workers.iter().take(max_shown).enumerate().map(|(wi, w)| {
-                let name: SharedString = w.name.clone().into();
-                let initial: String = w.name.chars().take(1).collect();
-                div()
-                    .id(("task-worker", number * 16 + wi))
-                    .flex_none()
-                    .size(px(22.))
-                    .rounded_full()
-                    .bg(theme::raised())
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_size(px(theme::TINY))
-                    .tooltip_show_delay(Duration::from_millis(160))
-                    .tooltip(move |_, cx| cx.new(|_| HoverTip(name.clone())).into())
-                    .child(initial)
-            }))
-            .when(overflow > 0, |d| {
-                d.child(
-                    div()
-                        .text_size(px(theme::TINY))
-                        .text_color(theme::muted())
-                        .child(format!("+{overflow}")),
-                )
-            });
-        let status = div()
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .text_size(px(theme::SMALL))
-            .text_color(status_colour(m.status))
-            .child(widgets::dot(7., status_colour(m.status)))
-            .child(select::label(m.status.label()));
-        columns(task, agents, status)
+            .child(task.flex_1())
             .id(("task", number))
             .debug_selector(move || format!("task-row-{number}"))
             .h(px(ROW_HEIGHT))
@@ -265,7 +232,6 @@ impl Render for TaskRow {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Menu {
-    Column(Column),
     Fields,
     Field(Field),
     Form,
@@ -321,17 +287,20 @@ impl TasksView {
         });
         let search =
             cx.new(|cx| TextInput::new("Search titles, descriptions, comments", false, cx));
-        let search_sub = cx.subscribe(&search, |this, input, event, cx| {
-            if *event == InputEvent::Changed {
-                let text = input.read(cx).text().trim().to_owned();
-                this.folding.filter.query = (!text.is_empty()).then_some(text);
-                this.filtered(cx);
-            }
-        });
+        let search_sub = cx.subscribe(
+            &search,
+            |this, input, event: &crate::input::InputEvent, cx| {
+                if *event == InputEvent::Changed {
+                    let text = input.read(cx).text().trim().to_owned();
+                    this.folding.filter.query = (!text.is_empty()).then_some(text);
+                    this.filtered(cx);
+                }
+            },
+        );
         let mut view = Self {
             session,
             project,
-            folding: Folding::default(),
+            folding: Folding::everything(),
             rows: HashMap::new(),
             listed: Vec::new(),
             scroll: UniformListScrollHandle::new(),
@@ -438,11 +407,6 @@ impl TasksView {
         self.filtered(cx);
     }
 
-    pub fn clear_column(&mut self, column: Column, cx: &mut Context<Self>) {
-        column.clear(&mut self.folding.filter);
-        self.filtered(cx);
-    }
-
     pub fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.searching = true;
         window.focus(&self.search.focus_handle(cx), cx);
@@ -490,7 +454,7 @@ impl TasksView {
     }
 
     fn ask_daemon(&mut self, cx: &mut Context<Self>) {
-        if self.form == Form::Table {
+        if matches!(self.form, Form::Table | Form::Kanban) {
             return;
         }
         if self.asking {
@@ -522,7 +486,7 @@ impl TasksView {
                     this.answered(cx);
                 },
             ),
-            Form::Table => {}
+            Form::Table | Form::Kanban => {}
         }
     }
 
@@ -536,11 +500,33 @@ impl TasksView {
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        let folding = self.folding.clone();
+        let mut folding = self.folding.clone();
+        if self.form == Form::Kanban {
+            folding.collapsed.clear();
+        }
         let map = self
             .session
             .read(cx)
-            .project(self.project, |p, _| Roadmap::read(p, &folding))
+            .project(self.project, |p, _| {
+                let mut map = Roadmap::read(p, &folding);
+                let names: std::collections::HashMap<_, _> = p
+                    .conversations()
+                    .into_iter()
+                    .map(|c| (c.target, c.title))
+                    .collect();
+                for row in &mut map.rows {
+                    if let Some(task) = p.task(row.id)
+                        && let x100_core::party::Party::Agent(agent) = task.task.raised_by
+                        && p.is_lead(agent)
+                    {
+                        row.raised_by = names
+                            .get(&p.task_target(row.id))
+                            .cloned()
+                            .unwrap_or_else(|| "the project".into());
+                    }
+                }
+                map
+            })
             .unwrap_or_default();
         if self.form == Form::Timeline {
             let now = self.now();
@@ -607,6 +593,7 @@ impl Render for TasksView {
         }
         let body = match self.form {
             Form::Table => self.table(cx),
+            Form::Kanban => kanban::render(self, cx),
             Form::Timeline => timeline_view::render(self, cx),
             Form::Chart => chart::render(self, cx),
         };

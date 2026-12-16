@@ -12,6 +12,7 @@ use super::{Scene, link, scene};
 
 fn report(task: TaskId, coverage: Vec<Covered>) -> ToolCall {
     ToolCall::Report {
+        post: None,
         task,
         outcome: AgentOutcome::Completed,
         summary: "Converter done.".into(),
@@ -98,6 +99,7 @@ fn a_report_that_leaves_out_a_linked_spec_item_is_refused_naming_it() {
     let refused = s.refused(backend, &report(api, made_up));
     assert!(refused.contains("names evidence evi_"), "{refused}");
     let failed = ToolCall::Report {
+        post: None,
         task: api,
         outcome: AgentOutcome::Failed {
             reason: "Blocked.".into(),

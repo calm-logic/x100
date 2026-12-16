@@ -181,10 +181,7 @@ pub fn thread(
     for e in &t.entries {
         let did = match &e.what {
             What::Asked { .. } => "asked",
-            What::Comment { .. } => "commented",
-            What::Report { failed: true, .. } => "reported it could not be done",
-            What::Report { .. } => "reported it done",
-            What::Recording { .. } => "recorded the work",
+            What::Comment { .. } | What::Report { .. } | What::Recording { .. } => "",
             What::Check { .. } => "ran the check",
             What::Remade { .. } => "made the approved merge again",
             What::Size { .. } => "sized the task",
@@ -245,7 +242,15 @@ pub fn thread(
             page.paragraph(&format!("▶ {name}: {how}"), indent, c.width);
         }
 
-        if let What::Comment { evidence, .. } = &e.what {
+        if let What::Comment {
+            evidence,
+            attachments,
+            ..
+        } = &e.what
+        {
+            for file in attachments {
+                page.paragraph(&format!("{} [{}]", file.name, file.id), indent, c.width);
+            }
             for ev in evidence {
                 let mut line = format!("[{} · {}] {}", ev.kind, ev.environment, ev.summary);
                 if let Some(detail) = &ev.detail {
@@ -256,6 +261,9 @@ pub fn thread(
                 }
                 page.paragraph(&line, indent, c.width);
             }
+        }
+        for line in &e.transitions {
+            page.styled(clip(line, c.width), DIM);
         }
         page.blank();
     }

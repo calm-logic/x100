@@ -207,6 +207,18 @@ fn sandbox_setup_ok(
     Ok(())
 }
 
+pub async fn edit_conversation(
+    hub: &Hub,
+    p: x100_proto::EditConversation,
+) -> Result<x100_proto::EditedConversation, RpcError> {
+    let target = hub
+        .orch
+        .edit_conversation(p.project, p.target, p.edit)
+        .await
+        .map_err(refused)?;
+    Ok(x100_proto::EditedConversation { target })
+}
+
 pub async fn rename(hub: &Hub, p: RenameProject) -> Result<Done, RpcError> {
     hub.orch.rename(p.project, p.name).await.map_err(refused)?;
     Ok(Done {})

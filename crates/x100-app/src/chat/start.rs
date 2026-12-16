@@ -28,15 +28,18 @@ impl Focusable for StartView {
 impl StartView {
     pub fn new(session: Entity<Session>, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| TextInput::new("Search...", false, cx));
-        let changes = cx.subscribe(&input, |this: &mut Self, input, change, cx| {
-            if *change == InputEvent::Changed {
-                this.picker.text = input.read(cx).text().to_owned();
-                this.picker.selected = 0;
-                this.picker.error = None;
-                this.sources_scroll.scroll_to_item(0);
-                cx.notify();
-            }
-        });
+        let changes = cx.subscribe(
+            &input,
+            |this: &mut Self, input, change: &crate::input::InputEvent, cx| {
+                if *change == InputEvent::Changed {
+                    this.picker.text = input.read(cx).text().to_owned();
+                    this.picker.selected = 0;
+                    this.picker.error = None;
+                    this.sources_scroll.scroll_to_item(0);
+                    cx.notify();
+                }
+            },
+        );
         Self {
             session,
             picker: Default::default(),

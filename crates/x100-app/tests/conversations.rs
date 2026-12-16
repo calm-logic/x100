@@ -249,12 +249,29 @@ fn texts(window: WindowHandle<Shell>, vcx: &VisualTestContext, project: ProjectI
     })
 }
 
+fn right_click(vcx: &mut VisualTestContext, selector: &'static str) {
+    let point = bounds(vcx, selector).unwrap().center();
+    vcx.simulate_mouse_down(point, gpui::MouseButton::Right, gpui::Modifiers::none());
+    vcx.simulate_mouse_up(point, gpui::MouseButton::Right, gpui::Modifiers::none());
+}
+fn menu(vcx: &mut VisualTestContext, selector: &'static str) {
+    right_click(vcx, selector);
+    pump_until(vcx, "sidebar menu opens", |vcx| {
+        bounds(vcx, "sidebar-menu").is_some()
+    });
+}
+fn new_thread(vcx: &mut VisualTestContext) {
+    menu(vcx, "project-Garden");
+    click(vcx, "sidebar-new");
+}
+
 fn row(first: MessageId) -> &'static str {
     leak(format!("conversation-Garden-{first}"))
 }
 
 #[test]
-fn the_first_message_starts_the_first_conversation_and_plus_starts_another_in_the_same_project() {
+fn the_first_message_starts_the_first_conversation_and_the_menu_starts_another_in_the_same_project()
+{
     let mut g = unstarted();
     for absent in [PLUS, PRIMARY, DRAFT] {
         assert!(bounds(&mut g.vcx, absent).is_none(), "{absent} is drawn");
@@ -264,7 +281,7 @@ fn the_first_message_starts_the_first_conversation_and_plus_starts_another_in_th
     assert_eq!(g.active(), ChatTarget::Primary);
     assert_eq!(g.targets(), [ChatTarget::Primary]);
     g.until_said(FIRST);
-    icon_with_tip(&mut g.vcx, PLUS, "New conversation");
+    assert!(bounds(&mut g.vcx, PLUS).is_none());
 
     let main = |g: &Garden| {
         g.vcx.read(|cx| {
@@ -275,7 +292,7 @@ fn the_first_message_starts_the_first_conversation_and_plus_starts_another_in_th
     let before = main(&g);
     before.update(&mut g.vcx, |m, cx| m.follow(Open::Tab(Tab::Budget), cx));
 
-    click(&mut g.vcx, PLUS);
+    new_thread(&mut g.vcx);
     g.until_drawn(DRAFT);
     assert_eq!(g.active(), ChatTarget::New);
     assert_eq!(
@@ -336,14 +353,14 @@ fn each_conversation_keeps_its_own_draft_and_files_and_they_share_the_model_pick
     let model = picked(&g);
     assert!(model.is_some(), "a model is picked");
 
-    click(&mut g.vcx, PLUS);
+    new_thread(&mut g.vcx);
     assert_eq!(g.draft(), (String::new(), vec![]));
     assert_eq!(picked(&g), model);
     g.type_text("About the pond");
 
     click(&mut g.vcx, PRIMARY);
     assert_eq!(g.draft(), kept);
-    click(&mut g.vcx, PLUS);
+    new_thread(&mut g.vcx);
     assert_eq!(g.draft(), ("About the pond".to_owned(), vec![]));
 
     click(&mut g.vcx, "send");
@@ -359,7 +376,7 @@ fn each_conversation_keeps_its_own_draft_and_files_and_they_share_the_model_pick
 #[test]
 fn a_new_conversation_keeps_words_typed_while_its_first_message_is_sent() {
     let mut g = started();
-    click(&mut g.vcx, PLUS);
+    new_thread(&mut g.vcx);
     let composer = g.composer();
     composer.update(&mut g.vcx, |c, cx| {
         c.set_text("Price the seeds", cx);
@@ -371,7 +388,7 @@ fn a_new_conversation_keeps_words_typed_while_its_first_message_is_sent() {
     g.until_sent(&composer);
     assert_eq!(g.draft().0, "Price the seeds and the pots");
 
-    click(&mut g.vcx, PLUS);
+    new_thread(&mut g.vcx);
     assert_eq!(g.active(), ChatTarget::New);
     assert_eq!(g.draft(), (String::new(), vec![]));
 }
@@ -380,7 +397,7 @@ fn a_new_conversation_keeps_words_typed_while_its_first_message_is_sent() {
 fn a_first_message_stored_after_the_builder_left_does_not_pull_them_back() {
     let mut g = started();
     g.type_text("Still on the beds");
-    click(&mut g.vcx, PLUS);
+    new_thread(&mut g.vcx);
     let (composer, project) = (g.composer(), g.project);
     let session = g
         .vcx
@@ -404,7 +421,7 @@ fn a_first_message_stored_after_the_builder_left_does_not_pull_them_back() {
     click(&mut g.vcx, row(first));
     assert_eq!(g.active(), ChatTarget::Thread(first));
     assert_eq!(g.draft().0, "Price the seeds and the pots");
-    click(&mut g.vcx, PLUS);
+    new_thread(&mut g.vcx);
     assert_eq!(g.draft(), (String::new(), vec![]));
 }
 
@@ -520,7 +537,7 @@ fn a_compact_window_starts_and_switches_conversations_from_its_projects_pane() {
     pump(&mut g.vcx);
     g.type_text("Beds");
     click(&mut g.vcx, "pane-projects");
-    click(&mut g.vcx, PLUS);
+    new_thread(&mut g.vcx);
     g.until_drawn("chat-panel");
     assert!(bounds(&mut g.vcx, "project-list").is_none());
     let first = g.say("Price the seeds");
@@ -679,7 +696,11 @@ fn every_conversation_of_a_project_is_drawn_by_one_live_thread() {
     assert!(pane.is_some());
 
     for selector in [row(other), PLUS] {
-        click(&mut g.vcx, selector);
+        if selector == PLUS {
+            new_thread(&mut g.vcx);
+        } else {
+            click(&mut g.vcx, selector);
+        }
         assert_ne!(g.chat(), primary);
         assert_eq!(g.pane(), pane, "{selector} follows the lead a second time");
         let hidden = primary.read_with(&g.vcx, |chat, _| chat.thread());
@@ -765,7 +786,7 @@ fn open_child(g: &mut Garden) {
 #[test]
 fn two_composers_start_only_one_conversation() {
     let mut g = started();
-    click(&mut g.vcx, PLUS);
+    new_thread(&mut g.vcx);
     open_child(&mut g);
     let child = g.type_in_subagent_tab("Add the pots too");
     let lead = g.composer();
@@ -784,4 +805,110 @@ fn two_composers_start_only_one_conversation() {
     assert_eq!(p.conversations().len(), 2);
     assert_eq!(p.message_target(seeds), p.message_target(pots));
     assert_ne!(p.message_target(seeds), ChatTarget::Primary);
+}
+
+#[test]
+fn pasted_images_follow_the_draft_and_can_be_removed_from_the_preview() {
+    let mut g = started();
+    g.type_text("Look ");
+    let composer = g.composer();
+    for n in 1..=2 {
+        g.vcx.update(|_, cx| {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_image(&gpui::Image::from_bytes(
+                gpui::ImageFormat::Png,
+                include_bytes!("../assets/providers/claude.png").to_vec(),
+            )))
+        });
+        if n == 1 {
+            g.vcx.simulate_keystrokes("ctrl-v");
+        } else {
+            right_click(&mut g.vcx, "composer-input");
+            g.until_drawn("paste-menu");
+            click(&mut g.vcx, "paste-menu");
+        }
+        pump_until(&mut g.vcx, "image uploaded", |vcx| {
+            composer.read_with(vcx, |c, _| c.attachments().len() == 1)
+        });
+        let id = composer.read_with(&g.vcx, |c, _| c.attachments()[0].id);
+        assert_eq!(
+            g.draft(),
+            (
+                format!("Look <image-{n}.png>"),
+                vec![format!("image-{n}.png")]
+            )
+        );
+        click(&mut g.vcx, leak(format!("detach-{id}")));
+        assert_eq!(g.draft(), ("Look ".into(), vec![]));
+    }
+}
+
+#[test]
+fn a_fork_has_a_link_back_and_removal_requires_confirmation() {
+    let mut g = started();
+    g.until_said(FIRST);
+    let i = g.pane().unwrap().read_with(&g.vcx, |pane, cx| {
+        pane.items_shown(cx)
+            .iter()
+            .position(|r| r.text == FIRST)
+            .unwrap()
+    });
+    click(&mut g.vcx, leak(format!("fork-{i}")));
+    g.until_drawn("fork-origin");
+    let ChatTarget::Thread(root) = g.active() else {
+        panic!("expected a new thread")
+    };
+    assert_eq!(g.targets().len(), 2);
+    click(&mut g.vcx, "fork-origin");
+    g.until_active(ChatTarget::Primary);
+    menu(&mut g.vcx, row(root));
+    click(&mut g.vcx, "sidebar-remove");
+    click(&mut g.vcx, "sidebar-cancel");
+    assert_eq!(g.targets().len(), 2);
+    menu(&mut g.vcx, row(root));
+    click(&mut g.vcx, "sidebar-remove");
+    click(&mut g.vcx, "sidebar-confirm");
+    pump_until(&mut g.vcx, "only the source remains", |vcx| {
+        bounds(vcx, row(root)).is_none()
+    });
+    assert_eq!(g.targets(), [ChatTarget::Primary]);
+    g.until_said(FIRST);
+}
+
+#[test]
+fn removing_the_first_thread_keeps_the_renamed_one_selected_in_a_new_window() {
+    let mut g = started();
+    new_thread(&mut g.vcx);
+    g.until_active(ChatTarget::New);
+    let root = g.say("Second plan");
+    g.until_active(ChatTarget::Thread(root));
+    menu(&mut g.vcx, row(root));
+    click(&mut g.vcx, "sidebar-rename");
+    g.until_drawn("sidebar-name");
+    g.vcx.simulate_keystrokes("ctrl-a");
+    g.vcx.simulate_input("Water garden");
+    click(&mut g.vcx, "sidebar-confirm");
+    let project = g.project;
+    pump_for(&mut g.vcx, &g.client, ("renamed thread", WAIT), |s| {
+        s.projects
+            .get(&project)?
+            .conversations()
+            .iter()
+            .any(|c| c.target == ChatTarget::Thread(root) && c.title == "Water garden")
+            .then_some(())
+    });
+    pump_until(&mut g.vcx, "menu dismissed", |vcx| {
+        bounds(vcx, "sidebar-menu").is_none()
+    });
+    menu(&mut g.vcx, PRIMARY);
+    click(&mut g.vcx, "sidebar-remove");
+    click(&mut g.vcx, "sidebar-confirm");
+    pump_until(&mut g.vcx, "primary removed", |vcx| {
+        bounds(vcx, PRIMARY).is_none()
+    });
+    let (window, mut vcx) = g.run.open(g.client.clone());
+    pump_until(&mut vcx, "project reopens", |vcx| {
+        bounds(vcx, row(root)).is_some()
+    });
+    assert_eq!(active(window, &vcx, project), ChatTarget::Thread(root));
+    assert!(bounds(&mut vcx, PRIMARY).is_none());
 }

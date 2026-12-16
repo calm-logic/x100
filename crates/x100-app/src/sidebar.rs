@@ -1,3 +1,4 @@
+mod menu;
 use crate::zoom::px;
 use gpui::{
     AnyElement, Bounds, Context, Entity, EventEmitter, FontWeight, PathBuilder, Pixels,
@@ -125,11 +126,14 @@ fn conversations(p: &ProjectState, active: ChatTarget) -> Vec<ConversationLine> 
 pub struct Sidebar {
     session: Entity<Session>,
     show_archive: bool,
+    menu: Option<menu::Menu>,
     scroll: ScrollHandle,
+    expanded: std::collections::HashSet<(ProjectId, ChatTarget)>,
+    _native: Subscription,
     _subscription: Subscription,
 }
 
-pub struct ProjectOpened(pub ProjectId);
+pub struct ProjectOpened(pub ProjectId, pub Option<x100_core::thread::ThreadKey>);
 
 impl EventEmitter<ProjectOpened> for Sidebar {}
 
@@ -159,9 +163,12 @@ impl Sidebar {
             }
         });
         Self {
-            session,
+            session: session.clone(),
             show_archive: false,
+            menu: None,
             scroll: ScrollHandle::new(),
+            expanded: Default::default(),
+            _native: cx.observe(&session, |_, _, cx| cx.notify()),
             _subscription: subscription,
         }
     }
@@ -217,7 +224,7 @@ impl Sidebar {
                 s.select(project, cx);
             }
         });
-        cx.emit(ProjectOpened(project));
+        cx.emit(ProjectOpened(project, None));
     }
 
     fn open_conversation(&self, project: ProjectId, target: ChatTarget, cx: &mut Context<Self>) {
@@ -225,28 +232,28 @@ impl Sidebar {
             .session
             .update(cx, |s, cx| s.select_conversation(project, target, cx));
         if opened {
-            cx.emit(ProjectOpened(project));
+            cx.emit(ProjectOpened(project, None));
         }
     }
 }
 
-fn add_conversation(line: &ProjectLine, cx: &Context<Sidebar>) -> gpui::Stateful<gpui::Div> {
-    let (id, name) = (line.id, line.name.clone());
-    widgets::reachable(widgets::icon_button(
-        SharedString::from(format!("new-conversation-{id}")),
-        "New conversation",
-        false,
-    ))
-    .debug_selector(move || format!("new-conversation-{name}"))
-    .on_click(cx.listener(move |this, _, _, cx| {
-        cx.stop_propagation();
-        this.open_conversation(id, ChatTarget::New, cx);
-    }))
-    .child(icons::plus(18.))
-}
-
-fn conversation_rows(line: &ProjectLine, open: bool, cx: &Context<Sidebar>) -> Vec<AnyElement> {
+fn conversation_rows(
+    sidebar: &Sidebar,
+    line: &ProjectLine,
+    open: bool,
+    cx: &Context<Sidebar>,
+) -> Vec<AnyElement> {
     let project = line.id;
+    let session = sidebar.session.read(cx);
+    let list = session
+        .project(project, |p, _| {
+            let lead = p.project()?.lead;
+            let parent = x100_core::thread::ThreadKey::run(lead, p.latest_run(lead)?.run.id);
+            let infos = session.native.get(&project).map_or(&[][..], Vec::as_slice);
+            Some(crate::agents::subagents::children(p, &parent, true, infos))
+        })
+        .flatten()
+        .unwrap_or_default();
     line.conversations
         .iter()
         .map(|conversation| {
@@ -254,15 +261,20 @@ fn conversation_rows(line: &ProjectLine, open: bool, cx: &Context<Sidebar>) -> V
             let target = conversation.target;
             let key = conversation.key();
             let selector = format!("conversation-{}-{key}", line.name);
-            widgets::reachable(widgets::tipped(
+            let row = widgets::reachable(widgets::tipped(
                 div().id(SharedString::from(format!("conversation-{project}-{key}"))),
                 conversation.title.clone().into(),
             ))
             .debug_selector(move || selector.clone())
+            .on_mouse_down(
+                gpui::MouseButton::Right,
+                menu::open(project, Some(target), conversation.title.clone(), cx),
+            )
             .aria_selected(on)
             .cursor_pointer()
             .flex_none()
-            .ml(px(14.))
+            .flex_1()
+            .min_w_0()
             .px(px(8.))
             .py(px(3.))
             .rounded(px(7.))
@@ -276,8 +288,78 @@ fn conversation_rows(line: &ProjectLine, open: bool, cx: &Context<Sidebar>) -> V
             .on_click(
                 cx.listener(move |this, _, _, cx| this.open_conversation(project, target, cx)),
             )
-            .child(select::label(conversation.title.clone()))
-            .into_any_element()
+            .child(select::label(conversation.title.clone()));
+            let active: Vec<_> = list
+                .iter()
+                .filter(|c| c.active && c.target == target)
+                .collect();
+            let expanded = sidebar.expanded.contains(&(project, target));
+            let control = format!("thread-agents-{project}-{key}");
+            let header =
+                div()
+                    .flex()
+                    .items_center()
+                    .ml(px(14.))
+                    .child(row)
+                    .when(!active.is_empty(), |d| {
+                        d.child(
+                            widgets::reachable(widgets::icon_button(
+                                SharedString::from(control.clone()),
+                                if expanded {
+                                    "Hide active agents"
+                                } else {
+                                    "Show active agents"
+                                },
+                                expanded,
+                            ))
+                            .debug_selector(move || control.clone())
+                            .size(px(20.))
+                            .child(if expanded { "▾" } else { "▸" })
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    if !this.expanded.remove(&(project, target)) {
+                                        this.expanded.insert((project, target));
+                                    }
+                                    cx.notify();
+                                },
+                            )),
+                        )
+                    });
+            div()
+                .flex_none()
+                .child(header)
+                .when(expanded, |d| {
+                    d.children(active.into_iter().map(|c| {
+                        let run = c.key.clone();
+                        let id = format!("sidebar-agent-{run}");
+                        widgets::reachable(widgets::clickable(SharedString::from(id.clone())))
+                            .debug_selector(move || id.clone())
+                            .ml(px(28.))
+                            .px(px(6.))
+                            .py(px(4.))
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .rounded(px(5.))
+                            .text_size(px(theme::SMALL))
+                            .text_color(theme::muted())
+                            .child(widgets::dot(5., theme::live()))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .whitespace_nowrap()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .child(c.name.clone()),
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.session
+                                    .update(cx, |s, cx| s.select_conversation(project, target, cx));
+                                cx.emit(ProjectOpened(project, Some(run.clone())));
+                            }))
+                    }))
+                })
+                .into_any_element()
         })
         .collect()
 }
@@ -323,8 +405,8 @@ impl Render for Sidebar {
             let id = line.id;
             let status = status_orb(&line, cx);
             let begun = !line.conversations.is_empty();
-            let add = begun.then(|| add_conversation(&line, cx));
-            let conversations = conversation_rows(&line, on, cx);
+
+            let conversations = conversation_rows(self, &line, on, cx);
             let project = div()
                 .id(SharedString::from(id.to_string()))
                 .cursor_pointer()
@@ -341,6 +423,10 @@ impl Render for Sidebar {
                 .rounded(px(8.))
                 .when(on && !begun, |d| d.bg(theme::selected()))
                 .when(!on || begun, |d| d.hover(|s| s.bg(theme::hover())))
+                .on_mouse_down(
+                    gpui::MouseButton::Right,
+                    menu::open(id, None, line.name.clone(), cx),
+                )
                 .on_click(cx.listener(move |this, _, _, cx| this.open_project(id, false, cx)))
                 .child(
                     div()
@@ -356,7 +442,6 @@ impl Render for Sidebar {
                         .text_color(if on { theme::text() } else { theme::muted() })
                         .child(select::label(line.name)),
                 )
-                .children(add)
                 .child(status);
             std::iter::once(project.into_any_element()).chain(conversations)
         });
@@ -371,7 +456,7 @@ impl Render for Sidebar {
                     let unarchive_sel = format!("unarchive-{}", line.name);
                     let row_sel = format!("project-{}", line.name);
                     let begun = !line.conversations.is_empty();
-                    let conversations = conversation_rows(&line, on, cx);
+                    let conversations = conversation_rows(self, &line, on, cx);
                     let project = div()
                         .flex_none()
                         .flex()
@@ -392,6 +477,10 @@ impl Render for Sidebar {
                             .py(px(6.))
                             .rounded(px(8.))
                             .when(on && !begun, |d| d.bg(theme::selected()))
+                            .on_mouse_down(
+                                gpui::MouseButton::Right,
+                                menu::open(id, None, line.name.clone(), cx),
+                            )
                             .on_click(
                                 cx.listener(move |this, _, _, cx| this.open_project(id, false, cx)),
                             )
@@ -428,8 +517,10 @@ impl Render for Sidebar {
         };
         let new_active = selected.is_none();
         let settings_open = session.settings_open();
+        let menu = self.menu.as_ref().map(|m| m.draw(cx));
         div()
             .size_full()
+            .children(menu)
             .flex()
             .flex_col()
             .gap(px(2.))

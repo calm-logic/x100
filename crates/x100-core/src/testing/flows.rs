@@ -286,6 +286,7 @@ impl LogBuilder {
     pub fn report(&mut self, lease: Lease, task: TaskId, summary: &str) {
         let agent = self.agent_of(lease);
         let call = ToolCall::Report {
+            post: None,
             task,
             outcome: crate::tool::AgentOutcome::Completed,
             summary: summary.into(),

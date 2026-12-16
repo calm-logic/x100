@@ -6,12 +6,18 @@ use crate::event::Seq;
 use crate::id::{ActionId, AgentId, InboxItemId, MessageId, TaskId};
 use crate::inbox::InboxItem;
 use crate::job::ProjectJob;
-use crate::message::{ChatTarget, Conversation, Message, Route};
+use crate::message::{ChatTarget, Conversation, ConversationEdit, ForkPoint, Message, Route};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Conversations {
     roots: Vec<MessageId>,
+    #[serde(default)]
+    names: BTreeMap<MessageId, String>,
+    #[serde(default)]
+    removed: std::collections::BTreeSet<MessageId>,
+    #[serde(default)]
+    forks: BTreeMap<MessageId, ForkPoint>,
     turns: BTreeMap<Seq, Option<MessageId>>,
     actions: BTreeMap<ActionId, MessageId>,
     inbox: BTreeMap<InboxItemId, MessageId>,
@@ -20,6 +26,20 @@ pub(super) struct Conversations {
 impl Conversations {
     pub(super) fn empty(&self) -> bool {
         self.roots.is_empty()
+    }
+
+    pub(super) fn edit(&mut self, root: MessageId, edit: &ConversationEdit) {
+        match edit {
+            ConversationEdit::Rename(title) => {
+                self.names.insert(root, title.clone());
+            }
+            ConversationEdit::Remove => {
+                self.removed.insert(root);
+            }
+            ConversationEdit::Fork(point) => {
+                self.forks.insert(root, point.clone());
+            }
+        }
     }
 
     pub(super) fn sent(&mut self, m: &Message) {
@@ -49,6 +69,43 @@ impl Conversations {
 }
 
 impl ProjectState {
+    pub fn conversation_root(&self, target: ChatTarget) -> Option<MessageId> {
+        match target {
+            ChatTarget::Primary => self.conversations.roots.first().copied(),
+            ChatTarget::Thread(id) if self.message_target(id) == target => Some(id),
+            _ => None,
+        }
+    }
+
+    pub fn removed_conversation(&self, target: ChatTarget) -> bool {
+        self.conversation_root(target)
+            .is_some_and(|id| self.conversations.removed.contains(&id))
+    }
+
+    pub fn fork_point(&self, target: ChatTarget) -> Option<&ForkPoint> {
+        self.conversations
+            .forks
+            .get(&self.conversation_root(target)?)
+    }
+
+    pub fn conversation_contains(
+        &self,
+        mut target: ChatTarget,
+        original: ChatTarget,
+        seq: Seq,
+    ) -> bool {
+        while target != original {
+            let Some(point) = self.fork_point(target) else {
+                return false;
+            };
+            if seq > point.through {
+                return false;
+            }
+            target = point.source;
+        }
+        true
+    }
+
     pub fn has_multiple_conversations(&self) -> bool {
         self.conversations.roots.len() > 1
     }
@@ -57,17 +114,24 @@ impl ProjectState {
         self.conversations
             .roots
             .iter()
+            .filter(|id| !self.conversations.removed.contains(id))
             .filter_map(|id| {
                 let m = &self.messages.get(id)?.message;
-                let title = m
-                    .body
-                    .lines()
-                    .map(str::trim)
-                    .find(|line| !line.is_empty())
-                    .unwrap_or("Attachments")
-                    .chars()
-                    .take(120)
-                    .collect();
+                let title = self
+                    .conversations
+                    .names
+                    .get(id)
+                    .cloned()
+                    .unwrap_or_else(|| {
+                        m.body
+                            .lines()
+                            .map(str::trim)
+                            .find(|line| !line.is_empty())
+                            .unwrap_or("Attachments")
+                            .chars()
+                            .take(120)
+                            .collect()
+                    });
                 Some(Conversation {
                     target: m.thread.into(),
                     title,

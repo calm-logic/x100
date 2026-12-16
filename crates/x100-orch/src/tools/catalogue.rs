@@ -303,7 +303,11 @@ impl Tool {
         }
         let call = ToolCall::from_model(json!({ self.name(): arguments }))
             .map_err(|e| format!("the arguments do not fit `{}`: {e}", self.name()))?;
-        debug_assert_eq!(Tool::of(&call), self);
+        debug_assert!(
+            Tool::of(&call) == self
+                || (self == Tool::Comment
+                    && matches!(call, ToolCall::Report { post: Some(_), .. }))
+        );
         Ok(call)
     }
 
@@ -331,7 +335,7 @@ impl Tool {
                  `specs` while specs are on. Set `parent` when holding multiple tasks, or hand on \
                  a whole held task with `task: { held }` or `raised` instead of opening a single \
                  subtask. A fresh Review run reviews its report and its final verdict arrives as \
-                 Reviewed; `wait` for it when idle."
+                 Reviewed. Stop when idle."
             }
             Tool::Review => {
                 "Give your verdict on the one task this Review run reviews; it is final. `accept` \
@@ -407,7 +411,7 @@ impl Tool {
                  the answer comes, `wait`: the reply reaches your inbox and wakes you."
             }
             Tool::Wait => {
-                "Wait on your inbox: your part is done for now. Anything that reaches your inbox \
+                "Wait on your inbox for a deadline or observation. For a delegated result or an answer to `ask`, just stop. Anything that reaches your inbox \
                  ends the wait and wakes you: a report on any task you delegated, a reply or a new \
                  message, a comment, the decision on a held action, a job firing, the end of a \
                  merge, and anything else. So does the deadline, which defaults to the daemon's. \
@@ -450,7 +454,7 @@ impl Tool {
             Tool::Ask => {
                 "Project lead only. Ask the builder to decide one thing, as a card in the chat: \
                  the question in `text`, a short `header`, and 2 to 4 `options`, the recommended \
-                 one first. One decision per card. The answer reaches your inbox: `wait` for it. \
+                 one first. One decision per card. The answer wakes you. Stop if ready. \
                  Returns the question's message id."
             }
             Tool::StartThread => {
@@ -460,12 +464,7 @@ impl Tool {
                  agent is woken and no task or question is closed. Returns the thread id."
             }
             Tool::Comment => {
-                "Comment on a task (`tsk_...`) or a file (`fil_...`; an evidence file shares its \
-                 task's thread), with optional file attachments. It changes nothing about the \
-                 task: use `report` to submit work for review and `task` with `update` for its \
-                 progress; a Review run gives its verdict with `review`. Reply to an earlier \
-                 comment with `in_reply_to`, and alert agents with `mentions` or `@mentions`. \
-                 Returns the comment's id."
+                "Post one comment with optional attachments. On your task set status to done to submit for review or failed to report failure. Images on done posts count as evidence automatically. Set contains_evidence to mark all files including logs as evidence. Include coverage when required. Do not repeat the comment with report. Omit status for discussion, replies and mentions."
             }
             Tool::ReadFile => {
                 "Read one of the project's files by its id (`fil_...`), as a message, a task or a \
@@ -496,7 +495,7 @@ impl Tool {
                  its own, so nobody else can reach a server in it. For a server the builder \
                  should open, give `port`, the port it listens on in your sandbox: the result's \
                  `address` is where the builder reaches it, and it becomes the project's \
-                 preview. Tell the builder that address, never your own localhost one."
+                 preview. Inside your sandbox, use localhost with the original port, never the builder's address."
             }
             Tool::StopProcess => {
                 "Stop a process you started with `start_process`, and everything it started. \
@@ -505,7 +504,7 @@ impl Tool {
             Tool::RecordEvidence => {
                 "Record a short GIF of your task's work running, as proof for whoever reviews it \
                  and for the builder, who sees it in Files beside the task. x100 opens `target` \
-                 in a headless browser on the builder's machine and plays `steps` as a person \
+                 on the builder's machine (1024 by 640 unless the first step sets viewport width and height) and plays `steps` as a person \
                  would: typing, clicking, pressing keys, opening another path. The target is the \
                  `address` a `start_process` with a `port` returned (a page under it too), or a \
                  file in your working directory, such as index.html, served as it is. The \

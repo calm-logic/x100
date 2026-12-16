@@ -261,6 +261,25 @@ pub(crate) fn schema(tool: Tool) -> Value {
             &[
                 ("attachments", files()),
                 (
+                    "contains_evidence",
+                    json!({"type":"boolean","description":"Count every attached file as evidence, including logs."}),
+                ),
+                (
+                    "status",
+                    one_of_values(
+                        ["done", "failed"],
+                        "Submit this task for review or report a failure.",
+                    ),
+                ),
+                (
+                    "coverage",
+                    array(covered(), "Requirements checked for a done post."),
+                ),
+                (
+                    "no_evidence",
+                    text("Why changed pages could not be recorded."),
+                ),
+                (
                     "in_reply_to",
                     id(CommentId::PREFIX, "The comment this answers."),
                 ),
@@ -996,6 +1015,16 @@ fn evidence_target() -> Value {
 fn evidence_step() -> Value {
     one_of(
         vec![
+            variant(
+                "viewport",
+                object(
+                    &[
+                        ("width", count("240 to 1920 CSS pixels. First step only.")),
+                        ("height", count("240 to 1200 CSS pixels.")),
+                    ],
+                    &[],
+                ),
+            ),
             variant(
                 "click",
                 text("Click the first element this CSS selector finds."),

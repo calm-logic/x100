@@ -227,21 +227,32 @@ pub(crate) fn no_room(
                 out.push(deliver(clock, parent, item));
             }
         }
-        None if queued => out.push(notice(
-            clock,
-            format!(
-                "The project lead's next turn is queued: {}. It starts by itself when that clears; the \
-                 Budget tab shows when.",
-                reasons(daemon, &why)
-            ),
-        )),
-        None => out.push(notice(
-            clock,
-            format!(
-                "The project lead is waiting for a connection: {}.",
-                reasons(daemon, &why)
-            ),
-        )),
+        None => {
+            let mut threads = BTreeSet::new();
+            for id in a.inbox.waiting().filter(|id| a.inbox.wakes(*id)) {
+                let target = state.input_target(&[id]);
+                threads.insert(match target {
+                    x100_core::message::ChatTarget::Thread(root) => Some(root),
+                    _ => None,
+                });
+            }
+            if threads.is_empty() {
+                threads.insert(state.agent_thread(agent));
+            }
+            let reason = reasons(daemon, &why);
+            let text = if queued {
+                format!(
+                    "The next turn is queued: {reason}. It starts by itself when that clears. See Budget for timing."
+                )
+            } else {
+                format!("Waiting for a connection: {reason}.")
+            };
+            out.extend(
+                threads
+                    .into_iter()
+                    .map(|thread| notice_in(clock, text.clone(), thread)),
+            );
+        }
     }
     out
 }

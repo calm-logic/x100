@@ -876,7 +876,7 @@ fn a_press_meant_for_the_last_card_does_not_answer_the_next() {
 #[test]
 fn digits_typed_in_another_field_of_the_box_choose_nothing_and_tab_reaches_its_buttons() {
     let (mut run, client, project, cards) = three_cards();
-    let (composer, mut vcx) = open_box(&mut run, &client);
+    let (_, mut vcx) = open_box(&mut run, &client);
     settle(&mut vcx);
     click(&mut vcx, "model-picker");
     vcx.simulate_input("1");
@@ -902,10 +902,13 @@ fn digits_typed_in_another_field_of_the_box_choose_nothing_and_tab_reaches_its_b
     click(&mut vcx, "composer-input");
     vcx.simulate_keystrokes("tab");
     press(&mut vcx, "enter");
-    assert!(
-        vcx.read(|cx| composer.read(cx).height().is_some()),
-        "Tab reaches the button beside the text, and Enter presses it"
+    pump_until(
+        &mut vcx,
+        "Tab reaches Attach files and Enter opens the path field",
+        |vcx| bounds(vcx, "attach-path").is_some(),
     );
+    click(&mut vcx, "add-files");
+    click(&mut vcx, "composer-input");
     press(&mut vcx, "1");
     assert_eq!(
         reply_to(&mut vcx, &client, project, "Ready"),

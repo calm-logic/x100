@@ -58,6 +58,7 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
         ),
         (
             ToolCall::Report {
+                post: None,
                 task: t,
                 outcome: AgentOutcome::Completed,
                 summary: "s".into(),
@@ -133,6 +134,7 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
         ),
         (
             ToolCall::Comment {
+                contains_evidence: false,
                 on: x100_core::comment::Target::Task(t),
                 text: "Done.".into(),
                 attachments: vec![],

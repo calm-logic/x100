@@ -2,7 +2,7 @@ use x100_core::thread::Step;
 use x100_core::time::Timestamp;
 use x100_proto::FileFrom;
 
-use super::group::{join_and, tail};
+use super::group::{Edit, combine};
 use super::{By, FileRead, Group, Item, Part, RunStart, Separator, Shown, SubState, sub_state};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -12,7 +12,9 @@ pub struct Fold {
     pub rows: usize,
     pub open: bool,
     pub failed: bool,
+    pub running: bool,
     pub flip: Vec<String>,
+    pub edits: Vec<Edit>,
     pub file_reads: Vec<FileRead>,
 }
 
@@ -22,7 +24,9 @@ const SHUT: &str = "shut:";
 pub fn stands_alone(item: &Item) -> bool {
     match item {
         Item::Posted(p) => p.by != By::X100,
-        Item::Message { .. } | Item::Need(_) => true,
+        Item::Delegated(_, Some(_)) | Item::Subagent(_) | Item::Message { .. } | Item::Need(_) => {
+            true
+        }
         Item::Action(a) => matches!(a.standing(), Step::Held),
         _ => false,
     }
@@ -58,7 +62,12 @@ fn close(out: &mut Vec<Shown>, run: Vec<Shown>, live: bool, is_open: &impl Fn(&s
             summary: tally.line(),
             rows: run.len(),
             open,
-            failed: tally.failed(),
+            failed: tally.broke,
+            running: live
+                && run
+                    .iter()
+                    .any(|r| matches!(&r.item,Item::Group(g) if g.running())),
+            edits: tally.edits,
             flip,
             file_reads: run
                 .iter()
@@ -107,7 +116,7 @@ enum Bucket {
 struct Tally {
     buckets: Vec<Bucket>,
     work: Group,
-    running: bool,
+    edits: Vec<Edit>,
     working: usize,
     broke: bool,
 }
@@ -120,13 +129,14 @@ impl Tally {
                 parts: Vec::new(),
                 from: FileFrom::Main,
             },
-            running: false,
+            edits: Vec::new(),
             working: 0,
             broke: false,
         };
         for row in rows {
             t.add(&row.item, live);
         }
+        t.edits = combine(t.edits);
         t
     }
 
@@ -149,7 +159,7 @@ impl Tally {
             }
             Item::Input { .. } => self.count("an input", "{n} inputs"),
             Item::Group(g) => {
-                self.running = g.running();
+                self.edits.extend(g.edits());
                 self.work(g.parts.iter().cloned());
             }
             Item::Action(a) => self.work([Part::Outcome(a.clone())]),
@@ -206,29 +216,25 @@ impl Tally {
         self.work.parts.extend(parts);
     }
 
-    fn failed(&self) -> bool {
-        self.broke || self.work.failures() > 0
-    }
-
     fn line(&self) -> String {
-        let phrases = self.work.phrases();
+        if self
+            .work
+            .parts
+            .iter()
+            .any(|p| !matches!(p, Part::Thinking { .. }))
+        {
+            return self.work.summary_with(self.edits.len());
+        }
         let words: Vec<String> = self
             .buckets
             .iter()
-            .filter_map(|b| match b {
-                Bucket::Count { one, n: 1, .. } => Some((*one).to_owned()),
-                Bucket::Count { many, n, .. } => Some(many.replace("{n}", &n.to_string())),
-                Bucket::Work if phrases.is_empty() => None,
-                Bucket::Work => Some(with_first(&join_and(&phrases), |c| {
-                    c.to_lowercase().collect()
-                })),
+            .map(|b| match b {
+                Bucket::Count { one, n: 1, .. } => (*one).to_owned(),
+                Bucket::Count { many, n, .. } => many.replace("{n}", &n.to_string()),
+                Bucket::Work => "thought".to_owned(),
             })
             .collect();
         let mut line = with_first(&words.join(", "), |c| c.to_uppercase().collect());
-        if self.running {
-            line.push_str(" \u{b7} running");
-        }
-        line.push_str(&tail(self.work.failures(), self.work.denied()));
         match self.working {
             0 => {}
             1 => line.push_str(" \u{b7} 1 subagent working"),

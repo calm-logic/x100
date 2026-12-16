@@ -64,6 +64,7 @@ fn every_tool_call_round_trips_inside_an_action() {
             },
         },
         ToolCall::Report {
+            post: None,
             task: TaskId::from_u128(1),
             outcome: AgentOutcome::Failed {
                 reason: "Blocked.".into(),
@@ -138,6 +139,7 @@ fn every_tool_call_round_trips_inside_an_action() {
             body: "The venue changed its opening date.".into(),
         },
         ToolCall::Comment {
+            contains_evidence: false,
             on: x100_core::comment::Target::File(FileId::from_u128(2)),
             text: "Replaced the screenshot.".into(),
             attachments: vec![],

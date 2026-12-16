@@ -233,6 +233,7 @@ fn ancestors_observe_and_comment_and_only_the_tasks_review_run_reviews() {
     s.state = s.settles(platform, &hand_on("Migrator"));
     let migrator = named(&s.state, "Migrator");
     let report = ToolCall::Report {
+        post: None,
         task: story,
         outcome: AgentOutcome::Completed,
         summary: "Done.".into(),
@@ -332,6 +333,7 @@ fn an_identical_report_retry_returns_what_was_recorded_and_a_different_one_says_
         summary: summary.into(),
     };
     let report = |evidence: Vec<EvidenceDraft>, no_evidence: Option<&str>| ToolCall::Report {
+        post: None,
         task,
         outcome: AgentOutcome::Completed,
         summary: "Rate limits added.".into(),
@@ -375,6 +377,7 @@ fn an_identical_report_retry_returns_what_was_recorded_and_a_different_one_says_
         );
     }
     let other_summary = ToolCall::Report {
+        post: None,
         task,
         outcome: AgentOutcome::Completed,
         summary: "Something else entirely.".into(),
@@ -390,6 +393,7 @@ fn an_identical_report_retry_returns_what_was_recorded_and_a_different_one_says_
     };
     let worker = a.assignee;
     let theirs = ToolCall::Report {
+        post: None,
         task: schema,
         outcome: AgentOutcome::Completed,
         summary: report.summary.clone(),

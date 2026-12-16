@@ -33,7 +33,7 @@ steps = [
   { call = { delegate = { name = "Later", task = { new = { title = "w-later", ask = "Build it.", attachments = [] } }, effort = "low", priority = "later" } } },
   { call = { delegate = { name = "Urgent", task = { new = { title = "w-urgent", ask = "Build it.", attachments = [] } }, effort = "low", priority = "urgent" } } },
   { call = { delegate = { name = "Normal", task = { new = { title = "w-normal", ask = "Build it.", attachments = [] } }, effort = "low" } } },
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Handed out." } } },
+  { call = { report = { task = "{{input:Task}}", outcome = { failed = { reason = "The plan could not be completed while the builds were pending." } }, summary = "Handed out." } } },
 ]
 
 [[turn]]

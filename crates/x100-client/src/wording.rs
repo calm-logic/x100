@@ -269,6 +269,13 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
         P::Created { name, .. } => format!("Created project {}", quote(name)),
         P::CodeDirSet { dir } => format!("Keeps the project's code in {}", dir.display()),
         P::Opened(o) => opened(o),
+        P::ConversationEdited { edit, .. } => match edit {
+            x100_core::message::ConversationEdit::Remove => "Removed a conversation".into(),
+            x100_core::message::ConversationEdit::Rename(title) => {
+                format!("Renamed a conversation {}", quote(title))
+            }
+            x100_core::message::ConversationEdit::Fork(_) => "Forked a conversation".into(),
+        },
         P::Renamed(i) => format!("Renamed the project {}: {}", quote(&i.name), i.intent),
         P::SettingChanged(change) => setting(n, change),
         P::PreviewSet { url } => format!("Set the preview address to {url}"),

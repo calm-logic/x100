@@ -33,6 +33,28 @@ pub enum Ref {
 }
 
 impl Ref {
+    fn icon(self) -> &'static str {
+        use crate::chat::icons;
+        match self {
+            Self::Agent(_) => icons::AGENT,
+            Self::File(_) => icons::FILE,
+            Self::Path(_) => icons::SOURCE,
+            Self::Task(_) => {
+                r#"<rect x="3" y="3" width="18" height="18" rx="4"/><path d="m7 12 3 3 7-7"/>"#
+            }
+            Self::Message(_) => {
+                r#"<rect x="2" y="5" width="20" height="14" rx="3"/><path d="m3 6 9 7 9-7"/>"#
+            }
+            Self::Comment(_) => {
+                r#"<path d="M3 6q0-3 3-3h12q3 0 3 3v9q0 3-3 3H9l-6 4zM8 9h8m-8 4h5"/>"#
+            }
+            Self::Evidence(_) => {
+                r#"<path d="M2 9q0-3 3-3h2l2-3h6l2 3h2q3 0 3 3v9q0 2-2 2H4q-2 0-2-2z"/><circle cx="12" cy="13" r="4"/>"#
+            }
+            Self::Run(_) => r#"<circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4z"/>"#,
+        }
+    }
+
     pub fn of(token: &str) -> Option<Ref> {
         let prefix = token.get(..3)?;
         Some(if prefix == TaskId::PREFIX {
@@ -112,6 +134,7 @@ enum Open {
     Link(usize, String),
 }
 
+#[derive(Default)]
 struct Builder<'a> {
     name: Option<&'a dyn Fn(Ref) -> Option<Named>>,
     file: Option<FindFile<'a>>,
@@ -456,14 +479,7 @@ impl Markdown {
         let mut b = Builder {
             name,
             file,
-            blocks: Vec::new(),
-            cur: Inline::default(),
-            open: Vec::new(),
-            lists: Vec::new(),
-            item: None,
-            code: None,
-            table: None,
-            quote: 0,
+            ..Default::default()
         };
         let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
         for event in Parser::new_ext(source, options) {
@@ -675,12 +691,110 @@ fn flatten(highlights: &[(Range<usize>, HighlightStyle)]) -> Vec<(Range<usize>, 
         .collect()
 }
 
-fn inline(id: ElementId, body: &Inline, on_ref: Option<&OnRef>) -> AnyElement {
-    let text = select::styled(body.text.clone(), flatten(&body.highlights));
-    if body.links.is_empty() {
-        return text.into_any_element();
+pub(crate) fn context_text(
+    shell: bool,
+    id: SharedString,
+    text: &str,
+    name: &dyn Fn(Ref) -> Option<Named>,
+    on_ref: OnRef,
+) -> AnyElement {
+    let mut builder = Builder {
+        name: Some(name),
+        ..Default::default()
+    };
+    builder.words(text);
+    if shell
+        && let Some((cwd, command)) = builder.cur.text.split_once(" $ ")
+        && !cwd.contains('\n')
+        && command.len() < 64 * 1024
+    {
+        let mut offset = cwd.len() + 3;
+        let mut highlights = vec![(
+            0..offset,
+            HighlightStyle {
+                color: Some(theme::link().into()),
+                ..Default::default()
+            },
+        )];
+        let lines: Vec<_> = command.split('\n').map(str::to_owned).collect();
+        for (line, spans) in lines
+            .iter()
+            .zip(crate::viewer::text::highlight("command.sh", &lines))
+        {
+            for (r, color) in spans {
+                highlights.push((
+                    offset + r.start..offset + r.end,
+                    HighlightStyle {
+                        color: Some(color.into()),
+                        ..Default::default()
+                    },
+                ));
+            }
+            offset += line.len() + 1;
+        }
+        highlights.append(&mut builder.cur.highlights);
+        builder.cur.highlights = highlights;
     }
-    let ranges: Vec<_> = body.links.iter().map(|(r, _)| r.clone()).collect();
+    inline(id.into(), &builder.cur, Some(&on_ref))
+}
+
+const ICON_SPACE: &str = "\u{2003}\u{202f}";
+
+struct Decorated {
+    text: String,
+    ranges: Vec<Range<usize>>,
+    icons: Vec<(usize, &'static str)>,
+    styles: Vec<(Range<usize>, HighlightStyle)>,
+}
+
+fn decorated(body: &Inline) -> Decorated {
+    let mut marks: Vec<_> = body
+        .links
+        .iter()
+        .filter_map(|(span, link)| match link {
+            Link::Ref(r) => Some((span.start, r.icon())),
+            Link::Url(_) => None,
+        })
+        .collect();
+    marks.sort_unstable_by_key(|m| m.0);
+    let shift = |i: usize| i + ICON_SPACE.len() * marks.partition_point(|m| m.0 < i);
+    let ranges = body
+        .links
+        .iter()
+        .map(|(r, _)| shift(r.start)..shift(r.end))
+        .collect();
+    let styles = flatten(&body.highlights)
+        .into_iter()
+        .map(|(r, s)| (shift(r.start)..shift(r.end), s))
+        .collect();
+    let mut text = String::with_capacity(shift(body.text.len()));
+    let mut at = 0;
+    for (start, _) in &mut marks {
+        text.push_str(&body.text[at..*start]);
+        at = *start;
+        *start = text.len();
+        text.push_str(ICON_SPACE);
+    }
+    text.push_str(&body.text[at..]);
+    Decorated {
+        text,
+        ranges,
+        icons: marks,
+        styles,
+    }
+}
+
+fn inline(id: ElementId, body: &Inline, on_ref: Option<&OnRef>) -> AnyElement {
+    if body.links.is_empty() {
+        return select::styled(body.text.clone(), flatten(&body.highlights)).into_any_element();
+    }
+    let Decorated {
+        text,
+        ranges,
+        icons,
+        styles,
+    } = decorated(body);
+    let text = select::styled(text, styles).with_icons(icons);
     let links: Vec<_> = body.links.iter().map(|(_, l)| l.clone()).collect();
     let on_ref = on_ref.cloned();
     text.on_click(id, ranges, move |ix, window, cx| match &links[ix] {

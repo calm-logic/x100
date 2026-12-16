@@ -780,7 +780,7 @@ was decided. Agents keep it current with `task` `update`, and `wait` cannot be c
 - **proposed (K6b)** **A call is in its thread before the gate's record of it.** The transcript's tool call and the gate's action steps are two writers to one run thread, and a row's position is the order it was written. So before the desk carries an x100 call it asks the lease's connection to ingest what the harness has already given it (`ProjectCtx::caught_up`, `Cmd::CaughtUp`), and the harness supervisor gives a call's transcript output before it starts the daemon call. A call row then comes before its action steps, and a thread reads the same on every run of a script (`x100-orch/tests/fernleaf.rs`). For a harness that reaches the daemon over MCP the barrier covers what the supervisor has already read from the harness, not what is still in its pipe.
 - **Runs and identity.** Each run (`Run`, `run_...`) has a `RunPurpose` (`Work`, `Review`, or `Lead`) and an optional immediate parent (`Run.parent: Option<RunId>`), and each lease belongs to one run. A run thread is keyed by `ThreadKey { agent, run, call }`, so it continues across the run's lease generations. Each `thread_items` row has a stable `(thread, item_id)` upsert key, monotonic per-thread `position`, `thread_kind`, `run_id`, `lease` (the lease that wrote it), `thread_run`, `parent_call`, `agent_id`, `task_id`, `turn`, `author`, `at`, `visibility`, `streaming`, `read_state`, JSON `body`, and `search_text` indexed into `thread_items_fts` by SQLite triggers.
 - **Full capture and honest gaps (18.2).** All four adapters (Claude Code headless, Claude Code terminal, Codex, and Antigravity) capture full user-visible reasoning (`Thinking`), tool calls and results, subagent lifecycles, and compaction boundaries into `thread_items`, redacted at the storage boundary. A subagent that cannot be joined to a spawning call is kept under `agent:<id>` (`Partial::Unattributed`) and never dropped; any capture gap is recorded as `ItemBody::CaptureGap` (`Partial::Gap` or `Partial::SummaryOnly`). Terminal-only screen interactions stay in `terminal.read`.
-- **`ask` and `comment`. proposed (PO1)** Agents have no `post`. `ask { text, header, options }` is the project lead's alone and puts one decision card in the lead chat, with 2 to 4 options. `comment { on: task | file, text, attachments, in_reply_to, mentions }` writes on a task or a file, wakes whom a `post` there woke, and changes no state. The project lead shows the builder a file by naming it: a link to its path, or its `fil_` id, opens it. The builder's own MCP server keeps its `post`. `message { to: agent }` steers a related run directly. A review request and report evidence go with `report` (`request_review`, `no_evidence`), standalone evidence with `add_evidence` or `record_evidence`, and a turn is interrupted with `agents.interrupt_turn` or `task` `cancel`. `task` `update` with a `progress` that has `done` records the task's progress; a `progress` without `done`, and no other change, is a comment on the task. A start pack shows the newest of the two as the task's progress note.
+- **`ask` and `comment`. proposed (PO1)** Agents have no `post`. `ask { text, header, options }` is the project lead's alone and puts one decision card in the lead chat, with 2 to 4 options. `comment { on: task | file, text, attachments, in_reply_to, mentions }` writes on a task or a file, and wakes its owner. An optional status submits a report with the comment. The project lead shows the builder a file by naming it: a link to its path, or its `fil_` id, opens it. The builder's own MCP server keeps its `post`. `message { to: agent }` steers a related run directly. A review request and report evidence go with `report` (`request_review`, `no_evidence`), standalone evidence with `add_evidence` or `record_evidence`, and a turn is interrupted with `agents.interrupt_turn` or `task` `cancel`. `task` `update` with a `progress` that has `done` records the task's progress; a `progress` without `done`, and no other change, is a comment on the task. A start pack shows the newest of the two as the task's progress note.
 - **`thread` tool and permissions.** Agents (`thread`) and the builder (`threads.search`) query `thread_items` and `thread_items_fts` directly, with `thread_kind` (`run`, `lead`, `task`), `run` (`RunId`), `byte_budget` (default 32768, maximum 262144), and a UTF-8-safe `continuation` cursor. Reading a task thread (and `task` `read`) returns `BoundRun` links to the runs bound to that task that the reader may read. One rule decides what a run may read, and it is the SQL `WHERE` clause built from the reader's scope (`x100-store/src/threads.rs`, `push_auth_cond`): rows, FTS snippets and bound-run links all come through it, and nothing is read unscoped and filtered afterwards.
   - A run reads its immediate `parent_run` (`thread: "parent"` or `run: <parent_run>`), never its grandparent.
   - A `RunPurpose::Review` run never reads its parent, and neither it nor any run under it reads a run outside its own lineage, so a reviewer never sees the author's run thread, even through a parent that saw it. A run under a review reads its own Work parent.
@@ -1990,13 +1990,9 @@ filter means the same tasks everywhere. Its fields: free text (`query`: every wo
 id, title, ask, comments, or spec links), `status` (any of the shown statuses), `assignee` (agent ids
 or roles), `parent`, `under` (any task above), `spec`, `priority`, `size`, `level` and `opened_after` /
 `opened_before`. A field that takes a list also reads one value alone, as a model or an MCP client often writes it.
-The statuses a control offers are `task_search::ALL`, and the ones the tab opens with `task_search::OPEN`, so a
-status renamed in the fold is renamed in every control. `Roadmap::read` draws the tasks the filter passes, each
-with the tasks above it for context (`Row::context`), in tree order. `x100_client::task_view` gives each field its
-control for both interfaces: the choices the project offers, the table column whose header holds it (Task holds
-level, priority, size, under, spec and opened; Agents the assignee; Status the status), and a pill's words. The
-app's Tasks tab has a row above the view that stays put: search on the left and the form factor (Table, Timeline,
-Chart) on the right, and in Timeline and Chart the filter icon and the pills. A Tasks menu closes on a press
+The desktop starts with all statuses. `Roadmap::read` draws matching tasks and their ancestors for
+context in tree order. The table draws status as a dot beside the title. Table, Timeline, Chart and
+Kanban share one filter picker beside the view menu, search and removable pills. A Tasks menu closes on a press
 outside it. While the menu is open, its anchor has no click listener, so releasing that press cannot reopen it.
 The terminal interface's `f` toggles between the open statuses and every status.
 
@@ -3791,8 +3787,9 @@ is linked to its task by construction.
   starts one.
 - **Steps.** `click` a selector, `type` text into a selector a key at a time, `press` a key, `wait` up to 5
   seconds, `visit` another path of the same address. At most 30. A frame follows each step, and a ring marks where
-  a click lands. Identical frames merge. The page is 1024 by 640, the GIF loops, and the whole recording has 90
-  seconds.
+  a click lands. Identical frames merge. The page defaults to 1024 by 640. One optional first
+  `viewport` step sets the width from 240 to 1920 and height from 240 to 1200 before navigation.
+  The GIF loops and the whole recording has 90 seconds.
 - **Containment.** The page is the agent's work running outside its sandbox, so the browser reaches nothing but
   the target's address. Every other request, loopback and WebSockets included, goes to a proxy the recorder runs
   that closes each connection. Chrome keeps its own sandbox on, and each recording has a fresh profile.
@@ -4932,7 +4929,7 @@ status orb whose tooltip holds the agent count. A gear in the bottom-left corner
 project. The app has no list of runs of its own: each run is a tab, named by `team_view::label`. Worker and project lead
 conversations assemble run blocks and project messages with `x100_client::thread_view`. Task
 discussions use the same message block and scrolling list in the app. A run's header is one line,
-`thread_view::header(..).line()`, with its task a link. In chat the header reads Lead and the run details are
+`thread_view::header(..).line()`, with its task a link. In chat the header uses the conversation title and the run details are
 in the status orb's tooltip.
 
 Desktop zoom defaults and resets to 110%. Saved levels are absolute. Sidebar controls use 24, 28
@@ -5169,7 +5166,7 @@ Neither interface holds logic of its own beyond drawing and input.
     A native child's composer addresses its parent.
     A child of Lead observes the existing question dock without moving the draft in Lead chat.
     `MessageRecord.delivered` gives the first run and event sequence that received a direct builder message.
-    The client inserts its bubble once and keeps the diagnostic input in the work group. `Open::Agent` opens the
+    The client omits a duplicate single-message input from merged chat and keeps the original in the run. `Open::Agent` opens the
     agent's latest run, and shows Tasks when it has none. The `lead-run` icon follows it for the project lead.
   - Tasks is the core tab shown at first, and the one shown when the shown core tab is hidden.
   - A core tab's view is made when it is first shown and kept when the tab closes. An item's view is dropped with its
@@ -5443,3 +5440,29 @@ The desktop embeds the three providers' own colour images from `assets/providers
 initial. Auto keeps its neutral star. A builder comment shows the names of the agents whose inboxes still have
 that comment waiting or awaiting confirmation. Delivery removes the label. This says nothing about whether
 the agent has acted on the advice.
+
+## Conversation controls and live work (owner, 2026-12-16)
+
+The project menu opens a new thread or changes the project. Thread edits go through
+`EditConversation`. The project log records a rename, removal or fork against a root message.
+A fork has its own root. Its source and sequence limit select the inherited messages for display
+and prompt history. Earlier questions are read-only in the copy. A removal hides a thread, keeps
+its tasks and history, and requires outstanding questions to be answered first.
+
+The sidebar and chat test the same live lease and run. A warm connection is idle. A native child
+also needs a running thread from that lease. The activity row reads the current turn, expands to
+show the work and refreshes the elapsed time once a second. The shimmer follows the motion setting.
+Tool arguments and results remain unchanged in storage. Only the display flattens shell inputs,
+indents x100 fields and links project references. Each reference type has its own vector icon
+inside the clickable text range. Moving between a link and plain text updates the cursor.
+Pasting an image goes through the composer upload path and associates the file id with a removable name in that draft.
+
+When another agent owes a report or a question awaits the builder, the agent can finish its response
+and yield. An inbox delivery wakes it. Explicit `wait` remains available for deadlines and progress.
+An unfinished leaf task without a pending reply still gets a nudge.
+
+A `comment` with a status becomes a report with a `TaskPost` before the gate. The report keeps its
+assignment, coverage and review checks. File validation, evidence, the comment and the report commit
+together. The task thread combines duplicate report text with the comment and shows status transitions
+in order. A recording can request its viewport before the first page load. A failure card includes
+the full assignee reason and a link to the task.

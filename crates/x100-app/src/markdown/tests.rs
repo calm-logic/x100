@@ -191,6 +191,23 @@ fn every_kind_of_id_a_comment_names_is_put_by_name_as_a_link() {
         "each id by its name, an @ mention as @ and the name, an unknown id and an id inside \
          code as written"
     );
+    let marked = decorated(p);
+    assert_eq!(marked.icons.len(), 7);
+    assert_eq!(
+        marked
+            .icons
+            .iter()
+            .map(|(_, paths)| *paths)
+            .collect::<std::collections::HashSet<_>>()
+            .len(),
+        6
+    );
+    for (range, (original, _)) in marked.ranges.iter().zip(&p.links) {
+        assert_eq!(
+            marked.text[range.clone()].strip_prefix(ICON_SPACE),
+            Some(&p.text[original.clone()])
+        );
+    }
     let linked: Vec<_> = p
         .links
         .iter()

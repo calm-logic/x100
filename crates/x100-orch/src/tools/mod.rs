@@ -192,6 +192,7 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
         ToolCall::Review { task, verdict } => work::review(&at, *task, verdict),
         ToolCall::CannotSee { task, what } => work::cannot_see(&at, *task, what),
         ToolCall::Report {
+            post,
             task,
             outcome,
             summary,
@@ -206,6 +207,7 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             no_evidence.as_deref(),
             evidence,
             coverage,
+            post.as_deref(),
         ),
         ToolCall::ReadMergeRequest { task, page, .. } => merge_request::read(&at, *task, *page),
         ToolCall::RecordEvidence {
@@ -221,6 +223,7 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
         } => talk::ask(&at, text, header, options),
         ToolCall::StartThread { title, body } => talk::start_thread(&at, title, body),
         ToolCall::Comment {
+            contains_evidence,
             on,
             text,
             attachments,
@@ -236,7 +239,7 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             None,
             attachments,
             mentions,
-            &[],
+            &crate::comments::attached_evidence(state, attachments, *contains_evidence, false),
             ctx.suppress_comment_wake,
             None,
         )

@@ -545,3 +545,15 @@ pub struct SteerAgent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pick: Option<x100_core::message::ChatPick>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditConversation {
+    pub project: ProjectId,
+    pub target: x100_core::message::ChatTarget,
+    pub edit: x100_core::message::ConversationEdit,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditedConversation {
+    pub target: x100_core::message::ChatTarget,
+}

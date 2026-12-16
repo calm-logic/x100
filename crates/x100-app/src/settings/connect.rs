@@ -38,7 +38,7 @@ impl ConnectForm {
         let provider = HarnessProvider::ClaudeCode;
         let label = cx.new(|cx| TextInput::new("Optional, e.g. Work Max", false, cx));
         let api_key = cx.new(|cx| TextInput::new("API key", false, cx).masked());
-        let submit_key = cx.subscribe(&api_key, |this, _, event, cx| {
+        let submit_key = cx.subscribe(&api_key, |this, _, event: &crate::input::InputEvent, cx| {
             if *event == InputEvent::Submit {
                 this.submit_connect(cx);
             }

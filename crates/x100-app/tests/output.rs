@@ -154,7 +154,7 @@ fn an_agent_three_levels_down_shows_its_thread_as_it_works() {
     );
     let work = shown.iter().position(|i| i.kind == "work").unwrap();
     assert!(
-        shown[work].text.starts_with("Used 2 tools") || shown[work].text.contains("tool"),
+        shown[work].text.starts_with("Ran ") && shown[work].text.contains("command"),
         "{shown:#?}"
     );
     assert!(

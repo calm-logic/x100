@@ -666,6 +666,16 @@ pub fn samples() -> Vec<Sample> {
             Done {},
         ),
         s(
+            EditConversation {
+                project: prj,
+                target: x100_core::message::ChatTarget::Primary,
+                edit: x100_core::message::ConversationEdit::Rename("Delivery".into()),
+            },
+            EditedConversation {
+                target: x100_core::message::ChatTarget::Primary,
+            },
+        ),
+        s(
             ArchiveProject {
                 project: prj,
                 archived: true,

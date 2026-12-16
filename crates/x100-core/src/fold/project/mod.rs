@@ -345,6 +345,11 @@ impl ProjectState {
             } => self.create(s.at, name, *lead, settings, ch),
             P::CodeDirSet { dir } => self.code_dir_set(dir, ch),
             P::Opened(_) => Ok(()),
+            P::ConversationEdited { root, edit } => {
+                self.conversations.edit(*root, edit);
+                ch.part(ProjectPart::Chat);
+                Ok(())
+            }
             P::Renamed(identity) => self.identify(identity, ch),
             P::SettingChanged(
                 SettingChange::Effort(_)

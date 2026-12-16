@@ -797,7 +797,9 @@ fn chat(
                     && record.reply.is_some_and(|id| pending.contains(&id))
                     && record.message.attachments.is_empty()
                     && record.message.body.len() <= items::QUOTE_BYTES;
-                !quoted && !pending.contains(&m) && state.message_target(m) == target
+                !quoted
+                    && (!pending.contains(&m) || state.message_target(m) != target)
+                    && state.conversation_contains(target, state.message_target(m), entry.seq)
             }),
             ChatItem::Report { .. } => None,
         })

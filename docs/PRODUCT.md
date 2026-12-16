@@ -139,7 +139,7 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    to its author's same run, and the next report gets a new reviewer. A Review run whose turns end with no verdict
    is nudged, and then its report goes to a fresh Review run once (**proposed (K5d)**). The builder still reviews
    the tasks the builder delegated.
-9. An agent may message the agent of its parent run, or any agent whose run is under its own in the run lineage, for direct run-to-run steering and questions (`message { to: agent }`, delivered as an input item in the recipient's run thread). The project lead talks to the builder by writing: the words it finishes with are its message in the lead thread, recorded by x100 with no tool call, and shown once (owner, 2026-12-14). What it writes between tool calls is shown as it works and is no message. It asks for a decision with `ask`, one card with 2 to 4 options. Task discussions stay on their threads via `comment`, which carries zero state changes. The owner decided this on 2026-12-03 and updated it with K3b on 2026-12-07; spec discussions were dropped on 2026-12-08 (owner, Q7).
+9. An agent may message the agent of its parent run, or any agent whose run is under its own in the run lineage, for direct run-to-run steering and questions (`message { to: agent }`, delivered as an input item in the recipient's run thread). The project lead talks to the builder by writing: the words it finishes with are its message in the lead thread, recorded by x100 with no tool call, and shown once (owner, 2026-12-14). What it writes between tool calls is shown as it works and is no message. It asks for a decision with `ask`, one card with 2 to 4 options. Task discussions stay on their threads via `comment`, which may also report an outcome. The owner decided this on 2026-12-03 and updated it with K3b on 2026-12-07; spec discussions were dropped on 2026-12-08 (owner, Q7).
 10. No agent is tied to a connection or a provider. A task runs within the project's effort range, Low to High by
     default (owner, 2026-12-09), which the builder sets in Settings (owner's plan of record, 2026-12-05, section 18.1 point 1). The router can choose a different harness for each task and switch providers after a failure.
 11. There is no team to reshape (owner's plan of record, 2026-12-05, section 15): what a reflection changes is how the project lead
@@ -288,8 +288,12 @@ Each item is tagged:
 ### Chat
 
 - **Decided (owner, 2026-12-15).** The first message starts the project's first conversation.
-  Use + beside a started project to start another. The sidebar lists the conversations under their
-  project. Each has its own history, questions, attachments and unsent draft. The same project lead
+  Right-click a project to start another thread, rename the project or remove it. The sidebar lists the conversations under their
+  project. Right-click a thread to rename or remove it. Both removals ask for confirmation. Removing a
+  thread hides its history and preserves shared tasks. Removing a project deletes local history and agent
+  worktrees. Remote resources stay. Hover over a message for Copy and Fork on the right. A fork starts
+  with the conversation through that message and links back to its source. Each conversation has its
+  own history, questions, attachments and unsent draft. The same project lead
   coordinates all of them using one task list, team, model choice, budget and approval queue.
   A conversation is a way to organise work within a project. The lead can draw on other work in
   the project and takes one conversation at a time.
@@ -337,14 +341,13 @@ Each item is tagged:
   "Thinking"), with light running across it. Clicking that line lists every step of the turn, each with an icon
   for its kind, and clicking a step shows its full thought text, arguments, and output. Each step says its verb
   once: a command whose description already opens with it reads "Run the tests", never "Run Run the tests". A
-  step that failed is in red; hovering it says why, and clicking it shows the error first. An expanded list shows
+  failed step shows the error when opened. Only blocking failures use red. An expanded list shows
   about 25 steps and scrolls inside itself past that, so the box to write in stays where it is; while steps
   arrive it follows the newest, unless the builder has scrolled up in it. A button at its foot, above the box,
   folds it. Completed turns that performed work stay inline as a clickable summary line. A report that is simply done reads as the project lead's
   answer, with no label over it; a failed report or one that asks something says so above it. A task or agent id
   in the project lead's message is shown as the task's title or the agent's role, in colour, and clicking it opens it.
-- **v1** The box the builder writes in is made taller by the button at its top right, which maximizes it and
-  brings it back, or by dragging its top edge.
+- **v1** Drag the top edge of the composer to resize it.
 - **v1 (owner, 2026-12-15)** The desktop opens straight into the project with the composer focused.
   It shows connection progress or an error if needed. A first launch with no project opens the source picker.
   The name step shows only a back arrow and the input with its placeholder, plus any validation error.
@@ -491,10 +494,14 @@ This is in the desktop app. Nothing here changes the repository.
   - **Decided by the owner, 2026-12-15.** Lead and subagent panes share the conversation and composer.
     When the thread has a task, a one-line strip below the header opens that task. It stays in place as messages
     scroll. A task-bound run keeps its link even when finished. Lead shows its current assignment while it works.
-  - The number beside the agent icon at the right of the activity row counts direct subagents, including the
-    ones that finished. Click for active subagents, then See more for earlier ones. Each opens in its own tab.
+  - The chat header uses the thread title. Expand a thread in the sidebar for its active subagents.
+    The bot icon shows the number currently working. The count disappears at zero. Click for active subagents, then See more for earlier ones. Each opens in its own tab.
     Lead chat covers the lead's work runs. An individual run shows only its own children.
-  - The header names the agent and gives its model and state. A parent arrow returns from a harness subagent
+  - During work both kinds of pane show elapsed time and an expandable description of the current
+    activity. A shimmer marks live work unless reduced motion is on. A queued request shows why it waits.
+    Use Ctrl+V, Cmd+V or right-click Paste to attach a clipboard image. Its name appears in the draft,
+    and removing the preview also removes the matching placeholder.
+  - The run header names the agent and gives its model and state. A parent arrow returns from a harness subagent
     to the run that started it. The raw terminal is offered only for a run that has one.
   - **proposed** A link to an agent that has no run yet shows Tasks. Escape leaves a run's tab open.
 - **v1** **decided (owner, 2026-12-05; plan of record section 19.2; owner, 2026-12-10)** In the terminal interface
@@ -526,9 +533,10 @@ This is in the desktop app. Nothing here changes the repository.
 - **v1** The project lead chat, agent pages and task discussions share thread primitives. Messages can have
   attachments. Tool calls, thinking and linked subagent threads appear in agent conversations. Between two
   pieces of text, the agent's tool calls, thinking and x100's routine outcomes for its actions form one work
-  group, closed by default, that reads like "Ran 6 commands and used 4 tools · 1 failed". Each call opens to its
-  input and output. An x100 outcome sits under the call it answers only when exactly one call matches it, and
-  stands alone in the group otherwise, naming the call's tool. A hold, an approval, a denial, a merge, a question waiting for the
+  group, closed by default. “Changed 2 files and ran 10 commands” includes x100 actions and tools.
+  File edits show inline diffs when the provider supplied a patch. Expand a command for its arguments
+  and result. Shell commands show the working directory and highlighted command. Internal tools use
+  a short heading such as `x100 wait` followed by indented fields and multiline text. Links have a pointing hand on hover and each kind of project reference has a distinct icon. A builder message already shown as a bubble needs no duplicate input row. A hold, an approval, a denial, a merge, a question waiting for the
   builder, a live subagent and a turn that failed or was interrupted are never inside a closed group. A turn
   that ends normally draws no line, so work across turns of one run reads as one group until text or another
   run comes between. The reader can scroll back through previous runs in place. Each run starts with its reason
@@ -536,16 +544,11 @@ This is in the desktop app. Nothing here changes the repository.
 - **v1 (owner, 2026-12-11)** At the top level of a thread, the lead's chat and a run's thread in both clients,
   every run of two or more rows between messages folds into one group, so a thread reads as events, then
   messages, then events, and never two groups in a row. A group is closed by default and says what it holds in
-  one line that names what it holds in the order it came, such as "Woke, 2 inputs, ran 2 commands, used 3 tools
-  and thought once", then " · running" while its last work runs, " · N failed", " · N denied" and " · N
-  subagents working". A group that holds a failed turn, an error, a failed call or a failed subagent is drawn in
-  the failure colour while closed. Open, it shows its rows as before, each still opening on its own, a delegation
+  one line. An ordinary failed command keeps the group neutral and shows its failure inside.
+  Critical failures stay red. Each row opens on its own, a delegation
   or a subagent opening its run. The newest group of a run that is still working stays as it was left and its
-  line counts on as rows arrive. **(owner, 2026-12-11)** Only three things stand outside every group: a
-  message (the agent's or the builder's words, a question's text, a report or a comment included), a need card,
-  and a held action until it is settled. Everything else is inside: dividers of every kind (a system prompt, a new
-  connection, a woken or resumed run, a handoff), inputs, warnings, errors and failed turns, work, x100's own
-  notices, delegations and subagents. So two groups never touch. Warning, error and failed-turn text is shown
+  line counts on as rows arrive. **(owner, 2026-12-11)** Messages, open needs, held actions and
+  direct subagent cards stand outside the groups. Warning, error and failed-turn text is shown
   without the terminal's colour codes. A lone row between two messages stays a row. A group opens on its own when it forms around a row the reader had open,
   or when two groups merge and either was open; once the reader closes it, it stays closed.
 - **v1 (owner, 2026-12-15)** In the app's threads, the lead's chat included, a divider is a small block at the
@@ -705,30 +708,18 @@ This is in the desktop app. Nothing here changes the repository.
   what, the scheduler and liveness.
 - **v1** The Tasks tab is a living roadmap. **Decided (owner, 2026-11-17).** In the owner's words: "old /
   fully completed tasks are out of sight while currently-working and next-planning status tasks are visible,
-  collapsable, and drillable (to see the thread/leave comments)". The tab draws the tree with Task, Agents (the
-  initials of the agents working on each task, named on hover; column renamed Agents (owner, 2026-12-09)) and Status columns, and opens on what is in progress and what is planned.
-  Finished work is an ordinary status filter: the tab opens with the statuses not yet finished chosen, a
-  finished task with a follow-up open under it stays in sight with it, and clearing the filter shows finished tasks
-  in place in the tree. Task rows do not have Stop buttons. Any branch collapses and opens, and a collapsed one
+  collapsable, and drillable (to see the thread/leave comments)". The desktop table has no header. A coloured dot before each title
+  shows its status. All statuses, including Done, are shown at first. Task rows do not have Stop buttons. Any branch collapses and opens, and a collapsed one
   keeps its roll-up and says when something under it needs the builder. Clicking a task opens it in
   a tab of its own: what it asks, its spec links as `path#anchor` (each opening its file's tab at the heading),
   its comments with inline attached evidence, recordings and reports in order, and a box to leave a comment. The
   terminal interface shows the same with keys. How each status shows, and the rest of the how, is in
   `ARCHITECTURE.md`, "The roadmap", and is **decided (owner, 2026-11-28)** as built in R6b.
-- **v1** The Tasks tab filters, searches and changes form. **Decided (owner, 2026-12-01).** In the owner's words:
-  "clicking on any table header opens a filter popover (column-specific, minimal design, icon buttons, modern
-  dropdowns) ... once applied, the filter icon appears on the column in a pill that shows filter icon alongside an x
-  to clear", with "a sticky header row above the tasks table ... a search button (left) ... and then a form factor
-  dropdown (right) which is initially 'table' but lets you switch to 'timeline' or 'chart'". There is no filter
-  button. Clicking a column header opens that column's filters: Status (the statuses with their colours), Agents
-  (assignees by name; column renamed Agents (owner, 2026-12-09)), and under Task the level, priority, size, the task work is under, the
-  spec link it carries and how recently it was opened. A set filter shows on its header as a pill with an x that clears
-  it, and several columns filter at once; a task kept only for what is under it shows dimmed. The row above the view
-  stays put while the list scrolls: the search button opens a field that filters as it is typed over titles,
-  descriptions and comments (Escape clears it), and the dropdown switches between Table, Timeline and Chart, kept per
-  project while the app runs. In Timeline and Chart the table's header is left out; a filter icon lists every field
-  and opens one's filter, the same as in Table, and the set filters show as pills in the row. Clicking the header,
-  button or pill for an open menu closes it. Clicking a different one switches menus in one click. The timeline has a lane
+- **v1** The Tasks tab filters, searches and changes form. **Decided (owner, 2026-12-16).**
+  Search stays on the left. The filter button just before the view picker offers status, assignee,
+  level, priority, size, ancestor, spec and date. Applied filters can be cleared individually.
+  Table, Timeline, Chart and Kanban share search and filters. Kanban groups cards by status and opens
+  the task when clicked. Clicking an open menu's button closes it. The timeline has a lane
   per worker that folds, its tasks grouped under the tasks they are under, each a bar from when its work started to
   when it finished, and the work not started after now in the order it will run, urgent first; it scrolls sideways.
   The chart stacks the tasks the filter passes by the status each had at the end of each bar, over 24 hours, 7 days,
@@ -777,7 +768,11 @@ This is in the desktop app. Nothing here changes the repository.
 - **v1** Finished work comes with evidence. **Decided (owner, 2026-11-14).** Evidence items link directly to their
   task and optionally to the report post that attached them. A worker attaches evidence with `add_evidence`,
   `record_evidence`, or directly on `report` (`evidence: [...]`) so the report and evidence arrive in one
-  notification; `comment` carries zero state changes. When a worker reports a new app or a
+  notification. An agent can also use one `comment` with text, file ids and an optional `status` of
+  `done` or `failed`. Images on a done comment count as evidence. Set `contains_evidence` to include
+  every attachment, including logs, even without a status change. The thread shows the author's name,
+  the comment and its files together, then a separate line for each actual status change. A first
+  `viewport` recording step can set the browser size for desktop or narrow-screen evidence. When a worker reports a new app or a
   feature for one as done, x100 has a short recording of it working on the builder's machine, made with a headless
   browser, and keeps it with the task. A report on work that changed what a person sees is refused until it has
   one, unless the agent says why it cannot be recorded. The Review run of the report is told which

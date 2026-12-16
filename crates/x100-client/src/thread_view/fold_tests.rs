@@ -354,7 +354,7 @@ fn a_held_action_stays_outside_until_it_is_settled_and_then_folds_with_its_neigh
 }
 
 #[test]
-fn cards_questions_and_unsettled_holds_stay_outside_while_delegations_and_subagents_fold() {
+fn cards_questions_unsettled_holds_and_agent_runs_stay_outside() {
     let rows = vec![
         input("in-1"),
         input("in-2"),
@@ -377,7 +377,11 @@ fn cards_questions_and_unsettled_holds_stay_outside_while_delegations_and_subage
             "card",
             "fold of 2",
             "asks",
-            "fold of 5",
+            "in-5",
+            "delegated",
+            "in-6",
+            "subagent",
+            "in-7",
             "held",
             "in-8"
         ]
@@ -399,10 +403,7 @@ fn the_summary_says_what_the_fold_holds_in_the_order_it_came() {
             vec![call("b", "Bash"), call("u", "Custom"), call("v", "Other")],
         ),
     ];
-    assert_eq!(
-        summary(&rows, false),
-        "Woke, 2 inputs, ran 2 commands, used 3 tools and thought once"
-    );
+    assert_eq!(summary(&rows, false), "Ran 5 commands");
     assert_eq!(
         summary(
             &[
@@ -437,7 +438,7 @@ fn the_summary_says_what_the_fold_holds_in_the_order_it_came() {
             &[work("work", vec![call("a", "Custom")]), input("in")],
             false
         ),
-        "Used 1 tool, an input",
+        "Ran 1 command",
         "the work came first, so it is named first"
     );
 }
@@ -471,7 +472,7 @@ fn x100_actions_in_a_work_group_and_beside_it_count_together() {
             ],
             false
         ),
-        "An input, used 1 tool and took 2 x100 actions"
+        "Ran 3 commands"
     );
 }
 
@@ -490,11 +491,11 @@ fn failures_errors_denials_and_running_work_show_on_a_closed_fold() {
         input("in"),
     ];
     let shown = folded(rows, false, |_| false);
-    assert_eq!(
-        fold_of(&shown).summary,
-        "Ran 1 command, an input \u{b7} 1 failed"
+    assert_eq!(fold_of(&shown).summary, "Ran 1 command");
+    assert!(
+        !fold_of(&shown).failed,
+        "a command failure alone is not a blocker"
     );
-    assert!(fold_of(&shown).failed, "drawn in the failure colour");
 
     for (key, sep) in [
         ("turn", Separator::TurnFailed("crashed".into())),
@@ -514,8 +515,8 @@ fn failures_errors_denials_and_running_work_show_on_a_closed_fold() {
             ],
             false
         ),
-        "An input \u{b7} 1 denied",
-        "a denied action is not counted as taken"
+        "Ran 1 command",
+        "attempts count once without tinting the group"
     );
 
     let mut going = tool("going", "Bash");
@@ -534,7 +535,7 @@ fn failures_errors_denials_and_running_work_show_on_a_closed_fold() {
             ],
             true
         ),
-        "An input, ran 1 command \u{b7} running"
+        "Ran 1 command"
     );
 }
 
@@ -657,11 +658,7 @@ fn the_owners_run_of_dividers_inputs_warnings_errors_and_work_is_one_fold() {
     let shown = folded(rows, false, |_| false);
     assert_eq!(shape(&shown), ["before", "fold of 12", "after"]);
     let fold = fold_of(&shown);
-    assert_eq!(
-        fold.summary,
-        "2 system prompts, 2 new connections, 4 inputs, a warning, an error, a turn failed, \
-         ran 1 command, used 15 tools and took 7 x100 actions"
-    );
+    assert_eq!(fold.summary, "Ran 23 commands");
     assert!(
         fold.failed,
         "it holds an error, so it is drawn in the failure colour"
@@ -722,7 +719,9 @@ fn any_row(dice: &mut Dice, n: usize) -> Shown {
 
 fn stands_between(item: &Item) -> bool {
     match item {
-        Item::Message { .. } | Item::Need(_) => true,
+        Item::Delegated(_, Some(_)) | Item::Subagent(_) | Item::Message { .. } | Item::Need(_) => {
+            true
+        }
         Item::Posted(p) => p.by != By::X100,
         Item::Action(a) => matches!(a.standing(), Step::Held),
         _ => false,

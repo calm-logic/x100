@@ -122,6 +122,7 @@ pub const CONTROL: &str = "Control";
 
 pub fn reachable(target: Stateful<Div>) -> Stateful<Div> {
     target
+        .cursor_pointer()
         .key_context(CONTROL)
         .tab_index(0)
         .focus_visible(|s| {

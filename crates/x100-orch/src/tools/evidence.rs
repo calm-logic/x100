@@ -28,6 +28,9 @@ pub(super) fn record(
         return Err(format!("a recording plays at most {MAX_STEPS} steps"));
     }
     for (n, step) in steps.iter().enumerate() {
+        if n > 0 && matches!(step, Step::Viewport { .. }) {
+            return Err("viewport must be the first step".into());
+        }
         step.check()
             .map_err(|e| format!("step {} ({}): {e}", n + 1, step.describe()))?;
     }

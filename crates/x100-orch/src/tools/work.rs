@@ -463,6 +463,7 @@ pub(crate) fn review_opened(state: &ProjectState, clock: &dyn Clock, task: TaskI
 
 #[derive(Clone, PartialEq, Eq)]
 struct Said {
+    post: Option<x100_core::tool::TaskPost>,
     outcome: AgentOutcome,
     summary: String,
     coverage: Vec<Covered>,
@@ -477,8 +478,10 @@ impl Said {
         coverage: &[Covered],
         no_evidence: Option<&str>,
         evidence: &[EvidenceDraft],
+        post: Option<&x100_core::tool::TaskPost>,
     ) -> Said {
         Said {
+            post: post.cloned(),
             outcome: outcome.clone(),
             summary: summary.trim().to_owned(),
             coverage: coverage.to_vec(),
@@ -493,6 +496,7 @@ impl Said {
     fn of(call: &ToolCall, task: TaskId) -> Option<Said> {
         match call {
             ToolCall::Report {
+                post,
                 task: t,
                 outcome,
                 summary,
@@ -505,6 +509,7 @@ impl Said {
                 coverage,
                 no_evidence.as_deref(),
                 evidence,
+                post.as_deref(),
             )),
             _ => None,
         }
@@ -627,6 +632,7 @@ fn done_refusal(at: &At, task: TaskId) -> Option<Refusal> {
     Some(format!("task {task} is {done}. {tell}."))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn report(
     at: &At,
     task: TaskId,
@@ -635,8 +641,9 @@ pub(super) fn report(
     no_evidence: Option<&str>,
     evidence: &[EvidenceDraft],
     coverage: &[Covered],
+    post: Option<&x100_core::tool::TaskPost>,
 ) -> Result<Plan, Refusal> {
-    let said = Said::new(outcome, summary, coverage, no_evidence, evidence);
+    let said = Said::new(outcome, summary, coverage, no_evidence, evidence, post);
     if let Some(done) = already_reported(at, task, said) {
         return done;
     }
@@ -644,8 +651,17 @@ pub(super) fn report(
         return Err(done);
     }
     let mut pre_events = Vec::new();
-    let extra_files = recording_files(evidence);
-    if !evidence.is_empty() {
+    let mut drafts = evidence.to_vec();
+    if let Some(post) = post {
+        drafts.extend(crate::comments::attached_evidence(
+            at.state,
+            &post.attachments,
+            post.contains_evidence,
+            *outcome == AgentOutcome::Completed,
+        ));
+    }
+    let extra_files = recording_files(&drafts);
+    if post.is_some() || !drafts.is_empty() {
         let delegator = match at.held_task(task) {
             Ok(a) => a.delegator,
             Err(refusal) => match failed_builder_task(at, task) {
@@ -668,11 +684,11 @@ pub(super) fn report(
             Party::Agent(at.id()),
             CommentTarget::Task(task),
             comment_body,
+            post.and_then(|p| p.in_reply_to),
             None,
-            None,
-            &[],
-            &[],
-            evidence,
+            post.map_or(&[], |p| p.attachments.as_slice()),
+            post.map_or(&[], |p| p.mentions.as_slice()),
+            &drafts,
             false,
             exclude,
         )?;

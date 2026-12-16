@@ -133,6 +133,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
         }],
         Tool::Report => vec![
             ToolCall::Report {
+                post: None,
                 task,
                 outcome: AgentOutcome::Completed,
                 summary: "Done.".into(),
@@ -141,6 +142,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 coverage: Vec::new(),
             },
             ToolCall::Report {
+                post: None,
                 task,
                 outcome: AgentOutcome::Completed,
                 summary: "Done.".into(),
@@ -169,6 +171,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 ],
             },
             ToolCall::Report {
+                post: None,
                 task,
                 outcome: AgentOutcome::Failed {
                     reason: "No access.".into(),
@@ -355,6 +358,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
         }],
         Tool::Comment => vec![
             ToolCall::Comment {
+                contains_evidence: false,
                 on: x100_core::comment::Target::Task(task),
                 text: "Why two steps?".into(),
                 attachments: vec![],
@@ -362,6 +366,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 mentions: vec![],
             },
             ToolCall::Comment {
+                contains_evidence: false,
                 on: x100_core::comment::Target::File(FileId::from_u128(3)),
                 text: "One now.".into(),
                 attachments: vec![FileId::from_u128(4)],

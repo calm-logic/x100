@@ -2,10 +2,10 @@ use gpui::{
     AnyElement, BoxShadow, Context, Div, FontWeight, KeyDownEvent, StyleRefinement, div, point,
     prelude::*, uniform_list,
 };
-use x100_client::task_view::{Column, Field, Form, Value};
+use x100_client::task_view::{Field, Form, Value};
 use x100_core::task_search::TaskFilter;
 
-use super::{Menu, ROW_HEIGHT, TasksView, columns, filter_icon, status_hue};
+use super::{Menu, ROW_HEIGHT, TasksView, filter_icon, status_hue};
 use crate::chat::icons::drawn;
 use crate::zoom::px;
 use crate::{theme, widgets};
@@ -20,6 +20,9 @@ const BARS: &str = r#"<path d="M5 20V12M10 20V6M15 20v-9M20 20V9"/>"#;
 fn form_icon(form: Form) -> &'static str {
     match form {
         Form::Table => TABLE,
+        Form::Kanban => {
+            r#"<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 7v9M12 7v5M16 7v7"/>"#
+        }
         Form::Timeline => LANES,
         Form::Chart => BARS,
     }
@@ -168,7 +171,7 @@ impl TasksView {
             .child(drawn(SEARCH, 16.))
             .into_any_element()
         };
-        let filters = (self.form != Form::Table).then(|| {
+        let filters = {
             let set: Vec<Field> = Field::EVERY
                 .into_iter()
                 .filter(|f| f.is_set(&self.folding.filter))
@@ -180,53 +183,65 @@ impl TasksView {
                     .map(|f| (*f, f.summary(p, &self.folding.filter, now)))
                     .collect()
             });
+            let filter = div().child(
+                div()
+                    .relative()
+                    .flex_none()
+                    .child(
+                        widgets::icon_button("tasks-filter", "Filter", listing)
+                            .debug_selector(|| "tasks-filter".into())
+                            .map(|d| menu_anchor(d, Menu::Fields, listing, cx))
+                            .child(filter_icon(listing)),
+                    )
+                    .when(listing, |d| {
+                        let body = match self.menu {
+                            Some(Menu::Field(f)) => self.field_menu(f, cx).into_any_element(),
+                            _ => self.fields_menu(cx).into_any_element(),
+                        };
+                        d.child(div().absolute().top_full().right_0().child(popover(
+                            gpui::Anchor::TopRight,
+                            280.,
+                            cx,
+                            body,
+                        )))
+                    }),
+            );
             div()
-                .flex_1()
-                .min_w_0()
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .overflow_hidden()
+                .min_w_0()
+                .justify_end()
+                .when(!self.searching, |d| d.flex_1())
                 .child(
                     div()
-                        .relative()
-                        .flex_none()
-                        .child(
-                            widgets::icon_button("tasks-filter", "Filter", listing)
-                                .debug_selector(|| "tasks-filter".into())
-                                .map(|d| menu_anchor(d, Menu::Fields, listing, cx))
-                                .child(filter_icon(listing)),
-                        )
-                        .when(listing, |d| {
-                            let body = match self.menu {
-                                Some(Menu::Field(f)) => {
-                                    self.field_menu(f, true, cx).into_any_element()
-                                }
-                                _ => self.fields_menu(cx).into_any_element(),
-                            };
-                            d.child(div().absolute().top_full().left_0().child(popover(
-                                gpui::Anchor::TopLeft,
-                                280.,
-                                cx,
-                                body,
-                            )))
-                        }),
-                )
-                .children(words.into_iter().map(|(f, w)| {
-                    let key = f.key();
-                    div()
-                        .id(("tasks-field-pill", key_id(key)))
-                        .flex_none()
                         .min_w_0()
-                        .cursor_pointer()
-                        .map(|d| {
-                            menu_anchor(d, Menu::Field(f), self.menu == Some(Menu::Field(f)), cx)
-                        })
-                        .child(pill(key, Some(w), cx, move |this, cx| {
-                            this.clear_field(f, cx)
-                        }))
-                }))
-        });
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .overflow_hidden()
+                        .children(words.into_iter().map(|(f, w)| {
+                            let key = f.key();
+                            div()
+                                .id(("tasks-field-pill", key_id(key)))
+                                .flex_none()
+                                .min_w_0()
+                                .cursor_pointer()
+                                .map(|d| {
+                                    menu_anchor(
+                                        d,
+                                        Menu::Field(f),
+                                        self.menu == Some(Menu::Field(f)),
+                                        cx,
+                                    )
+                                })
+                                .child(pill(key, Some(w), cx, move |this, cx| {
+                                    this.clear_field(f, cx)
+                                }))
+                        })),
+                )
+                .child(filter)
+        };
         let form_open = self.menu == Some(Menu::Form);
         let form = div()
             .relative()
@@ -295,10 +310,7 @@ impl TasksView {
             .bg(theme::bg())
             .debug_selector(|| "tasks-bar".into())
             .child(search)
-            .children(filters)
-            .when(self.form == Form::Table || self.searching, |d| {
-                d.child(div().flex_1().min_w_0())
-            })
+            .child(filters)
             .child(form)
     }
 
@@ -352,7 +364,7 @@ impl TasksView {
             }))
     }
 
-    fn field_menu(&self, field: Field, back: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    fn field_menu(&self, field: Field, cx: &mut Context<Self>) -> impl IntoElement {
         let now = self.now();
         let filter = &self.folding.filter;
         let choices = self.with_project(cx, |p| field.choices(p, filter, now));
@@ -362,7 +374,7 @@ impl TasksView {
             .flex()
             .items_center()
             .gap(px(4.))
-            .when(back, |d| {
+            .map(|d| {
                 d.child(
                     widgets::icon_button("tasks-field-back", "Back to the fields", false)
                         .debug_selector(|| "tasks-field-back".into())
@@ -461,81 +473,15 @@ impl TasksView {
             })
     }
 
-    fn header(&self, column: Column, cx: &mut Context<Self>) -> AnyElement {
-        let open = self.menu == Some(Menu::Column(column));
-        let set = column.is_set(&self.folding.filter);
-        let name = column.label();
-        let key: &'static str = match column {
-            Column::Task => "task",
-            Column::Agents => "agents",
-            Column::Status => "status",
-        };
-        div()
-            .relative()
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .min_w_0()
-            .child(
-                widgets::clickable_active(("tasks-head", column as usize), open || set)
-                    .debug_selector(move || format!("tasks-head-{key}"))
-                    .flex_none()
-                    .px(px(4.))
-                    .py(px(2.))
-                    .rounded(px(5.))
-                    .when(open, |d| d.bg(theme::selected()))
-                    .text_size(px(theme::TINY))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(theme::dim())
-                    .map(|d| menu_anchor(d, Menu::Column(column), open, cx))
-                    .child(name.to_uppercase()),
-            )
-            .when(set, |d| {
-                d.child(pill(key, None, cx, move |this, cx| {
-                    this.clear_column(column, cx)
-                }))
-            })
-            .when(open, |d| {
-                let offered: Vec<Field> = self.with_project(cx, |p| {
-                    column
-                        .fields()
-                        .iter()
-                        .copied()
-                        .filter(|f| f.offered(p))
-                        .collect()
-                });
-                let body = div().flex().flex_col().gap(px(12.)).children(
-                    offered
-                        .into_iter()
-                        .map(|f| self.field_menu(f, false, cx).into_any_element())
-                        .collect::<Vec<_>>(),
-                );
-                let anchor = if column == Column::Task {
-                    gpui::Anchor::TopLeft
-                } else {
-                    gpui::Anchor::TopRight
-                };
-                d.child(
-                    div()
-                        .absolute()
-                        .top_full()
-                        .when(column == Column::Task, |d| d.left_0())
-                        .when(column != Column::Task, |d| d.right_0())
-                        .child(popover(anchor, 280., cx, body)),
-                )
-            })
-            .into_any_element()
-    }
-
     pub(super) fn table(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let count = self.listed.len();
-        let tree = if count == 0 {
+        if count == 0 {
             div()
                 .p(px(24.))
                 .text_size(px(theme::TEXT))
                 .text_color(theme::dim())
                 .child(if self.folding.filter.is_empty() {
-                    "No tasks yet. The project lead plans them once it has a brief."
+                    "No tasks yet. Send a message to start planning."
                 } else if self.folding.filter == TaskFilter::open() {
                     "Nothing is in progress or planned."
                 } else {
@@ -564,23 +510,7 @@ impl TasksView {
             .track_scroll(&self.scroll)
             .size_full()
             .into_any_element()
-        };
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .child(
-                columns(
-                    self.header(Column::Task, cx),
-                    self.header(Column::Agents, cx),
-                    self.header(Column::Status, cx),
-                )
-                .debug_selector(|| "tasks-header".into())
-                .flex_none()
-                .py(px(8.)),
-            )
-            .child(div().flex_1().min_h_0().child(tree))
-            .into_any_element()
+        }
     }
 }
 

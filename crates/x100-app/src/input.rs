@@ -118,7 +118,12 @@ struct PaintedLayout {
     caret: Option<Bounds<Pixels>>,
 }
 
+pub(crate) struct PastedImage(pub gpui::Image);
+impl EventEmitter<PastedImage> for TextInput {}
+
 pub struct TextInput {
+    paste_menu: Option<Point<Pixels>>,
+    accepts_images: bool,
     focus: FocusHandle,
     text: String,
     revision: u64,
@@ -151,6 +156,8 @@ impl TextInput {
         cx: &mut Context<Self>,
     ) -> Self {
         Self {
+            paste_menu: None,
+            accepts_images: false,
             focus: cx.focus_handle().tab_stop(true),
             text: String::new(),
             revision: 0,
@@ -619,8 +626,48 @@ impl TextInput {
         cx.notify();
     }
 
-    fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(pasted) = cx.read_from_clipboard().and_then(|item| item.text()) {
+    pub(crate) fn with_images(mut self) -> Self {
+        self.accepts_images = true;
+        self
+    }
+
+    pub(crate) fn insert_marker(&mut self, name: &str, cx: &mut Context<Self>) {
+        self.insert(self.selection.clone(), &format!("<{name}>"));
+        cx.emit(InputEvent::Changed);
+        cx.notify();
+    }
+
+    pub(crate) fn remove_marker(&mut self, name: &str, cx: &mut Context<Self>) {
+        let marker = format!("<{name}>");
+        let Some(at) = self.text.find(&marker) else {
+            return;
+        };
+        let adjust = |n: usize| n.min(at) + n.saturating_sub(at + marker.len());
+        let old = self.selection.clone();
+        self.insert(at..at + marker.len(), "");
+        self.selection = adjust(old.start)..adjust(old.end);
+        self.marked = None;
+        cx.emit(InputEvent::Changed);
+        cx.notify();
+    }
+
+    fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
+        self.paste_menu = None;
+        window.focus(&self.focus, cx);
+        cx.notify();
+        let Some(item) = cx.read_from_clipboard() else {
+            return;
+        };
+        if self.accepts_images
+            && let Some(image) = item.entries().iter().find_map(|entry| match entry {
+                gpui::ClipboardEntry::Image(image) => Some(image.clone()),
+                _ => None,
+            })
+        {
+            cx.emit(PastedImage(image));
+            return;
+        }
+        if let Some(pasted) = item.text() {
             let pasted = if self.multiline {
                 pasted
             } else {
@@ -915,6 +962,15 @@ impl Render for TextInput {
             .on_action(|_: &NextControl, window, cx| window.focus_next(cx))
             .on_action(|_: &PreviousControl, window, cx| window.focus_prev(cx))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    window.focus(&this.focus, cx);
+                    this.paste_menu = Some(event.position);
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
             .on_mouse_down_out(cx.listener(|this, _, window, cx| {
                 this.selecting = false;
                 if this.focus.is_focused(window) {
@@ -934,6 +990,33 @@ impl Render for TextInput {
         div()
             .w_full()
             .child(editor)
+            .when_some(self.paste_menu, |d, point| {
+                d.child(
+                    gpui::deferred(
+                        gpui::anchored()
+                            .position(point)
+                            .snap_to_window_with_margin(px(6.))
+                            .child(
+                                crate::widgets::button("paste-menu", "Paste")
+                                    .debug_selector(|| "paste-menu".into())
+                                    .occlude()
+                                    .bg(theme::raised())
+                                    .border_1()
+                                    .border_color(theme::line())
+                                    .px(px(18.))
+                                    .py(px(6.))
+                                    .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                                        this.paste_menu = None;
+                                        cx.notify();
+                                    }))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.paste(&Paste, window, cx)
+                                    })),
+                            ),
+                    )
+                    .with_priority(5),
+                )
+            })
             .when(!focused && self.is_composing(), |d| {
                 d.child(
                     crate::widgets::reachable(crate::widgets::button(

@@ -450,6 +450,7 @@ pub enum What {
         body: String,
     },
     Comment {
+        attachments: Vec<AttachedFile>,
         queued_for: Vec<String>,
         body: String,
         answers: Option<String>,
@@ -495,6 +496,7 @@ impl What {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
+    pub transitions: Vec<String>,
     pub at: Timestamp,
     pub who: Who,
     pub what: What,
@@ -537,6 +539,7 @@ impl Thread {
                 let id = *id;
                 let t = p.task(id)?;
                 entries.push(Entry {
+                    transitions: Vec::new(),
                     at: t.opened,
                     who: who(p, t.task.raised_by),
                     what: What::Asked {
@@ -577,6 +580,12 @@ impl Thread {
                 _ => None,
             })
             .collect();
+        let linked: HashSet<_> = said
+            .iter()
+            .filter_map(|e| e.comment())
+            .flat_map(|c| c.evidence.iter())
+            .filter_map(|id| p.evidence(*id)?.item.file)
+            .collect();
         let mut evidence_by_file: HashMap<FileId, AttachedEvidence> = HashMap::new();
         for e in said {
             if let Said::EvidenceItem { evidence, .. } = &e.said
@@ -587,11 +596,31 @@ impl Thread {
                 evidence_by_file.entry(fid).or_insert(attached);
             }
         }
+        let mut transitions = match &on {
+            Target::Task(id) => p.task(*id)?.transitions.iter(),
+            Target::File(_) => [].iter(),
+        }
+        .peekable();
+        let mut changes = |entries: &mut Vec<Entry>, before: Option<x100_core::event::Seq>| {
+            while let Some((_, from, to)) =
+                transitions.next_if(|(seq, _, _)| before.is_none_or(|at| *seq < at))
+            {
+                if let Some(last) = entries.last_mut() {
+                    last.transitions
+                        .push(format!("Status: {} → {}", from.label(), to.label()));
+                }
+            }
+        };
         for e in said {
+            changes(&mut entries, Some(e.seq));
             let (who_, what) = match &e.said {
                 Said::Comment(c) => (
                     who(p, c.by),
                     What::Comment {
+                        attachments: c.attachments.iter().filter(|fid|!c.evidence.iter().any(|id|p.evidence(*id).is_some_and(|ev|ev.item.file==Some(**fid)))).filter_map(|fid|{
+                            let f=&p.file(*fid)?.file;
+                            Some(AttachedFile{id:*fid,name:f.name.clone(),media_type:f.media_type.clone()})
+                        }).collect(),
                         queued_for: queued.remove(&c.id).unwrap_or_default(),
                         body: c.body.clone(),
                         answers: c.in_reply_to.and_then(|r| {
@@ -615,6 +644,7 @@ impl Thread {
                             .collect(),
                     },
                 ),
+                Said::Evidence { file, .. } if linked.contains(file)=>continue,
                 Said::Evidence { file, by } => {
                     let Some(f) = p.file(*file) else { continue };
                     (
@@ -643,7 +673,8 @@ impl Thread {
                     (
                         who(p, *by),
                         What::Comment {
-                            queued_for: Vec::new(),
+                            attachments:Vec::new(),
+                        queued_for: Vec::new(),
                             body: String::new(),
                             answers: None,
                             line: None,
@@ -651,6 +682,7 @@ impl Thread {
                         },
                     )
                 }
+                Said::Report { by, report } if entries.last().is_some_and(|e|matches!(e.who,Who::Agent{id,..} if id==*by) && matches!(&e.what,What::Comment{body,..} if body.trim()==report.summary.trim()) && e.transitions.is_empty()) => continue,
                 Said::Report { by, report } => (
                     who(p, Party::Agent(*by)),
                     What::Report {
@@ -688,11 +720,13 @@ impl Thread {
                 ),
             };
             entries.push(Entry {
+                transitions: Vec::new(),
                 at: e.at,
                 who: who_,
                 what,
             });
         }
+        changes(&mut entries, None);
         let merge = match &on {
             Target::Task(id) => crate::review::waits(p, *id),
             Target::File(_) => None,

@@ -189,9 +189,13 @@ pub(crate) fn send_chat(
                 "the reply belongs to another conversation".into(),
             ));
         }
-        let thread = match target.or(reply).unwrap_or_default() {
+        let destination = target.or(reply).unwrap_or_default();
+        if s.removed_conversation(destination) {
+            return refused(Refused::NotFound("this conversation was removed".into()));
+        }
+        let thread = match destination {
             ChatTarget::Primary => None,
-            ChatTarget::New if s.conversations().is_empty() => {
+            ChatTarget::New if s.conversation_root(ChatTarget::Primary).is_none() => {
                 return refused(Refused::Rejected(
                     "Send the first message before starting another conversation.".into(),
                 ));
@@ -275,6 +279,106 @@ pub(crate) fn revoke_access(ctx: &ProjectCtx, path: &std::path::Path) -> Result<
             path: path.to_owned(),
         };
         (vec![(Actor::Builder, event)], Ok(()))
+    })?
+}
+
+pub(crate) fn edit_conversation(
+    ctx: &ProjectCtx,
+    target: x100_core::message::ChatTarget,
+    edit: x100_core::message::ConversationEdit,
+) -> Result<x100_core::message::ChatTarget, Refused> {
+    use x100_core::message::{ChatTarget, ConversationEdit};
+    ctx.commit(|s, clock| {
+        let Some(mut root) = s
+            .conversation_root(target)
+            .filter(|_| !s.removed_conversation(target))
+        else {
+            return refused(Refused::NotFound("No such conversation".into()));
+        };
+        let mut edit = edit.clone();
+        let mut events = Vec::new();
+        let mut result = target;
+        match &mut edit {
+            ConversationEdit::Rename(title) => {
+                *title = title.trim().to_owned();
+                if title.is_empty()
+                    || title.chars().count() > 120
+                    || title.contains(char::is_control)
+                    || title.contains(['\u{2028}', '\u{2029}'])
+                {
+                    return refused(Refused::Rejected(
+                        "Use a single line of 1 to 120 characters.".into(),
+                    ));
+                }
+            }
+            ConversationEdit::Remove => {
+                if s.messages().any(|m| {
+                    m.message.is_builder_question()
+                        && m.reply.is_none()
+                        && s.message_target(m.message.id) == target
+                }) {
+                    return refused(Refused::WrongState(
+                        "Answer the open question before removing this thread.".into(),
+                    ));
+                }
+            }
+            ConversationEdit::Fork(point) => {
+                let known = if point.key.starts_with("message:") || point.key.starts_with("report:")
+                {
+                    point.narration.is_none()
+                        && s.chat().iter().any(|entry| {
+                            if entry.seq != point.through {
+                                return false;
+                            }
+                            let (key, origin) = match entry.item {
+                                x100_core::fold::ChatItem::Message(id) => {
+                                    (format!("message:{id}"), s.message_target(id))
+                                }
+                                x100_core::fold::ChatItem::Report { task, .. } => {
+                                    (format!("report:{}", entry.seq.0), s.task_target(task))
+                                }
+                            };
+                            key == point.key && s.conversation_contains(target, origin, entry.seq)
+                        })
+                } else {
+                    point
+                        .narration
+                        .as_ref()
+                        .is_some_and(|text| !text.trim().is_empty())
+                };
+                if !known
+                    || point.source != target
+                    || point.key.is_empty()
+                    || point.key.len() > 1024
+                    || Some(point.through) > s.seq()
+                    || point
+                        .narration
+                        .as_ref()
+                        .is_some_and(|t| t.len() > 128 * 1024)
+                {
+                    return refused(Refused::Rejected(
+                        "Choose an existing message to fork from.".into(),
+                    ));
+                }
+                let title = s
+                    .conversations()
+                    .into_iter()
+                    .find(|c| c.target == target)
+                    .expect("visible conversation")
+                    .title;
+                root = new_id(clock, MessageId::new);
+                result = ChatTarget::Thread(root);
+                let mut opening =
+                    Message::new(root, Route::DaemonToBuilder, format!("Fork of {title}"));
+                opening.thread = Some(root);
+                events.push((Actor::Builder, ProjectEvent::MessageSent(opening)));
+            }
+        }
+        events.push((
+            Actor::Builder,
+            ProjectEvent::ConversationEdited { root, edit },
+        ));
+        (events, Ok(result))
     })?
 }
 

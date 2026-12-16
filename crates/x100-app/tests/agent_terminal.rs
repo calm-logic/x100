@@ -371,7 +371,7 @@ fn what_is_opened_in_one_runs_thread_stays_closed_in_another() {
     let thought = |p: &Pane| {
         p.texts()
             .iter()
-            .position(|(k, t)| k == "work" && t == "Thought once")
+            .position(|(k, t)| k == "work" && t == "Thought")
     };
     let mut p = open(&mut cx, &w, run2);
     p.until("run 2 has its thinking group", |p| {
@@ -424,7 +424,7 @@ fn a_runs_events_between_messages_are_one_collapsed_fold_that_opens_on_a_click()
     let f = fold(&p).unwrap();
     let (_, summary) = p.texts()[f].clone();
     assert!(
-        summary.to_lowercase().contains("an input") && summary.contains("thought once"),
+        summary.to_lowercase().contains("an input") && summary.contains("thought"),
         "{summary}"
     );
     assert!(
@@ -434,11 +434,9 @@ fn a_runs_events_between_messages_are_one_collapsed_fold_that_opens_on_a_click()
     );
     click(&mut p.vcx, leak(format!("fold-{f}")));
     p.until("the fold opens on its rows", |p| {
-        p.texts()
-            .iter()
-            .any(|(k, t)| k == "work" && t == "Thought once")
+        p.texts().iter().any(|(k, t)| k == "work" && t == "Thought")
     });
-    let work = p.place("work", "Thought once");
+    let work = p.place("work", "Thought");
     click(&mut p.vcx, leak(format!("work-{work}")));
     p.until("a row inside the fold still opens", |p| {
         p.pane.read_with(&p.vcx, |t, cx| t.items_shown(cx))[work].open == ["thinking: Weighing A"]
@@ -586,8 +584,8 @@ fn a_runs_start_stays_one_line_inside_a_narrow_thread_at_200_percent() {
             "at {zoom}: {line:?} is one line, as {full:?}"
         );
         assert!(
-            line.right() < head.right() && head.right() <= block.right(),
-            "at {zoom}: the arrow keeps its place after the cut words"
+            line.right() == head.right() && head.right() <= block.right(),
+            "at {zoom}: the text uses the full row with no space reserved for an arrow"
         );
     }
 
@@ -959,6 +957,17 @@ fn each_native_subagent_in_the_lead_chat_opens_in_a_tab_named_by_its_work() {
     let first = leak(format!("open-subagent-{}", children[0]));
     assert!(bounds(&mut app.vcx, first).is_none());
     click(&mut app.vcx, "subagents-more");
+    let popup = bounds(&mut app.vcx, "subagents-menu").unwrap();
+    let target = bounds(&mut app.vcx, first).unwrap();
+    if !popup.contains(&target.center()) {
+        app.vcx.simulate_event(gpui::ScrollEvent {
+            position: popup.center(),
+            delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), -popup.size.height)),
+            ..Default::default()
+        });
+        app.vcx.run_until_parked();
+    }
+    assert!(popup.contains(&bounds(&mut app.vcx, first).unwrap().center()));
     click(&mut app.vcx, first);
     assert_eq!(app.shown(), Some(tabs::Item::Run(children[0].clone())));
     app.until_run_says(called[0].2);

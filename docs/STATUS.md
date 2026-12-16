@@ -5,6 +5,18 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Threads, activity and task posts (2026-12-16).** Right-click a project or thread to manage it.
+  Fork beside Copy starts a conversation at that message. Thread titles, active subagents and
+  the current command appear in the desktop. Tasks opens with all statuses and offers Kanban.
+  Pasted images stay with their draft. A task comment can carry files, evidence and a report.
+  An agent can end its turn while it awaits a reply. The recorder accepts a viewport as the
+  first step. A task failure shows its full reason, and queued chats show why they are waiting.
+  On Linux under WSL2 the locked workspace build, formatting and Clippy with warnings denied
+  passed. In Xvfb, a sample wait showed its fields, progress and deadline without JSON. The
+  X11 cursor changed from a text cursor to a hand over both the icon and label, and clicking
+  the icon opened the correct task. This check used a temporary DMZ cursor theme. The base
+  virtual display had no cursor theme. Windows and macOS are unverified for this change.
+
 - **Desktop menus and tab history (2026-12-16).** Clicking the same Tasks header, view button,
   filter icon or filter pill again dismisses its menu. Closing the active tab returns to the most
   recently used open tab. Each project saves that history separately from the visible tab order.

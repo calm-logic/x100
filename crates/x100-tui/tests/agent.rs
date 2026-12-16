@@ -109,7 +109,7 @@ fn an_agent_three_levels_down_shows_its_thread_as_it_arrives() {
         if seen.last().map(String::as_str) != Some(s) {
             seen.push(s.to_owned());
         }
-        turn_shown(s) && s.contains("Used ")
+        turn_shown(s) && s.contains("Ran ")
     });
     assert!(seen.len() > 1, "the thread arrived in one piece: {seen:#?}");
     let header = o.screen.tui.app.header(200);
@@ -121,7 +121,7 @@ fn an_agent_three_levels_down_shows_its_thread_as_it_arrives() {
     );
     in_order(
         &text,
-        &["Write the schema migrations", "↳ Input", "Used 2 tools"],
+        &["Write the schema migrations", "↳ Input", "Ran 2 commands"],
     );
     assert!(!text.contains("◆ x100 · tool report"), "{text}");
     assert!(!text.contains("Turn 1"), "{text}");
@@ -201,7 +201,7 @@ fn an_agent_that_runs_agents_opens_on_its_own_thread() {
         !text.contains("◆ x100 · tool delegate") && !text.contains("◆ x100 · tool comment"),
         "{text}"
     );
-    assert!(text.contains("›_ Used "), "{text}");
+    assert!(text.contains("›_ Ran "), "{text}");
     o.screen.press(KeyCode::Char('w'));
     let text = o.screen.text();
     assert!(

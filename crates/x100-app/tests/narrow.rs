@@ -613,7 +613,7 @@ fn a_220px_chat_keeps_send_the_model_list_and_the_questions_controls_in_reach() 
         click(&mut vcx, "composer-input");
         vcx.simulate_input("x");
         pump(&mut vcx);
-        for control in ["model-picker", "send", "composer-maximize", "send-apart"] {
+        for control in ["model-picker", "send", "composer-resize", "send-apart"] {
             inside(&mut vcx, "chat-panel", control);
         }
         let (model, send) = (drawn(&mut vcx, "model-picker"), drawn(&mut vcx, "send"));

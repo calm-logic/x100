@@ -45,7 +45,7 @@ impl ProviderGroup {
         }
     }
 
-    fn for_model(model: &ModelName, harness_kind: &HarnessKind) -> Self {
+    pub(crate) fn for_model(model: &ModelName, harness_kind: &HarnessKind) -> Self {
         let lower = model.0.to_ascii_lowercase();
         if lower.starts_with("claude-") {
             Self::ClaudeCode
@@ -495,7 +495,7 @@ pub(super) fn model_button(
         .when(!active, |d| d.hover(|s| s.bg(theme::hover())))
 }
 
-fn provider_icon(provider: &ProviderGroup, size: f32) -> AnyElement {
+pub(crate) fn provider_icon(provider: &ProviderGroup, size: f32) -> AnyElement {
     static CLAUDE: OnceLock<Arc<Image>> = OnceLock::new();
     static OPENAI: OnceLock<Arc<Image>> = OnceLock::new();
     static ANTIGRAVITY: OnceLock<Arc<Image>> = OnceLock::new();

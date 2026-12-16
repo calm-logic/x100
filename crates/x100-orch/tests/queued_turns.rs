@@ -211,7 +211,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "ran out" }
 steps = [
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Dev still builds it." } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = { failed = { reason = "The deadline expired." } }, summary = "Dev still builds it." } } },
   { text = "Dev is slow; I stopped waiting." },
 ]
 
@@ -255,6 +255,10 @@ steps = [
     .await;
     w.settle().await;
     let s = w.state();
+    assert_eq!(
+        s.task(brief).unwrap().state.report().unwrap().summary,
+        "Dev still builds it."
+    );
     assert!(
         !said(&s, "Dev is slow; I stopped waiting."),
         "its report has told the builder, and nothing reached it since"

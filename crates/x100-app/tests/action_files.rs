@@ -157,7 +157,7 @@ fn fold(vcx: &mut VisualTestContext, pane: &Entity<ThreadPane>) -> usize {
     let index = |vcx: &mut VisualTestContext| {
         vcx.read(|cx| {
             pane.read(cx).items_shown(cx).iter().rposition(|row| {
-                row.kind == "fold" && row.text.contains("files") && row.text.contains("failed")
+                row.kind == "fold" && row.text.contains("commands") && !row.text.contains("failed")
             })
         })
     };
@@ -210,7 +210,8 @@ fn collapsed_reads_wrap_in_lead_chat_and_open_the_file_and_image_views() {
                 .all(|s| bounds(vcx, s).is_some())
         },
     );
-    let summary = leak(format!("fold-failed-{i}"));
+    assert!(bounds(&mut o.vcx, leak(format!("fold-failed-{i}"))).is_none());
+    let summary = leak(format!("fold-{i}"));
     let wide_open = bounds(&mut o.vcx, wide).unwrap();
     let tall_open = bounds(&mut o.vcx, tall).unwrap();
     assert!(wide_open.top() >= bounds(&mut o.vcx, summary).unwrap().bottom());

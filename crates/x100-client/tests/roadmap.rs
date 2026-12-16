@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use x100_client::roadmap::{Folding, Roadmap, Row, Status, Thread, What, Who};
-use x100_client::task_view::{self, Column, Field, Value};
+use x100_client::task_view::{self, Field, Value};
 use x100_client::timeline::{self, Lane, Timeline};
 use x100_core::action::AskMeAbout;
 use x100_core::agent::Agent;
@@ -1047,7 +1047,7 @@ fn a_field_s_choices_toggle_the_shared_filter_and_its_column_clears_it() {
         vec![TaskStatus::Open, TaskStatus::InReview],
         "in the core's order"
     );
-    assert!(Column::Status.is_set(&filter) && !Column::Task.is_set(&filter));
+    assert!(Field::Status.is_set(&filter) && !Field::Level.is_set(&filter));
     assert_eq!(
         Field::Status.summary(&log.state, &filter, now),
         "Status: Open, In review"
@@ -1082,9 +1082,9 @@ fn a_field_s_choices_toggle_the_shared_filter_and_its_column_clears_it() {
     let roles = Field::Assignee.choices(&log.state, &filter, now);
     assert!(roles.iter().any(|c| c.label == "UI"));
     task_view::toggle(&mut filter, &Value::Assignee("UI".into()), now);
-    assert!(Column::Agents.is_set(&filter));
-    Column::Status.clear(&mut filter);
-    Column::Agents.clear(&mut filter);
+    assert!(Field::Assignee.is_set(&filter));
+    Field::Status.clear(&mut filter);
+    Field::Assignee.clear(&mut filter);
     assert!(filter.is_empty());
 }
 
@@ -1109,16 +1109,16 @@ fn an_opened_choice_stays_chosen_as_time_passes_and_turns_off_again() {
 }
 
 #[test]
-fn every_field_belongs_to_one_column() {
-    for f in Field::EVERY {
-        assert!(
-            Column::EVERY
-                .iter()
-                .filter(|c| c.fields().contains(&f))
-                .count()
-                == 1
+fn every_filter_has_a_distinct_key_and_label() {
+    let fields = Field::EVERY;
+    for names in [fields.map(Field::key), fields.map(Field::label)] {
+        assert_eq!(
+            names
+                .into_iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len(),
+            fields.len()
         );
-        assert!(f.column().fields().contains(&f));
     }
 }
 

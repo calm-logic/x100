@@ -175,6 +175,10 @@ impl Shell {
     pub fn new(session: Entity<Session>, cx: &mut Context<Self>) -> Self {
         let sidebar = cx.new(|cx| Sidebar::new(session.clone(), cx));
         let project_opened = cx.subscribe(&sidebar, |this, _, event: &ProjectOpened, cx| {
+            if let Some(run) = &event.1 {
+                this.follow(event.0, Open::Run(run.clone()), cx);
+                return;
+            }
             if Some(event.0) == this.session.read(cx).selected() {
                 this.pane = Pane::Lead;
                 this.focus_project = Some(event.0);
@@ -482,7 +486,7 @@ impl Shell {
             .children(
                 [
                     (Pane::Projects, "pane-projects", "Projects", true),
-                    (Pane::Lead, "pane-lead", "Lead", selected),
+                    (Pane::Lead, "pane-lead", "Chat", selected),
                     (
                         Pane::Main,
                         "pane-tabs",
@@ -494,7 +498,15 @@ impl Shell {
                 .zip(&self.pane_controls)
                 .filter(|((_, _, _, visible), _)| *visible)
                 .map(|((target, id, text, _), focus)| {
-                    widgets::segment(id, text, target == pane)
+                    let text = self
+                        .selected
+                        .filter(|_| target == Pane::Lead)
+                        .map(|id| self.session.read(cx).thread_title(id))
+                        .unwrap_or_else(|| text.into());
+                    widgets::segment(id, text.clone(), target == pane)
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_ellipsis()
                         .debug_selector(move || id.into())
                         .role(Role::Button)
                         .aria_label(text)

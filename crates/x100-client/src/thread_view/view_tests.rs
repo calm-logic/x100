@@ -129,7 +129,7 @@ fn tool_thinking_outcome_tool_thinking_is_one_group_and_the_failed_call_keeps_it
         rows(&shown),
         [
             "message: Starting.",
-            "group: Ran 1 command, used 1 tool and thought 2 times \u{b7} 1 failed",
+            "group: Ran 2 commands",
             "message: Done.",
         ]
     );
@@ -164,10 +164,7 @@ fn same_name_calls_with_a_late_failure_keep_their_outcomes_unassigned_and_shown_
     t.action(2, "tool", "comment", vec![failed("the task is closed")])
         .result("b", "posted", false);
     let shown = t.shown();
-    assert_eq!(
-        rows(&shown),
-        ["group: Used 2 tools and took 2 x100 actions \u{b7} 1 failed"]
-    );
+    assert_eq!(rows(&shown), ["group: Ran 4 commands"]);
     let group = groups(&shown)[0];
     assert!(
         group.parts.iter().all(|p| !matches!(
@@ -215,7 +212,7 @@ fn a_proposal_and_its_outcome_on_different_pages_attach_to_the_one_call_that_mat
         &group.parts[1],
         Part::Call { outcome: Some(a), .. } if outcome_line(a) == "x100 carried out"
     ));
-    assert_eq!(group.summary(), "Ran 1 command and used 1 tool");
+    assert_eq!(group.summary(), "Ran 2 commands");
 }
 
 #[test]
@@ -227,13 +224,13 @@ fn a_hold_and_then_its_denial_stay_outside_the_group_as_they_arrive() {
         "task",
         vec![Step::Proposed],
     );
-    assert_eq!(rows(&t.shown()), ["group: Ran 1 command and used 1 tool"]);
+    assert_eq!(rows(&t.shown()), ["group: Ran 2 commands"]);
 
     t.action(3, "tool", "task", vec![Step::Held]);
     assert_eq!(
         rows(&t.shown()),
         [
-            "group: Ran 1 command and used 1 tool",
+            "group: Ran 2 commands",
             "action: x100 · tool task · held for you",
         ]
     );
@@ -244,7 +241,7 @@ fn a_hold_and_then_its_denial_stay_outside_the_group_as_they_arrive() {
     assert_eq!(
         rows(&t.shown()),
         [
-            "group: Ran 1 command and used 1 tool \u{b7} 1 failed",
+            "group: Ran 2 commands",
             "action: x100 · tool task · denied",
             "group: Ran 1 command",
         ]

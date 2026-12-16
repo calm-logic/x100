@@ -188,6 +188,8 @@ pub struct Session {
     client: Client,
     selected: Option<ProjectId>,
     conversations: HashMap<ProjectId, ChatTarget>,
+    pub(crate) native: HashMap<ProjectId, Vec<x100_core::thread::ThreadInfo>>,
+    pub(crate) jump: Option<(ProjectId, ChatTarget, String)>,
     pub(crate) choosing_project: bool,
     link: Link,
     previews: HashMap<FileId, Preview>,
@@ -276,6 +278,7 @@ impl Session {
         }
         self.link = Link::Up;
         self.learn_file_names();
+        self.reconcile_conversations(None);
         self.select_first();
         self.update_open();
         true
@@ -330,6 +333,8 @@ impl Session {
             client,
             selected: None,
             conversations: HashMap::new(),
+            native: HashMap::new(),
+            jump: None,
             choosing_project: true,
             link,
             previews: HashMap::new(),
@@ -383,6 +388,31 @@ impl Session {
             .unwrap_or_default()
     }
 
+    pub(crate) fn jump_to(
+        &mut self,
+        project: ProjectId,
+        target: ChatTarget,
+        key: String,
+        cx: &mut Context<Self>,
+    ) {
+        if self.select_conversation(project, target, cx) {
+            self.jump = Some((project, target, key));
+            cx.emit(SessionEvent::FocusLead(project));
+        }
+    }
+
+    pub(crate) fn thread_title(&self, project: ProjectId) -> String {
+        let target = self.conversation(project);
+        self.project(project, |p, _| {
+            p.conversations()
+                .into_iter()
+                .find(|c| c.target == target)
+                .map(|c| c.title)
+        })
+        .flatten()
+        .unwrap_or_else(|| "New thread".into())
+    }
+
     pub fn select(&mut self, project: ProjectId, cx: &mut Context<Self>) {
         self.turn_to(project, self.conversation(project), cx);
     }
@@ -397,7 +427,7 @@ impl Session {
             .project(project, |p, _| {
                 let begun = p.conversations();
                 match target {
-                    ChatTarget::New => !begun.is_empty(),
+                    ChatTarget::New => p.conversation_root(ChatTarget::Primary).is_some(),
                     ChatTarget::Primary | ChatTarget::Thread(_) => {
                         begun.iter().any(|c| c.target == target)
                     }
@@ -423,8 +453,14 @@ impl Session {
         }
     }
 
-    fn turn_to(&mut self, project: ProjectId, target: ChatTarget, cx: &mut Context<Self>) {
+    pub(crate) fn turn_to(
+        &mut self,
+        project: ProjectId,
+        target: ChatTarget,
+        cx: &mut Context<Self>,
+    ) {
         self.revealing = None;
+        self.jump = None;
         let moved = self.conversation(project) != target;
         self.conversations.insert(project, target);
         if moved || self.choosing_project || self.selected != Some(project) || self.settings_open {
@@ -533,6 +569,17 @@ impl Session {
                 selection_changed = true;
             }
         }
+        let previous = self.selected.map(|id| self.conversation(id));
+        match &change {
+            Change::Reset if !first_snapshot => self.reconcile_conversations(None),
+            Change::Project {
+                project, changes, ..
+            } if changes.parts.contains(&ProjectPart::Chat) => {
+                self.reconcile_conversations(Some(*project))
+            }
+            _ => {}
+        }
+        selection_changed |= previous != self.selected.map(|id| self.conversation(id));
         cx.emit(SessionEvent::Changed(change));
         if moved != Moved::Nowhere {
             cx.emit(SessionEvent::FilesMoved(moved));
@@ -622,6 +669,25 @@ impl Session {
         self.client.with_state(|s| {
             for p in s.projects.values() {
                 names.extend(p.files().map(|f| (f.file.id, f.file.name.clone())));
+            }
+        });
+    }
+
+    fn reconcile_conversations(&mut self, changed: Option<ProjectId>) {
+        let choices = &mut self.conversations;
+        self.client.with_state(|s| {
+            for (&id, p) in &s.projects {
+                if changed.is_some_and(|c| c != id) {
+                    continue;
+                }
+                let current = choices.get(&id).copied().unwrap_or_default();
+                if p.removed_conversation(current) {
+                    let next = p
+                        .conversations()
+                        .first()
+                        .map_or(ChatTarget::New, |c| c.target);
+                    choices.insert(id, next);
+                }
             }
         });
     }
