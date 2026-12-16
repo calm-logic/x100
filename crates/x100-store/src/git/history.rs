@@ -40,7 +40,9 @@ impl Git {
             .map(|field| String::from_utf8_lossy(field).into_owned())
             .collect();
         Ok(fields
-            .chunks_exact(5)
+            .as_chunks::<5>()
+            .0
+            .iter()
             .map(|f| CommitSummary {
                 commit: CommitId(f[0].clone()),
                 parents: f[1]

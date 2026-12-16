@@ -76,7 +76,7 @@ fn main() -> ExitCode {
         cx.set_reduce_motion(true);
         cx.spawn(async move |cx| {
             if let Ok(reduce_motion) = setting.await {
-                let _ = cx.update(|cx| cx.set_reduce_motion(reduce_motion));
+                cx.update(|cx| cx.set_reduce_motion(reduce_motion));
             }
         })
         .detach();
