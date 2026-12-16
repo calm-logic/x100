@@ -369,3 +369,43 @@ fn the_chat_skips_private_run_text_through_a_reflections_end_and_resumes_after_r
         ["Before", "After", "Continuing"]
     );
 }
+
+#[test]
+fn an_older_conversation_keeps_its_messages_when_only_a_newer_run_is_loaded() {
+    use x100_core::event::ProjectEvent;
+    use x100_core::id::MessageId;
+    use x100_core::inbox::InboxItem;
+    use x100_core::message::{ChatTarget, Message, Route};
+    use x100_core::party::Actor;
+    use x100_core::testing::{LogBuilder, fernleaf};
+    let (_, lead, at, original) = first_message();
+    let f = fernleaf();
+    let mut b = LogBuilder::after(f.log);
+    let lease = b
+        .state()
+        .live_leases()
+        .find(|d| d.run.agent == f.lead)
+        .unwrap()
+        .lease;
+    b.turn(lease, 1000, |_| {});
+    let root = b.id(MessageId::new);
+    let mut message = Message::new(root, Route::BuilderToLead, "Second topic");
+    message.thread = Some(root);
+    b.push(Actor::Builder, ProjectEvent::MessageSent(message));
+    b.deliver(f.lead, InboxItem::Message { message: root });
+    b.turn(lease, 1000, |_| {});
+    let latest = b.state().seq().unwrap();
+    assert!(latest > ASKED);
+    let view = |target| {
+        order(&interleave_conversation(
+            vec![said(latest, at, "Other work")],
+            &lead,
+            b.state(),
+            true,
+            target,
+        ))
+    };
+    assert_eq!(view(ChatTarget::Primary), [original]);
+    assert_eq!(view(ChatTarget::Thread(root)), ["Other work"]);
+    assert!(view(ChatTarget::New).is_empty());
+}

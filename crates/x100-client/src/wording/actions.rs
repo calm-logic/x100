@@ -200,6 +200,7 @@ pub fn request_details(n: &Names, r: &Request) -> Vec<String> {
     };
     let mut lines = Vec::new();
     match call {
+        ToolCall::StartThread { body, .. } => lines.extend(body.lines().map(str::to_owned)),
         ToolCall::Delegate {
             name, task, effort, ..
         } => {

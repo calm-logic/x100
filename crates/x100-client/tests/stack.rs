@@ -467,3 +467,43 @@ fn a_long_line_beside_a_short_one_cannot_empty_either_end() {
     assert!(clipped.last().unwrap().ends_with("last"), "{clipped:?}");
     assert!(clipped.iter().any(|l| l.contains("not shown")));
 }
+
+#[test]
+fn a_held_conversation_shows_the_title_and_opening_note_in_every_chat() {
+    use x100_core::message::ChatTarget;
+    use x100_core::tool::ToolCall;
+    let f = fernleaf();
+    let daemon = DaemonState::fold(&daemon_log(x100_core::testing::START)).unwrap();
+    let mut b = LogBuilder::after(f.log);
+    let lease = b
+        .state()
+        .live_leases()
+        .find(|d| d.run.agent == f.lead)
+        .unwrap()
+        .lease;
+    let call = ToolCall::StartThread {
+        title: "Launch timing".into(),
+        body: "The venue moved.\nCan we meet earlier?".into(),
+    };
+    let action = b.held(
+        f.lead,
+        Request::Tool { lease, call },
+        ActionKind::Other,
+        ClassifiedBy::Rules,
+        "Start a conversation",
+    );
+    for target in [ChatTarget::Primary, ChatTarget::New] {
+        let items = stack::items_in(b.state(), &daemon, target);
+        let approval = items
+            .iter()
+            .find(|i| i.key == Key::Action(action))
+            .unwrap()
+            .approval()
+            .unwrap();
+        assert!(approval.what.contains("Launch timing"));
+        assert_eq!(
+            approval.details,
+            ["The venue moved.", "Can we meet earlier?"]
+        );
+    }
+}

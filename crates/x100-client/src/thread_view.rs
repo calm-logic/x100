@@ -253,7 +253,8 @@ pub fn interleave_conversation(
     target: x100_core::message::ChatTarget,
 ) -> Vec<Shown> {
     use x100_core::message::ChatTarget;
-    let mut rows = interleave_lead_chat(run_rows, lead, project, older_unread);
+    let defer_older_posts = older_unread && !project.has_multiple_conversations();
+    let mut rows = interleave_lead_chat(run_rows, lead, project, defer_older_posts);
     rows.retain(|row| {
         if row.item.is_open_need() {
             return true;
