@@ -22,6 +22,13 @@ impl App {
         let Some(ui) = self.project_ui() else {
             return Vec::new();
         };
+        if ui.tab == Tab::Chat {
+            return self.client.with_state(|s| {
+                s.projects.get(&ui.id).map_or_else(Vec::new, |p| {
+                    vec![views::chat::header(p, self.conversation(), width)]
+                })
+            });
+        }
         let Some(run) = ui.run() else {
             return Vec::new();
         };
@@ -55,7 +62,7 @@ impl App {
                 return views::file::page(&c, file);
             }
             match ui.tab {
-                Tab::Chat => views::chat::page(&c, ui.lead_thread.as_ref()),
+                Tab::Chat => views::chat::page(&c, ui.lead_thread.as_ref(), self.conversation()),
                 Tab::Agents => match ui.run() {
                     None if ui.leases => views::agents::leases(&c),
                     None => views::agents::page(

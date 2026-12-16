@@ -1,7 +1,10 @@
+use std::collections::HashMap;
+
 use x100_client::ClientError;
 use x100_core::file::FileRef;
 use x100_core::fold::ProjectState;
 use x100_core::id::{MessageId, ProjectId};
+use x100_core::message::ChatTarget;
 use x100_core::time::Timestamp;
 
 use crate::app::{App, Tab, Then};
@@ -71,6 +74,12 @@ impl Draft {
     }
 }
 
+#[derive(Default)]
+pub(crate) struct ProjectDrafts {
+    selected: ChatTarget,
+    conversations: HashMap<ChatTarget, Drafts>,
+}
+
 #[derive(Debug, Default)]
 pub struct Drafts {
     pub open: Draft,
@@ -88,10 +97,23 @@ impl Drafts {
         }
     }
 
-    fn with_token(&mut self, token: u64) -> Option<&mut Draft> {
-        std::iter::once(&mut self.open)
+    fn finish_upload(&mut self, token: u64, file: &mut Option<FileRef>, now: Timestamp) -> bool {
+        let open = self.open.token == Some(token);
+        let Some(draft) = std::iter::once(&mut self.open)
             .chain(&mut self.waiting)
             .find(|d| d.token == Some(token))
+        else {
+            return false;
+        };
+        if open && file.is_none() {
+            self.hold_send = Some(now);
+        }
+        draft.edit(To::Lead, |d| {
+            d.uploading = d.uploading.saturating_sub(1);
+            d.files.extend(file.take());
+        });
+        self.bring_back(now);
+        true
     }
 }
 
@@ -116,13 +138,60 @@ pub(crate) fn title(p: Option<&ProjectState>, to: To, waiting: usize, width: usi
 }
 
 impl App {
+    pub(crate) fn conversation(&self) -> ChatTarget {
+        self.project_ui()
+            .and_then(|ui| self.drafts.get(&ui.id))
+            .map_or(ChatTarget::Primary, |d| d.selected)
+    }
+
+    pub(crate) fn switch_conversation(&mut self, new: bool) {
+        let Some(project) = self.project_ui().map(|ui| ui.id) else {
+            return;
+        };
+        let Some(p) = self.client.project(project) else {
+            return;
+        };
+        let conversations = p.conversations();
+        if conversations.is_empty() {
+            return self.info("Send the first message before starting another conversation");
+        }
+        let current = self.conversation();
+        if current == ChatTarget::New && self.drafts().is_some_and(|d| d.sending > 0) {
+            return self.info("Starting the new conversation");
+        }
+        let next = if new {
+            ChatTarget::New
+        } else {
+            conversations
+                .iter()
+                .position(|c| c.target == current)
+                .and_then(|i| conversations.get(i + 1))
+                .map_or(ChatTarget::Primary, |c| c.target)
+        };
+        if current == next {
+            return self.info("Ctrl-N starts another conversation");
+        }
+        self.drafts.entry(project).or_default().selected = next;
+        if let Some(ui) = self.project_ui_mut() {
+            ui.stack = Default::default();
+            ui.off.remove(&Tab::Chat);
+            ui.sel.remove(&Tab::Chat);
+            ui.held.remove(&Tab::Chat);
+            ui.anchored = None;
+            ui.restoring = None;
+        }
+        self.reopen_drafts();
+    }
+
     pub fn drafts(&self) -> Option<&Drafts> {
-        self.drafts.get(&self.project_ui()?.id)
+        let drafts = self.drafts.get(&self.project_ui()?.id)?;
+        drafts.conversations.get(&drafts.selected)
     }
 
     pub fn drafts_mut(&mut self) -> Option<&mut Drafts> {
         let project = self.project_ui()?.id;
-        Some(self.drafts.entry(project).or_default())
+        let drafts = self.drafts.entry(project).or_default();
+        Some(drafts.conversations.entry(drafts.selected).or_default())
     }
 
     fn on_screen(&self) -> To {
@@ -192,6 +261,10 @@ impl App {
         };
         let to = self.addressee().question();
         let Some(drafts) = self.drafts() else { return };
+        let target = self.conversation();
+        if target == ChatTarget::New && drafts.sending > 0 {
+            return self.info("Starting the new conversation");
+        }
         let draft = &drafts.open;
         if draft.uploading > 0 {
             return self.fail("A file is still uploading: send when it is attached");
@@ -204,6 +277,9 @@ impl App {
             return;
         }
         let answer = match self.client.project(project) {
+            Some(p) if to.is_some_and(|id| p.message_target(id) != target) => {
+                Err("The question is in another conversation. Your draft is kept.".into())
+            }
             Some(p) => {
                 x100_client::questions::terminal_answer(&p, to, text, !draft.files.is_empty())
             }
@@ -224,11 +300,14 @@ impl App {
         let files = draft.files.iter().map(|f| f.id).collect();
         let (client, tx) = (self.client.clone(), self.tx.clone());
         self.handle.spawn(async move {
-            let result = client.send_chat(project, body, files, reply).await;
+            let result = client
+                .send_chat_in(project, body, files, reply, None, target)
+                .await;
             let _ = tx.send(Msg::Sent {
                 project,
+                target,
                 draft: Box::new(draft),
-                result: result.map(drop),
+                result,
             });
         });
     }
@@ -236,18 +315,33 @@ impl App {
     pub(crate) fn sent(
         &mut self,
         project: ProjectId,
+        target: ChatTarget,
         draft: Draft,
-        result: Result<(), ClientError>,
+        result: Result<MessageId, ClientError>,
     ) {
         let now = self.clock.now();
-        let drafts = self.drafts.entry(project).or_default();
+        let project_drafts = self.drafts.entry(project).or_default();
+        let target = match (target, &result) {
+            (ChatTarget::New, Ok(id)) => {
+                let conversation = ChatTarget::Thread(*id);
+                let drafts = project_drafts
+                    .conversations
+                    .remove(&target)
+                    .unwrap_or_default();
+                project_drafts.conversations.insert(conversation, drafts);
+                project_drafts.selected = conversation;
+                conversation
+            }
+            _ => target,
+        };
+        let drafts = project_drafts.conversations.entry(target).or_default();
         drafts.sending = drafts.sending.saturating_sub(1);
         if result.is_err() {
             drafts.waiting.push(draft);
         }
         drafts.bring_back(now);
         match result {
-            Ok(()) => {}
+            Ok(_) => {}
             Err(e) if e.refused() => self.fail(format!("Not sent: {e}")),
             Err(e) => self.fail(format!(
                 "It may not have been sent: {e}. Read the chat before you send it again"
@@ -263,7 +357,9 @@ impl App {
     }
 
     pub(crate) fn upload(&mut self, project: ProjectId, to: To, token: u64, path: &str) {
-        let drafts = self.drafts.entry(project).or_default();
+        let Some(drafts) = self.drafts_mut() else {
+            return;
+        };
         if drafts.open.token != Some(token) {
             let chosen_in = Draft {
                 token: Some(token),
@@ -304,30 +400,23 @@ impl App {
         result: Result<FileRef, String>,
     ) {
         let now = self.clock.now();
-        let drafts = self.drafts.entry(project).or_default();
-        if result.is_err() && drafts.open.token == Some(token) {
-            drafts.hold_send = Some(now);
-        }
-        let draft = drafts.with_token(token);
-        let kept = draft.is_some();
-        let (said, file) = match result {
-            Ok(file) if kept => (Ok(format!("Attached {}", file.name)), Some(file)),
-            Ok(file) => (
-                Err(format!(
-                    "{} was not attached: its message was cleared",
-                    file.name
-                )),
-                None,
-            ),
+        let (said, mut file) = match result {
+            Ok(file) => (Ok(format!("Attached {}", file.name)), Some(file)),
             Err(why) => (Err(why), None),
         };
-        if let Some(draft) = draft {
-            draft.edit(To::Lead, |d| {
-                d.uploading = d.uploading.saturating_sub(1);
-                d.files.extend(file);
-            });
+        if let Some(drafts) = self.drafts.get_mut(&project) {
+            for drafts in drafts.conversations.values_mut() {
+                if drafts.finish_upload(token, &mut file, now) {
+                    break;
+                }
+            }
         }
-        drafts.bring_back(now);
+        if let Some(file) = file {
+            return self.fail(format!(
+                "{} was not attached: its message was cleared",
+                file.name
+            ));
+        }
         match said {
             Ok(text) => self.info(text),
             Err(why) => self.fail(why),

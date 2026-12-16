@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use x100_core::control::StopTarget;
 use x100_core::id::{ActionId, ProjectId};
+use x100_core::message::ChatTarget;
 
 use crate::machines::{Address, EnvironmentsCmd, MachinesCmd};
 
@@ -13,14 +14,20 @@ selected task's thread, c comments on it, Space or Left and Right fold a branch,
 folds away finished work, S stops or starts it again. In a thread, r reviews a merge that waits
 for you: c comments on the selected line, a approves, b sends it back, g runs a check that could
 not run again, [ and ] turn the diff's pages. In Specs, Enter opens a spec file or the task that
-links a heading, and Esc closes the file. Esc leaves a thread or a review.
+links a heading, and Esc closes the file. Esc leaves a thread or a review. In Chat, Ctrl-N starts
+a new conversation after the first message and Ctrl-L cycles through conversations.
 
 commands:
   projects                         list projects: id, name, agents, live or idle
   new (--name NAME | --dir DIR | --github OWNER/REPO | --gitlab OWNER/REPO) [MESSAGE|-]      make a project, send MESSAGE to its project lead if given, print its id
-  send [--project ID] MESSAGE|-    send a message to the project's project lead, print its id
-  chat [--project ID] [-f] [--until TEXT] [--timeout SECS]
-                                   print the chat: seq, who, text
+  conversations [--project ID]     list conversations in creation order: primary or message id, title
+  send [--project ID] [--conversation primary|new|ID] MESSAGE|-
+                                   send to the project lead, answering the oldest question in
+                                   that conversation (default primary). Prints the message id,
+                                   also the conversation id for new
+  chat [--project ID] [--conversation primary|ID] [-f] [--until TEXT] [--timeout SECS]
+                                   print seq, who, text. Without a filter, includes all
+                                   conversations and marks extra ones with [ID] before the text
   log [--project ID] [-n N | --all] [--raw | --housekeeping] [-f] [--until TEXT] [--timeout SECS]
                                    print the log, oldest first: seq, time, who, text;
                                    --raw prints every event, none folded or hidden
@@ -111,12 +118,17 @@ pub enum Command {
         source: x100_proto::ProjectSource,
         message: Option<String>,
     },
+    Conversations {
+        project: Option<ProjectId>,
+    },
     Send {
         project: Option<ProjectId>,
+        target: ChatTarget,
         message: String,
     },
     Chat {
         project: Option<ProjectId>,
+        target: Option<ChatTarget>,
         follow: Follow,
     },
     Log {
@@ -254,6 +266,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
 }
 
 struct Flags {
+    conversation: Option<ChatTarget>,
     project: Option<ProjectId>,
     source: Option<x100_proto::ProjectSource>,
     last: Option<usize>,
@@ -291,6 +304,7 @@ macro_rules! named {
 
 fn flags(rest: Vec<String>) -> Result<Flags, String> {
     let mut f = Flags {
+        conversation: None,
         project: None,
         source: None,
         last: None,
@@ -321,6 +335,17 @@ fn flags(rest: Vec<String>) -> Result<Flags, String> {
     while let Some(a) = it.next() {
         let mut value = |what: &str| it.next().ok_or_else(|| format!("{a} needs {what}"));
         match a.as_str() {
+            "--conversation" => {
+                if f.conversation.is_some() {
+                    return Err("choose only one conversation".into());
+                }
+                let v = value("primary, new or a conversation id")?;
+                f.conversation = Some(match v.as_str() {
+                    "primary" => ChatTarget::Primary,
+                    "new" => ChatTarget::New,
+                    _ => ChatTarget::Thread(v.parse().map_err(|e| format!("{v}: {e}"))?),
+                });
+            }
             "--project" | "-p" => {
                 let v = value("a project id")?;
                 f.project = Some(v.parse().map_err(|e| format!("{v}: {e}"))?);
@@ -507,6 +532,12 @@ fn environments(f: Flags) -> Result<EnvironmentsCmd, String> {
 
 fn command(name: &str, rest: Vec<String>) -> Result<Command, String> {
     let mut f = flags(rest)?;
+    if f.conversation.is_some() && !matches!(name, "send" | "chat") {
+        return Err("--conversation is for send and chat".into());
+    }
+    if name == "chat" && f.conversation == Some(ChatTarget::New) {
+        return Err("start a conversation with send --conversation new".into());
+    }
     let no_more = |f: &Flags| {
         if f.positional.is_empty() {
             Ok(())
@@ -530,6 +561,10 @@ fn command(name: &str, rest: Vec<String>) -> Result<Command, String> {
                 message: f.positional.pop(),
             }
         }
+        "conversations" => {
+            no_more(&f)?;
+            Command::Conversations { project: f.project }
+        }
         "send" => {
             if f.positional.len() != 1 {
                 return Err(
@@ -538,6 +573,7 @@ fn command(name: &str, rest: Vec<String>) -> Result<Command, String> {
             }
             Command::Send {
                 project: f.project,
+                target: f.conversation.unwrap_or_default(),
                 message: f.positional.remove(0),
             }
         }
@@ -545,6 +581,7 @@ fn command(name: &str, rest: Vec<String>) -> Result<Command, String> {
             no_more(&f)?;
             Command::Chat {
                 project: f.project,
+                target: f.conversation,
                 follow: f.follow,
             }
         }
@@ -738,6 +775,24 @@ mod tests {
     fn no_command_is_the_full_screen() {
         assert_eq!(p(&[]).unwrap().command, None);
         assert_eq!(p(&["--socket", "/s"]).unwrap().socket, Some("/s".into()));
+    }
+
+    #[test]
+    fn conversation_flags_reject_ambiguous_or_unrelated_destinations() {
+        assert!(p(&["chat", "--conversation", "new"]).is_err());
+        assert!(p(&["tasks", "--conversation", "primary"]).is_err());
+        assert!(
+            p(&[
+                "send",
+                "--conversation",
+                "new",
+                "--conversation",
+                "primary",
+                "hello"
+            ])
+            .is_err()
+        );
+        assert!(p(&["send", "--conversation", "unknown", "hello"]).is_err());
     }
 
     #[test]

@@ -3,6 +3,7 @@ use x100_client::thread_view::{
     self as tv, Group, Item, Part, Separator, Shown, SubState, call_input, call_line, call_output,
     first_line,
 };
+use x100_core::message::ChatTarget;
 use x100_core::thread::ThreadKey;
 use x100_core::time::Timestamp;
 use x100_proto::FileFrom;
@@ -63,10 +64,10 @@ fn thread_name(c: &Ctx, t: &ThreadUi, key: &ThreadKey) -> String {
 }
 
 pub fn page(c: &Ctx, t: &ThreadUi) -> Page {
-    timeline(c, t, false)
+    timeline(c, t, None)
 }
 
-pub(super) fn timeline(c: &Ctx, t: &ThreadUi, lead_chat: bool) -> Page {
+pub(super) fn timeline(c: &Ctx, t: &ThreadUi, lead_chat: Option<ChatTarget>) -> Page {
     let mut page = Page::new();
     let runs = t.runs(c.p);
     page.anchor = t
@@ -77,12 +78,12 @@ pub(super) fn timeline(c: &Ctx, t: &ThreadUi, lead_chat: bool) -> Page {
         return page;
     }
     let (Some(key), Some(view)) = (t.shown_key(&runs), t.view()) else {
-        if lead_chat {
-            for row in tv::interleave_lead_chat(vec![], t.lead_view(), c.p, false) {
+        if let Some(target) = lead_chat {
+            for row in tv::interleave_conversation(vec![], t.lead_view(), c.p, false, target) {
                 item(&mut page, c, t, &row, false);
             }
         }
-        if page.items.is_empty() && !lead_chat {
+        if page.items.is_empty() && lead_chat.is_none() {
             page.styled("No connection has worked for this agent yet.", DIM);
         }
         return page;
@@ -110,8 +111,8 @@ pub(super) fn timeline(c: &Ctx, t: &ThreadUi, lead_chat: bool) -> Page {
                 rows.extend(tv::run_items(c.p, run, run_view));
             }
         }
-        let shown_rows = if lead_chat {
-            tv::interleave_lead_chat(rows, t.lead_view(), c.p, older_unread)
+        let shown_rows = if let Some(target) = lead_chat {
+            tv::interleave_conversation(rows, t.lead_view(), c.p, older_unread, target)
         } else {
             rows
         };

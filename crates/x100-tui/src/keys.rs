@@ -378,6 +378,8 @@ impl App {
             KeyCode::Enter if drafts.open.is_empty() => self.open_thread_row(),
             KeyCode::Enter if !key.modifiers.contains(KeyModifiers::ALT) => self.send_draft(),
             KeyCode::Char('a') if ctrl => self.choose_file(),
+            KeyCode::Char('n') if ctrl => self.switch_conversation(true),
+            KeyCode::Char('l') if ctrl => self.switch_conversation(false),
             KeyCode::Char('t') if ctrl => self.readdress(),
             KeyCode::Char('y') if ctrl => self.copy_selected(),
             KeyCode::Esc => self.clear_draft(),

@@ -7,7 +7,7 @@ use x100_core::fold::ProjectPart;
 use x100_core::id::{AgentId, CredentialRef, ProjectId};
 use x100_core::spec::{SpecList, SpecText};
 
-use crate::draft::{Drafts, To};
+use crate::draft::{ProjectDrafts, To};
 use crate::input::Input;
 use crate::logfeed::{CATCH_UP, LogFeed, PAGE, Read};
 use crate::msg::Msg;
@@ -279,7 +279,7 @@ pub struct App {
     pub roadmaps: HashMap<ProjectId, x100_client::roadmap::Folding>,
     pub collapsed: HashMap<ProjectId, BTreeSet<x100_core::id::RunId>>,
     pub copies: Vec<String>,
-    pub(crate) drafts: HashMap<ProjectId, Drafts>,
+    pub(crate) drafts: HashMap<ProjectId, ProjectDrafts>,
     pub clock: std::sync::Arc<dyn x100_core::time::Clock>,
 }
 
@@ -493,9 +493,10 @@ impl App {
         match msg {
             Msg::Sent {
                 project,
+                target,
                 draft,
                 result,
-            } => self.sent(project, *draft, result),
+            } => self.sent(project, target, *draft, result),
             Msg::Notice(text) => match text.strip_prefix("! ") {
                 Some(e) => self.fail(e.to_owned()),
                 None => self.info(text),
