@@ -7,8 +7,9 @@ use tokio::sync::oneshot;
 use x100_client::found_files::Moved;
 use x100_client::waiting;
 use x100_client::{Change, Client, ClientError};
-use x100_core::fold::{DaemonState, ProjectPart, ProjectState, Waiting};
-use x100_core::id::{FileId, ProjectId};
+use x100_core::fold::{DaemonState, Key, ProjectPart, ProjectState, Waiting};
+use x100_core::id::{FileId, MessageId, ProjectId};
+use x100_core::message::ChatTarget;
 
 use crate::acknowledgement::Acknowledgements;
 use crate::found::FileTarget;
@@ -17,11 +18,12 @@ use crate::viewer::picture::{self, Picture, Resolution};
 pub enum SessionEvent {
     Changed(Change),
     Selected,
+    ConversationBegun,
     Preview,
     Open,
     FocusLead(ProjectId),
     Waiting,
-    Stack(ProjectId, x100_core::fold::Key),
+    Stack(ProjectId, Key),
     Reveal(ProjectId),
     FilesMoved(Moved),
     Lightbox,
@@ -185,6 +187,7 @@ impl Pictures {
 pub struct Session {
     client: Client,
     selected: Option<ProjectId>,
+    conversations: HashMap<ProjectId, ChatTarget>,
     pub(crate) choosing_project: bool,
     link: Link,
     previews: HashMap<FileId, Preview>,
@@ -326,6 +329,7 @@ impl Session {
         Self {
             client,
             selected: None,
+            conversations: HashMap::new(),
             choosing_project: true,
             link,
             previews: HashMap::new(),
@@ -372,9 +376,58 @@ impl Session {
         &self.file_names
     }
 
+    pub fn conversation(&self, project: ProjectId) -> ChatTarget {
+        self.conversations
+            .get(&project)
+            .copied()
+            .unwrap_or_default()
+    }
+
     pub fn select(&mut self, project: ProjectId, cx: &mut Context<Self>) {
+        self.turn_to(project, self.conversation(project), cx);
+    }
+
+    pub fn select_conversation(
+        &mut self,
+        project: ProjectId,
+        target: ChatTarget,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let offered = self
+            .project(project, |p, _| {
+                let begun = p.conversations();
+                match target {
+                    ChatTarget::New => !begun.is_empty(),
+                    ChatTarget::Primary | ChatTarget::Thread(_) => {
+                        begun.iter().any(|c| c.target == target)
+                    }
+                }
+            })
+            .unwrap_or(false);
+        if offered {
+            self.turn_to(project, target, cx);
+        }
+        offered
+    }
+
+    pub(crate) fn conversation_begun(
+        &mut self,
+        project: ProjectId,
+        first: MessageId,
+        cx: &mut Context<Self>,
+    ) {
+        if self.conversation(project) == ChatTarget::New {
+            self.conversations
+                .insert(project, ChatTarget::Thread(first));
+            cx.emit(SessionEvent::ConversationBegun);
+        }
+    }
+
+    fn turn_to(&mut self, project: ProjectId, target: ChatTarget, cx: &mut Context<Self>) {
         self.revealing = None;
-        if self.choosing_project || self.selected != Some(project) || self.settings_open {
+        let moved = self.conversation(project) != target;
+        self.conversations.insert(project, target);
+        if moved || self.choosing_project || self.selected != Some(project) || self.settings_open {
             self.choosing_project = false;
             self.selected = Some(project);
             self.settings_open = false;
@@ -405,14 +458,14 @@ impl Session {
         .unwrap_or_default()
     }
 
-    fn reveal_dock(&self, project: ProjectId, cx: &mut Context<Self>) {
+    fn reveal_dock(&mut self, project: ProjectId, cx: &mut Context<Self>) {
         if let Some(key) = self
             .project(project, |p, d| {
                 x100_client::stack::items(p, d).first().map(|i| i.key)
             })
             .flatten()
         {
-            cx.emit(SessionEvent::Stack(project, key));
+            self.show_in_stack(project, key, cx);
         }
     }
 
@@ -529,12 +582,12 @@ impl Session {
         self.open.count(project)
     }
 
-    pub fn show_in_stack(
-        &mut self,
-        project: ProjectId,
-        key: x100_core::fold::Key,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn show_in_stack(&mut self, project: ProjectId, key: Key, cx: &mut Context<Self>) {
+        if let Key::Question(question) = key
+            && let Some(asked_in) = self.project(project, |p, _| p.message_target(question))
+        {
+            self.turn_to(project, asked_in, cx);
+        }
         cx.emit(SessionEvent::Stack(project, key));
     }
 

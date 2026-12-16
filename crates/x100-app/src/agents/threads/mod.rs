@@ -7,7 +7,7 @@ use x100_client::thread_view::{self as tv, Item, Part, Shown, call_input, call_l
 use x100_client::{Change, Client};
 use x100_core::fold::{DaemonPart, MessageRecord, ProjectPart, ProjectState};
 use x100_core::id::{AgentId, ProjectId};
-use x100_core::message::Route;
+use x100_core::message::{ChatTarget, Route};
 use x100_core::thread::{ThreadAddress, ThreadInfo, ThreadItem, ThreadKey};
 use x100_proto::ListThreads;
 
@@ -121,13 +121,18 @@ pub struct ItemShown {
     pub open: Vec<String>,
 }
 
+pub struct LeadChat {
+    pub composer: Entity<crate::chat::Composer>,
+    pub conversation: Entity<ChatTarget>,
+}
+
 pub struct ThreadPane {
     session: Entity<Session>,
     project: ProjectId,
     controller: ThreadController<Task<()>>,
     dirty: bool,
     host: Host,
-    chat: Option<Entity<crate::chat::Composer>>,
+    chat: Option<LeadChat>,
     drawn: Vec<Drawn>,
     markdown: HashMap<String, (String, Markdown, x100_proto::FileFrom)>,
     list: ListState,
@@ -139,7 +144,7 @@ pub struct ThreadPane {
     renders: usize,
     copied: Entity<crate::thread::Copied>,
     pressing: HashMap<String, crate::notice::Outcome>,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: Vec<Subscription>,
 }
 
 impl gpui::EventEmitter<Open> for ThreadPane {}
@@ -149,7 +154,7 @@ impl ThreadPane {
         session: Entity<Session>,
         project: ProjectId,
         agent: AgentId,
-        composer: Entity<crate::chat::Composer>,
+        chat: LeadChat,
         cx: &mut Context<Self>,
     ) -> Self {
         let mut pane = Self::with(
@@ -159,7 +164,12 @@ impl ThreadPane {
             Host::Chat,
             cx,
         );
-        pane.chat = Some(composer);
+        pane._subscriptions
+            .push(cx.observe(&chat.conversation, |pane, _, cx| {
+                pane.dirty = true;
+                cx.notify();
+            }));
+        pane.chat = Some(chat);
         let mut io = pane.io(cx);
         pane.controller.follow_lead(&mut io);
         pane
@@ -246,7 +256,7 @@ impl ThreadPane {
             renders: 0,
             copied,
             pressing: HashMap::new(),
-            _subscriptions: [subscription, copies],
+            _subscriptions: vec![subscription, copies],
         };
         pane.relist(cx);
         pane
@@ -564,12 +574,13 @@ impl ThreadPane {
                     })
                     .flatten()
                     .collect();
-                let rows = if self.chat.is_some() {
-                    let mut rows = tv::interleave_lead_chat(
+                let rows = if let Some(chat) = &self.chat {
+                    let mut rows = tv::interleave_conversation(
                         items,
                         self.controller.lead_view(),
                         project,
                         older_unread,
+                        *chat.conversation.read(cx),
                     );
                     say_each_answer_once(&mut rows, project);
                     rows

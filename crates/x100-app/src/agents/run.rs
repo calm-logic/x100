@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use crate::zoom::px;
-use gpui::{Context, Entity, EventEmitter, Subscription, Window, div, prelude::*};
+use gpui::{App, Context, Entity, EventEmitter, Subscription, Window, div, prelude::*};
 use x100_client::Change;
 use x100_core::fold::ProjectPart;
 use x100_core::id::{AgentId, ProjectId, TaskId};
@@ -17,6 +17,18 @@ use crate::widgets;
 
 #[derive(Default)]
 pub struct Drafts(HashMap<ThreadKey, Entity<Composer>>);
+
+impl Drafts {
+    pub(crate) fn follow(&self, dock: &Entity<crate::dock::Dock>, cx: &mut App) {
+        for composer in self.0.values() {
+            composer.update(cx, |composer, cx| {
+                if composer.has_lead_dock() {
+                    composer.follow(dock, cx);
+                }
+            });
+        }
+    }
+}
 
 pub struct RunView {
     session: Entity<Session>,

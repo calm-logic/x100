@@ -4,4 +4,4 @@ mod threads;
 
 pub use raw::{RawShown, RawState};
 pub use run::{Drafts, RunView};
-pub use threads::{CardShown, Host, ItemShown, ThreadPane};
+pub use threads::{CardShown, Host, ItemShown, LeadChat, ThreadPane};

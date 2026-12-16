@@ -7,7 +7,7 @@ mod pick;
 mod start;
 pub(crate) mod thumbs;
 
-use crate::agents::ThreadPane;
+use crate::agents::{LeadChat, ThreadPane};
 use crate::dock::{Dock, SHARE, SHORT_SHARE};
 use crate::session::{Session, SessionEvent};
 use crate::tabs::{MainPanel, Open, Tab};
@@ -15,8 +15,8 @@ use crate::zoom::px;
 pub use composer::Composer;
 pub(crate) use composer::popover;
 use gpui::{
-    AnyElement, Context, Entity, KeyDownEvent, Subscription, WeakEntity, Window, div, prelude::*,
-    relative,
+    AnyElement, App, Context, Entity, KeyDownEvent, Subscription, WeakEntity, Window, div,
+    prelude::*, relative,
 };
 pub use model_picker::{ModelCatalog, ModelOption, ModelPicker, ModelSelection, ProviderGroup};
 pub use pick::{PickEvent, PickFrom, Picker};
@@ -24,7 +24,7 @@ pub use start::StartView;
 use x100_client::waiting::Go;
 use x100_core::fold::{ChatItem, ProjectState};
 use x100_core::id::ProjectId;
-use x100_core::message::Route;
+use x100_core::message::{ChatTarget, Route};
 
 pub(crate) fn short_chat(window: &Window) -> bool {
     window.viewport_size().height < px(460.)
@@ -54,6 +54,7 @@ pub enum Press {
 pub struct ChatView {
     session: Entity<Session>,
     project: ProjectId,
+    conversation: Entity<ChatTarget>,
     main: WeakEntity<MainPanel>,
     composer: Entity<Composer>,
     dock: Entity<Dock>,
@@ -66,14 +67,24 @@ impl ChatView {
     pub fn new(
         session: Entity<Session>,
         project: ProjectId,
+        target: ChatTarget,
         main: WeakEntity<MainPanel>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let composer = cx.new(|cx| Composer::new(session.clone(), project, cx));
         composer.update(cx, |c, cx| c.focus(window, cx));
-        let dock =
-            cx.new(|cx| Dock::new(session.clone(), project, composer.clone(), main.clone(), cx));
+        let conversation = cx.new(|_| target);
+        let dock = cx.new(|cx| {
+            Dock::new(
+                session.clone(),
+                project,
+                conversation.clone(),
+                composer.clone(),
+                main.clone(),
+                cx,
+            )
+        });
         composer.update(cx, |c, cx| c.follow(&dock, cx));
         let subscription =
             cx.subscribe_in(
@@ -83,7 +94,8 @@ impl ChatView {
                     SessionEvent::Changed(_) => cx.notify(),
                     SessionEvent::FocusLead(project)
                         if *project == this.project
-                            && session.read(cx).selected() == Some(*project) =>
+                            && session.read(cx).selected() == Some(*project)
+                            && session.read(cx).conversation(*project) == this.target(cx) =>
                     {
                         this.composer.update(cx, |c, cx| c.focus(window, cx));
                     }
@@ -93,6 +105,7 @@ impl ChatView {
         Self {
             session,
             project,
+            conversation,
             main,
             composer,
             dock,
@@ -101,6 +114,24 @@ impl ChatView {
             _subscription: subscription,
         }
     }
+
+    pub fn target(&self, cx: &App) -> ChatTarget {
+        *self.conversation.read(cx)
+    }
+
+    pub(crate) fn take_over(
+        &mut self,
+        from: &Entity<ChatView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let before = from.read(cx).composer.clone();
+        self.composer.update(cx, |c, cx| {
+            c.share_pick(&before, cx);
+            c.focus(window, cx);
+        });
+    }
+
     pub fn composer(&self) -> &Entity<Composer> {
         &self.composer
     }
@@ -159,9 +190,12 @@ impl Render for ChatView {
             return first_run(self.composer.clone().into_any_element());
         };
         if self.thread.is_none() {
-            let (session, project, composer) =
-                (self.session.clone(), self.project, self.composer.clone());
-            let pane = cx.new(|cx| ThreadPane::lead(session, project, project_lead, composer, cx));
+            let (session, project) = (self.session.clone(), self.project);
+            let chat = LeadChat {
+                composer: self.composer.clone(),
+                conversation: self.conversation.clone(),
+            };
+            let pane = cx.new(|cx| ThreadPane::lead(session, project, project_lead, chat, cx));
             self._thread = vec![
                 cx.subscribe(&pane, |this, _, open: &Open, cx| {
                     this.follow(open.clone(), cx)
