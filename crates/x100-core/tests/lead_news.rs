@@ -469,9 +469,10 @@ fn scheduled_wakes_and_delegations_return_to_the_originating_conversation() {
     let (mut b, lead, f) = lead_at_rest();
     let root = b.builder_starts_thread("Check the release");
     let mut jobs = vec![];
+    let delay = std::time::Duration::from_secs(60);
     b.turn(lead, 1000, |b| {
         let when = Schedule::Once {
-            at: Timestamp::from_millis(4_102_444_800_000),
+            at: b.now() + delay,
         };
         for job in [
             JobRequest::Wake {
@@ -492,7 +493,9 @@ fn scheduled_wakes_and_delegations_return_to_the_originating_conversation() {
     b.builder_says("Back to the landing page", None);
     b.turn(lead, 1000, |_| {});
     assert_eq!(b.state().agent_thread(f.lead), None);
-    let wake = woken(&mut b, &f, jobs[0]);
+    b.advance(delay);
+    assert!(b.fire(jobs[0]).is_none());
+    let wake = *waiting(&b, &f).last().unwrap();
     assert_eq!(b.state().input_target(&[wake]), Thread(root));
     let task = b.fire(jobs[1]).unwrap();
     assert_eq!(b.state().task_target(task), Thread(root));

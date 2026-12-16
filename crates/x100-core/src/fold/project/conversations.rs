@@ -7,7 +7,6 @@ use crate::id::{ActionId, AgentId, InboxItemId, MessageId, TaskId};
 use crate::inbox::InboxItem;
 use crate::job::ProjectJob;
 use crate::message::{ChatTarget, Conversation, Message, Route};
-use crate::party::Party;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -201,7 +201,7 @@ impl ProjectState {
             return Err((Some(record), Corrupt::Duplicate));
         }
         if Some(task.raised_by) == self.project.as_ref().map(|p| Party::Agent(p.lead)) {
-            self.builder_answered(s.seq, self.task_target(task.id), ch);
+            self.builder_answered(s.seq, task.conversation.into(), ch);
         }
         if let Some(parent) = task.parent {
             let whole = self
