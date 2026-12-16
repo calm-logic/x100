@@ -67,8 +67,8 @@ fn launch_covered() -> x100_core::task::Covered {
 }
 
 impl Scene {
-    fn call(&self, agent: AgentId, call: &ToolCall) -> Result<Plan, String> {
-        let ctx = Ctx {
+    fn ctx(&self, agent: AgentId) -> Ctx<'_> {
+        Ctx {
             project_id: None,
             agent,
             lease: self.lease,
@@ -87,8 +87,11 @@ impl Scene {
             daemon: None,
             installed: None,
             suppress_comment_wake: false,
-        };
-        plan(&self.state, &ctx, call)
+        }
+    }
+
+    fn call(&self, agent: AgentId, call: &ToolCall) -> Result<Plan, String> {
+        plan(&self.state, &self.ctx(agent), call)
     }
 
     fn on(&self, state: ProjectState) -> Scene {
@@ -1003,6 +1006,8 @@ fn a_review_run_changes_no_task_and_works_on_no_task_but_its_own() {
     );
     let ask = r.refused(reviewer, &ask_palette());
     assert!(ask.contains("only the project lead"), "{ask}");
+    let thread = r.refused(reviewer, &start_thread("Launch", "Ready."));
+    assert!(thread.contains("not offered to a Review run"), "{thread}");
     let elsewhere = [
         (
             comment(x100_core::comment::Target::Task(other)),
@@ -2210,6 +2215,129 @@ fn a_hand_on_that_names_the_size_the_task_has_is_accepted_and_another_is_refused
             .assignee,
         tech,
         "handed on"
+    );
+}
+
+fn start_thread(title: &str, body: &str) -> ToolCall {
+    ToolCall::StartThread {
+        title: title.into(),
+        body: body.into(),
+    }
+}
+
+#[test]
+fn a_worker_opens_one_attributed_conversation_without_waking_anyone() {
+    use x100_core::message::Route;
+    use x100_core::party::Actor;
+
+    let s = scene();
+    let agent = s.f.tech;
+    let call = start_thread(" Launch timing ", "The venue moved.\nCan we meet earlier?");
+    let plan = s.call(agent, &call).unwrap();
+    let [(by, ProjectEvent::MessageSent(m))] = plan.events.as_slice() else {
+        panic!("expected only the opening message, got {:?}", plan.events);
+    };
+    assert_eq!(*by, Actor::Agent(agent));
+    assert_eq!(m.route, Route::DaemonToBuilder);
+    assert_eq!(m.thread, Some(m.id));
+    assert!(m.in_reply_to.is_none() && m.written.is_none() && m.question.is_none());
+    let name = &s.state.agent(agent).unwrap().name;
+    assert_eq!(
+        m.body,
+        format!("Launch timing\nFrom {name} ({agent})\n\nThe venue moved.\nCan we meet earlier?")
+    );
+    let reply = super::reply(&call, &[ProjectEvent::MessageSent(m.clone())]);
+    assert_eq!(reply, serde_json::json!({ "thread": m.id }).to_string());
+    let after = s.on(s.folds(agent, &call));
+    let repeated = start_thread("launch timing", "More news.");
+    assert!(
+        after
+            .refused(s.f.lead, &repeated)
+            .contains("already exists")
+    );
+}
+
+#[test]
+fn a_thread_needs_a_started_chat_a_short_title_and_an_opening_message() {
+    let s = scene();
+    let lead = s.f.lead;
+    let before = s.on(ProjectState::fold(&s.f.log[..1]).unwrap());
+    let call = |title: &str| start_thread(title, "A new subject.");
+    assert!(
+        before
+            .refused(lead, &call("Launch"))
+            .contains("builder must start")
+    );
+    for title in [
+        "",
+        "  ",
+        "two\nlines",
+        "ends\r",
+        "a\u{2028}b",
+        "a\u{2029}b",
+        &"x".repeat(121),
+    ] {
+        assert!(s.refused(lead, &call(title)).contains("title"), "{title:?}");
+    }
+    assert!(s.call(lead, &call(&"花".repeat(120))).is_ok());
+    assert!(
+        s.refused(lead, &start_thread("Launch", " \n "))
+            .contains("body")
+    );
+}
+
+#[test]
+fn a_private_reflection_cannot_open_a_thread_even_when_approved_afterwards() {
+    use x100_core::action::{ActionKind, ClassifiedBy, Decision, Request};
+    use x100_core::party::{Actor, Party};
+    use x100_core::signal::{Reflection, Trigger};
+    use x100_core::testing::LogBuilder;
+
+    let s = scene();
+    let lead = s.f.lead;
+    let lease = s
+        .state
+        .live_leases()
+        .find(|d| d.run.agent == lead)
+        .unwrap()
+        .lease;
+    let call = start_thread("Reflection notes", "Private.");
+    let mut b = LogBuilder::after(s.f.log.clone());
+    let task = b.open_delegated(Party::Builder, lead, "Reflect", "Look back.", Effort::High);
+    b.push(
+        Actor::Builder,
+        ProjectEvent::ReflectionStarted(Reflection {
+            task,
+            trigger: Trigger::Builder,
+        }),
+    );
+    b.turn(lease, 1_000, |_| {});
+    let mut ctx = s.ctx(lead);
+    ctx.lease = Some(lease);
+    assert!(
+        plan(b.state(), &ctx, &call)
+            .unwrap_err()
+            .contains("private reflection")
+    );
+    ctx.action = b.held(
+        lead,
+        Request::Tool {
+            lease,
+            call: call.clone(),
+        },
+        ActionKind::Other,
+        ClassifiedBy::Rules,
+        "Held during reflection.",
+    );
+    b.builder_says("How is the launch going?", None);
+    b.turn(lease, 1_000, |_| {});
+    b.decide(ctx.action, Decision::Approved);
+    assert!(!b.state().reflecting_now(lead));
+    assert!(b.state().action(ctx.action).unwrap().reflects);
+    assert!(
+        plan(b.state(), &ctx, &call)
+            .unwrap_err()
+            .contains("private reflection")
     );
 }
 

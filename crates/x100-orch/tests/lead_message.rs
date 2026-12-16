@@ -2,12 +2,12 @@ mod common;
 
 use common::*;
 use x100_core::action::Request;
-use x100_core::action::{ActionState, AskMeAbout, Decision};
+use x100_core::action::{ActionState, AskMeAbout, Decision, Risk};
 use x100_core::control::StopTarget;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{Answer, LeaseRecord, ProjectState};
 use x100_core::id::AgentId;
-use x100_core::message::Message;
+use x100_core::message::{Message, Route};
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
 use x100_core::run::LeaseState;
@@ -39,6 +39,8 @@ steps = [
 const TELL: &str = r#"{ call = { delegate = { name = "Tech", task = { new = { title = "Waitlist form", ask = "A form.", attachments = [] } }, effort = "low" } } }"#;
 const WAIT: &str = r#"{ call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } }"#;
 const ASK: &str = r#"{ call = { ask = { text = "Blue or green?", header = "Colour", options = [{ label = "Blue", description = "Calm" }, { label = "Green", description = "Fresh" }] } } }"#;
+const START_THREAD: &str =
+    r#"{ call = { start_thread = { title = "Launch timing", body = "The venue moved." } } }"#;
 const LOOK: &str = r#"{ call = { task = { search = { status = ["open"] } } } }"#;
 const REPORT: &str = r#"{ call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The waitlist is live." } } }"#;
 
@@ -118,6 +120,105 @@ fn tool_guidance(w: &World) -> Vec<String> {
             _ => None,
         })
         .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn starting_a_thread_leaves_the_existing_question_open_and_starts_no_turn() {
+    let w = world(&[on("Pick a colour.", &[ASK, START_THREAD])]).await;
+    w.say("Pick a colour.").await;
+    w.settle().await;
+    let s = w.state();
+    assert_eq!(s.conversations().len(), 2);
+    assert_eq!(s.open_questions().count(), 1);
+    assert_eq!(s.leases().map(|l| l.turns).sum::<u32>(), 1);
+    assert_eq!(
+        s.messages()
+            .filter(|m| m.message.route == Route::BuilderToLead)
+            .count(),
+        1
+    );
+    let opening = s
+        .messages()
+        .find(|m| m.message.body.starts_with("Launch timing\n"))
+        .unwrap();
+    assert_eq!(opening.message.route, Route::DaemonToBuilder);
+    assert_eq!(opening.message.thread, Some(opening.message.id));
+    assert_eq!(
+        opening.message.body,
+        format!("Launch timing\nFrom Lead ({})\n\nThe venue moved.", w.lead)
+    );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_held_thread_opens_once_on_approval_and_never_on_denial() {
+    for (level, decision, expected, count) in [
+        (
+            AskMeAbout::MediumAndUp,
+            Decision::Approved,
+            ActionState::CarriedOut,
+            2,
+        ),
+        (
+            AskMeAbout::EveryDecision,
+            Decision::Denied,
+            ActionState::Denied,
+            1,
+        ),
+    ] {
+        let w = world(&[
+            on(
+                "Discuss the launch.",
+                &[START_THREAD, &say("I requested a new thread.")],
+            ),
+            on("Your held action was", &[&say("Decision received.")]),
+        ])
+        .await;
+        w.store
+            .log
+            .append(
+                Actor::Builder,
+                ProjectEvent::SettingChanged(SettingChange::AskMeAbout(level)),
+            )
+            .unwrap();
+        w.say("Discuss the launch.").await;
+        w.settle().await;
+        let before = w.state();
+        assert_eq!(before.conversations().len(), 1);
+        let held = before
+            .held_actions()
+            .find(|a| {
+                matches!(
+                    &a.action.request,
+                    Request::Tool {
+                        call: ToolCall::StartThread { .. },
+                        ..
+                    }
+                )
+            })
+            .expect("the opening waits for the builder");
+        assert_eq!(held.classification.as_ref().unwrap().risk, Risk::Medium);
+        let id = held.action.id;
+        w.orch.decide(w.project, id, decision).await.unwrap();
+        w.settle().await;
+        assert!(
+            w.orch
+                .decide(w.project, id, Decision::Approved)
+                .await
+                .is_err()
+        );
+        let after = w.state();
+        assert_eq!(after.action(id).unwrap().state, expected);
+        assert_eq!(after.conversations().len(), count);
+        assert_eq!(
+            after
+                .messages()
+                .filter(|m| m.message.body.starts_with("Launch timing\n"))
+                .count(),
+            count - 1
+        );
+        w.finish().await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
