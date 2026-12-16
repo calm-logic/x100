@@ -718,6 +718,8 @@ This is in the desktop app. Nothing here changes the repository.
 - **v1** The Tasks tab filters, searches and changes form. **Decided (owner, 2026-12-16).**
   Search stays on the left. The filter button just before the view picker offers status, assignee,
   level, priority, size, ancestor, spec and date. Applied filters can be cleared individually.
+  Tasks raised by the agent answering a thread show the thread title as their source.
+  In the terminal, the counts for a branch come before its source, so a long title cannot hide them.
   Table, Timeline, Chart and Kanban share search and filters. Kanban groups cards by status and opens
   the task when clicked. Clicking an open menu's button closes it. The timeline has a lane
   per worker that folds, its tasks grouped under the tasks they are under, each a bar from when its work started to

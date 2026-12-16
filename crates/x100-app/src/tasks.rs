@@ -507,26 +507,7 @@ impl TasksView {
         let map = self
             .session
             .read(cx)
-            .project(self.project, |p, _| {
-                let mut map = Roadmap::read(p, &folding);
-                let names: std::collections::HashMap<_, _> = p
-                    .conversations()
-                    .into_iter()
-                    .map(|c| (c.target, c.title))
-                    .collect();
-                for row in &mut map.rows {
-                    if let Some(task) = p.task(row.id)
-                        && let x100_core::party::Party::Agent(agent) = task.task.raised_by
-                        && p.is_lead(agent)
-                    {
-                        row.raised_by = names
-                            .get(&p.task_target(row.id))
-                            .cloned()
-                            .unwrap_or_else(|| "the project".into());
-                    }
-                }
-                map
-            })
+            .project(self.project, |p, _| Roadmap::read(p, &folding))
             .unwrap_or_default();
         if self.form == Form::Timeline {
             let now = self.now();

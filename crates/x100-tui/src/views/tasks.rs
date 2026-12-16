@@ -87,9 +87,6 @@ fn row(page: &mut Page, width: usize, r: &Row) {
         Target::Task(r.id),
     );
     let mut about = vec![r.code(), r.level.label().to_owned()];
-    if r.raised_by != "-" {
-        about.push(format!("by {}", r.raised_by));
-    }
     if let Some(b) = r.below {
         about.push(b.words());
     }
@@ -103,6 +100,9 @@ fn row(page: &mut Page, width: usize, r: &Row) {
     }
     if !r.specs.is_empty() {
         about.push(r.specs.join(", "));
+    }
+    if r.raised_by != "-" {
+        about.push(format!("by {}", r.raised_by));
     }
     let pad = " ".repeat(lead);
     let room = width.saturating_sub(lead);

@@ -25,6 +25,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   incomplete work. Documentation tests passed. All seven stored scenarios were regenerated at
   `dfbbafcd3` and passed replay, including the conversation edit. Windows and macOS are unverified
   for this change.
+  A subsequent caption check caught a mismatch between the desktop and shared task rows. Both
+  use the originating thread title now. The terminal puts counts before long titles.
+  All 41 desktop, shared client and terminal roadmap and tab tests passed together after these fixes.
 
 - **Desktop menus and tab history (2026-12-16).** Clicking the same Tasks header, view button,
   filter icon or filter pill again dismisses its menu. Closing the active tab returns to the most

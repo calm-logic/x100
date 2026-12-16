@@ -249,6 +249,11 @@ impl Roadmap {
         }
         let mut walk = Walk {
             p,
+            titles: p
+                .conversations()
+                .into_iter()
+                .map(|c| (c.target, c.title))
+                .collect(),
             folding,
             numbers,
             needs,
@@ -277,6 +282,7 @@ struct Walk<'a> {
     p: &'a ProjectState,
     folding: &'a Folding,
     numbers: HashMap<TaskId, usize>,
+    titles: HashMap<x100_core::message::ChatTarget, String>,
     needs: HashMap<TaskId, usize>,
     keep: HashMap<TaskId, bool>,
     out: Roadmap,
@@ -361,7 +367,14 @@ impl Walk<'_> {
                 .map(|s| s.kind.words().to_owned())
                 .collect(),
             part: t.task.part.clone().unwrap_or_else(|| "-".into()),
-            raised_by: party(p, t.task.raised_by),
+            raised_by: match t.task.raised_by {
+                Party::Agent(a) if p.is_lead(a) => self
+                    .titles
+                    .get(&p.task_target(t.task.id))
+                    .cloned()
+                    .unwrap_or_else(|| "the project".into()),
+                other => party(p, other),
+            },
             specs: p
                 .shown_specs(t)
                 .iter()

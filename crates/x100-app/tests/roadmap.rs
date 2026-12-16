@@ -415,7 +415,7 @@ fn a_task_opens_to_its_thread_and_a_comment_left_there_reaches_its_owner() {
         said(&o.vcx),
         [
             (
-                "Lead".to_owned(),
+                "Launch the Fernleaf shop".to_owned(),
                 "asked: The shop's front page, with the plants of the month.".to_owned()
             ),
             (
