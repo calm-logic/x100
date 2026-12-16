@@ -239,13 +239,10 @@ fn unfinished(state: &ProjectState, agent: AgentId, lease: Lease, waited: bool) 
     let pinned = state.lease(lease).and_then(|d| d.run.task);
     let task = match pinned {
         Some(t) => a.open_tasks.contains(&t).then_some(t)?,
-        None => {
-            let id = state.current_task(agent)?.task.id;
-            if state.is_lead(agent) && state.task_target(id) != state.agent_thread(agent).into() {
-                return None;
-            }
-            id
-        }
+        None if state.is_lead(agent) => state
+            .work_in(agent, state.agent_thread(agent).into())
+            .or_else(|| a.open_tasks.last().copied())?,
+        None => *a.open_tasks.last()?,
     };
     let to_come = a.inbox.waiting().any(|i| {
         a.inbox.wakes(i)
@@ -695,7 +692,7 @@ mod tests {
     }
 
     #[test]
-    fn a_task_in_primary_cannot_suppress_reminders_or_be_nudged_by_a_separate_question() {
+    fn a_task_in_primary_keeps_its_nudge_without_suppressing_another_conversations_reminder() {
         let f = fernleaf();
         let mut b = LogBuilder::after(f.log);
         let lease = b
@@ -719,7 +716,19 @@ mod tests {
             .collect::<Vec<_>>();
         b.turn(lease, 1000, |b| {
             assert_eq!(unanswered(b.state(), f.lead, &given), Some((vec![root], 1)));
-            assert_eq!(unfinished(b.state(), f.lead, lease, false), None);
+            let primary = unfinished(b.state(), f.lead, lease, false).unwrap();
+            assert_eq!(
+                b.state().task_target(primary),
+                x100_core::message::ChatTarget::Primary
+            );
+            let mut task = b.state().task(primary).unwrap().task.clone();
+            let id = b.id(TaskId::new);
+            task.id = id;
+            task.conversation = Some(root);
+            let opening = crate::builder::the_leads(b.state(), f.lead);
+            b.push(Actor::Builder, ProjectEvent::TaskOpened { task, opening });
+            assert_eq!(unfinished(b.state(), f.lead, lease, false), Some(id));
+            assert_eq!(unanswered(b.state(), f.lead, &given), None);
         });
     }
 

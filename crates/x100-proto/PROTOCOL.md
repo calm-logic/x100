@@ -2247,7 +2247,7 @@ Errors: none
 
 ### `chat.send`
 
-Sends a message to the project lead, with files already uploaded attached. A message opens no task. The project lead answers it in the chat, adds it to work under way, or opens new work in the task tree. Each path the body names with `@` (`@/a/path`, `@~/a/path`, or quoted, `@"/a path"`) is granted read-write to every sandbox of the project as the message arrives, before the project lead's turn on it, and the answer and a notice in the chat say where each leads. One that does not exist, that is, holds or leads to a credential location, x100's own data or the project's own folder, or that is written without quotes and could be read as a longer path that exists too, is `rejected` naming why, and the message is not sent. `pick`, the model and effort the builder picked for the project lead, becomes the project's pick (`project.chat_pick`) from this message on, the project lead's only pin; an empty pick is Auto, and no `pick` leaves it as it is. With `fix_subagents` and a model, every other agent of the project runs on that model too, each at its own effort; left out, it is off. A model no allowed harness offers is `rejected`. A question of the project lead's takes one answer: with `in_reply_to` naming one already answered, it is `wrong_state` and the message is not sent.
+Sends a message to the project lead, with files already uploaded attached. A message opens no task. The project lead answers it in the chat, adds it to work under way, or opens new work in the task tree. Each path the body names with `@` (`@/a/path`, `@~/a/path`, or quoted, `@"/a path"`) is granted read-write to every sandbox of the project as the message arrives, before the project lead's turn on it, and the answer and a notice in the chat say where each leads. One that does not exist, that is, holds or leads to a credential location, x100's own data or the project's own folder, or that is written without quotes and could be read as a longer path that exists too, is `rejected` naming why, and the message is not sent. `pick`, the model and effort the builder picked for the project lead, becomes the project's pick (`project.chat_pick`) from this message on, the project lead's only pin; an empty pick is Auto, and no `pick` leaves it as it is. With `fix_subagents` and a model, every other agent of the project runs on that model too, each at its own effort; left out, it is off. A model no allowed harness offers is `rejected`. A question of the project lead's takes one answer: with `in_reply_to` naming one already answered, it is `wrong_state` and the message is not sent. `target` is `"primary"`, `"new"` or `{"thread":"msg_..."}` with the opening message id. Omit it to follow the message being answered or use the first conversation. A different target from the reply is rejected. The first send starts the primary conversation.
 
 Params type `SendChat`, result type `ChatSent`.
 
@@ -2258,7 +2258,8 @@ Errors: not_found, wrong_state, rejected
   "attachments": [],
   "body": "Use the green from the sketch.",
   "in_reply_to": "msg_01M74XBRM00000000000000006",
-  "project": "prj_01M74XBRM00000000000000001"
+  "project": "prj_01M74XBRM00000000000000001",
+  "target": "primary"
 }
 ```
 
@@ -2898,6 +2899,154 @@ Errors: not_found
     },
     null
   ]
+}
+```
+
+### `files.list`
+
+Lists one folder of the project's repository: at main's head, or in an agent's or an exact run's worktree as it is now. `path` is relative, and empty for the top folder. The answer names the source it was read from, so a file picked from it is read there with `files.read_path`. Folders come first, then files, links and submodules, each by name, and `cut` says the folder holds more than the 2,000 entries listed. Git's own folder, and x100's in the top folder, are left out. Credential files and folders are left out too, and `withheld` counts them. A missing folder is `not_found`, and nothing else is read in its place. `..`, a link that leaves the source and a credential folder are `rejected`.
+
+Params type `ListFolder`, result type `Folder`.
+
+Errors: not_found, rejected
+
+```json params
+{
+  "from": {
+    "at": "main"
+  },
+  "path": "brand",
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{
+  "cut": false,
+  "entries": [
+    {
+      "kind": "folder",
+      "name": "marks"
+    },
+    {
+      "kind": "file",
+      "name": "studies.md"
+    }
+  ],
+  "path": "brand",
+  "read_from": {
+    "at": "main",
+    "commit": "b345a9ed0c8f4be2a1d7c65930e84f1b2a6d9c07"
+  },
+  "withheld": 1
+}
+```
+
+### `git.history`
+
+The commits main's head reaches, newest first, 50 at a time from `skip`. Without `head` the first page is read at main's head now, and the answer names it. Later pages send that `head` back, so they continue the same list when main moves. `head` is a full commit id main reaches. A branch, a tag, a short id or an expression is `rejected`, and a commit main does not reach is `not_found`. A subject is cut at 300 characters. Nothing in the repository changes.
+
+Params type `ReadHistory`, result type `History`.
+
+Errors: not_found, rejected
+
+```json params
+{
+  "head": null,
+  "project": "prj_01M74XBRM00000000000000001",
+  "skip": 0
+}
+```
+
+```json result
+{
+  "commits": [
+    {
+      "at": 1794387630000,
+      "author": "Ada Countess",
+      "commit": "b345a9ed0c8f4be2a1d7c65930e84f1b2a6d9c07",
+      "parents": [
+        "5a6f2203c1d94e7fb08a36c2e517d4980fb2c6ae"
+      ],
+      "subject": "Add the brand studies"
+    }
+  ],
+  "head": "b345a9ed0c8f4be2a1d7c65930e84f1b2a6d9c07",
+  "more": true,
+  "skip": 0
+}
+```
+
+### `git.commit`
+
+One commit main's head reaches, with its message and a page of what it changed: against its first parent, or against nothing for a first commit, whose `base` is null. `commit` is checked as `head` is by `git.history`. `changed` and `files` hold the files on this page and `total` counts every page. Pages, binary, generated and oversized files are as in `merges.diff`. A file that is or was at a credential path is named with the body `credentials`, and its lines are never read. A message is cut at 16,384 characters.
+
+Params type `ReadCommit`, result type `CommitDiff`.
+
+Errors: not_found, rejected
+
+```json params
+{
+  "commit": "b345a9ed0c8f4be2a1d7c65930e84f1b2a6d9c07",
+  "page": 0,
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{
+  "base": "5a6f2203c1d94e7fb08a36c2e517d4980fb2c6ae",
+  "changed": [
+    {
+      "added": 1,
+      "old_path": null,
+      "page": 0,
+      "path": "brand/studies.md",
+      "removed": 0,
+      "status": "added"
+    }
+  ],
+  "commit": {
+    "at": 1794387630000,
+    "author": "Ada Countess",
+    "commit": "b345a9ed0c8f4be2a1d7c65930e84f1b2a6d9c07",
+    "parents": [
+      "5a6f2203c1d94e7fb08a36c2e517d4980fb2c6ae"
+    ],
+    "subject": "Add the brand studies"
+  },
+  "files": [
+    {
+      "body": {
+        "hunks": [
+          {
+            "header": "",
+            "lines": [
+              {
+                "kind": "added",
+                "new": 1,
+                "old": null,
+                "text": "# Studies"
+              }
+            ],
+            "new_start": 1,
+            "old_start": 0
+          }
+        ]
+      },
+      "old_path": null,
+      "path": "brand/studies.md",
+      "status": "added"
+    }
+  ],
+  "message": "Three directions for the mark.",
+  "page": 0,
+  "pages": 1,
+  "total": {
+    "added": 1,
+    "files": 1,
+    "removed": 0
+  }
 }
 ```
 

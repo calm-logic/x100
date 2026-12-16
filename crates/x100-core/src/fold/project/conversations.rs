@@ -81,11 +81,16 @@ impl ProjectState {
     }
 
     pub fn has_work_in(&self, agent: AgentId, target: ChatTarget) -> bool {
-        self.agent(agent).is_some_and(|a| {
-            a.open_tasks
-                .iter()
-                .any(|id| self.task_target(*id) == target && self.reflection_of(*id).is_none())
-        })
+        self.work_in(agent, target).is_some()
+    }
+
+    pub fn work_in(&self, agent: AgentId, target: ChatTarget) -> Option<TaskId> {
+        self.agent(agent)?
+            .open_tasks
+            .iter()
+            .rev()
+            .copied()
+            .find(|id| self.task_target(*id) == target && self.reflection_of(*id).is_none())
     }
 
     pub fn task_target(&self, id: TaskId) -> ChatTarget {

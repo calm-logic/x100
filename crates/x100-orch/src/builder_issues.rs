@@ -126,7 +126,7 @@ fn create(
         id,
         title: issue.title,
         ask: issue.ask,
-        conversation: None,
+        conversation: issue.parent.and_then(|id| s.task(id)?.task.conversation),
         raised_by: Party::Builder,
         parent: issue.parent,
         part: None,
@@ -433,4 +433,40 @@ fn update(
     }
     events.extend(notice(s, clock, Target::Task(id), body)?);
     Ok(events)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use x100_core::testing::{LogBuilder, fernleaf};
+    use x100_core::time::FakeClock;
+
+    #[test]
+    fn a_builder_subtask_keeps_its_parents_conversation() {
+        let f = fernleaf();
+        let mut b = LogBuilder::after(f.log);
+        let root = b.builder_starts_thread("Plan the release");
+        let mut task = b.state().task(f.site).unwrap().task.clone();
+        let parent = b.id(TaskId::new);
+        task.id = parent;
+        task.conversation = Some(root);
+        let opening = crate::builder::the_leads(b.state(), f.lead);
+        b.push(Actor::Builder, ProjectEvent::TaskOpened { task, opening });
+        let issue = NewIssue {
+            request_id: "release".into(),
+            title: "Write notes".into(),
+            ask: String::new(),
+            parent: Some(parent),
+            priority: None,
+            size: None,
+            specs: vec![],
+            milestone: None,
+            assignee: None,
+        };
+        let (events, id) = create(b.state(), &FakeClock::new(b.now()), issue, None).unwrap();
+        for (by, event) in events {
+            b.push(by, event);
+        }
+        assert_eq!(b.state().task(id).unwrap().task.conversation, Some(root));
+    }
 }

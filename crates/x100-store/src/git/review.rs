@@ -499,7 +499,10 @@ impl Git {
             return Ok(Vec::new());
         }
         if let Some(text) = self.diff_text(base, commit, files, PAGE_BYTES)? {
-            return Ok(parse_sections(&text).into_iter().map(Some).collect());
+            let sections = parse_sections(&text);
+            if sections.len() == files.len() {
+                return Ok(sections.into_iter().map(Some).collect());
+            }
         }
         let mut left = PAGE_BYTES;
         files
@@ -528,6 +531,9 @@ impl Git {
             "--no-textconv",
             "--no-color",
             "--submodule=short",
+            "--raw",
+            "-z",
+            "--patch",
             "-M",
             "-U3",
             &base.0,
@@ -537,11 +543,15 @@ impl Git {
         .map(str::to_owned)
         .to_vec();
         for c in files {
-            args.extend(c.old_path.iter().map(|p| format!(":(literal){p}")));
-            args.push(format!(":(literal){}", c.path));
+            for path in c.old_path.iter().chain([&c.path]) {
+                args.push(format!(":(literal){path}"));
+                args.push(format!(":(exclude,literal){path}/"));
+            }
         }
-        let text = run_up_to(&self.project, args.iter().map(OsStr::new), most)?;
-        Ok(text.map(|text| String::from_utf8_lossy(&text).into_owned()))
+        let Some(bytes) = run_up_to(&self.project, args.iter().map(OsStr::new), most)? else {
+            return Ok(None);
+        };
+        Ok(checked_patch(&bytes, files).map(|patch| String::from_utf8_lossy(patch).into_owned()))
     }
 
     fn marked_generated(&self, commit: &CommitId) -> Box<dyn Fn(&str) -> bool> {
@@ -597,6 +607,24 @@ fn old_range(line: &str) -> Option<(u32, u32)> {
         None => 1,
     };
     Some((start, count))
+}
+
+fn checked_patch<'a>(bytes: &'a [u8], files: &[&Changed]) -> Option<&'a [u8]> {
+    let split = bytes.windows(2).position(|pair| pair == [0, 0])?;
+    let mut fields = bytes[..split].split(|b| *b == 0);
+    for file in files {
+        let header = fields.next()?;
+        let status = header.rsplit(|b| *b == b' ').next()?.first()?;
+        if !header.starts_with(b":") || (*status == b'R') != file.old_path.is_some() {
+            return None;
+        }
+        for path in file.old_path.iter().chain([&file.path]) {
+            if fields.next()? != path.as_bytes() {
+                return None;
+            }
+        }
+    }
+    fields.next().is_none().then_some(&bytes[split + 2..])
 }
 
 fn parse_sections(text: &str) -> Vec<Vec<Hunk>> {

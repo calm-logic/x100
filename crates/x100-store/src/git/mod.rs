@@ -310,27 +310,41 @@ where
         .stderr(Stdio::piped())
         .spawn()
         .map_err(io(dir))?;
+    let mut stdout = child.stdout.take().expect("the output is piped");
+    let mut stderr = child.stderr.take().expect("the errors are piped");
     let mut said_out = Vec::new();
-    let read = child
-        .stdout
-        .take()
-        .expect("the output is piped")
-        .take(most as u64 + 1)
-        .read_to_end(&mut said_out);
-    if read.is_err() || said_out.len() > most {
-        let _ = child.kill();
-    }
-    let o = child.wait_with_output().map_err(io(dir))?;
+    let mut errors = Vec::new();
+    let (read, drained) = std::thread::scope(|scope| {
+        let draining = scope.spawn(|| {
+            stderr.by_ref().take(64 * 1024).read_to_end(&mut errors)?;
+            std::io::copy(&mut stderr, &mut std::io::sink())
+        });
+        let read = stdout
+            .by_ref()
+            .take(most as u64 + 1)
+            .read_to_end(&mut said_out);
+        if read.is_err() || said_out.len() > most {
+            let _ = child.kill();
+        }
+        drop(stdout);
+        (read, draining.join().expect("reading Git diagnostics"))
+    });
+    let status = child.wait().map_err(io(dir))?;
+    drained.map_err(io(dir))?;
     read.map_err(io(dir))?;
     if said_out.len() > most {
         return Ok(None);
     }
-    if o.status.success() {
+    if status.success() {
         return Ok(Some(said_out));
     }
     Err(Error::Git {
         args: describe(args),
-        said: said(&o),
+        said: said(&Output {
+            status,
+            stdout: vec![],
+            stderr: errors,
+        }),
     })
 }
 

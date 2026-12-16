@@ -169,3 +169,32 @@ fn credential_files_are_named_without_their_lines_even_when_renamed_away() {
     let shown = changes(&git, &first, CredentialFiles::Shown);
     assert!(format!("{shown:?}").contains("KEY=never"));
 }
+
+#[test]
+fn a_deleted_file_cannot_select_the_withheld_contents_of_its_replacement_folder() {
+    for oversized in [false, true] {
+        let (dir, git) = repository();
+        let dir = dir.path();
+        commit(dir, &[("a", "old\n"), ("z.txt", "before\n")], "Before");
+        std::fs::remove_file(dir.join("a")).unwrap();
+        let pad = "x".repeat(if oversized { 3 * 1024 * 1024 } else { 1 });
+        let id = commit(
+            dir,
+            &[
+                ("a/.env", "omitted fixture\n"),
+                ("middle", &pad),
+                ("z.txt", "after\n"),
+            ],
+            "After",
+        );
+        let page = changes(&git, &id, CredentialFiles::Withheld);
+        let file = |name: &str| page.files.iter().find(|f| f.path == name).unwrap();
+        assert_eq!(file("a/.env").body, FileBody::Credentials);
+        assert_eq!(lines(file("a")), [(LineKind::Removed, "old")]);
+        assert_eq!(
+            lines(file("z.txt")),
+            [(LineKind::Removed, "before"), (LineKind::Added, "after")]
+        );
+        assert!(!format!("{page:?}").contains("omitted fixture"));
+    }
+}
