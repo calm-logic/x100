@@ -2,7 +2,6 @@ pub(crate) mod attach;
 mod composer;
 pub(crate) mod icons;
 pub mod model_picker;
-pub mod opening;
 mod pick;
 mod start;
 pub(crate) mod thumbs;

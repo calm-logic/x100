@@ -43,7 +43,10 @@ fn main() -> ExitCode {
     x100_app::platform::began();
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     x100_app::platform::startup("main began");
-    let motion = std::thread::spawn(x100_app::platform::reduces_motion);
+    let (motion, setting) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || {
+        let _ = motion.send(x100_app::platform::reduces_motion());
+    });
     let options = match args()
         .and_then(options)
         .and_then(|o| x100_app::platform::display_named().map(|()| o))
@@ -70,9 +73,13 @@ fn main() -> ExitCode {
     let failure = failed.clone();
     let ran = x100_app::platform::run(move |cx: &mut App| {
         x100_app::platform::startup("the platform started");
-        let reduce_motion = motion.join().unwrap_or(false);
-        x100_app::platform::startup("the desktop's motion setting read");
-        cx.set_reduce_motion(reduce_motion);
+        cx.set_reduce_motion(true);
+        cx.spawn(async move |cx| {
+            if let Ok(reduce_motion) = setting.await {
+                let _ = cx.update(|cx| cx.set_reduce_motion(reduce_motion));
+            }
+        })
+        .detach();
         x100_app::init(cx);
         x100_app::zoom::remember(cx, x100_app::zoom::Zoom::here());
         if let Some(tabs) = x100_app::tabs::saved::TabsFolder::here() {
@@ -83,12 +90,19 @@ fn main() -> ExitCode {
             x100_app::acknowledgement::remember(cx, dir.join("x100").join("acknowledged-needs"));
         }
         x100_app::platform::startup("fonts and keys set up");
-        if let Err(e) = x100_app::start(cx, client, ready, failure.clone(), reduce_motion) {
+        if let Err(e) = x100_app::open_main(
+            cx,
+            client,
+            ready,
+            x100_app::session::desktop(),
+            failure.clone(),
+        ) {
             eprintln!("x100-app: could not open a window: {e:#}");
             failure.set(true);
             cx.quit();
             return;
         }
+        x100_app::platform::startup("the main window opened");
         x100_app::platform::started();
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {

@@ -9,7 +9,6 @@ pub mod glass;
 pub mod infra;
 pub mod input;
 pub mod lightbox;
-pub mod loading;
 pub mod log;
 pub mod markdown;
 pub mod notice;
@@ -40,8 +39,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    App, AppContext, Bounds, Pixels, TitlebarOptions, Window, WindowBounds, WindowHandle,
-    WindowOptions, px, size,
+    App, AppContext, Bounds, Pixels, TitlebarOptions, WindowBounds, WindowHandle, WindowOptions,
+    px, size,
 };
 use x100_client::{Client, ClientError};
 
@@ -94,99 +93,11 @@ pub fn open_main(
     notifier: session::Notifier,
     failed: Rc<Cell<bool>>,
 ) -> gpui::Result<WindowHandle<Shell>> {
-    open_main_with(cx, window_options(cx), client, ready, notifier, failed)
-}
-
-fn open_main_with(
-    cx: &mut App,
-    options: WindowOptions,
-    client: Client,
-    ready: tokio::sync::oneshot::Receiver<Result<(), ClientError>>,
-    notifier: session::Notifier,
-    failed: Rc<Cell<bool>>,
-) -> gpui::Result<WindowHandle<Shell>> {
-    cx.open_window(options, |window, cx| {
+    cx.open_window(window_options(cx), |window, cx| {
         zoom::apply(window);
         let session = cx.new(|cx| Session::connecting(client, ready, notifier, failed, cx));
         cx.new(|cx| Shell::new(session, cx))
     })
-}
-
-pub fn start(
-    cx: &mut App,
-    client: Client,
-    ready: tokio::sync::oneshot::Receiver<Result<(), ClientError>>,
-    failed: Rc<Cell<bool>>,
-    reduce_motion: bool,
-) -> gpui::Result<()> {
-    let splash_window: Rc<Cell<Option<gpui::AnyWindowHandle>>> = Rc::default();
-    let opening = splash_window.clone();
-    let main = move |cx: &mut App, revealed: Option<loading::Revealed>| {
-        let options = WindowOptions {
-            show: !cfg!(windows),
-            ..window_options(cx)
-        };
-        let opened = open_main_with(
-            cx,
-            options,
-            client,
-            ready,
-            session::desktop(),
-            failed.clone(),
-        );
-        let handle = match opened {
-            Ok(handle) => handle,
-            Err(e) => {
-                eprintln!("x100-app: could not open a window: {e:#}");
-                failed.set(true);
-                cx.quit();
-                return;
-            }
-        };
-        platform::startup("the main window opened");
-        let _ = handle.update(cx, |_, window, _| {
-            platform::window_transitions(window, false);
-            window.activate_window();
-            let shown: Shown = Box::new(move |window, cx| {
-                platform::startup("the main window shown");
-                platform::window_transitions(window, true);
-                if let (Some(splash), Some(inside)) =
-                    (opening.get(), platform::inside_on_screen(window))
-                {
-                    let _ = splash.update(cx, |_, splash, _| platform::fit_inside(splash, inside));
-                }
-                if let Some(revealed) = revealed {
-                    revealed(cx);
-                }
-            });
-            when_shown(window, std::time::Instant::now(), shown);
-        });
-    };
-    if reduce_motion {
-        main(cx, None);
-        return Ok(());
-    }
-    let splash = cx.open_window(platform::splash_options(main_bounds(cx)), move |_, cx| {
-        cx.new(|_| loading::Splash::new(move |revealed, cx| main(cx, Some(revealed))))
-    })?;
-    splash_window.set(Some(splash.into()));
-    platform::startup("the ball's window opened");
-    splash.update(cx, |_, window, _| platform::show_frameless(window))?;
-    Ok(())
-}
-
-type Shown = Box<dyn FnOnce(&mut Window, &mut App)>;
-
-fn when_shown(window: &mut Window, since: std::time::Instant, shown: Shown) {
-    let active = window.is_window_active();
-    window.on_next_frame(move |window, cx| {
-        if active || since.elapsed() > std::time::Duration::from_secs(1) {
-            shown(window, cx);
-        } else {
-            window.refresh();
-            when_shown(window, since, shown);
-        }
-    });
 }
 
 fn main_bounds(cx: &App) -> Bounds<Pixels> {

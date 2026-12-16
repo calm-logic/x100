@@ -3,10 +3,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-use gpui::{
-    App, Bounds, Global, PathPromptOptions, Pixels, Task, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowKind, WindowOptions,
-};
+use gpui::{App, Global, PathPromptOptions, Task};
 
 static BEGAN: OnceLock<Instant> = OnceLock::new();
 
@@ -19,119 +16,6 @@ pub fn startup(step: &str) {
         let ms = began.elapsed().as_secs_f64() * 1000.0;
         log::info!(target: "x100::startup", "{step} at {ms:.1} ms");
     }
-}
-
-pub fn splash_options(bounds: Bounds<Pixels>) -> WindowOptions {
-    WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
-        titlebar: None,
-        kind: WindowKind::PopUp,
-        focus: false,
-        show: !cfg!(windows),
-        is_movable: false,
-        is_resizable: false,
-        is_minimizable: false,
-        window_background: WindowBackgroundAppearance::Transparent,
-        app_id: Some("x100".into()),
-        inactive_frame_interval: None,
-        low_power_frame_interval: None,
-        ..Default::default()
-    }
-}
-
-pub fn show_frameless(window: &mut Window) {
-    #[cfg(windows)]
-    {
-        use winsafe::DwmAttr;
-        use winsafe::co::{DWMNCRENDERINGPOLICY, DWMWCP};
-        if let Some(hwnd) = hwnd(window) {
-            for attribute in [
-                DwmAttr::NcRenderingPolicy(DWMNCRENDERINGPOLICY::DISABLED),
-                DwmAttr::TransitionsForceDisabled(true),
-                DwmAttr::WindowCornerPreference(DWMWCP::DONOTROUND),
-            ] {
-                if let Err(e) = hwnd.DwmSetWindowAttribute(attribute) {
-                    log::warn!("could not take the frame off the opening's window: {e}");
-                }
-            }
-        }
-        window.activate_window();
-    }
-    #[cfg(not(windows))]
-    let _ = window;
-}
-
-pub fn window_transitions(window: &Window, on: bool) {
-    #[cfg(windows)]
-    if let Some(hwnd) = hwnd(window)
-        && let Err(e) = hwnd.DwmSetWindowAttribute(winsafe::DwmAttr::TransitionsForceDisabled(!on))
-    {
-        log::warn!("could not set the window's transitions: {e}");
-    }
-    #[cfg(not(windows))]
-    let _ = (window, on);
-}
-
-pub type ScreenRect = (i32, i32, i32, i32);
-
-pub fn inside_on_screen(window: &Window) -> Option<ScreenRect> {
-    #[cfg(windows)]
-    {
-        let hwnd = hwnd(window)?;
-        let rc = hwnd.ClientToScreenRc(hwnd.GetClientRect().ok()?).ok()?;
-        Some((rc.left, rc.top, rc.right, rc.bottom))
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = window;
-        None
-    }
-}
-
-pub fn fit_inside(window: &Window, to: ScreenRect) {
-    #[cfg(windows)]
-    if let Some(hwnd) = hwnd(window) {
-        let (Ok(outer), Ok(inner)) = (
-            hwnd.GetWindowRect(),
-            hwnd.GetClientRect()
-                .and_then(|rc| hwnd.ClientToScreenRc(rc)),
-        ) else {
-            return;
-        };
-        let (left, top, right, bottom) = to;
-        let at = winsafe::POINT {
-            x: left - (inner.left - outer.left),
-            y: top - (inner.top - outer.top),
-        };
-        let size = winsafe::SIZE {
-            cx: (right - left) + (outer.right - outer.left) - (inner.right - inner.left),
-            cy: (bottom - top) + (outer.bottom - outer.top) - (inner.bottom - inner.top),
-        };
-        let flags = winsafe::co::SWP::NOZORDER | winsafe::co::SWP::NOACTIVATE;
-        if let Err(e) = hwnd.SetWindowPos(winsafe::HwndPlace::None, at, size, flags) {
-            log::warn!("could not lay the opening over the window: {e}");
-        }
-    }
-    #[cfg(not(windows))]
-    let _ = (window, to);
-}
-
-#[cfg(windows)]
-fn hwnd(window: &Window) -> Option<winsafe::HWND> {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    let RawWindowHandle::Win32(raw) = HasWindowHandle::window_handle(window).ok()?.as_raw() else {
-        return None;
-    };
-    let mut found = None;
-    let _ = winsafe::EnumThreadWindows(winsafe::GetCurrentThreadId(), |hwnd: winsafe::HWND| {
-        if hwnd.ptr() as isize == raw.hwnd.get() {
-            found = Some(hwnd);
-            false
-        } else {
-            true
-        }
-    });
-    found
 }
 
 pub fn under_wsl() -> bool {

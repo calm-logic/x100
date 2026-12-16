@@ -71,6 +71,19 @@ fn the_source_picker_filters_and_explains_setup_before_opening_a_project() {
     ] {
         assert!(bounds(&mut vcx, source).is_some());
     }
+    click(&mut vcx, "project-source-New project");
+    for visible in ["picker-back", "project-picker-input"] {
+        assert!(bounds(&mut vcx, visible).is_some());
+    }
+    for hidden in [
+        "project-picker-heading",
+        "project-picker-shortcuts",
+        "project-picker-sources",
+    ] {
+        assert!(bounds(&mut vcx, hidden).is_none());
+    }
+    click(&mut vcx, "picker-back");
+    assert!(bounds(&mut vcx, "project-picker-shortcuts").is_some());
     vcx.simulate_input("repos");
     pump(&mut vcx);
     assert!(bounds(&mut vcx, "project-source-New project").is_none());

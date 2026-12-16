@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use crate::zoom::px;
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable, KeyDownEvent, Role, ScrollHandle, Subscription,
@@ -19,7 +17,6 @@ pub struct StartView {
     sources_scroll: ScrollHandle,
     _changes: Subscription,
     available: (bool, bool),
-    opening: Option<Instant>,
 }
 
 impl Focusable for StartView {
@@ -40,24 +37,7 @@ impl StartView {
                 cx.notify();
             }
         });
-        let opening = (!cx.reduce_motion()
-            && session
-                .read(cx)
-                .client()
-                .with_state(|s| s.projects.is_empty()))
-        .then(Instant::now);
-        if opening.is_some() {
-            cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(super::opening::LENGTH).await;
-                let _ = this.update(cx, |view, cx| {
-                    view.opening = None;
-                    cx.notify();
-                });
-            })
-            .detach();
-        }
         Self {
-            opening,
             session,
             picker: Default::default(),
             root: cx.focus_handle(),
@@ -95,7 +75,6 @@ impl StartView {
     }
 
     fn choose(&mut self, choice: Choice, window: &mut Window, cx: &mut Context<Self>) {
-        self.opening = None;
         let (gh, gl) = self.available;
         self.picker.select(choice, gh, gl);
         self.sources_scroll.scroll_to_item(self.picker.selected);
@@ -164,7 +143,6 @@ impl StartView {
         if self.picker.busy && key != "escape" {
             return;
         }
-        self.opening = None;
         match key {
             "escape" => self.session.update(cx, |s, cx| s.close_project_picker(cx)),
             "backspace" if self.picker.text.is_empty() => {
@@ -260,13 +238,18 @@ impl Render for StartView {
                     )
                     .child(self.input.clone()),
             )
-            .child(div().flex_none().child(if self.picker.input.is_some() {
-                self.picker.prompt()
-            } else if self.picker.providers {
-                "Repository"
-            } else {
-                "Sources"
-            }));
+            .when(self.picker.input.is_none(), |p| {
+                p.child(
+                    div()
+                        .debug_selector(|| "project-picker-heading".into())
+                        .flex_none()
+                        .child(if self.picker.providers {
+                            "Repository"
+                        } else {
+                            "Sources"
+                        }),
+                )
+            });
         let sources = self.picker.input.is_none().then(|| {
             let rows = self
                 .picker
@@ -333,30 +316,28 @@ impl Render for StartView {
                 .gap(gap)
                 .children(rows)
         });
-        background
-            .child(
-                panel
-                    .children(sources)
-                    .when_some(self.picker.error.clone(), |p, e| {
-                        p.child(
-                            div()
-                                .debug_selector(|| "project-picker-error".into())
-                                .flex_none()
-                                .text_color(theme::error())
-                                .child(e),
-                        )
-                    })
-                    .child(
+        background.child(
+            panel
+                .children(sources)
+                .when_some(self.picker.error.clone(), |p, e| {
+                    p.child(
+                        div()
+                            .debug_selector(|| "project-picker-error".into())
+                            .flex_none()
+                            .text_color(theme::error())
+                            .child(e),
+                    )
+                })
+                .when(self.picker.input.is_none(), |p| {
+                    p.child(
                         div()
                             .debug_selector(|| "project-picker-shortcuts".into())
                             .flex_none()
                             .when(compact, |d| d.text_size(px(theme::TINY)))
                             .text_color(theme::muted())
                             .child("↑ ↓ Navigate    Enter Select    Backspace Back    Esc Close"),
-                    ),
-            )
-            .when_some(self.opening, |d, since| {
-                d.child(super::opening::overlay(since))
-            })
+                    )
+                }),
+        )
     }
 }

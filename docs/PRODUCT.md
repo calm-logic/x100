@@ -342,11 +342,9 @@ Each item is tagged:
   in the project lead's message is shown as the task's title or the agent's role, in colour, and clicking it opens it.
 - **v1** The box the builder writes in is made taller by the button at its top right, which maximizes it and
   brings it back, or by dragging its top edge.
-- **v1** The app opens on a liquid glass ball, lit and folded like the website's, on a window of its own with no
-  frame, border or shadow. It swells in and at once spreads to the window's size; the window's frame and the app
-  then appear under it as it fades. None of it waits for the daemon: the app shows straight away, says it is
-  connecting until the daemon answers, and its projects fill in when it does. A connection that fails is said in
-  the app, where the projects would be.
+- **v1 (owner, 2026-12-15)** The desktop opens straight into the project with the composer focused.
+  It shows connection progress or an error if needed. A first launch with no project opens the source picker.
+  The name step shows only a back arrow and the input with its placeholder, plus any validation error.
 - **v1 (owner, 2026-11-29, PRD-94)** Decisions are cards above the composer. Each has a short header,
   the question, and two to four numbered options with labels and descriptions. The first may be recommended.
   Clicking a row or pressing its number sends its label as a reply to that question. Typing instead sends

@@ -5176,14 +5176,10 @@ Neither interface holds logic of its own beyond drawing and input.
   the review send a click up as an `OpenRef` event. An id the project does not hold, or one among other code
   in backticks, stays as written; an id alone in backticks is drawn by name. Only the window changes: the
   stored text keeps its ids. The binary starts the client with
-  `Client::start`, which returns at once, and opens the opening first: `loading::Splash` on a see-through
-  `WindowKind::PopUp` with no frame (on X11 a window the window manager leaves alone; on Windows the desktop
-  window manager is also told, through `winsafe`, to draw no frame, border or shadow round it). Its ball follows
-  `site/x100/glass.js`'s shading and is drawn on the CPU, on every core, into a `RenderImage`; `loading::Timeline`
-  says where it is. When it covers the window, the main window opens under it on `Session::connecting`, whose
-  `session::Link` is `Connecting` until the window takes the first snapshot (see Protocol for how a session made
-after it does), then `Up`, `Down` or `Failed`, and the cover fades once
-  that window has the focus. The UI font is Geist and the code and terminal font
+  `Client::start`, then opens the main window directly. The motion preference is read on another thread and
+  animations stay off until it arrives. `Session::connecting` takes a ready snapshot immediately or shows
+  connection progress until it arrives. The selected project's composer takes focus on creation.
+  The UI font is Geist and the code and terminal font
   is Geist Mono, on every platform. `x100_app::init` registers the ten static TTFs the app uses from `assets/fonts`: Geist
   regular, medium, semibold, bold, italic and bold italic, and Geist Mono regular, bold, italic and bold italic. They are
   unmodified files of the official v1.10.0 release (`geist.zip`, SHA-256
