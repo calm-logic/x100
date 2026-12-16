@@ -126,6 +126,11 @@ pub struct LeadChat {
     pub conversation: Entity<ChatTarget>,
 }
 
+pub struct Place {
+    list: ListState,
+    drawn: Vec<Drawn>,
+}
+
 pub struct ThreadPane {
     session: Entity<Session>,
     project: ProjectId,
@@ -144,7 +149,8 @@ pub struct ThreadPane {
     renders: usize,
     copied: Entity<crate::thread::Copied>,
     pressing: HashMap<String, crate::notice::Outcome>,
-    _subscriptions: Vec<Subscription>,
+    _conversation: Option<Subscription>,
+    _subscriptions: [Subscription; 2],
 }
 
 impl gpui::EventEmitter<Open> for ThreadPane {}
@@ -164,15 +170,52 @@ impl ThreadPane {
             Host::Chat,
             cx,
         );
-        pane._subscriptions
-            .push(cx.observe(&chat.conversation, |pane, _, cx| {
-                pane.dirty = true;
-                cx.notify();
-            }));
-        pane.chat = Some(chat);
+        pane.talk_in(chat, cx);
         let mut io = pane.io(cx);
         pane.controller.follow_lead(&mut io);
         pane
+    }
+
+    fn talk_in(&mut self, chat: LeadChat, cx: &mut Context<Self>) {
+        self._conversation = Some(cx.observe(&chat.conversation, |pane, _, cx| {
+            pane.dirty = true;
+            cx.notify();
+        }));
+        self.chat = Some(chat);
+        self.dirty = true;
+    }
+
+    pub(crate) fn turn_to(
+        &mut self,
+        chat: LeadChat,
+        place: Option<Place>,
+        cx: &mut Context<Self>,
+    ) -> Place {
+        self.menu = None;
+        self.copied
+            .update(cx, |copied, _| *copied = Default::default());
+        let next = place.unwrap_or_else(|| Place {
+            list: Self::new_list(cx),
+            drawn: Vec::new(),
+        });
+        let left = Place {
+            list: std::mem::replace(&mut self.list, next.list),
+            drawn: std::mem::replace(&mut self.drawn, next.drawn),
+        };
+        self.talk_in(chat, cx);
+        cx.notify();
+        left
+    }
+
+    fn new_list(cx: &mut Context<Self>) -> ListState {
+        let list = crate::thread::new_list();
+        list.set_scroll_handler(cx.listener(|this, e: &gpui::ListScrollEvent, _, cx| {
+            if e.visible_range.start == 0 {
+                this.controller.clear_history_error();
+                this.read_older(cx);
+            }
+        }));
+        list
     }
 
     pub fn run(
@@ -231,13 +274,7 @@ impl ThreadPane {
         });
         let copied = cx.new(|_| crate::thread::Copied::default());
         let copies = cx.observe(&copied, |_, _, cx| cx.notify());
-        let list = crate::thread::new_list();
-        list.set_scroll_handler(cx.listener(|this, e: &gpui::ListScrollEvent, _, cx| {
-            if e.visible_range.start == 0 {
-                this.controller.clear_history_error();
-                this.read_older(cx);
-            }
-        }));
+        let list = Self::new_list(cx);
         let mut pane = Self {
             session,
             project,
@@ -256,7 +293,8 @@ impl ThreadPane {
             renders: 0,
             copied,
             pressing: HashMap::new(),
-            _subscriptions: vec![subscription, copies],
+            _conversation: None,
+            _subscriptions: [subscription, copies],
         };
         pane.relist(cx);
         pane

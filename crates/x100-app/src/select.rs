@@ -367,6 +367,7 @@ struct DragState {
 #[derive(Default)]
 struct WindowSelection {
     focus: Option<FocusHandle>,
+    region_of: HashMap<EntityId, EntityId>,
     ordinals: HashMap<EntityId, usize>,
     frame_regions: Vec<RegionHit>,
     drag: Option<DragState>,
@@ -392,6 +393,7 @@ impl WindowSelection {
     }
 
     fn next_key(&mut self, view: EntityId, text: &str) -> RegionKey {
+        let view = self.region_of.get(&view).copied().unwrap_or(view);
         let ordinal = self.ordinals.entry(view).or_insert(0);
         let current = *ordinal;
         *ordinal += 1;
@@ -418,6 +420,14 @@ impl TextSelection {
     fn window(&self, id: WindowId) -> Option<&WindowSelection> {
         self.windows.get(&id)
     }
+}
+
+pub(crate) fn region_of(view: EntityId, shows: EntityId, window: &Window, cx: &mut App) {
+    let wid = window.window_handle().window_id();
+    cx.default_global::<TextSelection>()
+        .window_mut(wid)
+        .region_of
+        .insert(view, shows);
 }
 
 pub fn clear(window: &mut Window, cx: &mut App) {
@@ -943,6 +953,20 @@ impl Element for SelectionScope {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_view_shows_two_conversations_without_sharing_their_selection() {
+        let [pane, first, second] = [1u64, 2, 3].map(EntityId::from);
+        let mut state = WindowSelection::default();
+        let mut key = |shows: EntityId| {
+            state.region_of.insert(pane, shows);
+            state.ordinals.clear();
+            state.next_key(pane, "Noted.")
+        };
+        let selected = key(first);
+        assert_ne!(key(second), selected);
+        assert_eq!(key(first), selected);
+    }
 
     #[test]
     fn word_and_line_ranges() {

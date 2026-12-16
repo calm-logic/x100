@@ -2,7 +2,9 @@ mod common;
 
 use common::*;
 use gpui::{Entity, VisualTestContext, WindowHandle, px, size};
-use x100_app::chat::Composer;
+use x100_app::agents::{RunView, ThreadPane};
+use x100_app::chat::{ChatView, Composer};
+use x100_app::dock::DECIDE_AFTER;
 use x100_app::shell::Shell;
 use x100_app::tabs::{Open, Tab};
 use x100_client::Client;
@@ -10,6 +12,7 @@ use x100_core::action::AskMeAbout;
 use x100_core::id::{MessageId, ProjectId};
 use x100_core::message::{ChatTarget, Route};
 use x100_core::project::SettingChange;
+use x100_core::thread::ThreadKey;
 use x100_proto::{ChangeProjectSetting, CreateProject, ProjectSource};
 
 const SCRIPT: &str = r#"
@@ -32,6 +35,12 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Split the work" }
 steps = [
   { call = { start_thread = { title = "Seed supplier", body = "Comparing the seed suppliers here." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Remind me" }
+steps = [
+  { call = { schedule = { when = { once = { at = 1900000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Water the beds." } } } } },
 ]
 
 [[turn]]
@@ -179,6 +188,35 @@ impl Garden {
             let files = composer.attachments().iter().map(|f| f.name.clone());
             (composer.input_text(cx), files.collect())
         })
+    }
+
+    fn chat(&self) -> Entity<ChatView> {
+        self.vcx.read(|cx| {
+            let shell = self.window.read(cx).unwrap();
+            shell.project(self.project).unwrap().chat.clone()
+        })
+    }
+
+    fn pane(&self) -> Option<Entity<ThreadPane>> {
+        self.chat().read_with(&self.vcx, |chat, _| chat.thread())
+    }
+
+    fn settle_dock(&mut self) {
+        self.vcx.executor().advance_clock(DECIDE_AFTER * 2);
+        pump(&mut self.vcx);
+    }
+
+    fn type_in_subagent_tab(&mut self, text: &str) -> Entity<Composer> {
+        click(&mut self.vcx, "thread-input");
+        self.type_text(text);
+        let main = self.vcx.read(|cx| {
+            let shell = self.window.read(cx).unwrap();
+            shell.project(self.project).unwrap().main.clone()
+        });
+        let view: Entity<RunView> = main
+            .read_with(&self.vcx, |main, _| main.shown_view())
+            .expect("the subagent's tab");
+        view.read_with(&self.vcx, |view, _| view.composer().clone())
     }
 
     fn send_from_another_client(&self, body: &str, target: ChatTarget) -> MessageId {
@@ -495,4 +533,216 @@ fn a_compact_window_starts_and_switches_conversations_from_its_projects_pane() {
     click(&mut g.vcx, row(first));
     assert_eq!(g.active(), ChatTarget::Thread(first));
     g.until_said("Price the seeds");
+}
+
+#[test]
+fn a_digit_right_after_returning_to_a_conversation_does_not_answer_its_unseen_question() {
+    let mut g = started();
+    let first = g.send_from_another_client("Price the seeds", ChatTarget::New);
+    g.until_drawn(row(first));
+    click(&mut g.vcx, row(first));
+    click(&mut g.vcx, PRIMARY);
+    g.send_from_another_client("Pick a header", ChatTarget::Thread(first));
+    let project = g.project;
+    let question = pump_for(
+        &mut g.vcx,
+        &g.client,
+        ("the question is asked", WAIT),
+        |s| {
+            let asked = s.projects.get(&project)?.open_questions().next()?;
+            Some(asked.message.id)
+        },
+    );
+    g.settle_dock();
+    assert!(bounds(&mut g.vcx, "dock").is_none());
+
+    click(&mut g.vcx, row(first));
+    assert!(bounds(&mut g.vcx, leak(format!("dock-item-{question}"))).is_some());
+    press(&mut g.vcx, "1");
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    pump(&mut g.vcx);
+    let p = g.client.project(project).unwrap();
+    assert_eq!(p.open_questions().count(), 1, "the card only just appeared");
+
+    g.settle_dock();
+    press(&mut g.vcx, "1");
+    let answer = g.stored("Wide");
+    let p = g.client.project(project).unwrap();
+    assert_eq!(
+        p.message(answer).unwrap().message.in_reply_to,
+        Some(question)
+    );
+}
+
+#[test]
+fn alt_y_right_after_switching_conversations_does_not_approve_the_card_there() {
+    let mut g = started();
+    let project = g.project;
+    g.run
+        .rt
+        .block_on(g.client.request(ChangeProjectSetting {
+            project,
+            change: SettingChange::AskMeAbout(AskMeAbout::EveryDecision),
+        }))
+        .unwrap();
+    let first = g.send_from_another_client("Price the seeds", ChatTarget::New);
+    g.until_drawn(row(first));
+    click(&mut g.vcx, row(first));
+    click(&mut g.vcx, PRIMARY);
+    g.send_from_another_client("Remind me", ChatTarget::Thread(first));
+    pump_for(&mut g.vcx, &g.client, ("the action is held", WAIT), |s| {
+        s.projects.get(&project)?.held_actions().next().map(|_| ())
+    });
+    g.settle_dock();
+
+    click(&mut g.vcx, row(first));
+    assert!(bounds(&mut g.vcx, "dock-kind-approval").is_some());
+    press(&mut g.vcx, "alt-y");
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    pump(&mut g.vcx);
+    let p = g.client.project(project).unwrap();
+    assert_eq!(p.held_actions().count(), 1, "the chat only just opened");
+
+    g.settle_dock();
+    press(&mut g.vcx, "alt-y");
+    pump_for(
+        &mut g.vcx,
+        &g.client,
+        ("the action is approved", WAIT),
+        |s| {
+            let held = s.projects.get(&project)?.held_actions().count();
+            (held == 0).then_some(())
+        },
+    );
+}
+
+#[test]
+fn a_subagent_tabs_draft_and_file_go_to_the_conversation_they_were_started_in() {
+    let mut g = started();
+    let other = g.send_from_another_client("Price the seeds", ChatTarget::New);
+    g.until_drawn(row(other));
+    let p = g.client.project(g.project).unwrap();
+    let lead = p.project().unwrap().lead;
+    let run = p.latest_run(lead).unwrap().run.id;
+    let child = ThreadKey::run(lead, run).child("toolu_beds");
+    g.vcx
+        .read(|cx| {
+            let shell = g.window.read(cx).unwrap();
+            shell.project(g.project).unwrap().main.clone()
+        })
+        .update(&mut g.vcx, |m, cx| m.follow(Open::Run(child), cx));
+    g.until_drawn("run-destination: To parent");
+
+    let composer = g.type_in_subagent_tab("Dig the beds deeper");
+    let path = g.run.daemon.dir.path().join("depth.txt");
+    std::fs::write(&path, "40 cm").unwrap();
+    composer.update(&mut g.vcx, |c, cx| c.attach(vec![path], cx));
+    pump_until(&mut g.vcx, "the file is attached", |vcx| {
+        composer.read_with(vcx, |c, _| c.attachments().len() == 1)
+    });
+
+    let kept = "run-destination: To parent in \u{201c}Plan the garden\u{201d}";
+    click(&mut g.vcx, row(other));
+    g.until_drawn(kept);
+    click(&mut g.vcx, PRIMARY);
+    g.until_drawn("run-destination: To parent");
+    click(&mut g.vcx, row(other));
+    g.until_drawn(kept);
+
+    click(&mut g.vcx, "thread-send");
+    let sent = g.stored("Dig the beds deeper");
+    g.until_sent(&composer);
+    let p = g.client.project(g.project).unwrap();
+    assert_eq!(p.message_target(sent), ChatTarget::Primary);
+    assert_eq!(p.message(sent).unwrap().message.attachments.len(), 1);
+    assert_eq!(g.active(), ChatTarget::Thread(other));
+
+    g.until_drawn("run-destination: To parent");
+    g.type_in_subagent_tab("Buy the cheap seeds");
+    click(&mut g.vcx, "thread-send");
+    let sent = g.stored("Buy the cheap seeds");
+    let p = g.client.project(g.project).unwrap();
+    assert_eq!(
+        p.message_target(sent),
+        ChatTarget::Thread(other),
+        "an empty box follows the open conversation"
+    );
+}
+
+#[test]
+fn every_conversation_of_a_project_is_drawn_by_one_live_thread() {
+    let mut g = started();
+    let other = g.send_from_another_client("Price the seeds", ChatTarget::New);
+    g.until_drawn(row(other));
+    let (primary, pane) = (g.chat(), g.pane());
+    assert!(pane.is_some());
+
+    for selector in [row(other), PLUS] {
+        click(&mut g.vcx, selector);
+        assert_ne!(g.chat(), primary);
+        assert_eq!(g.pane(), pane, "{selector} follows the lead a second time");
+        let hidden = primary.read_with(&g.vcx, |chat, _| chat.thread());
+        assert!(hidden.is_none(), "a hidden conversation follows the lead");
+    }
+    g.send_from_another_client("Water the beds", ChatTarget::Primary);
+    click(&mut g.vcx, PRIMARY);
+    assert_eq!(g.pane(), pane);
+    let said = g.until_said("Water the beds");
+    assert!(!said.iter().any(|t| t == "Price the seeds"), "{said:#?}");
+}
+
+#[test]
+fn a_conversation_keeps_its_scroll_and_its_selected_text_while_another_is_open() {
+    let mut g = started();
+    let lines = "A long line about the beds.\n".repeat(30);
+    for n in 1..=4 {
+        g.send_from_another_client(&format!("Note {n}.\n{lines}"), ChatTarget::Primary);
+    }
+    let other = g.send_from_another_client("Price the seeds", ChatTarget::New);
+    g.until_drawn(row(other));
+    g.until_said("Note 4.");
+    g.run.settle(&g.client, g.project);
+    pump(&mut g.vcx);
+    let project = g.client.project(g.project).unwrap();
+    let first = project
+        .messages()
+        .find(|m| m.message.body == FIRST)
+        .unwrap()
+        .message
+        .id;
+    let post = leak(format!("post-message:{first}"));
+    pump_until_drawn_scrolling_up(&mut g.vcx, "thread-list-chat", post);
+    let at = bounds(&mut g.vcx, post).unwrap();
+    let word = gpui::point(at.left() + px(20.), at.top() + px(8.));
+    g.vcx.simulate_event(gpui::MouseDownEvent {
+        button: gpui::MouseButton::Left,
+        position: word,
+        modifiers: gpui::Modifiers::none(),
+        click_count: 2,
+        first_mouse: false,
+    });
+    g.vcx.simulate_event(gpui::MouseUpEvent {
+        button: gpui::MouseButton::Left,
+        position: word,
+        modifiers: gpui::Modifiers::none(),
+        click_count: 2,
+    });
+    let selected = |g: &mut Garden| {
+        g.vcx
+            .update(|window, cx| x100_app::select::selected_text(window, cx))
+    };
+    let chosen = selected(&mut g);
+    assert!(chosen.is_some(), "a word is selected");
+
+    let session = g
+        .vcx
+        .read(|cx| g.window.read(cx).unwrap().session().clone());
+    let id = g.project;
+    for target in [ChatTarget::Thread(other), ChatTarget::Primary] {
+        session.update(&mut g.vcx, |s, cx| s.select_conversation(id, target, cx));
+        pump(&mut g.vcx);
+        assert_eq!(g.active(), target);
+    }
+    assert_eq!(bounds(&mut g.vcx, post), Some(at));
+    assert_eq!(selected(&mut g), chosen);
 }

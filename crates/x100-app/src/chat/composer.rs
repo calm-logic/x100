@@ -37,6 +37,7 @@ enum Aim {
 }
 
 const LOADING: &str = "The project is still loading. Your draft is kept.";
+const KEPT: &str = "This draft goes to the conversation it was started in, not the one open now.";
 const ANSWERED: &str = "This question has already been answered, so nothing was sent.";
 
 #[derive(Debug, PartialEq, Eq)]
@@ -115,6 +116,7 @@ pub struct Composer {
     uploading: usize,
     aim: Option<Aim>,
     dock: Option<LeadDock>,
+    next_dock: Option<WeakEntity<crate::dock::Dock>>,
     sending: bool,
     fault: Option<Fault>,
     adding: Adding,
@@ -175,6 +177,7 @@ impl Composer {
             uploading: 0,
             aim: None,
             dock: None,
+            next_dock: None,
             sending: false,
             fault: None,
             adding: Adding::Idle,
@@ -338,7 +341,10 @@ impl Composer {
     pub fn add_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.adding {
             Adding::Choosing => return,
-            Adding::ByPath { .. } => self.adding = Adding::Idle,
+            Adding::ByPath { .. } => {
+                self.adding = Adding::Idle;
+                self.pin(cx);
+            }
             Adding::Idle => {
                 self.adding = Adding::Choosing;
                 let chosen = crate::platform::choose_files(cx);
@@ -356,6 +362,7 @@ impl Composer {
                                 c.type_path(window, cx);
                             }
                         }
+                        c.pin(cx);
                         cx.notify();
                     });
                 })
@@ -520,11 +527,55 @@ impl Composer {
             conversation: dock.read(cx).conversation().clone(),
             _watching: watching,
         });
+        self.next_dock = None;
         cx.notify();
     }
 
-    pub(crate) fn has_lead_dock(&self) -> bool {
-        self.dock.is_some()
+    pub(crate) fn turn_to(&mut self, dock: &Entity<crate::dock::Dock>, cx: &mut Context<Self>) {
+        if self.dock.is_none() {
+            return;
+        }
+        self.next_dock = Some(dock.downgrade());
+        self.pin(cx);
+        cx.notify();
+    }
+
+    fn kept_in(&self, cx: &App) -> Option<String> {
+        let target = *self.dock.as_ref()?.conversation.read(cx);
+        let session = self.session.read(cx);
+        if session.conversation(self.project) == target {
+            return None;
+        }
+        session.project(self.project, |p, _| super::title(p, target))
+    }
+
+    fn parent_line(&self, cx: &App) -> AnyElement {
+        let kept = self.kept_in(cx);
+        let colour = if kept.is_some() {
+            theme::ask()
+        } else {
+            theme::muted()
+        };
+        let words = match &kept {
+            Some(title) => format!("To parent in \u{201c}{title}\u{201d}"),
+            None => "To parent".into(),
+        };
+        let selector = format!("run-destination: {words}");
+        div()
+            .id("run-destination")
+            .debug_selector(move || selector.clone())
+            .flex_initial()
+            .min_w_0()
+            .whitespace_nowrap()
+            .overflow_hidden()
+            .text_ellipsis()
+            .text_size(px(theme::TINY))
+            .text_color(colour)
+            .when(kept.is_some(), |d| {
+                d.tooltip(|_, cx| cx.new(|_| HoverTip(KEPT.into())).into())
+            })
+            .child(words)
+            .into_any_element()
     }
 
     pub(super) fn share_pick(&mut self, other: &Entity<Composer>, cx: &mut Context<Self>) {
@@ -565,7 +616,7 @@ impl Composer {
         matches!((&self.fault, self.aim), (Some(Fault::Answered(refused)), Some(Aim::Answer(aim))) if *refused == aim)
     }
 
-    fn pin(&mut self, cx: &App) {
+    fn pin(&mut self, cx: &mut Context<Self>) {
         if self.drafting() {
             self.aim = self.aim.or_else(|| self.on_screen(cx));
             return;
@@ -574,6 +625,11 @@ impl Composer {
             self.fault = None;
         }
         self.aim = None;
+        if matches!(self.adding, Adding::Idle)
+            && let Some(next) = self.next_dock.take().and_then(|dock| dock.upgrade())
+        {
+            self.follow(&next, cx);
+        }
     }
 
     pub fn answer(&mut self, question: MessageId, window: &mut Window, cx: &mut Context<Self>) {
@@ -1378,14 +1434,7 @@ impl Render for Composer {
                     })
                     .when(
                         self.run.as_ref().is_some_and(|key| key.is_child()) && self.task.is_none(),
-                        |d| {
-                            d.child(
-                                div()
-                                    .text_size(px(theme::TINY))
-                                    .text_color(theme::muted())
-                                    .child("To parent"),
-                            )
-                        },
+                        |d| d.child(self.parent_line(cx)),
                     )
                     .children(self.recipient(cx))
                     .child(div().flex_1())
