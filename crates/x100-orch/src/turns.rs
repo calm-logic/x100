@@ -239,7 +239,13 @@ fn unfinished(state: &ProjectState, agent: AgentId, lease: Lease, waited: bool) 
     let pinned = state.lease(lease).and_then(|d| d.run.task);
     let task = match pinned {
         Some(t) => a.open_tasks.contains(&t).then_some(t)?,
-        None => state.current_task(agent)?.task.id,
+        None => {
+            let id = state.current_task(agent)?.task.id;
+            if state.is_lead(agent) && state.task_target(id) != state.agent_thread(agent).into() {
+                return None;
+            }
+            id
+        }
     };
     let to_come = a.inbox.waiting().any(|i| {
         a.inbox.wakes(i)
@@ -492,10 +498,7 @@ fn unanswered(
 ) -> Option<(Vec<MessageId>, u32)> {
     let project = state.project()?;
     let a = state.agent(agent)?;
-    let holds_work = a
-        .open_tasks
-        .iter()
-        .any(|t| state.reflection_of(*t).is_none());
+    let holds_work = state.has_work_in(agent, state.input_target(given));
     if project.lead != agent || holds_work && !state.lead_ends_reflecting() {
         return None;
     }
@@ -688,6 +691,35 @@ mod tests {
                 panic!("{said:?}");
             };
             assert_eq!(m.body, "Blue it is.");
+        });
+    }
+
+    #[test]
+    fn a_task_in_primary_cannot_suppress_reminders_or_be_nudged_by_a_separate_question() {
+        let f = fernleaf();
+        let mut b = LogBuilder::after(f.log);
+        let lease = b
+            .state()
+            .live_leases()
+            .find(|d| d.run.agent == f.lead)
+            .unwrap()
+            .lease;
+        b.turn(lease, 1000, |_| {});
+        assert!(
+            b.state()
+                .has_work_in(f.lead, x100_core::message::ChatTarget::Primary)
+        );
+        let root = b.builder_starts_thread("When is the next release?");
+        let given = b
+            .state()
+            .agent(f.lead)
+            .unwrap()
+            .inbox
+            .waiting()
+            .collect::<Vec<_>>();
+        b.turn(lease, 1000, |b| {
+            assert_eq!(unanswered(b.state(), f.lead, &given), Some((vec![root], 1)));
+            assert_eq!(unfinished(b.state(), f.lead, lease, false), None);
         });
     }
 

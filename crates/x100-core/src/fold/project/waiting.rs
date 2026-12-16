@@ -442,11 +442,6 @@ impl ProjectState {
                 since: c.at,
             });
         }
-        let on_task = |a: &crate::fold::AgentRecord| {
-            a.open_tasks
-                .iter()
-                .any(|t| self.reflection_of(*t).is_none())
-        };
         for a in self.agents.values() {
             let unread = a.inbox.has_waking_item();
             if !unread || a.state == AgentState::Retired || self.stop_holding(a.id).is_some() {
@@ -468,7 +463,6 @@ impl ProjectState {
             }
         }
         if let Some(lead) = lead.and_then(|c| self.agents.get(&c))
-            && !on_task(lead)
             && matches!(
                 lead.state,
                 AgentState::Idle | AgentState::Waiting(AgentWaiting::OnWaits)
@@ -482,6 +476,7 @@ impl ProjectState {
                     m.message.route == Route::BuilderToLead
                         && m.answer == Answer::Read
                         && self.reminded.contains(&m.message.id)
+                        && !self.has_work_in(lead.id, m.message.thread.into())
                 })
                 .collect();
             if let Some(first) = unread.iter().map(|m| m.at).min() {

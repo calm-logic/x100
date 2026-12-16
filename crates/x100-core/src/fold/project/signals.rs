@@ -280,12 +280,13 @@ impl ProjectState {
 
     fn builder_said(&self, s: Stamp, m: &crate::message::Message) -> Option<Signal> {
         let lead = self.project.as_ref()?.lead;
-        if m.in_reply_to.is_some() || self.open_questions().next().is_some() {
+        if m.in_reply_to.is_some() || self.open_questions().any(|q| q.message.thread == m.thread) {
             return None;
         }
         let working = self.tasks.values().find(|t| {
             matches!(&t.state, TaskState::InProgress(a)
                 if a.delegator == Party::Builder && a.assignee == lead)
+                && t.task.conversation == m.thread
                 && self.reflection_of(t.task.id).is_none()
         });
         if let Some(t) = working {
@@ -304,13 +305,18 @@ impl ProjectState {
             .rev()
             .skip(1)
             .find_map(|e| match &e.item {
-                ChatItem::Report { task, .. } if self.reflection_of(*task).is_none() => {
+                ChatItem::Report { task, .. }
+                    if self.task_target(*task) == m.thread.into()
+                        && self.reflection_of(*task).is_none() =>
+                {
                     Some(Some(*task))
                 }
                 ChatItem::Message(id) => self
                     .messages
                     .get(id)
-                    .filter(|r| r.message.route == Route::BuilderToLead)
+                    .filter(|r| {
+                        r.message.route == Route::BuilderToLead && r.message.thread == m.thread
+                    })
                     .map(|_| None),
                 ChatItem::Report { .. } => None,
             })??;

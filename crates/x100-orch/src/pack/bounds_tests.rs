@@ -280,6 +280,7 @@ fn other_open_tasks_are_a_line_each_with_the_note_cut() {
                 title: "Rate limits".into(),
                 ask: "Add them.".into(),
                 part: None,
+                conversation: None,
                 raised_by: Party::Agent(f.tech),
                 attachments: vec![],
                 parent: None,

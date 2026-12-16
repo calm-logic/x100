@@ -368,6 +368,7 @@ fn project_events() -> Vec<ProjectEvent> {
                 title: "Build the landing page".into(),
                 ask: "As in the brief.".into(),
                 part: Some("Website".into()),
+                conversation: None,
                 raised_by: Party::Builder,
                 attachments: vec![FileId::from_u128(1)],
                 parent: None,
@@ -382,6 +383,7 @@ fn project_events() -> Vec<ProjectEvent> {
                 title: "Sign-up flow".into(),
                 ask: "The waitlist form.".into(),
                 part: None,
+                conversation: None,
                 raised_by: Party::Agent(AgentId::from_u128(1)),
                 attachments: vec![],
                 parent: Some(TaskId::from_u128(1)),
@@ -459,6 +461,7 @@ fn project_events() -> Vec<ProjectEvent> {
                 every: Interval::new(Duration::from_secs(86_400)).unwrap(),
             },
             does: ProjectJob::Delegate {
+                conversation: None,
                 reuse: None,
                 scheduled_by: agent(0),
                 name: "Smoke".into(),

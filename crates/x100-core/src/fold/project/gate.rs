@@ -218,6 +218,7 @@ mod tests {
                 title: "A task".into(),
                 ask: "Do it.".into(),
                 part: None,
+                conversation: None,
                 raised_by: Party::Builder,
                 attachments: Vec::new(),
                 parent: None,

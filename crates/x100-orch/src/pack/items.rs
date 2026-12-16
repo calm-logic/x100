@@ -37,13 +37,10 @@ pub fn turn_input_within(
     let mut parts = Vec::new();
     let mut given = Vec::new();
     let mut used = 0;
-    if state.is_lead(agent) && state.has_multiple_conversations() {
-        let context = conversation_context(state, items);
-        let header = super::cut(&context, (budget / 4).min(3200));
-        if !header.is_empty() {
-            used = header.len();
-            parts.push(header.to_owned());
-        }
+    let context = (state.is_lead(agent) && state.has_multiple_conversations())
+        .then(|| conversation_context(state, agent, items, (budget / 4).min(5600)));
+    if let Some(header) = &context {
+        used = header.len();
     }
     let mut left = 0;
     for id in items {
@@ -73,6 +70,7 @@ pub fn turn_input_within(
             if left == 1 { "" } else { "s" }
         ));
     }
+    parts.extend(context);
     parts.extend(notes.iter().cloned());
     if let Some(task_id) = started_for {
         parts.push(format!("Current task: {task_id}"));
@@ -88,14 +86,27 @@ pub fn turn_input_within(
     });
     if let Some(task_id) = given_task
         .filter(|t| a.open_tasks.contains(t) && state.reflection_of(*t).is_none())
-        .or_else(|| state.current_task(agent).map(|t| t.task.id))
+        .or_else(|| {
+            state
+                .current_task(agent)
+                .filter(|t| {
+                    !state.is_lead(agent)
+                        || state.task_target(t.task.id) == state.input_target(items)
+                })
+                .map(|t| t.task.id)
+        })
     {
         parts.push(format!("Current task: {task_id}"));
     }
     (parts.join("\n\n---\n\n"), given)
 }
 
-fn conversation_context(state: &ProjectState, items: &[InboxItemId]) -> String {
+fn conversation_context(
+    state: &ProjectState,
+    agent: AgentId,
+    items: &[InboxItemId],
+    limit: usize,
+) -> String {
     use std::fmt::Write as _;
     let target = state.input_target(items);
     let Some(thread) = state
@@ -105,8 +116,12 @@ fn conversation_context(state: &ProjectState, items: &[InboxItemId]) -> String {
     else {
         return String::new();
     };
+    let identity = match target {
+        x100_core::message::ChatTarget::Thread(id) => id.to_string(),
+        _ => "primary".to_owned(),
+    };
     let mut text = format!(
-        "Current project conversation: {}. Answer this thread only. Tasks are shared across all conversations. Check existing work before raising or delegating a task.",
+        "Current project conversation ({identity}): {}. Answer this thread only. Tasks are shared across all conversations. Check existing work before raising or delegating a task.",
         thread.title
     );
     if let x100_core::message::ChatTarget::Thread(id) = target
@@ -133,7 +148,29 @@ fn conversation_context(state: &ProjectState, items: &[InboxItemId]) -> String {
             super::cut(&task.task.title, 120)
         );
     }
-    text
+    if target != state.agent_thread(agent).into()
+        && let Some(lead) = state.agent(agent)
+    {
+        let omit = items
+            .iter()
+            .filter_map(|id| match lead.items.get(id)? {
+                InboxItem::Message { message } => Some(*message),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let recent = super::chat(state, target, &omit);
+        if !recent.is_empty() {
+            text.push_str("\nEarlier messages in this conversation, latest last:\n");
+            let mut start = recent
+                .len()
+                .saturating_sub(limit.saturating_sub(text.len()));
+            while !recent.is_char_boundary(start) {
+                start += 1;
+            }
+            text.push_str(&recent[start..]);
+        }
+    }
+    super::cut(&text, limit).to_owned()
 }
 
 fn reviewed(
@@ -288,10 +325,19 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                 );
                 if let Some(r) = m.message.in_reply_to {
                     text.push_str(&format!("\nIn reply to: {r}"));
+                    if state.has_multiple_conversations()
+                        && let Some(original) = state.message(r)
+                    {
+                        text.push_str(&format!(
+                            "\nQuoted message: {}",
+                            super::cut(&original.message.body, 1200)
+                        ));
+                    }
                 }
                 if m.message.route == Route::BuilderToLead
                     && let Some(lead) = state.project().map(|p| p.lead)
                     && let Some(task) = crate::builder::builder_task_open(state, lead)
+                    && state.task_target(task) == m.message.thread.into()
                 {
                     text.push_str(&format!("\nTask for the builder: {task}"));
                 }

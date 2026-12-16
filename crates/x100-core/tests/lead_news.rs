@@ -431,11 +431,8 @@ fn a_second_conversation_cannot_steer_the_first_or_consume_its_answer() {
     let (mut b, lead, f) = lead_at_rest();
     let first = b.builder_says("First question", None);
     let primary = waiting(&b, &f);
-    let id = b.id(MessageId::new);
-    let mut second = Message::new(id, Route::BuilderToLead, "Second question\nWith detail");
-    second.thread = Some(id);
-    b.push(Actor::Builder, ProjectEvent::MessageSent(second));
-    let queued = b.deliver(f.lead, InboxItem::Message { message: id });
+    let id = b.builder_starts_thread("Second question\nWith detail");
+    let queued = *waiting(&b, &f).last().unwrap();
     let given = b.state().taken_at_a_start(f.lead, waiting(&b, &f));
     assert_eq!(given, primary);
     let event = LeaseEvent::TurnStarted { given };
@@ -464,4 +461,40 @@ fn a_second_conversation_cannot_steer_the_first_or_consume_its_answer() {
         b.state().conversations().last().unwrap().title,
         "Second question"
     );
+}
+
+#[test]
+fn scheduled_wakes_and_delegations_return_to_the_originating_conversation() {
+    use x100_core::message::ChatTarget::{Primary, Thread};
+    let (mut b, lead, f) = lead_at_rest();
+    let root = b.builder_starts_thread("Check the release");
+    let mut jobs = vec![];
+    b.turn(lead, 1000, |b| {
+        let when = Schedule::Once {
+            at: Timestamp::from_millis(4_102_444_800_000),
+        };
+        for job in [
+            JobRequest::Wake {
+                agent: f.lead,
+                note: "Check the release".into(),
+            },
+            JobRequest::Delegate {
+                name: Some("Release".into()),
+                reuse: None,
+                title: "Prepare notes".into(),
+                ask: "List changes".into(),
+                effort: Effort::Low,
+            },
+        ] {
+            jobs.push(b.schedule(lead, when, job));
+        }
+    });
+    b.builder_says("Back to the landing page", None);
+    b.turn(lead, 1000, |_| {});
+    assert_eq!(b.state().agent_thread(f.lead), None);
+    let wake = woken(&mut b, &f, jobs[0]);
+    assert_eq!(b.state().input_target(&[wake]), Thread(root));
+    let task = b.fire(jobs[1]).unwrap();
+    assert_eq!(b.state().task_target(task), Thread(root));
+    assert_eq!(b.state().task_target(f.site), Primary);
 }

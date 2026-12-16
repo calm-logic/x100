@@ -562,7 +562,7 @@ fn head_split(
         init.push_str(&recent);
     }
     if state.project().is_some_and(|p| p.lead == agent) {
-        let chat = chat(state, state.input_target(&inbox));
+        let chat = chat(state, state.input_target(&inbox), &[]);
         if !chat.is_empty() {
             let _ = write!(init, "\nYOUR CHAT WITH THE BUILDER, LATEST LAST:\n{chat}");
         }
@@ -794,14 +794,19 @@ fn epics(state: &ProjectState) -> String {
     out
 }
 
-fn chat(state: &ProjectState, target: x100_core::message::ChatTarget) -> String {
+fn chat(
+    state: &ProjectState,
+    target: x100_core::message::ChatTarget,
+    omit: &[x100_core::id::MessageId],
+) -> String {
     let lines: Vec<String> = state
         .chat()
         .iter()
+        .rev()
         .filter_map(|entry| match entry.item {
             ChatItem::Message(m) => state
                 .message(m)
-                .filter(|_| state.message_target(m) == target),
+                .filter(|_| !omit.contains(&m) && state.message_target(m) == target),
             ChatItem::Report { .. } => None,
         })
         .filter_map(|m| {
@@ -827,9 +832,9 @@ fn chat(state: &ProjectState, target: x100_core::message::ChatTarget) -> String 
             };
             Some(format!("- {who}: {}{files}\n", body.replace('\n', "\n  ")))
         })
+        .take(CHAT_MESSAGES)
         .collect();
-    let skip = lines.len().saturating_sub(CHAT_MESSAGES);
-    lines[skip..].concat()
+    lines.into_iter().rev().collect()
 }
 
 fn open_business(state: &ProjectState, agent: AgentId) -> String {

@@ -423,6 +423,7 @@ async fn a_message_no_turn_was_given_is_never_brought_up() {
                     title: "Waitlist status".into(),
                     ask: "The waitlist must be live.".into(),
                     part: None,
+                    conversation: None,
                     raised_by: Party::Agent(w.lead),
                     attachments: vec![],
                     parent: None,

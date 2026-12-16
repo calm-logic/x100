@@ -36,6 +36,7 @@ pub fn lead() -> AgentId {
 
 pub fn wake(note: &str) -> ProjectJob {
     ProjectJob::Wake {
+        conversation: None,
         reflects: false,
         scheduled_by: lead(),
         agent: lead(),

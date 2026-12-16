@@ -598,6 +598,7 @@ impl World {
                 title: body.lines().next().unwrap_or(body).to_owned(),
                 ask: body.to_owned(),
                 part: None,
+                conversation: None,
                 raised_by: x100_core::party::Party::Agent(self.lead),
                 attachments: vec![],
                 parent: None,

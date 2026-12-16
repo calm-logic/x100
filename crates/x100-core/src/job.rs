@@ -65,12 +65,16 @@ impl From<Interval> for Duration {
 #[serde(rename_all = "snake_case")]
 pub enum ProjectJob {
     Wake {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        conversation: Option<crate::id::MessageId>,
         reflects: bool,
         scheduled_by: AgentId,
         agent: AgentId,
         note: String,
     },
     Delegate {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        conversation: Option<crate::id::MessageId>,
         scheduled_by: AgentId,
         name: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]

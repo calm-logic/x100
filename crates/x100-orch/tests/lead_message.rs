@@ -1128,6 +1128,23 @@ async fn project_conversations_route_questions_and_answers_back_to_their_own_thr
     w.settle().await;
     let state = w.state();
     assert_eq!(state.message_target(answer.message), Thread(second));
+    let rows = rows(&w, ThreadKind::Run);
+    let input = rows
+        .iter()
+        .rev()
+        .find_map(|row| match &row.body {
+            ItemBody::Input { kind, text, .. }
+                if *kind != x100_core::thread::InputKind::InitialContext
+                    && text.contains("Green") =>
+            {
+                Some(text)
+            }
+            _ => None,
+        })
+        .expect("the lead read the reply");
+    assert!(input.contains("Blue or green?"), "{input}");
+    assert!(input.contains("Pick a colour."), "{input}");
+    assert!(!input.contains("Continue the original."), "{input}");
     assert_eq!(state.open_questions().count(), 0);
     assert_eq!(
         bodies(&w),

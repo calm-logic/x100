@@ -137,6 +137,7 @@ fn a_reflection_reads_with_its_trigger_and_what_it_changed() {
                     title: "Reflect on the work since the last reflection".into(),
                     ask: "Reflect.".into(),
                     part: None,
+                    conversation: None,
                     raised_by: Party::Builder,
                     attachments: vec![],
                     parent: None,

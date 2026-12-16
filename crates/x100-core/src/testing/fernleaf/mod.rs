@@ -173,6 +173,7 @@ pub fn fernleaf() -> Fernleaf {
             title: "Hero image overlaps the nav on mobile".into(),
             ask: "Seen at 375px.".into(),
             part: Some("Website".into()),
+            conversation: None,
             raised_by: Party::Agent(frontend),
             attachments: vec![screenshot],
             parent: site,

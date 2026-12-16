@@ -1472,6 +1472,7 @@ mod tests {
                     title: "Survey the shops".into(),
                     ask: "Look at three.".into(),
                     part: None,
+                    conversation: None,
                     raised_by: Party::Agent(f.lead),
                     attachments: vec![],
                     parent: Some(f.brief),

@@ -752,6 +752,7 @@ fn housekeeping_selectors_hide_only_the_named_typed_records() {
         (
             user,
             ProjectJob::Wake {
+                conversation: None,
                 reflects: false,
                 scheduled_by: log.lead,
                 agent: log.lead,

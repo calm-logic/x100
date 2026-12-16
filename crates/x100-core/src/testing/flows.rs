@@ -65,7 +65,7 @@ impl LogBuilder {
                 attachments: vec![],
                 in_reply_to,
                 question: None,
-                thread: None,
+                thread: b.state().agent_thread(from),
                 written: None,
             };
             b.push(Actor::Agent(from), ProjectEvent::MessageSent(m));
@@ -118,21 +118,31 @@ impl LogBuilder {
     }
 
     pub fn builder_says(&mut self, body: &str, in_reply_to: Option<MessageId>) -> MessageId {
+        let thread = in_reply_to.and_then(|id| self.state.message(id)?.message.thread);
         let id = self.id(MessageId::new);
-        let m = Message {
-            id,
-            route: Route::BuilderToLead,
-            body: body.into(),
-            attachments: vec![],
-            in_reply_to,
-            question: None,
-            thread: None,
-            written: None,
-        };
-        self.push(Actor::Builder, ProjectEvent::MessageSent(m));
+        self.builder_message(id, body, in_reply_to, thread);
+        id
+    }
+
+    pub fn builder_starts_thread(&mut self, body: &str) -> MessageId {
+        let id = self.id(MessageId::new);
+        self.builder_message(id, body, None, Some(id));
+        id
+    }
+
+    fn builder_message(
+        &mut self,
+        id: MessageId,
+        body: &str,
+        in_reply_to: Option<MessageId>,
+        thread: Option<MessageId>,
+    ) {
+        let mut message = Message::new(id, Route::BuilderToLead, body);
+        message.thread = thread;
+        message.in_reply_to = in_reply_to;
+        self.push(Actor::Builder, ProjectEvent::MessageSent(message));
         let lead = self.state.project().expect("created").lead;
         self.deliver(lead, InboxItem::Message { message: id });
-        id
     }
 
     pub fn delegate(
@@ -192,7 +202,11 @@ impl LogBuilder {
             models: Vec::new(),
             parent_tier: None,
         };
-        self.open_under(from, to, opening)
+        let conversation = match from {
+            Party::Agent(a) => self.state().agent_thread(a),
+            Party::Builder => None,
+        };
+        self.open_under(from, to, opening, conversation)
     }
 
     pub fn open_delegated_on(
@@ -225,16 +239,27 @@ impl LogBuilder {
             models,
             parent_tier,
         };
-        self.open_under(from, to, opening)
+        let conversation = match from {
+            Party::Agent(a) => self.state().agent_thread(a),
+            Party::Builder => None,
+        };
+        self.open_under(from, to, opening, conversation)
     }
 
-    fn open_under(&mut self, from: Party, to: AgentId, o: Delegation<'_>) -> TaskId {
+    fn open_under(
+        &mut self,
+        from: Party,
+        to: AgentId,
+        o: Delegation<'_>,
+        conversation: Option<MessageId>,
+    ) -> TaskId {
         let id = self.id(TaskId::new);
         let task = Task {
             id,
             title: o.title.into(),
             ask: o.ask.into(),
             part: Some("Website".into()),
+            conversation,
             raised_by: from,
             attachments: vec![],
             parent: o.parent,
@@ -457,6 +482,7 @@ impl LogBuilder {
                 None
             }
             ProjectJob::Delegate {
+                conversation,
                 scheduled_by,
                 name,
                 title,
@@ -479,7 +505,7 @@ impl LogBuilder {
                     models: Vec::new(),
                     parent_tier: None,
                 };
-                let task = self.open_under(from, agent, opening);
+                let task = self.open_under(from, agent, opening, conversation);
                 let parent_run = self.state.latest_run(scheduled_by).map(|r| r.run.id);
                 let run = self.id(crate::id::RunId::new);
                 self.push(

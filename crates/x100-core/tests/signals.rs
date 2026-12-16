@@ -859,6 +859,7 @@ fn the_builders_comment_on_an_upload_a_task_holds_steers_that_task() {
                 title: "Build the shop".into(),
                 ask: "Like the sketch.".into(),
                 part: None,
+                conversation: None,
                 raised_by: Party::Builder,
                 attachments: vec![sketch],
                 parent: None,

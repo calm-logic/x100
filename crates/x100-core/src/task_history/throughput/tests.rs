@@ -45,6 +45,7 @@ fn opened(id: TaskId, opening: Opening) -> ProjectEvent {
             title: format!("task {id}"),
             ask: "work".into(),
             part: None,
+            conversation: None,
             raised_by: Party::Builder,
             attachments: vec![],
             parent: None,

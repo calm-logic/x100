@@ -47,6 +47,7 @@ pub(crate) fn fired(
             }
         }
         ProjectJob::Delegate {
+            conversation,
             scheduled_by,
             name,
             reuse,
@@ -74,6 +75,7 @@ pub(crate) fn fired(
                         project.settings.effort.clamp(*effort),
                         (parent.filter(|p| state.task(*p).is_some()), parent_run),
                         *parent_tier,
+                        *conversation,
                     )),
                 }
             }
@@ -132,6 +134,7 @@ fn delegated(
     effort: Effort,
     (parent, parent_run): (Option<TaskId>, Option<RunId>),
     parent_tier: Option<Tier>,
+    conversation: Option<x100_core::id::MessageId>,
 ) -> Events {
     let continued = reuse.and_then(|run| state.run(run)).map(|r| r.run.agent);
     let agent = continued.unwrap_or_else(|| new_id(clock, AgentId::new));
@@ -141,6 +144,7 @@ fn delegated(
         title: title.to_owned(),
         ask: ask.to_owned(),
         part: None,
+        conversation,
         raised_by: Party::Agent(by),
         attachments: Vec::new(),
         parent,

@@ -129,6 +129,7 @@ fn task(id: TaskId, parent: Option<TaskId>, spec: Option<SpecLink>) -> Task {
         title: format!("Task {id}"),
         ask: "Do it.".into(),
         part: None,
+        conversation: None,
         raised_by: Party::Agent(LEAD),
         attachments: vec![],
         parent,

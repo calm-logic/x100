@@ -68,6 +68,7 @@ impl Log {
                     title: title.into(),
                     ask: "Do it.".into(),
                     part: None,
+                    conversation: None,
                     raised_by: Party::Agent(raised_by),
                     attachments: vec![],
                     parent,

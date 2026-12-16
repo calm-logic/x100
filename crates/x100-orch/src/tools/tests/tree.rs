@@ -1171,6 +1171,7 @@ fn a_scheduled_delegation_whose_scheduler_has_no_open_run_goes_under_the_project
         id: x100_core::id::JobId::from_u128(77),
         when: x100_core::job::Schedule::Once { at: s.clock.now() },
         does: x100_core::job::ProjectJob::Delegate {
+            conversation: None,
             reuse: None,
             scheduled_by: by,
             name: "Later".into(),
@@ -1274,4 +1275,47 @@ fn the_raiser_sizes_its_top_level_raise_while_it_waits_pending_with_the_lead() {
     assert_eq!(after.task(task).unwrap().size.map(|z| z.get()), Some(3));
     let why = s.refused(s.f.tech, &size(2));
     assert!(why.contains("you did not delegate task"), "{why}");
+}
+
+#[test]
+fn delegating_after_approval_uses_the_proposal_conversation() {
+    use x100_core::action::{ActionKind, ClassifiedBy, Request};
+    use x100_core::message::ChatTarget;
+    let s = scene();
+    let mut b = x100_core::testing::LogBuilder::after(s.f.log.clone());
+    let lead = s.f.lead;
+    let lease = b
+        .state()
+        .live_leases()
+        .find(|d| d.run.agent == lead)
+        .unwrap()
+        .lease;
+    b.turn(lease, 1000, |_| {});
+    let root = b.builder_starts_thread("Plan the event");
+    let call = delegate_under("Book the venue", Some(s.f.site));
+    let mut held = None;
+    b.turn(lease, 1000, |b| {
+        held = Some(b.held(
+            lead,
+            Request::Tool {
+                lease,
+                call: call.clone(),
+            },
+            ActionKind::Other,
+            ClassifiedBy::Rules,
+            "Review the delegation",
+        ));
+    });
+    b.builder_says("Back to the website", None);
+    b.turn(lease, 1000, |_| {});
+    assert_eq!(b.state().agent_thread(lead), None);
+    let mut ctx = s.ctx(lead);
+    ctx.lease = Some(lease);
+    ctx.action = held.unwrap();
+    let result = plan(b.state(), &ctx, &call).unwrap();
+    for (actor, event) in result.events {
+        b.push(actor, event);
+    }
+    let id = opened(b.state(), "Book the venue");
+    assert_eq!(b.state().task_target(id), ChatTarget::Thread(root));
 }

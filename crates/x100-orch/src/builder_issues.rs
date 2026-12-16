@@ -126,6 +126,7 @@ fn create(
         id,
         title: issue.title,
         ask: issue.ask,
+        conversation: None,
         raised_by: Party::Builder,
         parent: issue.parent,
         part: None,

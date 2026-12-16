@@ -95,6 +95,7 @@ impl Log {
                 title: title.into(),
                 ask: ask.into(),
                 part: None,
+                conversation: None,
                 raised_by: Party::Agent(LEAD),
                 attachments: vec![],
                 parent,

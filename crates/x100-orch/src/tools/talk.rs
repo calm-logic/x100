@@ -83,11 +83,7 @@ pub(super) fn ask(at: &At, text: &str, header: &str, options: &[Choice]) -> Resu
                 attachments: Vec::new(),
                 in_reply_to: None,
                 question: Some(question),
-                thread: if at.state.action(at.ctx.action).is_some() {
-                    at.state.action_thread(at.ctx.action)
-                } else {
-                    at.state.lead_thread_at(at.state.seq().unwrap_or_default())
-                },
+                thread: at.conversation(),
                 written: None,
             }),
         )],
@@ -133,7 +129,7 @@ pub(super) fn message(
                 attachments: attachments.to_vec(),
                 in_reply_to,
                 question: None,
-                thread: None,
+                thread: at.conversation(),
                 written: None,
             }),
         ),
@@ -307,6 +303,7 @@ pub(super) fn schedule(at: &At, when: Schedule, does: &JobRequest) -> Result<Pla
                 ));
             }
             ProjectJob::Wake {
+                conversation: at.conversation(),
                 reflects: at
                     .state
                     .action(at.ctx.action)
@@ -360,6 +357,7 @@ pub(super) fn schedule(at: &At, when: Schedule, does: &JobRequest) -> Result<Pla
                  schedule it while you hold that task",
                 )?;
             ProjectJob::Delegate {
+                conversation: at.conversation(),
                 scheduled_by: me,
                 name: x100_core::agent::agent_name(name.as_deref(), &title),
                 reuse,

@@ -66,7 +66,7 @@ impl ProjectState {
             return Err((Some(Record::Action(a.id)), Corrupt::Duplicate));
         }
         self.agent_mut(a.agent)?;
-        self.remember_action(a.id, a.agent);
+        self.remember_action(a);
         self.lead_proposed(s.seq, a);
         let reflects = self.is_of_a_reflection(a);
         let proposal = matches!(
@@ -200,7 +200,6 @@ impl ProjectState {
         if self.tasks.contains_key(&task.id) {
             return Err((Some(record), Corrupt::Duplicate));
         }
-        self.remember_task(task);
         if Some(task.raised_by) == self.project.as_ref().map(|p| Party::Agent(p.lead)) {
             self.builder_answered(s.seq, self.task_target(task.id), ch);
         }

@@ -423,6 +423,7 @@ price = {{ input = 5.0, output = 25.0 }}
                     title: "Start: sticky".into(),
                     ask: "Start: sticky".into(),
                     part: None,
+                    conversation: None,
                     raised_by: x100_core::party::Party::Agent(lead),
                     attachments: vec![],
                     parent: None,

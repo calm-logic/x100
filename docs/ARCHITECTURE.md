@@ -435,10 +435,12 @@ conversation retains its own composer and scroll position while the project pane
 
 The lead takes one conversation per turn. Other conversations wait in the same inbox. Steers
 and held waits respect that boundary. The input names the current conversation and recent
-open project tasks. A fresh connection gets the corresponding chat history. A warm connection
-can retain context from earlier turns. The fold records changes of conversation by log sequence,
-so late prose and transcript rows follow the turn that wrote them. Tasks and proposed actions
-carry their conversation through the fold, including reports and delayed approvals. The clients
+open project tasks. A fresh connection gets the corresponding chat history. Changing conversations
+also supplies a bounded excerpt of the destination chat with the newest messages kept first.
+A reply quotes its question. The fold records changes of conversation by log sequence,
+so late prose and transcript rows follow the turn that wrote them. The conversation is recorded
+on proposed actions, new tasks, scheduled delegations and wakes. Reports, delayed approvals and
+reminders follow that origin even after the lead changes conversations. The clients
 filter questions per conversation and keep open project needs and approvals visible throughout.
 
 `start_thread` is a Medium risk tool for lead and work runs. It requires an existing conversation,

@@ -566,6 +566,7 @@ steps = [{ text = "Noted." }]
                     title: format!("Task {i}"),
                     ask: "Do it.".into(),
                     part: None,
+                    conversation: None,
                     raised_by: Party::Builder,
                     attachments: vec![],
                     parent: Some(parent),

@@ -205,9 +205,10 @@ async fn two_connections_reach_their_own_tools_over_http_at_once() {
         got, expected,
         "a Work run gets every other tool the project lead gets"
     );
+    assert!(lead_names.contains(&"start_thread"));
     assert_eq!(
         lead_names.len(),
-        36,
+        37,
         "every tool but a Review run's `review` is offered to the project lead"
     );
     assert!(

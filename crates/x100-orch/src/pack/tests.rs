@@ -223,6 +223,7 @@ fn linked_task(s: &mut ProjectState, f: &Fernleaf, id: u128, links: &[&str]) -> 
                 title: "Linked work".into(),
                 ask: "Build it.".into(),
                 part: None,
+                conversation: None,
                 raised_by: Party::Builder,
                 attachments: vec![],
                 parent: None,
@@ -384,6 +385,7 @@ fn the_initial_context_lists_only_what_the_leads_first_input_gives_it() {
             every: x100_core::job::Interval::new(std::time::Duration::from_secs(600)).unwrap(),
         },
         does: ProjectJob::Wake {
+            conversation: None,
             reflects: true,
             scheduled_by: f.lead,
             agent: f.lead,
@@ -1058,6 +1060,7 @@ fn a_queued_task_is_in_its_assignees_queue_and_its_delegators_list() {
                 title: "Paginate the API".into(),
                 ask: "Pages of fifty.".into(),
                 part: None,
+                conversation: None,
                 raised_by: Party::Agent(tech),
                 attachments: vec![],
                 parent: Some(f.site),

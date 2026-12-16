@@ -218,6 +218,7 @@ impl Run {
                 title: "Write the BRD".into(),
                 ask: "Write the BRD, then report.".into(),
                 part: None,
+                conversation: None,
                 raised_by: x100_core::party::Party::Agent(lead),
                 attachments: vec![],
                 parent: None,

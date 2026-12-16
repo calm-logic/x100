@@ -821,6 +821,7 @@ fn two_store_reviewer_isolation_hides_author_rows_snippets_and_bound_runs() {
                         title: "Check the API's limits".into(),
                         ask: "Try the rate limits.".into(),
                         part: None,
+                        conversation: None,
                         raised_by: Party::Agent(reviewer),
                         attachments: vec![],
                         parent: Some(f.api),

@@ -19,6 +19,8 @@ pub struct Task {
     pub title: String,
     pub ask: String,
     pub part: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation: Option<crate::id::MessageId>,
     pub raised_by: Party,
     pub attachments: Vec<FileId>,
     #[serde(default)]

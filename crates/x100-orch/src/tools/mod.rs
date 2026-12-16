@@ -468,6 +468,18 @@ impl At<'_> {
         self.state.lease(self.ctx.lease?)?.run.branched()
     }
 
+    fn conversation(&self) -> Option<x100_core::id::MessageId> {
+        if self.state.action(self.ctx.action).is_some() {
+            return self.state.action_thread(self.ctx.action);
+        }
+        if !self.is_lead()
+            && let Some(id) = self.lease_task()
+        {
+            return self.state.task(id)?.task.conversation;
+        }
+        self.state.agent_thread(self.id())
+    }
+
     pub(crate) fn lease_task(&self) -> Option<TaskId> {
         self.state.lease(self.ctx.lease?)?.run.task
     }

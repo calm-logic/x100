@@ -5,16 +5,15 @@ use crate::comment::Target;
 use crate::event::Seq;
 use crate::id::{ActionId, AgentId, InboxItemId, MessageId, TaskId};
 use crate::inbox::InboxItem;
+use crate::job::ProjectJob;
 use crate::message::{ChatTarget, Conversation, Message, Route};
 use crate::party::Party;
-use crate::task::Task;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Conversations {
     roots: Vec<MessageId>,
     turns: BTreeMap<Seq, Option<MessageId>>,
-    tasks: BTreeMap<TaskId, MessageId>,
     actions: BTreeMap<ActionId, MessageId>,
     inbox: BTreeMap<InboxItemId, MessageId>,
 }
@@ -82,8 +81,16 @@ impl ProjectState {
         self.message(id).and_then(|m| m.message.thread).into()
     }
 
+    pub fn has_work_in(&self, agent: AgentId, target: ChatTarget) -> bool {
+        self.agent(agent).is_some_and(|a| {
+            a.open_tasks
+                .iter()
+                .any(|id| self.task_target(*id) == target && self.reflection_of(*id).is_none())
+        })
+    }
+
     pub fn task_target(&self, id: TaskId) -> ChatTarget {
-        self.conversations.tasks.get(&id).copied().into()
+        self.task(id).and_then(|t| t.task.conversation).into()
     }
 
     pub fn lead_thread_at(&self, seq: Seq) -> Option<MessageId> {
@@ -105,40 +112,39 @@ impl ProjectState {
             .into()
     }
 
-    fn agent_thread(&self, agent: AgentId) -> Option<MessageId> {
+    pub fn agent_thread(&self, agent: AgentId) -> Option<MessageId> {
         if self.is_lead(agent) {
             return self.conversations.current();
         }
-        self.current_task(agent)
-            .and_then(|t| self.conversations.tasks.get(&t.task.id).copied())
+        self.current_task(agent).and_then(|t| t.task.conversation)
     }
 
-    pub(super) fn remember_action(&mut self, id: ActionId, agent: AgentId) {
-        if let Some(thread) = self.agent_thread(agent) {
-            self.conversations.actions.insert(id, thread);
-        }
-    }
-
-    pub(super) fn remember_task(&mut self, task: &Task) {
-        let thread = match (task.parent, task.raised_by) {
-            (_, Party::Agent(agent)) if self.is_lead(agent) => self.conversations.current(),
-            (Some(parent), _) => self.conversations.tasks.get(&parent).copied(),
-            (None, Party::Agent(agent)) => self.agent_thread(agent),
+    pub(super) fn remember_action(&mut self, action: &crate::action::Action) {
+        let task = match &action.request {
+            crate::action::Request::Tool { lease, .. } => {
+                self.lease(*lease).and_then(|l| l.run.task)
+            }
             _ => None,
         };
+        let thread = match task {
+            Some(id) if !self.is_lead(action.agent) => {
+                self.task(id).and_then(|t| t.task.conversation)
+            }
+            _ => self.agent_thread(action.agent),
+        };
         if let Some(thread) = thread {
-            self.conversations.tasks.insert(task.id, thread);
+            self.conversations.actions.insert(action.id, thread);
         }
     }
 
     pub(super) fn remember_item(&mut self, id: InboxItemId, item: &InboxItem) {
         let thread = match item {
-            InboxItem::Message { message } => {
-                self.message(*message).and_then(|m| match m.message.route {
-                    Route::Between { from, .. } => self.agent_thread(from),
-                    _ => m.message.thread,
-                })
-            }
+            InboxItem::Message { message } => self.message(*message).and_then(|m| m.message.thread),
+            InboxItem::Job { job, .. } => self.job(*job).and_then(|j| match j.job.does {
+                ProjectJob::Wake { conversation, .. }
+                | ProjectJob::Delegate { conversation, .. } => conversation,
+                ProjectJob::Routine(_) => None,
+            }),
             InboxItem::Unanswered { messages, .. } => messages
                 .first()
                 .and_then(|m| self.message(*m)?.message.thread),
@@ -160,7 +166,9 @@ impl ProjectState {
             | InboxItem::Reviewed { task, .. }
             | InboxItem::Stopped { task }
             | InboxItem::NotMerged { task, .. }
-            | InboxItem::CouldNotStart { task, .. } => self.conversations.tasks.get(task).copied(),
+            | InboxItem::CouldNotStart { task, .. } => {
+                self.task(*task).and_then(|t| t.task.conversation)
+            }
             _ => None,
         };
         if let Some(thread) = thread {

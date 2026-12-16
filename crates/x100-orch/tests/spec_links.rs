@@ -190,7 +190,11 @@ async fn a_link_to_a_heading_committed_only_on_the_callers_branch_is_stored_as_w
         None,
         "main does not have the spec"
     );
-    let site = titled(&s, "Build the signup")[0].task.id;
+    let site = form[0]
+        .task
+        .parent
+        .expect("the form is part of Tech's task");
+    assert_eq!(s.task(site).unwrap().task.title, "Build the signup");
     let tech = w.agent("Tech");
     assert!(
         git.committed_text(

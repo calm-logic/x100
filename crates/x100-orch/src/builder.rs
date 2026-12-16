@@ -80,6 +80,7 @@ pub(crate) fn builder_task(
         title,
         ask: ask.to_owned(),
         part: None,
+        conversation: None,
         raised_by: Party::Builder,
         attachments,
         parent: None,
@@ -155,6 +156,9 @@ pub(crate) fn send_chat(
             Ok(c) => c,
             Err(e) => return refused(e),
         };
+        if body.trim().is_empty() && attachments.is_empty() {
+            return refused(Refused::Rejected("the message is empty".into()));
+        }
         if let Err(e) = check_attachments(s, &attachments) {
             return refused(e);
         }
@@ -187,7 +191,11 @@ pub(crate) fn send_chat(
         }
         let thread = match target.or(reply).unwrap_or_default() {
             ChatTarget::Primary => None,
-            ChatTarget::New if s.conversations().is_empty() => None,
+            ChatTarget::New if s.conversations().is_empty() => {
+                return refused(Refused::Rejected(
+                    "Send the first message before starting another conversation.".into(),
+                ));
+            }
             ChatTarget::New => Some(id),
             ChatTarget::Thread(root) if s.message_target(root) == ChatTarget::Thread(root) => {
                 Some(root)

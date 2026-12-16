@@ -148,6 +148,7 @@ async fn two_run_worktrees_for_one_worker_stay_distinct_and_a_swept_run_follows_
                         title: format!("Files task {i}"),
                         ask: "Inspect a file".into(),
                         part: None,
+                        conversation: None,
                         raised_by: Party::Builder,
                         attachments: vec![],
                         parent: None,

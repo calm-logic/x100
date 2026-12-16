@@ -135,6 +135,7 @@ fn child(b: &mut LogBuilder, parent_tier: Tier, effort: Effort) -> TaskId {
                 title: "Write the docs".into(),
                 ask: "Docs.".into(),
                 part: None,
+                conversation: None,
                 raised_by: Party::Agent(LEAD),
                 attachments: vec![],
                 parent: None,

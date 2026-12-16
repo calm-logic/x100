@@ -41,6 +41,7 @@ fn a_task_discarded_at_review_and_later_reopened_folds_in_progress() {
                 title: "Losing strategy".into(),
                 ask: "Try it the slow way.".into(),
                 part: None,
+                conversation: None,
                 raised_by: Party::Agent(f.tech),
                 attachments: vec![],
                 parent: site,

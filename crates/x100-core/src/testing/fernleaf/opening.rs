@@ -129,6 +129,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
                 title: "Launch Fernleaf".into(),
                 ask: brief_text.into(),
                 part: None,
+                conversation: None,
                 raised_by: Party::Builder,
                 attachments: vec![sketch],
                 parent: None,

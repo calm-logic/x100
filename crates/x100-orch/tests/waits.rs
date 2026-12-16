@@ -627,6 +627,7 @@ steps = [
                     title: title.into(),
                     ask: title.into(),
                     part: None,
+                    conversation: None,
                     raised_by: Party::Builder,
                     attachments: vec![],
                     parent: None,

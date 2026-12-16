@@ -66,6 +66,7 @@ impl Log {
                 title: title.into(),
                 ask: format!("{title}, please."),
                 part: None,
+                conversation: None,
                 raised_by: Party::Agent(LEAD),
                 attachments: vec![],
                 parent: None,
