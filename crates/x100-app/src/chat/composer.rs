@@ -966,34 +966,43 @@ fn aiming(id: String, selector: &'static str, label: String, tip: String) -> Sta
     widgets::reachable(widgets::tipped(button, tip.into())).aria_label(label)
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Side {
+    Above,
+    Below,
+}
+
 pub(crate) fn popover(
+    side: Side,
     panel: impl IntoElement,
     close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    div()
-        .absolute()
-        .bottom_full()
-        .right_0()
-        .pb(px(8.))
-        .child(gpui::deferred(
-            gpui::anchored()
-                .anchor(gpui::Anchor::BottomRight)
-                .snap_to_window_with_margin(px(8.))
-                .child(
-                    div()
-                        .occlude()
-                        .on_mouse_down_out(close)
-                        .rounded(px(10.))
-                        .shadow(vec![BoxShadow {
-                            color: hsla(0., 0., 0., 0.65),
-                            offset: point(px(0.), px(6.)),
-                            blur_radius: px(24.),
-                            spread_radius: px(0.),
-                            inset: false,
-                        }])
-                        .child(panel),
-                ),
-        ))
+    let (place, anchor) = match side {
+        Side::Above => (
+            div().bottom_full().right_0().pb(px(8.)),
+            gpui::Anchor::BottomRight,
+        ),
+        Side::Below => (div().top_full().left_0().pt(px(6.)), gpui::Anchor::TopLeft),
+    };
+    place.absolute().child(gpui::deferred(
+        gpui::anchored()
+            .anchor(anchor)
+            .snap_to_window_with_margin(px(8.))
+            .child(
+                div()
+                    .occlude()
+                    .on_mouse_down_out(close)
+                    .rounded(px(10.))
+                    .shadow(vec![BoxShadow {
+                        color: hsla(0., 0., 0., 0.65),
+                        offset: point(px(0.), px(6.)),
+                        blur_radius: px(24.),
+                        spread_radius: px(0.),
+                        inset: false,
+                    }])
+                    .child(panel),
+            ),
+    ))
 }
 
 fn pointing_while_dragging() -> impl IntoElement {
@@ -1265,6 +1274,7 @@ impl Render for Composer {
             .when_some(self.picker().cloned(), |d, picker| {
                 let width = self.input_bounds.get().size.width + px(24.);
                 d.child(popover(
+                    Side::Above,
                     div().w(width).min_w(px(300.)).child(picker),
                     cx.listener(|this, _, _, cx| {
                         if this.picking.take().is_some() {
@@ -1276,6 +1286,7 @@ impl Render for Composer {
             .when_some(self.model_picker().cloned(), |d, picker| {
                 let trigger = trigger.clone();
                 d.child(popover(
+                    Side::Above,
                     picker,
                     cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                         if !trigger.get().contains(&event.position)

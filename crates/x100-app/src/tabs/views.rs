@@ -5,6 +5,7 @@ use super::{Item, MainPanel, Open, Tab, TabId};
 use crate::agents::RunView;
 use crate::budget::BudgetTab;
 use crate::found::FileTarget;
+use crate::git::GitView;
 use crate::infra::InfraView;
 use crate::log::LogView;
 use crate::preview::PreviewView;
@@ -123,6 +124,9 @@ impl MainPanel {
             }
             Item::File(target) => self.file(id, target, cx),
             Item::Page(address) => self.browser(id, address, cx),
+            Item::Git(place) => {
+                Self::hold(cx.new(|cx| GitView::new(session, project, place, cx)), cx)
+            }
         }
     }
 

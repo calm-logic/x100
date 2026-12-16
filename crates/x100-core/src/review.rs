@@ -369,6 +369,7 @@ pub enum FileBody {
     Binary,
     TooLarge { lines: u32 },
     Generated { lines: u32 },
+    Credentials,
     Nothing,
 }
 

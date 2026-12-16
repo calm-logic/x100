@@ -2076,6 +2076,33 @@ shared thread for evidence recordings, or the file's own thread for non-evidence
   toggle to show source; where no web view helper is available (Linux without WebKitGTK), it shows the source and
   "Open in your browser". Opening or revealing a file on Windows converts WSL paths to `\\wsl$` (`viewer/reveal.rs`).
 
+**proposed** Folder listing and Git history. Three read-only methods and two desktop views.
+
+- **Folders (`x100d/src/methods/folders.rs`).** `files.list { project, path, from }` lists one level of a folder.
+  `from` is the same `FileFrom` that `files.read_path` takes, resolved by the same `place`, so a run must belong to
+  its agent in this project. Main is read with `git ls-tree` at `HEAD`, and a worktree from disk. The path passes
+  `repo_file::relative`, and a worktree folder must still be inside the worktree once its links are resolved.
+  There is no fallback from a worktree to main. The answer holds at most 2,000 entries, folders first, with `cut`
+  when there are more. `.git`, and `.x100` in the top folder, are left out. Entries `credential_file` matches are
+  left out and counted in `withheld`.
+- **History (`x100d/src/methods/history.rs`, `x100-store/src/git/history.rs`).** `git.history { project, head, skip }`
+  returns 50 commits and the head they were read from. Later pages send that head back, so main moving does not
+  shift them. `git.commit { project, commit, page }` returns one commit, its message and a page of its diff against
+  its first parent, or against the empty tree for a first commit. A commit is accepted only as a full lowercase
+  object id that names a commit `HEAD` reaches. A branch, tag, short id or expression is `Rejected` before git
+  sees it. A commit main does not reach, such as an agent's unmerged work or another project's, is `NotFound`.
+- **Limits.** `Git::diff_page` serves this and `merges.diff`. A page holds up to 3,000 changed lines and 2 MiB of
+  diff. Git's output is read up to that size and git is stopped when it goes over. The page's files are then read
+  one at a time, up to 512 KiB each, and one that does not fit is `TooLarge`. A subject is cut at 300 characters
+  and a message at 16,384.
+- **Credentials in diffs.** `diff_page` takes `CredentialFiles`. `git.commit` passes `Withheld`: a file whose new
+  or old path is a credential path gets the body `FileBody::Credentials`, and git is never asked for its lines.
+  Reviews pass `Shown`, as before, because a reviewer has to see what would land.
+- **Desktop.** `viewer::folders::FolderPicker` is the list under a breadcrumb and `git::GitView` is the Git tab.
+  Both move their selection through `listbox.rs`. `diff.rs` draws hunks and lines for `GitView` and `ReviewView`.
+  `Item::Git(GitPlace)` is one saved tab per project, and `Open::Git` turns it to the history or to a commit. The
+  history is read again when the project's files may have moved, while only its first page is loaded.
+
 **Specs.** `specs.list { project }` returns the Markdown files under `spec_dir` at main's head (`SpecList`): each
 file's headings with their level, text and anchor and the tasks that link each, and the links no file at main has,
 under their task (`missing`). `specs.read { project, path }` returns one file's text and the commit it was read

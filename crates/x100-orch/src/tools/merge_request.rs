@@ -4,9 +4,10 @@ use x100_core::fold::ProjectState;
 use x100_core::git::CommitId;
 use x100_core::id::{AgentId, TaskId};
 use x100_core::party::Party;
+use x100_core::repo_file::CREDENTIAL_REFUSAL;
 use x100_core::review::{AGENT_PAGE_LINES, FileBody, LineKind};
 use x100_store::Git;
-use x100_store::git::DiffPage;
+use x100_store::git::{CredentialFiles, DiffPage};
 
 use super::{At, Plan, Refusal};
 
@@ -87,8 +88,14 @@ pub(crate) fn fetch(
                 .map(|t| t.lines().map(str::to_owned).collect()),
         },
         None => Body::Diff(
-            git.diff_page(&base, &commit, page, AGENT_PAGE_LINES)
-                .map_err(|e| format!("could not read the diff: {e}"))?,
+            git.diff_page(
+                &base,
+                &commit,
+                page,
+                AGENT_PAGE_LINES,
+                CredentialFiles::Shown,
+            )
+            .map_err(|e| format!("could not read the diff: {e}"))?,
         ),
     };
     Ok(Read {
@@ -212,6 +219,9 @@ fn diff_words(read: &Read, d: &DiffPage, page: usize) -> Result<String, Refusal>
             }
             FileBody::Generated { lines } => {
                 let _ = writeln!(out, "(generated, {lines} changed lines: not shown)");
+            }
+            FileBody::Credentials => {
+                let _ = writeln!(out, "({CREDENTIAL_REFUSAL})");
             }
             FileBody::Nothing => out.push_str("(no line changed)\n"),
         }

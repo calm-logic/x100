@@ -2,6 +2,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use x100_core::fold::ProjectState;
+use x100_core::git::CommitId;
 use x100_core::id::AgentId;
 use x100_core::repo_file::{self, PathRefused};
 use x100_proto::{
@@ -17,22 +18,22 @@ use crate::hub::Hub;
 const LINKS_FOLLOWED: usize = 8;
 const HEAD: usize = 8192;
 
-struct Place {
-    git: Git,
-    worktree: Option<PathBuf>,
+pub(super) struct Place {
+    pub git: Git,
+    pub worktree: Option<PathBuf>,
     lead: Option<(AgentId, PathBuf)>,
     worktrees: Vec<(String, AgentId)>,
 }
 
-fn not_found(why: impl Into<String>) -> RpcError {
+pub(super) fn not_found(why: impl Into<String>) -> RpcError {
     RpcError::new(ErrorCode::NotFound, why.into())
 }
 
-fn refused(why: PathRefused, path: &str) -> RpcError {
+pub(super) fn refused(why: PathRefused, path: &str) -> RpcError {
     RpcError::new(ErrorCode::Rejected, why.why(path))
 }
 
-fn place(s: &ProjectState, from: FileFrom) -> Result<Place, RpcError> {
+pub(super) fn place(s: &ProjectState, from: FileFrom) -> Result<Place, RpcError> {
     let dir = s
         .project()
         .and_then(|p| p.code_dir.clone())
@@ -89,16 +90,19 @@ fn read_at(place: &Place, p: ReadPath) -> Result<PathContent, RpcError> {
     let Some(dir) = &place.worktree else {
         return read_main(place, rel, &p);
     };
-    let from = match p.from {
-        FileFrom::Worktree { agent } => ReadFrom::Worktree { agent },
-        FileFrom::Run { agent, run } => ReadFrom::Run { agent, run },
-        FileFrom::Main => unreachable!("main has no worktree"),
-    };
-    match read_worktree(dir, from, &rel, &p) {
+    match read_worktree(dir, worktree_source(p.from), &rel, &p) {
         Err(gone) if gone.code == ErrorCode::NotFound && p.offset == 0 => {
             read_main(place, rel, &p).map_err(|_| gone)
         }
         read => read,
+    }
+}
+
+pub(super) fn worktree_source(from: FileFrom) -> ReadFrom {
+    match from {
+        FileFrom::Worktree { agent } => ReadFrom::Worktree { agent },
+        FileFrom::Run { agent, run } => ReadFrom::Run { agent, run },
+        FileFrom::Main => unreachable!("main has no worktree"),
     }
 }
 
@@ -119,10 +123,7 @@ fn read_worktree(
 }
 
 fn read_main(place: &Place, rel: String, p: &ReadPath) -> Result<PathContent, RpcError> {
-    let commit = place
-        .git
-        .resolve("HEAD")
-        .map_err(|e| not_found(format!("could not read main: {e}")))?;
+    let commit = main_head(&place.git)?;
     let (rel, bytes) = at_main(&place.git, &commit.0, rel, &p.path)?;
     let size = bytes.len() as u64;
     let head = &bytes[..bytes.len().min(HEAD)];
@@ -132,6 +133,11 @@ fn read_main(place: &Place, rel: String, p: &ReadPath) -> Result<PathContent, Rp
     let absolute = place.git.project_dir().join(&rel);
     let from = ReadFrom::Main { commit };
     Ok(content(rel, &absolute, from, size, paged))
+}
+
+pub(super) fn main_head(git: &Git) -> Result<CommitId, RpcError> {
+    git.resolve("HEAD")
+        .map_err(|e| not_found(format!("could not read main: {e}")))
 }
 
 fn range(file: &mut std::fs::File, at: u64, len: u64) -> Result<Vec<u8>, RpcError> {
@@ -308,6 +314,18 @@ fn link_refused(why: PathRefused, asked: &str) -> RpcError {
 }
 
 fn in_worktree(dir: &Path, rel: &str, asked: &str) -> Result<(String, PathBuf), RpcError> {
+    let (inside, real) = inside_worktree(dir, rel, asked)?;
+    if !real.is_file() {
+        return Err(not_found(format!("{asked} is not a file")));
+    }
+    Ok((inside, real))
+}
+
+pub(super) fn inside_worktree(
+    dir: &Path,
+    rel: &str,
+    asked: &str,
+) -> Result<(String, PathBuf), RpcError> {
     let root = dir
         .canonicalize()
         .map_err(|_| not_found("the agent has no worktree now"))?;
@@ -334,9 +352,6 @@ fn in_worktree(dir: &Path, rel: &str, asked: &str) -> Result<(String, PathBuf), 
     })?;
     let inside =
         repo_file::relative(&inside.to_string_lossy()).map_err(|e| link_refused(e, asked))?;
-    if !real.is_file() {
-        return Err(not_found(format!("{asked} is not a file")));
-    }
     Ok((inside, real))
 }
 

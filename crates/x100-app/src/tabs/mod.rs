@@ -22,6 +22,7 @@ use x100_core::thread::ThreadKey;
 
 use crate::agents::Drafts;
 use crate::found::FileTarget;
+use crate::git::{GitPlace, GitView};
 use crate::markdown::{OnRef, Ref};
 use crate::session::{Session, SessionEvent};
 use crate::theme;
@@ -98,6 +99,7 @@ pub enum Open {
     },
     Discussion(FileId),
     Page(String),
+    Git(GitPlace),
     Ref(Ref),
 }
 
@@ -291,6 +293,7 @@ impl MainPanel {
             Open::Run(key) => self.open_item(Item::Run(key), cx),
             Open::Discussion(file) => self.open_item(Item::Discussion(file), cx),
             Open::File(target) => self.open_file(target, cx),
+            Open::Git(place) => self.open_git(place, cx),
             Open::Spec { path, heading } => self.open_spec(path, heading, cx),
             Open::Agent(agent) => {
                 let run = self
@@ -329,6 +332,15 @@ impl MainPanel {
                 let held = self.file(id, target, cx);
                 self.views.insert(id, held);
             }
+        }
+        self.settle(cx);
+    }
+
+    fn open_git(&mut self, place: GitPlace, cx: &mut Context<Self>) {
+        let id = self.strip.open(Item::Git(place.clone()));
+        self.view(id, cx);
+        if let Some(view) = self.held::<GitView>(id) {
+            view.update(cx, |v, cx| v.turn_to(place, cx));
         }
         self.settle(cx);
     }
