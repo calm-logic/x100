@@ -716,6 +716,8 @@ mod tests {
             .collect::<Vec<_>>();
         b.turn(lease, 1000, |b| {
             assert_eq!(unanswered(b.state(), f.lead, &given), Some((vec![root], 1)));
+            let input = crate::pack::turn_input(b.state(), f.lead, None, &given, &[]);
+            assert!(!input.contains("Current task: "), "{input}");
             let primary = unfinished(b.state(), f.lead, lease, false).unwrap();
             assert_eq!(
                 b.state().task_target(primary),
@@ -728,6 +730,8 @@ mod tests {
             let opening = crate::builder::the_leads(b.state(), f.lead);
             b.push(Actor::Builder, ProjectEvent::TaskOpened { task, opening });
             assert_eq!(unfinished(b.state(), f.lead, lease, false), Some(id));
+            let input = crate::pack::turn_input(b.state(), f.lead, None, &given, &[]);
+            assert!(input.ends_with(&format!("Current task: {id}")), "{input}");
             assert_eq!(unanswered(b.state(), f.lead, &given), None);
         });
     }

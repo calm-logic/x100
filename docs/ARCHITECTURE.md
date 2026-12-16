@@ -445,8 +445,10 @@ so late prose and transcript rows follow the turn that wrote them. The conversat
 on proposed actions, new tasks, scheduled delegations and wakes. Reports, delayed approvals and
 reminders follow that origin even after the lead changes conversations. A builder subtask inherits its
 parent's conversation. A nudge first considers unfinished work here, then work in another conversation
-and goes to the conversation that owns the task. The clients
-filter questions per conversation and keep open project needs and approvals visible throughout.
+and goes to the conversation that owns the task. If a reflection is the only task the lead holds in
+this conversation, the input includes its ID for waiting and reporting. The reflection leaves reminders
+for unanswered messages enabled. Clients filter questions per conversation and keep open project
+needs and approvals visible throughout.
 
 `start_thread` is a Medium risk tool for lead and work runs. It requires an existing conversation,
 a unique single-line title of up to 120 characters and a nonempty opening note. The gate applies

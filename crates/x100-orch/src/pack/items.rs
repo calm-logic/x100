@@ -87,11 +87,14 @@ pub fn turn_input_within(
     if let Some(task_id) = given_task
         .filter(|t| a.open_tasks.contains(t) && state.reflection_of(*t).is_none())
         .or_else(|| {
-            if state.is_lead(agent) {
-                state.work_in(agent, state.input_target(items))
-            } else {
-                state.current_task(agent).map(|t| t.task.id)
+            if !state.is_lead(agent) {
+                return state.current_task(agent).map(|t| t.task.id);
             }
+            let target = state.input_target(items);
+            state.work_in(agent, target).or_else(|| {
+                let task = state.open_reflection()?.reflection.task;
+                (a.open_tasks.contains(&task) && state.task_target(task) == target).then_some(task)
+            })
         })
     {
         parts.push(format!("Current task: {task_id}"));
