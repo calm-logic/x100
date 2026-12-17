@@ -43,7 +43,16 @@ fn settings_show_the_project_and_the_builder_renames_it() {
     let shown = vcx.read(|cx| settings.read(cx).shown().cloned()).unwrap();
     let code = run.daemon.projects_root().join("fernleaf");
     assert_eq!(shown.name.as_deref(), Some("Fernleaf"));
-    assert_eq!(shown.code_dir, Some(code.display().to_string()));
+    assert_eq!(
+        client
+            .project(project)
+            .unwrap()
+            .project()
+            .unwrap()
+            .code_dir
+            .as_deref(),
+        Some(code.as_path())
+    );
     assert_eq!(
         vcx.read(|cx| settings.read(cx).version_tag().to_string()),
         format!("x100 {VERSION} \u{b7} build {BUILD}")

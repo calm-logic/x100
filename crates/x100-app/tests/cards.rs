@@ -395,7 +395,7 @@ steps = [
 "#;
 
 #[test]
-fn raise_the_budget_on_a_budget_card_opens_the_budget_tab_and_raising_it_settles_the_card() {
+fn the_budget_card_opens_usage_and_raising_the_limit_settles_the_card() {
     use x100_core::money::Money;
     use x100_core::project::SettingChange;
 
@@ -425,11 +425,13 @@ fn raise_the_budget_on_a_budget_card_opens_the_budget_tab_and_raising_it_settles
         open(c, "Budget reached")
     });
     assert_eq!(card.acts, vec![Act::RaiseBudget]);
+    assert!(card.button(Act::RaiseBudget).ends_with("-view-usage"));
+    assert!(!card.title.contains('$'));
     let main = vcx.read(|cx| window.read(cx).unwrap().project(id).unwrap().main.clone());
     assert_ne!(vcx.read(|cx| main.read(cx).open_tab()), Some(Tab::Budget));
 
     click(&mut vcx, leak(card.button(Act::RaiseBudget)));
-    pump_until(&mut vcx, "the Budget tab opens", |vcx| {
+    pump_until(&mut vcx, "the Usage tab opens", |vcx| {
         vcx.read(|cx| main.read(cx).open_tab()) == Some(Tab::Budget)
     });
     assert!(

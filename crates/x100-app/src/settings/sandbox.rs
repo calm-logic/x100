@@ -199,17 +199,6 @@ impl Render for SandboxPart {
             );
         }
 
-        div()
-            .flex()
-            .flex_col()
-            .child(ui::section_heading(
-                "sandbox",
-                "Sandbox",
-                Some(SharedString::from(
-                    "Applies to every project on this daemon.",
-                )),
-                None,
-            ))
-            .child(ui::card(rows))
+        div().flex().flex_col().children(rows)
     }
 }

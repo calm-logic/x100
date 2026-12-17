@@ -454,7 +454,7 @@ fn keys_close_and_turn_tabs_only_outside_a_text_box_and_reach_every_button() {
     assert_eq!(o.items(), []);
     assert_eq!(shown(&o), tabs.first().copied());
 
-    click(&mut o.vcx, "tab-Budget");
+    click(&mut o.vcx, "tab-Usage");
     leave_the_text_box(&mut o);
     let mut reached = false;
     for _ in 0..80 {
@@ -711,8 +711,8 @@ fn a_restart_keeps_order_closed_tabs_items_and_the_shown_one_and_drops_what_is_g
         let target = file(&o, path, None);
         open(&mut o, target);
     }
-    click(&mut o.vcx, "tab-Budget");
-    click(&mut o.vcx, "tab-Budget-close");
+    click(&mut o.vcx, "tab-Usage");
+    click(&mut o.vcx, "tab-Usage-close");
     specs_are_listed(&mut o);
     let first = bounds(&mut o.vcx, "tab-Specs").unwrap();
     let at = press(&mut o, task);

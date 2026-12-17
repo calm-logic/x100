@@ -20,11 +20,8 @@ use std::collections::HashMap;
 use crate::zoom::px;
 use gpui::{AnyElement, Context, Entity, SharedString, Subscription, Task, div, prelude::*};
 use x100_client::Change;
-use x100_core::action::AskMeAbout;
-use x100_core::effort::{Effort, EffortRange};
 use x100_core::fold::{DaemonState, ProjectPart, ProjectState};
 use x100_core::id::{HarnessId, ProjectId};
-use x100_core::money::Money;
 use x100_core::project::SettingChange;
 
 pub use access::{AccessPart, GrantLine};
@@ -43,13 +40,6 @@ use crate::notice::{self, Outcome};
 use crate::session::{Session, SessionEvent};
 use crate::words;
 
-const ASK: [AskMeAbout; 4] = [
-    AskMeAbout::Nothing,
-    AskMeAbout::HighRiskOnly,
-    AskMeAbout::MediumAndUp,
-    AskMeAbout::EveryDecision,
-];
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HarnessChoice {
     pub id: HarnessId,
@@ -62,19 +52,12 @@ pub struct HarnessChoice {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsModel {
     pub name: Option<String>,
-    pub code_dir: Option<String>,
     pub archived: bool,
     pub remote_infra: Option<String>,
     pub remote_repo: Option<String>,
-    pub ask: AskMeAbout,
-    pub budget: Money,
-    pub effort: EffortRange,
     pub harnesses: Vec<HarnessChoice>,
-    pub after_merge: String,
     pub specs: bool,
     pub spec_dir: String,
-    pub max_delegation_depth: u32,
-    pub max_open_children: u32,
 }
 
 impl SettingsModel {
@@ -131,53 +114,20 @@ impl SettingsModel {
 
         Some(SettingsModel {
             name: Some(project.name().to_owned()),
-            code_dir: project.code_dir.as_ref().map(|d| d.display().to_string()),
             archived: false,
             remote_infra,
             remote_repo,
-            ask: project.settings.ask_me_about,
-            budget: project.settings.budget,
-            effort: project.settings.effort,
             harnesses,
-            after_merge: after_merge_words(project),
             specs: project.settings.specs,
             spec_dir: project.settings.spec_dir.clone(),
-            max_delegation_depth: project.settings.max_delegation_depth,
-            max_open_children: project.settings.max_open_children,
         })
     }
-}
-
-fn after_merge_words(project: &x100_core::fold::Project) -> String {
-    use x100_client::words as w;
-    let Some(setting) = &project.settings.after_merge else {
-        return "None".to_owned();
-    };
-    let mut out = w::after_merge(setting);
-    if let Some((run, _)) = &project.after_merge.running {
-        out.push_str(&format!(
-            ". Running on main at {}",
-            &run.commit.0[..run.commit.0.len().min(10)]
-        ));
-    } else if let Some(last) = &project.after_merge.last {
-        out.push_str(&format!(
-            ". Last run on main at {} {}",
-            &last.commit.0[..last.commit.0.len().min(10)],
-            w::after_merge_outcome(&last.outcome)
-        ));
-    }
-    out
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Control {
     Name,
-    Ask,
     Specs,
-    Budget,
-    Effort,
-    DelegationDepth,
-    OpenChildren,
     Harness(HarnessId),
     ConnectHarness,
     Archive,
@@ -192,9 +142,6 @@ struct DeletePrompt {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum OpenMenu {
-    Ask,
-    EffortMin,
-    EffortMax,
     ConnectProvider,
     ConnectAuth,
 }
@@ -203,8 +150,8 @@ pub struct SettingsView {
     session: Entity<Session>,
     project: ProjectId,
     model: Option<SettingsModel>,
-    fields: HashMap<Control, (Entity<TextInput>, Subscription)>,
-    debounces: HashMap<Control, Task<()>>,
+    name: Option<(Entity<TextInput>, Subscription)>,
+    debounce: Option<Task<()>>,
     outcomes: HashMap<Control, Outcome>,
     open_menu: Option<OpenMenu>,
     connecting: Option<ConnectForm>,
@@ -229,13 +176,9 @@ impl SettingsView {
             let ours = match event {
                 SessionEvent::Changed(Change::Project { project, changes }) => {
                     *project == this.project
-                        && [
-                            ProjectPart::Settings,
-                            ProjectPart::Team,
-                            ProjectPart::Budget,
-                        ]
-                        .iter()
-                        .any(|p| changes.parts.contains(p))
+                        && [ProjectPart::Settings, ProjectPart::Team]
+                            .iter()
+                            .any(|p| changes.parts.contains(p))
                 }
                 SessionEvent::Changed(Change::Daemon(_) | Change::Reset) => true,
                 _ => false,
@@ -259,8 +202,8 @@ impl SettingsView {
             session,
             project,
             model: None,
-            fields: HashMap::new(),
-            debounces: HashMap::new(),
+            name: None,
+            debounce: None,
             outcomes: HashMap::new(),
             open_menu: None,
             connecting: None,
@@ -342,26 +285,13 @@ impl SettingsView {
             })
             .flatten();
         if now != self.model {
-            let old = self
-                .model
-                .replace(now.clone().unwrap_or_else(|| SettingsModel {
-                    name: None,
-                    code_dir: None,
-                    archived: false,
-                    remote_infra: None,
-                    remote_repo: None,
-                    ask: AskMeAbout::HighRiskOnly,
-                    budget: Money::ZERO,
-                    effort: EffortRange::FULL,
-                    harnesses: Vec::new(),
-                    after_merge: String::new(),
-                    specs: false,
-                    spec_dir: String::new(),
-                    max_delegation_depth: 0,
-                    max_open_children: 0,
-                }));
+            if let (Some(name), Some((field, _))) =
+                (now.as_ref().and_then(|m| m.name.as_ref()), &self.name)
+                && self.model.as_ref().and_then(|m| m.name.as_ref()) != Some(name)
+            {
+                field.update(cx, |f, cx| f.set_text(name.clone(), cx));
+            }
             self.model = now;
-            self.sync_fields(old.as_ref(), cx);
             cx.notify();
         }
     }
@@ -398,53 +328,6 @@ impl SettingsView {
         );
     }
 
-    fn current_field_text(&self, control: Control) -> Option<String> {
-        let m = self.model.as_ref()?;
-        match control {
-            Control::Name => m.name.clone(),
-            Control::Budget => Some(words::money(m.budget)),
-            Control::DelegationDepth => Some(m.max_delegation_depth.to_string()),
-            Control::OpenChildren => Some(m.max_open_children.to_string()),
-            _ => None,
-        }
-    }
-
-    fn sync_fields(&self, old: Option<&SettingsModel>, cx: &mut Context<Self>) {
-        let Some(m) = &self.model else {
-            return;
-        };
-        if let (Some(name), Some((field, _))) = (&m.name, self.fields.get(&Control::Name))
-            && old.and_then(|o| o.name.as_deref()) != Some(name.as_str())
-        {
-            let name = name.clone();
-            field.update(cx, |f, cx| f.set_text(name, cx));
-        }
-        if let Some((field, _)) = self.fields.get(&Control::Budget)
-            && old.map(|o| o.budget) != Some(m.budget)
-        {
-            let amount = words::money(m.budget);
-            field.update(cx, |f, cx| f.set_text(amount, cx));
-        }
-        for (control, now, was) in [
-            (
-                Control::DelegationDepth,
-                m.max_delegation_depth,
-                old.map(|o| o.max_delegation_depth),
-            ),
-            (
-                Control::OpenChildren,
-                m.max_open_children,
-                old.map(|o| o.max_open_children),
-            ),
-        ] {
-            if let Some((field, _)) = self.fields.get(&control)
-                && was != Some(now)
-            {
-                field.update(cx, |f, cx| f.set_text(now.to_string(), cx));
-            }
-        }
-    }
-
     fn send(
         &mut self,
         control: Control,
@@ -457,11 +340,6 @@ impl SettingsView {
             match result {
                 Ok(()) => {
                     this.outcomes.remove(&control);
-                    if let (Some(text), Some((field, _))) =
-                        (this.current_field_text(control), this.fields.get(&control))
-                    {
-                        field.update(cx, |f, cx| f.set_text(text, cx));
-                    }
                 }
                 Err(outcome) => {
                     this.outcomes.insert(control, outcome);
@@ -473,34 +351,6 @@ impl SettingsView {
 
     fn client(&self, cx: &Context<Self>) -> x100_client::Client {
         self.session.read(cx).client().clone()
-    }
-
-    pub fn set_ask(&mut self, level: AskMeAbout, cx: &mut Context<Self>) {
-        self.open_menu = None;
-        let (client, project) = (self.client(cx), self.project);
-        self.send(
-            Control::Ask,
-            async move {
-                client
-                    .change_setting(project, SettingChange::AskMeAbout(level))
-                    .await
-            },
-            cx,
-        );
-    }
-
-    pub fn change_effort(&mut self, range: EffortRange, cx: &mut Context<Self>) {
-        self.open_menu = None;
-        let (client, project) = (self.client(cx), self.project);
-        self.send(
-            Control::Effort,
-            async move {
-                client
-                    .change_setting(project, SettingChange::Effort(range))
-                    .await
-            },
-            cx,
-        );
     }
 
     pub fn set_specs(&mut self, on: bool, cx: &mut Context<Self>) {
@@ -545,8 +395,8 @@ impl SettingsView {
     }
 
     pub fn rename(&mut self, cx: &mut Context<Self>) {
-        self.debounces.remove(&Control::Name);
-        let Some((field, _)) = self.fields.get(&Control::Name) else {
+        self.debounce = None;
+        let Some((field, _)) = &self.name else {
             return;
         };
         let name = field.read(cx).text().trim().to_owned();
@@ -563,179 +413,35 @@ impl SettingsView {
         );
     }
 
-    pub fn apply_budget(&mut self, control: Control, cx: &mut Context<Self>) {
-        self.debounces.remove(&control);
-        if control == Control::Name {
-            return self.rename(cx);
-        }
-        if matches!(control, Control::DelegationDepth | Control::OpenChildren) {
-            return self.apply_bound(control, cx);
-        }
-        if control != Control::Budget {
-            return;
-        }
-        let Some((field, _)) = self.fields.get(&control) else {
-            return;
-        };
-        let Some(money) = words::parse_money(field.read(cx).text()) else {
-            self.outcomes.insert(
-                control,
-                Outcome::Failed("Enter an amount in dollars, such as 25 or 12.50.".into()),
-            );
-            cx.notify();
-            return;
-        };
-        if self.model.as_ref().map(|m| m.budget) == Some(money) {
-            self.outcomes.remove(&control);
-            cx.notify();
-            return;
-        }
-        let (client, project) = (self.client(cx), self.project);
-        self.send(
-            control,
-            async move {
-                client
-                    .change_setting(project, SettingChange::Budget(money))
-                    .await
-            },
-            cx,
-        );
-    }
-
-    fn apply_bound(&mut self, control: Control, cx: &mut Context<Self>) {
-        let Some((field, _)) = self.fields.get(&control) else {
-            return;
-        };
-        let Some(n) = field
-            .read(cx)
-            .text()
-            .trim()
-            .parse::<u32>()
-            .ok()
-            .filter(|n| *n > 0)
-        else {
-            self.outcomes.insert(
-                control,
-                Outcome::Failed("Enter a whole number, 1 or more.".into()),
-            );
-            cx.notify();
-            return;
-        };
-        if self.current_field_text(control) == Some(n.to_string()) {
-            self.outcomes.remove(&control);
-            cx.notify();
-            return;
-        }
-        let change = match control {
-            Control::DelegationDepth => SettingChange::MaxDelegationDepth(n),
-            _ => SettingChange::MaxOpenChildren(n),
-        };
-        let (client, project) = (self.client(cx), self.project);
-        self.send(
-            control,
-            async move { client.change_setting(project, change).await },
-            cx,
-        );
-    }
-
-    fn schedule_save(&mut self, control: Control, cx: &mut Context<Self>) {
-        let task = cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(ui::AUTOSAVE_DEBOUNCE).await;
-            let _ = this.update(cx, |this, cx| this.apply_budget(control, cx));
+    fn name_field(&mut self, initial: String, cx: &mut Context<Self>) -> AnyElement {
+        let (field, _) = self.name.get_or_insert_with(|| {
+            let field = cx.new(|cx| {
+                let mut input = TextInput::new("Project name", false, cx);
+                input.set_text(initial, cx);
+                input
+            });
+            let sub = cx.subscribe(&field, |this, _, event, cx| match event {
+                InputEvent::Changed => {
+                    this.debounce = Some(cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(ui::AUTOSAVE_DEBOUNCE).await;
+                        let _ = this.update(cx, |this, cx| this.rename(cx));
+                    }));
+                }
+                InputEvent::Submit | InputEvent::Blur => this.rename(cx),
+            });
+            (field, sub)
         });
-        self.debounces.insert(control, task);
-    }
-
-    fn field(
-        &mut self,
-        control: Control,
-        initial: String,
-        cx: &mut Context<Self>,
-    ) -> Entity<TextInput> {
-        if let Some((field, _)) = self.fields.get(&control) {
-            return field.clone();
-        }
-        let placeholder = match control {
-            Control::Name => "Project name",
-            Control::DelegationDepth | Control::OpenChildren => "1",
-            _ => "$0.00",
-        };
-        let field = cx.new(|cx| {
-            let mut input = TextInput::new(placeholder, false, cx);
-            input.set_text(initial, cx);
-            input
-        });
-        let sub = cx.subscribe(&field, move |this, _, event, cx| match event {
-            InputEvent::Changed => this.schedule_save(control, cx),
-            InputEvent::Submit | InputEvent::Blur => this.apply_budget(control, cx),
-        });
-        self.fields.insert(control, (field.clone(), sub));
-        field
-    }
-
-    fn amount(
-        &mut self,
-        control: Control,
-        id: String,
-        current: String,
-        width: f32,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let field = self.field(control, current, cx);
-        let field_id = format!("{id}-field");
         div()
             .flex()
             .items_center()
             .justify_end()
             .gap(px(6.))
-            .children(self.outcomes.get(&control).map(notice::line))
-            .child(ui::input_box(field_id, Some(width), field))
+            .children(self.outcomes.get(&Control::Name).map(notice::line))
+            .child(ui::input_box(
+                "name-field".into(),
+                Some(160.),
+                field.clone(),
+            ))
             .into_any_element()
-    }
-
-    fn effort_dropdown(
-        &self,
-        end: OpenMenu,
-        range: EffortRange,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let (key, now) = match end {
-            OpenMenu::EffortMin => ("effort-min", range.min()),
-            _ => ("effort-max", range.max()),
-        };
-        ui::dropdown(
-            key,
-            key.into(),
-            words::effort(now),
-            100.,
-            self.open_menu == Some(end),
-            cx.listener(move |this, _, _, cx| {
-                this.open_menu = Some(end);
-                cx.notify();
-            }),
-            cx.listener(|this, _, _, cx| {
-                this.open_menu = None;
-                cx.notify();
-            }),
-            Effort::ALL
-                .into_iter()
-                .enumerate()
-                .map(|(i, effort)| {
-                    let wanted = match end {
-                        OpenMenu::EffortMin => EffortRange::new(effort, range.max().max(effort)),
-                        _ => EffortRange::new(range.min().min(effort), effort),
-                    }
-                    .unwrap_or(range);
-                    ui::dropdown_option(
-                        (key, i),
-                        format!("{key}-{i}"),
-                        words::effort(effort),
-                        effort == now,
-                        cx.listener(move |this, _, _, cx| this.change_effort(wanted, cx)),
-                    )
-                })
-                .collect(),
-        )
-        .into_any_element()
     }
 }

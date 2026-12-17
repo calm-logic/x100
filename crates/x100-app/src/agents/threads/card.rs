@@ -23,13 +23,20 @@ pub struct CardShown {
     pub needs_attention: bool,
 }
 
+fn action_label(act: Act) -> &'static str {
+    match act {
+        Act::RaiseBudget => "View usage",
+        _ => waiting::act(act),
+    }
+}
+
 impl CardShown {
     pub fn selector(&self) -> String {
         format!("card-{}", self.key)
     }
 
     pub fn button(&self, act: Act) -> String {
-        let slug = waiting::act(act).to_lowercase().replace(' ', "-");
+        let slug = action_label(act).to_lowercase().replace(' ', "-");
         format!("card-{}-{slug}", self.key)
     }
 }
@@ -52,7 +59,12 @@ impl ThreadPane {
                 waiting: w.clone(),
                 label: waiting::label(w),
                 when: words::when(w.since, words::now(), &words::local_zone()),
-                title: waiting::title(Some(p), d, w),
+                title: match w.kind {
+                    WaitingKind::Budget { .. } => {
+                        "New turns are paused until you raise the project spending limit.".into()
+                    }
+                    _ => waiting::title(Some(p), d, w),
+                },
                 detail: waiting::detail(Some(p), d, w),
                 acts: if current {
                     w.acts().to_vec()
@@ -267,7 +279,7 @@ impl ThreadPane {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = card.button(act);
-        let label = waiting::act(act);
+        let label = action_label(act);
         let sends = waiting::go(&card.waiting, act).is_none();
         if busy && sends {
             let selector = format!("{id}-off");

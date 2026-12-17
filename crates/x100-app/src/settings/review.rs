@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use crate::zoom::px;
 use gpui::{Context, Entity, SharedString, Subscription, Task, Window, div, prelude::*};
 use x100_client::{Change, words};
@@ -14,7 +12,7 @@ use crate::session::{Session, SessionEvent};
 use crate::settings::ui;
 
 const CHOICES: [(Option<bool>, &str, &str); 3] = [
-    (None, "review-follows", "As Ask me about says"),
+    (None, "review-follows", "Use approval level"),
     (Some(false), "review-off", "Off"),
     (Some(true), "review-on", "On"),
 ];
@@ -23,7 +21,6 @@ const CHOICES: [(Option<bool>, &str, &str); 3] = [
 pub struct ReviewModel {
     pub review: Review,
     pub in_force: bool,
-    pub code_dir: Option<PathBuf>,
 }
 
 pub struct ReviewPart {
@@ -31,7 +28,6 @@ pub struct ReviewPart {
     project: ProjectId,
     model: ReviewModel,
     command: Entity<TextInput>,
-    dir: String,
     limit: Entity<TextInput>,
     network: bool,
     merges_menu_open: bool,
@@ -68,7 +64,6 @@ impl ReviewPart {
             project,
             model: ReviewModel::default(),
             command,
-            dir: String::new(),
             limit,
             network: false,
             merges_menu_open: false,
@@ -102,7 +97,6 @@ impl ReviewPart {
                 Some(ReviewModel {
                     review: p.settings.review.clone(),
                     in_force: p.settings.merges_wait(),
-                    code_dir: p.code_dir.clone(),
                 })
             })
             .unwrap_or_default();
@@ -120,19 +114,10 @@ impl ReviewPart {
     fn fill(&mut self, cx: &mut Context<Self>) {
         let check = self.model.review.check.clone();
         self.network = check.as_ref().is_some_and(|c| c.network);
-        let (command, dir, limit) = match check {
-            Some(c) => (
-                c.command,
-                c.dir.display().to_string(),
-                words::duration(c.limit),
-            ),
-            None => (
-                String::new(),
-                String::new(),
-                words::duration(DEFAULT_CHECK_LIMIT),
-            ),
+        let (command, limit) = match check {
+            Some(c) => (c.command, words::duration(c.limit)),
+            None => (String::new(), words::duration(DEFAULT_CHECK_LIMIT)),
         };
-        self.dir = dir;
         self.command.update(cx, |f, cx| f.set_text(command, cx));
         self.limit.update(cx, |f, cx| f.set_text(limit, cx));
     }
@@ -151,44 +136,6 @@ impl ReviewPart {
 
     pub fn set_network(&mut self, on: bool, cx: &mut Context<Self>) {
         self.network = on;
-        self.save(false, cx);
-    }
-
-    pub fn pick_dir(&mut self, cx: &mut Context<Self>) {
-        let chosen = crate::platform::choose_folder(cx, "Choose check directory");
-        cx.spawn(async move |this, cx| {
-            let chosen = chosen.await;
-            let _ = this.update(cx, |part, cx| match chosen {
-                Ok(Some(path)) => {
-                    let rel = match &part.model.code_dir {
-                        Some(root) => crate::platform::relative_to(root, &path),
-                        None => Ok(path),
-                    };
-                    match rel {
-                        Ok(rel) => {
-                            part.dir = rel.display().to_string();
-                            part.save(false, cx);
-                        }
-                        Err(why) => {
-                            part.outcome = Some(Outcome::Failed(why));
-                            cx.notify();
-                        }
-                    }
-                }
-                Ok(None) => {}
-                Err(e) => {
-                    part.outcome = Some(Outcome::Failed(format!(
-                        "Could not open folder picker: {e}"
-                    )));
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
-    }
-
-    fn clear_dir(&mut self, cx: &mut Context<Self>) {
-        self.dir.clear();
         self.save(false, cx);
     }
 
@@ -218,7 +165,13 @@ impl ReviewPart {
         };
         let check = CheckCommand {
             command,
-            dir: self.dir.trim().into(),
+            dir: self
+                .model
+                .review
+                .check
+                .as_ref()
+                .map(|c| c.dir.clone())
+                .unwrap_or_default(),
             limit,
             network: self.network,
         };
@@ -308,13 +261,12 @@ impl Render for ReviewPart {
         );
 
         let network = self.network;
-        let dir_value = (!self.dir.is_empty()).then(|| self.dir.clone());
         let mut rows = vec![
             ui::row(
                 "help-review-merges",
                 "Review merges before landing",
                 Some(SharedString::from(format!(
-                    "Only you set this. Until you choose, Ask me about decides. {waits}"
+                    "By default, merges follow the approval level in the model picker. {waits}"
                 ))),
                 merges_dropdown,
             )
@@ -329,26 +281,6 @@ impl Render for ReviewPart {
                 ui::input_box("check-command".into(), Some(260.), self.command.clone()),
             )
             .debug_selector(|| "check-now".into())
-            .into_any_element(),
-            ui::row(
-                "help-check-dir",
-                "Directory",
-                Some(SharedString::from(
-                    "Subfolder inside the project's root; leave unset for the root.",
-                )),
-                ui::folder_picker(
-                    "check-dir-pick",
-                    "check-dir".into(),
-                    dir_value,
-                    "Project root",
-                    180.,
-                    cx.listener(|this, _, _, cx| this.pick_dir(cx)),
-                    Some((
-                        "check-dir-clear".into(),
-                        Box::new(cx.listener(|this, _, _, cx| this.clear_dir(cx))),
-                    )),
-                ),
-            )
             .into_any_element(),
             ui::row(
                 "help-check-limit",
@@ -396,7 +328,7 @@ impl Render for ReviewPart {
             .flex_col()
             .child(ui::section_heading(
                 "review",
-                "Review before merge",
+                "Review",
                 Some(SharedString::from(
                     "A check that fails sends work back to its assignee with the end of its \
                      output. One that times out or cannot start waits as a card in the project's \

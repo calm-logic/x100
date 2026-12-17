@@ -1,4 +1,5 @@
 use gpui::{Context, FontWeight, MouseButton, Window, div, prelude::*, rgb};
+use x100_core::action::AskMeAbout;
 use x100_core::effort::Effort;
 
 use super::{ModelOption, ModelPicker, Rail, auto_icon, effort_label, provider_icon, search_icon};
@@ -346,6 +347,7 @@ impl Render for ModelPicker {
         } else {
             "Pick a model first: every agent then runs on it too"
         };
+        let approvals = self.approvals(cx);
         let fix = div()
             .flex_none()
             .px(px(10.))
@@ -353,6 +355,10 @@ impl Render for ModelPicker {
             .border_t_1()
             .border_color(theme::line())
             .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap(px(6.))
             .child(
                 div()
                     .id("model-fix-subagents")
@@ -375,7 +381,77 @@ impl Render for ModelPicker {
                             .text_color(if can_fix { theme::body() } else { theme::dim() })
                             .child("Fix subagents"),
                     ),
-            );
+            )
+            .when_some(approvals, |d, level| {
+                d.child(
+                    crate::widgets::clickable_active("model-approvals", self.approvals_open)
+                        .debug_selector(|| "model-approvals".into())
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .px(px(7.))
+                        .py(px(4.))
+                        .rounded(px(5.))
+                        .text_size(px(theme::SMALL))
+                        .child(div().text_color(theme::muted()).child("Ask me about"))
+                        .child(
+                            div()
+                                .debug_selector(move || format!("model-approvals-{level:?}"))
+                                .child(crate::words::ask_me_about(level)),
+                        )
+                        .child("▾")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.approvals_open = !this.approvals_open;
+                            cx.notify();
+                        })),
+                )
+            });
+        let options = approvals.filter(|_| self.approvals_open).map(|current| {
+            use AskMeAbout::*;
+            div()
+                .absolute()
+                .inset_0()
+                .occlude()
+                .flex()
+                .justify_end()
+                .items_end()
+                .p(px(6.))
+                .id("approval-overlay")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.approvals_open = false;
+                    cx.notify();
+                }))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .id("approval-options")
+                        .overflow_y_scroll()
+                        .max_h_full()
+                        .p(px(4.))
+                        .gap(px(2.))
+                        .rounded(px(8.))
+                        .bg(theme::raised())
+                        .shadow_lg()
+                        .children(
+                            [Nothing, HighRiskOnly, MediumAndUp, EveryDecision]
+                                .into_iter()
+                                .enumerate()
+                                .map(|(i, level)| {
+                                    crate::settings::ui::dropdown_option(
+                                        ("ask", i),
+                                        format!("ask-{i}"),
+                                        crate::words::ask_me_about(level),
+                                        level == current,
+                                        cx.listener(move |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.change_approvals(level, cx);
+                                        }),
+                                    )
+                                }),
+                        ),
+                )
+        });
 
         crate::widgets::confined(div(), &self.root)
             .id("model-picker-popover")
@@ -385,7 +461,12 @@ impl Render for ModelPicker {
                     && !this.search.read(cx).is_composing()
                 {
                     cx.stop_propagation();
-                    cx.emit(super::ModelPickEvent::Close);
+                    if this.approvals_open {
+                        this.approvals_open = false;
+                        cx.notify();
+                    } else {
+                        cx.emit(super::ModelPickEvent::Close);
+                    }
                 }
             }))
             .debug_selector(|| "model-picker-popover".into())
@@ -405,8 +486,10 @@ impl Render for ModelPicker {
                     .flex()
                     .child(rail)
                     .child(center)
-                    .child(right),
+                    .child(right)
+                    .children(options),
             )
             .when(self.project_wide, |d| d.child(fix))
+            .children(self.approval_change.as_ref().map(crate::notice::line))
     }
 }

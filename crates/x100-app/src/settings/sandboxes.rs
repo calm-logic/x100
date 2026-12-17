@@ -309,18 +309,6 @@ impl Render for SandboxesPart {
             );
         }
 
-        div()
-            .flex()
-            .flex_col()
-            .child(ui::section_heading(
-                "sandboxes",
-                "Project sandboxes",
-                Some(SharedString::from(
-                    "Host paths, environment variables and reserved build disk for this project's \
-                     sandboxes.",
-                )),
-                None,
-            ))
-            .child(ui::card(rows))
+        div().flex().flex_col().children(rows)
     }
 }

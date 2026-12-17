@@ -6,6 +6,7 @@ use gpui::{
     AnyElement, Bounds, Context, Entity, EventEmitter, Focusable, FontWeight, Image, ImageFormat,
     ObjectFit, PathBuilder, Pixels, Subscription, Window, canvas, div, img, point, prelude::*,
 };
+use x100_core::action::AskMeAbout;
 use x100_core::effort::Effort;
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::harness::{HarnessKind, HarnessProvider, ModelName, Tier};
@@ -228,6 +229,9 @@ pub enum ModelPickEvent {
 
 pub struct ModelPicker {
     pub(super) project_wide: bool,
+    approvals_open: bool,
+    approval_change: Option<crate::notice::Outcome>,
+    _settings: Subscription,
     session: Entity<Session>,
     project: Option<ProjectId>,
     selection: ModelSelection,
@@ -255,9 +259,28 @@ impl ModelPicker {
             .and_then(|m| catalog.find(m))
             .map(|opt| Rail::Provider(opt.provider.clone()))
             .unwrap_or(Rail::Auto);
+        let settings = cx.subscribe(&session, |this, _, event, cx| {
+            use crate::session::SessionEvent;
+            use x100_client::Change;
+            match event {
+                SessionEvent::Changed(Change::Project { project, changes })
+                    if Some(*project) == this.project
+                        && changes
+                            .parts
+                            .contains(&x100_core::fold::ProjectPart::Settings) =>
+                {
+                    cx.notify()
+                }
+                SessionEvent::Changed(Change::Reset) => cx.notify(),
+                _ => {}
+            }
+        });
         Self {
             session,
             project,
+            approvals_open: false,
+            approval_change: None,
+            _settings: settings,
             selection,
             rail,
             project_wide: true,
@@ -277,6 +300,42 @@ impl ModelPicker {
 
     fn catalog(&self, cx: &Context<Self>) -> ModelCatalog {
         read_catalog(&self.session, self.project, cx)
+    }
+
+    fn approvals(&self, cx: &Context<Self>) -> Option<AskMeAbout> {
+        if !self.project_wide {
+            return None;
+        }
+        self.session.read(cx).project(self.project?, |p, _| {
+            Some(p.project()?.settings.ask_me_about)
+        })?
+    }
+
+    fn change_approvals(&mut self, level: AskMeAbout, cx: &mut Context<Self>) {
+        use crate::notice::{self, Outcome};
+        use x100_core::project::SettingChange;
+        let Some(project) = self.project else { return };
+        self.approvals_open = false;
+        cx.notify();
+        if self.approvals(cx) == Some(level)
+            || matches!(self.approval_change, Some(Outcome::Working))
+        {
+            return;
+        }
+        let client = self.session.read(cx).client().clone();
+        self.approval_change = Some(Outcome::Working);
+        notice::run(
+            cx,
+            async move {
+                client
+                    .change_setting(project, SettingChange::AskMeAbout(level))
+                    .await
+            },
+            |this, result, cx| {
+                this.approval_change = result.err();
+                cx.notify();
+            },
+        );
     }
 
     fn choose_auto(&mut self, cx: &mut Context<Self>) {

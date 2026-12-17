@@ -1,9 +1,9 @@
 use gpui::{AnyElement, Context, SharedString, Window, div, prelude::*};
 
-use super::{ASK, Control, OpenMenu, SettingsView, ui};
+use super::{Control, SettingsView, ui};
 use crate::notice;
+use crate::theme;
 use crate::zoom::px;
-use crate::{theme, words};
 
 impl Render for SettingsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -27,7 +27,7 @@ impl Render for SettingsView {
                 Some(SharedString::from(format!(
                     "Current name: {name}. Renaming never moves the code directory."
                 ))),
-                self.amount(Control::Name, "name".into(), name.clone(), 160., cx),
+                self.name_field(name.clone(), cx),
             ),
             None => ui::row(
                 "help-name",
@@ -38,141 +38,6 @@ impl Render for SettingsView {
                 ui::value_text("None yet", theme::muted()),
             ),
         };
-        let code = ui::row(
-            "help-code-dir",
-            "Code directory",
-            Some(SharedString::from(
-                "Created when the project is set up. Renaming never moves it.",
-            )),
-            ui::value_text(
-                m.code_dir.clone().unwrap_or_else(|| "None yet".to_owned()),
-                theme::muted(),
-            ),
-        );
-
-        let ask_dropdown = ui::dropdown(
-            "ask-dropdown",
-            "ask".into(),
-            words::ask_me_about(m.ask),
-            150.,
-            self.open_menu == Some(OpenMenu::Ask),
-            cx.listener(|this, _, _, cx| {
-                this.open_menu = Some(OpenMenu::Ask);
-                cx.notify();
-            }),
-            cx.listener(|this, _, _, cx| {
-                this.open_menu = None;
-                cx.notify();
-            }),
-            ASK.into_iter()
-                .enumerate()
-                .map(|(i, level)| {
-                    ui::dropdown_option(
-                        ("ask", i),
-                        format!("ask-{i}"),
-                        words::ask_me_about(level),
-                        level == m.ask,
-                        cx.listener(move |this, _, _, cx| this.set_ask(level, cx)),
-                    )
-                })
-                .collect(),
-        );
-        let ask = ui::row(
-            "help-ask",
-            "Ask me about",
-            Some(SharedString::from(
-                "Which agent actions pause and wait for your approval before running.",
-            )),
-            div()
-                .flex()
-                .items_center()
-                .justify_end()
-                .gap(px(6.))
-                .children(outcome(self, Control::Ask))
-                .child(ask_dropdown),
-        );
-
-        let budget_now = words::money(m.budget);
-        let total = self.amount(
-            Control::Budget,
-            "budget".into(),
-            budget_now.clone(),
-            120.,
-            cx,
-        );
-        let budget = ui::row(
-            "help-budget",
-            "Project budget",
-            Some(SharedString::from(format!(
-                "Maximum total spend across the whole project, in dollars. Current: {budget_now}."
-            ))),
-            total,
-        );
-
-        let effort = ui::row(
-            "help-effort",
-            "Effort range",
-            Some(SharedString::from(
-                "The lowest and highest effort any agent in this project runs at. A delegation \
-                 asks for an effort, and x100 keeps it inside this range.",
-            )),
-            div()
-                .flex()
-                .items_center()
-                .justify_end()
-                .gap(px(6.))
-                .children(outcome(self, Control::Effort))
-                .child(self.effort_dropdown(OpenMenu::EffortMin, m.effort, cx))
-                .child("to")
-                .child(self.effort_dropdown(OpenMenu::EffortMax, m.effort, cx)),
-        );
-
-        let depth_now = m.max_delegation_depth.to_string();
-        let depth_field = self.amount(
-            Control::DelegationDepth,
-            "max-delegation-depth".into(),
-            depth_now,
-            60.,
-            cx,
-        );
-        let depth = ui::row(
-            "help-max-delegation-depth",
-            "Delegation depth",
-            Some(SharedString::from(
-                "How many delegations below the project lead an agent may be. A delegation \
-                 deeper than this is refused, naming the setting.",
-            )),
-            depth_field,
-        );
-        let open_now = m.max_open_children.to_string();
-        let open_field = self.amount(
-            Control::OpenChildren,
-            "max-open-children".into(),
-            open_now,
-            60.,
-            cx,
-        );
-        let open_children = ui::row(
-            "help-max-open-children",
-            "Open children per run",
-            Some(SharedString::from(
-                "How many delegated runs one run may have open at once. Finished ones do not \
-                 count; one more is refused, naming the setting.",
-            )),
-            open_field,
-        );
-
-        let after_merge = ui::row(
-            "help-after-merge",
-            "After a merge into main",
-            Some(SharedString::from(
-                "The command x100 runs once its merges into main stop for a while, such as a \
-                 local build or a deploy. Set it with `x100 after-merge set` or the builder's \
-                 MCP; one on this machine, outside the sandbox, asks you first.",
-            )),
-            ui::value_text(m.after_merge.clone(), theme::muted())
-                .debug_selector(|| "after-merge".into()),
-        );
         let specs_on = m.specs;
         let specs = ui::row(
             "help-specs",
@@ -192,19 +57,9 @@ impl Render for SettingsView {
                         .on_click(cx.listener(move |this, _, _, cx| this.set_specs(!specs_on, cx))),
                 ),
         );
-        let project_rows = vec![
-            name.into_any_element(),
-            code.into_any_element(),
-            ask.into_any_element(),
-            specs.into_any_element(),
-            budget.into_any_element(),
-            effort.into_any_element(),
-            depth.into_any_element(),
-            open_children.into_any_element(),
-            after_merge.into_any_element(),
-        ];
+        let project_rows = vec![name.into_any_element(), specs.into_any_element()];
 
-        let harness_rows: Vec<AnyElement> = m
+        let mut harness_rows: Vec<AnyElement> = m
             .harnesses
             .iter()
             .enumerate()
@@ -253,21 +108,20 @@ impl Render for SettingsView {
             .as_ref()
             .map(|form| self.render_connect_form(form, cx));
 
-        let harnesses_body = if harness_rows.is_empty() {
-            ui::card(vec![
+        if harness_rows.is_empty() {
+            harness_rows.push(
                 ui::row(
                     "help-harnesses-empty",
-                    "No configured harnesses",
+                    "No connected model accounts",
                     Some(SharedString::from(
                         "Click + to connect a Claude Code, Codex or Antigravity account.",
                     )),
                     ui::value_text("Click + to connect", theme::dim()),
                 )
                 .into_any_element(),
-            ])
-        } else {
-            ui::card(harness_rows)
-        };
+            );
+        }
+        harness_rows.push(self.integrations.clone().into_any_element());
 
         let archived = m.archived;
         let archive_label = if archived { "Unarchive" } else { "Archive" };
@@ -437,26 +291,32 @@ impl Render for SettingsView {
             .child(ui::card(project_rows))
             .child(self.review.clone())
             .child(ui::section_heading(
-                "harnesses",
-                "Harnesses",
+                "integrations",
+                "Integrations",
                 Some(SharedString::from(
-                    "Configured provider accounts, one per account. Enable multiple accounts \
-                     (such as multiple Pro/Max subscriptions) for seamless handover. For each \
-                     task x100 picks the cheapest model on an allowed harness that meets the \
-                     effort needed.",
+                    "Choose the model accounts allowed for this project. Connected services are available across projects.",
                 )),
                 Some(connect_btn),
             ))
             .children(connect_form)
-            .child(harnesses_body)
+            .child(ui::card(harness_rows))
             .child(self.reflection.clone())
             .child(self.homebox.clone())
-            .child(self.sandbox.clone())
-            .child(self.sandboxes.clone())
+            .child(ui::section_heading(
+                "sandboxes",
+                "Sandboxes",
+                Some(SharedString::from(
+                    "The isolation switch applies to all projects. Paths, variables and reserved disk apply to this project.",
+                )),
+                None,
+            ))
+            .child(ui::card(vec![
+                self.sandbox.clone().into_any_element(),
+                self.sandboxes.clone().into_any_element(),
+            ]))
             .child(self.access.clone())
             .child(self.environments.clone())
             .child(self.decision.clone())
-            .child(self.integrations.clone())
             .child(self.credentials.clone())
             .child(ui::section_heading(
                 "lifecycle",

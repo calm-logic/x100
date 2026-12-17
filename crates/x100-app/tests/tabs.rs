@@ -6,7 +6,7 @@ use x100_app::budget::{BudgetModel, BudgetTab};
 use x100_app::log::{LogView, Names, PAGE};
 use x100_app::notice::Outcome;
 use x100_app::preview::PreviewView;
-use x100_app::settings::{Control, SettingsModel, SettingsView};
+use x100_app::settings::{SettingsModel, SettingsView};
 use x100_app::shell::Shell;
 use x100_app::specs::SpecsView;
 use x100_app::tabs::{MainPanel, Tab};
@@ -20,6 +20,7 @@ use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::id::ProjectId;
+use x100_core::project::SettingChange;
 
 const PNG: &[u8] = &[
     0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
@@ -165,12 +166,16 @@ fn fernleaf_tabs_show_and_change_the_daemons_state() {
             toggling_a_configured_harness_reaches_the_daemon as fn(&mut Open),
         ),
         (
-            "the_effort_range_is_set_in_project_settings",
-            the_effort_range_is_set_in_project_settings as fn(&mut Open),
+            "the_hidden_effort_range_is_preserved",
+            the_hidden_effort_range_is_preserved as fn(&mut Open),
         ),
         (
-            "the_delegation_bounds_are_set_in_project_settings",
-            the_delegation_bounds_are_set_in_project_settings as fn(&mut Open),
+            "the_hidden_delegation_bounds_are_preserved",
+            the_hidden_delegation_bounds_are_preserved as fn(&mut Open),
+        ),
+        (
+            "editing_review_keeps_the_hidden_check_directory",
+            editing_review_keeps_the_hidden_check_directory as fn(&mut Open),
         ),
         (
             "credentials_are_added_with_a_value_and_a_scope",
@@ -266,7 +271,12 @@ fn every_tab_shows_what_the_client_holds_after_the_script(o: &mut Open) {
         want.view.project.budget,
         x100_core::money::Money::from_dollars(50)
     );
-    o.pump_until("the budget is shown", |vcx| {
+    assert_eq!(Tab::Budget.name(), "Usage");
+    let usage = want.view.usage;
+    let all = usage.all_input() + usage.output;
+    assert!(all > 0);
+    assert!(bounds(&mut o.vcx, leak(format!("usage-total-{all}"))).is_some());
+    o.pump_until("the usage is shown", |vcx| {
         vcx.read(|cx| {
             budget.read(cx).shown().cloned().is_some_and(|mut shown| {
                 let machine = shown.capacity.machine.take();
@@ -439,26 +449,37 @@ fn removing_a_file_reaches_the_daemon_and_shows_in_the_log(o: &mut Open) {
 }
 
 fn changing_ask_me_about_reaches_the_daemon_and_the_log(o: &mut Open) {
-    let settings = o.open::<SettingsView>(Tab::Settings);
+    o.open::<SettingsView>(Tab::Settings);
+    assert!(bounds(&mut o.vcx, "ask").is_none());
     assert_eq!(
         o.state().project().unwrap().settings.ask_me_about,
         AskMeAbout::HighRiskOnly
     );
-    o.click("ask".into());
+    let pick = o.state().project().unwrap().chat_pick.clone();
+    o.click("model-picker".into());
+    assert!(bounds(&mut o.vcx, "model-approvals-HighRiskOnly").is_some());
+    o.click("model-approvals".into());
+    assert!(bounds(&mut o.vcx, "ask-3").is_some());
+    o.click("model-approvals".into());
+    assert!(bounds(&mut o.vcx, "ask-3").is_none());
+    o.click("model-approvals".into());
+    o.vcx.simulate_keystrokes("escape");
+    pump(&mut o.vcx);
+    assert!(bounds(&mut o.vcx, "model-picker-popover").is_some());
+    assert!(bounds(&mut o.vcx, "ask-3").is_none());
+    o.click("model-approvals".into());
     o.click("ask-3".into());
     o.until_state("the daemon holds the new setting", |p| {
         p.project().unwrap().settings.ask_me_about == AskMeAbout::EveryDecision
     });
-    o.pump_until("the tab shows it", |vcx| {
-        vcx.read(|cx| settings.read(cx).shown().map(|m| m.ask)) == Some(AskMeAbout::EveryDecision)
+    o.pump_until("the picker shows the new project approval level", |vcx| {
+        bounds(vcx, "model-approvals-EveryDecision").is_some()
     });
-    assert_eq!(
-        vcx_read(&o.vcx, |cx| settings
-            .read(cx)
-            .outcome(Control::Ask)
-            .cloned()),
-        None
-    );
+    assert!(bounds(&mut o.vcx, "ask-3").is_none());
+    o.vcx.simulate_keystrokes("escape");
+    pump(&mut o.vcx);
+    assert!(bounds(&mut o.vcx, "model-picker-popover").is_none());
+    assert_eq!(o.state().project().unwrap().chat_pick, pick);
     let log = o.open::<LogView>(Tab::Log);
     o.pump_until("the log says so", |vcx| {
         vcx.read(|cx| log.read(cx).lines().front().map(|l| l.text.clone()))
@@ -486,28 +507,35 @@ fn toggling_a_configured_harness_reaches_the_daemon(o: &mut Open) {
     });
 }
 
-fn the_effort_range_is_set_in_project_settings(o: &mut Open) {
-    let settings = o.open::<SettingsView>(Tab::Settings);
+fn the_hidden_effort_range_is_preserved(o: &mut Open) {
+    o.open::<SettingsView>(Tab::Settings);
     let medium = EffortRange::new(Effort::Low, Effort::Medium).unwrap();
     assert_eq!(
         o.state().project().unwrap().settings.effort,
         EffortRange::FULL
     );
-    o.click("effort-max".into());
-    o.click("effort-max-1".into());
+    for selector in [
+        "effort-min",
+        "effort-max",
+        "budget-field",
+        "after-merge",
+        "check-dir",
+    ] {
+        assert!(
+            bounds(&mut o.vcx, selector).is_none(),
+            "{selector} is hidden"
+        );
+    }
+    o.run
+        .rt
+        .block_on(
+            o.client
+                .change_setting(o.project, SettingChange::Effort(medium)),
+        )
+        .unwrap();
     o.until_state("the daemon holds the new range", |p| {
         p.project().unwrap().settings.effort == medium
     });
-    o.pump_until("the tab shows it", |vcx| {
-        vcx.read(|cx| settings.read(cx).shown().map(|m| m.effort)) == Some(medium)
-    });
-    assert_eq!(
-        vcx_read(&o.vcx, |cx| settings
-            .read(cx)
-            .outcome(Control::Effort)
-            .cloned()),
-        None
-    );
     let log = o.open::<LogView>(Tab::Log);
     o.pump_until("the log says so", |vcx| {
         vcx.read(|cx| log.read(cx).lines().front().map(|l| l.text.clone()))
@@ -515,39 +543,62 @@ fn the_effort_range_is_set_in_project_settings(o: &mut Open) {
     });
 }
 
-fn the_delegation_bounds_are_set_in_project_settings(o: &mut Open) {
-    let settings = o.open::<SettingsView>(Tab::Settings);
+fn the_hidden_delegation_bounds_are_preserved(o: &mut Open) {
+    o.open::<SettingsView>(Tab::Settings);
     let held = |p: &ProjectState| {
         let s = &p.project().unwrap().settings;
         (s.max_delegation_depth, s.max_open_children)
     };
     assert_eq!(held(&o.state()), (4, 6));
-    o.click("max-delegation-depth-field".into());
-    o.vcx.simulate_input("1");
-    o.click("tab-Settings".into());
+    assert!(bounds(&mut o.vcx, "max-delegation-depth-field").is_none());
+    assert!(bounds(&mut o.vcx, "max-open-children-field").is_none());
+    o.run
+        .rt
+        .block_on(
+            o.client
+                .change_setting(o.project, SettingChange::MaxDelegationDepth(41)),
+        )
+        .unwrap();
     o.until_state("the daemon holds the new depth", |p| held(p) == (41, 6));
-    o.click("max-open-children-field".into());
-    o.vcx.simulate_input("2");
-    o.click("tab-Settings".into());
+    o.run
+        .rt
+        .block_on(
+            o.client
+                .change_setting(o.project, SettingChange::MaxOpenChildren(62)),
+        )
+        .unwrap();
     o.until_state("the daemon holds the new bound", |p| held(p) == (41, 62));
-    o.pump_until("the tab shows both", |vcx| {
-        vcx.read(|cx| {
-            settings
-                .read(cx)
-                .shown()
-                .map(|m| (m.max_delegation_depth, m.max_open_children))
-        }) == Some((41, 62))
-    });
-    for control in [Control::DelegationDepth, Control::OpenChildren] {
-        assert_eq!(
-            vcx_read(&o.vcx, |cx| settings.read(cx).outcome(control).cloned()),
-            None
-        );
-    }
     let log = o.open::<LogView>(Tab::Log);
     o.pump_until("the log says so", |vcx| {
         vcx.read(|cx| log.read(cx).lines().front().map(|l| l.text.clone()))
             == Some("Allowed each run at most 62 children open at once".into())
+    });
+}
+
+fn editing_review_keeps_the_hidden_check_directory(o: &mut Open) {
+    use x100_core::review::{CheckCommand, DEFAULT_CHECK_LIMIT};
+    let mut check = CheckCommand {
+        command: "cargo test".into(),
+        dir: "server".into(),
+        network: false,
+        limit: DEFAULT_CHECK_LIMIT,
+    };
+    o.run
+        .rt
+        .block_on(
+            o.client
+                .change_setting(o.project, SettingChange::Check(Some(check.clone()))),
+        )
+        .unwrap();
+    o.until_state("the saved check has a subfolder", |p| {
+        p.project().unwrap().settings.review.check.as_ref() == Some(&check)
+    });
+    o.open::<SettingsView>(Tab::Settings);
+    assert!(bounds(&mut o.vcx, "check-dir").is_none());
+    o.click("check-network".into());
+    check.network = true;
+    o.until_state("only the network flag changed", |p| {
+        p.project().unwrap().settings.review.check.as_ref() == Some(&check)
     });
 }
 

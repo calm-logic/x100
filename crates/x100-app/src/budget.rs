@@ -6,9 +6,9 @@ use gpui::{Context, ElementId, Entity, FontWeight, Subscription, Task, Window, d
 use x100_client::Change;
 use x100_client::capacity::CapacityView;
 use x100_core::fold::DaemonPart;
-use x100_core::fold::{BudgetView, CacheSummary, ProjectPart, ProjectState};
+use x100_core::fold::{AgentGroup, BudgetView, CacheSummary, ProjectPart, ProjectState};
 use x100_core::id::{AgentId, ProjectId};
-use x100_core::money::Money;
+use x100_core::money::Usage;
 use x100_proto::MachineRoom;
 
 use crate::chat::icons;
@@ -128,11 +128,12 @@ impl BudgetTab {
     }
 }
 
-fn share(spent: Money, of: Money) -> u8 {
-    if of.micros() == 0 {
-        return if spent.micros() > 0 { 100 } else { 0 };
-    }
-    (u128::from(spent.micros()) * 100 / u128::from(of.micros())).min(100) as u8
+fn total(usage: &Usage) -> u64 {
+    usage.all_input().saturating_add(usage.output)
+}
+
+fn share(tokens: u64, of: u64) -> u8 {
+    (u128::from(tokens) * 100 / u128::from(of.max(1))).min(100) as u8
 }
 
 fn section(title: &'static str) -> impl IntoElement {
@@ -144,12 +145,7 @@ fn section(title: &'static str) -> impl IntoElement {
         .child(select::text(title.to_uppercase()))
 }
 
-fn line(
-    name: String,
-    meter: u8,
-    amount: String,
-    stopped: Option<&'static str>,
-) -> impl IntoElement {
+fn line(name: String, meter: u8, amount: String) -> impl IntoElement {
     div()
         .flex()
         .items_center()
@@ -166,13 +162,6 @@ fn line(
                 .child(select::text(name)),
         )
         .child(div().flex_1().min_w(px(48.)).child(widgets::meter(meter)))
-        .children(stopped.map(|note| {
-            div()
-                .flex_none()
-                .text_size(px(theme::TINY))
-                .text_color(theme::error())
-                .child(select::text(note))
-        }))
         .child(
             div()
                 .flex_none()
@@ -355,7 +344,11 @@ fn prompt_cache(
         };
         let row = Row::new(
             format!("cache-{}", r.group.label()),
-            r.group.label(),
+            if r.group == AgentGroup::Lead {
+                "Project agent"
+            } else {
+                r.group.label()
+            },
             pct,
             value,
         )
@@ -498,63 +491,70 @@ impl Render for BudgetTab {
         };
         let open = self.open.clone();
         let v = &m.view;
-        let max = v
-            .agents
-            .values()
-            .map(|s| s.cost.micros())
-            .max()
-            .unwrap_or(0)
-            .max(1);
         let u = &v.usage;
-        let tokens = format!(
-            "{} tokens: {} in, {} out, {} read from cache, {} written to cache",
-            words::tokens(u.all_input() + u.output),
-            words::tokens(u.input),
-            words::tokens(u.output),
-            words::tokens(u.cache_read),
-            words::tokens(u.cache_write_short + u.cache_write_long),
-        );
-        let total = Row::new(
-            "total",
-            "Budget",
-            share(v.project.spent, v.project.budget),
-            format!(
-                "{} / {}",
-                words::money(v.project.spent),
-                words::money(v.project.budget)
-            ),
+        let tokens = total(u);
+        let input = Row::new(
+            "input",
+            "Input",
+            share(u.all_input(), tokens),
+            words::tokens(u.all_input()),
         )
         .details([
-            tokens,
-            "The most the team may spend on models for this whole project.".to_owned(),
+            format!("{} uncached", words::tokens(u.input)),
+            format!("{} read from cache", words::tokens(u.cache_read)),
+            format!(
+                "{} written to cache",
+                words::tokens(u.cache_write_short.saturating_add(u.cache_write_long))
+            ),
         ]);
         page.child(
             div()
+                .debug_selector(move || format!("usage-total-{tokens}"))
                 .text_size(px(30.))
-                .child(select::text(words::money(v.project.spent))),
+                .child(select::text(format!("{} tokens", words::tokens(tokens)))),
         )
-        .child(total.render(&open, cx))
+        .child(input.render(&open, cx))
+        .child(line("Output".into(), share(u.output, tokens), words::tokens(u.output)))
         .when(v.project.stopped, |d| {
             d.child(
                 div()
                     .text_size(px(theme::SMALL))
                     .text_color(theme::error())
                     .child(select::text(
-                        "The project has reached its budget. No new turns start until it is raised.",
+                        "To resume work, open Budget in the x100 terminal and press b to raise the project limit.",
                     )),
             )
         })
         .child(prompt_cache(&v.cache, &open, cx))
         .child(capacity(&m.capacity, &open, cx))
-        .child(section("Spend by agent"))
+        .child(section("Tokens by agent"))
         .children(m.agents.iter().map(|(id, name)| {
-            let spent = v.agents.get(id).map_or(Money::ZERO, |s| s.cost);
+            let used = v.agents.get(id).map_or(0, |s| total(&s.usage));
             line(
-                name.clone(),
-                (u128::from(spent.micros()) * 100 / u128::from(max)) as u8,
-                words::money(spent),
-                None,
+                if *id == m.lead { "Project agent".into() } else { name.clone() },
+                share(used, tokens),
+                words::tokens(used),
             )
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn input_and_output_include_each_cached_token_once() {
+        let usage = Usage {
+            input: 15,
+            cache_read: 40,
+            cache_write_short: 8,
+            cache_write_long: 7,
+            output: 30,
+        };
+        assert_eq!(total(&usage), 100);
+        assert_eq!(share(usage.all_input(), total(&usage)), 70);
+        assert_eq!(share(usage.output, total(&usage)), 30);
+        assert_eq!(share(0, 0), 0);
     }
 }

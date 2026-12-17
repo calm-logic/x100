@@ -5,6 +5,15 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Desktop Usage and Settings (2026-12-16).** Usage shows project and per-agent tokens.
+  Ask me about moved to the project model picker. Integrations includes model accounts,
+  Sandboxes includes both scopes, and Review preserves the hidden check directory.
+  Existing limits and commands still apply. In a scripted X11 project, 37.8k input and 8.1k
+  output showed as 45.9k tokens. Changing the approval level in the picker worked.
+  On Linux under WSL2 the locked workspace build, formatting, Clippy and the cached-token
+  test passed. Of 91 targeted integration tests, 90 passed on the first run. A daemon
+  deletion test still saw the project in the client's state. All 11 daemon integration tests
+  passed on rerun with no prerequisite skips. These changes are unverified on Windows and macOS.
 - **0.1.0 and continuing existing projects (2026-12-16).** From this version onward the daemon
   must keep existing histories usable on upgrade. This supersedes the December 5 reset policy.
   Seven unchanged histories from dfbbafcd3 now live under 0.1.0 with both SQLite schemas.

@@ -144,7 +144,7 @@ fn the_leads_run_is_one_press_away_whatever_tab_is_shown() {
     let strip = bounds(&mut o.vcx, "tab-strip").unwrap();
     assert!(strip.right() <= button.left() && button.right() <= pause.left());
     icon_with_tip(&mut o.vcx, "lead-run", "Lead's run and raw terminal");
-    for tab in ["tab-Tasks", "tab-Budget"] {
+    for tab in ["tab-Tasks", "tab-Usage"] {
         click(&mut o.vcx, tab);
         click(&mut o.vcx, "lead-run");
         assert_eq!(o.item(), Some(Item::Run(key.clone())), "from {tab}");

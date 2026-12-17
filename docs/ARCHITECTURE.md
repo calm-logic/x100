@@ -1056,7 +1056,7 @@ woke the loop first, and a project lead stayed queued eleven minutes after the d
 queue waits for. Other refusals (a budget, a blocked harness, nothing allowed, no effort in range) need a
 decision, and the parent is told as before. A budget holds every lease alike, so a refusal with a budget among
 its reasons is not queued, whatever else it holds. What a refusal comes to is one function, `RoomWait::of` in
-`x100-core`, which the orchestrator, the Budget tab's queue and the list of what needs the builder all ask
+`x100-core`, which the orchestrator, the usage queue and the list of what needs the builder all ask
 (proposed R8, round 2). A queued agent's wait deadline is the daemon's default wait past its expected start, so a queue
 for a weekly window is not listed as waiting too long after a day. The deadline fails nothing (see "Nobody
 working and nothing listed"). When anything frees, each project's turn loop tries its
@@ -1153,7 +1153,7 @@ did not create](#a-repository-x100-did-not-create), Disk). And a connection whos
 per-worker quota is told to clean up before it is stopped: built as [Build output](#a-repository-x100-did-not-create),
 measured after each turn, a note in the turn input past a cap, and a removal from idle agents when the disk runs low.
 
-**What the builder sees.** The Budget tab, in the app and in the terminal interface, shows each account the
+**What the builder sees.** The desktop Usage tab and terminal Budget tab show each account the
 project can run on with its windows (how full, when each resets, what it said when a turn stopped on it, in red
 past where new work stops), the queued agents in the order they will start with their task, why, and when they are
 expected to start, and the machine's memory and disk against the floors with its live connections against its cap.
@@ -1226,7 +1226,7 @@ Room comes from `machines.room`, which the tab asks for every five seconds while
   and a waiting one wrote its progress note when it called `wait`.
 - **Observability.** `BudgetView` derives project-wide and per-group (the project lead and other agents) prompt cache hit
   ratios (`cache_read / all_input`), warm-reused turns vs total turns, and cold vs resumed lease starts directly
-  from the event log, shown in the Budget tab of both interfaces and in `x100-bench` reports.
+  from the event log, shown in desktop Usage and terminal Budget and in `x100-bench` reports.
 
 These thresholds are settings with defaults, measured and tuned in M17. They are daemon settings, the same for
 every project, along with `compact_at_context`, the stall timeout, the default wait deadline, the minimum repeat,
@@ -2478,9 +2478,8 @@ name, or one the root `.gitattributes` marks `linguist-generated` or `-diff`. A 
   each line the merge would leave is a row to select, `c` comments on it, `a` approves, `b` sends back with a
   note, `g` checks again, `[` and `]` turn pages (each named only where there is a page that way), Esc goes back. The page and the footer name only the keys that
   do something on this merge, Esc first, so a terminal of 80 columns keeps the way back in sight.
-- Settings has a section of its own, "Review before merge": the switch of which merges wait (As Ask me about
-  says, off, on), what waits now, and the check command's fields with Set, Change and
-  Clear.
+- The desktop Review section controls merge holds and the check command, timeout and network.
+  It retains the stored check directory when another field changes.
 
 **A comment on a line.** `Comment.at: Option<Line>`: the file, the line's number, that commit, the line's text,
 the lines around it, who wrote it (`Wrote { agent, task }`), and for a line the merge removes, the commit that
@@ -2651,8 +2650,8 @@ holds for each project's questions.
 | Harness | A harness a project allows is blocked and needs the builder: no login, its program gone, or a key refused for longer than the daemon's tries last (`KEY_REFUSED_LIMIT`, a quarter of an hour). The daemon's, listed once and in no one project. Its words say what to do outside x100, such as signing in again with `/login` in Claude Code. | A try of the daemon's works (a turn on the harness completes), the builder gives a credential (for a refused key), the daemon finds the harness again, or no project allows it. | Nothing: the daemon tries it by itself |
 
 The project's budget is the builder's alone (owner's plan of record, 2026-12-05, section 18.1 point 1; a lead's budget, which the
-project lead could set as well as the builder, decided 2026-11-11, is gone with lead budgets). The item says
-what was spent against the budget, and its act opens the Budget tab.
+project lead could set as well as the builder, decided 2026-11-11, is gone with lead budgets). The desktop card opens Usage, which gives the terminal steps for raising the limit. The terminal
+shows the amount spent and the limit in Budget.
 
 Three things are kept by the fold for the list and derived from stored events: which of the builder's messages
 the project lead was reminded of, and two times: since when the budget has stopped
@@ -2661,7 +2660,7 @@ taken when the line first stops after a charge or a setting, so a log from befor
 events.
 
 What is not listed, and why: work queued for a usage window, the machine's room, a login's cap or a cool-off
-starts by itself when that clears and needs no decision; the Budget tab shows it.
+starts by itself when that clears and needs no decision; the usage view shows it.
 
 A failed report on a task an agent delegated is listed too (T-210): it waits for its Review run's verdict, and a
 review that never comes no longer hides it. The delegator's start pack lists it under open business,
@@ -4854,7 +4853,7 @@ written as paths here. The first four belong to the daemon, the rest to one proj
 | `/actions/` | Everything agents asked to do, with kind, risk and decision. Held ones take Approve or Deny. |
 | `/specs/` | The Markdown files under the project's `spec_dir` at main's head, read through git: each file's headings and the tasks linking each (`specs.list`), and one file's text (`specs.read`). |
 | `/files/` | Files the project holds outside the code, chat attachments included, and evidence: a recording that names the task it shows. Each has a thread of comments. |
-| `/ledger/` | Every charge: lease, agent, lead, tokens, cost. With the budgets on projects and leads, it makes the Budget tab. |
+| `/ledger/` | Every charge: lease, agent, lead, tokens, cost. It supplies desktop Usage and terminal Budget. |
 | `/skills/` | The machine-wide library and the project's overrides, with revisions. Read-only in the agent's view. |
 
 Agents reach the same resources through their tools, as the table in
@@ -5210,7 +5209,13 @@ Neither interface holds logic of its own beyond drawing and input.
   and `draw`; `tasks`, `chat/model_picker` and `agents/threads` each have a `draw`, and `agents/threads/notices` draws the
   notice blocks; `select` has `text` (selectable
   text) and `input` has `field` (the text field element).
-- Settings has Integrations, the project's Homebox link and Deploy now. The Homebox key is typed masked. GitHub's
+- **decided (owner, 2026-12-16)** The desktop calls the existing `Tab::Budget` tab Usage, preserving
+  saved tab positions. It displays `Usage::all_input()` plus output for both project and agent totals.
+  The ledger and spending gate stay unchanged. In the project model picker, Ask me about sends
+  `SettingChange::AskMeAbout` independently of the model selection and the next message.
+  Settings uses one Integrations card for accounts and services and one Sandboxes card for
+  machine and project controls. An omitted field keeps its daemon value.
+- Settings has the project's Homebox link and Deploy now. The Homebox key is typed masked. GitHub's
   sign-in by code is offered where the daemon offers it and is untested.
 - **proposed (2026-11-20)** Settings for every project. `x100-client::daemon_settings` holds the daemon's
   settings as both interfaces show them. `Field` names each one `daemon.set_setting` takes, with its group, label,

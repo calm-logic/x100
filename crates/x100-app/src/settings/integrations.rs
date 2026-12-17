@@ -663,18 +663,6 @@ impl Render for IntegrationsPart {
             )
             .into_any_element(),
         );
-        div()
-            .flex()
-            .flex_col()
-            .child(ui::section_heading(
-                "integrations",
-                "Integrations",
-                Some(SharedString::from(
-                    "Applies to every project on this daemon. Connect Homebox to deploy projects \
-                     and GitHub to host their repositories.",
-                )),
-                None,
-            ))
-            .child(ui::card(rows))
+        div().flex().flex_col().children(rows)
     }
 }

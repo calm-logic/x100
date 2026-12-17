@@ -58,7 +58,7 @@ impl Tab {
         match self {
             Tab::Specs => "Specs",
             Tab::Tasks => "Tasks",
-            Tab::Budget => "Budget",
+            Tab::Budget => "Usage",
             Tab::Log => "Log",
             Tab::Preview => "Preview",
             Tab::Infra => "Infra",

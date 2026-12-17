@@ -258,7 +258,7 @@ fn the_first_message_starts_work_and_each_run_opens_in_a_tab_of_its_own() {
         "{unseen:?}"
     );
     assert!(!unseen.contains(&Tab::Tasks), "the tab shown at first");
-    click(&mut vcx, "tab-Budget");
+    click(&mut vcx, "tab-Usage");
     let (open, unseen) = vcx.read(|cx| (main.read(cx).open_tab(), main.read(cx).unseen().clone()));
     assert_eq!(open, Some(Tab::Budget));
     assert!(

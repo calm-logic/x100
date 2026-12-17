@@ -453,10 +453,14 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
         );
     }
     let budget = open_tab::<BudgetTab>(&mut vcx, window, project, Tab::Budget);
-    common::pump_until(&mut vcx, "the Budget tab shows spend", |vcx| {
-        vcx.read(|cx| budget.read(cx).shown().cloned())
-            .is_some_and(|m| m.view.project.spent.micros() > 0)
-    });
+    common::pump_until(
+        &mut vcx,
+        "the Usage tab receives the recorded charges",
+        |vcx| {
+            vcx.read(|cx| budget.read(cx).shown().cloned())
+                .is_some_and(|m| m.view.project.spent.micros() > 0)
+        },
+    );
     let log_view = open_tab::<LogView>(&mut vcx, window, project, Tab::Log);
     log_has(&mut vcx, &log_view, &["Chose ", "Reported on "]);
     match browser_check(&project_dir, scratch.path()) {

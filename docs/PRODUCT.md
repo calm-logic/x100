@@ -15,7 +15,7 @@ x100.dev. Changed with the owner's decisions since.
 - [Features](#features)
   - The window and its tabs: [The app window](#the-app-window), [Chat](#chat), [Agents](#agents),
     [Waiting and scheduled jobs](#waiting-and-scheduled-jobs), [Specs](#specs), [Tasks](#tasks),
-    [Files](#files), [Budget](#budget), [Log](#log), [Preview](#preview), [Infra](#infra),
+    [Files](#files), [Usage](#usage), [Log](#log), [Preview](#preview), [Infra](#infra),
     [Settings](#settings-per-project), [Settings for every project](#settings-for-every-project)
   - What x100 does underneath: [Bring your own](#bring-your-own-tools-agents-stack-os),
     [Runs and handoff](#runs-and-handoff), [Anywhere](#control-everything-from-anywhere),
@@ -204,10 +204,10 @@ Each item is tagged:
   > Settings/Usage/Tasks, they can also be dismissed, but when dismissed they become icons on the RHS of the tabs
   > area, s.t. clicking on them easily brings up the tab again
 
-  ("Usage" is the Budget tab.) This replaces the owner's decision of 2026-12-10, "Opening a run from the lead's
+  This replaces the owner's decision of 2026-12-10, "Opening a run from the lead's
   chat (a subagent's row, a delegation's row or a link) shows it in a side panel beside the chat, which another
   opening replaces." There is no side panel.
-  - The core tabs are, in their first order, Specs, Tasks, Budget, Log, Preview, Infra and Settings. Tasks is shown
+  - The core tabs are, in their first order, Specs, Tasks, Usage, Log, Preview, Infra and Settings. Tasks is shown
     at first. The app has no Agents tab (owner, 2026-12-15; see [Agents](#agents)). The Infra tab is
     hidden while the project has no Homebox link or non-local environments, and the Specs tab while the project's
     `specs` setting is off.
@@ -875,13 +875,18 @@ This is in the desktop app. Nothing here changes the repository.
   task's thread.
 - **later** Automatic retention for old recordings (7, 30 or 90 days).
 
-### Budget
+### Usage
+
+- **v1 (owner, 2026-12-16)** The desktop Usage tab shows the project's total tokens, input and
+  output, and tokens per agent. Opening Input shows uncached tokens, cache reads and cache writes.
+  Each token counts once. The tab shows no dollar figures. A spending limit still stops new turns.
+  View usage opens this tab and explains how to change the limit in the terminal.
 
 - **v1** A budget is a total for one project, not a monthly fee: the most the project lead may spend on models for the
   whole project. A new project starts at $100.
-- **v1** Shows spend against the project budget, spend per agent, and tokens used.
+- **v1** The terminal Budget tab shows spending, limits and tokens. Press `b` there to set the limit.
 - **v1** Nothing new starts once the project budget is reached, and the project lead tells the builder.
-- **v1** **Decided (owner, 2026-11-17).** Capacity, beside the money: each login's usage windows (a subscription's
+- **v1** **Decided (owner, 2026-11-17).** Capacity, alongside usage: each login's usage windows (a subscription's
   five-hour and weekly ones) with how full each is and when it resets, the work queued because a window or the
   machine is short, with why and when it is expected to start, and the machine's free memory and disk against the
   floors below which no new agent starts. Also in the terminal interface.
@@ -998,19 +1003,24 @@ unknown outcome and the builder checks what happened upstream before another wri
   confirmation and lets the builder select the scope of deletion: local x100 state (skills, specs, linked files,
   worktrees, and project-only vault credentials) is removed while the source folder stays; optional checkboxes
   (unchecked by default) clean up remote Homebox infrastructure and delete the remote GitHub repository first.
-- **v1** Ask me about: Nothing, High risk only, Medium and up, Every decision.
-- **v1** Project budget, in total, and a budget for each lead.
+- **v1 (owner, 2026-12-16)** Open the model picker in project chat, then Ask me about. Choose
+  Nothing, High risk only, Medium and up, or Every decision. This applies immediately across the
+  project. It keeps the selected model and draft. Escape first dismisses the choices.
+  Desktop Settings puts model accounts and services together under Integrations. Sandboxes
+  combines the machine-wide isolation switch with project paths, variables and build disk.
+  The code directory, project budget, post-merge command, effort range and delegation limits
+  stay out of this view. Existing values still apply.
 - **v1** Harnesses x100 may use: lists only configured harnesses, one row per harness and account rather than per
   model, with a toggle to allow or turn off each account. An allowed account brings every model its harness
   reports it offers, so no setting names a model. A new project allows every local login x100 finds, and no API
   key until the builder allows it. Turning one off hands the work of any connection using it to another. A `+` button connects additional Claude Code, Codex or Antigravity accounts, each with its own
   local login directory or vault API key, so multiple subscriptions or keys can run with seamless handover.
 - **v1** Effort: one range for the whole project, Low to High by default (owner, 2026-12-09), which the builder sets in
-  Settings, the terminal interface and MCP `change_setting` (`projects.set` with `effort`). Every task's effort is
+  the terminal interface and MCP `change_setting` (`projects.set` with `effort`). Every task's effort is
   clamped into it (owner's plan of record, 2026-12-05, section 18.1 point 1; agents have no ranges of their own, and the project lead
   no longer sets any).
 - **v1** Delegation bounds: Delegation depth (`max_delegation_depth`, 4 below the project lead) and Open children
-  per run (`max_open_children`, 6), each 1 or more, set by the builder in Settings, the terminal interface and MCP
+  per run (`max_open_children`, 6), each 1 or more, set by the builder in the terminal interface and MCP
   `change_setting`. The project lead cannot change them (owner's plan of record, 2026-12-05, section 15.1 point 1).
 - **v1** Credentials and vaults: one global vault (shared across projects) and per-project vaults. Add a secret to
   the global vault or a project's vault, limit the hosts it may reach and the commands that may receive it, and
@@ -1040,9 +1050,8 @@ unknown outcome and the builder checks what happened upstream before another wri
   connected.
   - The rating of the builder's requests, and its decided paragraph (owner, 2026-11-28; R5), are dropped (owner's
     answer Q8, 2026-12-08).
-- **v1 (owner, 2026-11-17)** Review before merge: whether merges wait for the builder (off, or on, which holds
-  every landing on main, and since 2026-12-01 every task's landing is on main), and a check command that must pass before a merge, with its directory, its time
-  limit and whether it has the network. Only the builder sets either.
+- **v1** Review controls whether merges wait for the builder, the check command, its time limit and
+  network access. Editing these fields preserves the check directory, which is hidden on desktop.
   - **decided (owner, 2026-11-28; R7)** Until the builder chooses, which merges wait follows Ask me about
     as it did before: the merge into main at Medium and up, every merge at Every decision. Once chosen, the choice
     alone decides. The check runs on the files the merge would make, in a sandbox of its own with no credentials,
@@ -1357,7 +1366,7 @@ say whether its teams climb better than a lone agent or a team that never change
     that ended by itself, reads "Cleared".
   - A review verdict stays a one-line progress row in the chat, not a card.
   - Work that clears by itself has no card, though a harness the builder turned off is among its reasons: work
-    queued for a usage window, the machine's room or a cool-off; the Budget tab shows it.
+    queued for a usage window, the machine's room or a cool-off; Usage shows it on the desktop and Budget in the terminal.
 - **v1 (owner, 2026-12-10; K6c)** The terminal interface's projects list counts the open cards and dock items
   ("2 open"), and `x100 waiting` lists them across projects. The desktop shows a
   notification for each card or dock item added while the app is open, except for the project the builder is
