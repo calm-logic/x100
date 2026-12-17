@@ -20,11 +20,13 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   - Two independent read-only reviews of the installer found nineteen points. Not changed: the trial sees `/etc` and
     `/usr` read-only, without a network, and thread items are compared by id, not by content.
   - The trial step opened a backup of five real projects and kept every row of them.
-  - On Linux under WSL2 the full run passed 2,563 tests with no failures and no prerequisite skips, with the build,
-    Clippy, formatting and doc tests. The installer's last fixes came after it; its 15 upgrade tests and the 15
-    tests of `scripts/test.sh host` passed on the final code.
-  - Not run yet: the Windows half of the installer, `scripts/check.sh` in a sandbox, and the loop from a request to
-    an installed build. Unverified on macOS, where the installer refuses to run.
+  - On Linux under WSL2 the full run on the final code passed 2,565 tests with no failures and no prerequisite skips,
+    with the build, Clippy, formatting and doc tests. `scripts/test.sh host` passed its 70 tests.
+  - A scripted agent changed a clone of this repository inside x100. `scripts/check.sh` ran in the project's
+    bubblewrap sandbox, passed 2,495 tests in 15 minutes, and the change landed on the clone's main. The first
+    check of that trial failed on one app test that read a thread before its rows had loaded, which is fixed.
+  - Not run yet: the Windows half of the installer, and the loop from a request to an installed build with real
+    agents. Unverified on macOS, where the installer refuses to run.
 - **One icon for an agent or a task, details on a click (2026-12-17).** A run's header and its tab show the
   provider's logo with a status badge. Account, model, effort and state open from that icon. A task's header
   shows one icon for the task and its status, a link to the task above it or to All tasks, and its child tasks

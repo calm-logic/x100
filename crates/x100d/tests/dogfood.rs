@@ -179,7 +179,11 @@ fn found(repo: &Path) -> Found {
         .collect::<Vec<_>>()
         .join("\n"),
         remotes: git(repo, &["remote", "-v"]),
-        pushed: git(Path::new(&origin), &["for-each-ref"]),
+        pushed: git(Path::new(&origin), &["for-each-ref"])
+            .lines()
+            .filter(|l| !l.contains("\trefs/t3/"))
+            .collect::<Vec<_>>()
+            .join("\n"),
         status: git(
             repo,
             &[

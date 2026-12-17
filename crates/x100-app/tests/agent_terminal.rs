@@ -810,7 +810,8 @@ fn working(cx: &mut TestAppContext, bodies: Vec<Item>) -> Pane {
     );
     let mut p = open(cx, &Arc::new(w), key);
     p.until("the live run's thread is shown", |p| {
-        !p.texts().is_empty() && bounds(&mut p.vcx, "current-step").is_some()
+        p.texts().iter().any(|(kind, _)| kind != "divider")
+            && bounds(&mut p.vcx, "current-step").is_some()
     });
     p
 }
