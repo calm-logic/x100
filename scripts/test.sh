@@ -3,8 +3,13 @@ set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit
 export TMPDIR=/tmp
-if [[ $(uname -s) == Linux && ${X100_TEST_IN_SCOPE:-0} != 1 ]] && systemd-run --user --scope --collect --quiet true 2>/dev/null; then
-    exec systemd-run --user --scope --collect env X100_TEST_IN_SCOPE=1 bash scripts/test.sh "$@"
+if [[ $(uname -s) == Linux && ${X100_TEST_IN_SCOPE:-0} != 1 ]]; then
+    if systemd-run --user --scope --collect --quiet true 2>/dev/null; then
+        exec systemd-run --user --scope --collect env X100_TEST_IN_SCOPE=1 bash scripts/test.sh "$@"
+    fi
+    if [[ -z ${CARGO_TARGET_DIR:-} ]] && (( ${#PWD} > 69 )); then
+        export CARGO_TARGET_DIR=$HOME/target
+    fi
 fi
 
 # Folders scripts/test-tmpfs.sh left on tmpfs when a test was killed outright.
@@ -16,9 +21,13 @@ case ${1:-} in
 esac
 
 where=${1:-}
+packages=(--workspace)
+for given in "$@"; do
+    [[ $given == -p || $given == --package || $given == -p* || $given == --package=* ]] && packages=()
+done
 case $where in
-    nested) shift; set -- --workspace -E "default() and not ($(<scripts/host-only.filter))" "$@" ;;
-    host) shift; set -- --workspace -E "default() and ($(<scripts/host-only.filter))" "$@" ;;
+    nested) shift; set -- "${packages[@]}" -E "default() and not ($(<scripts/host-only.filter))" "$@" ;;
+    host) shift; set -- "${packages[@]}" -E "default() and ($(<scripts/host-only.filter))" "$@" ;;
     *) where= ;;
 esac
 
@@ -37,7 +46,7 @@ report=target/nextest/$profile/junit.xml
 rm -f -- "$report" || exit
 
 status=0
-if "$doctests" || [[ $where == nested ]]; then
+if "$doctests" || [[ $where == nested && ${#packages[@]} -gt 0 ]]; then
     cargo test --workspace --doc || status=$?
 fi
 cargo nextest run --profile "$profile" "${workspace[@]}" "$@" || status=$?
