@@ -1,11 +1,13 @@
 use gpui::{App, Entity};
 use x100_core::comment::{Comment, Said};
+use x100_core::event::Seq;
 use x100_core::fold::ProjectState;
 use x100_core::id::CommentId;
 use x100_core::message::Route;
 use x100_core::party::Party;
 
 use crate::found::{At, FileTarget};
+use crate::git::GitPlace;
 use crate::markdown::{Markdown, Named, Ref};
 use crate::session::Session;
 use crate::tabs::{Open, Tab};
@@ -27,7 +29,9 @@ pub fn parse(
         is_path.then(|| s.file_ref(project, from, link)).flatten()
     };
     s.project(project, |p, _| {
-        Markdown::parse_linking(body, &|r| named(p, r), &file)
+        Markdown::parse_linking(body, &|r| named(p, r), &file, &|name| {
+            (knows_skill(p, name) || s.shelf_holds(project, name)).then(|| s.skill_ref(name))
+        })
     })
     .unwrap_or_else(|| Markdown::parse(body))
 }
@@ -78,7 +82,9 @@ pub fn parse_document(
         })
     };
     s.project(*project, |p, _| {
-        Markdown::parse_linking(body, &|r| named(p, r), &file)
+        Markdown::parse_linking(body, &|r| named(p, r), &file, &|name| {
+            (knows_skill(p, name) || s.shelf_holds(*project, name)).then(|| s.skill_ref(name))
+        })
     })
     .unwrap_or_else(|| Markdown::parse(body))
 }
@@ -126,8 +132,22 @@ pub fn named(p: &ProjectState, found: Ref) -> Option<Named> {
             let (kind, _) = x100_client::roadmap::evidence_kind(&e.item.kind);
             Some(link(format!("{kind} evidence")))
         }
-        Ref::Path(_) => None,
+        Ref::Event(seq) => is_event(p, seq).then(|| link(format!("#{}", seq.0))),
+        Ref::Path(_) | Ref::Commit(_) | Ref::Skill(_) => None,
     }
+}
+
+const SMALLEST_PLAIN_EVENT: u64 = 100;
+
+fn is_event(p: &ProjectState, seq: Seq) -> bool {
+    let is_held = p.seq().is_some_and(|last| seq <= last);
+    is_held && (seq.0 >= SMALLEST_PLAIN_EVENT || p.signals().iter().any(|s| s.seq == seq))
+}
+
+fn knows_skill(p: &ProjectState, name: &str) -> bool {
+    p.skills().iter().any(|r| r.skill.0 == name)
+        || p.agents()
+            .any(|a| a.skills.iter().any(|l| l.skill.0 == name))
 }
 
 pub fn resolve(
@@ -139,6 +159,12 @@ pub fn resolve(
     let s = session.read(cx);
     if let Ref::Path(id) = found {
         return s.file_target(id).map(Open::File);
+    }
+    if let Ref::Commit(id) = found {
+        return s.commit_target(id).map(|c| Open::Git(GitPlace::Commit(c)));
+    }
+    if let Ref::Skill(id) = found {
+        return s.skill_target(id).map(Open::Skill);
     }
     s.project(project, |p, _| place(p, found)).flatten()
 }
@@ -162,7 +188,8 @@ pub fn place(p: &ProjectState, found: Ref) -> Option<Open> {
         },
         Ref::File(id) => Open::Discussion(id),
         Ref::Evidence(id) => Open::Task(p.evidence(id)?.item.task),
-        Ref::Path(_) => return None,
+        Ref::Event(seq) => Open::Event(seq),
+        Ref::Path(_) | Ref::Commit(_) | Ref::Skill(_) => return None,
     })
 }
 

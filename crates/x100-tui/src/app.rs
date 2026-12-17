@@ -44,7 +44,7 @@ impl Tab {
             Tab::Agents => "Agents",
             Tab::Specs => "Specs",
             Tab::Tasks => "Tasks",
-            Tab::Budget => "Budget",
+            Tab::Budget => "Usage",
             Tab::Log => "Log",
             Tab::Preview => "Preview",
             Tab::Settings => "Settings",
@@ -81,7 +81,6 @@ pub struct Prompt {
 pub enum Then {
     NewProjectDir,
     AttachPath(To, u64),
-    ProjectBudget,
     ProjectEffort,
     MaxDelegationDepth,
     MaxOpenChildren,

@@ -241,9 +241,9 @@ impl ProjectState {
         let median = peers[peers.len() / 2];
         (median > Money::ZERO && t.spent > median + median).then(|| {
             format!(
-                "cost {} at {effort:?} effort, against a median of {} for {} earlier tasks",
-                dollars(t.spent),
-                dollars(median),
+                "used {}.{} times the median of {} earlier tasks at {effort:?} effort",
+                t.spent.micros() / median.micros(),
+                t.spent.micros() % median.micros() * 10 / median.micros(),
                 peers.len()
             )
         })
@@ -472,12 +472,4 @@ fn tool_name(call: &crate::tool::ToolCall) -> String {
         Ok(serde_json::Value::String(s)) => s,
         _ => "a tool".into(),
     }
-}
-
-fn dollars(m: Money) -> String {
-    format!(
-        "${}.{:02}",
-        m.micros() / 1_000_000,
-        m.micros() % 1_000_000 / 10_000
-    )
 }

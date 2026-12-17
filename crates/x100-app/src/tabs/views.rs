@@ -4,6 +4,7 @@ use x100_core::comment::Target;
 use super::{Item, MainPanel, Open, Tab, TabId};
 use crate::agents::RunView;
 use crate::budget::BudgetTab;
+use crate::detail::{DetailView, Subject};
 use crate::found::FileTarget;
 use crate::git::GitView;
 use crate::infra::InfraView;
@@ -93,6 +94,10 @@ impl MainPanel {
             let view = cx.new(|cx| ThreadView::new(session.clone(), project, on, cx));
             Self::hold(view, cx)
         };
+        let detail = |subject: Subject, cx: &mut Context<Self>| {
+            let view = cx.new(|cx| DetailView::new(session.clone(), project, subject, cx));
+            Self::hold(view, cx)
+        };
         match item {
             Item::Task(task) => thread(Target::Task(task), cx),
             Item::Discussion(file) => thread(Target::File(file), cx),
@@ -124,6 +129,8 @@ impl MainPanel {
             }
             Item::File(target) => self.file(id, target, cx),
             Item::Page(address) => self.browser(id, address, cx),
+            Item::Skill(name) => detail(Subject::Skill(name), cx),
+            Item::Event(seq) => detail(Subject::Event(seq), cx),
             Item::Git(place) => {
                 Self::hold(cx.new(|cx| GitView::new(session, project, place, cx)), cx)
             }

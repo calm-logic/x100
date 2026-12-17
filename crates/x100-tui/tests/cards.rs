@@ -370,7 +370,7 @@ steps = [
 "#;
 
 #[test]
-fn enter_on_a_budget_card_opens_the_budget_and_raising_it_settles_the_card() {
+fn a_usage_limit_card_allows_as_much_again_in_one_key() {
     use x100_core::money::Money;
     use x100_core::project::SettingChange;
 
@@ -387,34 +387,26 @@ fn enter_on_a_budget_card_opens_the_budget_and_raising_it_settles_the_card() {
         .unwrap();
     let mut screen = run.tui(Remember::none());
     screen.tui.app.open_project(id);
-    let chat = screen.wait_for("the budget card", |t| t.contains("■ Budget reached"));
-    assert!(chat.contains("[Enter] Raise the budget"), "{chat}");
-    select_card(&mut screen, "Budget reached");
+    let chat = screen.wait_for("the budget card", |t| t.contains("■ Usage limit reached"));
+    assert!(chat.contains("[Alt+u] Allow as much again"), "{chat}");
+    select_card(&mut screen, "Usage limit reached");
     let selected = screen.text();
     assert!(
-        footer(&selected).contains("Enter raise the budget"),
+        footer(&selected).contains("Alt+u allow as much again"),
         "{selected}"
     );
-    screen.press(KeyCode::Enter);
-    assert_eq!(
-        screen.tui.app.project_ui().map(|ui| ui.tab),
-        Some(Tab::Budget),
-        "Enter opens the Budget tab"
-    );
-    screen.press(KeyCode::Char('b'));
-    screen.type_text("50");
-    screen.press(KeyCode::Enter);
+    screen.alt(KeyCode::Char('u'));
     run.rt
         .block_on(run.client.wait_for(WAIT, |s| {
             let p = s.projects.get(&id)?;
-            (p.project()?.settings.budget == Money::from_dollars(50)).then_some(())
+            (p.project()?.settings.budget == Money::from_dollars(3)).then_some(())
         }))
         .expect("the budget is raised");
     screen.tui.app.set_tab(Tab::Chat);
     let text = screen.wait_for("the card is settled", |t| {
-        t.contains("Budget raised by you")
+        t.contains("Usage limit raised by you")
     });
-    assert!(!text.contains("[Enter] Raise the budget"), "{text}");
+    assert!(!text.contains("[Alt+u] Allow as much again"), "{text}");
 }
 
 const REFUSED: &str = r#"

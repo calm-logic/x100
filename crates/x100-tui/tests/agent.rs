@@ -366,7 +366,7 @@ fn a_tasks_thread_lists_its_runs_and_enter_opens_one_on_its_agents_page() {
     );
     o.screen.press(KeyCode::Enter);
     let text = o.wait("the task's runs are listed", |s| s.contains("RUNS"));
-    assert!(text.contains("Run 1 · Migrations · "), "{text}");
+    assert!(text.contains("Migrations · "), "{text}");
 
     o.screen.press(KeyCode::Home);
     let found = (0..30).any(|_| {
@@ -389,7 +389,7 @@ fn a_tasks_thread_lists_its_runs_and_enter_opens_one_on_its_agents_page() {
     assert_eq!(ui.runs.len(), 1);
     o.screen.press(KeyCode::Esc);
     let back = o.wait("Esc returns to the task's thread", |s| s.contains("RUNS"));
-    assert!(back.contains("Run 1 · Migrations · "), "{back}");
+    assert!(back.contains("Migrations · "), "{back}");
     let ui = o.screen.tui.app.project_ui().unwrap();
     assert_eq!(ui.tab, Tab::Tasks);
     assert_eq!(

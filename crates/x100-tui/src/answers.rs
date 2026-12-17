@@ -46,7 +46,6 @@ impl App {
                         };
                         self.change(project, SettingChange::AskMeAbout(next));
                     }
-                    Setting::Budget => self.ask("Project budget in dollars", Then::ProjectBudget),
                     Setting::RemoteRepo => {
                         self.change(project, SettingChange::RemoteRepo(!settings.remote_repo))
                     }
@@ -169,7 +168,6 @@ impl App {
     }
 
     pub(crate) fn answered(&mut self, then: Then, text: String) {
-        use x100_client::words::parse_money;
         let text = text.trim().to_owned();
         let Some(project) = self.project_ui().map(|u| u.id) else {
             return;
@@ -179,10 +177,6 @@ impl App {
         match then {
             Then::NewProjectDir => {}
             Then::AttachPath(to, draft) => self.upload(project, to, draft, &text),
-            Then::ProjectBudget => match parse_money(&text) {
-                Some(m) => self.change(project, SettingChange::Budget(m)),
-                None => self.fail("That is not an amount of dollars"),
-            },
             Then::ProjectEffort => match x100_client::words::parse_effort_range(&text) {
                 Some(r) => self.change(project, SettingChange::Effort(r)),
                 None => {

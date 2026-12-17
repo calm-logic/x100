@@ -131,7 +131,7 @@ fn hints(app: &App) -> String {
                     "c comment · y copy · r review a merge waiting for you · ↑/↓ PgUp/PgDn scroll · Esc back"
                 }
                 Tab::Tasks => "Enter thread · c comment · Space fold · f finished · S stop",
-                Tab::Budget => "b project budget · e lead budget",
+                Tab::Budget => "↑/↓ PgUp/PgDn scroll",
                 Tab::Log => "↑/↓ PgUp/PgDn scroll",
                 Tab::Preview => "",
                 Tab::Settings => {

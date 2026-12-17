@@ -1,12 +1,14 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use x100_client::Client;
 use x100_client::file_links::FileLink;
 use x100_client::found_files::{Asked, Lookups, Moved};
+use x100_core::git::CommitId;
 use x100_core::id::{FileId, ProjectId};
-use x100_proto::{FileFrom, FindPaths, FoundPath};
+use x100_core::skill::SkillName;
+use x100_proto::{COMMIT_NAMES, FileFrom, FindCommits, FindPaths, FoundPath, ListSkills};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -140,12 +142,27 @@ impl FileTarget {
     }
 }
 
-type Ask = (ProjectId, bool, Asked);
+pub enum Ask {
+    File(ProjectId, bool, Asked),
+    Commit(ProjectId, String),
+    Shelf(ProjectId),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Commit {
+    Asked,
+    Unknown,
+    Held(u32),
+}
 
 pub struct Found {
     targets: Vec<FileTarget>,
     ids: HashMap<FileTarget, u32>,
     lookups: HashMap<(ProjectId, bool), Lookups>,
+    commits: Vec<CommitId>,
+    skills: Vec<SkillName>,
+    named: HashMap<(ProjectId, String), Commit>,
+    shelves: HashMap<ProjectId, HashSet<String>>,
     ask: UnboundedSender<Ask>,
 }
 
@@ -156,6 +173,10 @@ impl Found {
             targets: Vec::new(),
             ids: HashMap::new(),
             lookups: HashMap::new(),
+            commits: Vec::new(),
+            skills: Vec::new(),
+            named: HashMap::new(),
+            shelves: HashMap::new(),
             ask,
         };
         (found, asks)
@@ -187,7 +208,7 @@ impl Found {
         let found = lookups.found(&asked).cloned();
         if lookups.wants(&asked) {
             lookups.sent(asked.clone());
-            let _ = self.ask.send((project, readable, asked));
+            let _ = self.ask.send(Ask::File(project, readable, asked));
         }
         Some(self.intern(FileTarget::Repo {
             project,
@@ -197,7 +218,76 @@ impl Found {
         }))
     }
 
+    pub fn commit(&self, id: u32) -> Option<&CommitId> {
+        self.commits.get(id as usize)
+    }
+
+    pub fn skill(&self, id: u32) -> Option<&SkillName> {
+        self.skills.get(id as usize)
+    }
+
+    pub fn skill_named(&mut self, name: &str) -> u32 {
+        let at = self.skills.iter().position(|s| s.0 == name);
+        let at = at.unwrap_or_else(|| {
+            self.skills.push(SkillName(name.to_owned()));
+            self.skills.len() - 1
+        });
+        at as u32
+    }
+
+    pub fn shelf_holds(&mut self, project: ProjectId, name: &str) -> bool {
+        if let Some(shelf) = self.shelves.get(&project) {
+            return shelf.contains(name);
+        }
+        let _ = self.ask.send(Ask::Shelf(project));
+        self.shelves.insert(project, HashSet::new());
+        false
+    }
+
+    fn learn_shelf(&mut self, project: ProjectId, names: HashSet<String>) -> bool {
+        let is_new = !names.is_empty();
+        self.shelves.insert(project, names);
+        is_new
+    }
+
+    pub fn commit_named(&mut self, project: ProjectId, name: &str) -> Option<u32> {
+        let key = (project, name.to_owned());
+        match self.named.get(&key) {
+            Some(Commit::Held(id)) => Some(*id),
+            Some(Commit::Asked | Commit::Unknown) => None,
+            None => {
+                let _ = self.ask.send(Ask::Commit(project, name.to_owned()));
+                self.named.insert(key, Commit::Asked);
+                None
+            }
+        }
+    }
+
+    fn learn_commits(
+        &mut self,
+        project: ProjectId,
+        names: Vec<String>,
+        found: Vec<Option<CommitId>>,
+    ) -> bool {
+        let mut found = found.into_iter();
+        let mut changed = false;
+        for name in names {
+            let answer = match found.next().flatten() {
+                Some(commit) => {
+                    changed = true;
+                    self.commits.push(commit);
+                    Commit::Held(self.commits.len() as u32 - 1)
+                }
+                None => Commit::Unknown,
+            };
+            self.named.insert((project, name), answer);
+        }
+        changed
+    }
+
     pub fn look_again(&mut self, moved: Moved) {
+        self.named
+            .retain(|(project, _), c| matches!(c, Commit::Held(_)) || !moved.reaches(*project));
         for ((project, _), lookups) in &mut self.lookups {
             if moved.reaches(*project) {
                 lookups.files_may_have_moved();
@@ -235,7 +325,20 @@ pub async fn answer(
             batch.push(more);
         }
         let mut groups: HashMap<(ProjectId, bool, FileFrom), Vec<String>> = HashMap::new();
-        for (project, readable, (from, path)) in batch {
+        let mut commits: HashMap<ProjectId, Vec<String>> = HashMap::new();
+        let mut shelves = Vec::new();
+        for ask in batch {
+            let (project, readable, (from, path)) = match ask {
+                Ask::File(project, readable, asked) => (project, readable, asked),
+                Ask::Commit(project, name) => {
+                    commits.entry(project).or_default().push(name);
+                    continue;
+                }
+                Ask::Shelf(project) => {
+                    shelves.push(project);
+                    continue;
+                }
+            };
             groups
                 .entry((project, readable, from))
                 .or_default()
@@ -265,6 +368,44 @@ pub async fn answer(
                 ) {
                     return;
                 }
+            }
+        }
+        for (project, names) in commits {
+            for chunk in names.chunks(COMMIT_NAMES) {
+                let names = chunk.to_vec();
+                let asked = FindCommits {
+                    project,
+                    names: names.clone(),
+                };
+                let found = match client.request(asked).await {
+                    Ok(found) => found.found,
+                    Err(e) => {
+                        log::warn!("could not look for the commits a text names: {e}");
+                        Vec::new()
+                    }
+                };
+                if !learned(
+                    project,
+                    Box::new(move |f| f.learn_commits(project, names, found)),
+                ) {
+                    return;
+                }
+            }
+        }
+        for project in shelves {
+            let asked = ListSkills {
+                project: Some(project),
+                scope: None,
+            };
+            let names = match client.request(asked).await {
+                Ok(shelf) => shelf.skills.into_iter().map(|s| s.name.0).collect(),
+                Err(e) => {
+                    log::warn!("could not list the skills a text may name: {e}");
+                    HashSet::new()
+                }
+            };
+            if !learned(project, Box::new(move |f| f.learn_shelf(project, names))) {
+                return;
             }
         }
     }

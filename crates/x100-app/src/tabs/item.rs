@@ -5,8 +5,10 @@ use serde::{Deserialize, Serialize};
 use x100_client::roadmap::{self, Status};
 use x100_client::{team_view, words};
 use x100_core::capacity::ByteCount;
+use x100_core::event::Seq;
 use x100_core::fold::{ProjectState, RunPhase};
 use x100_core::id::{FileId, ProjectId, TaskId};
+use x100_core::skill::SkillName;
 use x100_core::thread::ThreadKey;
 
 use crate::found::FileTarget;
@@ -23,6 +25,8 @@ pub enum Item {
     Discussion(FileId),
     Page(String),
     Git(GitPlace),
+    Skill(SkillName),
+    Event(Seq),
 }
 
 impl Item {
@@ -44,7 +48,8 @@ impl Item {
                 p.file(*file).is_none()
             }
             Item::File(file) => file.project() != project,
-            Item::Page(_) | Item::Git(_) => false,
+            Item::Page(_) | Item::Git(_) | Item::Skill(_) => false,
+            Item::Event(seq) => p.seq().is_none_or(|last| *seq > last),
         }
     }
 
@@ -155,6 +160,14 @@ fn title(
         Item::Page(address) => Title {
             tip: address.clone(),
             ..Title::of(web::short_address(address))
+        },
+        Item::Skill(name) => Title {
+            tip: format!("The skill {}", name.0),
+            ..Title::of(name.0.clone())
+        },
+        Item::Event(seq) => Title {
+            tip: format!("Event #{}", seq.0),
+            ..Title::of(format!("#{}", seq.0))
         },
         Item::Git(GitPlace::History) => Title::of("Git history"),
         Item::Git(GitPlace::Commit(commit)) => Title {

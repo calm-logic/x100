@@ -8,10 +8,12 @@ use gpui::{
 use x100_client::Change;
 use x100_client::roadmap::{AttachedEvidence, Entry, Thread, What, Who};
 use x100_core::comment::Target;
-use x100_core::fold::{ProjectPart, Record};
+use x100_core::fold::{ProjectPart, ProjectState, Record};
 use x100_core::id::{FileId, ProjectId};
 use x100_core::spec::{SpecLink, SpecList};
+use x100_core::thread::ThreadKey;
 
+use crate::agents::RunCard;
 use crate::chat::icons;
 use crate::input::{InputEvent, TextInput};
 use crate::markdown::Markdown;
@@ -26,7 +28,7 @@ pub struct ThreadView {
     project: ProjectId,
     on: Target,
     model: Option<Thread>,
-    runs: Vec<(x100_core::thread::ThreadKey, String)>,
+    runs: Vec<ThreadKey>,
     specs: Option<SpecList>,
     unlisted: bool,
     listing: Option<bool>,
@@ -78,6 +80,7 @@ impl ThreadView {
                     }
                     if changes.parts.contains(&ProjectPart::Team) {
                         this.relist_runs(cx);
+                        cx.notify();
                     }
                 }
                 SessionEvent::Changed(Change::Reset) => {
@@ -121,7 +124,7 @@ impl ThreadView {
         view
     }
 
-    pub fn runs(&self) -> Vec<(x100_core::thread::ThreadKey, String)> {
+    pub fn runs(&self) -> Vec<ThreadKey> {
         self.runs.clone()
     }
 
@@ -151,26 +154,13 @@ impl ThreadView {
                         .session
                         .read(cx)
                         .project(t.project, |p, _| {
-                            let own: Vec<_> = list
-                                .threads
+                            list.threads
                                 .iter()
-                                .filter(|i| {
-                                    !i.key.is_child()
-                                        && x100_client::thread_view::is_work(p, &i.key)
+                                .map(|i| &i.key)
+                                .filter(|k| {
+                                    !k.is_child() && x100_client::thread_view::is_work(p, k)
                                 })
-                                .collect();
-                            own.iter()
-                                .map(|i| {
-                                    let name = p
-                                        .agent(i.key.agent)
-                                        .map_or_else(|| "An agent".into(), |a| a.name.clone());
-                                    let label = format!(
-                                        "Run {} \u{b7} {name} \u{b7} {}",
-                                        x100_client::thread_view::number(p, &i.key, &list.threads),
-                                        x100_client::thread_view::run_state(i)
-                                    );
-                                    (i.key.clone(), label)
-                                })
+                                .cloned()
                                 .collect::<Vec<_>>()
                         })
                         .unwrap_or_default();
@@ -318,6 +308,63 @@ impl ThreadView {
             .render_with_refs(&id, crate::tabs::opens_refs(cx))
     }
 
+    fn dated_runs(&self, cx: &gpui::App) -> Vec<Option<RunCard>> {
+        self.session
+            .read(cx)
+            .project(self.project, |p, d| {
+                let cards = self.runs.iter().map(|key| RunCard::dated(p, d, key));
+                cards.collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn run_words(&self, cx: &gpui::App) -> Vec<[String; 3]> {
+        let cards = self.dated_runs(cx).into_iter().flatten();
+        cards.map(|c| [c.title, c.state.into(), c.time]).collect()
+    }
+
+    fn run_cards(&self, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
+        let cards = self.dated_runs(cx);
+        self.runs
+            .iter()
+            .zip(cards)
+            .enumerate()
+            .filter_map(|(i, (key, card))| {
+                let (key, card) = (key.clone(), card?);
+                Some(
+                    widgets::reachable(widgets::clickable(("task-run", i)))
+                        .debug_selector(move || format!("task-run-{i}"))
+                        .w_full()
+                        .rounded(px(6.))
+                        .child(card.draw(&format!("run-{i}"), cx))
+                        .on_click(cx.listener(move |_, _, _, cx| cx.emit(Open::Run(key.clone()))))
+                        .into_any_element(),
+                )
+            })
+            .collect()
+    }
+
+    fn card(&self, i: usize, e: &Entry, did: &str, cx: &mut Context<Self>) -> gpui::Div {
+        let name = select::text(e.who.name().to_owned());
+        let author = match &e.who {
+            Who::Agent { id, .. } => Some(*id).filter(|id| {
+                let has_run = |p: &ProjectState| p.latest_run(*id).is_some();
+                let session = self.session.read(cx);
+                session.project(self.project, |p, _| has_run(p)) == Some(true)
+            }),
+            _ => None,
+        };
+        let name = match author {
+            Some(agent) => widgets::reachable(widgets::clickable(("author", i)))
+                .debug_selector(move || format!("author-{i}"))
+                .on_click(cx.listener(move |_, _, _, cx| cx.emit(Open::Agent(agent))))
+                .child(select::label(e.who.name().to_owned()))
+                .into_any_element(),
+            None => name.into_any_element(),
+        };
+        message_block(matches!(e.who, Who::Builder)).child(byline(name, did))
+    }
+
     fn entry(&mut self, i: usize, cx: &mut Context<Self>) -> gpui::AnyElement {
         self.laid += 1;
         let Some(e) = self.model.as_ref().and_then(|t| t.entries.get(i)).cloned() else {
@@ -326,7 +373,7 @@ impl ThreadView {
         let body = match &e.what {
             What::Asked { body, .. } => {
                 let text = self.markdown(i, body, cx);
-                card(&e, "asked").child(text).into_any_element()
+                self.card(i, &e, "asked", cx).child(text).into_any_element()
             }
             What::Comment {
                 attachments,
@@ -346,7 +393,7 @@ impl ThreadView {
                     .map(|ev| render_evidence(&self.session, self.project, ev, cx))
                     .collect();
                 let quote = line.as_ref().map(|l| format!("On {l}")).or(answers.clone());
-                card(&e, "")
+                self.card(i, &e, "", cx)
                     .children(
                         quote.map(|text| div().text_color(theme::dim()).child(select::text(text))),
                     )
@@ -394,7 +441,7 @@ impl ThreadView {
                 output,
             } => {
                 let tail: Vec<&str> = output.lines().rev().take(12).collect();
-                card(&e, "ran the check")
+                self.card(i, &e, "ran the check", cx)
                     .child(
                         div()
                             .text_color(if *passed {
@@ -424,21 +471,24 @@ impl ThreadView {
                     })
                     .into_any_element()
             }
-            What::Size { words } => card(&e, "sized the task")
+            What::Size { words } => self
+                .card(i, &e, "sized the task", cx)
                 .child(
                     div()
                         .text_color(theme::text())
                         .child(select::text(words.clone())),
                 )
                 .into_any_element(),
-            What::Remade { words } => card(&e, "made the approved merge again")
+            What::Remade { words } => self
+                .card(i, &e, "made the approved merge again", cx)
                 .child(
                     div()
                         .text_color(theme::text())
                         .child(select::text(words.clone())),
                 )
                 .into_any_element(),
-            What::Report { summary, .. } => card(&e, "")
+            What::Report { summary, .. } => self
+                .card(i, &e, "", cx)
                 .child(self.markdown(i, summary, cx))
                 .into_any_element(),
             What::Recording {
@@ -482,14 +532,16 @@ impl ThreadView {
                     })
                 };
                 match evidence {
-                    Some(ev) => card(&e, "")
+                    Some(ev) => self
+                        .card(i, &e, "", cx)
                         .child(evidence_box(
                             ev,
                             Some(shot),
                             Some(format!("{name} \u{b7} {media_type}")),
                         ))
                         .into_any_element(),
-                    None => card(&e, "")
+                    None => self
+                        .card(i, &e, "", cx)
                         .child(shot)
                         .child(
                             div()
@@ -529,11 +581,7 @@ impl ThreadView {
     }
 }
 
-fn card(e: &Entry, did: &str) -> gpui::Div {
-    message_block(matches!(e.who, Who::Builder)).child(byline(e, did))
-}
-
-fn byline(e: &Entry, did: &str) -> gpui::Div {
+fn byline(name: gpui::AnyElement, did: &str) -> gpui::Div {
     div()
         .flex()
         .gap(px(6.))
@@ -544,7 +592,7 @@ fn byline(e: &Entry, did: &str) -> gpui::Div {
                 .truncate()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme::text())
-                .child(select::text(e.who.name().to_owned())),
+                .child(name),
         )
         .child(
             div()
@@ -758,29 +806,13 @@ impl Render for ThreadView {
                                                 .text_color(theme::dim())
                                                 .child("RUNS"),
                                         )
-                                        .child(div().flex().flex_wrap().gap(px(5.)).children(
-                                            self.runs.iter().enumerate().map(
-                                                |(idx, (key, label))| {
-                                                    let key = key.clone();
-                                                    widgets::clickable(("task-run", idx))
-                                                        .debug_selector(move || {
-                                                            format!("task-run-{idx}")
-                                                        })
-                                                        .px(px(7.))
-                                                        .py(px(2.))
-                                                        .rounded(px(6.))
-                                                        .bg(theme::raised())
-                                                        .text_size(px(theme::TINY))
-                                                        .text_color(theme::link())
-                                                        .on_click(cx.listener(
-                                                            move |_, _, _, cx| {
-                                                                cx.emit(Open::Run(key.clone()));
-                                                            },
-                                                        ))
-                                                        .child(select::label(label.clone()))
-                                                },
-                                            ),
-                                        )),
+                                        .child(
+                                            div()
+                                                .id("task-run-list")
+                                                .max_h(px(RUNS_HEIGHT))
+                                                .overflow_y_scroll()
+                                                .children(self.run_cards(cx)),
+                                        ),
                                 )
                             }),
                     ),
@@ -976,6 +1008,7 @@ impl Copied {
     }
 }
 
+const RUNS_HEIGHT: f32 = 180.;
 const CHECK: &str = r#"<path d="M4 12.5l5 5L20 6.5"/>"#;
 
 pub(crate) struct Hover {

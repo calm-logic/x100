@@ -675,7 +675,7 @@ impl Git {
     }
 }
 
-fn piped(
+pub(super) fn piped(
     dir: &Path,
     args: &[&str],
     env: &[(&str, &std::ffi::OsStr)],

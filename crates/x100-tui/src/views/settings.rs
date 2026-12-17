@@ -194,13 +194,6 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
     );
     page.row(
         spans(vec![
-            span(cell("  Project budget", 28), Default::default()),
-            span(words::money(s.budget), BOLD),
-        ]),
-        Target::Setting(Setting::Budget),
-    );
-    page.row(
-        spans(vec![
             span(cell("  Effort range", 28), Default::default()),
             span(
                 format!(

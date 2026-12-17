@@ -75,7 +75,7 @@ fn creation_opens_a_ready_project_and_the_next_run_reopens_it() {
     let text = second.wait_for("the same project", |s| s.contains("x100 · Fernleaf"));
     let ui = second.tui.app.project_ui().expect("it opens on a project");
     assert_eq!((ui.id, ui.tab), (project, Tab::Budget), "{text}");
-    assert!(text.contains("spent of this project's"), "{text}");
+    assert!(text.contains("PROMPT CACHE"), "{text}");
 
     second.press(KeyCode::Char('p'));
     let text = second.text();

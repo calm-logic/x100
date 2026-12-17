@@ -596,8 +596,14 @@ This is in the desktop app. Nothing here changes the repository.
   a gap, or a harness that gives only a summary. Two runs of one agent on two tasks are two threads, and a run's thread carries on across its leases. **Built:**
   the builder's MCP server reads threads (`thread`, and the threads of a task at the end of `task`), the protocol
   carries them (`threads.list`, `threads.read`, `threads.subscribe`), a run's tab in the app and the Agents tab of the
-  terminal interface show them as above, and a task's discussion lists the runs that acted for it, each a link that opens
-  that run's thread in its own tab.
+  terminal interface show them as above, and a task's discussion lists the runs that acted for it. In the app each
+  is the card the chat uses for an agent (provider logo with a status badge, name, state and time) and opens that
+  run's thread in its own tab.
+- **v1 (owner, 2026-12-17)** What a message or comment names is a link. A commit id, short or full, opens that
+  commit, on an agent's branch or in a skills repository too. A skill's name opens the skill, and a number such
+  as #2727 opens that event or signal from the log, each in a tab. A one-word skill name links only as code, and
+  a number links when it is a signal or is 100 or more, so a list's "#3" stays text. An author's name opens that
+  agent's thread.
 - **v1** The skills available to the project (from the machine-wide library, project overrides and shipped defaults) are listed with each skill's origin, revision, shadowing and any read-only assets. The builder reads and writes them with `x100 skills` and the builder's MCP server (`skills`, `read_skill`, `write_skill`).
 - **v1** The terminal interface's Agents tab can list connections instead of runs: every live and warm connection in
   the project, with its agent, harness, model, effort, machine, state, how full its context is, and what it has cost.
@@ -879,15 +885,13 @@ This is in the desktop app. Nothing here changes the repository.
 
 ### Usage
 
-- **v1 (owner, 2026-12-16)** The desktop Usage tab shows the project's total tokens, input and
-  output, and tokens per agent. Opening Input shows uncached tokens, cache reads and cache writes.
-  Each token counts once. The tab shows no dollar figures. A spending limit still stops new turns.
-  View usage opens this tab and explains how to change the limit in the terminal.
-
-- **v1** A budget is a total for one project, not a monthly fee: the most the project lead may spend on models for the
-  whole project. A new project starts at $100.
-- **v1** The terminal Budget tab shows spending, limits and tokens. Press `b` there to set the limit.
-- **v1** Nothing new starts once the project budget is reached, and the project lead tells the builder.
+- **v1 (owner, 2026-12-17)** The Usage tab, in the desktop app and the terminal, shows the project's total
+  tokens, input, output and cache, and tokens per agent. Each token counts once. Neither client shows a dollar
+  figure or a budget setting.
+- **v1** A project has one usage limit, a safety stop for the whole project and not a monthly fee. It is
+  counted at list price inside x100, and a new project starts at $100. When it is reached, a card in chat says
+  so and **Allow as much again** raises it by the old limit on top of what was used (Alt+u in the terminal).
+- **v1** Nothing new starts once the usage limit is reached, and the project lead tells the builder.
 - **v1** **Decided (owner, 2026-11-17).** Capacity, alongside usage: each login's usage windows (a subscription's
   five-hour and weekly ones) with how full each is and when it resets, the work queued because a window or the
   machine is short, with why and when it is expected to start, and the machine's free memory and disk against the
@@ -1343,7 +1347,7 @@ say whether its teams climb better than a lone agent or a team that never change
       for other agents' holds. Approve and Deny are the only decisions.
 - **v1 (owner, 2026-12-10; K6c)** What waits for the builder and is not in the dock is a card in the project's
   chat, which the daemon writes into the lead thread when the need arises, in time order with the rest of the
-  chat. The dock keeps held actions, merges to review and questions. A card is written for: budgets reached,
+  chat. The dock keeps held actions, merges to review and questions. A card is written for: usage limits reached,
   agents stuck (an agent nothing allowed can run, a task reported failed that its delegator has not reviewed, an
   agent that has waited too long for room, whose work is never given up for it, an agent whose connections kept
   failing, named with the last error and when it is tried again, a project lead that stopped without answering,
@@ -1352,7 +1356,7 @@ say whether its teams climb better than a lone agent or a team that never change
   `/login` in Claude Code, or a login refused for payment, written at once), work the builder stopped, a paused
   project, a run after merge that failed, and a merge whose check could not run.
   - Each card says what it concerns and since when, and carries what the builder can do: Review, Send back,
-    Check again, Look again, Cancel, Raise the budget, Look at the agent, Start again, Resume, Run it again.
+    Check again, Look again, Cancel, Allow as much again, Look at the agent, Start again, Resume, Run it again.
     The daemon tries a blocked harness again by itself, and the first try that works settles it (the owner's
     decision of 2026-12-02). A block that belongs to a login (a refused key or payment, or no login) holds
     every harness on that login, so
@@ -1368,13 +1372,13 @@ say whether its teams climb better than a lone agent or a team that never change
     that ended by itself, reads "Cleared".
   - A review verdict stays a one-line progress row in the chat, not a card.
   - Work that clears by itself has no card, though a harness the builder turned off is among its reasons: work
-    queued for a usage window, the machine's room or a cool-off; Usage shows it on the desktop and Budget in the terminal.
+    queued for a usage window, the machine's room or a cool-off; Usage shows it.
 - **v1 (owner, 2026-12-10; K6c)** The terminal interface's projects list counts the open cards and dock items
   ("2 open"), and `x100 waiting` lists them across projects. The desktop shows a
   notification for each card or dock item added while the app is open, except for the project the builder is
   looking at; desktop notifications are turned off on the daemon settings page.
   - **proposed (K6c)** In the terminal interface a card is a row of the chat: Enter on it does its first action
-    that opens something (Review, Look at the agent, Raise the budget), and Alt with a letter presses a button:
+    that opens something (Review, Look at the agent), and Alt with a letter presses a button:
     Alt+A approve, Alt+X cancel, Alt+B send back, Alt+L look again, Alt+G check again, Alt+S start again, Alt+R
     resume, Alt+M run it again. The card's row names its keys.
 - **v1 (owner, 2026-12-15)** Clicking the yellow desktop status orb scrolls the chat to the oldest open card

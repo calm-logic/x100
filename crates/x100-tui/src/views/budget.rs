@@ -1,16 +1,12 @@
 use x100_client::capacity::CapacityView;
 use x100_client::words;
 use x100_core::fold::CacheSummary;
-use x100_core::money::Money;
 
 use super::Ctx;
 use crate::page::{BAD, BOLD, DIM, Page, cell, span, spans};
 
-fn share(spent: Money, of: Money) -> usize {
-    if of.micros() == 0 {
-        return if spent.micros() > 0 { 100 } else { 0 };
-    }
-    (u128::from(spent.micros()) * 100 / u128::from(of.micros())).min(100) as usize
+fn share(tokens: u64, of: u64) -> usize {
+    (u128::from(tokens) * 100 / u128::from(of.max(1))).min(100) as usize
 }
 
 fn meter(percent: usize) -> String {
@@ -125,29 +121,18 @@ pub fn page(c: &Ctx, room: Option<&x100_proto::MachineRoom>) -> Page {
     let Some(v) = c.p.budget() else {
         return page;
     };
-    page.line(spans(vec![
-        span(words::money(v.project.spent), BOLD),
-        span(
-            format!(
-                " spent of this project's {} budget",
-                words::money(v.project.budget)
-            ),
-            Default::default(),
-        ),
-    ]));
-    page.text(meter(share(v.project.spent, v.project.budget)));
+    let u = &v.usage;
+    let total = u.total();
+    page.styled(format!("{} tokens", words::tokens(total)), BOLD);
     if v.project.stopped {
         page.styled(
-            "The project has reached its budget. No new turns start until it is raised.",
+            "The project has reached its usage limit. Raise it from the card in Chat.",
             BAD,
         );
     }
-    page.styled("b sets the project budget.", DIM);
-    let u = &v.usage;
     page.paragraph(
         &format!(
-            "{} tokens so far: {} in, {} out, {} read from cache, {} written to cache.",
-            words::tokens(u.all_input() + u.output),
+            "{} in, {} out, {} read from cache, {} written to cache.",
             words::tokens(u.input),
             words::tokens(u.output),
             words::tokens(u.cache_read),
@@ -158,13 +143,17 @@ pub fn page(c: &Ctx, room: Option<&x100_proto::MachineRoom>) -> Page {
     );
     prompt_cache(&mut page, &v.cache);
     capacity(&mut page, c, room);
-    page.blank().heading("Spend per agent");
+    page.blank().heading("Tokens by agent");
     let mut agents: Vec<_> = c.p.agents().collect();
     let lead = c.p.project().map(|p| p.lead);
     agents.sort_by_key(|a| (Some(a.id) != lead, a.joined, a.name.clone()));
     for a in agents {
-        let spent = v.agents.get(&a.id).map(|s| s.cost).unwrap_or_default();
-        page.text(format!("  {} {}", cell(&a.name, 16), words::money(spent)));
+        let used = v.agents.get(&a.id).map_or(0, |s| s.usage.total());
+        page.line(spans(vec![
+            span(format!("  {}", cell(&a.name, 16)), Default::default()),
+            span(format!("{} ", meter(share(used, total))), DIM),
+            span(words::tokens(used), Default::default()),
+        ]));
     }
     page
 }

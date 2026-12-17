@@ -32,6 +32,7 @@ fn every_method_is_real_and_listed_here() {
         "files.list",
         "git.history",
         "git.commit",
+        "git.find_commits",
         "files.remove",
         "jobs.cancel",
         "actions.decide",

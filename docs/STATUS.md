@@ -5,6 +5,17 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Usage in tokens, and links in threads (2026-12-17).** Both clients show usage in tokens only. A project at
+  its limit shows one card with "Allow as much again". A task's runs use the chat's agent card. Commit ids,
+  skill names and event numbers in messages and comments are links, and an author's name opens that agent's
+  thread. `git.find_commits` is new in the protocol; no stored event changed. Seen in a scripted X11 project:
+  the Usage tab, the limit card, the run card, the links, and a skill, an event and a commit opened from a
+  message. The author link is checked by a test only and the terminal was not looked at by eye. An independent
+  read-only review found ten points; eight were fixed. Kept as they are: daemon notices already stored with dollar
+  amounts, and a link to a commit whose branch was deleted later, which opens to "not found". On Linux under WSL2
+  the full run passed 2,549 of 2,550 tests with no prerequisite skips. The other test expected the old budget
+  wording; it was corrected and passed with the rest of its file. Build, Clippy, formatting and doc tests passed. Not
+  installed. Unverified on Windows and macOS.
 - **Command counts in threads (2026-12-16).** "Ran N commands" counts what the agent ran, each once.
   x100's own merge of a branch was counted as a command when its row had reached the thread, so the
   terminal restart test saw two or three by timing. The outcomes of two like calls were counted

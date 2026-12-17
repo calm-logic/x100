@@ -58,6 +58,19 @@ pub struct ReadCommit {
     pub page: usize,
 }
 
+pub const COMMIT_NAMES: usize = 200;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FindCommits {
+    pub project: ProjectId,
+    pub names: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FoundCommits {
+    pub found: Vec<Option<CommitId>>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommitDiff {
     pub commit: CommitSummary,

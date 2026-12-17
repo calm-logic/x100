@@ -1,4 +1,5 @@
 use x100_client::roadmap::{Folding, Roadmap, Row, Status, Thread, What, Who};
+use x100_client::words;
 use x100_core::comment::Target as On;
 use x100_core::task::Phase;
 
@@ -165,12 +166,16 @@ pub fn thread(
             spans(vec![
                 span("  ", DIM),
                 span(
-                    format!(
-                        "Run {} · {} · {}",
-                        x100_client::thread_view::number(c.p, &info.key, runs),
-                        super::role(c.p, info.key.agent),
-                        x100_client::thread_view::run_state(info)
-                    ),
+                    [
+                        Some(super::role(c.p, info.key.agent)),
+                        Some(x100_client::thread_view::run_state(info).to_owned()),
+                        info.started
+                            .map(|at| words::when(at, words::now(), &words::local_zone())),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join(" · "),
                     LINK,
                 ),
             ]),

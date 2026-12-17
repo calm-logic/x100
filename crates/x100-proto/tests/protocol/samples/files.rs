@@ -154,6 +154,15 @@ pub(super) fn samples(prj: ProjectId, agt: AgentId, fil: FileId) -> Vec<Sample> 
             },
         ),
         s(
+            FindCommits {
+                project: prj,
+                names: vec![studies().commit.0[..7].into(), "0000000".into()],
+            },
+            FoundCommits {
+                found: vec![Some(studies().commit), None],
+            },
+        ),
+        s(
             RemoveFile {
                 project: prj,
                 file: fil,

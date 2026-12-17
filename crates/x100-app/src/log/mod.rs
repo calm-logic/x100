@@ -268,7 +268,7 @@ fn link(id: String, name: String, to: Open, cx: &Context<LogView>) -> Stateful<g
         .on_click(cx.listener(move |_, _, _, cx| cx.emit(to.clone())))
 }
 
-fn subject(
+pub(crate) fn subject(
     p: &ProjectState,
     numbers: &HashMap<TaskId, usize>,
     about: About,

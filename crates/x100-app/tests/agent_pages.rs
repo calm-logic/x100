@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use common::open::{Open, settled};
 use common::*;
 use x100_app::agents::RunView;
+use x100_app::git::GitPlace;
 use x100_app::markdown::Ref;
 use x100_app::tabs::{self, Item, Title};
 use x100_app::thread::ThreadView;
@@ -476,6 +477,144 @@ fn a_path_in_a_tasks_comment_becomes_a_link_when_its_file_lands() {
 }
 
 #[test]
+fn a_short_commit_id_in_a_comment_opens_that_commit_even_off_main() {
+    let mut o = settled();
+    let (_, task) = product(&o);
+    let (project, on) = (o.project, x100_core::comment::Target::Task(task));
+    o.run
+        .rt
+        .block_on(o.client.request(x100_proto::PauseProject { project }))
+        .unwrap();
+    let dir = o.run.rt.block_on(code_dir(&o.client, project));
+    git(&dir, &["checkout", "-q", "-b", "side"]);
+    commit_files(&dir, &[("side.txt", "side\n")], "Only on a branch");
+    let side = x100_store::Git::new(&dir).resolve("side").unwrap();
+    git(&dir, &["checkout", "-q", "main"]);
+    o.run
+        .rt
+        .block_on(o.client.comment(project, on, &side.0[..7], None))
+        .unwrap();
+    o.follow(tabs::Open::Task(task));
+    let opened = Some(Item::Git(GitPlace::Commit(side)));
+    pump_until(&mut o.vcx, "the comment is drawn", |vcx| {
+        bounds(vcx, "thread-message").is_some()
+    });
+    for _ in 0..200 {
+        let Some(at) = bounds(&mut o.vcx, "thread-message") else {
+            break;
+        };
+        for down in (8..at.size.height.as_f32() as u32).step_by(8) {
+            let text = gpui::point(at.left() + gpui::px(16.), at.top() + gpui::px(down as f32));
+            o.vcx.simulate_click(text, gpui::Modifiers::none());
+            pump(&mut o.vcx);
+        }
+        if o.item() == opened {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    assert_eq!(o.item(), opened);
+    pump_until(&mut o.vcx, "the commit is drawn", |vcx| {
+        bounds(vcx, "git-summary").is_some()
+    });
+}
+
+#[test]
+fn a_skill_and_an_event_open_their_details() {
+    use x100_app::detail::{DetailView, Subject};
+    use x100_core::skill::{SkillName, SkillScope};
+    let mut o = settled();
+    let name = SkillName("game-playtest".into());
+    let written = o
+        .run
+        .rt
+        .block_on(o.client.request(x100_proto::WriteSkill {
+            project: Some(o.project),
+            scope: SkillScope::Project,
+            name: name.clone(),
+            text: "---\nname: game-playtest\ndescription: Play it.\n---\n\nServe it.\n".into(),
+            base_revision: None,
+        }))
+        .expect("the skill is written");
+    let (session, project) = (
+        o.window
+            .read_with(&o.vcx, |s, _| s.session().clone())
+            .unwrap(),
+        o.project,
+    );
+    pump_until(&mut o.vcx, "the skills it may use are known", |vcx| {
+        vcx.read(|cx| session.read(cx).shelf_holds(project, "design"))
+    });
+    o.follow(tabs::Open::Skill(name.clone()));
+    let read = |o: &mut Open| {
+        let view = o.view::<DetailView>();
+        pump_until(&mut o.vcx, "the detail is read", |vcx| {
+            vcx.read(|cx| view.read(cx).is_read()) && bounds(vcx, "detail-title").is_some()
+        });
+        view
+    };
+    let view = read(&mut o);
+    let subject = o.vcx.read(|cx| view.read(cx).subject().clone());
+    assert_eq!(subject, Subject::Skill(name));
+
+    click(&mut o.vcx, "detail-link-1");
+    let commit = GitPlace::Commit(written.commit);
+    assert_eq!(o.item(), Some(Item::Git(commit)));
+    pump_until(&mut o.vcx, "the skill's commit is drawn", |vcx| {
+        bounds(vcx, "git-summary").is_some()
+    });
+
+    let (_, task) = product(&o);
+    let events = o
+        .run
+        .rt
+        .block_on(o.client.read_events_before(o.project, None, 500))
+        .unwrap();
+    let opened = events
+        .iter()
+        .find(|e| {
+            matches!(&e.event, x100_core::event::ProjectEvent::TaskOpened { task: t, .. } if t.id == task)
+        })
+        .expect("the task was opened");
+    o.follow(tabs::Open::Event(opened.seq));
+    read(&mut o);
+    click(&mut o.vcx, "detail-link-1");
+    assert_eq!(o.item(), Some(Item::Task(task)));
+}
+
+#[test]
+fn an_authors_name_in_a_task_opens_that_agents_thread() {
+    use x100_client::roadmap::Who;
+    let mut o = settled();
+    let (_, task) = product(&o);
+    o.follow(tabs::Open::Task(task));
+    let thread = o.view::<ThreadView>();
+    let authors: Vec<_> = o.vcx.read(|cx| {
+        let entries = &thread.read(cx).shown().unwrap().entries;
+        entries
+            .iter()
+            .enumerate()
+            .filter_map(|(i, e)| match e.who {
+                Who::Agent { id, .. } => Some((leak(format!("author-{i}")), id)),
+                _ => None,
+            })
+            .collect()
+    });
+    let mut drawn = None;
+    pump_until(&mut o.vcx, "an agent's name is drawn", |vcx| {
+        drawn = authors
+            .iter()
+            .copied()
+            .find(|(name, _)| bounds(vcx, name).is_some());
+        drawn.is_some()
+    });
+    let (name, agent) = drawn.unwrap();
+    click(&mut o.vcx, name);
+    let run = o.state().latest_run(agent).unwrap().run.id;
+    assert_eq!(o.item(), Some(Item::Run(ThreadKey::run(agent, run))));
+}
+
+#[test]
 fn a_tasks_run_opens_in_its_own_tab_and_keeps_that_run_as_it_is_scrolled() {
     let mut o = settled();
     let p = o.state();
@@ -490,21 +629,20 @@ fn a_tasks_run_opens_in_its_own_tab_and_keeps_that_run_as_it_is_scrolled() {
     pump_until(&mut o.vcx, "the task's runs are listed", |vcx| {
         vcx.read(|cx| {
             let runs = thread.read(cx).runs();
-            runs.iter().any(|(k, _)| k.agent == project_lead)
+            runs.iter().any(|k| k.agent == project_lead)
         })
     });
     let key = o
         .vcx
         .read(|cx| thread.read(cx).runs())
         .into_iter()
-        .map(|(k, _)| k)
         .find(|k| k.agent == project_lead)
         .unwrap();
     let nth = o
         .vcx
         .read(|cx| thread.read(cx).runs())
         .iter()
-        .position(|(k, _)| *k == key)
+        .position(|k| *k == key)
         .unwrap();
     click(&mut o.vcx, leak(format!("task-run-{nth}")));
     pump_until(&mut o.vcx, "the project lead's thread is shown", |vcx| {

@@ -1,6 +1,7 @@
 use std::ops::Range;
 
 use x100_core::fold::ProjectState;
+use x100_core::git::CommitId;
 use x100_core::repo_file::CREDENTIAL_REFUSAL;
 use x100_proto::ReadFrom;
 
@@ -29,6 +30,9 @@ pub fn target(text: &str) -> Option<FileLink> {
     let text = text.strip_prefix("file://").unwrap_or(text);
     if text.is_empty() || SCHEMES.iter().any(|s| text.starts_with(s)) || text.contains("://") {
         return None;
+    }
+    if CommitId::may_be_short(text) {
+        return link(text, None, None);
     }
     if let Some((path, part)) = text.split_once('#') {
         let first = part.split('-').next().unwrap_or(part);
@@ -137,6 +141,10 @@ fn path_char(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '/' | '.' | '_' | '-' | '~' | '@' | '+' | ':' | '#')
 }
 
+pub fn names_commit(link: &FileLink) -> bool {
+    link.line.is_none() && link.heading.is_none() && CommitId::may_be_short(&link.path)
+}
+
 fn looks_like_path(path: &str) -> bool {
     let base = path.rsplit('/').next().unwrap_or(path);
     let named_file = base.rsplit_once('.').is_some_and(|(stem, ext)| {
@@ -175,7 +183,7 @@ pub fn bare(text: &str) -> Vec<(Range<usize>, FileLink)> {
                 .map_or(text.len(), |i| at + i);
             continue;
         }
-        if let Some(link) = target(word).filter(|l| looks_like_path(&l.path)) {
+        if let Some(link) = target(word).filter(|l| looks_like_path(&l.path) || names_commit(l)) {
             found.push((start..word_end, link));
         }
     }
@@ -339,5 +347,15 @@ mod tests {
                 ("Cargo.toml", link("Cargo.toml", None, None)),
             ]
         );
+    }
+
+    #[test]
+    fn a_commit_id_is_a_candidate_from_seven_digits_up_and_a_number_with_a_line_is_not() {
+        let text = "Landed as 148e1e8 and 1482138, not 148e1e or 148E1E8 or 148e1e8:3.";
+        let found: Vec<(&str, bool)> = bare(text)
+            .into_iter()
+            .map(|(r, l)| (&text[r], names_commit(&l)))
+            .collect();
+        assert_eq!(found, [("148e1e8", true), ("1482138", true)]);
     }
 }

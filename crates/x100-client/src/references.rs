@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, CommentId, EvidenceId, FileId, MessageId, RunId, TaskId};
 
@@ -44,6 +46,36 @@ pub fn next(text: &str) -> Option<(&str, &str, &str)> {
     None
 }
 
+pub fn events(text: &str) -> Vec<Range<usize>> {
+    let joins = |c: char| c.is_alphanumeric() || matches!(c, '_' | '/' | '-' | '#' | '&');
+    text.match_indices('#')
+        .filter_map(|(at, _)| {
+            let digits = text[at + 1..]
+                .find(|c: char| !c.is_ascii_digit())
+                .unwrap_or(text.len() - at - 1);
+            let end = at + 1 + digits;
+            let is_apart = !text[..at].chars().next_back().is_some_and(joins)
+                && !text[end..].chars().next().is_some_and(joins);
+            (digits > 0 && is_apart).then_some(at..end)
+        })
+        .collect()
+}
+
+pub fn hyphenated(text: &str) -> Vec<Range<usize>> {
+    let within = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '/');
+    let mut found = Vec::new();
+    let mut at = 0;
+    for word in text.split(|c| !within(c)) {
+        let range = at..at + word.len();
+        at = range.end + text[range.end..].chars().next().map_or(0, char::len_utf8);
+        let is_name = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+        if word.contains('-') && word.chars().all(is_name) {
+            found.push(range);
+        }
+    }
+    found
+}
+
 pub fn task_name(project: &ProjectState, task: TaskId) -> Option<String> {
     let t = project.task(task)?;
     let number = crate::roadmap::task_numbers(project).get(&task).copied()?;
@@ -52,4 +84,20 @@ pub fn task_name(project: &ProjectState, task: TaskId) -> Option<String> {
         crate::roadmap::task_code(number),
         t.task.title
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_event_number_stands_alone_and_a_skill_name_is_joined_by_hyphens() {
+        let text = "game-playtest, version 1. Prompted by #2727 and #4391. \
+                    Not a/b.md#12, &#39; or #12a; nor read/only-here, Well-known or é-b.";
+        let of = |found: Vec<Range<usize>>| -> Vec<&str> {
+            found.into_iter().map(|r| &text[r]).collect()
+        };
+        assert_eq!(of(events(text)), ["#2727", "#4391"]);
+        assert_eq!(of(hyphenated(text)), ["game-playtest"]);
+    }
 }

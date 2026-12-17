@@ -8,7 +8,6 @@ use x100_client::capacity::CapacityView;
 use x100_core::fold::DaemonPart;
 use x100_core::fold::{AgentGroup, BudgetView, CacheSummary, ProjectPart, ProjectState};
 use x100_core::id::{AgentId, ProjectId};
-use x100_core::money::Usage;
 use x100_proto::MachineRoom;
 
 use crate::chat::icons;
@@ -126,10 +125,6 @@ impl BudgetTab {
             cx.notify();
         }
     }
-}
-
-fn total(usage: &Usage) -> u64 {
-    usage.all_input().saturating_add(usage.output)
 }
 
 fn share(tokens: u64, of: u64) -> u8 {
@@ -492,7 +487,7 @@ impl Render for BudgetTab {
         let open = self.open.clone();
         let v = &m.view;
         let u = &v.usage;
-        let tokens = total(u);
+        let tokens = u.total();
         let input = Row::new(
             "input",
             "Input",
@@ -514,14 +509,18 @@ impl Render for BudgetTab {
                 .child(select::text(format!("{} tokens", words::tokens(tokens)))),
         )
         .child(input.render(&open, cx))
-        .child(line("Output".into(), share(u.output, tokens), words::tokens(u.output)))
+        .child(line(
+            "Output".into(),
+            share(u.output, tokens),
+            words::tokens(u.output),
+        ))
         .when(v.project.stopped, |d| {
             d.child(
                 div()
                     .text_size(px(theme::SMALL))
                     .text_color(theme::error())
                     .child(select::text(
-                        "To resume work, open Budget in the x100 terminal and press b to raise the project limit.",
+                        "The project has reached its usage limit. Raise it from the card in chat.",
                     )),
             )
         })
@@ -529,9 +528,13 @@ impl Render for BudgetTab {
         .child(capacity(&m.capacity, &open, cx))
         .child(section("Tokens by agent"))
         .children(m.agents.iter().map(|(id, name)| {
-            let used = v.agents.get(id).map_or(0, |s| total(&s.usage));
+            let used = v.agents.get(id).map_or(0, |s| s.usage.total());
             line(
-                if *id == m.lead { "Project agent".into() } else { name.clone() },
+                if *id == m.lead {
+                    "Project agent".into()
+                } else {
+                    name.clone()
+                },
                 share(used, tokens),
                 words::tokens(used),
             )
@@ -542,6 +545,7 @@ impl Render for BudgetTab {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use x100_core::money::Usage;
 
     #[test]
     fn input_and_output_include_each_cached_token_once() {
@@ -552,9 +556,9 @@ mod tests {
             cache_write_long: 7,
             output: 30,
         };
-        assert_eq!(total(&usage), 100);
-        assert_eq!(share(usage.all_input(), total(&usage)), 70);
-        assert_eq!(share(usage.output, total(&usage)), 30);
+        assert_eq!(usage.total(), 100);
+        assert_eq!(share(usage.all_input(), usage.total()), 70);
+        assert_eq!(share(usage.output, usage.total()), 30);
         assert_eq!(share(0, 0), 0);
     }
 }

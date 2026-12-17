@@ -355,32 +355,6 @@ pub fn parse_effort_range(text: &str) -> Option<EffortRange> {
     }
 }
 
-pub fn parse_money(text: &str) -> Option<Money> {
-    let text = text.trim().trim_start_matches('$').replace(',', "");
-    let (whole, fraction) = text.split_once('.').unwrap_or((&text, ""));
-    if whole.is_empty() && fraction.is_empty() || fraction.len() > 6 {
-        return None;
-    }
-    let digits = |s: &str| s.chars().all(|c| c.is_ascii_digit());
-    if !digits(whole) || !digits(fraction) {
-        return None;
-    }
-    let dollars: u64 = if whole.is_empty() {
-        0
-    } else {
-        whole.parse().ok()?
-    };
-    let micros: u64 = if fraction.is_empty() {
-        0
-    } else {
-        format!("{fraction:0<6}").parse().ok()?
-    };
-    dollars
-        .checked_mul(1_000_000)?
-        .checked_add(micros)
-        .map(Money::from_micros)
-}
-
 pub fn tokens(n: u64) -> String {
     match n {
         0..1_000 => n.to_string(),
@@ -590,13 +564,17 @@ pub fn reflect_every(e: x100_core::signal::ReflectEvery) -> &'static str {
     }
 }
 
-pub fn signal(s: &x100_core::signal::Signal) -> String {
+pub fn strength(s: x100_core::signal::Strength) -> &'static str {
     use x100_core::signal::Strength;
-    let strength = match s.strength {
+    match s {
         Strength::Weak => "weak",
         Strength::Medium => "medium",
         Strength::Strong => "strong",
-    };
+    }
+}
+
+pub fn signal(s: &x100_core::signal::Signal) -> String {
+    let strength = strength(s.strength);
     let mut line = format!("#{} {}, {strength}", s.seq.0, s.kind.words());
     if !s.words.is_empty() {
         line.push_str(": ");
@@ -861,14 +839,7 @@ mod tests {
     }
 
     #[test]
-    fn typed_amounts_and_moments() {
-        assert_eq!(parse_money("$12.50"), Some(Money::from_micros(12_500_000)));
-        assert_eq!(parse_money("50"), Some(Money::from_dollars(50)));
-        assert_eq!(parse_money("0.000001"), Some(Money::from_micros(1)));
-        assert_eq!(parse_money("1,000"), Some(Money::from_dollars(1000)));
-        assert_eq!(parse_money(""), None);
-        assert_eq!(parse_money("ten"), None);
-        assert_eq!(parse_money("1.2.3"), None);
+    fn moments_are_day_and_time() {
         assert_eq!(
             moment(Timestamp::from_millis(1_794_387_603_000)),
             "11 Nov 09:00:03"

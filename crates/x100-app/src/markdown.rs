@@ -7,6 +7,7 @@ use gpui::{
     StrikethroughStyle, UnderlineStyle, Window, div, prelude::*,
 };
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use x100_core::event::Seq;
 use x100_core::id::{AgentId, CommentId, EvidenceId, FileId, MessageId, RunId, TaskId};
 
 use x100_client::file_links::{self, FileLink};
@@ -31,16 +32,22 @@ pub enum Ref {
     Evidence(EvidenceId),
     Run(RunId),
     Path(u32),
+    Commit(u32),
+    Skill(u32),
+    Event(Seq),
 }
 
 impl Ref {
-    fn icon(self) -> &'static str {
+    fn icon(self) -> Option<&'static str> {
         use crate::chat::icons;
-        match self {
+        Some(match self {
             Self::Preview => icons::PREVIEW,
             Self::Agent(_) => icons::AGENT,
             Self::File(_) => icons::FILE,
             Self::Path(_) => icons::SOURCE,
+            Self::Commit(_) => r#"<circle cx="12" cy="12" r="4"/><path d="M5 12h3m8 0h3"/>"#,
+            Self::Skill(_) => r#"<path d="M5 4h11l3 3v13H5zM9 10h6m-6 4h6"/>"#,
+            Self::Event(_) => return None,
             Self::Task(_) => {
                 r#"<rect x="3" y="3" width="18" height="18" rx="4"/><path d="m7 12 3 3 7-7"/>"#
             }
@@ -54,12 +61,15 @@ impl Ref {
                 r#"<path d="M2 9q0-3 3-3h2l2-3h6l2 3h2q3 0 3 3v9q0 2-2 2H4q-2 0-2-2z"/><circle cx="12" cy="13" r="4"/>"#
             }
             Self::Run(_) => r#"<circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4z"/>"#,
-        }
+        })
     }
 
     pub fn of(token: &str) -> Option<Ref> {
         if token == x100_client::references::PREVIEW {
             return Some(Ref::Preview);
+        }
+        if let Some(digits) = token.strip_prefix('#') {
+            return Some(Ref::Event(Seq(digits.parse().ok()?)));
         }
         let prefix = token.get(..3)?;
         Some(if prefix == TaskId::PREFIX {
@@ -92,6 +102,8 @@ pub struct Named {
 pub type OnRef = Rc<dyn Fn(Ref, &mut Window, &mut App)>;
 
 pub type FindFile<'a> = &'a dyn Fn(&FileLink) -> Option<Ref>;
+
+pub type FindSkill<'a> = &'a dyn Fn(&str) -> Option<Ref>;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Link {
@@ -133,6 +145,7 @@ enum Open {
 struct Builder<'a> {
     name: Option<&'a dyn Fn(Ref) -> Option<Named>>,
     file: Option<FindFile<'a>>,
+    skill: Option<FindSkill<'a>>,
     blocks: Vec<Block>,
     cur: Inline,
     open: Vec<Open>,
@@ -221,6 +234,25 @@ impl Builder<'_> {
         let mut done = 0;
         for (range, link) in file_links::bare(text) {
             let Some(found) = file(&link) else { continue };
+            self.skills(&text[done..range.start]);
+            let s = self.cur.text.len();
+            self.cur.text.push_str(&text[range.clone()]);
+            self.link(s, Link::Ref(found), None);
+            done = range.end;
+        }
+        self.skills(&text[done..]);
+    }
+
+    fn skills(&mut self, text: &str) {
+        let Some(skill) = self.skill else {
+            self.cur.text.push_str(text);
+            return;
+        };
+        let mut done = 0;
+        for range in x100_client::references::hyphenated(text) {
+            let Some(found) = skill(&text[range.clone()]) else {
+                continue;
+            };
             self.cur.text.push_str(&text[done..range.start]);
             let s = self.cur.text.len();
             self.cur.text.push_str(&text[range.clone()]);
@@ -228,6 +260,41 @@ impl Builder<'_> {
             done = range.end;
         }
         self.cur.text.push_str(&text[done..]);
+    }
+
+    fn events(&mut self, text: &str) {
+        let mut done = 0;
+        for range in x100_client::references::events(text) {
+            let Some((found, named)) = self.named(&text[range.clone()]) else {
+                continue;
+            };
+            self.plain(&text[done..range.start]);
+            self.name_it(found, &named);
+            done = range.end;
+        }
+        self.plain(&text[done..]);
+    }
+
+    fn name_it(&mut self, found: Ref, named: &Named) {
+        let s = self.cur.text.len();
+        self.cur.text.push_str(&named.name);
+        let end = self.cur.text.len();
+        if named.link {
+            self.cur.links.push((s..end, Link::Ref(found)));
+        }
+        self.cur.highlights.push((
+            s..end,
+            HighlightStyle {
+                color: Some(named.color),
+                font_weight: Some(FontWeight::MEDIUM),
+                underline: named.link.then(|| UnderlineStyle {
+                    thickness: px(1.),
+                    color: Some(named.color.opacity(0.45)),
+                    wavy: false,
+                }),
+                ..Default::default()
+            },
+        ));
     }
 
     fn link(&mut self, s: usize, to: Link, style: Option<HighlightStyle>) {
@@ -274,34 +341,14 @@ impl Builder<'_> {
         }
         let mut rest = text;
         while let Some((before, token, after)) = x100_client::references::next(rest) {
-            self.plain(before);
+            self.events(before);
             match self.named(token) {
-                Some((found, named)) => {
-                    let s = self.cur.text.len();
-                    self.cur.text.push_str(&named.name);
-                    let end = self.cur.text.len();
-                    if named.link {
-                        self.cur.links.push((s..end, Link::Ref(found)));
-                    }
-                    self.cur.highlights.push((
-                        s..end,
-                        HighlightStyle {
-                            color: Some(named.color),
-                            font_weight: Some(FontWeight::MEDIUM),
-                            underline: named.link.then(|| UnderlineStyle {
-                                thickness: px(1.),
-                                color: Some(named.color.opacity(0.45)),
-                                wavy: false,
-                            }),
-                            ..Default::default()
-                        },
-                    ));
-                }
+                Some((found, named)) => self.name_it(found, &named),
                 None => self.cur.text.push_str(token),
             }
             rest = after;
         }
-        self.plain(rest);
+        self.events(rest);
     }
 
     fn event(&mut self, event: Event) {
@@ -402,9 +449,11 @@ impl Builder<'_> {
                 };
                 let is_address = file_links::addresses(&t).first() == Some(&(0..t.len()));
                 let path = file_links::target(&t).filter(|l| !l.path.is_empty());
+                let skill = self.skill.and_then(|skill| skill(&t));
                 let found = match path {
                     _ if self.is_in_link() => None,
                     _ if is_address => Some(Link::Url(t.to_string())),
+                    _ if skill.is_some() => skill.map(Link::Ref),
                     Some(path) => self.file.and_then(|file| file(&path)).map(Link::Ref),
                     None => None,
                 };
@@ -424,29 +473,32 @@ impl Builder<'_> {
 
 impl Markdown {
     pub fn parse(source: &str) -> Self {
-        Self::build(source, None, None)
+        Self::build(source, None, None, None)
     }
 
     pub fn parse_naming(source: &str, name: &dyn Fn(Ref) -> Option<Named>) -> Self {
-        Self::build(source, Some(name), None)
+        Self::build(source, Some(name), None, None)
     }
 
     pub fn parse_linking(
         source: &str,
         name: &dyn Fn(Ref) -> Option<Named>,
         file: FindFile<'_>,
+        skill: FindSkill<'_>,
     ) -> Self {
-        Self::build(source, Some(name), Some(file))
+        Self::build(source, Some(name), Some(file), Some(skill))
     }
 
     fn build(
         source: &str,
         name: Option<&dyn Fn(Ref) -> Option<Named>>,
         file: Option<FindFile<'_>>,
+        skill: Option<FindSkill<'_>>,
     ) -> Self {
         let mut b = Builder {
             name,
             file,
+            skill,
             ..Default::default()
         };
         let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
@@ -720,7 +772,7 @@ fn decorated(body: &Inline) -> Decorated {
         .links
         .iter()
         .filter_map(|(span, link)| match link {
-            Link::Ref(r) => Some((span.start, r.icon())),
+            Link::Ref(r) => Some((span.start, r.icon()?)),
             Link::Url(_) => None,
         })
         .collect();

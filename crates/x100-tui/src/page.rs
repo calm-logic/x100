@@ -48,7 +48,6 @@ pub enum Target {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Setting {
     AskMeAbout,
-    Budget,
     RemoteRepo,
     Specs,
     Effort,

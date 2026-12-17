@@ -191,8 +191,8 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     });
     capture("tasks", &text);
     x.send("5");
-    let text = x.wait_for("the Budget tab", |s| {
-        s.contains("spent of this project's $100.00 budget")
+    let text = x.wait_for("the Usage tab", |s| {
+        s.contains("tokens") && s.contains("PROMPT CACHE")
     });
     capture("budget", &text);
     x.send("6");

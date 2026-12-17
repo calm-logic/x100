@@ -7,7 +7,7 @@ use x100_core::thread::ThreadKey;
 use crate::app::{App, Tab};
 use crate::page::Target;
 
-const LETTERS: [(Act, char); 9] = [
+const LETTERS: [(Act, char); 10] = [
     (Act::Approve, 'a'),
     (Act::Deny, 'd'),
     (Act::Cancel, 'x'),
@@ -17,6 +17,7 @@ const LETTERS: [(Act, char); 9] = [
     (Act::StartAgain, 's'),
     (Act::Resume, 'r'),
     (Act::RunAfterMerge, 'm'),
+    (Act::RaiseBudget, 'u'),
 ];
 
 fn letter(act: Act) -> Option<char> {
@@ -80,7 +81,6 @@ impl App {
         match goes(w).map(|(_, go)| go) {
             Some(Go::Review(task)) => self.open_review(task),
             Some(Go::Chat) => self.info("Write to the project lead below"),
-            Some(Go::Budget) => self.set_tab(Tab::Budget),
             Some(Go::Agent(agent)) => self.open_agent(agent),
             None => {}
         }

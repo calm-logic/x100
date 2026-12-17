@@ -118,6 +118,7 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::FindPaths(p) => out(paths::find(hub, p).await),
         Call::ListFolder(p) => out(folders::list(hub, p).await),
         Call::ReadHistory(p) => out(history::read(hub, p).await),
+        Call::FindCommits(p) => out(history::find(hub, p).await),
         Call::ReadCommit(p) => out(history::commit(hub, p).await),
         Call::RemoveFile(p) => out(files::remove(hub, p).await),
         Call::CancelJob(p) => out(agents::cancel_job(hub, p).await),

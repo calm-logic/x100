@@ -34,7 +34,7 @@ pub fn incompatible(n: &Names, why: &Incompatible) -> String {
             "the login at {} keeps its last slots for agents that delegate",
             login.0
         ),
-        Incompatible::Budget => "the project is at its budget".into(),
+        Incompatible::Budget => "the project is at its usage limit".into(),
         Incompatible::Allowance {
             account,
             window,

@@ -53,7 +53,7 @@ impl SignalKind {
             SignalKind::Steered => "steered by the builder",
             SignalKind::SteeringComment => "a steering comment from the builder",
             SignalKind::NoEvidence => "no evidence",
-            SignalKind::OverEffort => "cost over its effort",
+            SignalKind::OverEffort => "usage over its effort",
             SignalKind::HandedOff => "handed off after a crash",
             SignalKind::AcceptedFirstTime => "accepted first time",
         }

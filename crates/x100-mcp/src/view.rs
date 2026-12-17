@@ -895,7 +895,7 @@ pub fn settings(p: &ProjectState, d: &DaemonState) -> Option<String> {
     );
     let _ = writeln!(
         out,
-        "Budget: {}  change {{\"budget\": {}}} (micro-dollars)",
+        "Usage limit: {}  change {{\"budget\": {}}} (micro-dollars)",
         words::money(s.budget),
         json(&s.budget)
     );

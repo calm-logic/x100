@@ -242,7 +242,7 @@ pub(crate) fn no_room(
             let reason = reasons(daemon, &why);
             let text = if queued {
                 format!(
-                    "The next turn is queued: {reason}. It starts by itself when that clears. See Budget for timing."
+                    "The next turn is queued: {reason}. It starts by itself when that clears. See Usage for timing."
                 )
             } else {
                 format!("Waiting for a connection: {reason}.")
@@ -361,14 +361,10 @@ pub(crate) fn charged(
     let mut out = vec![(Actor::Daemon, ProjectEvent::Charged(billed.charge))];
     if billed.spends_budget {
         out.push((Actor::Daemon, ProjectEvent::BudgetSpent));
-        let total = state.project().map_or(Money::ZERO, |p| p.settings.budget);
         out.push(notice(
             clock,
-            format!(
-                "The project has reached its budget of {}. Nothing new starts until the budget \
-                 is raised.",
-                dollars(total)
-            ),
+            "The project has reached its usage limit. Nothing new starts until it is raised."
+                .into(),
         ));
     }
     out
@@ -605,7 +601,7 @@ fn reasons(daemon: &DaemonState, why: &[Incompatible]) -> String {
                  delegated and have no connection, so they can always review and merge",
                 login.0
             ),
-            Incompatible::Budget => "the project has reached its budget".into(),
+            Incompatible::Budget => "the project has reached its usage limit".into(),
             Incompatible::Allowance {
                 account,
                 window,
@@ -645,14 +641,6 @@ fn reasons(daemon: &DaemonState, why: &[Incompatible]) -> String {
         })
         .collect();
     words.join("; ")
-}
-
-fn dollars(m: Money) -> String {
-    format!(
-        "${}.{:02}",
-        m.micros() / 1_000_000,
-        m.micros() % 1_000_000 / 10_000
-    )
 }
 
 #[cfg(test)]

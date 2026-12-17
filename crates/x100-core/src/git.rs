@@ -7,6 +7,13 @@ use crate::time::Timestamp;
 pub struct CommitId(pub String);
 
 impl CommitId {
+    pub fn may_be_short(name: &str) -> bool {
+        (7..=64).contains(&name.len())
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    }
+
     pub fn is_full(&self) -> bool {
         matches!(self.0.len(), 40 | 64)
             && self

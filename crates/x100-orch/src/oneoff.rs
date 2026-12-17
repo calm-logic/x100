@@ -132,7 +132,7 @@ pub(crate) async fn call(
 fn budget_left(s: &ProjectState) -> Result<(), String> {
     let budget = s.budget().ok_or("the project has no budget")?;
     if budget.project.stopped {
-        return Err("the project's budget is spent, so it was not asked".into());
+        return Err("the project's usage limit is reached, so it was not asked".into());
     }
     Ok(())
 }

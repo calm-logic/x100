@@ -746,10 +746,31 @@ impl Session {
         from: x100_proto::FileFrom,
         link: &x100_client::file_links::FileLink,
     ) -> Option<crate::markdown::Ref> {
-        self.found
-            .borrow_mut()
+        let mut found = self.found.borrow_mut();
+        if x100_client::file_links::names_commit(link)
+            && let Some(commit) = found.commit_named(project, &link.path)
+        {
+            return Some(crate::markdown::Ref::Commit(commit));
+        }
+        found
             .link(project, from, link, false)
             .map(crate::markdown::Ref::Path)
+    }
+
+    pub fn skill_ref(&self, name: &str) -> crate::markdown::Ref {
+        crate::markdown::Ref::Skill(self.found.borrow_mut().skill_named(name))
+    }
+
+    pub fn shelf_holds(&self, project: ProjectId, name: &str) -> bool {
+        self.found.borrow_mut().shelf_holds(project, name)
+    }
+
+    pub fn skill_target(&self, id: u32) -> Option<x100_core::skill::SkillName> {
+        self.found.borrow().skill(id).cloned()
+    }
+
+    pub fn commit_target(&self, id: u32) -> Option<x100_core::git::CommitId> {
+        self.found.borrow().commit(id).cloned()
     }
 
     pub(crate) fn read_file_target(

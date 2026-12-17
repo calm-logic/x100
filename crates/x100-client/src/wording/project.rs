@@ -9,9 +9,7 @@ pub(super) fn setting(n: &Names, change: &SettingChange) -> String {
         SettingChange::AskMeAbout(level) => {
             format!("Changed Ask me about to {}", words::ask_me_about(*level))
         }
-        SettingChange::Budget(total) => {
-            format!("Set the project budget to {}", words::money(*total))
-        }
+        SettingChange::Budget(_) => "Changed the project's usage limit".into(),
         SettingChange::Effort(r) => format!(
             "Set the project's effort range to {} to {}",
             words::effort(r.min()),

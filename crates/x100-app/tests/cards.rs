@@ -6,7 +6,6 @@ use common::*;
 use gpui::{VisualTestContext, WindowHandle};
 use x100_app::agents::CardShown;
 use x100_app::shell::Shell;
-use x100_app::tabs::Tab;
 use x100_client::Client;
 use x100_core::control::StopTarget;
 use x100_core::fold::{Act, WaitingKind};
@@ -395,7 +394,7 @@ steps = [
 "#;
 
 #[test]
-fn the_budget_card_opens_usage_and_raising_the_limit_settles_the_card() {
+fn the_usage_limit_card_allows_as_much_again_in_one_press() {
     use x100_core::money::Money;
     use x100_core::project::SettingChange;
 
@@ -422,34 +421,15 @@ fn the_budget_card_opens_usage_and_raising_the_limit_settles_the_card() {
         .unwrap();
     let (window, mut vcx) = run.open(client.clone());
     let card = drawn_card(window, &mut vcx, id, "the budget card", |c| {
-        open(c, "Budget reached")
+        open(c, "Usage limit reached")
     });
     assert_eq!(card.acts, vec![Act::RaiseBudget]);
-    assert!(card.button(Act::RaiseBudget).ends_with("-view-usage"));
+    assert!(
+        card.button(Act::RaiseBudget)
+            .ends_with("-allow-as-much-again")
+    );
     assert!(!card.title.contains('$'));
-    let main = vcx.read(|cx| window.read(cx).unwrap().project(id).unwrap().main.clone());
-    assert_ne!(vcx.read(|cx| main.read(cx).open_tab()), Some(Tab::Budget));
-
     click(&mut vcx, leak(card.button(Act::RaiseBudget)));
-    pump_until(&mut vcx, "the Usage tab opens", |vcx| {
-        vcx.read(|cx| main.read(cx).open_tab()) == Some(Tab::Budget)
-    });
-    assert!(
-        bounds(&mut vcx, leak(card.button(Act::RaiseBudget))).is_some(),
-        "opening the budget settles nothing"
-    );
-    assert!(
-        cards(window, &mut vcx, id)
-            .iter()
-            .any(|c| open(c, "Budget reached"))
-    );
-
-    run.rt
-        .block_on(client.request(x100_proto::ChangeProjectSetting {
-            project: id,
-            change: SettingChange::Budget(Money::from_dollars(50)),
-        }))
-        .unwrap();
     let settled = drawn_card(window, &mut vcx, id, "the budget card is settled", |c| {
         c.key == card.key && c.settled.is_some()
     });
@@ -457,8 +437,20 @@ fn the_budget_card_opens_usage_and_raising_the_limit_settles_the_card() {
         settled
             .settled
             .as_deref()
-            .is_some_and(|s| s.starts_with("Budget raised by you · ")),
+            .is_some_and(|s| s.starts_with("Usage limit raised by you · ")),
         "{settled:?}"
+    );
+    let budget = client
+        .project(id)
+        .unwrap()
+        .project()
+        .unwrap()
+        .settings
+        .budget;
+    assert_eq!(
+        budget,
+        Money::from_dollars(3),
+        "what was used and the limit again"
     );
     assert!(bounds(&mut vcx, leak(card.button(Act::RaiseBudget))).is_none());
 }

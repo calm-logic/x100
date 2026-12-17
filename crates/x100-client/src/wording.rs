@@ -229,6 +229,23 @@ pub(crate) fn same_egress_rating(first: &Classification, next: &Classification) 
             && rule_reason(first).is_some_and(|rule| Some(rule) == rule_reason(next)))
 }
 
+pub fn full_text(event: &ProjectEvent) -> Option<&str> {
+    use x100_core::task::TaskEvent as T;
+    use x100_core::task::Verdict;
+    let said = match event {
+        ProjectEvent::MessageSent(m) => m.body.as_str(),
+        ProjectEvent::Commented(c) => c.body.as_str(),
+        ProjectEvent::Task { event, .. } => match event {
+            T::Reported(r) => r.summary.as_str(),
+            T::Reviewed(Verdict::SendBack { note, .. }) | T::Reopened { note } => note.as_str(),
+            T::MergeFailed { conflict, .. } => conflict.as_str(),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    (!said.trim().is_empty()).then_some(said)
+}
+
 pub fn line(e: &Envelope<ProjectEvent>, n: &Names) -> Line {
     let who = match e.by {
         Actor::Builder => "You".to_owned(),
@@ -391,14 +408,14 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
         },
         P::OneOffCalled(c) => one_off(n, c),
         P::Charged(c) => format!(
-            "Charged {} for {}",
-            words::money(c.cost),
+            "Used {} tokens for {}",
+            words::tokens(c.usage.total()),
             match c.source {
                 ChargeSource::Turn { agent, .. } => format!("a turn of {}", n.agent(agent)),
                 ChargeSource::OneOff { .. } => "a call to the decision model".to_owned(),
             }
         ),
-        P::BudgetSpent => "The project reached its budget".into(),
+        P::BudgetSpent => "The project reached its usage limit".into(),
         P::BuilderNotice { agent, .. } => format!("Builder notified {}", n.agent(*agent)),
         P::BuilderTaskEdited { task, .. } => format!("Builder edited {}", n.task(*task)),
         P::TaskOpened { task, opening } => {

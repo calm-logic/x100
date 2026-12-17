@@ -273,11 +273,47 @@ async fn history_pages_stay_on_the_head_they_began_at_and_take_no_other_name() {
     commit_files(&o.dir, &[("side.txt", "x\n")], "Not on main");
     let side = o.head();
     git(&o.dir, &["checkout", "-q", "main"]);
+    let tree = format!("{head}^{{tree}}");
+    let hidden = git(
+        &o.dir,
+        &["commit-tree", "-p", &head, "-m", "Set aside", &tree],
+    );
+    let hidden = hidden.trim().to_owned();
+    git(&o.dir, &["update-ref", "refs/stash", &hidden]);
     let other = create_project(&o.client, &o.env, "other").await;
     let other_dir = code_dir(&o.client, other).await;
     let foreign = git(&other_dir, &["rev-parse", "HEAD"]);
     let nowhere = "0".repeat(40);
-    for unknown in [side.as_str(), foreign.trim(), nowhere.as_str()] {
+    let names = vec![
+        side[..7].to_owned(),
+        head.clone(),
+        foreign.trim()[..7].to_owned(),
+        "0000000".into(),
+        hidden[..7].to_owned(),
+        "--all".into(),
+        "main".into(),
+    ];
+    let found = o
+        .client
+        .request(FindCommits {
+            project: o.project,
+            names,
+        })
+        .await
+        .unwrap()
+        .found;
+    let held = |id: &str| Some(CommitId(id.to_owned()));
+    assert_eq!(
+        found,
+        [held(&side), held(&head), None, None, None, None, None]
+    );
+    assert_eq!(
+        o.commit(&side, 0).await.unwrap().commit.subject,
+        "Not on main"
+    );
+    let (why, _) = code(o.history(Some(&side), 0).await);
+    assert_eq!(why, ErrorCode::NotFound);
+    for unknown in [foreign.trim(), nowhere.as_str(), hidden.as_str()] {
         let (why, _) = code(o.history(Some(unknown), 0).await);
         assert_eq!(why, ErrorCode::NotFound, "{unknown}");
         let (why, _) = code(o.commit(unknown, 0).await);

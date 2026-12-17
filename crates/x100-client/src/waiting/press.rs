@@ -2,15 +2,18 @@ use x100_core::action::Decision;
 use x100_core::control::StopTarget;
 use x100_core::fold::{Act, Stuck, Waiting, WaitingKind};
 use x100_core::id::{AgentId, ProjectId, TaskId};
+use x100_core::money::Money;
+use x100_core::project::SettingChange;
 use x100_proto::{ReportVerdict, ResumeProject, RunAfterMerge, StartWorkAgain};
 
 use crate::{Client, ClientError};
+
+const LEAST_RAISE: Money = Money::from_dollars(1);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Go {
     Review(TaskId),
     Chat,
-    Budget,
     Agent(Option<AgentId>),
 }
 
@@ -20,7 +23,6 @@ pub fn go(w: &Waiting, act: Act) -> Option<Go> {
             Some(Go::Review(*task))
         }
         (Act::Answer, _) => Some(Go::Chat),
-        (Act::RaiseBudget, _) => Some(Go::Budget),
         (Act::LookAtAgent, _) => Some(Go::Agent(w.agent())),
         _ => None,
     }
@@ -83,6 +85,15 @@ pub async fn press(
                 "The after-merge command runs on main at {}",
                 &running.commit.0[..running.commit.0.len().min(10)]
             ))
+        }
+        (Act::RaiseBudget, WaitingKind::Budget { spent, limit }) => {
+            client
+                .change_setting(
+                    project,
+                    SettingChange::Budget(*spent + (*limit).max(LEAST_RAISE)),
+                )
+                .await?;
+            Ok("Usage limit raised".into())
         }
         (Act::Resume, _) => {
             client.request(ResumeProject { project }).await?;

@@ -17,7 +17,7 @@ pub mod program;
 #[path = "../../../x100d/tests/common/commit.rs"]
 mod commit;
 #[allow(unused_imports)]
-pub use commit::{FERNLEAF_SPEC, code_dir, commit_files, seed_request};
+pub use commit::{FERNLEAF_SPEC, code_dir, commit_files, git, seed_request};
 #[path = "../../../x100d/tests/common/dump.rs"]
 mod dump;
 #[allow(unused_imports)]

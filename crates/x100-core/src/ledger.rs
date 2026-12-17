@@ -27,7 +27,7 @@ pub enum ChargeSource {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, thiserror::Error)]
-#[error("the project has reached its budget")]
+#[error("the project has reached its usage limit")]
 pub struct BudgetSpent;
 
 pub fn admits(budget: Money, spent: Money) -> Result<(), BudgetSpent> {

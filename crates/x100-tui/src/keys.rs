@@ -233,9 +233,8 @@ impl App {
                     Tab::Agents => self.key_agents(key),
                     Tab::Specs => self.key_specs(key),
                     Tab::Tasks => self.key_tasks(key),
-                    Tab::Budget => self.key_budget(key),
                     Tab::Settings => self.key_settings(key),
-                    Tab::Chat | Tab::Log | Tab::Preview => {}
+                    Tab::Chat | Tab::Budget | Tab::Log | Tab::Preview => {}
                 }
             }
         }
@@ -607,12 +606,6 @@ impl App {
             .map(|t| t.reaches)
             .unwrap_or_default();
         self.ask(&format!("Comment, for {reaches}"), Then::Comment(on));
-    }
-
-    fn key_budget(&mut self, key: KeyEvent) {
-        if key.code == KeyCode::Char('b') {
-            self.ask("Project budget in dollars", Then::ProjectBudget);
-        }
     }
 
     fn key_agents(&mut self, key: KeyEvent) {

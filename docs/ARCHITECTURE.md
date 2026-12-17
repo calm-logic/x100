@@ -1153,7 +1153,7 @@ did not create](#a-repository-x100-did-not-create), Disk). And a connection whos
 per-worker quota is told to clean up before it is stopped: built as [Build output](#a-repository-x100-did-not-create),
 measured after each turn, a note in the turn input past a cap, and a removal from idle agents when the disk runs low.
 
-**What the builder sees.** The desktop Usage tab and terminal Budget tab show each account the
+**What the builder sees.** The Usage tab shows each account the
 project can run on with its windows (how full, when each resets, what it said when a turn stopped on it, in red
 past where new work stops), the queued agents in the order they will start with their task, why, and when they are
 expected to start, and the machine's memory and disk against the floors with its live connections against its cap.
@@ -1226,7 +1226,7 @@ Room comes from `machines.room`, which the tab asks for every five seconds while
   and a waiting one wrote its progress note when it called `wait`.
 - **Observability.** `BudgetView` derives project-wide and per-group (the project lead and other agents) prompt cache hit
   ratios (`cache_read / all_input`), warm-reused turns vs total turns, and cold vs resumed lease starts directly
-  from the event log, shown in desktop Usage and terminal Budget and in `x100-bench` reports.
+  from the event log, shown in Usage and in `x100-bench` reports.
 
 These thresholds are settings with defaults, measured and tuned in M17. They are daemon settings, the same for
 every project, along with `compact_at_context`, the stall timeout, the default wait deadline, the minimum repeat,
@@ -2116,8 +2116,16 @@ shared thread for evidence recordings, or the file's own thread for non-evidence
   returns 50 commits and the head they were read from. Later pages send that head back, so main moving does not
   shift them. `git.commit { project, commit, page }` returns one commit, its message and a page of its diff against
   its first parent, or against the empty tree for a first commit. A commit is accepted only as a full lowercase
-  object id that names a commit `HEAD` reaches. A branch, tag, short id or expression is `Rejected` before git
-  sees it. A commit main does not reach, such as an agent's unmerged work or another project's, is `NotFound`.
+  object id. A branch, tag, short id or expression is `Rejected` before git sees it. `git.history` starts only at
+  a commit `HEAD` reaches. `git.commit` reads any commit reached by a branch or an x100 ref (`refs/heads/`,
+  `refs/x100/`) of the project's repository, its skills repository or the skills library, because agents name
+  those in their comments. A stash, a tag or a remote's branch alone does not count. Another project's commit is `NotFound`.
+  `git.find_commits { project, names }` turns the short ids a text names into full ones. `file_links::bare`
+  offers 7 to 64 lowercase hex digits, `Found` asks for up to 200 at once, and only an id the daemon knows becomes
+  a link (`Ref::Commit`), which opens the Git tab on that commit. An id it does not know is looked up as a file.
+- **Skills and events in text (`x100-app/src/refs.rs`, `detail.rs`).** `Ref::Skill` links a name the project's
+  history, its agents or `skills.list` knows, the list read once per project. `Ref::Event` links a number in the
+  log. Both open `DetailView`, which reads `skills.read` or one event.
 - **No writes.** These reads take `HEAD` from `Git::head` and never call `sync_in`, so they import no sandbox's
   commits and move no refs, the private ones included.
 - **Limits.** `Git::diff_page` serves this and `merges.diff`. A page holds up to 3,000 changed lines and 2 MiB of
@@ -2638,7 +2646,7 @@ holds for each project's questions.
 | Merge to review | A held action whose request is a merge, held as the project's review setting says (R7). | It is approved or sent back. | Review, Approve, Send back |
 | Check could not run | A merge into main whose check command could not run or ran past its limit (R7). | The check runs again, the merge is sent back, or it is made again on a main that moved. | Review, Check again, Send back |
 | Question | The project lead's message to the builder that asks a written question and calls for a reply, or a message with an explicit structured question when question cards are available. Each is its own item, however many are open. | The builder answers it with a message in reply to it. Which one a message with no id answers is in [Decision cards](#decision-cards-prd-94); a new thread answers none. | Answer |
-| Budget reached | The project's budget stops turns. | The builder raises it past what was spent. | Raise the budget |
+| Usage limit reached | The project's budget stops turns. | The builder raises it past what was used. | Allow as much again |
 | Stuck: no room | An agent waits for room and only a setting clears the wait: nothing it may run on is allowed, or nothing runs in its effort range (`RoomWait::Setting`). | Room is found, or the wait's reasons come to something that clears by itself or is an item of its own. | Look at the agent |
 | Stuck: waited too long | An agent that still waits for room after its wait's deadline fired, or after the watchdog told the agent of its parent run of the wait. Nothing is given up: its tasks stay in progress with it (the owner's rule of 2026-12-01, infrastructure never fails a task). Not listed while it is listed as "no room". | Room is found and its wait ends. | Look at the agent |
 | Stuck: connections failed | An agent whose connections failed three times running, so the daemon holds it, with what reached it still unread and nothing new since (word of its own turn failing is not new). It names the count, the task the last lease was on, the last failure in the daemon's own words, and when the daemon tries it again. Its task stays with it. Not listed while a connection of its tries again. | A turn of its ends, or anything new reaches it, which has it try again. | Look at the agent |
@@ -2650,8 +2658,9 @@ holds for each project's questions.
 | Harness | A harness a project allows is blocked and needs the builder: no login, its program gone, or a key refused for longer than the daemon's tries last (`KEY_REFUSED_LIMIT`, a quarter of an hour). The daemon's, listed once and in no one project. Its words say what to do outside x100, such as signing in again with `/login` in Claude Code. | A try of the daemon's works (a turn on the harness completes), the builder gives a credential (for a refused key), the daemon finds the harness again, or no project allows it. | Nothing: the daemon tries it by itself |
 
 The project's budget is the builder's alone (owner's plan of record, 2026-12-05, section 18.1 point 1; a lead's budget, which the
-project lead could set as well as the builder, decided 2026-11-11, is gone with lead budgets). The desktop card opens Usage, which gives the terminal steps for raising the limit. The terminal
-shows the amount spent and the limit in Budget.
+project lead could set as well as the builder, decided 2026-11-11, is gone with lead budgets). Both clients show tokens and no dollar amount. The card's
+button, Allow as much again, sets the budget to what was spent plus the old limit (`waiting::press`). The MCP's
+`change_setting` takes an exact amount.
 
 Three things are kept by the fold for the list and derived from stored events: which of the builder's messages
 the project lead was reminded of, and two times: since when the budget has stopped
@@ -2709,8 +2718,8 @@ need's, and its id is `need:<n>`, numbered in the order the cards were written.
   older than every row read is drawn first. The app shows the lead chat, not its
   first-run screen, once a project has an open card, though the builder has not written yet. Cards are not
   searchable yet: their stored search text is empty.
-  A button does what the old list did (`x100_client::waiting::press`): Review, Look at the agent and Raise the
-  budget open the place (`waiting::go`); the others call the method that settles the need. The terminal
+  A button does what the old list did (`x100_client::waiting::press`): Review and Look at the agent
+  open the place (`waiting::go`); the others call the method that settles the need. The terminal
   interface reaches them from the card's row, Enter for the first that opens a place and Alt with a letter for
   the rest (**proposed (K6c)**). `needs.open` (`OpenNeeds`) returns a project's open cards, for the MCP's
   `inbox` and `x100 waiting`.
@@ -2728,7 +2737,7 @@ need's, and its id is `need:<n>`, numbered in the order the cards were written.
 **A wait for room needs the builder only when nothing would clear it by itself** (proposed R8, round 2). The
 router gives one reason per candidate, so a harness the builder disallowed, an ordinary setting, puts
 `NothingAllowed` in every wait. Whether a wait needs anyone is a question about all its reasons together, asked
-in one place, `RoomWait::of` in `x100-core`, which the orchestrator (who is told, and the deadline), the Budget
+in one place, `RoomWait::of` in `x100-core`, which the orchestrator (who is told, and the deadline), the Usage
 tab's queue and this list all go by:
 
 | The reasons hold | It comes to | Listed |
@@ -4853,7 +4862,7 @@ written as paths here. The first four belong to the daemon, the rest to one proj
 | `/actions/` | Everything agents asked to do, with kind, risk and decision. Held ones take Approve or Deny. |
 | `/specs/` | The Markdown files under the project's `spec_dir` at main's head, read through git: each file's headings and the tasks linking each (`specs.list`), and one file's text (`specs.read`). |
 | `/files/` | Files the project holds outside the code, chat attachments included, and evidence: a recording that names the task it shows. Each has a thread of comments. |
-| `/ledger/` | Every charge: lease, agent, lead, tokens, cost. It supplies desktop Usage and terminal Budget. |
+| `/ledger/` | Every charge: lease, agent, lead, tokens, cost. It supplies Usage. |
 | `/skills/` | The machine-wide library and the project's overrides, with revisions. Read-only in the agent's view. |
 
 Agents reach the same resources through their tools, as the table in
@@ -5095,7 +5104,7 @@ Neither interface holds logic of its own beyond drawing and input.
   and `LogLines::raw_iter` exposes every row for audit. `x100 log` folds the history it reads at once; with
   `-f` it folds within each read, since a printed line cannot change. `x100 log --raw` prints every event, one
   line each, none folded or hidden, for audit.
-- Tabs: Chat, Agents, Specs, Tasks, Budget, Log, Preview, Settings (plus Infra when linked). Any run opens from the
+- Tabs: Chat, Agents, Specs, Tasks, Usage, Log, Preview, Settings (plus Infra when linked). Any run opens from the
   tree, with its thread, and its agent's waits and jobs under `w`. A terminal connection's screen is drawn through
   `vt100`, without its program's input box. A secret is typed masked and never drawn.
 - The last project and tab are kept in `x100-tui.state` beside the daemon's socket, and on Windows in

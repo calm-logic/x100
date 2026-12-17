@@ -61,6 +61,7 @@ fn file_paths_that_resolve_become_links_with_their_line_and_others_stay_text() {
          [a drive](C:/x.exe) and [a file](file:///C:/x.exe) are none.",
         &|_| None,
         &file,
+        &|_| None,
     );
     let Block::Paragraph(p) = &md.blocks()[0] else {
         panic!("a paragraph")
@@ -159,7 +160,7 @@ fn every_kind_of_id_a_comment_names_is_put_by_name_as_a_link() {
             Ref::File(_) => "sketch.png",
             Ref::Evidence(_) => "Screenshot evidence",
             Ref::Run(_) => "Build the waitlist",
-            Ref::Path(_) => return None,
+            Ref::Path(_) | Ref::Commit(_) | Ref::Skill(_) | Ref::Event(_) => return None,
         };
         Some(Named {
             name: name.into(),
@@ -304,6 +305,7 @@ fn only_a_link_has_a_colour_and_code_is_the_texts_own_on_a_raised_ground() {
         "Run `cargo test` in **the crate**, see `src/main.rs` and [x100](https://x100.dev).",
         &|_| None,
         &file,
+        &|_| None,
     );
     let p = one_paragraph(&md);
     let (link, ground) = (theme::link().into(), theme::raised().into());
@@ -340,5 +342,46 @@ fn preview_links_match_only_the_whole_token_and_leave_urls_alone() {
     assert_eq!(
         line.links[2].1,
         Link::Url("https://example.test/xlk_preview".into())
+    );
+}
+
+#[test]
+fn a_skill_an_event_and_a_commit_in_one_message_are_links_and_like_words_are_not() {
+    let commit = |link: &FileLink| (link.path == "fb30d7e").then_some(Ref::Commit(1));
+    let skill = |name: &str| {
+        ["game-playtest", "design"]
+            .contains(&name)
+            .then_some(Ref::Skill(0))
+    };
+    let event = |r: Ref| match r {
+        Ref::Event(seq) if seq.0 != 7 => Some(Named {
+            name: format!("#{}", seq.0),
+            color: theme::link().into(),
+            link: true,
+        }),
+        _ => None,
+    };
+    let md = Markdown::parse_linking(
+        "Added the project skill game-playtest, version 1, commit fb30d7e. A design for \
+         read-only use. Prompted by #2727 and **#4391**, not #7. Also `design`.",
+        &event,
+        &commit,
+        &skill,
+    );
+    let p = one_paragraph(&md);
+    let links: Vec<_> = p
+        .links
+        .iter()
+        .map(|(range, link)| (&p.text[range.clone()], link.clone()))
+        .collect();
+    assert_eq!(
+        links,
+        [
+            ("game-playtest", Link::Ref(Ref::Skill(0))),
+            ("fb30d7e", Link::Ref(Ref::Commit(1))),
+            ("#2727", Link::Ref(Ref::Event(Seq(2727)))),
+            ("#4391", Link::Ref(Ref::Event(Seq(4391)))),
+            ("design", Link::Ref(Ref::Skill(0))),
+        ]
     );
 }

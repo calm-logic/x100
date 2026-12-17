@@ -661,7 +661,7 @@ fn notice(key: &str) -> Shown {
             from: FileFrom::Main,
             by: By::X100,
             at: at(5),
-            text: "The project has reached its budget.".into(),
+            text: "The project has reached its usage limit.".into(),
             files: vec![],
             question: None,
             answered: None,

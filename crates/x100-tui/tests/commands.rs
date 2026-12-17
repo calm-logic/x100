@@ -135,7 +135,7 @@ fn a_pipeline_makes_a_project_talks_to_its_lead_and_reads_the_log() {
             "-f",
             "--housekeeping",
             "--until",
-            "Charged",
+            "tokens for a turn",
             "--timeout",
             "30",
         ],

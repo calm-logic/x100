@@ -147,7 +147,7 @@ pub fn label(w: &Waiting) -> &'static str {
         WaitingKind::Merge { .. } => "Merge to review",
         WaitingKind::Check { .. } => "Check could not run",
         WaitingKind::Question { .. } => "Question",
-        WaitingKind::Budget { .. } => "Budget reached",
+        WaitingKind::Budget { .. } => "Usage limit reached",
         WaitingKind::Stuck { .. } => "Stuck",
         WaitingKind::Stopped { .. } => "Stopped",
         WaitingKind::Paused => "Paused",
@@ -195,11 +195,9 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
                 .message(*message)
                 .map_or_else(String::new, |m| wording::snippet(&m.message.body))
         ),
-        WaitingKind::Budget { spent, limit } => format!(
-            "The project has spent {} of its {} budget",
-            words::money(*spent),
-            words::money(*limit)
-        ),
+        WaitingKind::Budget { .. } => {
+            "New work waits until you raise the project's usage limit".into()
+        }
         WaitingKind::Stuck { agent, why } => match why {
             Stuck::NoRoom(reasons) => {
                 let why: Vec<String> = reasons
@@ -392,7 +390,7 @@ pub fn act(a: Act) -> &'static str {
         Act::SendBack => "Send back",
         Act::CheckAgain => "Check again",
         Act::Answer => "Answer",
-        Act::RaiseBudget => "Raise the budget",
+        Act::RaiseBudget => "Allow as much again",
         Act::LookAtAgent => "Look at the agent",
         Act::StartAgain => "Start again",
         Act::Resume => "Resume",
@@ -426,7 +424,7 @@ pub fn settled(project: &ProjectState, daemon: &DaemonState, s: &Settled) -> Str
         How::StartedAgain => "Started again",
         How::Resumed => "Resumed",
         How::RanAgain => "Run again",
-        How::BudgetRaised => "Budget raised",
+        How::BudgetRaised => "Usage limit raised",
         How::Answered => "Answered",
         How::Cleared => "Cleared",
     };

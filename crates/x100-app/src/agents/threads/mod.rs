@@ -16,9 +16,11 @@ mod draw;
 mod fork;
 mod notices;
 mod read_files;
+mod run_card;
 pub(crate) mod subagents;
 
 pub use card::CardShown;
+pub(crate) use run_card::RunCard;
 
 use super::raw::{self, Raw, RawShown, RawState};
 use crate::markdown::Markdown;

@@ -3,6 +3,7 @@ use std::time::Duration;
 use x100_core::git::{CommitId, CommitSummary, MESSAGE_CHARS, SUBJECT_CHARS};
 use x100_core::time::Timestamp;
 
+use super::private::piped;
 use super::{Git, name_ok, out, run, run_raw};
 use crate::Result;
 
@@ -88,6 +89,54 @@ impl Git {
             return Ok(false);
         }
         self.is_ancestor(commit, head)
+    }
+
+    pub fn held_commits(&self, names: &[String]) -> Result<Vec<Option<CommitId>>> {
+        let named = |name: &&String| CommitId::may_be_short(name);
+        let asked: String = names
+            .iter()
+            .filter(named)
+            .map(|name| format!("{name}^{{commit}}\n"))
+            .collect();
+        if asked.is_empty() {
+            return Ok(vec![None; names.len()]);
+        }
+        let said = piped(
+            &self.project,
+            &["cat-file", "--batch-check=%(objectname)"],
+            &[],
+            asked.as_bytes(),
+        )?;
+        let said = String::from_utf8_lossy(&said);
+        let mut lines = said.lines();
+        names
+            .iter()
+            .map(|name| {
+                let line = named(&name).then(|| lines.next()).flatten();
+                match line.map(|id| CommitId(id.to_owned())) {
+                    Some(commit) if commit.is_full() && commit.0.starts_with(name.as_str()) => {
+                        Ok(self.on_a_branch(&commit)?.then_some(commit))
+                    }
+                    _ => Ok(None),
+                }
+            })
+            .collect()
+    }
+
+    fn on_a_branch(&self, commit: &CommitId) -> Result<bool> {
+        let holds = out(
+            &self.project,
+            [
+                "for-each-ref",
+                "--count=1",
+                "--contains",
+                &commit.0,
+                "refs/heads/",
+                "refs/x100/",
+            ],
+            &[],
+        )?;
+        Ok(!holds.is_empty())
     }
 
     pub fn empty_tree(&self) -> Result<CommitId> {

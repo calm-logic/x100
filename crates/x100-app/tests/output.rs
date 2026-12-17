@@ -352,9 +352,13 @@ fn a_tasks_discussion_lists_its_runs_and_one_opens_that_runs_thread_in_a_tab() {
     });
     let runs = vcx.read(|cx| thread.read(cx).runs());
     assert_eq!(runs.len(), 1, "{runs:?}");
-    let (key, label) = runs[0].clone();
+    let key = runs[0].clone();
     assert_eq!(key.agent, migrations);
-    assert!(label.starts_with("Run 1 · Migrations · "), "{label}");
+    let [name, state, time] = vcx.read(|cx| thread.read(cx).run_words(cx)).remove(0);
+    let states = ["Running", "Idle", "Queued", "Finished"];
+    assert_eq!(name, "Migrations");
+    assert!(states.contains(&state.as_str()), "{state}");
+    assert!(!time.is_empty());
     assert!(bounds(&mut vcx, "task-runs").is_some());
 
     click(&mut vcx, "task-run-0");

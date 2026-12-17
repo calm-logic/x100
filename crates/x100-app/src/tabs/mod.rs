@@ -15,8 +15,10 @@ use serde::{Deserialize, Serialize};
 use x100_client::Change;
 use x100_client::spec_files::SpecFiles;
 use x100_core::comment::Target;
+use x100_core::event::Seq;
 use x100_core::fold::{ProjectPart, ProjectState};
 use x100_core::id::{AgentId, FileId, ProjectId, TaskId};
+use x100_core::skill::SkillName;
 use x100_core::spec::{SpecLink, SpecList};
 use x100_core::thread::ThreadKey;
 
@@ -98,6 +100,8 @@ pub enum Open {
     Discussion(FileId),
     Page(String),
     Git(GitPlace),
+    Skill(SkillName),
+    Event(Seq),
     Ref(Ref),
 }
 
@@ -297,6 +301,8 @@ impl MainPanel {
             Open::Discussion(file) => self.open_item(Item::Discussion(file), cx),
             Open::File(target) => self.open_file(target, cx),
             Open::Git(place) => self.open_git(place, cx),
+            Open::Skill(name) => self.open_item(Item::Skill(name), cx),
+            Open::Event(seq) => self.open_item(Item::Event(seq), cx),
             Open::Spec { path, heading } => self.open_spec(path, heading, cx),
             Open::Agent(agent) => {
                 let run = self

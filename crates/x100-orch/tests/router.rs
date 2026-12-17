@@ -670,7 +670,9 @@ async fn a_project_at_its_total_starts_nothing() {
         .map(|m| m.message.body.clone())
         .collect();
     assert!(
-        notices.iter().any(|b| b.contains("has reached its budget")),
+        notices
+            .iter()
+            .any(|b| b.contains("has reached its usage limit")),
         "the daemon posts the notice in the chat: {notices:?}"
     );
     assert_eq!(

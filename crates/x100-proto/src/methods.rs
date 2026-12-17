@@ -569,13 +569,19 @@ methods! {
     /// changes.
     ReadHistory, "git.history", ReadHistory => History, [NotFound, Rejected];
 
-    /// One commit main's head reaches, with its message and a page of what it changed: against its
+    /// One commit a branch or checkpoint of the project reaches, an agent's or its skills'
+    /// repository included, with its message and a page of what it changed: against its
     /// first parent, or against nothing for a first commit, whose `base` is null. `commit` is
-    /// checked as `head` is by `git.history`. `changed` and `files` hold the files on this page and
+    /// a full commit id. A branch, a tag, a short id or an expression is `rejected`, and a commit
+    /// no ref reaches is `not_found`. `changed` and `files` hold the files on this page and
     /// `total` counts every page. Pages, binary, generated and oversized files are as in
     /// `merges.diff`. A file that is or was at a credential path is named with the body
     /// `credentials`, and its lines are never read. A message is cut at 16,384 characters.
     ReadCommit, "git.commit", ReadCommit => CommitDiff, [NotFound, Rejected];
+
+    /// The full ids of commits that text names by 7 to 64 lowercase hex digits. Each answer is the
+    /// one commit that name begins and a branch or checkpoint of the project reaches, or null.
+    FindCommits, "git.find_commits", FindCommits => FoundCommits, [NotFound];
 
     /// Removes a file to save space. The removal is logged. With `unless_used`, a file that a message, a
     /// task, a comment or evidence names is `wrong_state` and stays. The stored bytes go when no other

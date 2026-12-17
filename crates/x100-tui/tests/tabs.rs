@@ -154,7 +154,9 @@ fn the_agents_tab_lists_each_run_indented_under_the_run_that_delegated_it() {
             .lines()
             .find(|l| l.starts_with(&agent.name) && l.contains(words::lease_state(&d.state)))
             .unwrap_or_else(|| panic!("no connection row for {} on\n{text}", agent.name));
-        assert!(line.contains(&d.grant.model.0) && line.contains(&words::money(d.spent.cost)));
+        assert!(
+            line.contains(&d.grant.model.0) && line.contains(&words::tokens(d.spent.usage.total()))
+        );
     }
 }
 
@@ -238,12 +240,9 @@ fn specs_tasks_files_budget_and_preview_show_the_held_state() {
     let view = p.budget().unwrap();
     shows(
         &text,
-        &format!(
-            "{} spent of this project's {} budget",
-            words::money(view.project.spent),
-            words::money(view.project.budget)
-        ),
+        &format!("{} tokens", words::tokens(view.usage.total())),
     );
+    assert!(!text.contains('$'), "{text}");
     for a in p.agents() {
         shows(&text, &a.name);
     }
@@ -253,17 +252,6 @@ fn specs_tasks_files_budget_and_preview_show_the_held_state() {
     o.wait("the machine's room is shown", |s| {
         s.contains("connections live") && s.contains("free of") && s.contains("floor")
     });
-    o.screen.press(KeyCode::Char('b'));
-    o.screen.type_text("60");
-    o.screen.press(KeyCode::Enter);
-    o.wait("the project's budget changed", |s| {
-        s.contains("$60.00 budget")
-    });
-    assert_eq!(
-        o.state().budget().unwrap().project.budget,
-        x100_core::money::Money::from_dollars(60)
-    );
-
     let text = o.tab(Tab::Preview);
     assert!(p.project().unwrap().preview.is_none());
     shows(&text, "No development build is running yet");
@@ -335,7 +323,7 @@ fn settings_change_what_the_daemon_holds_and_a_credential_value_is_never_shown()
     let p = o.state();
     let s = &p.project().unwrap().settings;
     shows(&text, words::ask_me_about(s.ask_me_about));
-    shows(&text, &words::money(s.budget));
+    assert!(!text.contains("udget") && !text.contains('$'), "{text}");
     shows(
         &text,
         &format!(

@@ -84,7 +84,7 @@ pub fn leases(c: &Ctx) -> Page {
             cell("MACHINE", 12),
             cell("STATE", 12),
             cell("CONTEXT", 9),
-            "COST"
+            "TOKENS"
         ),
         DIM,
     );
@@ -101,7 +101,7 @@ pub fn leases(c: &Ctx) -> Page {
             cell(&words::machine(c.d, d.grant.machine), 12),
             cell(words::lease_state(&d.state), 12),
             cell(&words::context(d.context), 9),
-            words::money(d.spent.cost)
+            words::tokens(d.spent.usage.total())
         );
         page.row(Line::raw(line), Target::Lease(d.lease));
     }

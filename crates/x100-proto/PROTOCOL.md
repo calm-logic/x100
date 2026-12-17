@@ -3003,7 +3003,7 @@ Errors: not_found, rejected
 
 ### `git.commit`
 
-One commit main's head reaches, with its message and a page of what it changed: against its first parent, or against nothing for a first commit, whose `base` is null. `commit` is checked as `head` is by `git.history`. `changed` and `files` hold the files on this page and `total` counts every page. Pages, binary, generated and oversized files are as in `merges.diff`. A file that is or was at a credential path is named with the body `credentials`, and its lines are never read. A message is cut at 16,384 characters.
+One commit a branch or checkpoint of the project reaches, an agent's or its skills' repository included, with its message and a page of what it changed: against its first parent, or against nothing for a first commit, whose `base` is null. `commit` is a full commit id. A branch, a tag, a short id or an expression is `rejected`, and a commit no ref reaches is `not_found`. `changed` and `files` hold the files on this page and `total` counts every page. Pages, binary, generated and oversized files are as in `merges.diff`. A file that is or was at a credential path is named with the body `credentials`, and its lines are never read. A message is cut at 16,384 characters.
 
 Params type `ReadCommit`, result type `CommitDiff`.
 
@@ -3071,6 +3071,33 @@ Errors: not_found, rejected
     "files": 1,
     "removed": 0
   }
+}
+```
+
+### `git.find_commits`
+
+The full ids of commits that text names by 7 to 64 lowercase hex digits. Each answer is the one commit that name begins and a branch or checkpoint of the project reaches, or null.
+
+Params type `FindCommits`, result type `FoundCommits`.
+
+Errors: not_found
+
+```json params
+{
+  "names": [
+    "b345a9e",
+    "0000000"
+  ],
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{
+  "found": [
+    "b345a9ed0c8f4be2a1d7c65930e84f1b2a6d9c07",
+    null
+  ]
 }
 ```
 

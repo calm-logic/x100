@@ -151,7 +151,7 @@ table! {
         "delegate, at any effort below Max",
         Other,
         Low,
-        "Gives work to a new agent; the project's budget caps the cost.",
+        "Gives work to a new agent; the project's usage limit caps it.",
     );
     DELEGATE_MAX = row(
         "tool.delegate.max_effort",
@@ -179,7 +179,7 @@ table! {
         "schedule, a job that repeats more often than every 10 minutes",
         Spend,
         High,
-        "A job that repeats this often can spend a budget in an afternoon.",
+        "A job that repeats this often can reach a usage limit in an afternoon.",
     );
     START_PROCESS = row(
         "tool.start_process",

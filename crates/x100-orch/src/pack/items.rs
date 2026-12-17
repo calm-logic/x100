@@ -729,7 +729,7 @@ fn room_wait(state: &ProjectState, agent: AgentId) -> &'static str {
     use x100_core::run::RoomWait;
     match state.agent(agent).map(|a| &a.state) {
         Some(AgentState::Waiting(Waiting::ForRoom(why))) => match RoomWait::of(why) {
-            RoomWait::Budget => "a budget stops it",
+            RoomWait::Budget => "the usage limit stops it",
             RoomWait::Queued { .. } => {
                 "it is queued for capacity: a usage window, the machine's room or a cap"
             }

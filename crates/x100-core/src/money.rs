@@ -48,6 +48,10 @@ pub struct Usage {
 }
 
 impl Usage {
+    pub fn total(&self) -> u64 {
+        self.all_input().saturating_add(self.output)
+    }
+
     pub fn all_input(&self) -> u64 {
         self.input
             .saturating_add(self.cache_read)

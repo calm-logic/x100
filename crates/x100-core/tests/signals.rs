@@ -490,7 +490,11 @@ fn a_task_costing_over_twice_the_usual_at_its_effort_is_over_effort() {
     let o = p.of(SignalKind::OverEffort);
     assert_eq!(o.len(), 1);
     assert_eq!((o[0].task, o[0].agent), (Some(dear), Some(worker)));
-    assert!(o[0].words.contains("$3.00"), "{}", o[0].words);
+    assert!(
+        o[0].words.contains("3.0 times the median of "),
+        "{}",
+        o[0].words
+    );
 }
 
 fn done_at(p: &mut P, titles: &[&str], effort: Effort, cost: u64) {

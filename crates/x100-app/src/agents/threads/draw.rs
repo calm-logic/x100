@@ -9,6 +9,7 @@ use x100_client::thread_view::{
 };
 
 use super::notices::notice;
+use super::run_card::RunCard;
 use super::{Host, RawState, ThreadPane};
 use crate::status::Status;
 use crate::tabs::{Open, opens_refs};
@@ -462,46 +463,20 @@ impl ThreadPane {
                     .session
                     .read(cx)
                     .project(self.project, |p, d| {
-                        let r = p.run(run.run)?;
-                        let lease = r.latest().and_then(|l| p.lease(l));
-                        let detail = r
-                            .run
-                            .task
-                            .and_then(|id| p.task(id))
-                            .map(|task| task.task.title.clone())
-                            .unwrap_or_else(|| call_line(&t));
-                        let provider = lease.and_then(|l| {
-                            Some(crate::chat::ProviderGroup::for_model(
-                                &l.grant.model,
-                                &d.harness(l.grant.harness)?.kind,
-                            ))
-                        });
-                        let state = if r.is_open() {
-                            if super::subagents::active(p, &run, None) {
-                                "Running"
-                            } else if lease.is_some() {
-                                "Idle"
-                            } else {
-                                "Queued"
-                            }
-                        } else {
-                            "Finished"
-                        };
+                        let detail = p
+                            .run(run.run)
+                            .and_then(|r| p.task(r.run.task?))
+                            .map_or_else(|| call_line(&t), |task| task.task.title.clone());
                         Some(RunCard {
-                            title: p.name_of(run.agent),
                             detail,
-                            state,
-                            provider,
-                            elapsed: crate::words::duration(
-                                r.closed.unwrap_or_else(crate::words::now).since(r.opened),
-                            ),
+                            ..RunCard::of(p, d, &run)?
                         })
                     })
                     .flatten();
                 widgets::reachable(widgets::clickable(format!("delegated-{i}")))
                     .debug_selector(move || format!("delegated-{place}"))
                     .w_full()
-                    .children(card.map(|c| c.draw(i, cx)))
+                    .children(card.map(|c| c.draw(&format!("agent-{i}"), cx)))
                     .on_click(cx.listener(move |_, _, _, cx| cx.emit(Open::Run(run.clone()))))
                     .into_any_element()
             }
@@ -554,12 +529,12 @@ impl ThreadPane {
                     } else {
                         state.word()
                     },
-                    elapsed: tv::sub_elapsed(&sub, crate::words::now()),
+                    time: tv::sub_elapsed(&sub, crate::words::now()),
                 };
                 widgets::reachable(widgets::clickable(format!("subagent-{i}")))
                     .debug_selector(move || format!("subagent-{i}"))
                     .w_full()
-                    .child(card.draw(i, cx))
+                    .child(card.draw(&format!("agent-{i}"), cx))
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.open_child_from(i, &sub.call, cx)),
                     )
@@ -961,78 +936,6 @@ fn line(text: String) -> gpui::Div {
         .whitespace_nowrap()
         .text_ellipsis()
         .child(select::label(text))
-}
-
-struct RunCard {
-    title: String,
-    detail: String,
-    state: &'static str,
-    elapsed: String,
-    provider: Option<crate::chat::ProviderGroup>,
-}
-
-impl RunCard {
-    fn draw(self, i: usize, cx: &gpui::App) -> gpui::Div {
-        let icon = self
-            .provider
-            .map(|p| crate::chat::model_picker::provider_icon(&p, 21.))
-            .unwrap_or_else(|| icons::drawn(icons::BRAIN, 21.).into_any_element());
-        div()
-            .w_full()
-            .py(px(8.))
-            .px(px(6.))
-            .flex()
-            .items_center()
-            .gap(px(9.))
-            .text_size(px(theme::SMALL))
-            .text_color(theme::muted())
-            .child(
-                div().relative().flex_none().child(icon).child(
-                    div()
-                        .absolute()
-                        .right(px(-2.))
-                        .bottom(px(-2.))
-                        .size(px(9.))
-                        .rounded_full()
-                        .bg(if self.state == "Running" {
-                            theme::link()
-                        } else {
-                            theme::dim()
-                        }),
-                ),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .overflow_hidden()
-                    .child(
-                        div()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .overflow_hidden()
-                            .text_color(theme::text())
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(self.title),
-                    )
-                    .child(
-                        div()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .overflow_hidden()
-                            .child(shine(
-                                format!("shine-agent-{i}"),
-                                self.detail,
-                                self.state == "Running",
-                                cx,
-                            )),
-                    ),
-            )
-            .when(self.state != "Running", |d| d.child(self.state))
-            .child(self.elapsed)
-    }
 }
 
 fn outcome_row(i: usize, n: usize, text: String, indent: f32, colour: gpui::Rgba) -> AnyElement {

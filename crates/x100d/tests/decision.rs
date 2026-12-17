@@ -458,7 +458,7 @@ async fn each_decision_model_classifies_what_no_rule_covers() {
         .expect("one is held");
     let c = unasked.classification.clone().unwrap();
     assert_eq!(c.by, ClassifiedBy::Rules);
-    assert!(c.why.contains("budget is spent"), "{}", c.why);
+    assert!(c.why.contains("usage limit is reached"), "{}", c.why);
 
     no_key_anywhere(&r).await;
     r.daemon.terminate();
