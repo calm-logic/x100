@@ -317,9 +317,14 @@ impl ThreadPane {
                     }));
                 let hover = crate::thread::Hover {
                     id: format!("{i}").into(),
+                    builder: post.builder(),
                     at: post.at,
                     source: post.text.clone(),
-                    fork: self.fork(i, &key, shown.after, None, cx),
+                    fork: if post.builder() {
+                        None
+                    } else {
+                        self.fork(i, &key, shown.after, None, cx)
+                    },
                 };
                 crate::thread::hovered(block, hover, &self.copied, cx)
             }
@@ -339,6 +344,7 @@ impl ThreadPane {
                 );
                 let hover = crate::thread::Hover {
                     id: format!("{i}").into(),
+                    builder: false,
                     at,
                     fork: self.fork(i, &key, shown.after, Some(text.clone()), cx),
                     source: text,
@@ -395,7 +401,7 @@ impl ThreadPane {
                 if !in_fold {
                     block = block
                         .children(self.read_previews(&place, &key, group.file_reads(), cx))
-                        .children(self.changes(&key, group.edits(), cx));
+                        .when(open, |d| d.children(self.changes(&key, group.edits(), cx)));
                 }
                 if in_fold || open {
                     for (n, part) in group.parts.iter().enumerate() {
@@ -431,7 +437,9 @@ impl ThreadPane {
                     .flex_col()
                     .when(!in_activity, |d| d.child(summary))
                     .children(previews)
-                    .children(self.changes(&key, fold.edits, cx))
+                    .when(fold.open, |d| {
+                        d.children(self.changes(&key, fold.edits, cx))
+                    })
                     .into_any_element()
             }
             Item::Delegated(t, None) => div()

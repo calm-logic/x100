@@ -131,13 +131,18 @@ fn fixture() -> (Open, ThreadKey) {
     bodies.push(ItemBody::Text {
         text: "See [the guide](inline-guide.txt).".into(),
     });
+    seed(&mut o, &key, bodies);
+    (o, key)
+}
+
+fn seed(o: &mut Open, key: &ThreadKey, bodies: Vec<ItemBody>) {
     let at = START + Duration::from_secs(3600);
     let rows = bodies
         .into_iter()
         .enumerate()
         .map(|(i, body)| {
             NewThreadItem::for_run(
-                &key,
+                key,
                 Lease::first(key.run),
                 key.run,
                 format!("action-file-test-{i}"),
@@ -150,7 +155,57 @@ fn fixture() -> (Open, ThreadKey) {
     o.run.seed_thread(o.project, at, rows);
     o.client = o.run.client();
     (o.window, o.vcx) = o.run.open(o.client.clone());
-    (o, key)
+}
+
+#[test]
+fn closing_a_command_group_hides_its_diffs_with_or_without_an_input() {
+    let mut o = settled();
+    let p = o.state();
+    let agent = p.project().unwrap().lead;
+    let key = ThreadKey::run(agent, p.latest_run(agent).unwrap().run.id);
+    let message = |s: &str| ItemBody::Text { text: s.into() };
+    let change = |path: &str| ItemBody::FileChange {
+        call: path.into(),
+        changes: json!([{ "path": path, "diff": "@@ -1 +1 @@\n-old\n+new" }]),
+        status: Some("completed".into()),
+        is_error: false,
+    };
+    seed(
+        &mut o,
+        &key,
+        vec![
+            message("Starting edits."),
+            ItemBody::Input {
+                kind: InputKind::Delivery,
+                text: "Update the game.".into(),
+                inbox: vec![],
+            },
+            change("game.js"),
+            message("Updated the game."),
+            change("style.css"),
+            message("Updated the styles."),
+        ],
+    );
+    let pane = o.chat_pane();
+    for (kind, path) in [("fold", "game.js"), ("work", "style.css")] {
+        let summary = |vcx: &VisualTestContext| {
+            pane.read_with(vcx, |pane, cx| {
+                pane.items_shown(cx)
+                    .iter()
+                    .rposition(|s| s.kind == kind && s.text == "Changed 1 file and ran 1 command")
+            })
+        };
+        pump_until(&mut o.vcx, "the edit summary is drawn", |vcx| {
+            summary(vcx).is_some()
+        });
+        let header = leak(format!("{kind}-{}", summary(&o.vcx).unwrap()));
+        let edit = leak(format!("edit-{path}"));
+        assert!(bounds(&mut o.vcx, edit).is_none(), "{path} starts hidden");
+        click(&mut o.vcx, header);
+        assert!(bounds(&mut o.vcx, edit).is_some(), "{path} opens");
+        click(&mut o.vcx, header);
+        assert!(bounds(&mut o.vcx, edit).is_none(), "{path} closes");
+    }
 }
 
 fn fold(vcx: &mut VisualTestContext, pane: &Entity<ThreadPane>) -> usize {

@@ -5,6 +5,15 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Message controls and collapsed edits (2026-12-16).** Hover controls follow the sender and
+  builder messages have no Fork button. Closing a command summary hides its changed files and
+  patches. Both regressions reproduced before the fixes. All 44 focused desktop tests passed on
+  Linux under WSL2, along with the workspace build, Clippy, formatting and doc tests.
+  The full run passed 2,540 tests with two failures and no prerequisite skips. The long
+  crash-recovery test ran on disk when the temporary build cache left too little room on tmpfs.
+  All 36 lead-message tests passed after restoring that space. The terminal restart test
+  failed twice waiting for three commands in the Migrations thread, which showed two.
+  The desktop changes are unverified on Windows and macOS.
 - **Desktop Usage and Settings (2026-12-16).** Usage shows project and per-agent tokens.
   Ask me about moved to the project model picker. Integrations includes model accounts,
   Sandboxes includes both scopes, and Review preserves the hidden check directory.

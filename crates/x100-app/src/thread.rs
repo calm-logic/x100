@@ -503,6 +503,7 @@ impl ThreadView {
         };
         let hover = Hover {
             id: format!("entry-{i}").into(),
+            builder: matches!(e.who, Who::Builder),
             at: e.at,
             source: e.what.text().to_owned(),
             fork: None,
@@ -979,6 +980,7 @@ const CHECK: &str = r#"<path d="M4 12.5l5 5L20 6.5"/>"#;
 
 pub(crate) struct Hover {
     pub id: SharedString,
+    pub builder: bool,
     pub at: x100_core::time::Timestamp,
     pub source: String,
     pub fork: Option<gpui::AnyElement>,
@@ -1002,7 +1004,8 @@ pub(crate) fn hovered(
             move || format!("hover-row-{id}")
         })
         .h(px(18.))
-        .self_end()
+        .when(hover.builder, |d| d.self_end())
+        .when(!hover.builder, |d| d.self_start())
         .flex()
         .items_center()
         .gap(px(8.))

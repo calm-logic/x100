@@ -5467,9 +5467,15 @@ the agent has acted on the advice.
 
 The project menu opens a new thread or changes the project. Thread edits go through
 `EditConversation`. The project log records a rename, removal or fork against a root message.
+The desktop aligns hover controls with the sender in chat, run tabs and task discussions.
+Only agent messages in a project conversation offer the fork control.
 A fork has its own root. Its source and sequence limit select the inherited messages for display
 and prompt history. Earlier questions are read-only in the copy. A removal hides a thread, keeps
 its tasks and history, and requires outstanding questions to be answered first.
+
+The desktop renders patches only in an open command group. When a group spans inputs,
+the enclosing summary owns the combined patches. Previews of files read remain visible
+when the group is closed.
 
 The sidebar and chat test the same live lease and run. A warm connection is idle. A native child
 also needs a running thread from that lease. The activity row reads the current turn, expands to

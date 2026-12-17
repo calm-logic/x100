@@ -290,7 +290,8 @@ Each item is tagged:
   Right-click a project to start another thread, rename the project or remove it. The sidebar lists the conversations under their
   project. Right-click a thread to rename or remove it. Both removals ask for confirmation. Removing a
   thread hides its history and preserves shared tasks. Removing a project deletes local history and agent
-  worktrees. Remote resources stay. Hover over a message for Copy and Fork on the right. A fork starts
+  worktrees. Remote resources stay. On hover, the timestamp and Copy align with the message, on
+  the left for agents and on the right for you. Only agent messages in chat offer Fork. A fork starts
   with the conversation through that message and links back to its source. Each conversation has its
   own history, questions, attachments and unsent draft. The same project lead
   coordinates all of them using one task list, team, model choice, budget and approval queue.
@@ -537,7 +538,8 @@ This is in the desktop app. Nothing here changes the repository.
   attachments. Tool calls, thinking and linked subagent threads appear in agent conversations. Between two
   pieces of text, the agent's tool calls, thinking and x100's routine outcomes for its actions form one work
   group, closed by default. “Changed 2 files and ran 10 commands” includes x100 actions and tools.
-  File edits show inline diffs when the provider supplied a patch. Expand a command for its arguments
+  Opening the group shows changed files and any inline diffs supplied by the provider.
+  Closing it hides the file paths and patches together. Expand a command for its arguments
   and result. Shell commands show the working directory and highlighted command. Internal tools use
   a short heading such as `x100 wait` followed by indented fields and multiline text. Links have a pointing hand on hover and each kind of project reference has a distinct icon. A builder message already shown as a bubble needs no duplicate input row. A hold, an approval, a denial, a merge, a question waiting for the
   builder, a live subagent and a turn that failed or was interrupted are never inside a closed group. A turn
