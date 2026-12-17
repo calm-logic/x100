@@ -5,6 +5,14 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **One icon for an agent or a task, details on a click (2026-12-17).** A run's header and its tab show the
+  provider's logo with a status badge. Account, model, effort and state open from that icon. A task's header
+  shows one icon for the task and its status, a link to the task above it or to All tasks, and its child tasks
+  folded into one row with a count. A recording's kind and environment open from a "..." button. Log times fit
+  on one line. Homebox, GitHub and GitLab are one dropdown each in Settings. No stored event and no protocol
+  change. Seen in a scripted X11 project: all of these except a real provider's logo in a header. On Linux under
+  WSL2 the full run passed 2,552 tests with no failures and no prerequisite skips, and the build, Clippy,
+  formatting and doc tests passed. Unverified on macOS.
 - **Usage in tokens, and links in threads (2026-12-17).** Both clients show usage in tokens only. A project at
   its limit shows one card with "Allow as much again". A task's runs use the chat's agent card. Commit ids,
   skill names and event numbers in messages and comments are links, and an author's name opens that agent's

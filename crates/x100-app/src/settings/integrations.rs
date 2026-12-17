@@ -32,16 +32,15 @@ impl IntegrationsModel {
 enum OpenMenu {
     Homebox,
     GitHub,
+    GitLab,
 }
 
 pub struct IntegrationsPart {
     session: Entity<Session>,
     model: IntegrationsModel,
     homebox_way: Option<HomeboxWay>,
-    confirming: bool,
     address: Entity<TextInput>,
     key: Entity<TextInput>,
-    github_way: Option<GitHubMethod>,
     github_code: Option<(String, String)>,
     open_menu: Option<OpenMenu>,
     homebox_outcome: Option<Outcome>,
@@ -71,10 +70,8 @@ impl IntegrationsPart {
             session,
             model,
             homebox_way: None,
-            confirming: false,
             address,
             key,
-            github_way: None,
             github_code: None,
             open_menu: None,
             homebox_outcome: None,
@@ -91,19 +88,12 @@ impl IntegrationsPart {
         &self.model
     }
 
-    pub fn homebox_way(&self) -> HomeboxWay {
+    pub fn homebox_way(&self) -> Option<HomeboxWay> {
         self.homebox_way
-            .or(self.model.found.as_ref().map(|f| f.homebox.default_way))
-            .unwrap_or(HomeboxWay::Address)
-    }
-
-    pub fn github_way(&self) -> Option<GitHubMethod> {
-        self.github_way
-            .or(self.model.found.as_ref().and_then(|f| f.github.default_way))
     }
 
     pub fn confirming(&self) -> bool {
-        self.confirming
+        self.homebox_way == Some(HomeboxWay::Local)
     }
 
     pub fn homebox_outcome(&self) -> Option<&Outcome> {
@@ -157,31 +147,19 @@ impl IntegrationsPart {
     pub fn choose_homebox(&mut self, way: HomeboxWay, cx: &mut Context<Self>) {
         self.open_menu = None;
         self.homebox_way = Some(way);
-        self.confirming = false;
         self.homebox_outcome = None;
         cx.notify();
     }
 
-    pub fn choose_github(&mut self, way: GitHubMethod, cx: &mut Context<Self>) {
-        self.open_menu = None;
-        self.github_way = Some(way);
-        self.github_outcome = None;
-        cx.notify();
-    }
-
-    pub fn use_local(&mut self, cx: &mut Context<Self>) {
-        self.confirming = true;
-        cx.notify();
-    }
-
     pub fn cancel(&mut self, cx: &mut Context<Self>) {
-        self.confirming = false;
+        self.homebox_way = None;
+        self.homebox_outcome = None;
         cx.notify();
     }
 
     pub fn confirm(&mut self, cx: &mut Context<Self>) {
         let client = self.client(cx);
-        self.confirming = false;
+        self.homebox_way = None;
         self.homebox_outcome = Some(Outcome::Working);
         cx.notify();
         notice::run(
@@ -217,6 +195,7 @@ impl IntegrationsPart {
                         this.key = key;
                         this._submit = submit;
                         this.homebox_outcome = None;
+                        this.homebox_way = None;
                     }
                     Err(o) => this.homebox_outcome = Some(o),
                 }
@@ -225,10 +204,8 @@ impl IntegrationsPart {
         );
     }
 
-    pub fn connect_github(&mut self, cx: &mut Context<Self>) {
-        let Some(way) = self.github_way() else {
-            return;
-        };
+    pub fn connect_github(&mut self, way: GitHubMethod, cx: &mut Context<Self>) {
+        self.open_menu = None;
         let client = self.client(cx);
         self.github_outcome = Some(Outcome::Working);
         cx.notify();
@@ -253,6 +230,7 @@ impl IntegrationsPart {
     }
 
     pub fn disconnect(&mut self, which: Integration, cx: &mut Context<Self>) {
+        self.open_menu = None;
         let client = self.client(cx);
         let outcome = Some(Outcome::Working);
         match which {
@@ -279,6 +257,43 @@ impl IntegrationsPart {
         );
     }
 
+    fn menu(
+        &self,
+        which: OpenMenu,
+        selector: &'static str,
+        label: impl Into<SharedString>,
+        options: Vec<AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        ui::dropdown(
+            format!("{selector}-trigger"),
+            selector.into(),
+            label,
+            135.,
+            self.open_menu == Some(which),
+            cx.listener(move |this, _, _, cx| {
+                this.open_menu = Some(which);
+                cx.notify();
+            }),
+            cx.listener(|this, _, _, cx| {
+                this.open_menu = None;
+                cx.notify();
+            }),
+            options,
+        )
+    }
+
+    fn option(
+        &self,
+        selector: &'static str,
+        label: &'static str,
+        act: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let act = cx.listener(move |this, _, _, cx| act(this, cx));
+        ui::dropdown_option(selector, selector.to_owned(), label, false, act)
+    }
+
     fn homebox_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         if let Some(c) = &self.model.homebox {
             let how = match c.way {
@@ -290,306 +305,183 @@ impl IntegrationsPart {
                 .as_ref()
                 .map(|d| format!(" Deploys are public under {d}."))
                 .unwrap_or_default();
-            return vec![
-                ui::row(
-                    "help-homebox",
-                    "Homebox",
-                    Some(SharedString::from(format!(
-                        "Connected to {}, {how}. Its key is in x100's vault.{domain}",
-                        c.address
-                    ))),
-                    div()
-                        .debug_selector(|| "homebox-status".into())
-                        .flex()
-                        .items_center()
-                        .justify_end()
-                        .gap(px(6.))
-                        .children(self.homebox_outcome.as_ref().map(notice::line))
-                        .child(ui::value_text(c.address.clone(), theme::muted()))
-                        .child(
-                            ui::button("homebox-disconnect", "Disconnect")
-                                .debug_selector(|| "homebox-disconnect".into())
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.disconnect(Integration::Homebox, cx)
-                                })),
-                        ),
-                )
-                .into_any_element(),
-            ];
-        }
-        let local = self
-            .model
-            .found
-            .as_ref()
-            .and_then(|f| f.homebox.local.clone());
-        let way = self.homebox_way();
-        let mut ways = Vec::new();
-        if local.is_some() {
-            ways.push((HomeboxWay::Local, "Use local", "homebox-way-local"));
-        }
-        ways.push((HomeboxWay::Address, "Host and key", "homebox-way-address"));
-        let current_label = ways
-            .iter()
-            .find(|(w, ..)| *w == way)
-            .map_or("Host and key", |(_, label, _)| *label);
-        let way_dropdown = ui::dropdown(
-            "homebox-ways-trigger",
-            "homebox-ways".into(),
-            current_label,
-            135.,
-            self.open_menu == Some(OpenMenu::Homebox),
-            cx.listener(|this, _, _, cx| {
-                this.open_menu = Some(OpenMenu::Homebox);
-                cx.notify();
-            }),
-            cx.listener(|this, _, _, cx| {
-                this.open_menu = None;
-                cx.notify();
-            }),
-            ways.into_iter()
-                .map(|(w, label, selector)| {
-                    ui::dropdown_option(
-                        selector,
-                        selector.to_owned(),
-                        label,
-                        w == way,
-                        cx.listener(move |this, _, _, cx| this.choose_homebox(w, cx)),
-                    )
-                })
-                .collect(),
-        );
-
-        let tip = match &local {
-            Some(at) => format!(
-                "Not connected. Homebox is running on this machine at {at}. Projects cannot be \
-                 deployed until Homebox is connected."
-            ),
-            None => "Not connected. Projects cannot be deployed until Homebox is connected.".into(),
-        };
-
-        let mut rows = vec![
-            ui::row(
-                "help-homebox",
+            let tip = format!(
+                "Connected to {}, {how}. Its key is in x100's vault.{domain}",
+                c.address
+            );
+            let leave = self.option(
+                "homebox-disconnect",
+                "Disconnect",
+                |this, cx| this.disconnect(Integration::Homebox, cx),
+                cx,
+            );
+            let menu = self.menu(
+                OpenMenu::Homebox,
+                "homebox-ways",
+                c.address.clone(),
+                vec![leave],
+                cx,
+            );
+            return vec![row(
+                "homebox-status",
                 "Homebox",
-                Some(SharedString::from(tip)),
-                div()
-                    .debug_selector(|| "homebox-status".into())
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_end()
-                    .gap(px(6.))
-                    .children(self.homebox_outcome.as_ref().map(notice::line))
-                    .child(way_dropdown)
-                    .when(
-                        way == HomeboxWay::Local && local.is_some() && !self.confirming,
-                        |d| {
-                            d.child(
-                                ui::primary_button("homebox-use-local", "Connect\u{2026}")
-                                    .debug_selector(|| "homebox-use-local".into())
-                                    .on_click(cx.listener(|this, _, _, cx| this.use_local(cx))),
-                            )
-                        },
-                    ),
-            )
-            .into_any_element(),
-        ];
-
-        match (way, local) {
-            (HomeboxWay::Local, Some(at)) if self.confirming => {
-                rows.push(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_end()
-                        .gap(px(8.))
-                        .py(px(7.))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w(px(200.))
-                                .text_size(px(theme::TINY))
-                                .text_color(theme::muted())
-                                .child(format!(
-                                    "x100 will run homebox-admin in Homebox's container to mint an \
-                                     edit key named x100 for {at} and store it in the vault."
-                                )),
-                        )
-                        .child(
-                            ui::button("homebox-cancel", "Cancel")
-                                .debug_selector(|| "homebox-cancel".into())
-                                .on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
-                        )
-                        .child(
-                            ui::primary_button("homebox-confirm", "Make key & connect")
-                                .debug_selector(|| "homebox-confirm".into())
-                                .on_click(cx.listener(|this, _, _, cx| this.confirm(cx))),
-                        )
-                        .into_any_element(),
-                );
-            }
-            (HomeboxWay::Local, Some(_)) => {}
-            _ => {
-                rows.push(
-                    ui::row(
-                        "help-homebox-address",
-                        "Homebox address & key",
-                        Some(SharedString::from(
-                            "Enter the Homebox server URL and an edit API key created there.",
-                        )),
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .justify_end()
-                            .gap(px(6.))
-                            .child(ui::input_box(
-                                "homebox-address".into(),
-                                Some(180.),
-                                self.address.clone(),
-                            ))
-                            .child(ui::input_box(
-                                "homebox-key".into(),
-                                Some(150.),
-                                self.key.clone(),
-                            ))
-                            .child(
-                                ui::primary_button("homebox-connect", "Connect")
-                                    .debug_selector(|| "homebox-connect".into())
-                                    .on_click(
-                                        cx.listener(|this, _, _, cx| this.connect_address(cx)),
-                                    ),
-                            ),
-                    )
-                    .into_any_element(),
-                );
-            }
+                tip,
+                self.homebox_outcome.as_ref(),
+                menu,
+            )];
+        }
+        let found = self.model.found.as_ref();
+        let local = found.and_then(|f| f.homebox.local.clone());
+        let mut options = Vec::new();
+        if local.is_some() {
+            options.push(self.option(
+                "homebox-way-local",
+                "Use local",
+                |this, cx| this.choose_homebox(HomeboxWay::Local, cx),
+                cx,
+            ));
+        }
+        options.push(self.option(
+            "homebox-way-address",
+            "Host and key",
+            |this, cx| this.choose_homebox(HomeboxWay::Address, cx),
+            cx,
+        ));
+        let label = match self.homebox_way {
+            Some(HomeboxWay::Local) => "Use local",
+            Some(HomeboxWay::Address) => "Host and key",
+            None => NOT_CONNECTED,
+        };
+        let menu = self.menu(OpenMenu::Homebox, "homebox-ways", label, options, cx);
+        let running = local
+            .as_ref()
+            .map(|at| format!(" Homebox is running on this machine at {at}."))
+            .unwrap_or_default();
+        let tip = format!(
+            "Not connected.{running} Projects cannot be deployed until Homebox is connected."
+        );
+        let mut rows = vec![row(
+            "homebox-status",
+            "Homebox",
+            tip,
+            self.homebox_outcome.as_ref(),
+            menu,
+        )];
+        match (self.homebox_way, local) {
+            (Some(HomeboxWay::Local), Some(at)) => rows.push(Self::minting_row(&at, cx)),
+            (Some(HomeboxWay::Address), _) => rows.push(self.address_row(cx)),
+            _ => {}
         }
         rows
     }
 
+    fn minting_row(at: &str, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_end()
+            .gap(px(8.))
+            .py(px(7.))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(200.))
+                    .text_size(px(theme::TINY))
+                    .text_color(theme::muted())
+                    .child(format!(
+                        "x100 will run homebox-admin in Homebox's container to mint an edit key \
+                         named x100 for {at} and store it in the vault."
+                    )),
+            )
+            .child(
+                ui::button("homebox-cancel", "Cancel")
+                    .debug_selector(|| "homebox-cancel".into())
+                    .on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
+            )
+            .child(
+                ui::primary_button("homebox-confirm", "Make key & connect")
+                    .debug_selector(|| "homebox-confirm".into())
+                    .on_click(cx.listener(|this, _, _, cx| this.confirm(cx))),
+            )
+            .into_any_element()
+    }
+
+    fn address_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        ui::row(
+            "help-homebox-address",
+            "Homebox address & key",
+            Some(SharedString::from(
+                "Enter the Homebox server URL and an edit API key created there.",
+            )),
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_end()
+                .gap(px(6.))
+                .child(ui::input_box(
+                    "homebox-address".into(),
+                    Some(180.),
+                    self.address.clone(),
+                ))
+                .child(ui::input_box(
+                    "homebox-key".into(),
+                    Some(150.),
+                    self.key.clone(),
+                ))
+                .child(
+                    ui::primary_button("homebox-connect", "Connect")
+                        .debug_selector(|| "homebox-connect".into())
+                        .on_click(cx.listener(|this, _, _, cx| this.connect_address(cx))),
+                ),
+        )
+        .into_any_element()
+    }
+
     fn github_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let outcome = self.github_outcome.as_ref();
         if let Some(g) = &self.model.github {
             let how = match g.way {
                 GitHubWay::LocalGh => "through gh on this machine, which keeps its own token",
                 GitHubWay::DeviceFlow { .. } => "through GitHub's sign-in",
             };
-            return vec![
-                ui::row(
-                    "help-github",
-                    "GitHub",
-                    Some(SharedString::from(format!(
-                        "Connected as {}, {how}.",
-                        g.account
-                    ))),
-                    div()
-                        .debug_selector(|| "github-status".into())
-                        .flex()
-                        .items_center()
-                        .justify_end()
-                        .gap(px(6.))
-                        .children(self.github_outcome.as_ref().map(notice::line))
-                        .child(ui::value_text(g.account.clone(), theme::muted()))
-                        .child(
-                            ui::button("github-disconnect", "Disconnect")
-                                .debug_selector(|| "github-disconnect".into())
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.disconnect(Integration::GitHub, cx)
-                                })),
-                        ),
-                )
-                .into_any_element(),
-            ];
+            let tip = format!("Connected as {}, {how}.", g.account);
+            let leave = self.option(
+                "github-disconnect",
+                "Disconnect",
+                |this, cx| this.disconnect(Integration::GitHub, cx),
+                cx,
+            );
+            let account = g.account.clone();
+            let menu = self.menu(OpenMenu::GitHub, "github-ways", account, vec![leave], cx);
+            return vec![row("github-status", "GitHub", tip, outcome, menu)];
         }
-        let ways = self
-            .model
-            .found
-            .as_ref()
-            .map(|f| f.github.ways.clone())
-            .unwrap_or_default();
+        let found = self.model.found.as_ref();
+        let ways = found.map(|f| f.github.ways.clone()).unwrap_or_default();
         if ways.is_empty() {
-            return vec![
-                ui::row(
-                    "help-github",
-                    "GitHub",
-                    Some(SharedString::from(
-                        "Not connected. Install the gh CLI and sign in with `gh auth login`, then \
-                         reopen Settings.",
-                    )),
-                    div()
-                        .debug_selector(|| "github-status".into())
-                        .flex()
-                        .items_center()
-                        .justify_end()
-                        .gap(px(6.))
-                        .children(self.github_outcome.as_ref().map(notice::line))
-                        .child(ui::value_text("Not connected", theme::ask())),
-                )
-                .into_any_element(),
-            ];
+            let tip = "Not connected. Install the gh CLI and sign in with `gh auth login`, then \
+                       reopen Settings.";
+            let value = div().child(ui::value_text(NOT_CONNECTED, theme::muted()));
+            return vec![row("github-status", "GitHub", tip, outcome, value)];
         }
-        let chosen = self.github_way();
-        let current_label = match chosen {
-            Some(GitHubMethod::LocalGh) => "Use local gh",
-            Some(GitHubMethod::DeviceFlow) => "Sign in with GitHub",
-            None => "Select method",
-        };
-        let way_dropdown = ui::dropdown(
-            "github-ways-trigger",
-            "github-ways".into(),
-            current_label,
-            145.,
-            self.open_menu == Some(OpenMenu::GitHub),
-            cx.listener(|this, _, _, cx| {
-                this.open_menu = Some(OpenMenu::GitHub);
-                cx.notify();
-            }),
-            cx.listener(|this, _, _, cx| {
-                this.open_menu = None;
-                cx.notify();
-            }),
-            ways.into_iter()
-                .map(|w| {
-                    let (label, selector) = match w {
-                        GitHubMethod::LocalGh => ("Use local gh", "github-way-local"),
-                        GitHubMethod::DeviceFlow => ("Sign in with GitHub", "github-way-signin"),
-                    };
-                    ui::dropdown_option(
-                        selector,
-                        selector.to_owned(),
-                        label,
-                        Some(w) == chosen,
-                        cx.listener(move |this, _, _, cx| this.choose_github(w, cx)),
-                    )
-                })
-                .collect(),
-        );
-        let mut rows = vec![
-            ui::row(
-                "help-github",
-                "GitHub",
-                Some(SharedString::from(
-                    "Not connected. A project's code stays on this machine until GitHub is \
-                     connected, so Homebox cannot deploy it.",
-                )),
-                div()
-                    .debug_selector(|| "github-status".into())
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_end()
-                    .gap(px(6.))
-                    .children(self.github_outcome.as_ref().map(notice::line))
-                    .child(way_dropdown)
-                    .child(
-                        ui::primary_button("github-connect", "Connect")
-                            .debug_selector(|| "github-connect".into())
-                            .on_click(cx.listener(|this, _, _, cx| this.connect_github(cx))),
-                    ),
-            )
-            .into_any_element(),
-        ];
+        let options = ways
+            .into_iter()
+            .map(|way| {
+                let (selector, label) = match way {
+                    GitHubMethod::LocalGh => ("github-way-local", "Use local gh"),
+                    GitHubMethod::DeviceFlow => ("github-way-signin", "Sign in with GitHub"),
+                };
+                let connect = move |this: &mut Self, cx: &mut Context<Self>| {
+                    this.connect_github(way, cx);
+                };
+                self.option(selector, label, connect, cx)
+            })
+            .collect();
+        let menu = self.menu(OpenMenu::GitHub, "github-ways", NOT_CONNECTED, options, cx);
+        let tip = "Not connected. A project's code stays on this machine until GitHub is \
+                   connected, so Homebox cannot deploy it.";
+        let mut rows = vec![row("github-status", "GitHub", tip, outcome, menu)];
         if let Some((code, at)) = &self.github_code {
             rows.push(
                 ui::row(
@@ -606,6 +498,74 @@ impl IntegrationsPart {
         }
         rows
     }
+
+    fn connect_gitlab(&mut self, cx: &mut Context<Self>) {
+        self.open_menu = None;
+        let client = self.client(cx);
+        self.gitlab_outcome = Some(Outcome::Working);
+        cx.notify();
+        notice::run(
+            cx,
+            async move { client.connect_gitlab().await },
+            |this, result, cx| {
+                this.gitlab_outcome = result.err();
+                this.look(cx);
+                cx.notify();
+            },
+        );
+    }
+
+    fn gitlab_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let found = self.model.found.as_ref();
+        let (label, tip, option) = if found.is_some_and(|f| f.gitlab.connected) {
+            let leave = self.option(
+                "gitlab-disconnect",
+                "Disconnect",
+                |this, cx| this.disconnect(Integration::GitLab, cx),
+                cx,
+            );
+            let tip = "Connected through glab on this machine.";
+            ("Connected", tip, leave)
+        } else {
+            let join = self.option(
+                "gitlab-way-local",
+                "Use local glab",
+                Self::connect_gitlab,
+                cx,
+            );
+            let tip = "Run glab auth login for gitlab.com, then connect.";
+            (NOT_CONNECTED, tip, join)
+        };
+        let menu = self.menu(OpenMenu::GitLab, "gitlab-ways", label, vec![option], cx);
+        row(
+            "gitlab-status",
+            "GitLab",
+            tip,
+            self.gitlab_outcome.as_ref(),
+            menu,
+        )
+    }
+}
+
+const NOT_CONNECTED: &str = "Not connected";
+
+fn row(
+    selector: &'static str,
+    name: &'static str,
+    tip: impl Into<SharedString>,
+    outcome: Option<&Outcome>,
+    value: gpui::Div,
+) -> AnyElement {
+    let value = div()
+        .debug_selector(move || selector.into())
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .justify_end()
+        .gap(px(6.))
+        .children(outcome.map(notice::line))
+        .child(value);
+    ui::row(selector, name, Some(tip.into()), value).into_any_element()
 }
 
 fn key_field(cx: &mut Context<IntegrationsPart>) -> (Entity<TextInput>, Subscription) {
@@ -622,47 +582,7 @@ impl Render for IntegrationsPart {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut rows = self.homebox_rows(cx);
         rows.extend(self.github_rows(cx));
-        let connected = self
-            .model
-            .found
-            .as_ref()
-            .is_some_and(|f| f.gitlab.connected);
-        let button = ui::button(
-            "gitlab-connect",
-            if connected { "Disconnect" } else { "Connect" },
-        )
-        .on_click(cx.listener(move |this, _, _, cx| {
-            if connected {
-                this.disconnect(Integration::GitLab, cx);
-            } else {
-                let client = this.client(cx);
-                this.gitlab_outcome = Some(Outcome::Working);
-                notice::run(
-                    cx,
-                    async move { client.connect_gitlab().await },
-                    |this, result, cx| {
-                        this.gitlab_outcome = result.err();
-                        this.look(cx);
-                        cx.notify();
-                    },
-                );
-            }
-        }));
-        rows.push(
-            ui::row(
-                "help-gitlab",
-                "GitLab",
-                Some(SharedString::from(if connected {
-                    "Connected through glab on this machine."
-                } else {
-                    "Run glab auth login for gitlab.com, then connect."
-                })),
-                div()
-                    .children(self.gitlab_outcome.as_ref().map(notice::line))
-                    .child(button),
-            )
-            .into_any_element(),
-        );
+        rows.push(self.gitlab_row(cx));
         div().flex().flex_col().children(rows)
     }
 }

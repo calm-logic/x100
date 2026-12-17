@@ -25,6 +25,13 @@ pub(crate) const REPLY: &str = r#"<path d="m10 5-7 6 7 6M3 11h9c5 0 8 2 9 8"/>"#
 pub(crate) const TERMINAL: &str = r#"<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M7 9.5l3 2.5-3 2.5M12.5 15h4.5"/>"#;
 pub(crate) const SOURCE: &str = r#"<path d="m8 6-6 6 6 6M16 6l6 6-6 6"/>"#;
 
+pub(crate) const TASK: &str =
+    r#"<rect x="3" y="3" width="18" height="18" rx="4"/><path d="m7 12 3 3 7-7"/>"#;
+pub(crate) const TASK_OPEN: &str = r#"<rect x="3" y="3" width="18" height="18" rx="4"/>"#;
+pub(crate) const TASK_DROPPED: &str =
+    r#"<rect x="3" y="3" width="18" height="18" rx="4"/><path d="m8.5 8.5 7 7m0-7-7 7"/>"#;
+pub(crate) const MORE: &str = r#"<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>"#;
+
 pub(crate) const AGENT: &str = r#"<rect x="3" y="6" width="18" height="14" rx="4"/><path d="M12 3v3M9 12v2m6-2v2M1 11v4m22-4v4"/>"#;
 
 pub(crate) fn image(paths: &'static str) -> Arc<Image> {

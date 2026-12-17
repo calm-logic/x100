@@ -17,6 +17,7 @@ use gpui::{
     AnyElement, App, Context, Entity, KeyDownEvent, Subscription, WeakEntity, Window, div,
     prelude::*, relative,
 };
+pub(crate) use model_picker::provider_icon;
 pub use model_picker::{ModelCatalog, ModelOption, ModelPicker, ModelSelection, ProviderGroup};
 pub use pick::{PickEvent, PickFrom, Picker};
 pub use start::StartView;

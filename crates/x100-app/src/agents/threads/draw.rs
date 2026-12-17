@@ -8,9 +8,12 @@ use x100_client::thread_view::{
     self as tv, Item, Part, Separator, SubState, call_input, call_line, call_output, first_line,
 };
 
+use x100_core::fold::RunPhase;
+
 use super::notices::notice;
 use super::run_card::RunCard;
 use super::{Host, RawState, ThreadPane};
+use crate::face::{Face, FaceButton, phase_colour};
 use crate::status::Status;
 use crate::tabs::{Open, opens_refs};
 use crate::{select, theme, widgets};
@@ -32,15 +35,6 @@ impl ThreadPane {
         }
         let raw = !chat && key.as_ref().is_some_and(|k| !k.is_child()) && self.has_terminal(cx);
         let raw_on = self.raw_on;
-        let part = |text: String| {
-            div()
-                .flex_initial()
-                .min_w_0()
-                .overflow_hidden()
-                .text_ellipsis()
-                .text_color(theme::muted())
-                .child(select::label(text))
-        };
         let partial = header.as_ref().and_then(|h| h.partial.clone());
         let title = if chat {
             self.session.read(cx).thread_title(self.project)
@@ -56,6 +50,10 @@ impl ThreadPane {
         };
         let orb =
             chat.then(|| Status::lead_orb(self.session.read(cx), self.project, header.as_ref()));
+        let details = header.filter(|_| !chat).and_then(|h| {
+            let face = self.face(cx)?;
+            Some(FaceButton::new("thread-face", face, 16., h.facts))
+        });
         let merged = self
             .chat
             .as_ref()
@@ -69,7 +67,7 @@ impl ThreadPane {
             .items_center()
             .gap(px(8.))
             .px(px(16.))
-            .py(px(8.))
+            .py(px(if chat { 8. } else { 4. }))
             .border_b_1()
             .border_color(theme::line())
             .text_size(px(theme::SMALL))
@@ -86,6 +84,7 @@ impl ThreadPane {
                     .on_click(cx.listener(move |_, _, _, cx| cx.emit(Open::Run(child.parent())))),
                 )
             })
+            .children(details)
             .child(
                 div()
                     .debug_selector(|| "thread-title".into())
@@ -97,26 +96,6 @@ impl ThreadPane {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme::text())
                     .child(select::label(title)),
-            )
-            .when_some(
-                header.as_ref().filter(|h| !chat && !h.model.is_empty()),
-                |d, header| {
-                    d.child(
-                        div()
-                            .debug_selector(|| "thread-model".into())
-                            .flex_initial()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .text_color(theme::muted())
-                            .child(select::label(header.model.clone())),
-                    )
-                },
-            )
-            .children(
-                header
-                    .filter(|_| !chat)
-                    .map(|h| part(h.status).debug_selector(|| "thread-status".into())),
             )
             .when(merged.is_none(), |row| row.child(div().flex_1()))
             .children(orb)
@@ -523,7 +502,14 @@ impl ThreadPane {
                 let card = RunCard {
                     title: tv::sub_title(&sub),
                     detail,
-                    provider,
+                    face: Face::agent(
+                        provider,
+                        phase_colour(match state {
+                            SubState::Working => RunPhase::Working,
+                            SubState::Failed => RunPhase::Failed,
+                            _ => RunPhase::Ended,
+                        }),
+                    ),
                     state: if state == SubState::Working {
                         "Running"
                     } else {

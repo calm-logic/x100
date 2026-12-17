@@ -5,6 +5,7 @@ use gpui::{App, Context, Entity, prelude::*};
 use super::views::Held;
 use super::{Item, MainPanel, Tab, TabId, Title};
 use crate::agents::RunView;
+use crate::face::Face;
 use crate::preview::PreviewView;
 use crate::web::{self, BrowserTab, PageEvent};
 
@@ -43,9 +44,10 @@ impl MainPanel {
         for (id, title) in titles {
             if let Some(name) = self.page_name(*id, cx) {
                 title.text = name.split_whitespace().collect::<Vec<_>>().join(" ");
-            } else if let Some(name) = self.subagent_name(*id, cx) {
+            } else if let Some((name, face)) = self.subagent_face(*id, cx) {
                 title.tip = format!("{}: {name}", title.tip);
                 title.text = name;
+                title.face = face;
             }
         }
     }
@@ -55,12 +57,12 @@ impl MainPanel {
         tab.read(cx).page().read(cx).title().map(Into::into)
     }
 
-    fn subagent_name(&self, id: TabId, cx: &App) -> Option<String> {
+    fn subagent_face(&self, id: TabId, cx: &App) -> Option<(String, Option<Face>)> {
         let run: Entity<RunView> = self.held(id)?;
         let pane = run.read(cx).pane().read(cx);
         pane.opened()?
             .is_child()
             .then(|| pane.header(cx))?
-            .map(|h| h.title)
+            .map(|h| (h.title, pane.face(cx)))
     }
 }

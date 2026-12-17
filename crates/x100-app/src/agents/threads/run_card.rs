@@ -3,7 +3,7 @@ use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::thread::ThreadKey;
 
 use super::draw::shine;
-use crate::chat::{ProviderGroup, icons};
+use crate::face::Face;
 use crate::theme;
 use crate::zoom::px;
 
@@ -12,19 +12,13 @@ pub(crate) struct RunCard {
     pub detail: String,
     pub state: &'static str,
     pub time: String,
-    pub provider: Option<ProviderGroup>,
+    pub face: Face,
 }
 
 impl RunCard {
     pub fn of(p: &ProjectState, d: &DaemonState, key: &ThreadKey) -> Option<Self> {
         let r = p.run(key.run)?;
         let lease = r.latest().and_then(|l| p.lease(l));
-        let provider = lease.and_then(|l| {
-            Some(ProviderGroup::for_model(
-                &l.grant.model,
-                &d.harness(l.grant.harness)?.kind,
-            ))
-        });
         let state = match (r.is_open(), lease) {
             (false, _) => "Finished",
             (true, _) if super::subagents::active(p, key, None) => "Running",
@@ -37,7 +31,7 @@ impl RunCard {
             detail: String::new(),
             state,
             time: crate::words::duration(until.since(r.opened)),
-            provider,
+            face: Face::of_run(p, d, key)?,
         })
     }
 
@@ -50,10 +44,6 @@ impl RunCard {
     }
 
     pub fn draw(self, id: &str, cx: &gpui::App) -> gpui::Div {
-        let icon = self
-            .provider
-            .map(|p| crate::chat::model_picker::provider_icon(&p, 21.))
-            .unwrap_or_else(|| icons::drawn(icons::BRAIN, 21.).into_any_element());
         div()
             .w_full()
             .py(px(8.))
@@ -63,21 +53,7 @@ impl RunCard {
             .gap(px(9.))
             .text_size(px(theme::SMALL))
             .text_color(theme::muted())
-            .child(
-                div().relative().flex_none().child(icon).child(
-                    div()
-                        .absolute()
-                        .right(px(-2.))
-                        .bottom(px(-2.))
-                        .size(px(9.))
-                        .rounded_full()
-                        .bg(if self.state == "Running" {
-                            theme::link()
-                        } else {
-                            theme::dim()
-                        }),
-                ),
-            )
+            .child(self.face.draw(21.))
             .child(
                 div()
                     .flex_1()

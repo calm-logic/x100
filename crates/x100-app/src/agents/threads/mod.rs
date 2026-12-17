@@ -23,6 +23,7 @@ pub use card::CardShown;
 pub(crate) use run_card::RunCard;
 
 use super::raw::{self, Raw, RawShown, RawState};
+use crate::face::Face;
 use crate::markdown::Markdown;
 use crate::session::{Session, SessionEvent};
 use crate::tabs::Open;
@@ -955,6 +956,21 @@ impl ThreadPane {
         self.session.read(cx).project(self.project, |p, d| {
             x100_client::thread_view::header(p, d, info, self.controller.view_of(&key))
         })
+    }
+
+    pub(crate) fn face(&self, cx: &gpui::App) -> Option<Face> {
+        let key = self.shown_key(cx)?;
+        self.session
+            .read(cx)
+            .project(self.project, |p, d| {
+                let face = Face::of_run(p, d, &key)?;
+                let info = self.controller.info(&key).filter(|_| key.is_child());
+                Some(match info {
+                    Some(info) => face.of_child(info, subagents::active(p, &key, Some(info))),
+                    None => face,
+                })
+            })
+            .flatten()
     }
 
     pub fn title_text(&self, cx: &gpui::App) -> Option<String> {

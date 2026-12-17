@@ -507,6 +507,12 @@ impl ProjectState {
             .unwrap_or_default()
     }
 
+    pub fn phase_of_run(&self, run: RunId) -> Option<RunPhase> {
+        let record = self.runs.get(&run)?;
+        let latest = self.leases_of_run(run).last();
+        Some(self.run_phase(record, latest))
+    }
+
     fn run_phase(&self, record: &RunRecord, latest: Option<&LeaseRecord>) -> RunPhase {
         let failed = latest.is_some_and(|l| matches!(l.state, LeaseState::Failed(_)));
         if !record.is_open() {

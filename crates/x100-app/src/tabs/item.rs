@@ -1,19 +1,19 @@
 use std::collections::HashMap;
 
-use gpui::Rgba;
 use serde::{Deserialize, Serialize};
 use x100_client::roadmap::{self, Status};
 use x100_client::{team_view, words};
 use x100_core::capacity::ByteCount;
 use x100_core::event::Seq;
-use x100_core::fold::{ProjectState, RunPhase};
+use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::id::{FileId, ProjectId, TaskId};
 use x100_core::skill::SkillName;
 use x100_core::thread::ThreadKey;
 
+use crate::face::Face;
 use crate::found::FileTarget;
 use crate::git::{self, GitPlace};
-use crate::{theme, web};
+use crate::web;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -65,7 +65,7 @@ impl Item {
 pub struct Title {
     pub text: String,
     pub tip: String,
-    pub dot: Option<Rgba>,
+    pub face: Option<Face>,
 }
 
 impl Title {
@@ -74,12 +74,13 @@ impl Title {
         Self {
             tip: text.clone(),
             text,
-            dot: None,
+            face: None,
         }
     }
 }
 
-pub fn titles(items: &[&Item], p: &ProjectState, cap: ByteCount) -> Vec<Title> {
+pub fn titles(items: &[&Item], p: &ProjectState, d: &DaemonState) -> Vec<Title> {
+    let cap = d.settings().build_output_cap;
     let numbers = roadmap::task_numbers(p);
     let paths: Vec<&str> = items.iter().filter_map(|i| i.path()).collect();
     let names = short_names(&paths);
@@ -93,13 +94,14 @@ pub fn titles(items: &[&Item], p: &ProjectState, cap: ByteCount) -> Vec<Title> {
     };
     items
         .iter()
-        .map(|item| title(item, p, cap, &numbers, &names, &runs))
+        .map(|item| title(item, p, d, cap, &numbers, &names, &runs))
         .collect()
 }
 
 fn title(
     item: &Item,
     p: &ProjectState,
+    d: &DaemonState,
     cap: ByteCount,
     numbers: &HashMap<TaskId, usize>,
     names: &HashMap<&str, String>,
@@ -116,7 +118,7 @@ fn title(
             let text = format!("{code} {}", t.task.title);
             Title {
                 tip: format!("{text}, {}", status.label()),
-                dot: Some(crate::tasks::status_colour(status)),
+                face: Face::of_task(p, *task),
                 text,
             }
         }
@@ -136,7 +138,10 @@ fn title(
             };
             let label = team_view::label(p, &row.run, &row.title);
             if key.is_child() {
-                return Title::of(format!("Subagent of {label}"));
+                return Title {
+                    face: Face::of_run(p, d, key),
+                    ..Title::of(format!("Subagent of {label}"))
+                };
             }
             let output = p.agent(key.agent).and_then(|a| a.build_output.as_ref());
             let parts = [
@@ -146,7 +151,7 @@ fn title(
             ];
             Title {
                 tip: parts.into_iter().flatten().collect::<Vec<_>>().join(", "),
-                dot: Some(phase_colour(row.phase)),
+                face: Face::of_run(p, d, key),
                 ..Title::of(label)
             }
         }
@@ -191,14 +196,6 @@ fn named(path: &str, names: &HashMap<&str, String>) -> Title {
     Title {
         tip: path.to_owned(),
         ..Title::of(names.get(path).map_or(path, String::as_str))
-    }
-}
-
-pub(crate) fn phase_colour(phase: RunPhase) -> Rgba {
-    match phase {
-        RunPhase::Working => theme::live(),
-        RunPhase::Failed => theme::ask(),
-        RunPhase::Waiting | RunPhase::Opened | RunPhase::Warm | RunPhase::Ended => theme::dim(),
     }
 }
 
@@ -249,9 +246,10 @@ mod tests {
     fn a_task_and_a_run_are_titled_as_they_are_now() {
         let f = x100_core::testing::fernleaf();
         let p = ProjectState::fold(&f.log).expect("folds");
+        let daemon = DaemonState::default();
         let run = p.latest_run(f.tech).unwrap().run.id;
         let items = [Item::Task(f.site), Item::Run(ThreadKey::run(f.tech, run))];
-        let titles = titles(&items.iter().collect::<Vec<_>>(), &p, ByteCount::gib(30));
+        let titles = titles(&items.iter().collect::<Vec<_>>(), &p, &daemon);
         let code = roadmap::task_code(roadmap::task_numbers(&p)[&f.site]);
         let task = &p.task(f.site).unwrap().task.title;
         assert_eq!(titles[0].text, format!("{code} {task}"));
@@ -259,7 +257,7 @@ mod tests {
             Some(&titles[1].text),
             team_view::run_label(&p, run).as_ref()
         );
-        assert!(titles.iter().all(|t| t.dot.is_some()));
+        assert!(titles.iter().all(|t| t.face.is_some()));
         assert!(
             items
                 .iter()

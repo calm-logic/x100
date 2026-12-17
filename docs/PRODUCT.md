@@ -224,7 +224,7 @@ Each item is tagged:
   - Evidence and attachments live inline inside task comment threads rather than in a separate Files tab.
 - **v1 proposed (UI3)** How the tabs behave where the owner's words leave it open:
   - A new tab goes to the end. Two files of one name show enough of their paths to tell them apart, two uploads
-    of one name are numbered, and a run's tab has the dot of its state. Its tooltip adds the state as a word and
+    of one name are numbered, and a run's or task's tab has its icon and status badge. Its tooltip adds the state as a word and
     the disk its agent's builds take. A harness subagent's tab is named by the work it was given, and its tooltip
     names the run it came from. A file read from a worktree and the same path on main are one tab.
   - An icon before Pause opens the project lead's run in a tab, where its raw terminal is.
@@ -505,7 +505,7 @@ This is in the desktop app. Nothing here changes the repository.
     activity. A shimmer marks live work unless reduced motion is on. A queued request shows why it waits.
     Use Ctrl+V, Cmd+V or right-click Paste to attach a clipboard image. Its name appears in the draft,
     and removing the preview also removes the matching placeholder.
-  - The run header names the agent and gives its model and state. A parent arrow returns from a harness subagent
+  - The run header names the agent, and its icon opens the account, model, effort and state. A parent arrow returns from a harness subagent
     to the run that started it. The raw terminal is offered only for a run that has one.
   - **proposed** A link to an agent that has no run yet shows Tasks. Escape leaves a run's tab open.
 - **v1** **decided (owner, 2026-12-05; plan of record section 19.2; owner, 2026-12-10)** In the terminal interface
@@ -604,6 +604,15 @@ This is in the desktop app. Nothing here changes the repository.
   as #2727 opens that event or signal from the log, each in a tab. A one-word skill name links only as code, and
   a number links when it is a signal or is 100 or more, so a list's "#3" stays text. An author's name opens that
   agent's thread.
+- **v1 (owner, 2026-12-17)** A page shows what is needed first and keeps the rest one click away. An agent's
+  thread and its tab show the provider's logo (a robot where there is none) with a status badge. A click on the
+  logo in the thread's header shows its account, model, effort and state. A task's page and tab show a task icon
+  with a status badge in the same way. Above the title is the task it belongs to, or "All tasks". The tasks under
+  it are one row with their number, which a click unfolds. A recording shows its summary and picture, and its
+  kind, machine, steps and file name follow a click on "Details".
+- **v1 (owner, 2026-12-17)** Homebox, GitHub and GitLab are each one menu in Settings, which shows what is
+  connected. Choosing a way connects it, and Disconnect is in the same menu. Making a key in the Homebox on this
+  machine is still confirmed first.
 - **v1** The skills available to the project (from the machine-wide library, project overrides and shipped defaults) are listed with each skill's origin, revision, shadowing and any read-only assets. The builder reads and writes them with `x100 skills` and the builder's MCP server (`skills`, `read_skill`, `write_skill`).
 - **v1** The terminal interface's Agents tab can list connections instead of runs: every live and warm connection in
   the project, with its agent, harness, model, effort, machine, state, how full its context is, and what it has cost.

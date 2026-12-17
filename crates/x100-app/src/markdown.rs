@@ -48,9 +48,7 @@ impl Ref {
             Self::Commit(_) => r#"<circle cx="12" cy="12" r="4"/><path d="M5 12h3m8 0h3"/>"#,
             Self::Skill(_) => r#"<path d="M5 4h11l3 3v13H5zM9 10h6m-6 4h6"/>"#,
             Self::Event(_) => return None,
-            Self::Task(_) => {
-                r#"<rect x="3" y="3" width="18" height="18" rx="4"/><path d="m7 12 3 3 7-7"/>"#
-            }
+            Self::Task(_) => icons::TASK,
             Self::Message(_) => {
                 r#"<rect x="2" y="5" width="20" height="14" rx="3"/><path d="m3 6 9 7 9-7"/>"#
             }

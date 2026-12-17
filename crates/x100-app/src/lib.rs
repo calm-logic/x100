@@ -5,6 +5,7 @@ pub mod chat;
 pub mod detail;
 mod diff;
 pub mod dock;
+pub mod face;
 pub mod files;
 pub mod found;
 pub mod git;

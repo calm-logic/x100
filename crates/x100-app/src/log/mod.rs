@@ -308,7 +308,8 @@ fn row(l: &Row, about: Option<(String, Open)>, cx: &Context<LogView>) -> gpui::D
         .child(
             div()
                 .flex_none()
-                .w(px(104.))
+                .w(px(124.))
+                .whitespace_nowrap()
                 .font_family(theme::MONO)
                 .text_size(px(theme::TINY))
                 .text_color(theme::dim())

@@ -189,6 +189,7 @@ pub struct Header {
     pub task: Option<(TaskId, String)>,
     pub model: String,
     pub status: String,
+    pub facts: Vec<(&'static str, String)>,
     pub partial: Option<String>,
 }
 
@@ -226,6 +227,21 @@ fn status(info: &ThreadInfo, view: Option<&View>) -> String {
 
 pub fn header(p: &ProjectState, d: &DaemonState, info: &ThreadInfo, view: Option<&View>) -> Header {
     let status = status(info, view);
+    let facts = [
+        ("Account", info.harness.map(|h| words::harness(d, h))),
+        ("Kind", info.kind.clone()),
+        ("Model", info.model.clone()),
+        ("Effort", info.effort.map(|e| words::effort(e).to_owned())),
+        (
+            "State",
+            Some(super::fold::with_first(&status, |c| {
+                c.to_uppercase().collect()
+            })),
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(name, value)| Some((name, value?)))
+    .collect();
     let partial = match &info.capture {
         Capture::Partial { why } => {
             Some(format!("This capture is partial: {}.", partial_words(why)))
@@ -247,6 +263,7 @@ pub fn header(p: &ProjectState, d: &DaemonState, info: &ThreadInfo, view: Option
                 .collect::<Vec<_>>()
                 .join(" \u{b7} "),
             status,
+            facts,
             partial,
         };
     }
@@ -269,6 +286,7 @@ pub fn header(p: &ProjectState, d: &DaemonState, info: &ThreadInfo, view: Option
         task,
         model: model_line(info, info.harness.map(|h| words::harness(d, h))),
         status,
+        facts,
         partial,
     }
 }

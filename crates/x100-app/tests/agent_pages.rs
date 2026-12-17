@@ -49,7 +49,7 @@ fn each_run_opens_in_a_tab_named_by_its_task_with_its_state_and_a_header_of_one_
         }
         let state = x100_client::team_view::phase_word(node.phase);
         assert_eq!(title.tip, format!("{}, {state}", node.label));
-        assert!(title.dot.is_some(), "{title:?}");
+        assert!(title.face.is_some(), "{title:?}");
     }
     let opened: Vec<Item> = nodes.iter().map(|n| Item::Run(n.key())).collect();
     assert_eq!(o.items(), opened, "one tab for each run");
@@ -65,7 +65,7 @@ fn each_run_opens_in_a_tab_named_by_its_task_with_its_state_and_a_header_of_one_
         header.size.height < x100_app::zoom::px(40.),
         "one line: {header:?}"
     );
-    for part in ["thread-title", "thread-status"] {
+    for part in ["thread-title", "thread-face"] {
         let b = bounds(&mut o.vcx, part).unwrap_or_else(|| panic!("{part}"));
         assert!(header.contains(&b.center()), "{part} {b:?} in {header:?}");
     }
@@ -580,6 +580,67 @@ fn a_skill_and_an_event_open_their_details() {
     read(&mut o);
     click(&mut o.vcx, "detail-link-1");
     assert_eq!(o.item(), Some(Item::Task(task)));
+}
+
+#[test]
+fn the_icon_in_a_header_opens_and_closes_its_details() {
+    let mut o = settled();
+    let (_, task) = product(&o);
+    let agent = o.state().project().unwrap().lead;
+    for (open, icon) in [
+        (tabs::Open::Task(task), "task-face"),
+        (tabs::Open::Agent(agent), "thread-face"),
+    ] {
+        o.follow(open);
+        let details = leak(format!("{icon}-details"));
+        pump_until(&mut o.vcx, "the icon is drawn", |vcx| {
+            bounds(vcx, icon).is_some()
+        });
+        assert!(bounds(&mut o.vcx, details).is_none(), "{icon}");
+        click(&mut o.vcx, icon);
+        pump_until(&mut o.vcx, "the details open", |vcx| {
+            bounds(vcx, details).is_some()
+        });
+        click(&mut o.vcx, icon);
+        pump(&mut o.vcx);
+        assert!(bounds(&mut o.vcx, details).is_none(), "{icon} closes again");
+    }
+}
+
+#[test]
+fn a_task_leads_to_the_one_above_it_and_folds_the_ones_below() {
+    let mut o = settled();
+    let p = o.state();
+    let (parent, child) = p
+        .tasks()
+        .find_map(|t| Some((t.task.parent?, t.task.id)))
+        .expect("a task under another");
+    let mut top = parent;
+    while let Some(above) = p.task(top).unwrap().task.parent {
+        top = above;
+    }
+    o.follow(tabs::Open::Task(parent));
+    let under = o.view::<ThreadView>();
+    let under = o.vcx.read(|cx| under.read(cx).children(cx));
+    let at = under.iter().position(|t| *t == child).expect("listed");
+    pump_until(&mut o.vcx, "the child tasks are one row", |vcx| {
+        bounds(vcx, "task-children").is_some()
+    });
+    let row = leak(format!("task-child-{at}"));
+    assert!(bounds(&mut o.vcx, row).is_none());
+    click(&mut o.vcx, "task-children");
+    pump_until(&mut o.vcx, "the child tasks are listed", |vcx| {
+        bounds(vcx, row).is_some()
+    });
+    click(&mut o.vcx, row);
+    assert_eq!(o.item(), Some(Item::Task(child)));
+    pump(&mut o.vcx);
+    click(&mut o.vcx, "task-parent");
+    assert_eq!(o.item(), Some(Item::Task(parent)));
+    o.follow(tabs::Open::Task(top));
+    pump(&mut o.vcx);
+    click(&mut o.vcx, "task-parent");
+    assert_eq!(o.tab(), Some(tabs::Tab::Tasks));
 }
 
 #[test]

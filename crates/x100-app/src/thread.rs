@@ -1,4 +1,7 @@
-use std::collections::HashMap;
+mod evidence;
+mod head;
+
+use std::collections::{HashMap, HashSet};
 
 use crate::zoom::px;
 use gpui::{
@@ -6,10 +9,10 @@ use gpui::{
     Subscription, Task, Window, div, list, prelude::*,
 };
 use x100_client::Change;
-use x100_client::roadmap::{AttachedEvidence, Entry, Thread, What, Who};
+use x100_client::roadmap::{Entry, Thread, What, Who};
 use x100_core::comment::Target;
 use x100_core::fold::{ProjectPart, ProjectState, Record};
-use x100_core::id::{FileId, ProjectId};
+use x100_core::id::{EvidenceId, FileId, ProjectId};
 use x100_core::spec::{SpecLink, SpecList};
 use x100_core::thread::ThreadKey;
 
@@ -29,6 +32,8 @@ pub struct ThreadView {
     on: Target,
     model: Option<Thread>,
     runs: Vec<ThreadKey>,
+    children_open: bool,
+    evidence_open: HashSet<EvidenceId>,
     specs: Option<SpecList>,
     unlisted: bool,
     listing: Option<bool>,
@@ -78,6 +83,9 @@ impl ThreadView {
                     {
                         this.refresh(cx);
                     }
+                    if changes.records.iter().any(|r| matches!(r, Record::Task(_))) {
+                        cx.notify();
+                    }
                     if changes.parts.contains(&ProjectPart::Team) {
                         this.relist_runs(cx);
                         cx.notify();
@@ -107,6 +115,8 @@ impl ThreadView {
             on,
             model: None,
             runs: Vec::new(),
+            children_open: false,
+            evidence_open: HashSet::new(),
             specs: None,
             unlisted: false,
             listing: None,
@@ -388,10 +398,8 @@ impl ThreadView {
                 } else {
                     Some(self.markdown(i, body, cx))
                 };
-                let ev_cards: Vec<gpui::AnyElement> = evidence
-                    .iter()
-                    .map(|ev| render_evidence(&self.session, self.project, ev, cx))
-                    .collect();
+                let ev_cards: Vec<gpui::AnyElement> =
+                    evidence.iter().map(|ev| self.attached(i, ev, cx)).collect();
                 let quote = line.as_ref().map(|l| format!("On {l}")).or(answers.clone());
                 self.card(i, &e, "", cx)
                     .children(
@@ -534,11 +542,7 @@ impl ThreadView {
                 match evidence {
                     Some(ev) => self
                         .card(i, &e, "", cx)
-                        .child(evidence_box(
-                            ev,
-                            Some(shot),
-                            Some(format!("{name} \u{b7} {media_type}")),
-                        ))
+                        .child(self.evidence(i, ev, Some(shot), cx))
                         .into_any_element(),
                     None => self
                         .card(i, &e, "", cx)
@@ -601,98 +605,6 @@ fn byline(name: gpui::AnyElement, did: &str) -> gpui::Div {
         )
 }
 
-fn evidence_box(
-    ev: &AttachedEvidence,
-    media: Option<gpui::AnyElement>,
-    footer: Option<String>,
-) -> gpui::AnyElement {
-    div()
-        .debug_selector(|| "comment-evidence".into())
-        .flex()
-        .flex_col()
-        .gap(px(4.))
-        .p(px(8.))
-        .rounded(px(8.))
-        .bg(theme::bg())
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .text_size(px(theme::TINY))
-                .child(widgets::pill(ev.kind.clone()))
-                .child(
-                    div()
-                        .text_color(theme::dim())
-                        .child(select::text(ev.environment.clone())),
-                ),
-        )
-        .child(
-            div()
-                .text_size(px(theme::SMALL))
-                .text_color(theme::text())
-                .child(select::text(ev.summary.clone())),
-        )
-        .when_some(ev.detail.clone(), |d, detail| {
-            d.child(
-                div()
-                    .px(px(6.))
-                    .py(px(3.))
-                    .rounded(px(5.))
-                    .bg(gpui::rgb(0x111113))
-                    .font_family(theme::MONO)
-                    .text_size(px(theme::TINY))
-                    .text_color(theme::muted())
-                    .child(select::text(detail)),
-            )
-        })
-        .children(media)
-        .when_some(footer, |d, line| {
-            d.child(
-                div()
-                    .text_size(px(theme::TINY))
-                    .text_color(theme::dim())
-                    .child(select::text(line)),
-            )
-        })
-        .into_any_element()
-}
-
-fn render_evidence(
-    session: &Entity<Session>,
-    project: ProjectId,
-    ev: &AttachedEvidence,
-    cx: &mut Context<ThreadView>,
-) -> gpui::AnyElement {
-    let media = ev.file.as_ref().and_then(|f| {
-        if f.media_type.starts_with("video/") {
-            Some(crate::files::video_tile(
-                session,
-                project,
-                f.id,
-                &f.name,
-                &f.media_type,
-            ))
-        } else if f.media_type == "image/gif" {
-            Some(crate::files::recording(
-                session,
-                project,
-                f.id,
-                &f.media_type,
-                px(180.),
-                cx,
-            ))
-        } else {
-            crate::files::inline_image(session, project, f.id, &f.media_type, px(160.), cx)
-        }
-    });
-    let footer = ev
-        .file
-        .as_ref()
-        .map(|f| format!("{} \u{b7} {}", f.name, f.media_type));
-    evidence_box(ev, media, footer)
-}
-
 impl Render for ThreadView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.laid = 0;
@@ -743,20 +655,7 @@ impl Render for ThreadView {
                             .flex()
                             .flex_col()
                             .gap(px(2.))
-                            .child(
-                                div()
-                                    .debug_selector(|| "thread-title".into())
-                                    .text_size(px(theme::ROW_TEXT))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(theme::text())
-                                    .child(select::text(t.title.clone())),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(theme::TINY))
-                                    .text_color(theme::muted())
-                                    .child(select::text(t.about.clone())),
-                            )
+                            .children(self.head(&t, cx))
                             .when(!t.specs.is_empty(), |d| {
                                 d.child(div().flex().flex_wrap().gap(px(5.)).pt(px(4.)).children(
                                     t.specs.iter().enumerate().map(|(idx, link)| {
@@ -791,6 +690,7 @@ impl Render for ThreadView {
                                     }),
                                 ))
                             })
+                            .children(self.child_tasks(cx))
                             .when(!self.runs.is_empty(), |d| {
                                 d.child(
                                     div()
@@ -809,7 +709,7 @@ impl Render for ThreadView {
                                         .child(
                                             div()
                                                 .id("task-run-list")
-                                                .max_h(px(RUNS_HEIGHT))
+                                                .max_h(px(LIST_HEIGHT))
                                                 .overflow_y_scroll()
                                                 .children(self.run_cards(cx)),
                                         ),
@@ -1008,7 +908,7 @@ impl Copied {
     }
 }
 
-const RUNS_HEIGHT: f32 = 180.;
+const LIST_HEIGHT: f32 = 180.;
 const CHECK: &str = r#"<path d="M4 12.5l5 5L20 6.5"/>"#;
 
 pub(crate) struct Hover {

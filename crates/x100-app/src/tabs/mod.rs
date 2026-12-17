@@ -397,9 +397,10 @@ impl MainPanel {
 
     fn retitle(&mut self, cx: &mut Context<Self>) {
         let (ids, items): (Vec<TabId>, Vec<&Item>) = self.strip.items().unzip();
-        let titles = self.session.read(cx).project(self.project, |p, d| {
-            item::titles(&items, p, d.settings().build_output_cap)
-        });
+        let titles = self
+            .session
+            .read(cx)
+            .project(self.project, |p, d| item::titles(&items, p, d));
         let Some(titles) = titles else {
             return;
         };

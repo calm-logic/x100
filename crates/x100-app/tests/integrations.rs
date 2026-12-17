@@ -10,7 +10,6 @@ use homebox::{ACCOUNT, HomeboxStandIn, Spec};
 use x100_app::settings::{HomeboxPart, IntegrationsPart, SettingsView};
 use x100_app::tabs::Tab;
 use x100_core::integration::{GitHubWay, HomeboxWay};
-use x100_proto::GitHubMethod;
 
 const MINTED: &str = "hbk_app_test_minted_key_7d3e1a9c";
 const PASTED: &str = "hbk_app_test_pasted_key_2b8f6c4e";
@@ -133,17 +132,14 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked() {
     pump_until(&mut vcx, "the daemon says what it found", |vcx| {
         vcx.read(|cx| part.read(cx).shown().found.is_some())
     });
-    assert_eq!(
-        vcx.read(|cx| part.read(cx).homebox_way()),
-        HomeboxWay::Local
-    );
-    assert_eq!(
-        vcx.read(|cx| part.read(cx).github_way()),
-        Some(GitHubMethod::LocalGh)
-    );
+    assert_eq!(vcx.read(|cx| part.read(cx).homebox_way()), None);
+    for hidden in ["homebox-confirm", "homebox-address", "homebox-connect"] {
+        assert!(bounds(&mut vcx, hidden).is_none(), "{hidden}");
+    }
     assert!(vcx.read(|cx| linked.read(cx).shown().connected.is_none()));
 
-    press(&mut vcx, "homebox-use-local");
+    press(&mut vcx, "homebox-ways");
+    press(&mut vcx, "homebox-way-local");
     assert!(vcx.read(|cx| part.read(cx).confirming()));
     press(&mut vcx, "homebox-cancel");
     assert!(!vcx.read(|cx| part.read(cx).confirming()));
@@ -151,7 +147,8 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked() {
         !log.exists(),
         "nothing was run before the builder confirmed"
     );
-    press(&mut vcx, "homebox-use-local");
+    press(&mut vcx, "homebox-ways");
+    press(&mut vcx, "homebox-way-local");
     press(&mut vcx, "homebox-confirm");
     pump_until(&mut vcx, "Homebox is connected", |vcx| {
         vcx.read(|cx| part.read(cx).shown().homebox.is_some())
@@ -168,7 +165,8 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked() {
         vcx.read(|cx| linked.read(cx).shown().projects.is_some())
     });
 
-    press(&mut vcx, "github-connect");
+    press(&mut vcx, "github-ways");
+    press(&mut vcx, "github-way-local");
     pump_until(&mut vcx, "GitHub is connected", |vcx| {
         vcx.read(|cx| part.read(cx).shown().github.is_some())
     });
@@ -198,6 +196,7 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked() {
             .then_some(())
     });
 
+    press(&mut vcx, "homebox-ways");
     press(&mut vcx, "homebox-disconnect");
     pump_until(&mut vcx, "Homebox is disconnected", |vcx| {
         vcx.read(|cx| part.read(cx).shown().homebox.is_none())

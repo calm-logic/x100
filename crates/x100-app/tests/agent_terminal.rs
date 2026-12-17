@@ -57,7 +57,7 @@ fn raw_terminal_is_offered_only_for_a_run_with_a_terminal() {
     let header = bounds(&mut q.vcx, "thread-header").unwrap();
     let raw = bounds(&mut q.vcx, "raw-terminal").expect("the raw terminal is offered");
     assert!(header.contains(&raw.center()), "{header:?} {raw:?}");
-    let status = bounds(&mut q.vcx, "thread-status").expect("the run's state is in its header");
+    let status = bounds(&mut q.vcx, "thread-face").expect("the run's state is in its header");
     assert!(header.contains(&status.center()), "{header:?} {status:?}");
     for gone in [
         "thread-bar",

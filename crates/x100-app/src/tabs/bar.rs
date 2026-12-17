@@ -216,7 +216,7 @@ impl MainPanel {
             .rounded(px(6.))
             .text_size(px(theme::SMALL))
             .when(shown, |d| d.bg(theme::selected()))
-            .children(title.dot.map(|colour| widgets::dot(6., colour)))
+            .children(title.face.map(|face| face.draw(14.)))
             .child(
                 div()
                     .min_w_0()

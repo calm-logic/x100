@@ -765,6 +765,12 @@ fn a_recordings_card_draws_its_first_frame() {
         card.contains(&drawn.center()),
         "the first frame is drawn in the card"
     );
+    for is_open in [true, false] {
+        o.click("evidence-more".into());
+        pump_until(&mut o.vcx, "the recording's details follow", |vcx| {
+            bounds(vcx, "evidence-details").is_some() == is_open
+        });
+    }
 }
 
 fn task_rows_have_no_stop_button_show_their_workers_and_open_over_the_whole_panel(o: &mut Open) {
