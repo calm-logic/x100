@@ -10,6 +10,7 @@ use x100_core::after_merge::{AfterMerge, AfterMergeOutcome};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::id::ProjectId;
+use x100_core::inbox::InboxItem;
 use x100_core::project::SettingChange;
 
 fn quoted(path: &Path) -> String {
@@ -180,4 +181,47 @@ async fn a_host_run_that_ends_while_the_daemon_is_down_is_recorded_once_by_the_n
     daemon.terminate();
     let (started, ended) = recorded(&env, project);
     assert_eq!((started, ended.len()), (2, 2));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_run_is_told_to_the_project_lead_and_stays_told_after_a_restart() {
+    let env = Env::new();
+    let mut daemon = env.spawn();
+    let client = daemon.client(&env).await;
+    let project = create_project(&client, &env, "site").await;
+    let after = AfterMerge {
+        on_host: true,
+        ..AfterMerge::new("echo the install broke; exit 3")
+    };
+    client
+        .change_setting(project, SettingChange::AfterMerge(Some(after)))
+        .await
+        .expect("the builder sets it");
+    let ran = client
+        .request(x100_proto::RunAfterMerge { project })
+        .await
+        .expect("it runs")
+        .commit;
+    let told = |p: &ProjectState| {
+        let lead = p.project()?.lead;
+        p.agent(lead)?.items.values().find_map(|i| match i {
+            InboxItem::AfterMergeFailed {
+                commit,
+                outcome,
+                output,
+            } => Some((commit.clone(), outcome.clone(), output.clone())),
+            _ => None,
+        })
+    };
+    let notice = until_while(&client, project, "the lead is told", |_| true, told).await;
+    let failed = AfterMergeOutcome::Failed { exit: Some(3) };
+    assert_eq!(notice, (ran, failed, "the install broke".to_owned()));
+    drop(client);
+    daemon.terminate();
+
+    let mut daemon = env.spawn();
+    let client = daemon.client(&env).await;
+    let p = caught_up(&client, project).await;
+    assert_eq!(told(&p), Some(notice));
+    daemon.terminate();
 }

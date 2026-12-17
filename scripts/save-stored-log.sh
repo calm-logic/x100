@@ -34,6 +34,7 @@ needs          waiting       each_need_is_one_card_in_its_projects_lead_thread_a
 harness        needs_leases  a_harness_card_stays_open_across_a_restart_and_settles_once
 remote         remote_run    a_command_runs_once_on_the_machine_and_is_one_block_in_the_thread
 conversations  questions     project_conversations_keep_their_own_questions_across_restart
+after_merge    after_merge   a_failed_run_is_told_to_the_project_lead_and_stays_told_after_a_restart
 "
 
 mkdir -p "$root/target/tmp"
