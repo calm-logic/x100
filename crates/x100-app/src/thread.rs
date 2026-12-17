@@ -1064,5 +1064,7 @@ pub(crate) fn thread_list(
     div()
         .debug_selector(move || format!("thread-list-{host}"))
         .size_full()
-        .child(list(state, item).size_full())
+        .relative()
+        .child(list(state.clone(), item).size_full())
+        .child(crate::scroll::bar(state))
 }

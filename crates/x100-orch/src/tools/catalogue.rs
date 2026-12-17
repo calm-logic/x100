@@ -539,7 +539,7 @@ impl Tool {
             Tool::ReadLog => {
                 "Project lead only, for reflection. Read the project's log from event `from` (its number, \
                  as `search_log` shows it) to `to` or the end, at most 200 events a call: \
-                 messages, tasks and reports in words, every other event as its record, with \
+                 successful routine network requests omitted. Includes messages, tasks, reports, \
                  connections, failures and charges among them."
             }
             Tool::ProposeChange => {

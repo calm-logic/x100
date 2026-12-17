@@ -26,19 +26,18 @@ Follow [Getting started](README.md#getting-started) in the README: rustup, a few
   **proposed**. A proposed choice can change in a pull request that explains why. A decided one changes only
   after an issue where a maintainer agrees.
 - **Change the code and its document together.** If your change makes a document wrong, fix the document in the
-  same pull request. Nothing is kept for compatibility: replace the old form rather than leaving both.
-- **Stored data is not kept compatible.** **Decided by the owner, 2026-12-05:** "No backward compatibility
-  with existing projects, x100's own included. A change may change any stored shape with no migration.
-  Fixtures are regenerated from the current build and checked by a round trip only." A change may give an
-  event kind or field a new shape or meaning, or remove it, and a log an earlier build wrote may stop being
-  readable. Say so in the pull request. Write no migration script and no code that reads the old shape.
-  `cargo test -p x100-store --test stored_logs` plays a daemon through each kind of stored data and reads it
-  back, so a build is checked against what it writes. When your change alters the shape of a stored event, a
-  transcript entry, a terminal chunk or the daemon's log, commit it, then run `scripts/save-stored-log.sh` on
-  that commit with a clean tree. Add the new `crates/x100-store/tests/stored_logs/<commit>/` directory and
-  delete the previous one in a follow-up commit of the same pull request. The script replaces this machine's
-  paths and stops if anything in the fixtures still names it; read the fixtures before you commit them all
-  the same.
+  same pull request.
+- **Keep daemon storage backward compatible from 0.1.0 onward.** The owner adopted this policy on
+  2026-12-16. An upgrade must open and continue existing projects without rebuilding the logs. Preserve
+  daemon and project events, settings, conversations, tasks, files, transcripts and terminal recordings.
+  Use defaults with the original meaning for additive fields. For incompatible changes, supply a reader
+  for the old representation or an automatic, transactional migration that is safe to run again.
+  Test the upgrade, restart and subsequent writes. Explain the data change in the pull request.
+  Run `cargo test -p x100-store --test stored_logs`. Keep all earlier fixture sets and their recorded
+  facts intact. When a stored format changes, cover the new case in the scripted scenarios and run
+  `scripts/save-stored-log.sh` from a clean commit. It adds the schemas and histories under
+  `crates/x100-store/tests/stored_logs/<commit>/`. Review the anonymized paths and contents before
+  committing the new directory. The client and daemon still run as a matching build.
 - **Test what users can observe.** Tests run on a scripted fake harness and a fake clock, so they are free and
   repeat exactly. Never make a default test call a real model provider; such tests are marked `#[ignore]`.
 - **Run the four checks** before you open the pull request. CI runs the same on Linux and macOS:

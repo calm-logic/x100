@@ -151,6 +151,7 @@ fn every_kind_of_id_a_comment_names_is_put_by_name_as_a_link() {
     );
     let name = |r: Ref| -> Option<Named> {
         let name = match r {
+            Ref::Preview => "Preview",
             Ref::Task(_) => "T-004 Fix the login",
             Ref::Agent(_) => "Tech",
             Ref::Comment(_) => "comment by Tech",
@@ -317,4 +318,27 @@ fn only_a_link_has_a_colour_and_code_is_the_texts_own_on_a_raised_ground() {
         assert_eq!(style.color, colour, "{words}");
         assert_eq!(style.background_color, background, "{words}");
     }
+}
+
+#[test]
+fn preview_links_match_only_the_whole_token_and_leave_urls_alone() {
+    let p = x100_core::fold::ProjectState::default();
+    let md = Markdown::parse_naming(
+        "Open xlk_preview, or use `xlk_preview`. Keep myxlk_preview xlk_preview2 xlk_preview_a https://example.test/xlk_preview",
+        &|r| crate::refs::named(&p, r),
+    );
+    let Block::Paragraph(line) = &md.blocks()[0] else {
+        panic!("paragraph")
+    };
+    assert_eq!(
+        line.text,
+        "Open Preview, or use Preview. Keep myxlk_preview xlk_preview2 xlk_preview_a https://example.test/xlk_preview"
+    );
+    assert_eq!(line.links.len(), 3);
+    assert_eq!(line.links[0].1, Link::Ref(Ref::Preview));
+    assert_eq!(line.links[1].1, Link::Ref(Ref::Preview));
+    assert_eq!(
+        line.links[2].1,
+        Link::Url("https://example.test/xlk_preview".into())
+    );
 }

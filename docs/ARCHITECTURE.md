@@ -13,8 +13,7 @@ Every choice carries a marker:
 
 Two rules hold throughout:
 
-- There are no users, so nothing is kept for compatibility. When a design changes, the code changes with it and
-  the old form is deleted.
+- The daemon preserves existing projects and histories on upgrade, starting with 0.1.0.
 - Nothing here was checked against current library versions. A milestone that adopts a library first confirms
   that the library does what this document assumes, on the target operating systems.
 
@@ -851,6 +850,10 @@ project, so a run can be held to one model.
   model is retired (`Unfit::NotPicked`), and one mid-task hands off (`PlannedReason::Picked`). Switching to Auto
   retires nothing: the warm connection on the picked model keeps the project lead's turns until its warm period ends, and
   only the project lead's next new lease is the router's.
+  The desk checks the effective model and effort before a steer or wait delivery. If they differ,
+  the message stays queued for the next turn. A held wait can finish, and a running command finishes
+  normally. The client compares the previous connection from `ConnectionStarted.from` with the model
+  at the new turn. An actual model change gets a separate handoff notice naming both models.
 - **Subagents fixed to the pick.** The pick's `fix_subagents` (serde default off, so a pick stored before it
   reads as off; dropped by `ChatPick::normalized` when the pick has no model) holds every other agent to the pick's model. `x100_router::pick_for(project, agent, purpose)` is the one place that says
   what the pick holds a turn to: the whole pick for the project lead's work, the model alone (`Pick::fixed`) for anyone
@@ -1996,11 +1999,10 @@ Kanban share one filter picker beside the view menu, search and removable pills.
 outside it. While the menu is open, its anchor has no click listener, so releasing that press cannot reopen it.
 The terminal interface's `f` toggles between the open statuses and every status.
 
-**Timeline and chart.** `x100_client::timeline::lay_out` lays the tasks the filter passes out in one lane per
-assignee (the tasks nobody holds last), each task under the tasks above it, a heading shown once for the run of
-tasks under it. A lane runs in the order the work does: finished work, then what runs, then the queue (urgent
-first, then the longest queued), then what is only planned. A task's bar runs from when its work started to when
-it finished, or to now; one not started takes a slot after now in that order. The times are the log's: the
+**Timeline and chart.** `x100_client::timeline::lay_out` assigns planned slots per worker, then extends
+each parent over all descendants before filtering. Completed work and planned slots count across
+worker boundaries. The desktop opens in By task with indented children and parent spans. By worker
+groups those bars into collapsible lanes. The times are the log's: the
 daemon's `tasks.times` replays the project's log and gives each task when it was opened, first started, last
 reported and finished, with the daemon's time as now. The chart is `tasks.series`: the daemon replays the log
 (`x100_core::task_history::series`) and, at each bucket's end, counts the tasks the view's filter passes then by
@@ -2862,10 +2864,11 @@ allows; `waiting::Open` keeps the counts and says which items are new since it l
 The terminal shows the count. `waiting::inbox` lists every project's open items for the MCP's `inbox` and
 `x100 waiting`. It reads the open cards from `needs.open` and the dock's items from the fold, oldest first.
 
-**Desktop status and acknowledgement.** **decided (owner, 2026-12-15)** Project rows and the Lead header use
-green for working, grey for inactive and yellow when a card or dock item needs attention. Clicking a yellow
-project orb finds the oldest card that needs attention, or opens the dock when only dock items are waiting.
-The agent count and the Lead's model, effort and run state are in their respective tooltips. The Projects
+**Desktop status and acknowledgement.** **decided (owner, 2026-12-16)** Idle projects have no indicator.
+Active work shows a monochrome spinner that interpolates between several shapes. Reduced motion
+holds it still. A yellow attention button takes priority and opens the oldest relevant card or the dock.
+A warm connection alone is idle. The chat header uses the thread title and shows run details on hover.
+The Projects
 heading has a New project button.
 
 A harness block's occurrence is the daemon event sequence of its first block or the latest change of reason.
@@ -3966,6 +3969,10 @@ same agent to the same host when their ratings and rules match within 30 seconds
 successful write has its own row and can fall between those reads. The count names the host. A single read,
 each write, and held or denied requests keep their method, host and path.
 
+Agent `read_log` omits `RoutineEgress` events that ended in `CarriedOut`. It reads successive
+batches until the requested range ends or it has 200 visible events. Sequence numbers and the
+continuation refer to the original project log. The builder's audit view keeps the entire log.
+
 **As built.** The one event is `RoutineEgress`: the agent, its lease, the method, host and path, the rule's kind and
 words, and whether the request was carried out or failed, with why. It is written when the proxy reports how the
 request ended, so nothing is written to the log before a routine request goes out. A daemon that stops between
@@ -4669,22 +4676,20 @@ reflection alone.
 
 ## Store
 
-**decided (owner, 2026-12-05)** "No backward compatibility with existing projects, x100's own included. A change
-may change any stored shape with no migration. Fixtures are regenerated from the current build and checked by a
-round trip only." The build holds no code that reads a shape an earlier build wrote: no default that stands for an
-absent field, no event kind kept after its feature goes, no one-off migration script and no test of an earlier
-build's log. A project stored by an earlier build may fail to open, and the builder starts it again.
+**decided (owner, 2026-12-16)** Version 0.1.0 is the baseline for daemon storage compatibility.
+Upgrading must keep existing projects, settings, files, tasks and conversations usable. The daemon
+must be able to append to the existing logs and restart without losing history. Preserve old meanings
+with defaults or versioned readers. A database layout change that needs a migration must apply it
+automatically in a transaction, advance the schema version on success and tolerate another open.
+The release uses SQLite user version 2. The client and daemon still compare build IDs at connection time.
 
-**As built.** The saved logs are fixtures in `crates/x100-store/tests/stored_logs/<build>/<scenario>/`: each
-table's rows as JSON lines, the stored text unparsed, with the paths of the machine that made them replaced by
-neutral ones, and `facts.json`, what the writing build folded from them. The `stored_logs` test puts each
-fixture into a new data directory as it was stored, opens it as the daemon does, and requires that every row
-reads into today's types without losing a field, that the fold gives the facts, and that the fixtures hold rows
-of each stored kind: an event, a transcript entry, a terminal chunk and the daemon's log. There is one
-generation of fixtures, the current build's. `scripts/save-stored-log.sh` makes it by playing three of x100d's
-tests on the fake harness (a project run end to end, a held action that survives a restart and a terminal
-connection's screen). A change to the shape of a stored kind regenerates the fixtures in the same change and deletes
-the old directory.
+**As built.** `crates/x100-store/tests/stored_logs/0.1.0/` preserves seven anonymized scenarios from
+`dfbbafcd3`, whose storage layout is unchanged in the release. Each fixture set includes the writing
+build's daemon and project schema. The test creates temporary databases with those tables, indexes,
+triggers and user version, then loads the original JSON rows before opening either database with
+the current store. It checks field retention and the recorded facts, then checks a second open.
+A separate test appends to both logs and checks the whole history after restart. Keep older fixture
+sets when adding new ones with `scripts/save-stored-log.sh`.
 
 **proposed** SQLite per project for the event log, unified `thread_items` (with incremental `thread_items_fts`), and
 terminal chunks, under the project's id in the daemon's data directory. Attachments and generated files go in a
@@ -4925,7 +4930,7 @@ and approvals have their own keys. The composer's pickers open in one `popover`,
 box and kept inside the window. At the narrowest chat (220 px) the model's label is cut before Send is, and the dock's
 header and actions wrap, as do a setting's label and its control. The sidebar is resizable by dragging
 between it and the chat panel. The Projects heading has a New project icon. Each project row has its name and a
-status orb whose tooltip holds the agent count. A gear in the bottom-left corner opens Settings for every
+spinner or attention button when applicable. Its tooltip gives the agent count. A gear in the bottom-left corner opens Settings for every
 project. The app has no list of runs of its own: each run is a tab, named by `team_view::label`. Worker and project lead
 conversations assemble run blocks and project messages with `x100_client::thread_view`. Task
 discussions use the same message block and scrolling list in the app. A run's header is one line,
@@ -5160,9 +5165,13 @@ Neither interface holds logic of its own beyond drawing and input.
     reads "Subagent of" and its run's name. On restore the daemon's thread list checks saved child keys.
     `agents::Drafts` holds a `Composer` per exact thread in the project, so a draft outlives a closed tab.
     Lead and run tabs render `chat::conversation` around the same `ThreadPane` and `Composer` types.
-    The sticky task link and activity row sit outside the scrolling list. The worker's composer sends
+    The sticky task link and activity row sit outside the scrolling list. The elapsed time shares
+    the current action's row. The combined list opens above it. The worker's composer sends
     directly to that agent. The link opens the run's task discussion with its own comment field.
-    The subagent menu follows the run's parent links and the harness's thread list.
+    The subagent menu follows the run's parent links and the harness's thread list. A worker tab
+    keeps child metadata across that agent's work runs, while its transcript and subscriptions
+    stay on the selected run. A native child needs its own run id to have children of its own.
+    A finished parent lease cannot keep a native child in the active count.
     A native child's composer addresses its parent.
     A child of Lead observes the existing question dock without moving the draft in Lead chat.
     `MessageRecord.delivered` gives the first run and event sequence that received a direct builder message.
@@ -5179,6 +5188,14 @@ Neither interface holds logic of its own beyond drawing and input.
     of 1,000 lines (63 KB) opened and coloured take the app's private memory from 89 to 95 MB to 121 to 129 MB, and
     thirty to 163 to 169 MB, so about 3 MB a file. Ten tabs restored and not yet shown cost nothing that shows (92 to
     95 MB). With thirty tabs the app's processor time over 20 idle seconds is what it is with none (0.2 to 0.3 s).
+- The app draws commands inside an open fold directly alongside inputs and thoughts. The outer
+  summary owns file previews and diffs. Opening a row converts the end position to a visible scroll
+  offset. When row identities stay the same the list remeasures them in place, keeping even a
+  partially visible group anchored. The thread scrollbar uses the same list state. Middle-button
+  movement past the drag threshold sends pixel scroll events to the pane where the press began.
+- Both clients render a chat report as ordinary thread text. The stable instructions for the project
+  agent explain `xlk_preview` and full task ids. The shared reference scanner recognizes whole
+  tokens. Each client resolves them in the current project to Preview and named task links.
 - **The clients' modules (K6a).** No source file of `x100-client`, `x100-app` or `x100-tui` is over 1,000 lines.
   `x100-client::thread_view` keeps the rows of a thread and has `group` (work groups and their call lines) and
   `runs` (the run listing, headers, the header's "waiting on N subagents" and subagent states) and `fold` (the
@@ -5211,12 +5228,12 @@ Neither interface holds logic of its own beyond drawing and input.
   dropdown selects, and native file/folder pickers (`platform::choose_folder` / `choose_files_with` +
   `ui::folder_picker` / `ui::path_list_picker`) for all path settings. Text fields emit `InputEvent::Changed` and
   `InputEvent::Blur` and auto-save on blur, Enter, or a 600ms debounce timer without "Set" confirmation buttons;
-  selects, toggles, and pickers save immediately on click. `ChatView` follows the project lead's transcript via
-  `Client::follow_transcript` (`chat::activity::ActivityFeed`) to stream live thoughts and tool calls directly
-  into the chat with an elapsed working timer and click-to-expand details. An expanded turn's steps are a list
-  of their own, at most `activity::VISIBLE_STEPS` (25) lines high, scrolled by the turn's `ScrollHandle`, which
-  is sent to its foot on each render only while it was there at the last one; a fold button sits under it. A
-  step's line is `x100_client::words::step`, which says a verb once when the target already opens with it. `markdown::Markdown::parse_naming`
+  selects, toggles, and pickers save immediately on click. The shared thread pane uses
+  `thread_view::folded_with_media` to keep adjacent commands, thoughts and inputs together. The final
+  live group shares a control with the current action and timer. Expanding it shows its rows once in
+  the main list. Messages, media and subagent cards separate groups. Blocking notices and model
+  handoffs stay visible. The lightbox uses the window's pixel coordinates directly for the fitted
+  image and recomputes the fit on resize. `markdown::Markdown::parse_naming`
   puts each id a message or a comment names (`tsk_`, `agt_`, `cmt_`, `msg_`, `fil_`, `evi_`) by the name
   `refs::named` gives it: an agent by its role, a task by its number and title, the others by a short label.
   Each is a link that `MainPanel::open_ref` opens where `refs::place` says. The chat, the task and file

@@ -254,6 +254,19 @@ fn collapsed_reads_wrap_in_lead_chat_and_open_the_file_and_image_views() {
     pump_until(&mut o.vcx, "the image opens in the lightbox", |vcx| {
         bounds(vcx, "lightbox-image").is_some()
     });
+    let original = x100_app::zoom::level();
+    for zoom in [1.5, 2., original] {
+        o.vcx.update(|_, cx| x100_app::zoom::set(cx, zoom));
+        pump(&mut o.vcx);
+        let image = bounds(&mut o.vcx, "lightbox-image").unwrap();
+        let center = bounds(&mut o.vcx, "lightbox").unwrap().center();
+        assert!(
+            (image.center().x - center.x).abs() <= px(1.)
+                && (image.center().y - center.y).abs() <= px(1.),
+            "at {zoom}: {image:?} around {center:?}"
+        );
+        assert_eq!(image.size, size(px(300.), px(450.)));
+    }
     let session = o
         .vcx
         .read(|cx| o.window.read(cx).unwrap().session().clone());

@@ -15,6 +15,7 @@ pub const BAD: Style = Style::new().fg(Color::Red);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
+    Preview,
     Lease(Lease),
     Task(TaskId),
     SpecFile(String),

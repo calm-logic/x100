@@ -5,6 +5,25 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **0.1.0 and continuing existing projects (2026-12-16).** From this version onward the daemon
+  must keep existing histories usable on upgrade. This supersedes the December 5 reset policy.
+  Seven unchanged histories from dfbbafcd3 now live under 0.1.0 with both SQLite schemas.
+  The tests opened each twice, checked the recorded facts, then continued one with new daemon
+  and project events, reopened it and saved and restored the result. All passed on Linux under WSL2.
+- **Working in threads (2026-12-16).** One live row shows the command count, current action and
+  timer. Expansions stay anchored and flat. Worker panes keep access to their own subagents.
+  The project spinner disappears at idle. Model changes wait for the next turn and name both
+  models when the switch happens. Chat reports read as messages with Preview and task links.
+  The agent log omits successful routine provider traffic. Lightbox images center at each zoom.
+  X11 checks with scripted projects covered middle-button scrolling, the chat scrollbar, the
+  spinner and live row, and the timeline spanning child tasks.
+  The locked build, formatting and workspace Clippy passed. The earlier full suite checked
+  2,527 passes with no prerequisite skips and passed doc tests. Later changes had targeted
+  reruns. A budget card test passed on rerun and in the card suite. A long crash-recovery
+  case failed on disk and passed with all 36 lead-message tests on the usual tmpfs.
+  A scripted handoff delivered the follow-up once after a running command. The centering
+  test failed before the fix and passed afterward. These changes are unverified on Windows and macOS.
+
 - **Threads, activity and task posts (2026-12-16).** Right-click a project or thread to manage it.
   Fork beside Copy starts a conversation at that message. Thread titles, active subagents and
   the current command appear in the desktop. Tasks opens with all statuses and offers Kanban.

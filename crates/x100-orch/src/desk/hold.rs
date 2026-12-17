@@ -106,7 +106,7 @@ impl Desk {
             if ctx
                 .store
                 .log
-                .with_state(|s| something_is_for_another_turn(s, agent))
+                .with_state(|s| something_is_for_another_turn(s, agent, lease))
             {
                 break Held::EndTurn;
             }
@@ -436,6 +436,7 @@ fn running(
     let d = s.lease(lease)?;
     (d.state == x100_core::run::LeaseState::Running
         && d.turns == turn
+        && !needs_handoff(s, d)
         && !s.is_paused()
         && fence(s, lease) == Ok(agent)
         && s.run(lease.run)?.is_open())
@@ -461,12 +462,30 @@ impl Take {
     }
 }
 
-fn something_is_for_another_turn(s: &ProjectState, agent: AgentId) -> bool {
+fn needs_handoff(s: &ProjectState, d: &x100_core::fold::LeaseRecord) -> bool {
+    let pick = x100_router::pick_for(s, d.run.agent, d.run.purpose);
+    if !s.is_lead(d.run.agent)
+        && !pick.fixed
+        && d.run.purpose != x100_core::run::RunPurpose::Review
+        && d.run
+            .task
+            .and_then(|task| s.task(task))
+            .and_then(|t| t.state.assignment())
+            .is_some_and(|a| !a.models.is_empty())
+    {
+        return false;
+    }
+    pick.model.is_some_and(|m| m != d.grant.model)
+        || pick.effort.is_some_and(|e| e != d.grant.effort)
+}
+
+fn something_is_for_another_turn(s: &ProjectState, agent: AgentId, lease: Lease) -> bool {
     let Some(a) = s.agent(agent).filter(|_| !s.is_paused()) else {
         return false;
     };
     let waking: Vec<InboxItemId> = a.inbox.waiting().filter(|i| a.inbox.wakes(*i)).collect();
-    s.taken_in_a_turn(agent, waking.clone()) != waking
+    (!waking.is_empty() && s.lease(lease).is_some_and(|d| needs_handoff(s, d)))
+        || s.taken_in_a_turn(agent, waking.clone()) != waking
 }
 
 fn is_steer(

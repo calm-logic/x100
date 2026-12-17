@@ -224,6 +224,37 @@ fn a_late_preview_report_cannot_cancel_a_follow_to_the_reported_address() {
 }
 
 #[test]
+fn an_inline_preview_reference_opens_the_projects_preview_tab() {
+    let (mut o, helper) = with_helper();
+    let lead = o.state().project().unwrap().lead;
+    let message = Message::new(
+        MessageId::from_u128(0x705),
+        Route::LeadToBuilder,
+        "xlk_preview is ready.",
+    );
+    reopen_with(
+        &mut o,
+        vec![
+            (
+                Actor::Agent(lead),
+                ProjectEvent::PreviewSet { url: at("game") },
+            ),
+            (Actor::Agent(lead), ProjectEvent::MessageSent(message)),
+        ],
+    );
+    follow(&mut o, 0x705);
+    assert_eq!(o.tab(), Some(Tab::Preview));
+    let placed = place(&mut o);
+    helper.wait_for(
+        &mut o.vcx,
+        0,
+        "the project's own preview",
+        &[load("game"), placed],
+    );
+    assert!(o.items().is_empty());
+}
+
+#[test]
 fn a_link_in_the_chat_opens_its_page_here_once_mail_goes_out_and_the_preview_has_its_tab() {
     let (mut o, helper) = with_helper();
     let lead = o.state().project().unwrap().lead;

@@ -23,7 +23,10 @@ enum Item {
     Line(Line),
 }
 
-fn items(tl: &Timeline) -> Vec<Item> {
+fn items(tl: &Timeline, by_worker: bool) -> Vec<Item> {
+    if !by_worker {
+        return tl.tree.iter().cloned().map(Item::Line).collect();
+    }
     let mut out = Vec::new();
     for lane in &tl.lanes {
         out.push(Item::Lane {
@@ -49,7 +52,7 @@ pub(super) fn render(view: &mut TasksView, cx: &mut Context<TasksView>) -> AnyEl
             .child("No tasks match the filter.")
             .into_any_element();
     }
-    let all = items(&tl);
+    let all = items(&tl, view.timeline_by_worker);
     let bars = all.iter().filter(|i| matches!(i, Item::Line(_))).count();
     let track = TRACK_MIN.max(bars as f32 * PX_PER_BAR);
     let width = LABEL_W + track + 24.;
@@ -77,7 +80,7 @@ pub(super) fn render(view: &mut TasksView, cx: &mut Context<TasksView>) -> AnyEl
                 .h_full()
                 .flex()
                 .flex_col()
-                .child(axis(view, track))
+                .child(axis(view, track, cx))
                 .child(
                     div().relative().flex_1().min_h_0().child(list).child(
                         div()
@@ -94,18 +97,43 @@ pub(super) fn render(view: &mut TasksView, cx: &mut Context<TasksView>) -> AnyEl
         .into_any_element()
 }
 
-fn axis(view: &TasksView, track: f32) -> impl IntoElement {
+fn axis(view: &TasksView, track: f32, cx: &Context<TasksView>) -> impl IntoElement {
     let tl = view.timeline.as_ref().expect("laid out");
     let label = |at| x100_client::words::moment(at);
     let now = tl.place(tl.now);
     div()
         .flex_none()
-        .h(px(26.))
+        .h(px(32.))
         .flex()
         .items_center()
         .text_size(px(theme::TINY))
         .text_color(theme::dim())
-        .child(div().w(px(LABEL_W)).pl(px(16.)).child("WORKER · TASK"))
+        .child(
+            div()
+                .w(px(LABEL_W))
+                .flex_none()
+                .pl(px(8.))
+                .flex()
+                .items_center()
+                .gap(px(3.))
+                .children(
+                    [
+                        ("timeline-tree", "By task", false),
+                        ("timeline-workers", "By worker", true),
+                    ]
+                    .into_iter()
+                    .map(|(key, name, workers)| {
+                        let selected = view.timeline_by_worker == workers;
+                        widgets::segment(key, name, selected)
+                            .debug_selector(move || key.into())
+                            .when(selected, |d| d.bg(theme::selected()))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.timeline_by_worker = workers;
+                                cx.notify();
+                            }))
+                    }),
+                ),
+        )
         .child(
             div()
                 .relative()
@@ -188,13 +216,28 @@ fn item(
         Item::Line(line) => {
             let colour = status_hue(line.status);
             let number = line.number;
+            let id = line.id;
+            let parent = line.parent && line.bar.is_some();
             let title = div()
                 .w(px(LABEL_W))
                 .flex_none()
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .pl(px(16. + 14. * line.depth as f32))
+                .pl(px(14. + 16. * line.depth as f32))
+                .when(parent, |d| d.font_weight(FontWeight::SEMIBOLD))
+                .when(line.depth > 0, |d| {
+                    d.child(
+                        div()
+                            .flex_none()
+                            .w(px(9.))
+                            .h(px(13.))
+                            .mb(px(12.))
+                            .border_l_1()
+                            .border_b_1()
+                            .border_color(theme::dim()),
+                    )
+                })
                 .pr(px(8.))
                 .text_size(px(theme::TINY))
                 .text_color(if line.bar.is_some() {
@@ -218,16 +261,24 @@ fn item(
                 );
             let bar = line.bar.map(|b| {
                 let (from, to) = (tl.place(b.from), tl.place(b.to));
-                let w = ((to - from) * track).max(4.);
+                let w = (to - from) * (track - 4.) + 4.;
                 div()
                     .absolute()
+                    .debug_selector(move || format!("timeline-bar-{number}"))
                     .top(px(7.))
-                    .left(px(from * track))
+                    .left(px(from * (track - 4.)))
                     .w(px(w))
                     .h(px(LINE_H - 14.))
-                    .rounded(px(4.))
-                    .when(!b.planned, |d| d.bg(colour))
-                    .when(b.planned, |d| {
+                    .when(parent, |d| {
+                        d.debug_selector(move || format!("timeline-span-{number}"))
+                            .border_t(px(4.))
+                            .border_l(px(2.))
+                            .border_r(px(2.))
+                            .border_color(colour)
+                    })
+                    .when(!parent, |d| d.rounded(px(4.)))
+                    .when(!parent && !b.planned, |d| d.bg(colour))
+                    .when(!parent && b.planned, |d| {
                         d.border_1().border_color(colour).bg(theme::hover())
                     })
             });
@@ -240,25 +291,10 @@ fn item(
                 .items_center()
                 .hover(|s| s.bg(theme::hover()))
                 .cursor_pointer()
-                .on_click(
-                    cx.listener(move |this, _, _, cx| cx.emit(Open::Task(line_id(this, number)))),
-                )
+                .on_click(cx.listener(move |_, _, _, cx| cx.emit(Open::Task(id))))
                 .child(title)
                 .child(div().relative().w(px(track)).h_full().children(bar))
                 .into_any_element()
         }
     }
-}
-
-fn line_id(view: &TasksView, number: usize) -> x100_core::id::TaskId {
-    view.timeline
-        .as_ref()
-        .and_then(|tl| {
-            tl.lanes
-                .iter()
-                .flat_map(|l| &l.lines)
-                .find(|l| l.number == number)
-                .map(|l| l.id)
-        })
-        .expect("a line on the timeline")
 }

@@ -111,6 +111,7 @@ struct Drawn {
     shown: Shown,
     open: Vec<String>,
     in_fold: bool,
+    in_activity: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -248,6 +249,7 @@ impl ThreadPane {
                 }
                 SessionEvent::Open if this.host == Host::Chat => return cx.notify(),
                 SessionEvent::FilesMoved(moved) if moved.reaches(this.project) => {
+                    this.dirty = true;
                     this.markdown.clear();
                     return cx.notify();
                 }
@@ -473,6 +475,10 @@ impl ThreadPane {
             changed |= self.controller.toggle(key);
         }
         if changed {
+            if self.list.logical_scroll_top().item_ix == self.list.item_count() {
+                self.list
+                    .scroll_by(-self.list.viewport_bounds().size.height);
+            }
             self.dirty = true;
             cx.notify();
         }
@@ -606,7 +612,7 @@ impl ThreadPane {
         if !std::mem::take(&mut self.dirty) {
             return;
         }
-        let rows = self
+        let (rows, live) = self
             .session
             .read(cx)
             .project(self.project, |project, _| {
@@ -619,8 +625,7 @@ impl ThreadPane {
                     (self.controller.loaded_key(), self.controller.view())
                     && key.is_child()
                 {
-                    let rows = tv::coalesced(tv::items_for_run(view, key));
-                    return tv::folded(rows, live, |k| self.controller.is_open(k));
+                    return (tv::items_for_run(view, key), live);
                 }
                 let mut older_unread = false;
                 let items = self
@@ -649,10 +654,16 @@ impl ThreadPane {
                 } else {
                     items
                 };
-                tv::folded(tv::coalesced(rows), live, |k| self.controller.is_open(k))
+                (rows, live)
             })
             .unwrap_or_default();
-        self.relayout(rows);
+        let rows = tv::folded_with_media(
+            tv::coalesced(rows),
+            live,
+            |k| self.controller.is_open(k),
+            |read| self.has_media([read], cx),
+        );
+        self.relayout(rows, cx);
     }
 
     fn reveal(&mut self, cx: &mut Context<Self>) {
@@ -695,7 +706,7 @@ impl ThreadPane {
         self.session.update(cx, |s, _| s.revealed());
     }
 
-    fn relayout(&mut self, rows: Vec<Shown>) {
+    fn relayout(&mut self, rows: Vec<Shown>, cx: &gpui::App) {
         let open_in = |s: &Shown| -> Vec<String> {
             let mut keys: Vec<String> = Vec::new();
             if self.controller.is_open(&s.key) {
@@ -712,7 +723,7 @@ impl ThreadPane {
             keys
         };
         let mut folded_rows = 0usize;
-        let next: Vec<Drawn> = rows
+        let mut next: Vec<Drawn> = rows
             .iter()
             .map(|s| {
                 let in_fold = folded_rows > 0;
@@ -724,9 +735,21 @@ impl ThreadPane {
                     shown: s.clone(),
                     open: open_in(s),
                     in_fold,
+                    in_activity: false,
                 }
             })
             .collect();
+        if let Some(last) = next.iter_mut().rev().find(|row| !row.in_fold)
+            && self.busy(cx)
+        {
+            last.in_activity = match &last.shown.item {
+                Item::Group(group) => !self.has_media(group.file_reads(), cx),
+                Item::Fold(fold) => {
+                    !fold.failed && !self.has_media(fold.file_reads.iter().cloned(), cx)
+                }
+                _ => false,
+            };
+        }
         let same = self
             .drawn
             .iter()
@@ -740,8 +763,16 @@ impl ThreadPane {
                 .zip(next[same..].iter().rev())
                 .take_while(|(a, b)| a == b)
                 .count();
-            self.list
-                .splice(same..self.drawn.len() - suffix, next.len() - same - suffix);
+            let changed = same..self.drawn.len() - suffix;
+            if next.len() == self.drawn.len()
+                && changed
+                    .clone()
+                    .all(|i| self.drawn[i].shown.key == next[i].shown.key)
+            {
+                self.list.remeasure_items(changed);
+            } else {
+                self.list.splice(changed, next.len() - same - suffix);
+            }
         }
         self.drawn = next;
     }
@@ -805,7 +836,7 @@ impl ThreadPane {
                     Item::Group(g) => ItemShown {
                         kind: "work",
                         text: g.summary(),
-                        open: if open {
+                        open: if open || drawn.in_fold {
                             g.parts
                                 .iter()
                                 .flat_map(|part| self.part_lines(&s.key, part))

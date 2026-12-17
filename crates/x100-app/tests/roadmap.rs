@@ -969,6 +969,23 @@ fn timeline_and_chart_hide_the_header_and_filter_from_the_icon(o: &mut Open) {
         bounds(&mut o.vcx, "tasks-pill-status").is_some(),
         "the status filter the view opened with is a pill in the row"
     );
+    let (epic, story) = o.vcx.read(|cx| {
+        let tree = &tasks.read(cx).timeline().unwrap().tree;
+        assert_eq!(tree[0].title, "Launch the Fernleaf shop");
+        assert_eq!(tree[1].title, "Landing page");
+        assert_eq!((tree[0].depth, tree[1].depth), (0, 1));
+        (tree[0].number, tree[1].number)
+    });
+    let span = leak(format!("timeline-span-{epic}"));
+    let child = leak(format!("timeline-span-{story}"));
+    let parent_bar = bounds(&mut o.vcx, span).unwrap();
+    let child_bar = bounds(&mut o.vcx, child).unwrap();
+    assert!(parent_bar.bottom() < child_bar.top());
+    assert!(parent_bar.left() <= child_bar.left() && parent_bar.right() >= child_bar.right());
+    o.click("timeline-workers".into());
+    pump_until(&mut o.vcx, "the worker lanes are available", |vcx| {
+        bounds(vcx, "timeline-lane-not-assigned").is_some()
+    });
     let lanes: Vec<String> = o.vcx.read(|cx| {
         tasks
             .read(cx)
@@ -980,6 +997,10 @@ fn timeline_and_chart_hide_the_header_and_filter_from_the_icon(o: &mut Open) {
             .collect()
     });
     assert!(lanes.len() >= 2, "a lane per worker: {lanes:?}");
+    o.click("timeline-tree".into());
+    pump_until(&mut o.vcx, "return to the task tree", |vcx| {
+        bounds(vcx, span).is_some() && bounds(vcx, "timeline-lane-not-assigned").is_none()
+    });
     o.click("tasks-filter".into());
     pump_until(&mut o.vcx, "the list of fields opens", |vcx| {
         bounds(vcx, "tasks-field-status").is_some() && bounds(vcx, "tasks-field-opened").is_some()

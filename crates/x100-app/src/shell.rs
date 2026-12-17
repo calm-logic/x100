@@ -811,11 +811,14 @@ impl Render for Shell {
             )
             .when_some(modal, |d, modal| d.child(modal))
             .when_some(picker, |d, picker| d.child(picker))
-            .when_some(lightbox, |d, lightbox| d.child(lightbox));
+            .when_some(lightbox.clone(), |d, lightbox| d.child(lightbox));
         div()
             .size_full()
             .capture_key_down(cx.listener(Self::key_down))
             .capture_key_up(cx.listener(Self::key_up))
+            .when(lightbox.is_none(), |d| {
+                d.child(crate::scroll::middle_drag())
+            })
             .child(select::scope(content))
     }
 }

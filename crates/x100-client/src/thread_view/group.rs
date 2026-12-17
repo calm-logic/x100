@@ -151,12 +151,15 @@ impl Group {
         self.summary_with(self.edits().len())
     }
 
-    pub(super) fn summary_with(&self, files: usize) -> String {
-        let commands = self
-            .parts
+    pub fn command_count(&self) -> usize {
+        self.parts
             .iter()
             .filter(|p| !matches!(p, Part::Thinking { .. }))
-            .count();
+            .count()
+    }
+
+    pub(super) fn summary_with(&self, files: usize) -> String {
+        let commands = self.command_count();
         if commands == 0 {
             return "Thought".into();
         }
@@ -217,7 +220,7 @@ pub enum FileRead {
     Upload(FileId),
 }
 
-fn file_read(part: &Part, from: FileFrom) -> Option<FileRead> {
+pub(super) fn file_read(part: &Part, from: FileFrom) -> Option<FileRead> {
     let Part::Call { tool, outcome } = part else {
         return None;
     };

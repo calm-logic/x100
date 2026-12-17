@@ -237,7 +237,7 @@ fn a_pause_is_a_card_whose_resume_settles_it_and_its_row_counts_it_and_notifies_
         "a settled card has no buttons"
     );
     assert!(bounds(&mut vcx, leak(format!("{}-settled", card.selector()))).is_some());
-    pump_until(&mut vcx, "Meadow's orb turns grey", |vcx| {
+    pump_until(&mut vcx, "Meadow's alert clears", |vcx| {
         count(window, vcx, "Meadow") == 0 && bounds(vcx, pending_orb("Meadow")).is_none()
     });
     assert_eq!(count(window, &mut vcx, "Orchard"), 1);
@@ -754,7 +754,7 @@ fn text_width(vcx: &mut VisualTestContext, text: &str) -> gpui::Pixels {
 }
 
 #[test]
-fn each_project_has_one_status_orb_beside_its_name() {
+fn the_project_needing_attention_has_one_marker_and_an_idle_project_has_none() {
     let mut run = Run::scripted(SCRIPT);
     let client = run.client();
     let orchard = project(&run, &client, "Orchard");
@@ -779,6 +779,14 @@ fn each_project_has_one_status_orb_beside_its_name() {
     for (name, state) in [("Orchard", "Stuck"), ("Meadow", "Inactive")] {
         let row = bounds(&mut vcx, leak(format!("project-{name}"))).unwrap();
         let label = bounds(&mut vcx, leak(format!("project-name-{name}"))).unwrap();
+        if state == "Inactive" {
+            assert!(bounds(&mut vcx, "project-orb-Meadow").is_none());
+            for label in ["Working", "Stuck", "Inactive"] {
+                assert!(bounds(&mut vcx, leak(format!("project-status-{label}-Meadow"))).is_none());
+            }
+            assert!(row.right() - label.right() <= pad);
+            continue;
+        }
         let orb = bounds(&mut vcx, leak(format!("project-orb-{name}"))).unwrap();
         let dot = bounds(&mut vcx, leak(format!("project-status-{state}-{name}"))).unwrap();
         assert!(label.right() <= orb.left());
@@ -797,7 +805,7 @@ fn each_project_has_one_status_orb_beside_its_name() {
     assert!(heading.contains(&add.center()));
     icon_with_tip(&mut vcx, "new-project", "New project");
 
-    click(&mut vcx, "project-orb-Meadow");
+    click(&mut vcx, "project-Meadow");
     let session = vcx.read(|cx| window.read(cx).unwrap().session().clone());
     assert_eq!(vcx.read(|cx| session.read(cx).selected()), Some(meadow));
     assert_eq!(vcx.read(|cx| session.read(cx).revealing()), None);
@@ -958,8 +966,12 @@ repeat = true"#,
     std::fs::remove_file(&markers_dir).unwrap();
     click(&mut vcx, acknowledge);
     pump_until(&mut vcx, "the desktop marks the payment card seen", |vcx| {
-        bounds(vcx, "project-status-Inactive-ezsign").is_some()
-            && bounds(vcx, "lead-status-Inactive").is_some()
+        bounds(vcx, "project-ezsign").is_some()
+            && bounds(vcx, "project-orb-ezsign").is_none()
+            && bounds(vcx, "lead-orb").is_some()
+            && bounds(vcx, "lead-status-Working").is_none()
+            && bounds(vcx, "lead-status-Stuck").is_none()
+            && bounds(vcx, "lead-status-Inactive").is_none()
             && bounds(vcx, acknowledge).is_none()
     });
     let seen = drawn_card(
@@ -1001,11 +1013,12 @@ repeat = true"#,
         &mut vcx,
         "the new desktop session reloads the acknowledgement",
         |vcx| {
-            bounds(vcx, "project-status-Inactive-ezsign").is_some()
+            bounds(vcx, "project-ezsign").is_some()
+                && bounds(vcx, "project-orb-ezsign").is_none()
                 && bounds(vcx, pending_orb("Meadow")).is_some()
         },
     );
-    click(&mut vcx, "project-orb-ezsign");
+    click(&mut vcx, "project-ezsign");
     drawn_card(
         window,
         &mut vcx,
@@ -1467,7 +1480,7 @@ fn an_acknowledged_login_alert_keeps_its_occurrence_when_the_project_switches_co
 }
 
 #[test]
-fn the_project_and_lead_orbs_turn_green_during_work_and_grey_while_warm() {
+fn the_project_and_chat_spinners_appear_only_during_work_and_vanish_while_warm() {
     let script = SCRIPT.replace(
         "steps = [{ text = \"Noted.\" }]",
         "steps = [{ sleep_ms = 2500 }, { text = \"Noted.\" }]",
@@ -1487,24 +1500,24 @@ fn the_project_and_lead_orbs_turn_green_during_work_and_grey_while_warm() {
         .project;
     let (window, mut vcx) = run.open(client.clone());
     pump_until(&mut vcx, "the project starts inactive", |vcx| {
-        bounds(vcx, "project-status-Inactive-Orchard").is_some()
+        bounds(vcx, "project-Orchard").is_some() && bounds(vcx, "project-orb-Orchard").is_none()
     });
-    click(&mut vcx, "project-orb-Orchard");
+    click(&mut vcx, "project-Orchard");
     run.rt
         .block_on(client.send_chat(project, "Work.", vec![], None))
         .unwrap();
-    pump_until(&mut vcx, "the two orbs show working", |vcx| {
+    pump_until(&mut vcx, "both spinners show work", |vcx| {
         bounds(vcx, "project-status-Working-Orchard").is_some()
             && bounds(vcx, "lead-status-Working").is_some()
     });
-    pump_until(
-        &mut vcx,
-        "the two orbs show inactive after the turn",
-        |vcx| {
-            bounds(vcx, "project-status-Inactive-Orchard").is_some()
-                && bounds(vcx, "lead-status-Inactive").is_some()
-        },
-    );
+    pump_until(&mut vcx, "both spinners disappear after the turn", |vcx| {
+        bounds(vcx, "project-Orchard").is_some()
+            && bounds(vcx, "project-orb-Orchard").is_none()
+            && bounds(vcx, "lead-orb").is_some()
+            && bounds(vcx, "lead-status-Working").is_none()
+            && bounds(vcx, "lead-status-Stuck").is_none()
+            && bounds(vcx, "lead-status-Inactive").is_none()
+    });
     assert!(
         client
             .project(project)

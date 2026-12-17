@@ -165,7 +165,10 @@ X100_SKIP=browser,containers cargo test --release -p x100d --test capacity twent
 
 ## Status
 
-x100 is in active development and not yet released. Milestones M0 to M16 of the v1 plan are built and
+Version **0.1.0** establishes the daemon storage baseline. Future upgrades must preserve projects and
+their history. Update the daemon and clients together.
+
+x100 is in active development. Milestones M0 to M16 of the v1 plan are built and
 accepted, and a real end-to-end run on live logins has passed: from a one-line brief to a deployed site. The
 last milestone, hardening and release, is next. `docs/STATUS.md` has the detail, milestone by milestone, and is
 the authority where this page and it differ.

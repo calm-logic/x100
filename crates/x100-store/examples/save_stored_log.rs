@@ -35,7 +35,6 @@ fn main() {
     rename.extend(clipped);
     rename.sort_by_key(|(from, _)| std::cmp::Reverse(from.len()));
 
-    std::fs::create_dir_all(to).unwrap();
     fixture::dump(kept, to, &rename);
 
     let replayed = tempfile::tempdir().unwrap();

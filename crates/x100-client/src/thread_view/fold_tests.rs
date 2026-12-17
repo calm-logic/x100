@@ -115,6 +115,46 @@ fn call(call: &str, name: &str) -> Part {
 }
 
 #[test]
+fn a_preview_ends_the_block_after_consecutive_reads_and_before_the_next_command() {
+    let read = |path: &str| {
+        let mut tool = tool(path, "Read");
+        tool.input = serde_json::json!({"file_path": path});
+        Part::Call {
+            tool,
+            outcome: None,
+        }
+    };
+    let rows = vec![
+        input("one"),
+        work(
+            "files",
+            vec![read("a.png"), read("b.txt"), call("build", "Bash")],
+        ),
+        input("two"),
+        work("check", vec![call("check", "Bash")]),
+    ];
+    let picture = |file| matches!(file, FileRead::Path { path, .. } if path == "a.png");
+    let closed = folded_with_media(rows.clone(), true, |_| false, picture);
+    assert_eq!(closed.len(), 2);
+    let (Item::Fold(first), Item::Fold(last)) = (&closed[0].item, &closed[1].item) else {
+        panic!()
+    };
+    assert_eq!((first.commands, first.file_reads.len()), (2, 2));
+    assert_eq!((last.commands, last.file_reads.len()), (2, 0));
+    let open = folded_with_media(
+        rows,
+        true,
+        |key| last.flip.iter().any(|k| k == key),
+        picture,
+    );
+    assert_eq!(open.len(), 5);
+    assert_eq!(open[0], closed[0]);
+    assert!(matches!(&open[2].item, Item::Group(g) if g.parts == [call("build", "Bash")]));
+    assert!(matches!(&open[3].item, Item::Input { .. }));
+    assert_eq!(open[4].key, "check");
+}
+
+#[test]
 fn a_fold_keeps_each_file_reads_run_even_when_both_runs_name_the_same_path() {
     use crate::fixtures::run_item;
     use x100_core::thread::ItemBody;

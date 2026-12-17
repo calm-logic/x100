@@ -1225,3 +1225,77 @@ async fn project_conversations_route_questions_and_answers_back_to_their_own_thr
     );
     w.orch.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_changed_pick_leaves_the_command_running_and_saves_the_message_for_the_new_model() {
+    use x100_core::harness::ModelName;
+    use x100_core::message::ChatPick;
+    let gate = tempfile::tempdir().unwrap();
+    let go = gate.path().join("go");
+    let shell = format!(
+        r#"{{ run = "until [ -e '{}' ]; do sleep 0.02; done" }}"#,
+        go.display()
+    );
+    let first = held_script(&[on(
+        "Build the waitlist",
+        &[
+            &say("Beginning."),
+            &shell,
+            LOOK,
+            &say("Command finished."),
+            WAIT,
+        ],
+    )]);
+    let second = held_script(&[on("Check mobile", &[&say("Taking over."), REPORT])])
+        .replace("fake-lead", "fake-second")
+        .replace("fake-one", "fake-two")
+        .replace("input = 1.0", "input = 9.0");
+    let providers = [second.as_str()];
+    let mut setup = Setup::new(&first);
+    setup.providers = &providers;
+    setup.serial = false;
+    let w = World::new(setup).await;
+    w.send("Build the waitlist").await;
+    let original = wrote(&w, "Beginning.").await.lease.unwrap();
+    assert_eq!(w.state().lease(original).unwrap().grant.model.0, "fake-one");
+    w.orch
+        .send_chat_with(
+            w.project,
+            "Check mobile".into(),
+            vec![],
+            None,
+            Some(ChatPick {
+                model: Some(ModelName("fake-two".into())),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        w.state().lease(original).unwrap().state,
+        LeaseState::Running
+    );
+    std::fs::write(go, "").unwrap();
+    assert_eq!(wrote(&w, "Command finished.").await.lease, Some(original));
+    let next = wrote(&w, "Taking over.").await.lease.unwrap();
+    assert_ne!(original, next);
+    assert_eq!(w.state().lease(next).unwrap().grant.model.0, "fake-two");
+    let delivered: Vec<_> =
+        rows(&w, ThreadKind::Run)
+            .into_iter()
+            .filter_map(|r| match r.body {
+                ItemBody::Input {
+                    kind:
+                        InputKind::Builder
+                        | InputKind::Delivery
+                        | InputKind::Steer
+                        | InputKind::WaitResult,
+                    text,
+                    ..
+                } if text.contains("Check mobile") => r.lease,
+                _ => None,
+            })
+            .collect();
+    assert_eq!(delivered, [next]);
+    w.finish().await;
+}

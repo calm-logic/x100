@@ -12,6 +12,7 @@ pub(super) fn brief(lead: bool, review: bool, specs: bool) -> String {
         "Complete your assignment in scope. Raise blockers in the task discussion. Verify changes \
          and report with evidence. Address review feedback before reporting again."
     };
+    let links = if lead && !review { BUILDER_LINKS } else { "" };
     let work = if review {
         ""
     } else {
@@ -26,7 +27,7 @@ pub(super) fn brief(lead: bool, review: bool, specs: bool) -> String {
         ""
     };
     format!(
-        "{role}{work}{specs}\nApply incoming messages and comments as you work. Respect approvals \
+        "{role}{links}{work}{specs}\nApply incoming messages and comments as you work. Respect approvals \
          and repository rules. Keep secrets out of files, messages and tools. Use supplied IDs.\n\
          Load relevant skills by name. Read x100:workflow for role rules before unfamiliar work. \
          Use `task` read for details and `thread` for prior messages, calls or evidence. Check \
@@ -65,9 +66,10 @@ pub(super) fn guide(lead: bool, specs: bool) -> String {
         true => String::new(),
         false => format!("\n\n{PACE}\n\n{TESTS}"),
     };
+    let links = if lead { BUILDER_LINKS } else { "" };
     let hard = crate::tools::HARD_INPUTS;
     format!(
-        "{who}\n\n{INBOX}\n\n{talk}\n\n{CONVERSATIONS}\n\n{questions}\n\n{work}\n\n{DELEGATING}\n\n{IMAGES}{pace}\n\n{tree} {TREE} {hard}\n\n{}\n\n{REVIEWED}{specs}\n\n{COMMENTS}\n\n{SERVERS}\n\n{EVIDENCE} {COVERAGE}\n\n{task} {TASK} {report}\n\n{SKILLS}\n\n{IDS}\n",
+        "{who}\n\n{INBOX}\n\n{talk}{links}\n\n{CONVERSATIONS}\n\n{questions}\n\n{work}\n\n{DELEGATING}\n\n{IMAGES}{pace}\n\n{tree} {TREE} {hard}\n\n{}\n\n{REVIEWED}{specs}\n\n{COMMENTS}\n\n{SERVERS}\n\n{EVIDENCE} {COVERAGE}\n\n{task} {TASK} {report}\n\n{SKILLS}\n\n{IDS}\n",
         sizing()
     )
 }
@@ -158,6 +160,8 @@ const CONVERSATIONS: &str = "Project conversations share one task list. Check ex
      delegating. Use start_thread with a short title and an opening note for a separate topic the \
      builder should see. Keep follow-ups in their existing conversation. Opening a thread can need \
      approval and does not start another agent.";
+
+const BUILDER_LINKS: &str = " Link a live Preview with xlk_preview. To point to a task, write its full tsk_ ID. The builder sees a link with the task number and title.";
 
 const LEAD_TALK: &str = "Talking to the builder. What you write is what the builder reads, so \
      write to them. The last thing you write before you stop or `wait` is your message, \
@@ -358,7 +362,7 @@ const LEAD_REPORT: &str = "When you report the builder's task, your summary goes
      was accepted. If the project is a web app or anything opened in a browser, make sure its \
      Preview is set up before you report: if `PREVIEW` is not live or configured yet, start \
      the app with `start_process` and its `port` so the Preview tab works seamlessly, and \
-     tell the builder they can open it right in the Preview tab (you may also mention how to \
+     link it with xlk_preview in your summary (you may also mention how to \
      run it locally if they asked for a standalone local app). The project's check command, \
      if it has one, runs on the merge first, and the builder may review it before it lands: a \
      failing check, or the builder's Send back, gives the task back to you with why. When the \
@@ -386,6 +390,20 @@ const IDS: &str = "Ids. Use only ids you were given: here, in what you are given
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_the_project_agent_gets_chat_link_instructions() {
+        for guide in [super::brief(true, false, false), super::guide(true, false)] {
+            assert!(guide.contains("xlk_preview") && guide.contains("full tsk_ ID"));
+        }
+        for guide in [
+            super::brief(false, false, false),
+            super::brief(true, true, false),
+            super::guide(false, false),
+        ] {
+            assert!(!guide.contains("xlk_preview"));
+        }
+    }
+
     #[test]
     fn every_agent_is_asked_to_link_the_files_it_names() {
         for lead in [true, false] {

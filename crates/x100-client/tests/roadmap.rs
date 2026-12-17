@@ -862,6 +862,56 @@ fn lines(lane: &Lane) -> Vec<(usize, TaskId, bool)> {
 }
 
 #[test]
+fn the_epic_spans_finished_grandchildren_on_other_workers_even_when_filtered() {
+    let log = every_status();
+    let now = later_now(&log);
+    let ms = Timestamp::from_millis;
+    let times = [
+        (SHIPPED, 500, 900),
+        (SHIPPED_STORY, 300, 700),
+        (SHIPPED_STEP, 100, 1200),
+    ]
+    .map(|(task, start, end)| TaskTimes {
+        task,
+        opened: ms(1),
+        started: Some(ms(start)),
+        reported: None,
+        finished: Some(ms(end)),
+    });
+    let tl = timeline::lay_out(&log.state, &TaskFilter::default(), &times, now, &[]);
+    let rows: Vec<_> = tl
+        .tree
+        .iter()
+        .take(3)
+        .map(|l| (l.id, l.depth, l.parent))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (SHIPPED, 0, true),
+            (SHIPPED_STORY, 1, true),
+            (SHIPPED_STEP, 2, false)
+        ]
+    );
+    assert_eq!(tl.tree.iter().filter(|l| l.id == SHIPPED).count(), 1);
+    let span = timeline::Bar {
+        from: ms(100),
+        to: ms(1200),
+        planned: false,
+    };
+    assert!(tl.tree[..3].iter().all(|line| line.bar == Some(span)));
+    let filter = TaskFilter {
+        query: Some("Shipped epic".into()),
+        ..Default::default()
+    };
+    let filtered = timeline::lay_out(&log.state, &filter, &times, now, &[Some(UI)]);
+    assert_eq!(filtered.tree.len(), 1);
+    assert_eq!(filtered.tree[0].id, SHIPPED);
+    assert_eq!(filtered.tree[0].bar, Some(span));
+    assert_eq!(filtered.from, span.from);
+}
+
+#[test]
 fn the_timeline_has_a_lane_per_worker_grouped_by_the_tree() {
     let log = every_status();
     let now = later_now(&log);

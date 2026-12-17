@@ -2,7 +2,7 @@ use x100_core::thread::Step;
 use x100_core::time::Timestamp;
 use x100_proto::FileFrom;
 
-use super::group::{Edit, combine};
+use super::group::{Edit, combine, file_read};
 use super::{By, FileRead, Group, Item, Part, RunStart, Separator, Shown, SubState, sub_state};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -10,6 +10,7 @@ pub struct Fold {
     pub at: Option<Timestamp>,
     pub summary: String,
     pub rows: usize,
+    pub commands: usize,
     pub open: bool,
     pub failed: bool,
     pub running: bool,
@@ -23,6 +24,7 @@ const SHUT: &str = "shut:";
 
 pub fn stands_alone(item: &Item) -> bool {
     match item {
+        Item::Separator(_, Separator::Handoff { .. }) => true,
         Item::Posted(p) => p.by != By::X100,
         Item::Delegated(_, Some(_)) | Item::Subagent(_) | Item::Message { .. } | Item::Need(_) => {
             true
@@ -33,15 +35,60 @@ pub fn stands_alone(item: &Item) -> bool {
 }
 
 pub fn folded(rows: Vec<Shown>, live: bool, is_open: impl Fn(&str) -> bool) -> Vec<Shown> {
+    folded_with_media(rows, live, is_open, |_| false)
+}
+
+pub fn folded_with_media(
+    rows: Vec<Shown>,
+    live: bool,
+    is_open: impl Fn(&str) -> bool,
+    is_media: impl Fn(FileRead) -> bool,
+) -> Vec<Shown> {
     let mut out = Vec::with_capacity(rows.len());
-    let mut run: Vec<Shown> = Vec::new();
+    let mut run = Vec::new();
     for row in rows {
-        if !stands_alone(&row.item) {
-            run.push(row);
+        if stands_alone(&row.item) {
+            close(&mut out, std::mem::take(&mut run), live, &is_open);
+            out.push(row);
             continue;
         }
-        close(&mut out, std::mem::take(&mut run), live, &is_open);
-        out.push(row);
+        let Shown {
+            key,
+            after,
+            item: Item::Group(group),
+        } = row
+        else {
+            run.push(row);
+            continue;
+        };
+        let mut id = key.clone();
+        let mut batch = Vec::new();
+        let mut media = false;
+        let emit = |key, parts, run: &mut Vec<Shown>| {
+            run.push(Shown {
+                key,
+                after,
+                item: Item::Group(Group {
+                    parts,
+                    from: group.from,
+                }),
+            });
+        };
+        for part in group.parts {
+            if let Some(file) = file_read(&part, group.from) {
+                media |= is_media(file);
+            } else if media {
+                emit(id, std::mem::take(&mut batch), &mut run);
+                close(&mut out, std::mem::take(&mut run), live, &is_open);
+                id = format!("{key}:{}", part.key());
+                media = false;
+            }
+            batch.push(part);
+        }
+        emit(id, batch, &mut run);
+        if media {
+            close(&mut out, std::mem::take(&mut run), live, &is_open);
+        }
     }
     close(&mut out, run, live, &is_open);
     out
@@ -61,6 +108,7 @@ fn close(out: &mut Vec<Shown>, run: Vec<Shown>, live: bool, is_open: &impl Fn(&s
             at: run.iter().find_map(|r| r.item.at()),
             summary: tally.line(),
             rows: run.len(),
+            commands: tally.work.command_count(),
             open,
             failed: tally.broke,
             running: live
@@ -184,6 +232,9 @@ impl Tally {
                 self.count("an error", "{n} errors")
             }
             Item::Separator(_, Separator::Warning(_)) => self.count("a warning", "{n} warnings"),
+            Item::Separator(_, Separator::Handoff { .. }) => {
+                self.count("a model handoff", "{n} model handoffs")
+            }
             Item::Separator(_, Separator::ModelChanged { .. }) => {
                 self.count("the model changed", "the model changed {n} times")
             }
@@ -217,12 +268,7 @@ impl Tally {
     }
 
     fn line(&self) -> String {
-        if self
-            .work
-            .parts
-            .iter()
-            .any(|p| !matches!(p, Part::Thinking { .. }))
-        {
+        if self.work.command_count() > 0 {
             return self.work.summary_with(self.edits.len());
         }
         let words: Vec<String> = self

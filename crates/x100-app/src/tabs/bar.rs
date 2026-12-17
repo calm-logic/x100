@@ -529,9 +529,7 @@ fn drawing(tab: Tab) -> &'static str {
         Tab::Log => {
             r#"<path d="M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01"/>"#
         }
-        Tab::Preview => {
-            r#"<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M3 9h18M6 6.8h.01"/>"#
-        }
+        Tab::Preview => crate::chat::icons::PREVIEW,
         Tab::Infra => {
             r#"<rect x="4" y="4" width="16" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="16" height="6.5" rx="1.5"/><path d="M7.5 7.2h.01M7.5 16.8h.01"/>"#
         }

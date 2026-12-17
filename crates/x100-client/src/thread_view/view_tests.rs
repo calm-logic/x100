@@ -361,7 +361,7 @@ fn an_approved_command_stays_visible_after_it_is_carried_out() {
 }
 
 #[test]
-fn messages_in_an_agents_own_thread_carry_no_author_and_a_report_keeps_its_tag() {
+fn messages_and_report_summaries_in_an_agents_own_thread_have_no_author_line() {
     let posted = |route: x100_core::message::Route| {
         let mut lead = View::default();
         lead.push(ThreadItem {
@@ -413,10 +413,54 @@ fn messages_in_an_agents_own_thread_carry_no_author_and_a_report_keeps_its_tag()
     let Item::Posted(report) = items(&report).remove(0).item else {
         panic!("a report is a posted message");
     };
-    assert!(
-        report
-            .label()
-            .is_some_and(|l| l.starts_with("Project lead report on")),
-        "{report:?}"
+    assert_eq!(report.text, "Shipped.");
+    assert_eq!((report.label(), report.builder()), (None, false));
+}
+
+#[test]
+fn model_handoffs_name_both_models_at_the_new_turn_and_stay_outside_the_command_list() {
+    let old = Lease::first(x100_core::id::RunId::from_u128(1));
+    let mut t = Thread::new();
+    let start = |model: &str| ItemBody::ConnectionStarted {
+        from: Some(old),
+        model: model.into(),
+        effort: Effort::High,
+    };
+    t.push(start("second"));
+    let visible = |t: &Thread| {
+        let rows = items_with_models(&t.view, |lease| {
+            assert_eq!(lease, old);
+            Some("first".into())
+        });
+        folded(coalesced(rows), true, |_| false)
+            .into_iter()
+            .filter_map(|row| match row.item {
+                Item::Separator(at, sep @ Separator::Handoff { .. }) => Some(sep.words(at.turn)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert!(visible(&t).is_empty());
+    t.push(ItemBody::TurnStarted)
+        .call("first-tool", "Bash")
+        .result("first-tool", "", false)
+        .push(start("second"))
+        .push(ItemBody::TurnStarted)
+        .push(ItemBody::ModelChange {
+            model: "second".into(),
+            effort: Some(Effort::Low),
+        })
+        .call("next", "Read")
+        .push(ItemBody::ModelChange {
+            model: "third".into(),
+            effort: None,
+        })
+        .think("Recap.");
+    assert_eq!(
+        visible(&t),
+        [
+            "Model handoff · first → second",
+            "Model handoff · second → third"
+        ]
     );
 }

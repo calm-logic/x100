@@ -117,6 +117,17 @@ impl ThreadPane {
         )
     }
 
+    pub(super) fn has_media(
+        &self,
+        reads: impl IntoIterator<Item = FileRead>,
+        cx: &gpui::App,
+    ) -> bool {
+        reads.into_iter().any(|read| {
+            self.read_preview(read, cx)
+                .is_some_and(|preview| preview.image)
+        })
+    }
+
     fn read_preview(&self, read: FileRead, cx: &gpui::App) -> Option<Preview> {
         let session = self.session.read(cx);
         match read {

@@ -1,6 +1,5 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::ops::Range;
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::text::{Line, Span};
@@ -74,44 +73,74 @@ impl FileUi {
 pub fn paragraph(
     page: &mut Page,
     files: &Found,
+    project: &x100_core::fold::ProjectState,
     from: FileFrom,
     body: &str,
     indent: &str,
     width: usize,
 ) {
     for text in wrap(body, width.saturating_sub(indent.chars().count()).max(8)) {
-        let links: Vec<(Range<usize>, FileAt)> = bare(&text)
-            .into_iter()
-            .filter_map(|(r, l)| {
-                let found = files.link(from, &l.path)?;
-                Some((
+        let mut links = Vec::new();
+        for (r, link) in bare(&text) {
+            if let Some(found) = files.link(from, &link.path) {
+                links.push((
                     r,
-                    FileAt {
+                    Target::File(FileAt {
                         found,
-                        line: l.line,
-                    },
-                ))
-            })
-            .collect();
-        let Some((_, first)) = links.first() else {
+                        line: link.line,
+                    }),
+                    None,
+                ));
+            }
+        }
+        let urls = x100_client::file_links::addresses(&text);
+        let mut rest = text.as_str();
+        while let Some((before, token, after)) = x100_client::references::next(rest) {
+            let start = text.len() - rest.len() + before.len();
+            let range = start..start + token.len();
+            rest = after;
+            if links
+                .iter()
+                .map(|(r, _, _)| r)
+                .chain(&urls)
+                .any(|r| r.start < range.end && range.start < r.end)
+            {
+                continue;
+            }
+            if token == x100_client::references::PREVIEW {
+                links.push((range, Target::Preview, Some("Preview".to_owned())));
+            } else if let Ok(task) = token.parse()
+                && let Some(name) = x100_client::references::task_name(project, task)
+            {
+                links.push((range, Target::Task(task), Some(name)));
+            }
+        }
+        links.sort_by_key(|(r, _, _)| r.start);
+        let Some((_, first, _)) = links.first() else {
             page.text(format!("{indent}{text}"));
             continue;
         };
         let mut parts = vec![Span::raw(indent.to_owned())];
         let mut at = 0;
-        for (r, _) in &links {
+        for (r, _, label) in &links {
             parts.push(Span::raw(text[at..r.start].to_owned()));
-            parts.push(Span::styled(text[r.clone()].to_owned(), LINK));
+            parts.push(Span::styled(
+                label.clone().unwrap_or_else(|| text[r.clone()].to_owned()),
+                LINK,
+            ));
             at = r.end;
         }
         parts.push(Span::raw(text[at..].to_owned()));
-        page.row(Line::from(parts), Target::File(first.clone()));
-        for (r, file) in links.iter().skip(1) {
+        page.row(Line::from(parts), first.clone());
+        for (r, target, label) in links.iter().skip(1) {
             let line = Line::from(vec![
                 Span::raw(format!("{indent}  ↳ ")),
-                Span::styled(text[r.clone()].to_owned(), LINK),
+                Span::styled(
+                    label.clone().unwrap_or_else(|| text[r.clone()].to_owned()),
+                    LINK,
+                ),
             ]);
-            page.row(line, Target::File(file.clone()));
+            page.row(line, target.clone());
         }
     }
 }
@@ -336,6 +365,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn preview_and_task_references_have_distinct_named_destinations() {
+        let f = x100_core::testing::fernleaf();
+        let p = x100_core::fold::ProjectState::fold(&f.log).unwrap();
+        let mut page = Page::new();
+        paragraph(
+            &mut page,
+            &Found::default(),
+            &p,
+            FileFrom::Main,
+            &format!("Open xlk_preview for {}.", f.site),
+            "  ",
+            100,
+        );
+        let targets: Vec<_> = page.targets().into_iter().map(|(_, t)| t).collect();
+        assert_eq!(targets, [&Target::Preview, &Target::Task(f.site)]);
+        let text = page.plain();
+        assert!(
+            text.contains("Open Preview for ")
+                && text.contains(&p.task(f.site).unwrap().task.title),
+            "{text}"
+        );
+        assert!(!text.contains("tsk_") && !text.contains("xlk_preview"));
+    }
+
+    #[test]
     fn a_path_is_asked_about_once_and_only_one_that_was_found_is_a_link() {
         let mut found = Found::default();
         let from = FileFrom::Main;
@@ -380,6 +434,7 @@ mod tests {
         paragraph(
             &mut page,
             &found,
+            &x100_core::fold::ProjectState::default(),
             from,
             "See src/main.rs:3 and src/gone.rs, then src/main.rs again.",
             "  ",

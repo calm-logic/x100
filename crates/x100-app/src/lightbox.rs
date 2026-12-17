@@ -1190,7 +1190,7 @@ impl Render for Lightbox {
                 let image = size(picture.width as f32, picture.height as f32);
                 let frame = match self.frame {
                     Some(f) if f.viewport == viewport && f.image == image => f,
-                    Some(f) if f.image == image => Frame { viewport, ..f },
+                    Some(f) if f.image == image && !f.is_fitted() => Frame { viewport, ..f },
                     _ => Frame::fitted(viewport, image),
                 };
                 self.frame = Some(frame);
@@ -1254,10 +1254,10 @@ impl Render for Lightbox {
                         div()
                             .debug_selector(|| "lightbox-image".into())
                             .absolute()
-                            .left(px(origin.x))
-                            .top(px(origin.y))
-                            .w(px(shown.width))
-                            .h(px(shown.height))
+                            .left(gpui::px(origin.x))
+                            .top(gpui::px(origin.y))
+                            .w(gpui::px(shown.width))
+                            .h(gpui::px(shown.height))
                             .when(fitted, |d| {
                                 d.rounded(px(6.))
                                     .overflow_hidden()

@@ -425,7 +425,7 @@ fn said(page: &mut Page, c: &Ctx, from: FileFrom, head: Said, body: &str) {
     };
     message_header(page, text, BOLD, head.tag, body);
     let indent = if head.builder { "      " } else { "  " };
-    crate::files::paragraph(page, c.files, from, body, indent, c.width);
+    crate::files::paragraph(page, c.files, c.p, from, body, indent, c.width);
 }
 
 pub(super) fn message_header(

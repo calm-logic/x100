@@ -515,6 +515,9 @@ impl App {
             _ => None,
         };
         if let Some(ui) = self.project_ui_mut() {
+            if ui.tab == Tab::Tasks {
+                ui.review = None;
+            }
             ui.thread = Some((ui.tab, on));
             ui.task_runs.clear();
             ui.off.insert(ui.tab, 0);
@@ -733,6 +736,11 @@ impl App {
                 }
             }),
             Some(Target::Card(w)) => self.go_card(&w),
+            Some(Target::Preview) => self.set_tab(Tab::Preview),
+            Some(Target::Task(task)) => {
+                self.set_tab(Tab::Tasks);
+                self.open_thread(x100_core::comment::Target::Task(task));
+            }
             Some(Target::File(at)) => self.open_file(at),
             _ => {}
         }

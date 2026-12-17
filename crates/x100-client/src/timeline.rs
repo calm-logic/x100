@@ -16,6 +16,7 @@ pub struct Timeline {
     pub from: Timestamp,
     pub now: Timestamp,
     pub until: Timestamp,
+    pub tree: Vec<Line>,
     pub lanes: Vec<Lane>,
 }
 
@@ -33,6 +34,7 @@ pub struct Line {
     pub id: TaskId,
     pub number: usize,
     pub depth: usize,
+    pub parent: bool,
     pub title: String,
     pub status: TaskStatus,
     pub bar: Option<Bar>,
@@ -70,40 +72,37 @@ pub fn lay_out(
     collapsed: &[Option<AgentId>],
 ) -> Timeline {
     let times: HashMap<TaskId, &TaskTimes> = times.iter().map(|t| (t.task, t)).collect();
-    let numbers: HashMap<TaskId, usize> = p
-        .opened_tasks()
+    let all = p.opened_tasks();
+    let numbers: HashMap<TaskId, usize> = all
         .iter()
         .enumerate()
         .map(|(i, t)| (t.task.id, i + 1))
         .collect();
-    let mut shown: Vec<&TaskRecord> = Vec::new();
-    if let Ok(matcher) = Matcher::new(p, filter) {
-        for (i, task) in p.opened_tasks().into_iter().enumerate() {
-            if matches!(task.state, TaskState::Cancelled(_, None)) {
-                continue;
-            }
-            if matcher.matches(
+    let matcher = Matcher::new(p, filter).ok();
+    let visible = |task: &TaskRecord| {
+        matcher.as_ref().is_some_and(|m| {
+            m.matches(
                 p,
                 Numbered {
-                    number: i + 1,
+                    number: numbers[&task.task.id],
                     task,
                 },
-            ) {
-                shown.push(task);
-            }
-        }
-    }
-
+            )
+        })
+    };
     let started = |t: &TaskRecord| times.get(&t.task.id).and_then(|x| x.started);
-    let earliest = shown
+    let earliest = all
         .iter()
+        .filter(|t| !matches!(t.state, TaskState::Cancelled(_, None)))
         .map(|t| started(t).unwrap_or(t.opened))
         .min()
-        .unwrap_or(now)
-        .min(now);
+        .unwrap_or(now);
     let slot = (now.as_millis().saturating_sub(earliest.as_millis()) / SLOT_SHARE).max(60_000);
     let mut by_lane: BTreeMap<(bool, String, Option<AgentId>), Vec<&TaskRecord>> = BTreeMap::new();
-    for t in &shown {
+    for &t in &all {
+        if matches!(t.state, TaskState::Cancelled(_, None)) {
+            continue;
+        }
         let agent = t.state.assignment().map(|a| a.assignee);
         let name = agent
             .and_then(|a| p.agent(a))
@@ -113,41 +112,72 @@ pub fn lay_out(
             .or_default()
             .push(t);
     }
-    let mut until = now;
-    let mut lanes = Vec::new();
-    for ((_, name, agent), mut tasks) in by_lane {
+    let mut bars = HashMap::new();
+    for tasks in by_lane.values_mut() {
         tasks.sort_by_key(|t| run_order(t, times.get(&t.task.id).copied()));
-        let mut bars: HashMap<TaskId, Bar> = HashMap::new();
         let mut next = now;
-        for t in &tasks {
-            let when = times.get(&t.task.id);
+        for t in tasks {
             let planned = matches!(t.state, TaskState::Open | TaskState::Pending(_));
-            let bar = if planned {
+            let (from, to) = if planned {
                 let from = next;
                 next = from + Duration::from_millis(slot);
-                Bar {
-                    from,
-                    to: next,
-                    planned,
-                }
+                (from, next)
             } else {
                 let from = started(t).unwrap_or(t.opened);
-                let to = when
+                let to = times
+                    .get(&t.task.id)
                     .and_then(|w| w.finished)
                     .or(t.done_at)
-                    .unwrap_or(now)
-                    .max(from + Duration::from_millis(slot / 4));
-                Bar { from, to, planned }
+                    .unwrap_or(now);
+                (from, to.max(from))
             };
-            until = until.max(bar.to);
-            bars.insert(t.task.id, bar);
+            bars.insert(t.task.id, Bar { from, to, planned });
+        }
+    }
+    let mut spans = bars.clone();
+    for t in all.iter().rev() {
+        let Some(parent) = t.task.parent else {
+            continue;
+        };
+        let Some(child) = spans.get(&t.task.id).copied() else {
+            continue;
+        };
+        spans
+            .entry(parent)
+            .and_modify(|bar| {
+                bar.from = bar.from.min(child.from);
+                bar.to = bar.to.max(child.to);
+                bar.planned &= child.planned;
+            })
+            .or_insert(child);
+    }
+    let shown: Vec<_> = all
+        .into_iter()
+        .filter(|t| bars.contains_key(&t.task.id) && visible(t))
+        .collect();
+    let tree = grouped(p, &shown, &spans, &numbers);
+    let mut from = now;
+    let mut until = now;
+    for bar in tree.iter().filter_map(|line| line.bar) {
+        from = from.min(bar.from);
+        until = until.max(bar.to);
+    }
+    let mut lanes = Vec::new();
+    for ((_, name, agent), mut tasks) in by_lane {
+        tasks.retain(|t| visible(t));
+        if tasks.is_empty() {
+            continue;
         }
         let count = tasks.len();
         let folded = collapsed.contains(&agent);
         let lines = if folded {
             Vec::new()
         } else {
-            grouped(p, &tasks, &bars, &numbers)
+            let own = tasks
+                .iter()
+                .map(|t| (t.task.id, bars[&t.task.id]))
+                .collect();
+            grouped(p, &tasks, &own, &numbers)
         };
         lanes.push(Lane {
             agent,
@@ -158,7 +188,8 @@ pub fn lay_out(
         });
     }
     Timeline {
-        from: earliest,
+        from,
+        tree,
         now,
         until,
         lanes,
@@ -200,6 +231,7 @@ fn grouped(
             id,
             number: numbers.get(&id).copied().unwrap_or(0),
             depth,
+            parent: nodes.contains_key(&Some(id)),
             title: t.task.title.clone(),
             status: TaskStatus::of(p, t),
             bar: bars.get(&id).copied(),

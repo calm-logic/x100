@@ -437,14 +437,195 @@ fn a_runs_events_between_messages_are_one_collapsed_fold_that_opens_on_a_click()
         p.texts().iter().any(|(k, t)| k == "work" && t == "Thought")
     });
     let work = p.place("work", "Thought");
-    click(&mut p.vcx, leak(format!("work-{work}")));
-    p.until("a row inside the fold still opens", |p| {
-        p.pane.read_with(&p.vcx, |t, cx| t.items_shown(cx))[work].open == ["thinking: Weighing A"]
+    assert!(bounds(&mut p.vcx, leak(format!("work-{work}"))).is_none());
+    assert_eq!(
+        p.pane.read_with(&p.vcx, |t, cx| t.items_shown(cx))[work].open,
+        ["thinking: Weighing A"]
+    );
+    click(&mut p.vcx, leak(format!("thinking-{work}-0")));
+    p.until("the thought itself opens directly", |p| {
+        p.pane.read_with(&p.vcx, |t, cx| t.items_shown(cx))[work].open
+            == ["thinking: Weighing A", "Weighing A"]
     });
     click(&mut p.vcx, leak(format!("fold-{f}")));
     p.until("and the fold closes again", |p| {
         p.texts().iter().all(|(k, _)| k != "work")
     });
+}
+
+#[test]
+fn a_workers_menu_includes_inactive_children_from_earlier_runs_but_no_siblings_in_a_child() {
+    let mut cx = TestAppContext::single();
+    let mut w = world();
+    let earlier = key(&w, 0).child("toolu_b");
+    let later = key(&w, 1);
+    w.infos
+        .retain(|i| i.key.run != later.run || !i.key.is_child());
+    w.rows.insert(
+        later.clone(),
+        vec![row(
+            1,
+            1,
+            Item::Text {
+                text: "Another job".into(),
+            },
+        )],
+    );
+    let w = Arc::new(w);
+    let mut p = open(&mut cx, &w, later);
+    p.until("the previous run's children are available", |p| {
+        p.has("message", "Another job") && bounds(&mut p.vcx, "subagents-run").is_some()
+    });
+    let opened = p.opens();
+    click(&mut p.vcx, "subagents-run");
+    let selector = leak(format!("open-subagent-{earlier}"));
+    assert!(bounds(&mut p.vcx, selector).is_none());
+    click(&mut p.vcx, "subagents-more");
+    click(&mut p.vcx, selector);
+    assert_eq!(*opened.borrow(), [tabs::Open::Run(earlier.clone())]);
+    let mut child = open(&mut cx, &w, earlier);
+    child.until("the child loads", |p| !p.texts().is_empty());
+    assert!(bounds(&mut child.vcx, "subagents-run").is_none());
+}
+
+#[test]
+fn ten_commands_and_an_input_expand_flat_and_long_details_close_at_the_same_point() {
+    let mut cx = TestAppContext::single();
+    let mut w = world();
+    let run = key(&w, 0);
+    let mut bodies = vec![Item::Text {
+        text: "Before the work.\n".repeat(80),
+    }];
+    for i in 0..10 {
+        if i == 6 {
+            bodies.push(Item::Input {
+                kind: InputKind::Delivery,
+                text: "Review received.\n".repeat(150),
+                inbox: vec![],
+            });
+        }
+        bodies.push(Item::ToolCall {
+            call: format!("call{i}"),
+            name: "Bash".into(),
+            input: serde_json::json!({"command": format!("echo {i}")}),
+        });
+        bodies.push(Item::ToolResult {
+            call: format!("call{i}"),
+            output: format!("result {i}\n").repeat(150),
+            is_error: false,
+        });
+    }
+    bodies.push(Item::Text {
+        text: "Finished.".into(),
+    });
+    w.rows.insert(
+        run.clone(),
+        (1..).zip(bodies).map(|(n, body)| row(n, n, body)).collect(),
+    );
+    let mut p = open(&mut cx, &Arc::new(w), run);
+    p.until("the summary arrives", |p| p.has("message", "Finished."));
+    let f = p.place("fold", "Ran 10 commands");
+    let fold = leak(format!("fold-{f}"));
+    let start = drawn(&mut p, fold);
+    click(&mut p.vcx, fold);
+    assert!(drawn(&mut p, fold).contains(&start.center()));
+    let mut rows = vec![];
+    for i in [f + 1, f + 3] {
+        assert!(bounds(&mut p.vcx, leak(format!("work-{i}"))).is_none());
+        if i == f + 3 {
+            rows.push(leak(format!("input-{}", f + 2)));
+        }
+        for n in 0..if i == f + 1 { 6 } else { 4 } {
+            rows.push(leak(format!("call-{i}-{n}")));
+        }
+    }
+    let list = drawn(&mut p, "thread-list-run");
+    p.vcx.simulate_event(gpui::ScrollEvent {
+        position: list.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-350.))),
+        ..Default::default()
+    });
+    p.vcx.run_until_parked();
+    let rects: Vec<_> = rows.iter().map(|r| drawn(&mut p, r)).collect();
+    assert!(
+        rects
+            .windows(2)
+            .all(|pair| pair[0].left() == pair[1].left() && pair[0].bottom() <= pair[1].top()),
+        "{rects:?}"
+    );
+    for n in [4, 6, 8] {
+        let at = drawn(&mut p, rows[n]).center();
+        assert!(list.contains(&at));
+        let read = |p: &Pane| p.pane.read_with(&p.vcx, |t, cx| t.items_shown(cx));
+        let before = read(&p);
+        click(&mut p.vcx, rows[n]);
+        assert_eq!(drawn(&mut p, rows[n]).center(), at);
+        assert!(
+            read(&p)
+                .iter()
+                .flat_map(|s| &s.open)
+                .any(|s| s.lines().count() >= 150)
+        );
+        p.vcx.simulate_click(at, gpui::Modifiers::none());
+        p.vcx.run_until_parked();
+        assert_eq!(
+            read(&p).iter().map(|s| &s.open).collect::<Vec<_>>(),
+            before.iter().map(|s| &s.open).collect::<Vec<_>>()
+        );
+    }
+}
+
+#[test]
+fn a_long_thought_in_a_partly_scrolled_group_keeps_its_header_under_the_pointer() {
+    let mut cx = TestAppContext::single();
+    let mut w = world();
+    let run = key(&w, 0);
+    let mut bodies = vec![Item::Text {
+        text: "Earlier work.".into(),
+    }];
+    for i in 0..40 {
+        bodies.push(Item::ToolCall {
+            call: format!("call{i}"),
+            name: "Bash".into(),
+            input: serde_json::json!({"command": format!("echo {i}")}),
+        });
+        bodies.push(Item::ToolResult {
+            call: format!("call{i}"),
+            output: format!("result {i}"),
+            is_error: false,
+        });
+    }
+    let thought = "A long thought.\n".repeat(200);
+    bodies.push(Item::Thinking {
+        text: thought.clone(),
+    });
+    bodies.push(Item::Text {
+        text: "Afterwards.".into(),
+    });
+    w.rows.insert(
+        run.clone(),
+        (1..).zip(bodies).map(|(n, body)| row(n, n, body)).collect(),
+    );
+    let mut p = open(&mut cx, &Arc::new(w), run);
+    p.until("the whole run arrives", |p| p.has("message", "Afterwards."));
+    let work = p.place("work", "40 commands");
+    click(&mut p.vcx, leak(format!("work-{work}")));
+    click(&mut p.vcx, "latest-output");
+    let header = leak(format!("thinking-{work}-40"));
+    let at = drawn(&mut p, header).center();
+    assert!(drawn(&mut p, "thread-list-run").contains(&at));
+    let expanded = |p: &Pane| {
+        p.pane.read_with(&p.vcx, |t, cx| t.items_shown(cx))[work]
+            .open
+            .contains(&thought)
+    };
+    assert!(!expanded(&p));
+    click(&mut p.vcx, header);
+    assert!(expanded(&p));
+    assert!(drawn(&mut p, header).contains(&at));
+    p.vcx.simulate_click(at, gpui::Modifiers::none());
+    p.vcx.run_until_parked();
+    assert!(!expanded(&p));
 }
 
 fn starting_run(cx: &mut TestAppContext, width: f32) -> Pane {
@@ -605,6 +786,126 @@ fn a_runs_start_stays_one_line_inside_a_narrow_thread_at_200_percent() {
         pack.size.height > full.height * 2. + gpui::px(1.),
         "a detail wraps rather than being cut: {pack:?}"
     );
+}
+
+fn working(cx: &mut TestAppContext, bodies: Vec<Item>) -> Pane {
+    let mut w = world();
+    let (agent, lease) = w.live;
+    let project = w.snapshot.projects.get_mut(&FERNLEAF).unwrap();
+    project
+        .apply(&Envelope {
+            seq: Seq(project.seq().unwrap().0 + 1),
+            at: at(5_000),
+            by: Actor::Daemon,
+            event: ProjectEvent::Lease {
+                lease,
+                event: x100_core::run::LeaseEvent::TurnStarted { given: vec![] },
+            },
+        })
+        .unwrap();
+    let key = ThreadKey::run(agent, lease.run);
+    w.rows.insert(
+        key.clone(),
+        (1..).zip(bodies).map(|(n, body)| row(n, n, body)).collect(),
+    );
+    let mut p = open(cx, &Arc::new(w), key);
+    p.until("the live run's thread is shown", |p| {
+        !p.texts().is_empty() && bounds(&mut p.vcx, "current-step").is_some()
+    });
+    p
+}
+
+#[test]
+fn the_live_row_owns_only_the_commands_since_the_last_message_or_subagent_card() {
+    let mut cx = TestAppContext::single();
+    let command = |id: &str| Item::ToolCall {
+        call: id.to_owned(),
+        name: "Bash".into(),
+        input: serde_json::json!({"command": format!("echo {id}")}),
+    };
+    let result = |id: &str| Item::ToolResult {
+        call: id.to_owned(),
+        output: "ok".into(),
+        is_error: false,
+    };
+    let mut p = working(
+        &mut cx,
+        vec![
+            command("a"),
+            result("a"),
+            Item::Text {
+                text: "Next, a review.".into(),
+            },
+            command("b"),
+            result("b"),
+            Item::SubagentStart {
+                call: "delegate".into(),
+                child_run: None,
+                kind: None,
+                description: Some("Check results".into()),
+                model: None,
+                agent: None,
+            },
+            command("c"),
+            result("c"),
+            Item::Input {
+                kind: InputKind::Delivery,
+                text: "Review received.".into(),
+                inbox: vec![],
+            },
+            Item::ToolCall {
+                call: "wait".into(),
+                name: "mcp__x100__wait".into(),
+                input: serde_json::json!({}),
+            },
+        ],
+    );
+    let f = p.place("fold", "Ran 2 commands");
+    let work = p.place("work", "Ran 1 command");
+    let card = p.place("subagent", "Check results");
+    assert!(work < card && card < f);
+    assert!(bounds(&mut p.vcx, leak(format!("work-{work}"))).is_some());
+    assert!(bounds(&mut p.vcx, leak(format!("subagent-{card}"))).is_some());
+    let step = drawn(&mut p, "current-step");
+    let time = drawn(&mut p, "working-time");
+    let count = drawn(&mut p, "live-commands-2");
+    assert!(
+        step.contains(&time.center())
+            && step.contains(&count.center())
+            && count.right() < time.left()
+    );
+    let call = leak(format!("call-{}-0", f + 1));
+    for open in [false, true, false] {
+        assert_eq!(bounds(&mut p.vcx, call).is_some(), open);
+        assert!(bounds(&mut p.vcx, leak(format!("fold-{f}"))).is_none());
+        assert!(bounds(&mut p.vcx, "current-detail").is_none());
+        assert_eq!(step, drawn(&mut p, "current-step"));
+        click(&mut p.vcx, "current-step");
+    }
+}
+
+#[test]
+fn the_timer_sits_at_the_right_of_the_current_step_and_stays_there_with_details_open() {
+    let mut cx = TestAppContext::single();
+    let mut p = working(
+        &mut cx,
+        vec![Item::Text {
+            text: "Working on the live screen.".into(),
+        }],
+    );
+    for expanded in [false, true] {
+        if expanded {
+            click(&mut p.vcx, "current-step");
+        }
+        assert_eq!(bounds(&mut p.vcx, "current-detail").is_some(), expanded);
+        let step = drawn(&mut p, "current-step");
+        let time = drawn(&mut p, "working-time");
+        assert!(
+            step.contains(&time.center()) && time.left() > step.center().x,
+            "{step:?} {time:?}"
+        );
+        assert!((step.right() - time.right()).abs() <= gpui::px(1.));
+    }
 }
 
 #[test]

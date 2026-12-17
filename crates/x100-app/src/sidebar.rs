@@ -188,7 +188,10 @@ impl Sidebar {
                         paused: p.is_some_and(|p| p.is_paused()),
                         archived: entry.archived,
                         open,
-                        status: Status::of(open > 0, p.is_some_and(|p| p.is_live())),
+                        status: Status::of(
+                            open > 0,
+                            p.is_some_and(|p| p.agents().any(|a| Status::working(p, a))),
+                        ),
                         conversations: p
                             .map(|p| conversations(p, session.conversation(id)))
                             .unwrap_or_default(),
@@ -403,7 +406,7 @@ impl Render for Sidebar {
         let rows = active_lines.into_iter().flat_map(|line| {
             let on = Some(line.id) == selected;
             let id = line.id;
-            let status = status_orb(&line, cx);
+            let status = (line.status != Status::Inactive).then(|| status_orb(&line, cx));
             let begun = !line.conversations.is_empty();
 
             let conversations = conversation_rows(self, &line, on, cx);
@@ -420,6 +423,7 @@ impl Render for Sidebar {
                 .gap(px(8.))
                 .px(px(8.))
                 .py(px(4.))
+                .min_h(px(32.))
                 .rounded(px(8.))
                 .when(on && !begun, |d| d.bg(theme::selected()))
                 .when(!on || begun, |d| d.hover(|s| s.bg(theme::hover())))
@@ -442,7 +446,7 @@ impl Render for Sidebar {
                         .text_color(if on { theme::text() } else { theme::muted() })
                         .child(select::label(line.name)),
                 )
-                .child(status);
+                .children(status);
             std::iter::once(project.into_any_element()).chain(conversations)
         });
         let archived_count = archived_lines.len();

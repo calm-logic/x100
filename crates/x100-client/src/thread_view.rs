@@ -16,7 +16,7 @@ mod group;
 mod notices;
 mod runs;
 
-pub use fold::{Fold, folded, stands_alone, summary};
+pub use fold::{Fold, folded, folded_with_media, stands_alone, summary};
 
 pub use group::{
     Edit, FileRead, Group, Kind, Part, activity_label, call_input, call_line, call_output,
@@ -85,6 +85,10 @@ pub enum Separator {
         model: String,
         effort: Option<Effort>,
     },
+    Handoff {
+        from: String,
+        to: String,
+    },
     Compaction(Option<String>),
     Warning(String),
     Error(String),
@@ -117,6 +121,7 @@ impl Separator {
                 model,
                 effort: None,
             } => format!("The model changed to {model}"),
+            Separator::Handoff { from, to } => format!("Model handoff · {from} → {to}"),
             Separator::Compaction(Some(detail)) => {
                 format!("Compacted: {}", one_line(detail, 160))
             }
@@ -242,27 +247,6 @@ pub fn enrich_posted(project: &ProjectState, shown: &mut [Shown]) {
                         .unwrap_or(&r.message.body)
                         .to_owned()
                 });
-        } else if let Some(seq_str) = row.key.rsplit_once("report:").map(|(_, rest)| rest)
-            && let Ok(seq_num) = seq_str.parse::<u64>()
-        {
-            let seq = Seq(seq_num);
-            if let Some(entry) = project.chat().iter().find(|e| e.seq == seq)
-                && let x100_core::fold::ChatItem::Report { task, report } = &entry.item
-            {
-                let card = crate::review::card(
-                    project,
-                    *task,
-                    entry.seq,
-                    !matches!(report.outcome, x100_core::task::Outcome::Completed),
-                );
-                post.by = By::Named(format!(
-                    "Project lead report on {} · {}",
-                    project
-                        .task(*task)
-                        .map_or("a task", |t| t.task.title.as_str()),
-                    card.words()
-                ));
-            }
         }
     }
 }
@@ -563,10 +547,8 @@ pub fn subagent_call(row: &str) -> Option<&str> {
 }
 
 pub fn run_items(project: &ProjectState, info: &ThreadInfo, view: &View) -> Vec<Shown> {
-    let start = match project
-        .lease(Lease::first(info.key.run))
-        .map(|d| &d.grant.why)
-    {
+    let first = project.lease(Lease::first(info.key.run));
+    let start = match first.map(|d| &d.grant.why) {
         Some(LeaseStart::Wake) => RunStart::Woken,
         Some(LeaseStart::Handoff(_)) => RunStart::Handoff,
         Some(LeaseStart::Resumed { .. }) => RunStart::Resumed,
@@ -582,7 +564,21 @@ pub fn run_items(project: &ProjectState, info: &ThreadInfo, view: &View) -> Vec<
         title.push_str(" · ");
         title.push_str(&words::moment(at));
     }
-    let mut own = items_for_run(view, &info.key);
+    let mut own = run_origin(
+        items_with_models(view, |lease| {
+            let d = project.lease(lease)?;
+            (d.run.agent == info.key.agent
+                && d.turns > 0
+                && (d.run.id == info.key.run
+                    || project.is_lead(d.run.agent)
+                        && d.run.purpose != x100_core::run::RunPurpose::Review
+                        && first.is_some_and(|current| {
+                            current.run.purpose != x100_core::run::RunPurpose::Review
+                        })))
+            .then(|| d.grant.model.0.clone())
+        }),
+        &info.key,
+    );
     if !info.key.is_child() && !project.is_lead(info.key.agent) {
         let mut sent = project
             .messages()
@@ -637,7 +633,10 @@ pub fn run_items(project: &ProjectState, info: &ThreadInfo, view: &View) -> Vec<
 }
 
 pub fn items_for_run(view: &View, key: &ThreadKey) -> Vec<Shown> {
-    let mut rows = items(view);
+    run_origin(items(view), key)
+}
+
+fn run_origin(mut rows: Vec<Shown>, key: &ThreadKey) -> Vec<Shown> {
     let origin = FileFrom::Run {
         agent: key.agent,
         run: key.run,
@@ -654,6 +653,12 @@ pub fn items_for_run(view: &View, key: &ThreadKey) -> Vec<Shown> {
 }
 
 pub fn items(view: &View) -> Vec<Shown> {
+    items_with_models(view, |_| None)
+}
+
+fn items_with_models(view: &View, previous: impl Fn(Lease) -> Option<String>) -> Vec<Shown> {
+    let mut current: Option<String> = None;
+    let mut connecting: Option<(Option<String>, String)> = None;
     let mut out: Vec<Shown> = Vec::new();
     let mut thoughts = 0usize;
     for (index, (block, after)) in view
@@ -775,7 +780,23 @@ pub fn items(view: &View) -> Vec<Shown> {
                     out.len(),
                 ));
             }
-            Block::TurnStarted(_) | Block::TurnEnded(_, TurnEnd::Completed) => {}
+            Block::TurnStarted(at) => {
+                if let Some((from, model)) = connecting.take() {
+                    if let Some(from) = from.filter(|old| old != &model) {
+                        out.push(separator(
+                            after,
+                            at,
+                            Separator::Handoff {
+                                from,
+                                to: model.clone(),
+                            },
+                            out.len(),
+                        ));
+                    }
+                    current = Some(model);
+                }
+            }
+            Block::TurnEnded(_, TurnEnd::Completed) => {}
             Block::TurnEnded(at, TurnEnd::Failed { detail }) => {
                 out.push(separator(
                     after,
@@ -787,24 +808,36 @@ pub fn items(view: &View) -> Vec<Shown> {
             Block::TurnEnded(at, TurnEnd::Interrupted) => {
                 out.push(separator(after, at, Separator::TurnInterrupted, out.len()));
             }
-            Block::ConnectionStarted(at, from, model) => out.push(separator(
-                after,
-                at,
-                Separator::ConnectionStarted {
-                    first: from.is_none(),
-                    model: model.clone(),
-                },
-                out.len(),
-            )),
-            Block::ModelChanged(at, model, effort) => out.push(separator(
-                after,
-                at,
-                Separator::ModelChanged {
-                    model: model.clone(),
-                    effort: *effort,
-                },
-                out.len(),
-            )),
+            Block::ConnectionStarted(at, from, model) => {
+                let old = current.clone().or_else(|| from.and_then(&previous));
+                connecting = Some((old, model.clone()));
+                out.push(separator(
+                    after,
+                    at,
+                    Separator::ConnectionStarted {
+                        first: from.is_none(),
+                        model: model.clone(),
+                    },
+                    out.len(),
+                ));
+            }
+            Block::ModelChanged(at, model, effort) => {
+                if let Some((_, requested)) = &mut connecting {
+                    requested.clone_from(model);
+                    continue;
+                }
+                let change = match current.replace(model.clone()) {
+                    Some(from) if from != *model => Separator::Handoff {
+                        from,
+                        to: model.clone(),
+                    },
+                    _ => Separator::ModelChanged {
+                        model: model.clone(),
+                        effort: *effort,
+                    },
+                };
+                out.push(separator(after, at, change, out.len()));
+            }
             Block::LeadMessage {
                 at,
                 message,
@@ -834,17 +867,13 @@ pub fn items(view: &View) -> Vec<Shown> {
                 });
             }
             Block::LeadReport {
-                at,
-                task,
-                seq,
-                summary,
-                ..
+                at, seq, summary, ..
             } => out.push(Shown {
                 after,
                 key: format!("report:{}", seq.0),
                 item: Item::Posted(Posted {
                     from: FileFrom::Main,
-                    by: By::Named(format!("Project lead report on {task}")),
+                    by: By::Thread,
                     at: *at,
                     text: summary.clone(),
                     files: Vec::new(),

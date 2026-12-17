@@ -267,6 +267,35 @@ impl Table {
 
 const PROJECT_TABLES: [Table; 3] = [Table::Events, Table::ThreadItems, Table::Terminal];
 
+fn save_schema(db: &Path, file: &Path) {
+    let conn = Connection::open(db).unwrap();
+    let version: i64 = conn
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    let mut statement = conn
+        .prepare(
+            "SELECT sql FROM sqlite_schema
+             WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*'
+             AND tbl_name NOT IN (SELECT name FROM pragma_table_list WHERE type = 'shadow')
+             ORDER BY rowid",
+        )
+        .unwrap();
+    let mut sql = String::new();
+    for row in statement
+        .query_map([], |row| row.get::<_, String>(0))
+        .unwrap()
+    {
+        sql.push_str(&row.unwrap());
+        sql.push_str(";\n");
+    }
+    sql.push_str(&format!("PRAGMA user_version = {version};\n"));
+    if file.exists() {
+        assert_eq!(std::fs::read_to_string(file).unwrap(), sql);
+    } else {
+        std::fs::write(file, sql).unwrap();
+    }
+}
+
 pub fn dump(data: &Path, to: &Path, rename: &[(String, String)]) {
     let scrub = |line: String| {
         rename
@@ -283,6 +312,9 @@ pub fn dump(data: &Path, to: &Path, rename: &[(String, String)]) {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, text).unwrap();
     };
+    let build = to.parent().unwrap();
+    std::fs::create_dir_all(to).unwrap();
+    save_schema(&data.join("daemon.sqlite"), &build.join("daemon.sql"));
     write(
         Table::Events,
         &data.join("daemon.sqlite"),
@@ -290,6 +322,7 @@ pub fn dump(data: &Path, to: &Path, rename: &[(String, String)]) {
     );
     for project in projects(data) {
         let db = data.join("projects").join(&project).join("store.sqlite");
+        save_schema(&db, &build.join("project.sql"));
         for table in PROJECT_TABLES {
             write(
                 table,
@@ -312,8 +345,14 @@ fn projects(dir: &Path) -> Vec<String> {
 
 pub fn restore(fixture: &Path, data: &Path) {
     let lines = |file: PathBuf| std::fs::read_to_string(file).unwrap_or_default();
-    drop(open_daemon_log(data, clock()).expect("a new daemon log"));
-    let mut conn = Connection::open(data.join("daemon.sqlite")).unwrap();
+    let restore_db = |path: PathBuf, schema: &str| {
+        let sql = std::fs::read_to_string(fixture.parent().unwrap().join(schema)).unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let conn = Connection::open(path).unwrap();
+        conn.execute_batch(&sql).unwrap();
+        conn
+    };
+    let mut conn = restore_db(data.join("daemon.sqlite"), "daemon.sql");
     let rows = conn.transaction().unwrap();
     for line in lines(fixture.join("daemon.jsonl")).lines() {
         Table::Events.insert(&rows, line);
@@ -321,8 +360,7 @@ pub fn restore(fixture: &Path, data: &Path) {
     rows.commit().unwrap();
     for project in projects(fixture) {
         let dir = data.join("projects").join(&project);
-        drop(ProjectStore::open(&dir, clock()).expect("a new project store"));
-        let mut conn = Connection::open(x100_store::database_path(&dir)).unwrap();
+        let mut conn = restore_db(x100_store::database_path(&dir), "project.sql");
         let rows = conn.transaction().unwrap();
         for table in PROJECT_TABLES {
             let from = fixture.join("projects").join(&project).join(table.file());

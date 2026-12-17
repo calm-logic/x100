@@ -14,12 +14,29 @@ use crate::tools::{READ_LOG_MAX, who};
 const RECORD_CHARS: usize = 600;
 
 pub(crate) fn read_log(store: &ProjectStore, from: Seq, to: u64) -> Result<Done, String> {
-    let wanted = (to + 1 - from.0).min(READ_LOG_MAX);
-    let events = store
-        .log
-        .read_after(Some(Seq(from.0 - 1)), wanted as usize)
-        .map_err(|e| format!("the log could not be read: {e}"))?;
-    let shown = events.last().map_or(from.0, |e| e.seq.0);
+    let mut after = from.0 - 1;
+    let mut events = Vec::new();
+    while after < to && events.len() < READ_LOG_MAX as usize {
+        let wanted = (to - after).min(READ_LOG_MAX);
+        let batch = store
+            .log
+            .read_after(Some(Seq(after)), wanted as usize)
+            .map_err(|e| format!("the log could not be read: {e}"))?;
+        if batch.is_empty() {
+            break;
+        }
+        for event in batch {
+            after = event.seq.0;
+            if matches!(&event.event, ProjectEvent::RoutineEgress(r) if r.ended == x100_core::action::Ended::CarriedOut)
+            {
+                continue;
+            }
+            events.push(event);
+            if events.len() == READ_LOG_MAX as usize {
+                break;
+            }
+        }
+    }
     let mut lines: Vec<String> = store.log.with_state(|state| {
         events
             .iter()
@@ -39,10 +56,13 @@ pub(crate) fn read_log(store: &ProjectStore, from: Seq, to: u64) -> Result<Done,
             })
             .collect()
     });
-    if shown < to {
+    if lines.is_empty() {
+        lines.push("No other events in this range.".into());
+    }
+    if after < to {
         lines.push(format!(
             "(more: call read_log again from {} to read on)",
-            shown + 1
+            after + 1
         ));
     }
     Ok(Done {
@@ -57,6 +77,71 @@ fn clip(text: &str) -> String {
     }
     let cut: String = text.chars().take(RECORD_CHARS).collect();
     format!("{cut}...")
+}
+
+#[cfg(test)]
+#[test]
+fn read_log_skips_successful_routine_traffic_and_keeps_failures_and_event_numbers() {
+    use std::sync::Arc;
+    use x100_core::action::{ActionKind, Ended, RoutineEgress};
+    use x100_core::id::{ActionId, RunId};
+    use x100_core::party::Actor;
+    use x100_core::run::Lease;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let f = x100_core::testing::fernleaf();
+    let store = ProjectStore::open(
+        tmp.path(),
+        Arc::new(x100_core::time::FakeClock::new(f.log[0].at)),
+    )
+    .unwrap();
+    store
+        .log
+        .append(f.log[0].by, f.log[0].event.clone())
+        .unwrap();
+    let request = |id: u64, ended| {
+        let traffic = RoutineEgress {
+            action: ActionId::from_u128(id.into()),
+            agent: f.lead,
+            lease: Lease::first(RunId::from_u128(1)),
+            host: "model.example".into(),
+            method: "CONNECT".into(),
+            path: String::new(),
+            git: None,
+            kind: ActionKind::Other,
+            why: "The harness's own traffic".into(),
+            ended,
+        };
+        store
+            .log
+            .append(Actor::Daemon, ProjectEvent::RoutineEgress(traffic))
+            .unwrap()
+            .seq
+    };
+    for id in 1..=READ_LOG_MAX {
+        request(id, Ended::CarriedOut);
+    }
+    let failure = request(
+        READ_LOG_MAX + 1,
+        Ended::Failed {
+            error: "connection lost".into(),
+        },
+    );
+    let quiet = read_log(&store, Seq(2), failure.0 - 1).unwrap().reply;
+    assert_eq!(quiet, "No other events in this range.");
+    let reply = read_log(&store, Seq(1), failure.0).unwrap().reply;
+    assert!(
+        reply.contains("#1 at ") && reply.contains(&format!("#{} at ", failure.0)),
+        "{reply}"
+    );
+    assert!(
+        reply.contains("connection lost") && !reply.contains("carried_out"),
+        "{reply}"
+    );
+    assert_eq!(
+        store.log.read_after(Some(Seq(1)), 1).unwrap()[0].seq,
+        Seq(2)
+    );
 }
 
 #[cfg(test)]

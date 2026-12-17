@@ -16,6 +16,7 @@ pub mod link;
 pub mod loglines;
 pub mod output_log;
 pub mod paths;
+pub mod references;
 pub mod review;
 pub mod roadmap;
 pub mod spec_files;

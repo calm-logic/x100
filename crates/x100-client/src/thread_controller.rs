@@ -106,7 +106,7 @@ impl<H> ThreadController<H> {
         let again = self.listing.take().unwrap_or(false);
         let fresh = threads.is_some();
         if let Some(mut threads) = threads {
-            threads.retain(|i| self.only.is_none_or(|run| i.key.run == run));
+            threads.retain(|i| i.key.is_child() || self.only.is_none_or(|run| i.key.run == run));
             self.listed = true;
             self.history.retain(|key, _| {
                 let old = self.infos.iter().find(|i| &i.key == key);

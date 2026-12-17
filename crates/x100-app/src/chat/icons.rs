@@ -119,3 +119,6 @@ pub(crate) fn send_arrow(busy: bool) -> impl IntoElement {
         .size_full(),
     )
 }
+
+pub(crate) const PREVIEW: &str =
+    r#"<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M3 9h18M6 6.8h.01"/>"#;

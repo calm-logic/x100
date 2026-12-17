@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use super::{Open, ThreadKey, ThreadPane, tv};
 use crate::chat::icons;
 use crate::zoom::px;
@@ -6,6 +8,27 @@ use gpui::{AnyElement, Context, FocusHandle, KeyDownEvent, Window, div, prelude:
 use x100_core::fold::ProjectState;
 use x100_core::message::ChatTarget;
 use x100_core::thread::{Block, ThreadInfo};
+
+fn timer(elapsed: Duration) -> String {
+    let seconds = elapsed.as_secs();
+    if (60..3600).contains(&seconds) {
+        return format!("{}m", seconds / 60);
+    }
+    crate::words::duration(elapsed)
+}
+
+#[test]
+fn the_live_timer_uses_whole_minutes_after_the_first_minute() {
+    for (seconds, label) in [
+        (1, "1s"),
+        (59, "59s"),
+        (60, "1m"),
+        (218, "3m"),
+        (3660, "1h 1m"),
+    ] {
+        assert_eq!(timer(Duration::from_secs(seconds)), label);
+    }
+}
 
 pub(crate) struct Child {
     pub target: ChatTarget,
@@ -43,11 +66,19 @@ pub(crate) fn children(
     combined: bool,
     infos: &[ThreadInfo],
 ) -> Vec<Child> {
-    if parent.is_child() {
+    let child_run = parent
+        .is_child()
+        .then(|| infos.iter().find(|info| info.key == *parent)?.run)
+        .flatten()
+        .filter(|run| *run != parent.run);
+    if parent.is_child() && child_run.is_none() {
         return Vec::new();
     }
+    let worker = !p.is_lead(parent.agent) && tv::is_work(p, parent);
     let belongs = |key: &ThreadKey| {
-        if combined {
+        if let Some(id) = child_run {
+            key.run == id
+        } else if combined || worker {
             key.agent == parent.agent && tv::is_work(p, key)
         } else {
             key == parent
@@ -304,7 +335,7 @@ impl ThreadPane {
                 }
             }
         }
-        let elapsed = crate::words::duration(crate::words::now().since(since));
+        let elapsed = timer(crate::words::now().since(since));
         Some((label, detail, elapsed))
     }
 
@@ -365,23 +396,19 @@ impl ThreadPane {
             list
         })?;
         let current = self.current_step(&parent, cx);
-        let waiting = blocked.is_some();
-        let current =
-            current.or_else(|| blocked.map(|reason| ("Queued".into(), reason, String::new())));
+        let waiting = current.is_none() && blocked.is_some();
         if children.is_empty() {
             self.menu = None;
         }
         if current.is_none() {
             self.detail = None;
             self.tick = None;
-            if children.is_empty() {
+            if children.is_empty() && !waiting {
                 return None;
             }
-        } else if !waiting && self.tick.is_none() {
+        } else if self.tick.is_none() {
             self.tick = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor()
-                    .timer(std::time::Duration::from_secs(1))
-                    .await;
+                cx.background_executor().timer(Duration::from_secs(1)).await;
                 let _ = this.update(cx, |pane, cx| {
                     pane.tick = None;
                     cx.notify();
@@ -432,89 +459,125 @@ impl ThreadPane {
                 });
                 cx.notify();
             }));
+        let group = self
+            .drawn
+            .iter()
+            .rev()
+            .find(|row| !row.in_fold)
+            .filter(|row| row.in_activity && !self.raw_on)
+            .and_then(|row| match &row.shown.item {
+                tv::Item::Group(g) => Some((g.command_count(), vec![row.shown.key.clone()])),
+                tv::Item::Fold(fold) => Some((fold.commands, fold.flip.clone())),
+                _ => None,
+            });
+        let mut expanded = None;
         let status = current.map(|(label, detail, elapsed)| {
-            let expandable = !detail.trim().is_empty();
-            let open = expandable && self.detail.as_ref() == Some(&label);
+            let expandable = group.is_some() || !detail.trim().is_empty();
+            let open = group.is_none() && expandable && self.detail.as_ref() == Some(&label);
+            let commands = group.as_ref().map_or(0, |(commands, _)| *commands);
+            if open {
+                expanded = Some(
+                    div()
+                        .id("current-detail")
+                        .debug_selector(|| "current-detail".into())
+                        .max_h(px(120.).min(window.viewport_size().height * 0.2))
+                        .overflow_y_scroll()
+                        .font_family(theme::MONO)
+                        .text_size(px(theme::TINY))
+                        .child(self.context_text("live-step".into(), &detail, cx)),
+                );
+            }
             let select = label.clone();
             div()
+                .id("current-step")
+                .debug_selector(|| "current-step".into())
                 .flex_1()
                 .min_w_0()
                 .flex()
-                .flex_col()
-                .gap(px(4.))
+                .items_center()
+                .gap(px(7.))
+                .py(px(3.))
+                .child(icons::drawn(icons::BRAIN, 17.))
+                .when(commands > 0, |d| {
+                    d.child(
+                        div()
+                            .debug_selector(move || format!("live-commands-{commands}"))
+                            .flex_none()
+                            .whitespace_nowrap()
+                            .child(if commands == 1 {
+                                "Ran 1 command".into()
+                            } else {
+                                format!("Ran {commands} commands")
+                            }),
+                    )
+                    .child("·")
+                })
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .child(super::draw::shine("shine-step".into(), label, true, cx)),
+                )
                 .child(
                     div()
                         .debug_selector(|| "working-time".into())
+                        .flex_none()
+                        .whitespace_nowrap()
                         .text_size(px(theme::TINY))
-                        .child(if waiting {
-                            detail.clone()
-                        } else {
-                            format!("Working for {elapsed}")
-                        }),
+                        .child(elapsed),
                 )
-                .child(
-                    div()
-                        .id("current-step")
-                        .debug_selector(|| "current-step".into())
-                        .flex()
-                        .items_center()
-                        .gap(px(7.))
-                        .py(px(3.))
-                        .child(icons::drawn(icons::BRAIN, 17.))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .overflow_hidden()
-                                .whitespace_nowrap()
-                                .text_ellipsis()
-                                .child(super::draw::shine(
-                                    "shine-step".into(),
-                                    label,
-                                    !waiting,
-                                    cx,
-                                )),
-                        )
-                        .when(expandable, |d| {
-                            d.cursor_pointer()
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.detail = (!open).then(|| select.clone());
-                                    cx.notify();
-                                }))
-                        }),
-                )
-                .when(open, |d| {
-                    d.child(
-                        div()
-                            .id("current-detail")
-                            .debug_selector(|| "current-detail".into())
-                            .max_h(px(120.).min(window.viewport_size().height * 0.2))
-                            .overflow_y_scroll()
-                            .font_family(theme::MONO)
-                            .text_size(px(theme::TINY))
-                            .child(self.context_text("live-step".into(), &detail, cx)),
-                    )
+                .when(expandable, |d| {
+                    d.cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some((_, keys)) = &group {
+                                this.toggle_all(keys, cx);
+                                this.follow_newest(cx);
+                            } else {
+                                this.detail = (!open).then(|| select.clone());
+                                cx.notify();
+                            }
+                        }))
                 })
+                .into_any_element()
         });
+        let row = div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(status.unwrap_or_else(|| {
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .when_some(blocked, |d, reason| {
+                        d.debug_selector(|| "queued-reason".into())
+                            .child(format!("Queued · {reason}"))
+                    })
+                    .into_any_element()
+            }))
+            .when(count > 0, |d| {
+                d.child(
+                    div().relative().flex_none().child(button).children(
+                        self.menu
+                            .as_ref()
+                            .map(|menu| self.child_menu(menu, children, window, cx)),
+                    ),
+                )
+            });
         Some(
             div()
                 .flex_none()
                 .flex()
-                .items_end()
+                .flex_col()
                 .px(px(14.))
                 .py(px(4.))
-                .gap(px(8.))
+                .gap(px(4.))
                 .text_size(px(theme::SMALL))
                 .text_color(theme::muted())
-                .child(status.unwrap_or_else(|| div().flex_1()))
-                .when(count > 0, |d| {
-                    d.child(
-                        div().relative().flex_none().child(button).children(
-                            self.menu
-                                .as_ref()
-                                .map(|menu| self.child_menu(menu, children, window, cx)),
-                        ),
-                    )
-                })
+                .child(row)
+                .children(expanded)
                 .into_any_element(),
         )
     }

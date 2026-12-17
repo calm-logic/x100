@@ -22,6 +22,7 @@ pub struct Inline {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ref {
+    Preview,
     Task(TaskId),
     Agent(AgentId),
     Comment(CommentId),
@@ -36,6 +37,7 @@ impl Ref {
     fn icon(self) -> &'static str {
         use crate::chat::icons;
         match self {
+            Self::Preview => icons::PREVIEW,
             Self::Agent(_) => icons::AGENT,
             Self::File(_) => icons::FILE,
             Self::Path(_) => icons::SOURCE,
@@ -56,6 +58,9 @@ impl Ref {
     }
 
     pub fn of(token: &str) -> Option<Ref> {
+        if token == x100_client::references::PREVIEW {
+            return Some(Ref::Preview);
+        }
         let prefix = token.get(..3)?;
         Some(if prefix == TaskId::PREFIX {
             Ref::Task(token.parse().ok()?)
@@ -75,16 +80,6 @@ impl Ref {
             return None;
         })
     }
-
-    const PREFIXES: [&str; 7] = [
-        TaskId::PREFIX,
-        AgentId::PREFIX,
-        CommentId::PREFIX,
-        MessageId::PREFIX,
-        FileId::PREFIX,
-        EvidenceId::PREFIX,
-        RunId::PREFIX,
-    ];
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -278,7 +273,7 @@ impl Builder<'_> {
             return;
         }
         let mut rest = text;
-        while let Some((before, token, after)) = next_id(rest) {
+        while let Some((before, token, after)) = x100_client::references::next(rest) {
             self.plain(before);
             match self.named(token) {
                 Some((found, named)) => {
@@ -425,33 +420,6 @@ impl Builder<'_> {
             _ => {}
         }
     }
-}
-
-fn next_id(text: &str) -> Option<(&str, &str, &str)> {
-    const ULID: usize = 26;
-    let bytes = text.as_bytes();
-    let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
-    let mut from = 0;
-    while let Some(at) = text[from..].find('_').map(|i| from + i) {
-        from = at + 1;
-        let Some((start, prefix)) = at
-            .checked_sub(3)
-            .and_then(|start| Some((start, text.get(start..at)?)))
-        else {
-            continue;
-        };
-        let end = at + 1 + ULID;
-        if !Ref::PREFIXES.contains(&prefix)
-            || (start > 0 && word(bytes[start - 1]))
-            || end > text.len()
-            || !bytes[at + 1..end].iter().all(u8::is_ascii_alphanumeric)
-            || (end < text.len() && word(bytes[end]))
-        {
-            continue;
-        }
-        return Some((&text[..start], &text[start..end], &text[end..]));
-    }
-    None
 }
 
 impl Markdown {

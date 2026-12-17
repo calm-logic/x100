@@ -5,8 +5,7 @@ use gpui::{
     relative,
 };
 use x100_client::thread_view::{
-    self as tv, Group, Item, Part, Separator, SubState, call_input, call_line, call_output,
-    first_line,
+    self as tv, Item, Part, Separator, SubState, call_input, call_line, call_output, first_line,
 };
 
 use super::notices::notice;
@@ -218,7 +217,11 @@ impl ThreadPane {
         if i == 0 {
             self.read_older(cx);
         }
-        let Some((shown, in_fold)) = self.drawn.get(i).map(|d| (d.shown.clone(), d.in_fold)) else {
+        let Some((shown, in_fold, in_activity)) = self
+            .drawn
+            .get(i)
+            .map(|d| (d.shown.clone(), d.in_fold, d.in_activity))
+        else {
             return div().into_any_element();
         };
 
@@ -357,6 +360,7 @@ impl ThreadPane {
                     .flex_col()
                     .child(
                         row(format!("input-{i}").into(), open)
+                            .debug_selector(move || format!("input-{i}"))
                             .on_click(cx.listener(move |this, _, _, cx| this.toggle(&k, cx)))
                             .child(glyph("\u{21b3}"))
                             .child(line(x100_client::thread_view::input_words(kind, &text))),
@@ -372,17 +376,37 @@ impl ThreadPane {
                     .into_any_element()
             }
             Item::Group(group) => {
-                let previews = (!in_fold)
-                    .then(|| self.read_previews(&place, &key, group.file_reads(), cx))
-                    .flatten();
-                let previews = (!in_fold).then(|| {
-                    div()
-                        .w_full()
-                        .children(previews)
-                        .children(self.changes(&key, group.edits(), cx))
-                        .into_any_element()
-                });
-                self.group(i, &key, &group, open, previews, cx)
+                let mut block = div().w_full().flex().flex_col();
+                if !in_fold && !in_activity {
+                    let k = key.clone();
+                    block = block.child(
+                        row(format!("work-{i}").into(), open)
+                            .debug_selector(move || format!("work-{i}"))
+                            .on_click(cx.listener(move |this, _, _, cx| this.toggle(&k, cx)))
+                            .child(command_icon())
+                            .child(shine(
+                                format!("shine-work-{i}"),
+                                group.summary(),
+                                group.running() && self.busy(cx),
+                                cx,
+                            )),
+                    );
+                }
+                if !in_fold {
+                    block = block
+                        .children(self.read_previews(&place, &key, group.file_reads(), cx))
+                        .children(self.changes(&key, group.edits(), cx));
+                }
+                if in_fold || open {
+                    for (n, part) in group.parts.iter().enumerate() {
+                        if matches!(part, Part::Outcome(a) if matches!(a.standing(), x100_core::thread::Step::CarriedOut))
+                        {
+                            continue;
+                        }
+                        block = block.child(self.part(i, n, &key, part, cx));
+                    }
+                }
+                block.into_any_element()
             }
             Item::Fold(fold) => {
                 let flip = fold.flip.clone();
@@ -405,7 +429,7 @@ impl ThreadPane {
                     .w_full()
                     .flex()
                     .flex_col()
-                    .child(summary)
+                    .when(!in_activity, |d| d.child(summary))
                     .children(previews)
                     .children(self.changes(&key, fold.edits, cx))
                     .into_any_element()
@@ -637,7 +661,7 @@ impl ThreadPane {
             .collect()
     }
 
-    fn busy(&self, cx: &gpui::App) -> bool {
+    pub(super) fn busy(&self, cx: &gpui::App) -> bool {
         self.shown_key(cx).is_some_and(|key| {
             self.session
                 .read(cx)
@@ -650,46 +674,6 @@ impl ThreadPane {
                 })
                 .unwrap_or(false)
         })
-    }
-
-    fn group(
-        &self,
-        i: usize,
-        key: &str,
-        group: &Group,
-        open: bool,
-        previews: Option<AnyElement>,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let mut parts: Vec<AnyElement> = Vec::new();
-        if open {
-            for (n, part) in group.parts.iter().enumerate() {
-                if !matches!(part, Part::Outcome(a) if matches!(a.standing(),x100_core::thread::Step::CarriedOut))
-                {
-                    parts.push(self.part(i, n, key, part, cx));
-                }
-            }
-        }
-        let k = key.to_owned();
-        div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .child(
-                row(format!("work-{i}").into(), open)
-                    .debug_selector(move || format!("work-{i}"))
-                    .on_click(cx.listener(move |this, _, _, cx| this.toggle(&k, cx)))
-                    .child(command_icon())
-                    .child(shine(
-                        format!("shine-work-{i}"),
-                        group.summary(),
-                        group.running() && self.busy(cx),
-                        cx,
-                    )),
-            )
-            .children(previews)
-            .children(parts)
-            .into_any_element()
     }
 
     fn part(
@@ -779,7 +763,10 @@ impl ThreadPane {
                     .child(outcome_row(i, n, tv::action_line(a), 6., colour))
             }
         };
-        div().w_full().pl(px(18.)).child(body).into_any_element()
+        body.when(!self.drawn[i].in_fold && !self.drawn[i].in_activity, |d| {
+            d.pl(px(18.))
+        })
+        .into_any_element()
     }
 
     fn thread_body(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -828,9 +815,13 @@ impl ThreadPane {
                 d.child(
                     div().absolute().bottom(px(12.)).right(px(16.)).child(
                         widgets::round_button("latest-output", "\u{2193}")
+                            .occlude()
                             .debug_selector(|| "latest-output".into())
                             .bg(theme::raised())
-                            .on_click(cx.listener(|this, _, _, cx| this.follow_newest(cx))),
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.follow_newest(cx)
+                            })),
                     ),
                 )
             })

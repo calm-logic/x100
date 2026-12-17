@@ -80,13 +80,12 @@ pass count and each prerequisite skip. Tests include the rule from
 
 ## Rules
 
-- Nothing is kept for compatibility. When a design changes, change the code and the document together and
-  delete the old form. **Decided by the owner, 2026-12-05:** "No backward compatibility with existing projects,
-  x100's own included. A change may change any stored shape with no migration. Fixtures are regenerated from the
-  current build and checked by a round trip only." A change to the shape of a stored event, a transcript entry,
-  a terminal chunk or the daemon's log regenerates the fixture with `scripts/save-stored-log.sh`, and
-  `cargo test -p x100-store --test stored_logs` checks that the build reads what it writes. `CONTRIBUTING.md`
-  says how.
+- **Decided by the owner, 2026-12-16.** Starting with x100 0.1.0, daemon upgrades must preserve
+  existing projects and histories. This supersedes the clean-slate rule of 2026-12-05. Change the
+  code and the document together. Keep reading earlier data and preserve its meaning. Use safe
+  defaults or an automatic, transactional migration when needed. Never require a reset or log rebuild.
+  Keep the 0.1.0 and later stored-log fixtures intact. Add coverage for new stored shapes with
+  `scripts/save-stored-log.sh` and run `cargo test -p x100-store --test stored_logs`. See `CONTRIBUTING.md`.
 - Report what you observed. If a check was not run, or could not run on your machine, say so.
 - Never claim a platform you did not check. Without a Mac, say "not verified on macOS"; hosted CI shows only
   what its jobs run.

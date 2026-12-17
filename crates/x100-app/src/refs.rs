@@ -8,7 +8,7 @@ use x100_core::party::Party;
 use crate::found::{At, FileTarget};
 use crate::markdown::{Markdown, Named, Ref};
 use crate::session::Session;
-use crate::tabs::Open;
+use crate::tabs::{Open, Tab};
 use crate::theme;
 use x100_client::file_links::{self, FileLink};
 use x100_core::id::AgentId;
@@ -100,15 +100,8 @@ pub fn named(p: &ProjectState, found: Ref) -> Option<Named> {
         }
         Ref::Agent(agent) => p.agent(agent).map(|a| link(a.name.clone())),
         Ref::Run(run) => x100_client::team_view::run_label(p, run).map(link),
-        Ref::Task(task) => {
-            let t = p.task(task)?;
-            let number = x100_client::roadmap::task_numbers(p).get(&task).copied()?;
-            Some(link(format!(
-                "{} {}",
-                x100_client::roadmap::task_code(number),
-                t.task.title
-            )))
-        }
+        Ref::Preview => Some(link("Preview".into())),
+        Ref::Task(task) => x100_client::references::task_name(p, task).map(link),
         Ref::Comment(id) => {
             let c = comment(p, id)?;
             Some(link(format!("comment by {}", party(p, c.by))))
@@ -157,6 +150,7 @@ fn run_of(p: &ProjectState, agent: AgentId) -> Option<Open> {
 
 pub fn place(p: &ProjectState, found: Ref) -> Option<Open> {
     Some(match found {
+        Ref::Preview => Open::Tab(Tab::Preview),
         Ref::Task(task) => Open::Task(task),
         Ref::Agent(agent) => run_of(p, agent)?,
         Ref::Run(run) => Open::Run(ThreadKey::run(p.run(run)?.run.agent, run)),

@@ -260,11 +260,10 @@ Each item is tagged:
   archived list's only label and its count, as the other disclosure headers keep theirs. A control that pages
   shows only when there is more: previous past the first page, next before the last, Show all on a cut line,
   and a picker's "and N more" past what it lists.
-- **v1 (owner, 2026-12-15)** Each project in the sidebar has one status orb and a tooltip with its agent count.
-  Green means agents are working, yellow means something needs the builder's attention, and grey means
-  inactive. Yellow takes priority when work and an open need occur together. A warm connection can be inactive. The chat header
-  reads Lead and uses the same colors for the project lead. Its orb's tooltip gives the current or most recent
-  run's model, effort and state. Projects can be archived
+- **v1 (owner, 2026-12-16)** Idle projects have no status dot. Active projects show a monochrome
+  spinner that changes shape as it turns. It stays still with reduced motion. A yellow attention
+  button takes priority. A warm connection alone is idle. The chat header shows the conversation
+  title and the current or most recent model, effort and state on hover. Projects can be archived
   (hidden into a collapsible Archived section at the bottom of the sidebar, with one-click Restore) or permanently
   deleted from project Settings. The website's demo shows one project only because it is scripted.
 - **v1 (owner, 2026-12-16)** The desktop opens at 110% unless the builder has saved another zoom.
@@ -321,8 +320,10 @@ Each item is tagged:
   Switching to Auto keeps the picked model while the project lead's connection on it is warm; after its warm period the
   router chooses. (PRD-13, PRD-83.)
 - **v1** A model or effort sent in an agent's own thread stays with that agent until the builder changes
-  it or sends Auto. A running turn can read the message and keeps its model and effort. The pick applies
-  when the router next chooses a connection. A task's model list and Fix subagents take priority.
+  it or sends Auto. In both chat and agent panes, a compatible message can steer the current turn.
+  A message requiring a different model or effort waits for the next turn. The current command keeps
+  running. When the new model takes over, chat shows “Model handoff · old model → new model”.
+  Staying on the same model adds no handoff notice. A task's model list and Fix subagents take priority.
   The project must allow a provider that offers the pick within the project's range and at the effort the
   task needs or higher. If the pick conflicts, the builder sees why and the message stays unsent.
 - **v1** "Fix subagents", a checkbox at the picker's bottom left, holds every agent of the project to the picked
@@ -335,18 +336,19 @@ Each item is tagged:
   are fixed to the chat pick". (Owner, 2026-12-02.)
 - **v1** The project lead's messages to the builder are an executive summary: what it did and what it needs, with more
   only when asked or when the builder would clearly need it. This governs its messages to the builder only,
-  never its own work or its connection's output. While the project lead is working, the chat shows "Working for 3m 0s",
-  with the tasks opened since the builder last wrote (done of total) and how many agents have worked on them, the
-  project lead included. Under it one line names what the project lead is doing now ("Read src/foo.rs", "Run tests",
-  "Thinking"), with light running across it. Clicking that line lists every step of the turn, each with an icon
-  for its kind, and clicking a step shows its full thought text, arguments, and output. Each step says its verb
-  once: a command whose description already opens with it reads "Run the tests", never "Run Run the tests". A
-  failed step shows the error when opened. Only blocking failures use red. An expanded list shows
-  about 25 steps and scrolls inside itself past that, so the box to write in stays where it is; while steps
-  arrive it follows the newest, unless the builder has scrolled up in it. A button at its foot, above the box,
-  folds it. Completed turns that performed work stay inline as a clickable summary line. A report that is simply done reads as the project lead's
-  answer, with no label over it; a failed report or one that asks something says so above it. A task or agent id
-  in the project lead's message is shown as the task's title or the agent's role, in colour, and clicking it opens it.
+  never its own work or its connection's output. While the agent works, the chat and subagent panes
+  show one activity row with the command count and shimmering current action or “Thinking”.
+  A timer at the right shows seconds, then whole minutes such as “3m”. The bot button appears
+  for any agent that has had children and counts active children only. Clicking the row opens
+  one flat list of commands, inputs and thoughts above it. Expand an individual step to see its
+  contents. Its heading stays in view for the next click. Messages, media and subagent cards
+  separate runs of activity. Completed work stays inline as a summary. Blocking failures use red.
+  A report reads like any other answer. Review and failure cards still show decisions and blockers.
+  The agent can link the live Preview by writing `xlk_preview` and point to a task with its full id.
+  The reader sees Preview or the task number and title. Clicking either opens it in this project.
+- **v1 (owner, 2026-12-16)** Hold the middle mouse button and drag to scroll the pane under the initial press.
+  Chat, run and task threads have a draggable scrollbar when they overflow. Returning to the bottom
+  follows new output again.
 - **v1** Drag the top edge of the composer to resize it.
 - **v1 (owner, 2026-12-15)** The desktop opens straight into the project with the composer focused.
   It shows connection progress or an error if needed. A first launch with no project opens the source picker.
@@ -436,7 +438,7 @@ Each item is tagged:
 - **v1 proposed (UI2)** One fullscreen lightbox over the whole window handles every media preview: images,
   animated GIFs, recordings, PDFs and videos. A click on any image link, thumbnail, inline recording, composer
   attachment, PDF link or video link opens it in this lightbox rather than in a tab. Images, GIFs and
-  rendered PDF pages open fitted to the window, with floating icon controls to zoom around the pointer (also via
+  rendered PDF pages open centered and fitted to the window at any interface zoom, with floating icon controls to zoom around the pointer (also via
   wheel, pinch, `+` and `-`), pan by dragging without leaving the window, toggle fitted and 100% (`0` or
   double-click), step between gallery images or PDF pages (arrow keys or chevrons), open or show in folder, and
   close (Escape, close button or backdrop click). Videos play in the preview helper's embedded web view when
@@ -496,7 +498,8 @@ This is in the desktop app. Nothing here changes the repository.
     scroll. A task-bound run keeps its link even when finished. Lead shows its current assignment while it works.
   - The chat header uses the thread title. Expand a thread in the sidebar for its active subagents.
     The bot icon shows the number currently working. The count disappears at zero. Click for active subagents, then See more for earlier ones. Each opens in its own tab.
-    Lead chat covers the lead's work runs. An individual run shows only its own children.
+    A conversation lists its own children. A worker's pane has the same button if that worker has ever
+    had a child, including on an earlier assignment. Each child opens its own run. A leaf has no button.
   - During work both kinds of pane show elapsed time and an expandable description of the current
     activity. A shimmer marks live work unless reduced motion is on. A queued request shows why it waits.
     Use Ctrl+V, Cmd+V or right-click Paste to attach a clipboard image. Its name appears in the draft,
@@ -544,7 +547,9 @@ This is in the desktop app. Nothing here changes the repository.
 - **v1 (owner, 2026-12-11)** At the top level of a thread, the lead's chat and a run's thread in both clients,
   every run of two or more rows between messages folds into one group, so a thread reads as events, then
   messages, then events, and never two groups in a row. A group is closed by default and says what it holds in
-  one line. An ordinary failed command keeps the group neutral and shows its failure inside.
+  one line. In the app a click reveals one chronological list of commands, actions, thoughts and inputs.
+  An input between two commands appears where it arrived. Opening details keeps the clicked row in
+  view so another click closes it, even for long output. An ordinary failed command keeps the group neutral and shows its failure inside.
   Critical failures stay red. Each row opens on its own, a delegation
   or a subagent opening its run. The newest group of a run that is still working stays as it was left and its
   line counts on as rows arrive. **(owner, 2026-12-11)** Messages, open needs, held actions and
@@ -565,8 +570,8 @@ This is in the desktop app. Nothing here changes the repository.
   failed), or "waiting on N subagents" while subagents it started still work, and a partial capture is said on a
   line under the header.
 - **v1 (owner, 2026-12-08)** In an agent's own thread, the project lead's chat included, messages carry no
-  author name: the builder's are set apart by their place and colour, and a report keeps its tag ("Project
-  lead report on T-4"). Task discussions keep each author's name.
+  author name. The builder's messages are set apart by their place and colour. Reports have no extra
+  heading. Task discussions keep each author's name.
 - **v1 (owner, 2026-12-08)** Hovering a message in any thread of the app shows, in a line kept free under it,
   when it was sent with the full time in a tooltip: the time alone within the last 24 hours ("2:30am"), the date
   and time before that ("Dec 2, 2:30pm"), and the year too when it is not this year ("Dec 2, 2025, 2:30pm").
@@ -721,9 +726,10 @@ This is in the desktop app. Nothing here changes the repository.
   Tasks raised by the agent answering a thread show the thread title as their source.
   In the terminal, the counts for a branch come before its source, so a long title cannot hide them.
   Table, Timeline, Chart and Kanban share search and filters. Kanban groups cards by status and opens
-  the task when clicked. Clicking an open menu's button closes it. The timeline has a lane
-  per worker that folds, its tasks grouped under the tasks they are under, each a bar from when its work started to
-  when it finished, and the work not started after now in the order it will run, urgent first; it scrolls sideways.
+  the task when clicked. Clicking an open menu's button closes it. The timeline opens in By task.
+  Children sit underneath their parents. A parent spans its own work and all descendants, including
+  completed and filtered-out children and work on other agents. By worker shows collapsible lanes.
+  Planned work appears after now, urgent first. The timeline scrolls sideways.
   The chart stacks the tasks the filter passes by the status each had at the end of each bar, over 24 hours, 7 days,
   30 days or the project's whole life, the bar's length following the range. The agents' `task { search }` and the
   builder's MCP `tasks` take the same filter (owner: "give task filter and free-form search functionality to agents
@@ -838,7 +844,7 @@ This is in the desktop app. Nothing here changes the repository.
     history, through every merge of the tasks below, so a line written before a Send back still reaches its
     writer; where that cannot say, the comment goes to the task's owner, which passes it on. A removed line can be
     commented on too, and the comment goes to the agent whose task removed it.
-  - **decided (owner, 2026-11-28; R7 round 2)** The chat's card for the project lead's report says where its work
+  - **decided (owner, 2026-11-28; R7 round 2)** The task shows where the reported work
     stands: reported and waiting for the builder's review, waiting for its check, its check could not run,
     landing, sent back, and Done only once its work is on main. **Decided by the owner, 2026-12-01:** every
     task's work lands on main as the review of its report accepts it (its Review run's since the owner's Q3
@@ -907,6 +913,8 @@ This is in the desktop app. Nothing here changes the repository.
   and rule count together within 30 seconds of the first read, including reads separated by successful writes.
   Each write keeps its own line. The raw audit
   view shows every event in the record.
+- **v1 (owner, 2026-12-16)** An agent reading `read_log` skips successful routine network traffic,
+  including the harness's own model connections. Failures and decisions remain visible.
 - **v1** A network request that the rules let through at low risk is one event in the record, with how it
   ended. Every other action is recorded step by step: proposed, rated, allowed or held, decided, and carried out
   or failed.
@@ -972,12 +980,18 @@ endpoints. Production responses show only approved fields and headers. The task 
 show the operation, ruling and outcome. If the daemon stops during a write, the task records an
 unknown outcome and the builder checks what happened upstream before another write can start.
 
+### Upgrading x100
+
+- **v1 (owner, 2026-12-16)** Starting with 0.1.0, a daemon upgrade keeps your projects, settings,
+  tasks, files and conversation history. You can keep working without resetting or rebuilding the logs.
+  Update the app and daemon together.
+
 ### Settings (per project)
 
 - **v1** All toggle switches across Settings use monochrome white when turned on.
 - **v1 (owner, 2026-11-28)** The foot of Settings, in the app and in the terminal interface, names x100's version
-  and build in the same words, such as "x100 0.1.0-dev · build e313f776cd85". The version is set once for the
-  whole workspace in the root `Cargo.toml`, and is 0.1.0-dev until the first release. The build is the id a client
+  and build in the same words, such as "x100 0.1.0 · build e313f776cd85". The version is set once for the
+  whole workspace in the root `Cargo.toml`. The build is the id a client
   and a daemon compare before they talk, so two builds of one version are told apart.
 - **v1** Project name (Intent is no longer shown in Settings), Archive project, and Delete project. Archiving hides
   the project under the sidebar's collapsible Archived section with a Restore button. Deleting asks for
@@ -1353,8 +1367,8 @@ say whether its teams climb better than a lone agent or a team that never change
     Alt+A approve, Alt+X cancel, Alt+B send back, Alt+L look again, Alt+G check again, Alt+S start again, Alt+R
     resume, Alt+M run it again. The card's row names its keys.
 - **v1 (owner, 2026-12-15)** Clicking the yellow desktop status orb scrolls the chat to the oldest open card
-  that still needs attention or opens the dock when only dock items need attention. Clicking a green or grey
-  orb selects the project. A harness card has an Acknowledge alert button. The open card stays in chat and
+  that still needs attention or opens the dock when only dock items need attention. Clicking the spinner
+  or project name selects the project. A harness card has an Acknowledge alert button. The open card stays in chat and
   shows that it was acknowledged. This device remembers that choice for this project across restarts and
   retries with the same reason. For a login refusal, this also holds when the project switches between
   connections on the still-blocked login or allows it again.

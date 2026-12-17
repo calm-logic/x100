@@ -188,8 +188,9 @@ fn projects_scroll_between_pinned_controls_and_open_the_current_selection() {
 
     click(&mut vcx, "pane-projects");
     let orb = leak(format!("project-orb-{selected}"));
-    scroll_into(&mut vcx, "project-list", orb);
-    click(&mut vcx, orb);
+    scroll_into(&mut vcx, "project-list", current);
+    assert!(bounds(&mut vcx, orb).is_none());
+    click(&mut vcx, current);
     in_window(&mut vcx, "composer-input");
     assert!(bounds(&mut vcx, "project-list").is_none());
     assert_eq!(vcx.read(|cx| composer.read(cx).input_text(cx)), "draft");

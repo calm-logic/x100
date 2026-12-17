@@ -20,6 +20,7 @@ pub mod platform;
 pub mod preview;
 pub mod refs;
 pub mod review;
+mod scroll;
 pub mod select;
 pub mod session;
 pub mod settings;

@@ -157,12 +157,7 @@ fn an_agent_three_levels_down_shows_its_thread_as_it_works() {
         shown[work].text.starts_with("Ran ") && shown[work].text.contains("command"),
         "{shown:#?}"
     );
-    assert!(
-        shown[work].open.is_empty(),
-        "work is folded until it is opened"
-    );
-    let key = vcx.read(|cx| pane.read(cx).item_keys())[work].clone();
-    pane.update(&mut vcx, |t, cx| t.toggle(&key, cx));
+    assert!(bounds(&mut vcx, leak(format!("work-{work}"))).is_none());
     let opened = items(&mut vcx, &pane);
     assert!(
         opened[work]

@@ -912,3 +912,53 @@ fn removing_the_first_thread_keeps_the_renamed_one_selected_in_a_new_window() {
     assert_eq!(active(window, &vcx, project), ChatTarget::Thread(root));
     assert!(bounds(&mut vcx, PRIMARY).is_none());
 }
+
+#[test]
+fn middle_drag_pans_the_chat_and_its_scrollbar_can_return_to_live_output() {
+    use gpui::{Modifiers, MouseButton, point};
+    let mut g = started();
+    let note = g.send_from_another_client(
+        &"A long line about the beds.\n".repeat(80),
+        ChatTarget::Primary,
+    );
+    g.until_said("A long line");
+    g.run.settle(&g.client, g.project);
+    let post = leak(format!("post-message:{note}"));
+    g.until_drawn(post);
+    let vcx = &mut g.vcx;
+    let list = bounds(vcx, "thread-list-chat").unwrap();
+    let center = list.center();
+    let start = bounds(vcx, post).unwrap().top();
+    assert!(bounds(vcx, "latest-output").is_none());
+    let pressed = MouseButton::Middle;
+    let mods = Modifiers::none();
+    vcx.simulate_mouse_down(center, pressed, mods);
+    let end = center + point(px(0.), px(104.));
+    vcx.simulate_mouse_move(end, Some(pressed), mods);
+    pump(vcx);
+    let moved = bounds(vcx, post).unwrap().top();
+    assert!(
+        (moved - start - px(104.)).abs() < px(2.),
+        "{start:?} to {moved:?}"
+    );
+    assert!(bounds(vcx, "latest-output").is_some());
+    vcx.simulate_mouse_up(end, pressed, mods);
+    vcx.simulate_mouse_move(center, None, mods);
+    pump(vcx);
+    assert_eq!(bounds(vcx, post).unwrap().top(), moved);
+    let bottom = point(list.right() - px(6.), list.bottom() - px(6.));
+    vcx.simulate_mouse_down(bottom, MouseButton::Left, mods);
+    vcx.simulate_mouse_up(bottom, MouseButton::Left, mods);
+    pump(vcx);
+    assert!(bounds(vcx, "latest-output").is_none());
+    vcx.simulate_mouse_down(bottom, MouseButton::Left, mods);
+    vcx.simulate_mouse_move(point(bottom.x, list.top()), Some(MouseButton::Left), mods);
+    pump(vcx);
+    assert!(bounds(vcx, "latest-output").is_some());
+    assert!(bounds(vcx, post).unwrap().top() > moved);
+    vcx.simulate_mouse_move(bottom, Some(MouseButton::Left), mods);
+    vcx.simulate_mouse_up(bottom, MouseButton::Left, mods);
+    pump(vcx);
+    assert!(bounds(vcx, "latest-output").is_none());
+    assert_eq!(bounds(vcx, post).unwrap().top(), start);
+}
