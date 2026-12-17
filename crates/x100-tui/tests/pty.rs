@@ -211,7 +211,7 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     x.wait_for("the Agents tab", |s| s.contains("Enter opens its thread."));
     open_row(&mut x, "Migrations");
     let text = x.wait_for("Migrations' thread, its fold naming what it holds", |s| {
-        s.contains(" · ended") && s.contains("≡ Ran 3 commands ▾")
+        s.contains(" · ended") && s.contains("≡ Ran 2 commands ▾")
     });
     assert!(!text.contains("↳ Input"), "collapsed by default: {text}");
     assert!(

@@ -164,7 +164,7 @@ fn same_name_calls_with_a_late_failure_keep_their_outcomes_unassigned_and_shown_
     t.action(2, "tool", "comment", vec![failed("the task is closed")])
         .result("b", "posted", false);
     let shown = t.shown();
-    assert_eq!(rows(&shown), ["group: Ran 4 commands"]);
+    assert_eq!(rows(&shown), ["group: Ran 2 commands"]);
     let group = groups(&shown)[0];
     assert!(
         group.parts.iter().all(|p| !matches!(

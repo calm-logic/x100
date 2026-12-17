@@ -997,3 +997,18 @@ fn over_a_long_mixed_thread_no_row_is_lost_moved_or_joined_to_another_run() {
         assert_eq!(flat, rows, "seed {seed}");
     }
 }
+
+#[test]
+fn a_merge_by_x100_is_folded_but_is_not_a_command_the_agent_ran() {
+    let mut merge = action("merge", vec![Step::CarriedOut]);
+    if let Item::Action(a) = &mut merge.item {
+        a.brief.kind = "merge".into();
+    }
+    let ran = work("work", vec![call("write", "Write")]);
+    let shown = folded(vec![input("in"), ran, merge.clone()], false, |_| false);
+    let fold = fold_of(&shown);
+    assert_eq!((fold.commands, fold.rows), (1, 3));
+    assert_eq!(fold.summary, "Ran 1 command");
+    let shown = folded(vec![input("in"), merge], false, |_| false);
+    assert_eq!(fold_of(&shown).summary, "An input, a merge");
+}

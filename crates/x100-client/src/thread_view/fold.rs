@@ -210,6 +210,7 @@ impl Tally {
                 self.edits.extend(g.edits());
                 self.work(g.parts.iter().cloned());
             }
+            Item::Action(a) if a.brief.kind == "merge" => self.count("a merge", "{n} merges"),
             Item::Action(a) => self.work([Part::Outcome(a.clone())]),
             Item::Delegated(..) => self.count("a delegation", "{n} delegations"),
             Item::Subagent(s) => {

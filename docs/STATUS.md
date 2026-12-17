@@ -5,6 +5,12 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Command counts in threads (2026-12-16).** "Ran N commands" counts what the agent ran, each once.
+  x100's own merge of a branch was counted as a command when its row had reached the thread, so the
+  terminal restart test saw two or three by timing. The outcomes of two like calls were counted
+  beside the calls. On Linux under WSL2 the terminal restart test passed six times in a row, the
+  full run passed 2,543 tests with no failures and no prerequisite skips, and the build, Clippy,
+  formatting and doc tests passed. Not installed. Unverified on Windows and macOS.
 - **Message controls and collapsed edits (2026-12-16).** Hover controls follow the sender and
   builder messages have no Fork button. Closing a command summary hides its changed files and
   patches. Both regressions reproduced before the fixes. All 44 focused desktop tests passed on

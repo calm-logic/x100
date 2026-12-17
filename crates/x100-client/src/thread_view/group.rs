@@ -154,7 +154,11 @@ impl Group {
     pub fn command_count(&self) -> usize {
         self.parts
             .iter()
-            .filter(|p| !matches!(p, Part::Thinking { .. }))
+            .filter(|p| match p {
+                Part::Thinking { .. } => false,
+                Part::Call { .. } => true,
+                Part::Outcome(a) => !self.tools().any(|tool| answers(a, tool)),
+            })
             .count()
     }
 
