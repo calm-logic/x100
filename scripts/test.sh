@@ -3,7 +3,7 @@ set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit
 export TMPDIR=/tmp
-if [[ $(uname -s) == Linux && ${X100_TEST_IN_SCOPE:-0} != 1 ]]; then
+if [[ $(uname -s) == Linux && ${X100_TEST_IN_SCOPE:-0} != 1 ]] && systemd-run --user --scope --collect --quiet true 2>/dev/null; then
     exec systemd-run --user --scope --collect env X100_TEST_IN_SCOPE=1 bash scripts/test.sh "$@"
 fi
 

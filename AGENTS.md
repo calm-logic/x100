@@ -47,8 +47,8 @@ Install the pinned runner with `cargo install cargo-nextest --locked --version 0
 `scripts/test.sh` runs `cargo test --workspace --doc` and then
 `cargo nextest run --workspace --profile default`.
 On Linux the script starts a systemd user scope for snap Chromium and sets `TMPDIR=/tmp`
-so test sockets have short paths. On an existing user scope or with a non-snap browser on
-Linux without a user systemd instance, invoke it with `X100_TEST_IN_SCOPE=1`.
+so test sockets have short paths. Where there is no systemd user instance, as in a sandbox, it runs
+without the scope. In a scope already, invoke it with `X100_TEST_IN_SCOPE=1`.
 
 `.config/nextest.toml` runs four tests at a time, with test groups that cap the heavy ones:
 installed `claude` and `codex` programs in a terminal (`real-cli`, 2), Chromium (`browser`, 1),

@@ -55,10 +55,11 @@ x100 never pushes. Pull the work into your own checkout from the clone and push 
    | Setting | Value | Why |
    |---|---|---|
    | Sandboxes, shown read-only | `~/.cargo/bin:~/.cargo/registry:~/.cargo/git:~/.rustup`, written out in full | The pinned toolchain, the test runner and the crates already fetched. x100 refuses `~/.cargo` whole, which would show a registry token. |
-   | Variables | `CARGO_HOME=<home>/.cargo RUSTUP_HOME=<home>/.rustup CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_BUILD_JOBS=8 X100_TEST_IN_SCOPE=1` | Without the first two, rustup downloads a toolchain into each sandbox. The next three keep builds small. The last lets `scripts/test.sh` run where there is no systemd. |
+   | Variables | `CARGO_HOME=<home>/.cargo RUSTUP_HOME=<home>/.rustup CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_BUILD_JOBS=8` | Without the first two, rustup downloads a toolchain into each sandbox. The others keep builds small. |
    | Check command | `CARGO_TARGET_DIR="$HOME/target" scripts/check.sh` | It builds in the check sandbox's home, where the test sockets' paths fit. |
    | Check time limit | 90m | It builds everything from nothing each time. |
    | Review before merge | your choice | See the loop above. |
+   | Specs | off | The design is in `docs/`, which changes with the code. With specs on, every task needs a link to a spec file. |
    | After merge | `python3 scripts/install.py --host-tests`, on this machine, limit 4h, quiet for 1m | It asks you to confirm, since it runs outside a sandbox. |
 
 ## What a sandbox cannot run
