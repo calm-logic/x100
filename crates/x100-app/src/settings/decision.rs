@@ -283,12 +283,8 @@ impl DecisionPart {
             words::decision_provider(self.chosen),
             165.,
             self.open_menu == Some(OpenMenu::AddProvider),
-            cx.listener(|this, _, _, cx| {
-                this.open_menu = Some(OpenMenu::AddProvider);
-                cx.notify();
-            }),
-            cx.listener(|this, _, _, cx| {
-                this.open_menu = None;
+            cx.listener(|this, open: &bool, _, cx| {
+                this.open_menu = open.then_some(OpenMenu::AddProvider);
                 cx.notify();
             }),
             DecisionProvider::ALL
@@ -362,12 +358,8 @@ impl DecisionPart {
             format!("{}%", self.model.threshold),
             90.,
             self.open_menu == Some(OpenMenu::Threshold),
-            cx.listener(|this, _, _, cx| {
-                this.open_menu = Some(OpenMenu::Threshold);
-                cx.notify();
-            }),
-            cx.listener(|this, _, _, cx| {
-                this.open_menu = None;
+            cx.listener(|this, open: &bool, _, cx| {
+                this.open_menu = open.then_some(OpenMenu::Threshold);
                 cx.notify();
             }),
             offered

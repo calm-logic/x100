@@ -264,19 +264,15 @@ impl IntegrationsPart {
         label: impl Into<SharedString>,
         options: Vec<AnyElement>,
         cx: &mut Context<Self>,
-    ) -> gpui::Div {
+    ) -> ui::Dropdown {
         ui::dropdown(
             format!("{selector}-trigger"),
             selector.into(),
             label,
             135.,
             self.open_menu == Some(which),
-            cx.listener(move |this, _, _, cx| {
-                this.open_menu = Some(which);
-                cx.notify();
-            }),
-            cx.listener(|this, _, _, cx| {
-                this.open_menu = None;
+            cx.listener(move |this, open: &bool, _, cx| {
+                this.open_menu = open.then_some(which);
                 cx.notify();
             }),
             options,
@@ -554,7 +550,7 @@ fn row(
     name: &'static str,
     tip: impl Into<SharedString>,
     outcome: Option<&Outcome>,
-    value: gpui::Div,
+    value: impl IntoElement,
 ) -> AnyElement {
     let value = div()
         .debug_selector(move || selector.into())

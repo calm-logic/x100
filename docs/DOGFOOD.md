@@ -1,160 +1,84 @@
-# x100 builds x100: the first real run
+# x100 builds x100
 
-How the owner starts x100 on its own repository, for the second part of roadmap milestone R12 in
-`docs/V1_PLAN.md`: one small milestone built, verified and reviewed inside x100 from brief to merge, on real
-providers. Nothing here has been run on a real provider. The first part of R12 showed the same steps on the fake
-harness (`crates/x100d/tests/dogfood.rs`); what it found is in `docs/STATUS.md`, R12.
+How x100 is developed inside x100 itself: you ask for a change in the project's chat, agents build it in
+sandboxes, the project's check runs before it lands on main, and main is then installed on your machine by
+itself, with the earlier build put back if the new one does not come up.
 
-The owner's goal, 2026-11-17: "to transition into x100 itself for work instead of this session".
+`docs/STATUS.md` says which parts of this have been seen to work, and how.
 
-## Before you start
+## The loop
 
-1. **Work on a clone of its own, not your checkout.** Your checkout at `/home/ant/code/x100` holds the
-   coordinator's worktrees under `.claude/worktrees/`, their 60 GB build directories and work in progress. x100
-   would leave all of that alone, but a clone keeps the two apart and makes stopping trivial:
+1. **Ask** in the project's chat.
+2. **Build.** Agents work in worktrees of the project's clone, each in a sandbox without your logins, your
+   files or your network.
+3. **Check.** `scripts/check.sh` runs on a fresh copy of the merge before it can land: formatting, the build,
+   Clippy and every test a sandbox can run.
+4. **Land.** With Review before merge on, the merge waits for you. With it off, it lands when the check passes
+   and the delegating agent accepted the work.
+5. **Install.** After main has been quiet for a minute, the after-merge command runs
+   `scripts/install.py --host-tests` on your machine. It runs the tests a sandbox cannot (a browser, the machine's
+   network), builds, tries the new daemon on a copy of your data, then installs it. The daemon moves onto the new
+   build between turns and the agents carry on. On WSL the Windows app closes and opens again, if it was open.
+6. **If it fails**, the build that worked stays or is put back, a card tells you, and the project lead is told with
+   the end of the output, so it can have the cause fixed. The next merge tries again.
+
+**The after-merge command runs merged code on your machine as you, outside every sandbox.** Nothing after the
+merge asks you again. Review before merge is the one place where a person sees the change before that.
+
+x100 never pushes. Pull the work into your own checkout from the clone and push it as you do today:
+`git pull /home/ant/x100-in main`.
+
+## Setting it up
+
+1. **Give the project a clone of its own.**
 
    ```sh
    git clone /home/ant/code/x100 /home/ant/x100-in
+   x100 new --dir /home/ant/x100-in
    ```
 
-   Keep its path at 31 characters or fewer. A worker's worktree for a task is at
-   `<repository>/.x100/worktrees/<a>-<r>/`, where `<a>` and `<r>` are the last ten characters of the agent's and
-   the run's ids: 38 characters deeper than the repository (an agent's own worktree, `<a>`, is 27). The daemon
-   tests put a Unix socket under `target/tmp/.tmpXXXXXX/data/x100d.sock`, whose path has at most 107 bytes. At
-   `/home/ant/x100-in` it is 93; at a path of 32 characters it is 108, and those tests fail with "path must be
-   shorter than SUN_LEN" (seen in R12 on a clone at a longer path, when worktrees were named by whole ids). x100
-   says so in its output and tells the agent when it makes a worktree that deep. Moving the build out of the worktree would avoid it but would keep x100 from
-   removing the build once the work has merged.
+   Keep its path at 31 characters or fewer. A worker's worktree is 38 characters deeper than the repository, and
+   the daemon tests put a Unix socket under its `target/tmp`, whose path has at most 107 bytes. At a path of 32
+   characters those tests fail with "path must be shorter than SUN_LEN".
+2. **Have room.** A worker that builds the workspace and runs its tests takes 35 to 70 GB, and the installer keeps
+   about as much in `~/.cache/x100-install`. No connection starts with less than 50 GB free.
+3. **Set the daemon's limits**, which hold for every project ("Settings for every project" in the app):
 
-   Its `origin` is then your checkout, a local path. x100 never pushes. When you want the work, pull it into
-   your checkout from the clone (`git pull /home/ant/x100-in main`) and push as you do today.
-2. **Have room.** The daemon refuses a new connection under 50 GB free (`disk_floor`). Each agent that builds this
-   workspace and runs its tests takes up to 70 GB in its worktree (measured: see
-   STATUS, R12). Set the project's build room below to 70 GB so that four agents need 330 GB free to all run.
-3. **Raise the stall timeout.** A connection silent for the stall timeout is taken over, and one that waits on a
-   command it started gets six times that. The whole test suite of this workspace is one command of 15 to 40
-   minutes in a sandbox, past the default of 30. In the app, open "Settings for every project" at the foot of the
-   sidebar (Ctrl-G in the terminal interface) and set Stall timeout to `10m`, which gives a running command an
-   hour.
-4. **Know what x100 adds to the repository.** One line, `.x100/`, in `.git/info/exclude`; a worktree per agent
-   under `.x100/worktrees/`; a branch `x100/<agent id>` per agent; refs under `refs/x100/`. Nothing else, and the
-   Log says so when the project opens. Your tasks merge into the branch the clone has checked out, `main`.
+   | Setting | Value | Why |
+   |---|---|---|
+   | Stall timeout | 10m | A command gets six times this, and the check is one long command. |
+   | Build output one agent may keep | 70G | The default of 30G is less than one build with its tests. |
+   | Build slots' folder | `~/.cache/cargo-slots`, if you use a cargo wrapper that takes slots there | Builds in and out of x100 then share one limit. |
 
-## Starting it
+4. **Set the project up:**
 
-```sh
-x100 new --dir /home/ant/x100-in
-```
+   | Setting | Value | Why |
+   |---|---|---|
+   | Sandboxes, shown read-only | `~/.cargo/bin:~/.cargo/registry:~/.cargo/git:~/.rustup`, written out in full | The pinned toolchain, the test runner and the crates already fetched. x100 refuses `~/.cargo` whole, which would show a registry token. |
+   | Variables | `CARGO_HOME=<home>/.cargo RUSTUP_HOME=<home>/.rustup CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_BUILD_JOBS=8 X100_TEST_IN_SCOPE=1` | Without the first two, rustup downloads a toolchain into each sandbox. The next three keep builds small. The last lets `scripts/test.sh` run where there is no systemd. |
+   | Check command | `CARGO_TARGET_DIR="$HOME/target" scripts/check.sh` | It builds in the check sandbox's home, where the test sockets' paths fit. |
+   | Check time limit | 90m | It builds everything from nothing each time. |
+   | Review before merge | your choice | See the loop above. |
+   | After merge | `python3 scripts/install.py --host-tests`, on this machine, limit 4h, quiet for 1m | It asks you to confirm, since it runs outside a sandbox. |
 
-Then, in the project's Settings, before the first message:
+## What a sandbox cannot run
 
-| Setting | Value | Why |
-|---|---|---|
-| The project's sandboxes, shown read-only | `~/.cargo/bin:~/.cargo/registry:~/.cargo/git:~/.rustup`, written out in full | The toolchain pinned by `rust-toolchain.toml` and the crates already fetched. Never `~/.cargo` whole, which x100 refuses: it would show a registry token. |
-| Variables | `CARGO_HOME=/home/ant/.cargo RUSTUP_HOME=/home/ant/.rustup CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=8` | Without the first two, `cargo` in a sandbox finds no toolchain, and rustup downloads 1.5 GB of one into each connection's home through x100's proxy (seen in R12). The jobs keep four builds from taking the machine down, as on 2026-11-17.  |
-| Disk for each build | 70G | See above. |
-| Review before merge | On | Every task's landing on main waits for you. |
-| Check command | see below | |
-| Check time limit | 90m | A build, clippy and the test suite from nothing took 17 to 27 minutes in a sandbox with nothing else building (STATUS, R12), and longer beside other work. |
-| Ask me about | High risk only | |
-| Harnesses | Claude Code, with every model it offers | The classifier gives the project lead Opus for hard work; leads and workers get the cheapest offered model that meets their effort, the newest at a tie. A project allows harnesses, not single models, so Fable cannot be left off on its own. |
-| Budget | $40, and $15 for each lead | Twice the estimate below. |
-| Reflection | off | One milestone is too short to learn from. |
+`scripts/host-only.filter` names the tests that need the machine itself: a browser (the one here is a snap, which
+cannot start in a user namespace) and the machine's network. `scripts/test.sh nested` runs every
+other test of the default run and `scripts/test.sh host` runs exactly those, so each runs in one of the two. Docker's
+and `sshd`'s tests are in neither: `scripts/test.sh ci` runs them. A new test that
+cannot run in a sandbox fails the check, and goes in that file.
 
-The check command, as `x100s_own_repository_by_hand` in `crates/x100d/tests/dogfood.rs` ran it, less its
-timing lines (its numbers are in STATUS, R12). It builds in the check sandbox's own home, removed with the
-sandbox, where the daemon tests' sockets fit. It leaves out by name the tests that cannot run inside a sandbox, for
-reasons of the machine and not of the code: a browser (the only one here is a snap, which cannot start in a user
-namespace), Docker's socket, which no sandbox may see, and the machine's own network, which a sandbox has none of,
-so a sandbox inside one that asks for the network finds loopback alone. They stay with your run of the four checks
-on the host and with CI. It prints the failing tests and a count, not a line per test binary: the task's thread keeps
-the last 200 lines within 16 KiB, and the R12 run whose command printed every binary's line lost the failing one
-from the front. Since then the whole output is kept as a file of the project's, named under the check in Review,
-so nothing is lost either way; the short form stays because it is what a reviewer reads first:
+`x100s_own_repository_by_hand` in `crates/x100d/tests/dogfood.rs` plays the whole loop up to the merge on a clone
+with the fake harness, at no cost but time.
 
-```sh
-export CARGO_TARGET_DIR="$HOME/target"
-cargo build --workspace && cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --check &&
-cargo test --workspace --no-fail-fast -- --test-threads=8 \
-  --skip a_recorded_page_shows_in_files_as_evidence_of_its_task \
-  --skip a_page_in_a_working_directory_is_served_for_the_recording_alone \
-  --skip a_page_the_test_serves_is_recorded_playing_its_steps_and_reaches_nothing_else \
-  --skip a_step_that_cannot_be_played_says_which_and_why \
-  --skip container:: --skip bubblewrap::contained \
-  --skip bubblewrap::a_served_port_is_reachable_on_the_hosts_loopback_only \
-  --skip a_server_an_agent_exposes_answers_on_the_builders_loopback_until_its_process_ends \
-  --skip at_every_decision_nothing_listens_until_the_builder_approves \
-  --skip bubblewrap::the_network_is_there_only_when_asked_for \
-  --skip the_three_arms_run_to_their_budget_and_the_report_draws_each_curve \
-  --skip a_question_is_answered_by_the_script_and_without_an_answer_the_run_is_blocked \
-  --skip a_run_in_which_nothing_happens_with_money_left_ends_idle \
-  --skip a_run_past_its_wall_clock_limit_ends_there \
-  --skip a_run_whose_daemon_was_killed_under_it_fails_and_starts_again \
-  --skip a_run_whose_runner_and_daemon_were_killed_starts_again \
-  --skip a_run_whose_runner_was_killed_is_told_from_a_finished_one_and_starts_again \
-  --skip the_solo_agent_holds_no_key_and_reaches_nothing_off_the_allow_list \
-  --skip a_pilot_refuses_the_public_suite_and_plays_a_private_one \
-  --skip an_agent_of_an_x100_arm_finds_nothing_of_the_suite \
-  --skip the_solo_agent_finds_nothing_of_the_suite \
-  --skip a_step_waits_for_the_page_to_finish_the_last_before_it_acts \
-  --skip evals_at_once_share_nothing_and_each_scores_exactly \
-  --skip the_suite_scores_the_starting_state_and_each_reference_part_exactly \
-  > "$HOME/test.log" 2>&1; e=$?
-cat "$HOME/test.log"
-grep -E '^(test result: FAILED|failures:|    [a-z_:]+$|error)' "$HOME/test.log"
-grep '^test result:' "$HOME/test.log" | awk '{p+=$4; f+=$6; i+=$8} END {print "tests: passed", p, "failed", f, "ignored", i}'
-exit $e
-```
+## Going back
 
-The check runs on a fresh copy of the commit with no build directory, so it builds everything each time. Everything
-it prints is kept in the check's file, the test log first; the summary at its end is what the thread keeps.
-
-## The first milestone
-
-Recommended: **an opened project's own disk counts in the machine's room.** The daemon measures free disk on its
-data directory and the projects root (`x100-orch/src/room.rs`, `measure_room`), not on a project opened on a
-folder elsewhere, so a project on another disk could fill it with no refusal. The fix is to measure each open
-project's code directory too, with a unit test on two paths and a test through the daemon on the fake harness.
-
-Why it is small and safe: one function and the place the daemon builds the probe, one test of each kind, no stored
-shape and no protocol change, and it changes nothing for a project under the projects root. A wrong fix refuses
-connections it should not, which the existing capacity tests catch.
-
-The brief, as you would send it in the chat: "Build the fix in docs/DOGFOOD.md, The first milestone, under the
-rules in AGENTS.md. A worker builds it with its test, another worker verifies it without the first one's help:
-reruns the four checks, removes the fix to see the test fail, reads the diff. Report with the checks' output."
-
-## What it should cost
-
-A guess at list price, before any real run: a worker of Sonnet 5.5 building a one-function fix with a test reads
-its context about 150 times, at 60,000 to 100,000 tokens, mostly from cache: about 12 million tokens read from cache
-($1.20), 2 million written ($5) and 150,000 out ($1.50), so $6 to $8. The verifying worker is about the same. Two
-leads of Sonnet that hand out and review: $1 to $2 each. The project lead on Opus 5.5, about 30 turns: $3 to $5. In all
-$17 to $25, which the budget of $40 covers twice. The check runs on your machine and costs nothing but an hour of
-it per merge into main.
-
-## What you would still do by hand
-
-As far as can be told before running it:
-
-- Make the clone, open it, and set the settings above. Nothing chooses them for you.
-- Read the merge into main in Review and approve it. The diff, the check's last 200 lines, the file with its
-  whole output and each task's thread are there.
-- Pull the merged work into your checkout and push it. x100 never pushes.
-- Tell the project lead which milestone to build. It reads `docs/V1_PLAN.md` from its worktree, and its start pack
-  carries `AGENTS.md` (shown in R12); `CLAUDE.local.md` is not in git, so no agent sees its rules: the rules it
-  holds that an agent needs (one cargo command at a time, the build jobs) are in the variables above.
-- Record the run in `docs/STATUS.md`, unless the brief asks the project lead to.
-- Watch the first long command: a real Claude Code connection stops a command it runs itself after its own limit (two
-  minutes unless the command asks for up to ten). The suite is longer, so a worker must run it with
-  `start_process` and read its log, or leave it to the check. The start pack says the first; whether a real model
-  does is what this run finds out.
-
-## Stopping, and getting the repository back
-
+- **To the earlier build:** `python3 ~/.local/share/x100-install/install.py restore`. It works with a broken
+  checkout, since the script is kept there with the last three builds.
 - **Stop:** Stop everything in x100 (or `x100 stop-everything`), which ends every connection and keeps all work on
   its branches.
-- **Leave the repository as you found it:**
+- **Leave the clone as it was:**
 
   ```sh
   cd /home/ant/x100-in

@@ -15,6 +15,13 @@ case ${1:-} in
     default|bench|ci) profile=$1; shift ;;
 esac
 
+where=${1:-}
+case $where in
+    nested) shift; set -- --workspace -E "default() and not ($(<scripts/host-only.filter))" "$@" ;;
+    host) shift; set -- --workspace -E "default() and ($(<scripts/host-only.filter))" "$@" ;;
+    *) where= ;;
+esac
+
 workspace=()
 doctests=false
 if (( $# == 0 )); then
@@ -37,7 +44,7 @@ elif (( status == 0 )); then
     echo "Missing nextest report at $report" >&2
     exit 1
 fi
-if "$doctests"; then
+if "$doctests" || [[ $where == nested ]]; then
     cargo test --workspace --doc || status=$?
 fi
 exit "$status"

@@ -25,8 +25,8 @@ pub use group::{
 pub use notices::{Notices, coalesced};
 pub(crate) use runs::run_title;
 pub use runs::{
-    Header, Runs, SubState, action_line, header, is_work, live, number, partial_words, run_state,
-    runs, step_words, sub_elapsed, sub_state, sub_title, waiting_on,
+    Header, Runs, SubState, action_line, header, is_active, is_work, live, number, partial_words,
+    run_state, runs, step_words, sub_elapsed, sub_state, sub_title, waiting_on,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]

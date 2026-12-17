@@ -456,7 +456,7 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
         P::AfterMergeStarted(start) => format!(
             "Started the after-merge command `{}` on main at {}{}{}",
             start.command,
-            &start.commit.0[..start.commit.0.len().min(10)],
+            words::short_commit(&start.commit),
             if start.on_host {
                 ", on this machine"
             } else {
@@ -472,7 +472,7 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             commit, outcome, ..
         } => format!(
             "The after-merge command on main at {} {}",
-            &commit.0[..commit.0.len().min(10)],
+            words::short_commit(commit),
             words::after_merge_outcome(outcome)
         ),
         P::MergeApproved {
@@ -885,6 +885,13 @@ pub fn inbox(n: &Names, item: &InboxItem) -> String {
             work.len(),
             if work.len() == 1 { "" } else { "s" },
             if work.len() == 1 { "is" } else { "are" }
+        ),
+        InboxItem::AfterMergeFailed {
+            commit, outcome, ..
+        } => format!(
+            "word that the after-merge command failed on {}: {}",
+            words::short_commit(commit),
+            words::after_merge_outcome(outcome)
         ),
         InboxItem::Comment { on, .. } => match on {
             Target::Task(t) => format!("a comment on {}", n.task(*t)),

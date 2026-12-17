@@ -347,9 +347,10 @@ impl ProjectState {
             InboxItem::Job { job, .. } => {
                 self.only_reflects(agent) || self.is_scheduled_by_a_reflection(*job)
             }
-            InboxItem::WaitEnded { .. } | InboxItem::NoRoom { .. } | InboxItem::Stuck { .. } => {
-                self.only_reflects(agent)
-            }
+            InboxItem::WaitEnded { .. }
+            | InboxItem::NoRoom { .. }
+            | InboxItem::Stuck { .. }
+            | InboxItem::AfterMergeFailed { .. } => self.only_reflects(agent),
             _ => false,
         }
     }
@@ -409,7 +410,8 @@ impl ProjectState {
                 | InboxItem::Job { .. }
                 | InboxItem::WaitEnded { .. }
                 | InboxItem::NoRoom { .. }
-                | InboxItem::Stuck { .. },
+                | InboxItem::Stuck { .. }
+                | InboxItem::AfterMergeFailed { .. },
             ) if !self.lead_turn.private.contains(&id) => Told::News(Vec::new()),
             Some(_) => Told::Private,
         }

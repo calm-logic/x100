@@ -2610,7 +2610,9 @@ daemon again.
   be started. `AfterMergeFinished` keeps the end of its output, at most 200 lines and 16 KiB, with every
   credential value the vault knows cut; `output.log` is written again cut the same way. A run that does not pass
   is in the list of what needs the builder (`WaitingKind::AfterMerge`, act Run it again) until a run passes or the
-  builder clears the command.
+  builder clears the command. The project lead is told in the same commit (`InboxItem::AfterMergeFailed`: the
+  commit, the outcome and the last 60 lines within 4 KiB), so it can have the code fixed, and the next merge runs
+  the command again. A run that passes wakes nobody, nor does a lost one that main is owed again.
 - **Where it shows.** One Log line at each start and end; the builder's MCP `settings`, the app's Project card
   and the terminal's Settings tab show the command and its last run, read-only in the app and the terminal for
   now; `x100 after-merge` shows, sets, clears and runs it.
@@ -4496,7 +4498,7 @@ materializes embedded skill assets.
   binary beside `x100d` is withheld unless `--orchestrate-helper` / `X100_ORCHESTRATE_HELPER` supplies a Linux
   binary. If no binary is installed, no asset is mounted, the daemon says so, and `load_skill` begins with
   `Assets: none here, because the orchestration helper is not installed` and tells the agent to keep the plan by
-  hand. `scripts/install-windows.sh` builds and installs the binary beside `x100d`.
+  hand. `scripts/install.py` builds and installs the binary beside `x100d`.
 - **Tests.** The helper's crate holds the refusals each with a passing control, the claim sequences, OS-process
   lock contention, plan identity and reset/replan, environmental failures, critical-path slip, dropped-node
   capacity, fencing and crash cases, a test that the skill's example is the tested example and that the commands
@@ -4800,6 +4802,31 @@ one daemon serves.
 | The old daemon starts the new one once it has stopped (chosen) | Children of the old one are reparented and reaped as it exits, so a host after-merge run it started is followed by the new daemon's group check, never left a zombie of the new one. Works with any lock that ends with its process. | A moment with no daemon, which clients already ride out. |
 | `exec` the new program in place | Same pid, no gap in the process | The new image inherits the old one's children without knowing them: a finished one stays a zombie, which `killpg(pid, 0)` still finds, so an after-merge run would never be seen to end. |
 | A client starts the new daemon (`replace_if_idle` only) | Nothing in the daemon | Never happens while the app or the builder's MCP server stays connected, which is always. |
+
+**proposed (2026-12-17)** `scripts/install.py` installs x100 from its repository and puts the earlier build back
+when the new one does not come up, so that x100's own project can name it as its after-merge command. It runs on
+Linux, and on WSL it also builds and installs the Windows app.
+
+- **Build.** It builds the commit in `X100_COMMIT` (or `--commit`, or `HEAD`) from a checkout and a target
+  directory of its own in `~/.cache/x100-install`, so a checkout in use is neither read nor changed.
+- **Save.** The installed programs, the daemon's arguments and a checked copy of every database go to
+  `~/.local/share/x100-install/versions`. The last three are kept.
+- **Try.** The new daemon opens that copy in bubblewrap with no network and only the fake harness. If it does not
+  answer, or a project, a stored event, a thread item or a terminal recording is gone, nothing is installed.
+- **Swap.** The Windows window is asked to close, the programs are replaced by renames, and the installer waits for
+  the running daemon to move onto its new program between turns, as above. It then makes the same comparison with
+  the live data, where a project deleted meanwhile does not count, and opens the window again if it was open.
+- **Put back.** If no daemon answers for 90 seconds, or a check fails, the earlier programs are put back and their
+  daemon started, after the earlier daemon has opened a copy of the data as it is now. If it cannot read that, it
+  is not put back and the installer says so. The data itself is never changed: a daemon with an older log deletes
+  the credentials that log does not name, so going back to saved data is a choice for a person.
+  `install.py restore` puts the earlier build back by hand, from a copy of the script kept outside the repository.
+- **Interrupted.** A file names the build being replaced until the swap has ended. An install or restore that finds
+  it puts that build back first. If that fails, the next install still keeps that build as the one to go back to,
+  so a half-replaced set of programs is never saved as one that worked. Nor is a build the running daemon has not
+  moved onto.
+- **Hung.** A daemon that holds the data's lock, runs the failed build and does not answer is stopped, by a kill if
+  it must be, before the earlier one starts.
 
 **proposed (2026-11-28)** Once a client has held a snapshot, a connection that goes down, or a daemon of another
 build that takes the socket later, leaves the client holding state the daemon has moved on from. `Client::stale`

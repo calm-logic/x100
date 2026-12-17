@@ -152,7 +152,7 @@ pub fn confined<E: InteractiveElement>(target: E, root: &FocusHandle) -> E {
         })
 }
 
-fn step_within(
+pub(crate) fn step_within(
     root: &FocusHandle,
     step: fn(&mut Window, &mut App),
     window: &mut Window,

@@ -4,7 +4,8 @@ use std::rc::Rc;
 use gpui::{App, Bounds, Pixels, Rgba, SharedString, Window, canvas, div, prelude::*};
 use x100_client::roadmap::Status;
 use x100_core::fold::{DaemonState, ProjectState, RunPhase};
-use x100_core::id::TaskId;
+use x100_core::harness::ModelName;
+use x100_core::id::{HarnessId, TaskId};
 use x100_core::thread::{ThreadInfo, ThreadKey, ThreadState};
 
 use crate::chat::{self, ProviderGroup, Side, icons};
@@ -43,25 +44,26 @@ impl Face {
     pub fn of_run(p: &ProjectState, d: &DaemonState, key: &ThreadKey) -> Option<Self> {
         let run = p.run(key.run)?;
         let lease = run.latest().and_then(|l| p.lease(l));
-        let provider = lease.and_then(|l| {
-            let kind = &d.harness(l.grant.harness)?.kind;
-            Some(ProviderGroup::for_model(&l.grant.model, kind))
-        });
+        let provider = lease.and_then(|l| provider(d, l.grant.harness, &l.grant.model));
         Some(Self::agent(
             provider,
             phase_colour(p.phase_of_run(key.run)?),
         ))
     }
 
-    pub fn of_child(self, info: &ThreadInfo, is_active: bool) -> Self {
+    pub fn of_child(self, d: &DaemonState, info: &ThreadInfo, is_active: bool) -> Self {
+        let own = info
+            .harness
+            .zip(info.model.clone())
+            .and_then(|(harness, model)| provider(d, harness, &ModelName(model)));
         let badge = match info.state {
             _ if is_active => RunPhase::Working,
             ThreadState::Failed => RunPhase::Failed,
             _ => RunPhase::Ended,
         };
         Self {
+            symbol: own.map_or(self.symbol, |p| Symbol::Agent(Some(p))),
             badge: phase_colour(badge),
-            ..self
         }
     }
 
@@ -103,6 +105,10 @@ impl Face {
                 .bottom(px(-2. - RING)),
         )
     }
+}
+
+fn provider(d: &DaemonState, harness: HarnessId, model: &ModelName) -> Option<ProviderGroup> {
+    Some(ProviderGroup::for_model(model, &d.harness(harness)?.kind))
 }
 
 pub(crate) fn phase_colour(phase: RunPhase) -> Rgba {

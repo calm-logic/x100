@@ -966,7 +966,11 @@ impl ThreadPane {
                 let face = Face::of_run(p, d, &key)?;
                 let info = self.controller.info(&key).filter(|_| key.is_child());
                 Some(match info {
-                    Some(info) => face.of_child(info, subagents::active(p, &key, Some(info))),
+                    Some(info) => face.of_child(
+                        d,
+                        info,
+                        x100_client::thread_view::is_active(p, &key, Some(info)),
+                    ),
                     None => face,
                 })
             })

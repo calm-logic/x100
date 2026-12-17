@@ -44,22 +44,6 @@ pub(super) struct Menu {
     more: bool,
 }
 
-pub(super) fn active(p: &ProjectState, key: &ThreadKey, info: Option<&ThreadInfo>) -> bool {
-    let Some(lease) = p.live_lease_of(key.run).and_then(|id| p.lease(id)) else {
-        return false;
-    };
-    if lease.state == x100_core::run::LeaseState::Warm
-        || !p.run(key.run).is_some_and(|r| r.is_open())
-    {
-        return false;
-    }
-    !key.is_child()
-        || info.is_some_and(|i| {
-            i.state == x100_core::thread::ThreadState::Running
-                && i.started.is_none_or(|start| start >= lease.started)
-        })
-}
-
 pub(crate) fn children(
     p: &ProjectState,
     parent: &ThreadKey,
@@ -106,7 +90,7 @@ pub(crate) fn children(
             key: ThreadKey::run(r.run.agent, r.run.id),
             name: p.name_of(r.run.agent),
             detail: x100_client::team_view::label(p, &r.run, title),
-            active: active(p, &ThreadKey::run(r.run.agent, r.run.id), None),
+            active: tv::is_active(p, &ThreadKey::run(r.run.agent, r.run.id), None),
         }
     });
     let native = infos
@@ -125,7 +109,7 @@ pub(crate) fn children(
                 .or_else(|| i.kind.clone())
                 .unwrap_or_else(|| "Subagent".into()),
             detail: i.model.clone().unwrap_or_default(),
-            active: active(p, &i.key, Some(i)),
+            active: tv::is_active(p, &i.key, Some(i)),
         });
     managed.chain(native).collect()
 }
@@ -276,7 +260,7 @@ impl ThreadPane {
         let (mut since, state) = self.session.read(cx).project(self.project, |p, _| {
             if self.chat.as_ref().is_some_and(|chat| {
                 *chat.conversation.read(cx) != ChatTarget::from(p.agent_thread(key.agent))
-            }) || !active(p, key, info)
+            }) || !tv::is_active(p, key, info)
             {
                 return None;
             }

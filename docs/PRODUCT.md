@@ -613,6 +613,8 @@ This is in the desktop app. Nothing here changes the repository.
 - **v1 (owner, 2026-12-17)** Homebox, GitHub and GitLab are each one menu in Settings, which shows what is
   connected. Choosing a way connects it, and Disconnect is in the same menu. Making a key in the Homebox on this
   machine is still confirmed first.
+- **v1 (owner, 2026-12-17)** A dropdown in Settings works from the keyboard: Enter or Space opens it and chooses,
+  the arrows and Tab move, and Escape closes it and gives the focus back.
 - **v1** The skills available to the project (from the machine-wide library, project overrides and shipped defaults) are listed with each skill's origin, revision, shadowing and any read-only assets. The builder reads and writes them with `x100 skills` and the builder's MCP server (`skills`, `read_skill`, `write_skill`).
 - **v1** The terminal interface's Agents tab can list connections instead of runs: every live and warm connection in
   the project, with its agent, harness, model, effort, machine, state, how full its context is, and what it has cost.
@@ -1363,7 +1365,8 @@ say whether its teams climb better than a lone agent or a team that never change
   a review that cannot see what it reviews), a harness that needs the builder (no login, its program gone, a key
   or login still refused after a quarter of an hour of the daemon's tries, which says to sign in again, as
   `/login` in Claude Code, or a login refused for payment, written at once), work the builder stopped, a paused
-  project, a run after merge that failed, and a merge whose check could not run.
+  project, a run after merge that failed, and a merge whose check could not run. The project lead is told of a
+  failed run after merge too, with the end of its output, so it can have the code fixed.
   - Each card says what it concerns and since when, and carries what the builder can do: Review, Send back,
     Check again, Look again, Cancel, Allow as much again, Look at the agent, Start again, Resume, Run it again.
     The daemon tries a blocked harness again by itself, and the first try that works settles it (the owner's

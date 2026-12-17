@@ -387,6 +387,50 @@ fn a_subagent_works_while_its_parent_lives_and_is_unfinished_after() {
 }
 
 #[test]
+fn a_subagent_with_no_recorded_end_has_ended_once_its_run_is_not_live() {
+    let (p, d) = (ProjectState::default(), DaemonState::default());
+    let mut child = info(1, ThreadState::Running, 0);
+    child.key = child.key.child("toolu_a");
+    let shown = header(&p, &d, &child, None);
+    assert_eq!(shown.status, "ended");
+    assert!(shown.facts.contains(&("State", "Ended".to_owned())));
+}
+
+#[test]
+fn two_accounts_without_labels_are_told_apart_by_their_login_folder() {
+    let mut d = DaemonState::fold(&x100_core::testing::daemon_log(Timestamp::from_millis(0)))
+        .expect("the log folds");
+    let first = d
+        .harness(x100_core::testing::CLAUDE)
+        .expect("the harness")
+        .clone();
+    let account = |n: u128, folder: &str| x100_core::harness::Harness {
+        id: x100_core::id::HarnessId::from_u128(n),
+        login: Some(x100_core::harness::Login(folder.into())),
+        ..first.clone()
+    };
+    let after = d.seq().map_or(0, |s| s.0);
+    for (n, folder) in [(1, "/logins/home"), (2, "/logins/work")] {
+        d.apply(&x100_core::event::Envelope {
+            seq: Seq(after + n),
+            at: Timestamp::from_millis(0),
+            by: x100_core::party::Actor::Daemon,
+            event: x100_core::event::DaemonEvent::HarnessAdded(account(90 + u128::from(n), folder)),
+        })
+        .expect("the account is added");
+    }
+    let shown = [91, 92].map(|n| {
+        let mut run = info(1, ThreadState::Running, 0);
+        run.harness = Some(x100_core::id::HarnessId::from_u128(n));
+        header(&ProjectState::default(), &d, &run, None).facts[0].clone()
+    });
+    assert_eq!(
+        shown,
+        ["Claude Code \u{b7} home", "Claude Code \u{b7} work"].map(|a| ("Account", a.to_owned()))
+    );
+}
+
+#[test]
 fn a_partial_capture_is_said_in_the_header_and_a_whole_one_says_nothing() {
     let (p, d) = (ProjectState::default(), DaemonState::default());
     let mut whole = info(1, ThreadState::Ended, 0);

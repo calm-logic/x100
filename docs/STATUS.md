@@ -5,6 +5,26 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Installing itself after a merge (2026-12-17).** `scripts/install.py` replaces `scripts/install-windows.sh`. It
+  builds a commit, saves the installed programs and a copy of the data, tries the new daemon on that copy with no
+  network, swaps the programs, waits for the daemon to move onto them between turns, and puts the earlier programs
+  back if the new ones do not come up. It never changes the data. The project lead is now told when an after-merge
+  command fails (`InboxItem::AfterMergeFailed`, a new stored shape), with the end of its output.
+  `scripts/check.sh` is the check for x100's own project, and `scripts/host-only.filter` names the tests a sandbox
+  cannot run. `docs/DOGFOOD.md` describes the whole loop. Also in this change: dropdowns in Settings work from the
+  keyboard, a subagent with no recorded end reads as ended once its run is not live, accounts without a label are
+  told apart by their login folder, and a restored subagent tab shows its own state.
+  - Eight tests drive the installer against a real daemon: a normal install and going back, a build that does not
+    start, one that fails on the copy, one that drops a recording from it, an earlier build that cannot read the
+    data of now, an interrupted install, a hung daemon, and a first install.
+  - Two independent read-only reviews of the installer found nineteen points. Not changed: the trial sees `/etc` and
+    `/usr` read-only, without a network, and thread items are compared by id, not by content.
+  - The trial step opened a backup of five real projects and kept every row of them.
+  - On Linux under WSL2 the full run passed 2,563 tests with no failures and no prerequisite skips, with the build,
+    Clippy, formatting and doc tests. The installer's last fixes came after it; its 15 upgrade tests and the 15
+    tests of `scripts/test.sh host` passed on the final code.
+  - Not run yet: the Windows half of the installer, `scripts/check.sh` in a sandbox, and the loop from a request to
+    an installed build. Unverified on macOS, where the installer refuses to run.
 - **One icon for an agent or a task, details on a click (2026-12-17).** A run's header and its tab show the
   provider's logo with a status badge. Account, model, effort and state open from that icon. A task's header
   shows one icon for the task and its status, a link to the task above it or to All tasks, and its child tasks
@@ -12,7 +32,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   on one line. Homebox, GitHub and GitLab are one dropdown each in Settings. No stored event and no protocol
   change. Seen in a scripted X11 project: all of these except a real provider's logo in a header. On Linux under
   WSL2 the full run passed 2,552 tests with no failures and no prerequisite skips, and the build, Clippy,
-  formatting and doc tests passed. Unverified on macOS.
+  formatting and doc tests passed. Installed on WSL and Windows on 2026-12-17. Unverified on macOS.
 - **Usage in tokens, and links in threads (2026-12-17).** Both clients show usage in tokens only. A project at
   its limit shows one card with "Allow as much again". A task's runs use the chat's agent card. Commit ids,
   skill names and event numbers in messages and comments are links, and an author's name opens that agent's
@@ -1859,7 +1879,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   `/x100/skills/orchestrate`; without a binary `load_skill` says the helper is missing. Built-in skills
   `orchestrate-plan` and `orchestrate`, on demand, written from the quorum text with full practices, reasons and
   deviate signals and no product, host, tool or model names; nodes take `skills: [...]`, which `brief` tells the
-  child to load first. `scripts/install-windows.sh` builds and installs the binary.
+  child to load first. `scripts/install.py` builds and installs the binary.
   Checked on Linux/WSL2 only; not verified on macOS. The Docker half of the sandbox contract did not run
   (its tests are outside the default profile), and the helper was run inside bubblewrap only.
 

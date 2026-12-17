@@ -1,10 +1,11 @@
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::Duration;
 
 use crate::zoom::px;
 use gpui::{
-    AnyElement, App, BoxShadow, ClickEvent, Context, Div, ElementId, Entity, FontWeight,
-    MouseButton, MouseDownEvent, Rgba, SharedString, Stateful, Window, div, point, prelude::*,
+    AnyElement, App, BoxShadow, ClickEvent, Context, Div, ElementId, Entity, FocusHandle,
+    FontWeight, MouseButton, Rgba, Role, SharedString, Stateful, Window, div, point, prelude::*,
 };
 
 use crate::chat::icons;
@@ -510,7 +511,11 @@ pub fn dropdown_option(
     selected: bool,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    widgets::clickable_active(id, selected)
+    let label = label.into();
+    widgets::reachable(widgets::clickable_active(id, selected))
+        .role(Role::ListBoxOption)
+        .aria_label(label.clone())
+        .aria_selected(selected)
         .debug_selector(move || selector.clone())
         .flex()
         .items_center()
@@ -523,7 +528,7 @@ pub fn dropdown_option(
         .whitespace_nowrap()
         .when(selected, |d| d.bg(theme::selected()))
         .on_click(on_click)
-        .child(label.into())
+        .child(label)
         .child(
             div()
                 .w(px(12.))
@@ -533,67 +538,164 @@ pub fn dropdown_option(
         .into_any_element()
 }
 
-#[allow(clippy::too_many_arguments)]
+#[derive(IntoElement)]
+pub struct Dropdown {
+    id: ElementId,
+    selector: String,
+    label: SharedString,
+    min_width: f32,
+    is_open: bool,
+    on_toggle: Rc<Toggle>,
+    items: Vec<AnyElement>,
+}
+
+type Toggle = dyn Fn(&bool, &mut Window, &mut App);
+
+struct DropdownFocus {
+    trigger: FocusHandle,
+    menu: FocusHandle,
+    enters: bool,
+}
+
 pub fn dropdown(
     id: impl Into<ElementId>,
     selector: String,
     label: impl Into<SharedString>,
     min_width: f32,
-    open: bool,
-    on_open: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
-    on_close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+    is_open: bool,
+    on_toggle: impl Fn(&bool, &mut Window, &mut App) + 'static,
     items: Vec<AnyElement>,
-) -> Div {
-    let menu_min_w = min_width.max(150.);
-    let trigger = widgets::clickable_active(id, open)
-        .debug_selector(move || selector.clone())
-        .flex_none()
-        .min_w(px(min_width))
-        .px(px(8.))
-        .py(px(3.))
-        .rounded(px(6.))
-        .when(open, |d| d.bg(theme::selected()))
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(px(8.))
-        .text_size(px(theme::SMALL))
-        .whitespace_nowrap()
-        .when(!open, |d| d.on_mouse_down(MouseButton::Left, on_open))
-        .child(label.into())
-        .child(div().text_size(px(theme::TINY)).child("\u{25be}"));
-    div().relative().flex_none().child(trigger).when(open, |d| {
-        d.child(
-            div()
-                .absolute()
-                .top_full()
-                .right_0()
-                .pt(px(4.))
-                .child(gpui::deferred(
-                    gpui::anchored()
-                        .anchor(gpui::Anchor::TopRight)
-                        .snap_to_window_with_margin(px(8.))
-                        .child(
-                            div()
-                                .occlude()
-                                .on_mouse_down_out(on_close)
-                                .min_w(px(menu_min_w))
-                                .p(px(4.))
-                                .flex()
-                                .flex_col()
-                                .gap(px(2.))
-                                .rounded(px(8.))
-                                .bg(theme::raised())
-                                .shadow(vec![BoxShadow {
-                                    color: gpui::hsla(0., 0., 0., 0.6),
-                                    offset: point(px(0.), px(8.)),
-                                    blur_radius: px(24.),
-                                    spread_radius: px(0.),
-                                    inset: false,
-                                }])
-                                .children(items),
-                        ),
-                )),
-        )
-    })
+) -> Dropdown {
+    Dropdown {
+        id: id.into(),
+        selector,
+        label: label.into(),
+        min_width,
+        is_open,
+        on_toggle: Rc::new(on_toggle),
+        items,
+    }
 }
+
+impl RenderOnce for Dropdown {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Self {
+            id,
+            selector,
+            label,
+            min_width,
+            is_open,
+            on_toggle,
+            items,
+        } = self;
+        let state = window.use_keyed_state(id.clone(), cx, |_, cx| DropdownFocus {
+            trigger: cx.focus_handle().tab_index(0).tab_stop(true),
+            menu: cx.focus_handle(),
+            enters: false,
+        });
+        let (trigger_focus, menu_focus) = {
+            let s = state.read(cx);
+            (s.trigger.clone(), s.menu.clone())
+        };
+        if !is_open && menu_focus.contains_focused(window, cx) {
+            window.focus(&trigger_focus, cx);
+        }
+        if is_open && state.update(cx, |s, _| std::mem::take(&mut s.enters)) {
+            let menu = menu_focus.clone();
+            window.defer(cx, move |window, cx| {
+                widgets::step_within(&menu, Window::focus_next, window, cx)
+            });
+        }
+        let (pressed, keyed, escaped, left) = (
+            on_toggle.clone(),
+            on_toggle.clone(),
+            on_toggle.clone(),
+            on_toggle,
+        );
+        let clicked = state.clone();
+        let trigger = widgets::reachable(widgets::clickable_active(id, is_open))
+            .track_focus(&trigger_focus)
+            .role(Role::Button)
+            .aria_label(label.clone())
+            .debug_selector(move || selector.clone())
+            .flex_none()
+            .min_w(px(min_width))
+            .px(px(8.))
+            .py(px(3.))
+            .rounded(px(6.))
+            .when(is_open, |d| d.bg(theme::selected()))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(8.))
+            .text_size(px(theme::SMALL))
+            .whitespace_nowrap()
+            .when(!is_open, |d| {
+                d.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                    clicked.update(cx, |s, _| s.enters = true);
+                    pressed(&true, window, cx)
+                })
+            })
+            .on_click(move |event, window, cx| {
+                if matches!(event, ClickEvent::Keyboard(_)) {
+                    state.update(cx, |s, _| s.enters = !is_open);
+                    keyed(&!is_open, window, cx);
+                }
+            })
+            .child(label)
+            .child(div().text_size(px(theme::TINY)).child("\u{25be}"));
+        let menu = is_open.then(|| {
+            widgets::confined(div(), &menu_focus)
+                .occlude()
+                .on_mouse_down_out(move |_, window, cx| left(&false, window, cx))
+                .on_key_down(
+                    move |event, window, cx| match event.keystroke.key.as_str() {
+                        "down" => widgets::step_within(&menu_focus, Window::focus_next, window, cx),
+                        "up" => widgets::step_within(&menu_focus, Window::focus_prev, window, cx),
+                        _ => {}
+                    },
+                )
+                .min_w(px(min_width.max(150.)))
+                .p(px(4.))
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .rounded(px(8.))
+                .bg(theme::raised())
+                .shadow(vec![BoxShadow {
+                    color: gpui::hsla(0., 0., 0., 0.6),
+                    offset: point(px(0.), px(8.)),
+                    blur_radius: px(24.),
+                    spread_radius: px(0.),
+                    inset: false,
+                }])
+                .children(items)
+        });
+        div()
+            .relative()
+            .flex_none()
+            .on_key_down(move |event, window, cx| {
+                if is_open && event.keystroke.key == "escape" {
+                    cx.stop_propagation();
+                    escaped(&false, window, cx);
+                }
+            })
+            .child(trigger)
+            .children(menu.map(|menu| {
+                div()
+                    .absolute()
+                    .top_full()
+                    .right_0()
+                    .pt(px(4.))
+                    .child(gpui::deferred(
+                        gpui::anchored()
+                            .anchor(gpui::Anchor::TopRight)
+                            .snap_to_window_with_margin(px(8.))
+                            .child(menu),
+                    ))
+            }))
+    }
+}
+
+#[cfg(test)]
+mod tests;

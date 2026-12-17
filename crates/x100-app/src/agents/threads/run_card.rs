@@ -21,7 +21,7 @@ impl RunCard {
         let lease = r.latest().and_then(|l| p.lease(l));
         let state = match (r.is_open(), lease) {
             (false, _) => "Finished",
-            (true, _) if super::subagents::active(p, key, None) => "Running",
+            (true, _) if x100_client::thread_view::is_active(p, key, None) => "Running",
             (true, Some(_)) => "Idle",
             (true, None) => "Queued",
         };

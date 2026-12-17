@@ -94,6 +94,21 @@ pub fn live(info: &ThreadInfo) -> bool {
     matches!(info.state, ThreadState::Running | ThreadState::Idle)
 }
 
+pub fn is_active(p: &ProjectState, key: &ThreadKey, info: Option<&ThreadInfo>) -> bool {
+    let Some(lease) = p.live_lease_of(key.run).and_then(|id| p.lease(id)) else {
+        return false;
+    };
+    if lease.state == x100_core::run::LeaseState::Warm
+        || !p.run(key.run).is_some_and(|r| r.is_open())
+    {
+        return false;
+    }
+    !key.is_child()
+        || info.is_some_and(|i| {
+            i.state == ThreadState::Running && i.started.is_none_or(|start| start >= lease.started)
+        })
+}
+
 pub struct Runs {
     pub active: Vec<ThreadInfo>,
     pub earlier: Vec<ThreadInfo>,
@@ -217,7 +232,10 @@ pub fn waiting_on(info: &ThreadInfo, view: &View) -> usize {
         .count()
 }
 
-fn status(info: &ThreadInfo, view: Option<&View>) -> String {
+fn status(p: &ProjectState, info: &ThreadInfo, view: Option<&View>) -> String {
+    if info.key.is_child() && live(info) && !is_active(p, &info.key, Some(info)) {
+        return "ended".to_owned();
+    }
     match view.map_or(0, |v| waiting_on(info, v)) {
         0 => run_state(info).to_owned(),
         1 => "waiting on a subagent".to_owned(),
@@ -226,9 +244,14 @@ fn status(info: &ThreadInfo, view: Option<&View>) -> String {
 }
 
 pub fn header(p: &ProjectState, d: &DaemonState, info: &ThreadInfo, view: Option<&View>) -> Header {
-    let status = status(info, view);
+    let status = status(p, info, view);
     let facts = [
-        ("Account", info.harness.map(|h| words::harness(d, h))),
+        (
+            "Account",
+            info.harness
+                .and_then(|h| d.harness(h))
+                .map(|h| words::harness_account(d, h)),
+        ),
         ("Kind", info.kind.clone()),
         ("Model", info.model.clone()),
         ("Effort", info.effort.map(|e| words::effort(e).to_owned())),

@@ -38,6 +38,11 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --check
 ```
 
+`scripts/check.sh` runs all four in a sandbox, where `scripts/test.sh nested` leaves out the tests named in
+`scripts/host-only.filter`. Those need the machine itself, and `scripts/test.sh host` runs exactly them. An agent
+inside x100 runs the tests of the crates it changed, as `scripts/test.sh -- -p <crate>`, and leaves the whole run
+to the project's check.
+
 Install the pinned runner with `cargo install cargo-nextest --locked --version 0.9.152`.
 `scripts/test.sh` runs `cargo nextest run --workspace --profile default` and then
 `cargo test --workspace --doc`.

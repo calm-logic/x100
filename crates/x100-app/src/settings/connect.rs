@@ -184,12 +184,8 @@ impl SettingsView {
             form.provider.name(),
             135.,
             self.open_menu == Some(OpenMenu::ConnectProvider),
-            cx.listener(|this, _, _, cx| {
-                this.open_menu = Some(OpenMenu::ConnectProvider);
-                cx.notify();
-            }),
-            cx.listener(|this, _, _, cx| {
-                this.open_menu = None;
+            cx.listener(|this, open: &bool, _, cx| {
+                this.open_menu = open.then_some(OpenMenu::ConnectProvider);
                 cx.notify();
             }),
             HarnessProvider::ALL
@@ -212,12 +208,8 @@ impl SettingsView {
             form.auth.label(),
             135.,
             self.open_menu == Some(OpenMenu::ConnectAuth),
-            cx.listener(|this, _, _, cx| {
-                this.open_menu = Some(OpenMenu::ConnectAuth);
-                cx.notify();
-            }),
-            cx.listener(|this, _, _, cx| {
-                this.open_menu = None;
+            cx.listener(|this, open: &bool, _, cx| {
+                this.open_menu = open.then_some(OpenMenu::ConnectAuth);
                 cx.notify();
             }),
             [AuthKind::Login, AuthKind::ApiKey]

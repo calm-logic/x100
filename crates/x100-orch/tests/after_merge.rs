@@ -13,6 +13,7 @@ use x100_core::job::{ProjectJob, ProjectRoutine};
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
 use x100_core::task::TaskState;
+use x100_core::thread::ItemBody;
 use x100_core::time::Clock;
 
 const QUIET: Duration = Duration::from_secs(5 * 60);
@@ -159,6 +160,18 @@ fn ends(w: &World) -> Vec<(CommitId, AfterMergeOutcome, String)> {
                 outcome,
                 output,
             } => Some((commit, outcome, output)),
+            _ => None,
+        })
+        .collect()
+}
+
+const NOTICE: &str = "The command the builder set to run after merges";
+
+fn read_by_the_lead(w: &World, text: &str) -> Vec<String> {
+    let page = w.store.threads.read_agent(w.lead, None, 500).unwrap();
+    page.into_iter()
+        .filter_map(|(_, item)| match item.body {
+            ItemBody::Input { text: given, .. } if given.contains(text) => Some(given),
             _ => None,
         })
         .collect()
@@ -431,6 +444,15 @@ async fn a_run_that_fails_waits_for_the_builder_until_one_passes() {
         "{waiting:?}"
     );
     let card = w.open_card(x100_core::fold::Key::AfterMerge);
+    w.settle().await;
+    let read = read_by_the_lead(&w, NOTICE);
+    assert_eq!(read.len(), 1, "{read:?}");
+    assert!(
+        read[0].contains("failed with exit code 3")
+            && read[0].contains(&commit.0)
+            && read[0].contains("broken"),
+        "{read:?}"
+    );
 
     set(&w, Some(on_host("true".into())));
     assert!(
@@ -449,6 +471,12 @@ async fn a_run_that_fails_waits_for_the_builder_until_one_passes() {
     ended(&w, 2).await;
     assert_eq!(ends(&w)[1].1, AfterMergeOutcome::Passed);
     assert!(starts(&w)[1].by_hand);
+    w.settle().await;
+    assert_eq!(
+        read_by_the_lead(&w, NOTICE).len(),
+        1,
+        "a run that passes wakes nobody"
+    );
     assert!(
         !w.state()
             .waiting()

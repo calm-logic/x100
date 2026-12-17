@@ -12,6 +12,7 @@ use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::git::CommitId;
 use x100_core::id::JobId;
+use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, JobState, ProjectJob, ProjectRoutine, Schedule};
 use x100_core::party::Actor;
 use x100_core::review::{OUTPUT_BYTES, OUTPUT_LINES, tail};
@@ -21,6 +22,7 @@ use crate::Shared;
 use crate::command_sandbox::{Contained, Ran, export, in_sandbox, short};
 use crate::ctx::{Events, ProjectCtx};
 use crate::ids::new_id;
+use crate::settle::deliver;
 use crate::store::blocking;
 
 const DIR: &str = "after-merge";
@@ -28,6 +30,8 @@ const OUTPUT: &str = "output.log";
 const PID: &str = "pid";
 const STATUS: &str = "status";
 const POLL: Duration = Duration::from_millis(100);
+const TOLD_LINES: usize = 60;
+const TOLD_BYTES: usize = 4 * 1024;
 const READ_END: usize = 4 * OUTPUT_BYTES;
 
 const WRAPPER: &str = r#"echo $$ > "$2/pid.part" && mv "$2/pid.part" "$2/pid" || exit 125
@@ -144,14 +148,9 @@ pub(crate) async fn carry(shared: Arc<Shared>, ctx: Arc<ProjectCtx>, run: Run, j
     let recorded = blocking(move || {
         c.commit(|s, _| {
             let events = match Run::of(s) {
-                Some(now) if now == run => vec![(
-                    Actor::Daemon,
-                    ProjectEvent::AfterMergeFinished {
-                        commit: run.start.commit.clone(),
-                        outcome,
-                        output,
-                    },
-                )],
+                Some(now) if now == run => {
+                    finished(s, &*c.clock, run.start.commit, outcome, output)
+                }
                 _ => Vec::new(),
             };
             (events, ())
@@ -164,6 +163,35 @@ pub(crate) async fn carry(shared: Arc<Shared>, ctx: Arc<ProjectCtx>, run: Run, j
             ctx.id
         );
     }
+}
+
+fn finished(
+    s: &ProjectState,
+    clock: &dyn Clock,
+    commit: CommitId,
+    outcome: AfterMergeOutcome,
+    output: String,
+) -> Events {
+    let lost = matches!(outcome, AfterMergeOutcome::Lost { .. });
+    let notice = s
+        .project()
+        .filter(|p| !outcome.passed() && !(lost && p.after_merge.merged.is_some()))
+        .map(|p| {
+            let what = InboxItem::AfterMergeFailed {
+                commit: commit.clone(),
+                outcome: outcome.clone(),
+                output: tail(&output, TOLD_LINES, TOLD_BYTES),
+            };
+            deliver(clock, p.lead, what)
+        });
+    let end = ProjectEvent::AfterMergeFinished {
+        commit,
+        outcome,
+        output,
+    };
+    std::iter::once((Actor::Daemon, end))
+        .chain(notice)
+        .collect()
 }
 
 fn redacted_end(file: &Path, redactor: &x100_vault::Redactor, ending: Option<Vec<u8>>) -> String {

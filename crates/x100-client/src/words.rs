@@ -439,6 +439,10 @@ pub fn when_full(at: Timestamp, zone: &jiff::tz::TimeZone) -> String {
     at.strftime("%A %-d %B %Y, %H:%M:%S %Z").to_string()
 }
 
+pub fn short_commit(commit: &x100_core::git::CommitId) -> &str {
+    &commit.0[..commit.0.len().min(10)]
+}
+
 pub fn after_merge_outcome(o: &x100_core::after_merge::AfterMergeOutcome) -> String {
     use x100_core::after_merge::AfterMergeOutcome as O;
     match o {

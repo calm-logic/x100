@@ -1,6 +1,8 @@
+use x100_core::after_merge::AfterMergeOutcome;
 use x100_core::comment::{Said, Target, ThreadEntry};
 use x100_core::evidence::{Shown, Step};
 use x100_core::fold::{ProjectState, TaskRecord};
+use x100_core::git::CommitId;
 use x100_core::id::{AgentId, CommentId, FileId, InboxItemId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::message::{ChatTarget, Route};
@@ -640,7 +642,35 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
             )
         }
         InboxItem::Stuck { at, work } => stuck_text(state, *at, work),
+        InboxItem::AfterMergeFailed {
+            commit,
+            outcome,
+            output,
+        } => after_merge_text(commit, outcome, output),
     }
+}
+
+fn after_merge_text(commit: &CommitId, outcome: &AfterMergeOutcome, output: &str) -> String {
+    let how = match outcome {
+        AfterMergeOutcome::Passed => "passed".to_owned(),
+        AfterMergeOutcome::Failed { exit: Some(code) } => format!("failed with exit code {code}"),
+        AfterMergeOutcome::Failed { exit: None } => "was stopped by a signal".to_owned(),
+        AfterMergeOutcome::TimedOut => "ran past its time limit and was stopped".to_owned(),
+        AfterMergeOutcome::CouldNotRun { why } => format!("could not run: {why}"),
+        AfterMergeOutcome::Lost { why } => format!("was lost: {why}"),
+    };
+    let end = match output.trim() {
+        "" => "It printed nothing.".to_owned(),
+        end => format!("The end of what it printed:\n{end}"),
+    };
+    format!(
+        "The command the builder set to run after merges {how} on main.\nCommit: {}\n{end}\n\
+         The work is on main, but what this command does with it, such as an install, did not \
+         finish. If the code is at fault, have it fixed: the command runs again by itself after \
+         the next merge. If the machine or the command is at fault, tell the builder what to \
+         change: only the builder can change the command or run it again without a merge.",
+        commit.0
+    )
 }
 
 fn stuck_text(state: &ProjectState, at: Timestamp, work: &[StuckWork]) -> String {

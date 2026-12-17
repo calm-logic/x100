@@ -3,8 +3,10 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::action::Decision;
+use crate::after_merge::AfterMergeOutcome;
 use crate::comment::Target;
 use crate::event::Seq;
+use crate::git::CommitId;
 use crate::id::{
     ActionId, AgentId, CommentId, InboxItemId, JobId, MessageId, RunId, TaskId, WaitId,
 };
@@ -92,6 +94,11 @@ pub enum InboxItem {
     Stuck {
         at: Timestamp,
         work: Vec<StuckWork>,
+    },
+    AfterMergeFailed {
+        commit: CommitId,
+        outcome: AfterMergeOutcome,
+        output: String,
     },
 }
 

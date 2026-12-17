@@ -4,10 +4,14 @@ use common::open::{Open, settled};
 use common::*;
 use gpui::Entity;
 use x100_app::agents::{ItemShown, RunView};
+use x100_app::chat::ProviderGroup;
+use x100_app::face::Face;
 use x100_app::tabs::saved::TabsFolder;
 use x100_app::tabs::{self, Item, Tab, TabId};
+use x100_app::theme;
 use x100_core::id::AgentId;
-use x100_core::thread::ThreadKey;
+use x100_core::run::Lease;
+use x100_core::thread::{ItemBody, NewThreadItem, SubEnd, ThreadKey};
 
 fn workers(o: &Open) -> Vec<ThreadKey> {
     let p = o.state();
@@ -224,4 +228,74 @@ fn open_runs_and_subagents_come_back_after_a_restart() {
     );
     assert_eq!(o.items(), runs(&want));
     assert_eq!(o.item(), Some(Item::Run(want[1].clone())));
+}
+
+#[test]
+fn a_restored_subagent_tab_shows_its_own_state_before_it_is_opened() {
+    let mut o = settled();
+    let kept = tempfile::tempdir().unwrap();
+    o.vcx
+        .update(|_, cx| cx.set_global(TabsFolder::at(kept.path().to_owned())));
+    let run = workers(&o).remove(0);
+    let child = run.child("toolu_x");
+    o.follow(tabs::Open::Run(child.clone()));
+    o.follow(tabs::Open::Run(run.clone()));
+    pump(&mut o.vcx);
+    o.vcx.update(|window, _| window.remove_window());
+    let at = START + std::time::Duration::from_secs(3600);
+    let row = |key: &ThreadKey, entry: &str, body: ItemBody| {
+        NewThreadItem::for_run(key, Lease::first(key.run), key.run, entry, at, body)
+    };
+    let rows = vec![
+        row(
+            &run,
+            "child starts",
+            ItemBody::SubagentStart {
+                call: "toolu_x".into(),
+                child_run: None,
+                kind: None,
+                description: Some("Check the brief".into()),
+                model: Some("gpt-6-luna".into()),
+                agent: None,
+            },
+        ),
+        row(
+            &child,
+            "child writes",
+            ItemBody::Text {
+                text: "Found the brief".into(),
+            },
+        ),
+        row(
+            &run,
+            "child fails",
+            ItemBody::SubagentEnd {
+                call: "toolu_x".into(),
+                how: SubEnd::Failed {
+                    detail: "no answer".into(),
+                },
+            },
+        ),
+    ];
+    o.run.seed_thread(o.project, at, rows);
+    o.client = o.run.client();
+    (o.window, o.vcx) = o.run.open(o.client.clone());
+    pump_until(&mut o.vcx, "the main panel opens", |vcx| {
+        bounds(vcx, "tab-strip").is_some()
+    });
+    let main = o.main();
+    let want = Face::agent(Some(ProviderGroup::Codex), theme::error());
+    pump_until(&mut o.vcx, "the failed subagent's tab says so", |vcx| {
+        vcx.read(|cx| {
+            let main = main.read(cx);
+            let mut items = main.strip().items();
+            items.any(|(id, item)| {
+                *item == Item::Run(child.clone())
+                    && main
+                        .title(id)
+                        .is_some_and(|t| t.face.as_ref() == Some(&want))
+            })
+        })
+    });
+    assert_eq!(o.item(), Some(Item::Run(run)), "its tab was never opened");
 }

@@ -250,12 +250,8 @@ impl Render for HomeboxPart {
                     current_label,
                     150.,
                     self.menu_open,
-                    cx.listener(|this, _, _, cx| {
-                        this.menu_open = true;
-                        cx.notify();
-                    }),
-                    cx.listener(|this, _, _, cx| {
-                        this.menu_open = false;
+                    cx.listener(|this, open: &bool, _, cx| {
+                        this.menu_open = *open;
                         cx.notify();
                     }),
                     items,

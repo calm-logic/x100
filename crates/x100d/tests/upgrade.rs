@@ -657,3 +657,364 @@ async fn an_after_merge_command_that_installs_the_daemon_is_recorded_once_by_the
     assert_eq!((started, ended.len()), (1, 1), "{ended:?}");
     assert!(ended[0].contains("installed"), "{ended:?}");
 }
+
+#[cfg(target_os = "linux")]
+mod installer {
+    use super::*;
+
+    struct World {
+        env: Env,
+        install: Install,
+        daemon: DaemonProc,
+        project: ProjectId,
+        events: usize,
+    }
+
+    impl World {
+        async fn new() -> World {
+            let env = Env::new();
+            let install = Install::new(&env);
+            let mut daemon = install.spawn(args(&env, &[]));
+            let client = daemon.client(&env).await;
+            let project = create_project(&client, &env, "site").await;
+            let events = log_length(&client, project).await;
+            World {
+                env,
+                install,
+                daemon,
+                project,
+                events,
+            }
+        }
+
+        fn built(&self, daemon: &[u8]) -> PathBuf {
+            built(&self.env, daemon)
+        }
+
+        async fn run(&self, built: &Path, action: &str) -> (bool, String) {
+            let state = self.env.dir.path().join("state");
+            said(installer(
+                built,
+                action,
+                &self.install.bin,
+                &self.env.data,
+                &state,
+            ))
+            .await
+        }
+
+        fn installed(&self) -> Vec<u8> {
+            std::fs::read(self.install.program()).unwrap()
+        }
+
+        fn store_an_event_no_build_knows(&self) {
+            let store = format!("projects/{}/store.sqlite", self.project);
+            let add = "import sqlite3, sys\nwith sqlite3.connect(sys.argv[1]) as db:\n    \
+                       db.execute(\"INSERT INTO events (seq, at, by, event) SELECT max(seq) + 1, \
+                       max(at), by, ? FROM events\", (sys.argv[2],))";
+            let added = std::process::Command::new("python3")
+                .args(["-c", add])
+                .arg(self.env.data.join(store))
+                .arg("{\"an_event_no_build_knows\":{}}")
+                .status()
+                .unwrap();
+            assert!(added.success());
+        }
+
+        fn keep_a_terminal_recording(&self) {
+            let store = format!("projects/{}/store.sqlite", self.project);
+            let add = "import sqlite3, sys\nwith sqlite3.connect(sys.argv[1]) as db:\n    \
+                       db.execute(\"INSERT INTO terminal VALUES ('lse', 0, '{}')\")";
+            let added = std::process::Command::new("python3")
+                .args(["-c", add])
+                .arg(self.env.data.join(store))
+                .status()
+                .unwrap();
+            assert!(added.success());
+        }
+
+        fn saved_build(&self) -> PathBuf {
+            let versions = self.env.dir.path().join("state/versions");
+            let mut saved = std::fs::read_dir(versions).unwrap();
+            saved.next().unwrap().unwrap().path()
+        }
+
+        async fn still_whole(&self) {
+            let client = self.env.client().await;
+            assert!(log_length(&client, self.project).await >= self.events);
+        }
+    }
+
+    fn built(env: &Env, daemon: &[u8]) -> PathBuf {
+        let built = env.dir.path().join("built");
+        std::fs::create_dir_all(&built).unwrap();
+        for (name, program) in [
+            ("x100d-sandbox", env!("CARGO_BIN_EXE_x100d-sandbox")),
+            (
+                "x100d-fake-harness",
+                env!("CARGO_BIN_EXE_x100d-fake-harness"),
+            ),
+            ("x100-app", env!("CARGO_BIN_EXE_x100d")),
+        ] {
+            std::fs::copy(program, built.join(name)).unwrap();
+        }
+        let copied = built.join("x100d");
+        std::fs::copy(env!("CARGO_BIN_EXE_x100d"), &copied).unwrap();
+        std::fs::write(&copied, daemon).unwrap();
+        built
+    }
+
+    fn installer(
+        built: &Path,
+        action: &str,
+        programs: &Path,
+        data: &Path,
+        state: &Path,
+    ) -> tokio::process::Command {
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/install.py");
+        let mut command = tokio::process::Command::new("python3");
+        command
+            .arg(script)
+            .args([action, "--no-windows", "--commit", "0123456789abcdef"])
+            .args(["--wait", "60", "--silence", "3"])
+            .arg("--built")
+            .arg(built)
+            .arg("--programs")
+            .arg(programs)
+            .arg("--data")
+            .arg(data)
+            .arg("--state")
+            .arg(state);
+        command
+    }
+
+    async fn said(mut installer: tokio::process::Command) -> (bool, String) {
+        let out = installer.output().await.expect("python3 runs");
+        let said = [out.stdout, out.stderr].concat();
+        (
+            out.status.success(),
+            String::from_utf8_lossy(&said).into_owned(),
+        )
+    }
+
+    async fn log_length(client: &Client, project: ProjectId) -> usize {
+        client
+            .request(x100_proto::ReadLog {
+                log: x100_proto::LogId::Project(project),
+                page: x100_proto::Page::OldestFirst {
+                    after: None,
+                    limit: 1000,
+                },
+            })
+            .await
+            .map(|page| match page {
+                x100_proto::LogPage::Project { events } => events.len(),
+                _ => panic!("another log"),
+            })
+            .expect("the log is read")
+    }
+
+    fn another_build() -> Vec<u8> {
+        let mut program = std::fs::read(env!("CARGO_BIN_EXE_x100d")).unwrap();
+        program.extend(b"another build");
+        program
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_installer_moves_the_daemon_onto_a_new_build_and_can_put_the_old_one_back() {
+        if available::skip_without_sandbox() {
+            return;
+        }
+        let mut world = World::new().await;
+        let successor = Successor::of(&world.env);
+        let (old, first) = (world.installed(), world.daemon.pid());
+        let built = world.built(&another_build());
+        let (ok, said) = world.run(&built, "install").await;
+        assert!(ok, "{said}");
+        assert!(said.contains("kept every row"), "{said}");
+        exits(&mut world.daemon).await;
+        assert!(world.installed() == another_build());
+        let second = successor.started(first).await;
+        world.still_whole().await;
+
+        let (ok, said) = world.run(&built, "restore").await;
+        assert!(ok, "{said}");
+        assert!(world.installed() == old);
+        successor.started(second).await;
+        world.still_whole().await;
+        successor.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_earlier_build_that_cannot_read_the_data_of_now_is_not_put_back() {
+        if available::skip_without_sandbox() {
+            return;
+        }
+        let mut world = World::new().await;
+        let successor = Successor::of(&world.env);
+        let first = world.daemon.pid();
+        let built = world.built(&another_build());
+        let (ok, said) = world.run(&built, "install").await;
+        assert!(ok, "{said}");
+        exits(&mut world.daemon).await;
+        let second = successor.started(first).await;
+        world.store_an_event_no_build_knows();
+
+        let (ok, said) = world.run(&built, "restore").await;
+        assert!(!ok, "{said}");
+        assert!(said.contains("It was not put back"), "{said}");
+        assert!(world.installed() == another_build());
+        assert!(running(second));
+        successor.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_daemon_that_hangs_without_a_pid_file_is_ended_for_the_earlier_build() {
+        if available::skip_without_sandbox() {
+            return;
+        }
+        let mut world = World::new().await;
+        let successor = Successor::of(&world.env);
+        let (old, first) = (world.installed(), world.daemon.pid());
+        let built = world.built(&another_build());
+        let (ok, said) = world.run(&built, "install").await;
+        assert!(ok, "{said}");
+        exits(&mut world.daemon).await;
+        let second = successor.started(first).await;
+        signal(second, nix::sys::signal::Signal::SIGSTOP);
+        std::fs::remove_file(&successor.pid_file).unwrap();
+
+        let (ok, said) = world.run(&built, "restore").await;
+        assert!(ok, "{said}");
+        assert!(!running(second));
+        assert!(world.installed() == old);
+        successor.started(second).await;
+        world.still_whole().await;
+        let (ok, said) = world.run(&built, "restore").await;
+        assert!(!ok && said.contains("no install is left"), "{said}");
+        successor.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_interrupted_install_is_undone_before_the_next_one() {
+        if available::skip_without_sandbox() {
+            return;
+        }
+        let mut world = World::new().await;
+        let successor = Successor::of(&world.env);
+        let (old, first) = (world.installed(), world.daemon.pid());
+        let built = world.built(&another_build());
+        let (ok, said) = world.run(&built, "install").await;
+        assert!(ok, "{said}");
+        exits(&mut world.daemon).await;
+        let second = successor.started(first).await;
+        std::fs::remove_file(world.install.bin.join("x100d-sandbox")).unwrap();
+        let unfinished = world.env.dir.path().join("state/unfinished");
+        std::fs::write(&unfinished, world.saved_build().to_str().unwrap()).unwrap();
+
+        let built = world.built(b"#!/bin/sh\nexit 1\n");
+        let (ok, said) = world.run(&built, "install").await;
+        assert!(!ok, "{said}");
+        assert!(said.contains("interrupted"), "{said}");
+        assert!(said.contains("Nothing was installed"), "{said}");
+        assert!(world.installed() == old);
+        assert!(world.install.bin.join("x100d-sandbox").exists());
+        assert!(!unfinished.exists());
+        successor.started(second).await;
+        world.still_whole().await;
+        successor.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_build_that_drops_a_recording_from_a_copy_is_never_installed() {
+        if available::skip_without_sandbox() {
+            return;
+        }
+        let world = World::new().await;
+        world.keep_a_terminal_recording();
+        let old = world.installed();
+        let drops = "#!/bin/sh\npython3 -c 'import glob, sqlite3, sys\nfor p in glob.glob(sys.argv[1] \
+                     + \"/projects/*/store.sqlite\"):\n    with sqlite3.connect(p) as db:\n        \
+                     db.execute(\"DELETE FROM terminal\")' \"$2\"\nexec \"$(dirname \"$0\")/x100-app\" \
+                     \"$@\"\n";
+        let built = world.built(drops.as_bytes());
+        let (ok, said) = world.run(&built, "install").await;
+        assert!(!ok, "{said}");
+        assert!(
+            said.contains("dropped 0 projects and 1 stored rows"),
+            "{said}"
+        );
+        assert!(world.installed() == old);
+        assert!(running(world.daemon.pid()));
+        let built = world.built(&another_build());
+        let successor = Successor::of(&world.env);
+        let (ok, said) = world.run(&built, "install").await;
+        assert!(ok, "{said}");
+        successor.started(world.daemon.pid()).await;
+        successor.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_first_install_starts_a_daemon() {
+        let env = Env::new();
+        let fresh = env.dir.path().join("fresh");
+        let (programs, data) = (fresh.join("bin"), fresh.join("data"));
+        let successor = Successor {
+            pid_file: data.join("x100d.pid"),
+        };
+        let built = built(&env, &another_build());
+        let tools = env.dir.path().join("tools");
+        std::fs::create_dir_all(&tools).unwrap();
+        for tool in ["python3", "git", "bwrap", "systemd-run", "true", "sh"] {
+            std::os::unix::fs::symlink(Path::new("/usr/bin").join(tool), tools.join(tool)).unwrap();
+        }
+        let mut installer = installer(&built, "install", &programs, &data, &fresh.join("state"));
+        installer
+            .env("HOME", &fresh)
+            .env("PATH", &tools)
+            .env("X100_NO_KEYCHAIN", "1");
+        let (ok, said) = said(installer).await;
+        assert!(ok, "{said}");
+        assert!(std::fs::read(programs.join("x100d")).unwrap() == another_build());
+        assert!(successor.pid().is_some_and(running));
+        successor.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_build_that_does_not_start_is_replaced_by_the_one_that_worked() {
+        if available::skip_without_sandbox() {
+            return;
+        }
+        let mut world = World::new().await;
+        let successor = Successor::of(&world.env);
+        let (old, first) = (world.installed(), world.daemon.pid());
+        let only_on_a_copy = "#!/bin/sh\ncase \"$*\" in *x100-try-*) exec \"$(dirname \"$0\")/x100-app\" \
+                              \"$@\";; esac\nexit 1\n";
+        let built = world.built(only_on_a_copy.as_bytes());
+        let (ok, said) = world.run(&built, "install").await;
+        assert!(!ok, "{said}");
+        assert!(said.contains("RESTORED"), "{said}");
+        exits(&mut world.daemon).await;
+        assert!(world.installed() == old);
+        successor.started(first).await;
+        world.still_whole().await;
+        successor.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_build_that_fails_on_a_copy_of_the_data_is_never_installed() {
+        if available::skip_without_sandbox() {
+            return;
+        }
+        let world = World::new().await;
+        let old = world.installed();
+        let built = world.built(b"#!/bin/sh\necho broken\nexit 1\n");
+        let (ok, said) = world.run(&built, "install").await;
+        assert!(!ok, "{said}");
+        assert!(said.contains("Nothing was installed"), "{said}");
+        assert!(said.contains("broken"), "{said}");
+        assert!(world.installed() == old);
+        assert!(running(world.daemon.pid()));
+        world.still_whole().await;
+    }
+}

@@ -236,12 +236,8 @@ impl Render for ReviewPart {
             CHOICES[chosen].2,
             175.,
             self.merges_menu_open,
-            cx.listener(|this, _, _, cx| {
-                this.merges_menu_open = true;
-                cx.notify();
-            }),
-            cx.listener(|this, _, _, cx| {
-                this.merges_menu_open = false;
+            cx.listener(|this, open: &bool, _, cx| {
+                this.merges_menu_open = *open;
                 cx.notify();
             }),
             CHOICES

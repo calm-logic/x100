@@ -159,12 +159,8 @@ impl Render for ReflectionPart {
             every_label(settings.every),
             135.,
             self.schedule_open,
-            cx.listener(|this, _, _, cx| {
-                this.schedule_open = true;
-                cx.notify();
-            }),
-            cx.listener(|this, _, _, cx| {
-                this.schedule_open = false;
+            cx.listener(|this, open: &bool, _, cx| {
+                this.schedule_open = *open;
                 cx.notify();
             }),
             ReflectEvery::ALL

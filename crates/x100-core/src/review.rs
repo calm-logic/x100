@@ -229,6 +229,10 @@ pub fn tail(text: &str, lines: usize, bytes: usize) -> String {
             .collect();
         size += line.len() + 1;
         if size > bytes {
+            if out.is_empty() {
+                let from = line.len().saturating_sub(bytes);
+                out.push(line[line.ceil_char_boundary(from)..].to_owned());
+            }
             break;
         }
         out.push(line);
@@ -513,6 +517,8 @@ mod tests {
         assert_eq!(tail(text, 3, 1000), "red\nfoobar\ndone");
         assert_eq!(tail(text, 10, 12), "foobar\ndone");
         assert_eq!(tail(text, 10, 11), "done");
+        assert_eq!(tail("one long l\u{ed}ne", 10, 3), "ne");
+        assert_eq!(tail("one long l\u{ed}ne", 10, 4), "\u{ed}ne");
     }
 
     #[test]

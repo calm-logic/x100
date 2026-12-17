@@ -684,34 +684,6 @@ async fn a_detached_checkout_is_refused_and_left_as_it_was() {
     daemon.terminate();
 }
 
-const CANNOT_RUN_NESTED: &[&str] = &[
-    "a_recorded_page_shows_in_files_as_evidence_of_its_task",
-    "a_page_in_a_working_directory_is_served_for_the_recording_alone",
-    "a_page_the_test_serves_is_recorded_playing_its_steps_and_reaches_nothing_else",
-    "a_step_that_cannot_be_played_says_which_and_why",
-    "container::",
-    "bubblewrap::contained",
-    "bubblewrap::a_served_port_is_reachable_on_the_hosts_loopback_only",
-    "a_server_an_agent_exposes_answers_on_the_builders_loopback_until_its_process_ends",
-    "at_every_decision_nothing_listens_until_the_builder_approves",
-    "a_check_given_the_network_reaches_it_and_is_otherwise_contained_as_before",
-    "bubblewrap::the_network_is_there_only_when_asked_for",
-    "the_three_arms_run_to_their_budget_and_the_report_draws_each_curve",
-    "a_question_is_answered_by_the_script_and_without_an_answer_the_run_is_blocked",
-    "a_run_in_which_nothing_happens_with_money_left_ends_idle",
-    "a_run_past_its_wall_clock_limit_ends_there",
-    "a_run_whose_daemon_was_killed_under_it_fails_and_starts_again",
-    "a_run_whose_runner_and_daemon_were_killed_starts_again",
-    "a_run_whose_runner_was_killed_is_told_from_a_finished_one_and_starts_again",
-    "the_solo_agent_holds_no_key_and_reaches_nothing_off_the_allow_list",
-    "a_pilot_refuses_the_public_suite_and_plays_a_private_one",
-    "an_agent_of_an_x100_arm_finds_nothing_of_the_suite",
-    "the_solo_agent_finds_nothing_of_the_suite",
-    "a_step_waits_for_the_page_to_finish_the_last_before_it_acts",
-    "evals_at_once_share_nothing_and_each_scores_exactly",
-    "the_suite_scores_the_starting_state_and_each_reference_part_exactly",
-];
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "by hand: a full build and test of x100 inside a sandbox, twice, an hour or more and tens of gigabytes"]
 async fn x100s_own_repository_by_hand() {
@@ -724,24 +696,9 @@ async fn x100s_own_repository_by_hand() {
         })
         .await
         .unwrap();
-    let skips: String = CANNOT_RUN_NESTED
-        .iter()
-        .map(|t| format!(" --skip {t}"))
-        .collect();
-    let tests = format!(
-        "CARGO_BUILD_JOBS=8 cargo test --workspace --no-fail-fast -- --test-threads=8{skips}"
-    );
     let work = work(
         &run.home,
-        &format!(
-            "s=$(date +%s); CARGO_BUILD_JOBS=8 cargo build --workspace 2>&1 | tail -3; echo \
-             \"build took $(( $(date +%s) - s )) s\"; du -sh target; s=$(date +%s); \
-             CARGO_TARGET_DIR=/tmp/t {tests} > /tmp/test.log 2>&1; echo \"test exit $?\"; \
-             grep '^test result:' /tmp/test.log | awk '{{p+=$4; f+=$6; i+=$8}} END {{print \
-             \"passed\", p, \"failed\", f, \"ignored\", i}}'; grep -A40 '^failures:$' \
-             /tmp/test.log | grep '^    ' | sort -u; echo \"test took $(( $(date +%s) - s )) \
-             s\"; du -sh /tmp/t; rm -rf /tmp/t"
-        ),
+        "CARGO_TARGET_DIR=$HOME/target scripts/check.sh > /tmp/check.log 2>&1; echo \"check exit $?\"; tail -c 12000 /tmp/check.log",
     );
     std::fs::write(
         run.env.scripts.join("fake.toml"),
@@ -751,19 +708,14 @@ async fn x100s_own_repository_by_hand() {
         ),
     )
     .unwrap();
-    let check = format!(
-        "export CARGO_TARGET_DIR=\"$HOME/target\"; s=$(date +%s); CARGO_BUILD_JOBS=8 cargo build \
-         --workspace && CARGO_BUILD_JOBS=8 cargo clippy --workspace --all-targets -- -D warnings \
-         && cargo fmt --check && {tests} > \"$HOME/test.log\" 2>&1; e=$?; cat \"$HOME/test.log\"; grep -E \
-         '^(test result: FAILED|failures:|    [a-z_:]+$|error)' \"$HOME/test.log\"; grep \
-         '^test result:' \"$HOME/test.log\" | awk '{{p+=$4; f+=$6; i+=$8}} END {{print \
-         \"tests: passed\", p, \"failed\", f, \"ignored\", i}}'; du -sh \"$HOME/target\"; \
-         echo \"check took $(( $(date +%s) - s )) s\"; [ $e -eq 0 ] && echo 'the checks passed'"
-    );
     builds_itself(
         &run,
-        (&check, Duration::from_secs(3 * 3600), "the checks passed"),
-        &["Finished `dev` profile", "test exit"],
+        (
+            "CARGO_TARGET_DIR=$HOME/target scripts/check.sh",
+            Duration::from_secs(3 * 3600),
+            "the checks passed",
+        ),
+        &["check exit"],
         Duration::from_secs(6 * 3600),
     )
     .await;

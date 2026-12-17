@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 
+use x100_core::after_merge::AfterMergeOutcome;
 use x100_core::fold::ProjectState;
+use x100_core::git::CommitId;
 use x100_core::id::{AgentId, InboxItemId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::run::{Failure, PlannedReason};
@@ -78,6 +80,11 @@ fn inbox(f: &Fernleaf) -> Vec<InboxItem> {
             agent: f.backend,
             task: f.api,
             failure: failure(),
+        },
+        InboxItem::AfterMergeFailed {
+            commit: CommitId("c".repeat(40)),
+            outcome: AfterMergeOutcome::Failed { exit: Some(1) },
+            output: "It stopped.".into(),
         },
         InboxItem::Unanswered {
             messages: vec![],

@@ -321,7 +321,7 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
         }
         WaitingKind::AfterMerge { commit, outcome } => format!(
             "The after-merge command on main at {} {}",
-            &commit.0[..commit.0.len().min(10)],
+            words::short_commit(commit),
             words::after_merge_outcome(outcome)
         ),
     }

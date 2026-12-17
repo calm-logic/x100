@@ -104,9 +104,12 @@ impl MainPanel {
                 };
                 let _ = this.update(cx, |this, cx| {
                     for (id, key) in saved {
-                        if this.strip.item(id) == Some(&Item::Run(key.clone()))
-                            && !list.threads.iter().any(|info| info.key == key)
-                        {
+                        if this.strip.item(id) != Some(&Item::Run(key.clone())) {
+                            continue;
+                        }
+                        if list.threads.iter().any(|info| info.key == key) {
+                            this.view(id, cx);
+                        } else {
                             this.close(id, cx);
                         }
                     }

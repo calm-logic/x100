@@ -465,7 +465,7 @@ impl ThreadPane {
                     self.session
                         .read(cx)
                         .project(self.project, |p, _| {
-                            super::subagents::active(p, k, self.controller.info(k))
+                            x100_client::thread_view::is_active(p, k, self.controller.info(k))
                         })
                         .unwrap_or(false)
                 });
@@ -635,7 +635,7 @@ impl ThreadPane {
             self.session
                 .read(cx)
                 .project(self.project, |p, _| {
-                    super::subagents::active(p, &key, self.controller.info(&key))
+                    x100_client::thread_view::is_active(p, &key, self.controller.info(&key))
                         && self.chat.as_ref().is_none_or(|chat| {
                             *chat.conversation.read(cx)
                                 == x100_core::message::ChatTarget::from(p.agent_thread(key.agent))
