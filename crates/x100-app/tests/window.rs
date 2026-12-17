@@ -613,5 +613,5 @@ fn a_project_keeps_its_chosen_name_and_another_waits_for_its_first_message() {
         let selected = vcx.read(|cx| window.read(cx).unwrap().session().read(cx).selected());
         selected == Some(started.0) && listed(window, vcx).0.len() == 2
     });
-    assert!(listed(window, &vcx).0.contains(&"shop".to_owned()));
+    assert!(listed(window, &vcx).0.contains(&"Shop".to_owned()));
 }

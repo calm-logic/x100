@@ -405,7 +405,7 @@ async fn new_project(c: &Client, a: &Args) -> Result<String, String> {
     let kind = a.needed("kind");
     let fields: &[&str] = match kind {
         "new" => &["name"],
-        "local" => &["path"],
+        "local" => &["path", "name"],
         "repository" => &["provider", "owner", "repo"],
         _ => return Err("Choose new, local or repository".into()),
     };
@@ -420,6 +420,10 @@ async fn new_project(c: &Client, a: &Args) -> Result<String, String> {
         },
         "local" => ProjectSource::Local {
             path: field("path")?,
+            name: a
+                .text("name")
+                .filter(|n| !n.trim().is_empty())
+                .map(str::to_owned),
         },
         "repository" => {
             let provider = match a.text("provider") {

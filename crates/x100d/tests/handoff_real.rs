@@ -99,6 +99,7 @@ async fn kill_test(first: Program, second: Program) {
         .request(CreateProject {
             source: x100_proto::ProjectSource::Local {
                 path: folder.display().to_string(),
+                name: None,
             },
             settings: Some(settings),
         })

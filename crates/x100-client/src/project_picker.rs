@@ -125,7 +125,10 @@ impl ProjectPicker {
         }
         match self.input {
             Some(Choice::New) => Ok(ProjectSource::New { name: value.into() }),
-            Some(Choice::Local) => Ok(ProjectSource::Local { path: value.into() }),
+            Some(Choice::Local) => Ok(ProjectSource::Local {
+                path: value.into(),
+                name: None,
+            }),
             Some(choice @ (Choice::GitHub | Choice::GitLab)) => {
                 let (owner, repo) = value
                     .rsplit_once('/')

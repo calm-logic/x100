@@ -90,6 +90,7 @@ fn a_recorded_page_shows_in_files_as_evidence_of_its_task() {
             .request(CreateProject {
                 source: x100_proto::ProjectSource::Local {
                     path: dir.to_string_lossy().into_owned(),
+                    name: None,
                 },
                 settings: None,
             })

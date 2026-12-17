@@ -130,7 +130,11 @@ pub(crate) const TOOLS: &[Spec] = &[
         about: "Create a ready project immediately. The project lead starts on the first message.",
         params: &[
             req("kind", Kind::Text, "new, local or repository"),
-            opt("name", Kind::Text, "Name for a new project."),
+            opt(
+                "name",
+                Kind::Text,
+                "Name for a new project, or for a local folder instead of the one inferred from its metadata.",
+            ),
             opt("path", Kind::Text, "Absolute path to the local folder."),
             opt("provider", Kind::Text, "github or gitlab"),
             opt("owner", Kind::Text, "Repository owner or namespace."),

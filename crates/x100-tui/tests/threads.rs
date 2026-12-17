@@ -88,6 +88,7 @@ fn started() -> Open {
         .rt
         .block_on(run.client.create_project(x100_proto::ProjectSource::Local {
             path: dir.display().to_string(),
+            name: None,
         }))
         .expect("a project");
     run.rt

@@ -489,7 +489,10 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
     for dir in ["relative".to_owned(), d.env.project_dir("missing")] {
         let bad = c
             .request(CreateProject {
-                source: x100_proto::ProjectSource::Local { path: dir },
+                source: x100_proto::ProjectSource::Local {
+                    path: dir,
+                    name: None,
+                },
                 settings: None,
             })
             .await
@@ -501,6 +504,7 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
         .request(CreateProject {
             source: x100_proto::ProjectSource::Local {
                 path: d.env.project_dir("plants"),
+                name: None,
             },
             settings: None,
         })

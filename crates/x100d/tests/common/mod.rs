@@ -614,6 +614,7 @@ pub async fn create_project(client: &Client, env: &Env, name: &str) -> ProjectId
         .request(CreateProject {
             source: x100_proto::ProjectSource::Local {
                 path: env.project_dir(name),
+                name: None,
             },
             settings: None,
         })

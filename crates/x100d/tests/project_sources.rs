@@ -22,6 +22,46 @@ fn git(dir: &Path, args: &[&str]) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_local_folder_is_named_by_its_request_or_its_metadata() {
+    let env = Env::new();
+    let _daemon = env.spawn();
+    let client = env.client().await;
+    let folder = env.dir.path().join("inferred-folder");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(
+        folder.join("Cargo.toml"),
+        "[package]\nname = \"metadata-name\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+    let explicit = env.dir.path().join("explicit-folder");
+    std::fs::create_dir(&explicit).unwrap();
+    std::fs::write(
+        explicit.join("Cargo.toml"),
+        "[package]\nname = \"metadata-name\"\n",
+    )
+    .unwrap();
+
+    let inferred = client
+        .create_project(ProjectSource::Local {
+            path: folder.display().to_string(),
+            name: None,
+        })
+        .await
+        .unwrap();
+    let named = client
+        .create_project(ProjectSource::Local {
+            path: explicit.display().to_string(),
+            name: Some("Asked For".into()),
+        })
+        .await
+        .unwrap();
+    for (id, name) in [(inferred, "metadata-name"), (named, "Asked For")] {
+        let state = caught_up(&client, id).await;
+        assert_eq!(state.project().unwrap().name(), name);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn sources_are_ready_on_return_and_creation_spends_no_turn() {
     let env = Env::new();
     let bin = env.dir.path().join("bin");
@@ -113,6 +153,7 @@ esac
         (
             ProjectSource::Local {
                 path: local.display().to_string(),
+                name: None,
             },
             "local",
             local.clone(),
@@ -187,6 +228,7 @@ async fn a_local_folder_commits_eligible_files_and_keeps_ignored_files_untracked
     let id = client
         .create_project(ProjectSource::Local {
             path: local.display().to_string(),
+            name: None,
         })
         .await
         .unwrap();
@@ -234,6 +276,7 @@ async fn a_local_repository_keeps_its_branch_and_existing_history() {
     let id = client
         .create_project(ProjectSource::Local {
             path: local.display().to_string(),
+            name: None,
         })
         .await
         .unwrap();

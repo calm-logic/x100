@@ -112,6 +112,7 @@ impl Rig {
             .request(CreateProject {
                 source: x100_proto::ProjectSource::Local {
                     path: env.project_dir(name),
+                    name: None,
                 },
                 settings: None,
             })

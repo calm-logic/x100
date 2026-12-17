@@ -164,7 +164,7 @@ Each item is tagged:
 
 - **v1** A native desktop window with three areas: a projects sidebar, a chat with the project lead, and a main panel.
 - **v1** Choose **+** next to Projects in the sidebar (owner, 2026-12-15) to open the New project picker.
-  Start a new Git repository by name, open a local folder in place, or clone a repository through GitHub or GitLab. New and
+  Start a new Git repository by name, open a local folder in place (named from its metadata unless a name is given), or clone a repository through GitHub or GitLab. New and
   cloned folders live under the projects root. A local folder without Git gets an initial commit
   of its eligible files so agents have a common starting revision. The daemon returns a ready
   project when a harness is available. The project lead starts when the builder sends a message. The

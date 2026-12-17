@@ -404,12 +404,17 @@ async fn the_builder_runs_a_project_over_mcp() {
     std::fs::create_dir(folder.path().join("specs")).unwrap();
     std::fs::write(folder.path().join("specs/demo.md"), DEMO_SPEC).unwrap();
     let dir = folder.path().canonicalize().unwrap().display().to_string();
-    let created = call(&mcp, "new_project", json!({ "kind":"local", "path": dir })).await;
+    let created = call(
+        &mcp,
+        "new_project",
+        json!({ "kind":"local", "path": dir, "name": "Demo Tool" }),
+    )
+    .await;
     assert!(created.contains("The project is ready"), "{created}");
     let project = id_in(&created, "Created project", "prj_");
     let listed = call(&mcp, "projects", json!({})).await;
     assert!(
-        listed.contains(&project) && listed.contains(&dir),
+        listed.contains(&project) && listed.contains(&dir) && listed.contains("Demo Tool"),
         "{listed}"
     );
     assert!(listed.contains("idle"), "{listed}");
@@ -1210,11 +1215,18 @@ async fn an_after_merge_command_on_the_host_is_set_only_with_its_code_over_mcp()
     } = bare_session().await;
     let folder = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     std::fs::write(folder.path().join("README.md"), "A demo.\n").unwrap();
+    std::fs::write(
+        folder.path().join("Cargo.toml"),
+        "[package]\nname = \"Inferred Demo\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
     std::fs::create_dir(folder.path().join("specs")).unwrap();
     std::fs::write(folder.path().join("specs/demo.md"), DEMO_SPEC).unwrap();
     let dir = folder.path().canonicalize().unwrap().display().to_string();
     let created = call(&mcp, "new_project", json!({ "kind":"local", "path": dir })).await;
     let project = id_in(&created, "Created project", "prj_");
+    let listed = call(&mcp, "projects", json!({})).await;
+    assert!(listed.contains("Inferred Demo"), "{listed}");
     let reads = |text: &str| {
         text.lines()
             .find(|l| l.starts_with("After-merge command:"))

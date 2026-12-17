@@ -287,7 +287,7 @@ async fn prepared_project(client: &Client, folder: Option<String>) -> ProjectId 
     let project = client
         .request(CreateProject {
             source: match folder {
-                Some(path) => x100_proto::ProjectSource::Local { path },
+                Some(path) => x100_proto::ProjectSource::Local { path, name: None },
                 None => x100_proto::ProjectSource::New {
                     name: "Environment HTTP".into(),
                 },

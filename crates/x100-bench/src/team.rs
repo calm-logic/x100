@@ -60,6 +60,7 @@ pub async fn run(ctx: &Ctx<'_>, client: &Client) -> Result<Ran, String> {
         .request(CreateProject {
             source: x100_proto::ProjectSource::Local {
                 path: ctx.code.display().to_string(),
+                name: None,
             },
             settings: Some(settings),
         })

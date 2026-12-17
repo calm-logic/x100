@@ -291,6 +291,7 @@ async fn open(
             source: if open_on_folder {
                 x100_proto::ProjectSource::Local {
                     path: repo.display().to_string(),
+                    name: None,
                 }
             } else {
                 x100_proto::ProjectSource::New {
@@ -664,6 +665,7 @@ async fn a_detached_checkout_is_refused_and_left_as_it_was() {
         .request(CreateProject {
             source: x100_proto::ProjectSource::Local {
                 path: repo.display().to_string(),
+                name: None,
             },
             settings: None,
         })

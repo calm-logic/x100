@@ -1791,7 +1791,7 @@ Errors: not_found
 
 ### `projects.create`
 
-Creates a named project with its repository ready for work. The source names a new project, an existing folder, or a repository to clone. A provider clone needs an authenticated local CLI connected in Settings. Creation requires an available harness. The first message starts the project lead.
+Creates a named project with its repository ready for work. The source names a new project, an existing folder, or a repository to clone. A local folder takes an optional `name`; without one the daemon infers it, in order, from the Cargo package or workspace package name, `package.json`'s `name`, `pyproject.toml`'s project or Poetry name, the first heading of `README.md`, and the folder name. A provider clone needs an authenticated local CLI connected in Settings. Creation requires an available harness. The first message starts the project lead.
 
 Params type `CreateProject`, result type `ProjectCreated`.
 

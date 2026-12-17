@@ -102,6 +102,7 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked_and_deployed
             .request(CreateProject {
                 source: x100_proto::ProjectSource::Local {
                     path: dir.to_string_lossy().into_owned(),
+                    name: None,
                 },
                 settings: None,
             })

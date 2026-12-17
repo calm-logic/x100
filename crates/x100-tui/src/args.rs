@@ -358,7 +358,10 @@ fn flags(rest: Vec<String>) -> Result<Flags, String> {
                 let input = value("a project source")?;
                 f.source = Some(match a.as_str() {
                     "--name" => ProjectSource::New { name: input },
-                    "--dir" => ProjectSource::Local { path: input },
+                    "--dir" => ProjectSource::Local {
+                        path: input,
+                        name: None,
+                    },
                     _ => {
                         let (owner, repo) = input
                             .rsplit_once('/')

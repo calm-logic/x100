@@ -563,7 +563,10 @@ async fn second_lead(rig: &Rig, name: &str) -> (x100_core::id::ProjectId, x100_c
     let project = rig
         .client
         .request(x100_proto::CreateProject {
-            source: x100_proto::ProjectSource::Local { path: dir },
+            source: x100_proto::ProjectSource::Local {
+                path: dir,
+                name: None,
+            },
             settings: None,
         })
         .await

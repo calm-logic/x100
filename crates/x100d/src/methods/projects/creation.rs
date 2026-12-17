@@ -5,16 +5,16 @@ use std::time::Duration;
 use x100_core::integration::GitHubWay;
 use x100_proto::{ProjectSource, RepositoryProvider};
 
-use super::{Hub, existing_folder};
+use super::{Hub, existing_folder, naming};
 
 pub(super) async fn prepare(hub: &Hub, source: ProjectSource) -> Result<(String, PathBuf), String> {
-    if let ProjectSource::Local { path } = source {
+    if let ProjectSource::Local { path, name } = source {
         let dir = existing_folder(hub, Path::new(&path))?;
-        let name = dir
-            .file_name()
-            .ok_or("Choose a named folder")?
-            .to_string_lossy()
-            .into_owned();
+        let name = match name.map(|n| n.trim().to_owned()) {
+            Some(name) if name.is_empty() => return Err("Give the project a name".into()),
+            Some(name) => name,
+            None => naming::infer(&dir).ok_or("Choose a named folder")?,
+        };
         return Ok((name, dir));
     }
     let settings = hub.log.with_state(|d| d.settings().clone());

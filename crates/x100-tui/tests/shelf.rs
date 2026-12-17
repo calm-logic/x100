@@ -36,6 +36,7 @@ fn shelf() -> Shelf {
             .request(CreateProject {
                 source: x100_proto::ProjectSource::Local {
                     path: dir.to_string_lossy().into_owned(),
+                    name: None,
                 },
                 settings: None,
             })

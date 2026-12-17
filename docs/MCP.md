@@ -23,7 +23,7 @@ longer for it. The server answers its client at once and reaches the daemon on t
 
 ## The loop
 
-1. `new_project` with `kind=local` and `path` opens an existing folder, and with `message` sends the first message. Change
+1. `new_project` with `kind=local` and `path` opens an existing folder, named by `name` if given, else from the folder's metadata (see `projects.create`), and with `message` sends the first message. Change
    what matters first with `settings` and `change_setting`.
 2. `send` talks to the project lead. A message answers the project lead's oldest open question unless `in_reply_to` names
    another or `new_thread` is set, as the app and the terminal do (**proposed (project lead, 2026-11-28)**).
@@ -51,7 +51,7 @@ the server's own build answers again, the calls answer from it.
 | Tool | What it does |
 |---|---|
 | `projects` | Lists every project with its folder, agents, state and how much waits. |
-| `new_project` | Immediately creates a ready project. Use `kind=new` with `name`, `kind=local` with an absolute `path`, or `kind=repository` with `provider`, `owner` and `repo`. An optional `message` starts the project lead. |
+| `new_project` | Immediately creates a ready project. Use `kind=new` with `name`, `kind=local` with an absolute `path`, or `kind=repository` with `provider`, `owner` and `repo`. A local folder takes an optional `name`; without it the name is inferred in the daemon: the Cargo package or workspace package name, then `package.json`'s name, then `pyproject.toml`'s project or Poetry name, then the first heading of `README.md`, then the folder name. An optional `message` starts the project lead. |
 | `delete_project` | Deletes a project and x100's data for it. Remote cleanup is off unless asked for. |
 | `settings` | Reads a project's settings, each setting with the change that sets it, the chat pick the project lead runs on, and the harness accounts with their models. |
 | `change_setting` | Changes one setting, in the protocol's `SettingChange` form. The delegation bounds are `{"max_delegation_depth": 4}`, how far below the project lead a delegated run may be, and `{"max_open_children": 6}`, how many delegated runs one run may have open at once; each is 1 or more, and only the builder changes them. |

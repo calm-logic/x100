@@ -9757,6 +9757,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-rustls",
+ "toml 0.8.23",
  "ulid",
  "x100-client",
  "x100-core",
