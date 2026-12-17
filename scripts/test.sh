@@ -37,14 +37,14 @@ report=target/nextest/$profile/junit.xml
 rm -f -- "$report" || exit
 
 status=0
+if "$doctests" || [[ $where == nested ]]; then
+    cargo test --workspace --doc || status=$?
+fi
 cargo nextest run --profile "$profile" "${workspace[@]}" "$@" || status=$?
 if [[ -f $report ]]; then
     python3 scripts/test-summary.py "$report" || exit
 elif (( status == 0 )); then
     echo "Missing nextest report at $report" >&2
     exit 1
-fi
-if "$doctests" || [[ $where == nested ]]; then
-    cargo test --workspace --doc || status=$?
 fi
 exit "$status"

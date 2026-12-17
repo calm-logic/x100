@@ -190,6 +190,7 @@ fn git(dir: &std::path::Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .arg("-C")
         .arg(dir)
+        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
         .args(args)
         .output()
         .expect("git runs");

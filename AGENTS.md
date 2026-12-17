@@ -44,8 +44,8 @@ inside x100 runs the tests of the crates it changed, as `scripts/test.sh -- -p <
 to the project's check.
 
 Install the pinned runner with `cargo install cargo-nextest --locked --version 0.9.152`.
-`scripts/test.sh` runs `cargo nextest run --workspace --profile default` and then
-`cargo test --workspace --doc`.
+`scripts/test.sh` runs `cargo test --workspace --doc` and then
+`cargo nextest run --workspace --profile default`.
 On Linux the script starts a systemd user scope for snap Chromium and sets `TMPDIR=/tmp`
 so test sockets have short paths. On an existing user scope or with a non-snap browser on
 Linux without a user systemd instance, invoke it with `X100_TEST_IN_SCOPE=1`.

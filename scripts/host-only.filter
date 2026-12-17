@@ -1,6 +1,11 @@
 package(x100-recorder) |
-(package(x100-app) & binary(/^(evidence|real_e2e)$/)) |
-(package(x100-sandbox) & test(/^bubblewrap::(contained|a_served_port_is_reachable_on_the_hosts_loopback_only|the_network_is_there_only_when_asked_for)/)) |
+(package(x100-app) & binary(/^(evidence|real_e2e|real_terminal)$/)) |
+(package(x100-harness) & binary(/^(claude_code|claude_terminal|codex|codex_terminal|antigravity)$/)) |
+(package(x100-orch) & binary(=real_harnesses)) |
+(package(x100-vault) & binary(=real_tools)) |
+(package(x100-sandbox) & binary(=toolchain)) |
+(package(x100-sandbox) & test(/^bubblewrap::(contained|real_harnesses_start|a_served_port_is_reachable_on_the_hosts_loopback_only|the_network_is_there_only_when_asked_for)/)) |
+(package(x100d) & binary(/^(terminal|sandbox_real|handoff_real|toolchain)$/)) |
 (package(x100d) & test(=a_server_an_agent_exposes_answers_on_the_builders_loopback_until_its_process_ends)) |
 (package(x100d) & test(=at_every_decision_nothing_listens_until_the_builder_approves)) |
 (package(x100d) & test(=a_check_given_the_network_reaches_it_and_is_otherwise_contained_as_before))

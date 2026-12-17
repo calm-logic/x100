@@ -224,6 +224,7 @@ fn toolchain() -> (Vec<PathBuf>, Vec<(String, String)>) {
         ("RUSTUP_HOME".into(), rustup_home.display().to_string()),
         ("CARGO_INCREMENTAL".into(), "0".into()),
         ("CARGO_TERM_COLOR".into(), "never".into()),
+        ("CARGO_BUILD_JOBS".into(), "8".into()),
     ];
     (show, env)
 }
@@ -698,7 +699,7 @@ async fn x100s_own_repository_by_hand() {
         .unwrap();
     let work = work(
         &run.home,
-        "CARGO_TARGET_DIR=$HOME/target scripts/check.sh > /tmp/check.log 2>&1; echo \"check exit $?\"; tail -c 12000 /tmp/check.log",
+        "CARGO_TARGET_DIR=/tmp/t scripts/check.sh > /tmp/check.log 2>&1; echo \"check exit $?\"; tail -c 12000 /tmp/check.log",
     );
     std::fs::write(
         run.env.scripts.join("fake.toml"),

@@ -64,7 +64,7 @@ x100 never pushes. Pull the work into your own checkout from the clone and push 
 ## What a sandbox cannot run
 
 `scripts/host-only.filter` names the tests that need the machine itself: a browser (the one here is a snap, which
-cannot start in a user namespace) and the machine's network. `scripts/test.sh nested` runs every
+cannot start in a user namespace), the installed Claude Code, Codex and Antigravity programs, and the machine's network. `scripts/test.sh nested` runs every
 other test of the default run and `scripts/test.sh host` runs exactly those, so each runs in one of the two. Docker's
 and `sshd`'s tests are in neither: `scripts/test.sh ci` runs them. A new test that
 cannot run in a sandbox fails the check, and goes in that file.
