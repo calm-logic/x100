@@ -357,6 +357,7 @@ impl ProjectState {
                 | SettingChange::Check(_)
                 | SettingChange::Sandbox(_)
                 | SettingChange::AfterMerge(_)
+                | SettingChange::Pipeline(_)
                 | SettingChange::Specs(_)
                 | SettingChange::SpecDir(_)
                 | SettingChange::MaxDelegationDepth(_)

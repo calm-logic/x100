@@ -934,7 +934,15 @@ pub fn settings(p: &ProjectState, d: &DaemonState) -> Option<String> {
     let stages: Vec<String> = s
         .stages()
         .iter()
-        .map(|st| format!("{} ({:?}, {})", st.name, st.environment, st.command))
+        .map(|st| {
+            format!(
+                "{} ({}, {}, {})",
+                st.name,
+                st.environment.name(),
+                if st.needs_yes { "asks yes" } else { "no yes" },
+                st.command
+            )
+        })
         .collect();
     let shown = if stages.is_empty() {
         "none".to_owned()

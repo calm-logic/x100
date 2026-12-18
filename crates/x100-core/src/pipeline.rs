@@ -14,6 +14,26 @@ pub enum StageEnvironment {
     Production,
 }
 
+impl StageEnvironment {
+    pub const ALL: [StageEnvironment; 3] = [
+        StageEnvironment::Development,
+        StageEnvironment::Staging,
+        StageEnvironment::Production,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            StageEnvironment::Development => "development",
+            StageEnvironment::Staging => "staging",
+            StageEnvironment::Production => "production",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|e| e.name() == name)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Stage {
     pub name: String,
@@ -83,6 +103,7 @@ mod tests {
         assert!(check_pipeline(&[stage("deploy", "a\0b")]).is_err());
         assert!(check_pipeline(&[stage(AFTER_MERGE_STAGE, "make")]).is_err());
         assert!(check_pipeline(&[stage("deploy", "a"), stage("deploy", "b")]).is_err());
+        assert!(check_pipeline(&[stage("deploy", "a"), stage("ship", "b")]).is_ok());
     }
 
     #[test]
@@ -93,5 +114,13 @@ mod tests {
         .unwrap();
         assert_eq!(s.environment, StageEnvironment::Production);
         assert!(!s.needs_yes);
+    }
+
+    #[test]
+    fn an_environment_is_named_by_its_purpose() {
+        for env in StageEnvironment::ALL {
+            assert_eq!(StageEnvironment::named(env.name()), Some(env));
+        }
+        assert_eq!(StageEnvironment::named("preview"), None);
     }
 }
