@@ -11,5 +11,8 @@
 # Agent worktrees made by Claude Code sessions in this checkout.
 /.claude/worktrees/
 
+# Claude Code's lock for a session's scheduled tasks.
+/.claude/scheduled_tasks.lock
+
 # Python bytecode.
 __pycache__/
