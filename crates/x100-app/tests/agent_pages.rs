@@ -244,20 +244,35 @@ fn a_run_link_drawn_in_a_lead_message_opens_its_tab() {
     o.client = o.run.client();
     (o.window, o.vcx) = o.run.open(o.client.clone());
     let post = leak(format!("post-message:{message}"));
-    pump_until(&mut o.vcx, "the message is drawn", |vcx| {
-        bounds(vcx, post).is_some()
-    });
+    let client = o.client.clone();
+    let project = o.project;
+    let run = row.run.id;
+    let mut last = None;
+    pump_until(
+        &mut o.vcx,
+        "the message and its run link are drawn",
+        |vcx| {
+            let now = bounds(vcx, post);
+            let still = now.is_some() && now == last;
+            last = now;
+            still
+                && client
+                    .project(project)
+                    .is_some_and(|p| x100_client::team_view::run_label(&p, run).is_some())
+        },
+    );
     assert_eq!(o.items(), []);
     let at = bounds(&mut o.vcx, post).unwrap();
     o.vcx.simulate_click(
         gpui::point(at.left() + gpui::px(4.), at.top() + gpui::px(8.)),
         gpui::Modifiers::none(),
     );
-    pump(&mut o.vcx);
-    assert_eq!(
-        o.item(),
-        Some(Item::Run(ThreadKey::run(row.run.agent, row.run.id)))
-    );
+    let want = Item::Run(ThreadKey::run(row.run.agent, row.run.id));
+    let main = o.main();
+    pump_until(&mut o.vcx, "the run's tab is open", |vcx| {
+        vcx.read(|cx| main.read(cx).shown_item().cloned()) == Some(want.clone())
+    });
+    assert_eq!(o.item(), Some(want));
     pump_until(&mut o.vcx, "the run is drawn", |vcx| {
         bounds(vcx, "thread-list-run").is_some()
     });

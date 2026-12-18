@@ -299,7 +299,9 @@ impl ProjectState {
     }
 
     pub fn messages(&self) -> impl Iterator<Item = &MessageRecord> {
-        self.messages.values()
+        let mut sent: Vec<&MessageRecord> = self.messages.values().collect();
+        sent.sort_by_key(|m| m.seq);
+        sent.into_iter()
     }
 
     pub fn message(&self, id: MessageId) -> Option<&MessageRecord> {

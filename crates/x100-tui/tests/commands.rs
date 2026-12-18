@@ -607,11 +607,22 @@ fn a_send_to_another_conversation_leaves_primary_questions_open() {
     let primary = command(&["chat", "--conversation", "primary"]);
     assert!(primary.contains("Ask me three things"), "{primary}");
     assert!(!primary.contains("A second topic"), "{primary}");
+    run.settle(project);
     let p = run.caught_up(project);
     let m = &p.message(follow.trim().parse().unwrap()).unwrap().message;
     assert_eq!(m.thread, Some(root.parse().unwrap()));
     assert_eq!(m.in_reply_to, None);
-    assert_eq!(p.open_questions().count(), 3);
+    let asked = [
+        "Which revoke case comes first?",
+        "Is the disk alert still on?",
+        "Restart on current main?",
+    ];
+    let primary_open: Vec<String> = p
+        .open_questions()
+        .filter(|q| q.message.thread.is_none())
+        .map(|q| q.message.body.clone())
+        .collect();
+    assert_eq!(primary_open, asked);
     assert_eq!(
         code(&x100(&run, &["chat", "--conversation", follow.trim()])),
         1

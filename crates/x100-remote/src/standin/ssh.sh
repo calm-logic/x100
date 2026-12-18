@@ -48,6 +48,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$host" ] || wrong "there is no host after --"
 
+home_name=$(cat "$state/home_name")
 knows_kerberos=$(cat "$state/kerberos")
 if [ "$resolve" = yes ]; then
   case $(cat "$state/behaviour") in
@@ -150,7 +151,7 @@ if [ "$(cat "$state/behaviour")" = speaks-like-ssh ]; then
 fi
 echo "a line the login shell prints"
 echo "a warning the login shell prints" >&2
-cd "$state/home" || exit 255
+cd "$state/$home_name" || exit 255
 home=$(pwd)
 there() { env -i HOME="$home" USER=standin SHELL=/bin/sh PATH="$home/../tools:$PATH" "$shell" -c "$*"; }
 [ "$(cat "$state/behaviour")" = loses-link ] || { there "$@"; exit; }

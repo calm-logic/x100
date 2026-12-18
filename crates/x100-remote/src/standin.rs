@@ -67,6 +67,7 @@ impl Standin {
         };
         let programs = standin.programs_folder();
         fs::create_dir_all(&programs).expect("the stand-in's folder");
+        standin.write("home_name", "home");
         fs::create_dir_all(standin.home()).expect("the stand-in's home");
         fs::create_dir_all(standin.tools()).expect("the stand-in's tools");
         symlink(SSH, programs.join("ssh")).expect("the stand-in ssh");
@@ -86,7 +87,7 @@ impl Standin {
     }
 
     pub fn home(&self) -> PathBuf {
-        self.folder.join("home")
+        self.folder.join(self.lines("home_name").concat())
     }
 
     pub fn tools(&self) -> PathBuf {
@@ -104,9 +105,12 @@ impl Standin {
     }
 
     pub fn replace(&self) {
-        fs::rename(self.home(), self.folder.join("replaced")).expect("the old home");
-        fs::create_dir(self.home()).expect("the new home");
+        let mut n = [0u8; 8];
+        getrandom::fill(&mut n).expect("the system gives random bytes");
+        let next = format!("home-{:016x}", u64::from_le_bytes(n));
+        fs::create_dir(self.folder.join(&next)).expect("the new home");
         self.change_host_key();
+        self.write("home_name", &next);
     }
 
     pub fn cut_link(&self) {

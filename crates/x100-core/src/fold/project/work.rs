@@ -518,6 +518,7 @@ impl ProjectState {
                 delivered: None,
                 message: m.clone(),
                 at,
+                seq: s.seq,
                 reply: None,
                 answer: Answer::Unread,
             },

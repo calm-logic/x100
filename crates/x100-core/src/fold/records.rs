@@ -238,6 +238,8 @@ pub struct MessageRecord {
     pub delivered: Option<(crate::id::RunId, Seq)>,
     pub message: Message,
     pub at: Timestamp,
+    #[serde(default)]
+    pub seq: Seq,
     pub reply: Option<MessageId>,
     #[serde(default)]
     pub answer: Answer,
