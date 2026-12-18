@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -70,6 +70,8 @@ pub(crate) struct ClaudeTerminal {
     turn: u64,
     compact_seq: u64,
     interrupting: bool,
+    background: bool,
+    ending_monitors: HashSet<String>,
     waiting: Option<Waiting>,
     transcript: Option<Transcript>,
     children: Children,
@@ -93,6 +95,8 @@ impl ClaudeTerminal {
             turn: 0,
             compact_seq: 0,
             interrupting: false,
+            background: false,
+            ending_monitors: HashSet::new(),
             waiting: None,
             transcript: None,
             children: Children::new(),
@@ -244,6 +248,7 @@ impl ClaudeTerminal {
     fn end_turn(&mut self, fx: &mut Effects) {
         self.report_windows(fx);
         let interrupted = std::mem::take(&mut self.interrupting);
+        self.background = false;
         self.phase = None;
         self.waiting = None;
         if let Some(context) = self.spent(fx) {
@@ -272,7 +277,7 @@ impl ClaudeTerminal {
                     .placed(None, source),
                 );
             }
-            self.end_turn(fx);
+            self.end_unless_in_background(fx);
         } else {
             self.wait(
                 Waiting::Rows {
@@ -285,7 +290,30 @@ impl ClaudeTerminal {
         }
     }
 
+    fn runs_in_background(&self, stop: &Value) -> bool {
+        let ends = |t: &Value| match t["type"].as_str() {
+            Some("shell") => true,
+            Some("monitor") => t["id"]
+                .as_str()
+                .is_some_and(|id| self.ending_monitors.contains(id)),
+            _ => false,
+        };
+        let waited_on = |t: &Value| t["status"] == "running" && ends(t);
+        stop["background_tasks"]
+            .as_array()
+            .is_some_and(|tasks| tasks.iter().any(waited_on))
+    }
+
+    fn end_unless_in_background(&mut self, fx: &mut Effects) {
+        if self.background {
+            self.waiting = None;
+            return;
+        }
+        self.end_turn(fx);
+    }
+
     fn fail(&mut self, failure: Failure, fx: &mut Effects) {
+        self.background = false;
         self.phase = None;
         self.waiting = None;
         self.spent(fx);
@@ -347,9 +375,20 @@ impl ClaudeTerminal {
     }
 }
 
+fn ending_monitor<'a>(tool: &str, response: &'a Value) -> Option<&'a str> {
+    if tool != "Monitor" || response["persistent"] != false {
+        return None;
+    }
+    response["taskId"].as_str()
+}
+
 impl Protocol for ClaudeTerminal {
     fn settled(&self) -> bool {
         self.held.is_empty()
+    }
+
+    fn waits_in_background(&self) -> bool {
+        self.background
     }
 
     fn closing(&mut self, fx: &mut Effects) {
@@ -430,6 +469,9 @@ impl Protocol for ClaudeTerminal {
                     Self::tool_output(&body["error"])
                 } else {
                     self.children.spawned(call_id, tool, &body["tool_response"]);
+                    if let Some(task) = ending_monitor(tool, &body["tool_response"]) {
+                        self.ending_monitors.insert(task.to_owned());
+                    }
                     Self::tool_output(&body["tool_response"])
                 };
                 let source = (!call_id.is_empty())
@@ -457,6 +499,7 @@ impl Protocol for ClaudeTerminal {
                 self.held.then(request, fx);
             }
             "Stop" if self.phase == Some(Phase::Turn) => {
+                self.background = self.runs_in_background(body);
                 let want = body["last_assistant_message"]
                     .as_str()
                     .unwrap_or_default()
@@ -504,7 +547,7 @@ impl Protocol for ClaudeTerminal {
                 self.idle = true;
                 self.maybe_ready(fx);
                 let ending = matches!(self.waiting, Some(Waiting::Rows { .. }));
-                if self.phase != Some(Phase::Turn) || ending {
+                if self.phase != Some(Phase::Turn) || ending || self.background {
                     return;
                 }
                 if self.interrupting {
@@ -544,7 +587,10 @@ impl Protocol for ClaudeTerminal {
                     .placed(None, source),
                 );
             }
-            Status::Working => self.idle = false,
+            Status::Working => {
+                self.idle = false;
+                self.background = false;
+            }
             Status::Error | Status::Clear => {}
         }
     }
@@ -616,6 +662,9 @@ impl Protocol for ClaudeTerminal {
             Input::Interrupt => {
                 self.interrupting = true;
                 fx.keys.push(Key::Bytes(b"\x1b".to_vec()));
+                if self.background {
+                    self.end_turn(fx);
+                }
             }
             Input::Answer(PermissionId(id), decision) => {
                 let Some(reply) = self.asked.remove(&id) else {
@@ -725,19 +774,135 @@ mod tests {
         (claude, dir)
     }
 
+    fn hook(claude: &mut ClaudeTerminal, event: &str, body: Value) -> Vec<ConnectionOutput> {
+        let mut fx = Effects::default();
+        let call = HookCall {
+            event: event.into(),
+            body,
+            reply: None,
+        };
+        claude.hook(call, &mut fx);
+        fx.emit
+    }
+
     fn stop_failure(
         claude: &mut ClaudeTerminal,
         error: Option<&str>,
         said: &str,
     ) -> Vec<ConnectionOutput> {
+        let body = json!({ "error": error, "last_assistant_message": said });
+        hook(claude, "StopFailure", body)
+    }
+
+    fn stop_with(claude: &mut ClaudeTerminal, background: Value) -> Vec<ConnectionOutput> {
+        let body = json!({ "last_assistant_message": "", "background_tasks": background });
+        hook(claude, "Stop", body)
+    }
+
+    fn monitor_started(claude: &mut ClaudeTerminal, persistent: bool) {
+        let timeout = if persistent { 0 } else { 300_000 };
+        let body = json!({
+            "tool_name": "Monitor",
+            "tool_use_id": "toolu_1",
+            "tool_input": { "command": "cargo test", "description": "watch", "persistent": persistent },
+            "tool_response": { "persistent": persistent, "taskId": "b2", "timeoutMs": timeout },
+        });
+        hook(claude, "PreToolUse", body.clone());
+        hook(claude, "PostToolUse", body);
+    }
+
+    fn report(claude: &mut ClaudeTerminal, state: Status) -> Effects {
         let mut fx = Effects::default();
-        let stop = HookCall {
-            event: "StopFailure".into(),
-            body: json!({ "error": error, "last_assistant_message": said }),
-            reply: None,
-        };
-        claude.hook(stop, &mut fx);
-        fx.emit
+        claude.reported(
+            &Reported::Status {
+                state,
+                message: None,
+            },
+            &mut fx,
+        );
+        fx
+    }
+
+    fn running(kind: &str) -> Value {
+        json!([
+            { "id": "b1", "type": "shell", "status": "completed", "command": "true" },
+            { "id": "b2", "type": kind, "status": "running", "command": "cargo test" },
+        ])
+    }
+
+    fn ends(out: &[ConnectionOutput]) -> bool {
+        out.iter()
+            .any(|o| matches!(o, ConnectionOutput::TurnEnded(_)))
+    }
+
+    #[test]
+    fn a_stop_with_work_running_in_the_background_waits_for_the_stop_after_it() {
+        for kind in ["shell", "monitor"] {
+            let (mut claude, _dir) = mid_turn("");
+            if kind == "monitor" {
+                monitor_started(&mut claude, false);
+            }
+            let out = stop_with(&mut claude, running(kind));
+            assert!(!ends(&out), "{kind}: {out:?}");
+            assert!(claude.waits_in_background(), "{kind}");
+            let idle = report(&mut claude, Status::Idle);
+            assert!(
+                idle.emit.is_empty() && idle.wake_after.is_none(),
+                "{kind}: {idle:?}"
+            );
+            report(&mut claude, Status::Working);
+            assert!(!claude.waits_in_background(), "{kind}");
+            let out = stop_with(&mut claude, json!([]));
+            assert_eq!(
+                out.last(),
+                Some(&ConnectionOutput::TurnEnded(TurnEnd::Completed)),
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_stop_with_finished_work_or_a_subagent_in_the_background_ends_the_turn() {
+        let (mut claude, _dir) = mid_turn("");
+        let others = json!([
+            { "id": "b1", "type": "shell", "status": "completed" },
+            { "id": "a1", "type": "subagent", "status": "running", "agent_type": "general-purpose" },
+        ]);
+        let out = stop_with(&mut claude, others);
+        assert_eq!(
+            out.last(),
+            Some(&ConnectionOutput::TurnEnded(TurnEnd::Completed))
+        );
+    }
+
+    #[test]
+    fn a_stop_with_only_a_monitor_that_runs_until_the_session_ends_ends_the_turn() {
+        for started in [Some(true), None] {
+            let (mut claude, _dir) = mid_turn("");
+            if let Some(persistent) = started {
+                monitor_started(&mut claude, persistent);
+            }
+            let out = stop_with(&mut claude, running("monitor"));
+            assert_eq!(
+                out.last(),
+                Some(&ConnectionOutput::TurnEnded(TurnEnd::Completed)),
+                "{started:?}: {out:?}"
+            );
+            assert!(!claude.waits_in_background(), "{started:?}");
+        }
+    }
+
+    #[test]
+    fn an_interrupt_while_claude_code_waits_on_background_work_ends_the_turn_at_once() {
+        let (mut claude, _dir) = mid_turn("");
+        stop_with(&mut claude, running("shell"));
+        let mut fx = Effects::default();
+        claude.input(Input::Interrupt, &mut fx).unwrap();
+        assert_eq!(
+            fx.emit.last(),
+            Some(&ConnectionOutput::TurnEnded(TurnEnd::Interrupted))
+        );
+        assert!(!claude.waits_in_background());
     }
 
     const PROMPT_ON_SCREEN: &str =

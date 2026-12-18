@@ -9,6 +9,7 @@ use x100_core::fold::ProjectState;
 use x100_core::git::CommitId;
 use x100_core::id::{AgentId, TaskId};
 use x100_core::task::TaskState;
+use x100_core::thread::ItemBody;
 
 const HEAD: &str = r#"
 [harness]
@@ -350,6 +351,12 @@ async fn after_a_restart_mid_task_a_worker_finishes_it_on_its_branch() {
     let listed = git(&dir, &["ls-tree", "--name-only", &a_head]);
     assert!(listed.lines().any(|f| f == "a.txt"), "{listed}");
     assert!(listed.lines().any(|f| f == "a2.txt"), "{listed}");
+    let given = w.store.threads.read_agent(coder, None, 1_000).unwrap();
+    assert!(
+        given.iter().any(|(_, e)| matches!(&e.body,
+            ItemBody::Input { text, .. } if text.contains("Every process it had started stopped with it"))),
+        "Coder, cut off with its command running, is told its processes stopped"
+    );
     w.finish().await;
 }
 

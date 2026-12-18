@@ -5,6 +5,23 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Waiting on background work, and the daemon's own commits (2026-12-17).** A Claude Code turn that ends while a
+  Bash call with `run_in_background` or a `Monitor` with a timeout still runs is not counted as a turn without
+  progress: the connection keeps the turn until Claude Code's `Stop` hook lists none of them running in
+  `background_tasks`. A persistent monitor holds no turn. When the
+  daemon reports a task failed for its agent, it commits the agent's work to the task's branch before the review
+  opens, and a failed report its review accepts lands under the task's title without the failure as its body.
+  The daemon's commits leave out Claude Code's runtime files, such as `.claude/scheduled_tasks.lock`. No
+  stored shape and no protocol change. Each has a test that fails without it. Codex has no background work of
+  this kind, so it is unchanged. Unverified on macOS.
+- **Told of a restart (2026-12-17).** When the daemon restarts or moves onto a new build, the next start of an
+  agent whose connection it ended says that every process it had started stopped: background commands, checks
+  and `start_process` processes. One cut off mid-turn, such as a Claude Code turn kept open by a background
+  command, is woken by what it held. One whose `start_process` processes ended, on a graceful stop or after a
+  crash, is woken by an inbox notice even while it waits on its inbox. Before, a waiting agent slept until
+  something else reached it, so a check it had started was lost without a word. An agent with nothing running
+  is not woken. Tests in `x100-orch/tests/waits.rs` (restart and crash) and `one_slot_tasks.rs` (mid-turn) fail
+  without the change.
 - **Installing itself after a merge (2026-12-17).** `scripts/install.py` replaces `scripts/install-windows.sh`. It
   builds a commit, saves the installed programs and a copy of the data, tries the new daemon on that copy with no
   network, swaps the programs, waits for the daemon to move onto them between turns, and puts the earlier programs

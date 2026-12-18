@@ -10,6 +10,10 @@ use x100_core::run::{
 use super::history::History;
 use crate::tools::Tool;
 
+pub(super) const STOPPED_WITH_IT: &str = "Every process it had started stopped with it: \
+     background commands, checks and builds, and processes from `start_process`. None of them is \
+     running now and none will report back, so do not wait on one. Start again any you still need.";
+
 pub(super) fn reason(
     state: &ProjectState,
     agent: AgentId,
@@ -52,6 +56,16 @@ pub(super) fn reason(
         h.replaces,
         cause(&h.cause)
     );
+    if matches!(
+        h.cause,
+        HandoffCause::Takeover(
+            TakeoverCause::Failed(Failure::DaemonRestarted)
+                | TakeoverCause::Stopped(StopReason::DaemonRestarted)
+        )
+    ) {
+        text.push(' ');
+        text.push_str(STOPPED_WITH_IT);
+    }
     text.push(' ');
     text.push_str(&in_flight(h, history));
     text.push_str(
@@ -248,9 +262,16 @@ fn previous(state: &ProjectState, agent: AgentId) -> String {
         LeaseState::Ended(other) => format!("ended ({other:?})"),
         _ => "ended".to_owned(),
     };
+    let stopped = match &d.state {
+        LeaseState::Failed(Failure::DaemonRestarted)
+        | LeaseState::Ended(EndReason::Stopped(StopReason::DaemonRestarted)) => {
+            format!(" {STOPPED_WITH_IT}")
+        }
+        _ => String::new(),
+    };
     format!(
-        " Your previous connection, {}, {ended}. Carry on from the progress note and the records \
-         above.",
+        " Your previous connection, {}, {ended}.{stopped} Carry on from the progress note and the \
+         records above.",
         d.lease
     )
 }

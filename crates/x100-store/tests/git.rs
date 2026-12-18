@@ -461,6 +461,54 @@ fn the_daemons_commit_leaves_out_dependencies_and_build_output_with_no_gitignore
 }
 
 #[test]
+fn the_daemons_commit_leaves_out_claude_codes_runtime_files() {
+    let (_dir, git) = project_with_history();
+    let wt = git
+        .create_worktree(AgentId::from_u128(10), "x100/runtime", "main")
+        .unwrap();
+    let runtime = [
+        ".claude/scheduled_tasks.lock",
+        ".claude/scheduled_tasks.json",
+        ".claude/agent-registry.json",
+        ".claude/first-run",
+        ".claude/worktrees/fix/notes.md",
+        ".claude/checkpoints/one",
+        ".claude/mailbox/inbox",
+        ".claude/routines/.state/run",
+        "web/.claude/scheduled_tasks.lock",
+    ];
+    for path in runtime {
+        write(&wt.join(path), "{}\n");
+    }
+    let kept = [
+        ".claude/settings.json",
+        ".claude/skills/deploy/SKILL.md",
+        ".claude/routines/nightly.md",
+        "src/app.js",
+    ];
+    for path in kept {
+        write(&wt.join(path), "kept\n");
+    }
+
+    git.commit(&wt, "x100: work of runtime")
+        .unwrap()
+        .expect("a commit");
+    let committed = sh(&wt, &["ls-files"]);
+    for path in kept {
+        assert!(committed.lines().any(|l| l == path), "{path}: {committed}");
+    }
+    for path in runtime {
+        assert!(
+            !committed.contains(path),
+            "{path} was committed: {committed}"
+        );
+    }
+    let checkpoint = git.checkpoint(&wt, "runtime").unwrap();
+    let tree = sh(&wt, &["ls-tree", "-r", "--name-only", &checkpoint.0]);
+    assert!(!tree.contains("scheduled_tasks"), "{tree}");
+}
+
+#[test]
 fn a_commit_puts_a_worktrees_work_on_its_branch_so_a_merge_carries_it() {
     let (dir, git) = project_with_history();
     let main = dir.path();

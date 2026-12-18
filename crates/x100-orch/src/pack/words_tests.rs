@@ -94,6 +94,11 @@ fn inbox(f: &Fernleaf) -> Vec<InboxItem> {
         nudge(3),
         cut_off(vec![]),
         cut_off(vec![InboxItemId::from_u128(1)]),
+        InboxItem::TurnFailed {
+            task: None,
+            failure: Failure::DaemonRestarted,
+            redoing: vec![],
+        },
     ]
 }
 

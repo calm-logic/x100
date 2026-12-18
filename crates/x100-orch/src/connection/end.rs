@@ -373,6 +373,36 @@ pub(crate) fn checkpoint(
         .ok()
 }
 
+pub(crate) fn save_work(ctx: &ProjectCtx, agent: AgentId, lease: Lease) -> Events {
+    let Some(git) = ctx.git() else {
+        return Vec::new();
+    };
+    let found = ctx.store.log.with_state(|s| {
+        let d = s.lease(lease)?;
+        let run = d.run.branched()?;
+        let branch = s
+            .runs_branches(run)
+            .find(|b| b.worker == agent)
+            .map(|b| b.id);
+        Some((
+            crate::branches::Work {
+                run,
+                task: d.run.task,
+            },
+            branch,
+        ))
+    });
+    let Some((work, branch)) = found else {
+        return Vec::new();
+    };
+    crate::branches::commit_run(&git, agent, work, branch, &*ctx.clock)
+        .inspect_err(|e| eprintln!("x100: {e}"))
+        .ok()
+        .flatten()
+        .map(crate::branches::recorded)
+        .unwrap_or_default()
+}
+
 fn in_flight(open: &[super::Open], last: Option<(x100_core::id::ActionId, Tool)>) -> InFlight {
     let Some(call) = open.last() else {
         return InFlight::Nothing;

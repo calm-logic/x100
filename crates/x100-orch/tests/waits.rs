@@ -4,6 +4,7 @@ use common::*;
 use x100_core::agent::{AgentEvent, AgentState, Waiting};
 use x100_core::effort::Effort;
 use x100_core::event::ProjectEvent;
+use x100_core::fold::ProjectState;
 use x100_core::id::{InboxItemId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
@@ -779,5 +780,116 @@ steps = [{ text = "Noted." }]
             ..
         } if *id == wait.id
     )));
+    w.finish().await;
+}
+
+const WAITS_ON_ITS_CHECK: &str = r#"
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Run the long check" }
+steps = [
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The check runs." } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Every process it had started stopped with it" }
+steps = [
+  { text = "Starting the check again." },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The check runs again." } } } },
+]
+"#;
+
+async fn waiting_on_its_check(running: bool) -> (World, x100_core::id::WaitId) {
+    let w = World::new(Setup::new(&script(WAITS_ON_ITS_CHECK))).await;
+    w.send("Run the long check").await;
+    w.settle().await;
+    let lead = w.state().agent(w.lead).unwrap().clone();
+    assert_eq!(lead.state, AgentState::Waiting(Waiting::OnWaits));
+    let wait = *lead.waits.keys().next().expect("the project lead waits");
+    if running {
+        let check = x100_core::process::Process {
+            agent: w.lead,
+            name: x100_core::process::ProcessName("check".into()),
+            command: "scripts/check.sh".into(),
+        };
+        w.store
+            .log
+            .append(Actor::Agent(w.lead), ProjectEvent::ProcessStarted(check))
+            .expect("the check is started");
+    }
+    (w, wait)
+}
+
+fn restart_notices(w: &World) -> usize {
+    w.log()
+        .iter()
+        .filter(|e| {
+            matches!(&e.event, ProjectEvent::Agent {
+                agent,
+                event: AgentEvent::Delivered {
+                    what: InboxItem::TurnFailed { failure: Failure::DaemonRestarted, .. },
+                    ..
+                },
+            } if *agent == w.lead)
+        })
+        .count()
+}
+
+async fn woken_and_told(w: &World, wait: x100_core::id::WaitId) {
+    let again = |s: &ProjectState| {
+        let said = w.store.threads.read_agent(w.lead, None, 1_000).unwrap();
+        said.iter().any(
+            |(_, e)| matches!(&e.body, ItemBody::Text { text } if text == "Starting the check again."),
+        ) && s.agent(w.lead).unwrap().state == AgentState::Waiting(Waiting::OnWaits)
+    };
+    w.until("the project lead starts its check again", again)
+        .await;
+    w.settle().await;
+    assert_eq!(restart_notices(w), 1, "one notice of the restart");
+    let ended = w.log().iter().find_map(|e| match &e.event {
+        ProjectEvent::Agent {
+            agent,
+            event: AgentEvent::WaitEnded { wait: id, end },
+        } if *agent == w.lead && *id == wait => Some(*end),
+        _ => None,
+    });
+    assert_eq!(ended, Some(WaitEnd::Arrived), "the notice ended the wait");
+    let given = w.store.threads.read_agent(w.lead, None, 1_000).unwrap();
+    let input = given
+        .iter()
+        .find_map(|(_, e)| match &e.body {
+            ItemBody::Input { text, .. } if text.contains("x100 restarted") => Some(text.clone()),
+            _ => None,
+        })
+        .expect("the project lead was told of the restart");
+    assert!(
+        input.contains("background commands, checks and builds"),
+        "{input}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_waiting_on_its_inbox_across_a_restart_is_woken_and_told_its_processes_stopped() {
+    let (mut w, wait) = waiting_on_its_check(true).await;
+    w.restart().await;
+    woken_and_told(&w, wait).await;
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_waiting_on_its_inbox_across_a_crash_is_woken_and_told_its_processes_stopped() {
+    let (mut w, wait) = waiting_on_its_check(true).await;
+    w.crash().await;
+    woken_and_told(&w, wait).await;
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_waiting_with_nothing_running_sleeps_through_a_restart() {
+    let (mut w, wait) = waiting_on_its_check(false).await;
+    w.restart().await;
+    w.settle().await;
+    assert_eq!(restart_notices(&w), 0, "nothing of its was stopped");
+    let lead = w.state().agent(w.lead).unwrap().clone();
+    assert!(lead.waits.contains_key(&wait), "it still waits");
     w.finish().await;
 }

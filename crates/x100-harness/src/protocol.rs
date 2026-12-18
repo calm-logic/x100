@@ -90,5 +90,8 @@ pub(crate) trait Protocol: Send + 'static {
     fn settled(&self) -> bool {
         true
     }
+    fn waits_in_background(&self) -> bool {
+        false
+    }
     fn closing(&mut self, _fx: &mut Effects) {}
 }

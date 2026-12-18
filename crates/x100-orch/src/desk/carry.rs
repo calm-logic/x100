@@ -346,23 +346,9 @@ pub(super) fn execute(
                         .map(|b| b.id)
                 });
                 match branches::commit_run(g, *commit_agent, work, branch_id, clock) {
-                    Ok(Some(rec)) => {
-                        if let Some(bid) = branch_id {
-                            commit_events.push((
-                                x100_core::party::Actor::Daemon,
-                                ProjectEvent::BranchUpdated {
-                                    branch: bid,
-                                    head: rec.hash.clone(),
-                                    status: None,
-                                },
-                            ));
-                        }
-                        commit_events.push((
-                            x100_core::party::Actor::Agent(*commit_agent),
-                            ProjectEvent::CommitRecorded(rec),
-                        ));
+                    Ok(rec) => {
+                        commit_events.extend(rec.map(branches::recorded).unwrap_or_default())
                     }
-                    Ok(None) => {}
                     Err(e) => return fail(head, e),
                 }
             } else if !w.read(|s| s.is_lead(*commit_agent))

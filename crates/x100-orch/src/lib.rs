@@ -95,6 +95,23 @@ use ctx::ProjectCtx;
 use store::blocking;
 use x100_vault::Redactor;
 
+fn with_processes(s: &ProjectState) -> Vec<AgentId> {
+    s.agents()
+        .filter(|a| !a.processes.is_empty())
+        .map(|a| a.id)
+        .collect()
+}
+
+async fn told_of_stopped_processes(ctx: &Arc<ProjectCtx>, had: Vec<AgentId>) {
+    let ctx = Arc::clone(ctx);
+    let told =
+        blocking(move || ctx.commit(|s, clock| (recover::told_of_the_restart(s, clock, had), ())))
+            .await;
+    if let Err(e) = told {
+        eprintln!("x100: word that a restart stopped processes is not in the log: {e}");
+    }
+}
+
 pub(crate) async fn processes_ended(
     ctx: &Arc<ProjectCtx>,
     ended: Vec<(AgentId, Vec<x100_core::process::ProcessName>)>,
@@ -1118,8 +1135,11 @@ impl Orchestrator {
             }
             let _ = p.task.await;
             self.end_remote_runs(p.ctx.id, "x100 stopped").await;
+            let ctx = Arc::clone(&p.ctx);
+            let had = blocking(move || ctx.store.log.with_state(with_processes)).await;
             let ended = self.shared.sandboxes.destroy_project(p.ctx.id).await;
             processes_ended(&p.ctx, ended).await;
+            told_of_stopped_processes(&p.ctx, had).await;
         }
         self.shared.sandboxes.remove_builds();
     }

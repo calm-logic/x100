@@ -9,7 +9,7 @@ use x100_core::id::{AgentId, InboxItemId, JobId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
 use x100_core::party::Party;
-use x100_core::run::{Failure, LeaseEvent, LeaseState};
+use x100_core::run::{Failure, LeaseEvent, LeaseState, RunPurpose};
 use x100_core::task::{Outcome, Report, TaskEvent, TaskFailure, TaskState};
 use x100_core::thread::ItemBody;
 use x100_core::time::{Clock, Timestamp};
@@ -103,6 +103,10 @@ steps = [{ text = "Working." }, { crash = 4 }]
 when = { input_contains = "crash-unaccepted" }
 repeat = true
 steps = [{ crash = 5 }]
+
+[[turn]]
+when = { input_contains = "save-then-stop" }
+steps = [{ write = "saved.txt", content = "Half done.\n" }, { text = "Still thinking." }]
 
 [[turn]]
 when = { input_contains = "never-finish" }
@@ -539,6 +543,70 @@ async fn a_task_never_reported_nor_waited_on_is_nudged_then_reported_failed() {
     assert_eq!(turns, 3);
     assert!(reached_delegator(&w, task));
     assert!(matches!(s.task(brief).unwrap().state, TaskState::Done(..)));
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_task_given_up_for_its_agent_has_its_saved_work_on_its_branch_before_the_review() {
+    let (w, _brief) = delegate("save-then-stop").await;
+    w.settle().await;
+    let s = w.state();
+    let (worker, task) = worker_task(&s);
+    assert_eq!(
+        report(&s, task).outcome,
+        Outcome::Failed(TaskFailure::NoProgress { turns: 3 })
+    );
+    let log = w.log();
+    let at = |found: &dyn Fn(&ProjectEvent) -> bool| log.iter().position(|e| found(&e.event));
+    let committed = at(&|e| {
+        matches!(e, ProjectEvent::CommitRecorded(r) if r.worker == worker && r.task == Some(task))
+    })
+    .expect("the worker's saved work is committed");
+    let failed = at(&|e| {
+        matches!(e, ProjectEvent::Task { task: t, event: TaskEvent::Reported(_) } if *t == task)
+    })
+    .unwrap();
+    let review = at(&|e| {
+        matches!(e, ProjectEvent::RunOpened(r) if r.purpose == RunPurpose::Review && r.task == Some(task))
+    })
+    .expect("the failed report is reviewed");
+    assert!(
+        committed < failed && failed < review,
+        "{committed} {failed} {review}"
+    );
+    let ProjectEvent::CommitRecorded(record) = &log[committed].event else {
+        unreachable!()
+    };
+    let shown = std::process::Command::new("git")
+        .args(["show", &format!("{}:saved.txt", record.hash.0)])
+        .current_dir(w.project_dir())
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&shown.stdout), "Half done.\n");
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_report_its_review_accepts_lands_under_the_tasks_title_not_the_failure() {
+    let (w, _brief) = delegate("save-then-stop").await;
+    w.settle().await;
+    let s = w.state();
+    let (_, task) = worker_task(&s);
+    assert!(matches!(s.task(task).unwrap().state, TaskState::Done(..)));
+    let code = x100_core::task_search::number_of(&s, task)
+        .map(x100_core::task::task_code)
+        .expect("a numbered task");
+    let landed = std::process::Command::new("git")
+        .args(["log", "-1", "--format=%B", "main"])
+        .current_dir(w.project_dir())
+        .output()
+        .unwrap();
+    let message = String::from_utf8_lossy(&landed.stdout);
+    assert!(
+        message.starts_with(&format!("{code}: save-then-stop\n\nCloses {code}\n")),
+        "{message}"
+    );
+    assert!(!message.contains("stopped 3 times"), "{message}");
     w.finish().await;
 }
 

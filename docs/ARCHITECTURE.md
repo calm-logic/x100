@@ -1296,6 +1296,15 @@ commit, and if the log refuses that commit the project's loop stops:
 - An accepted lease that was Running or Handing off is marked Failed, any other is Stopped, and every Working
   agent whose task is open is taken over as above, by its run's next lease. The takeover checkpoints the worktree
   unless it is unchanged since the run's last checkpoint (`RunRecord::checkpoint`).
+- Nothing the old daemon started is still running: the connection, a command it ran in the background, a check,
+  and the processes from `start_process`. An agent whose lease the restart ended is told so when it next starts:
+  the takeover or wake text of its next lease (`pack::why`) says every process it had started stopped and none
+  will report back. A lease that was Running, which a Claude Code turn still is while a background command runs,
+  gives back what it held, so its agent is woken by that. An agent whose `start_process` processes a graceful
+  shutdown or the next start's recovery ended is also given a `TurnFailed` item with `Failure::DaemonRestarted`
+  and nothing to redo (`recover::told_of_the_restart`), which wakes it and ends its wait in the same commit, and
+  none while one is still waiting in its inbox. An agent with nothing running sleeps through the restart. No
+  stored shape is new.
 
 A graceful shutdown ends its leases by the same rule. Rewinding applies only across a restart: a start that
 fails while the daemon runs, accepted or not, counts toward the three failures below. The dispatch model
@@ -1774,6 +1783,35 @@ reported nor waited on is followed by another, which asks the agent to carry on,
 number of such turns in a row, the task is reported failed, carrying a clipped snippet of the agent's last
 non-empty output so its delegator can see why it stalled (such as a missing host tool or sandbox error). A turn that opened a wait has waited, even if what
 it waited for came before the turn ended and closed the wait (2026-11-18).
+
+**proposed (2026-12-17)** A turn the harness ends while work it runs in the background goes on is no turn without
+progress: the turn has not ended. Claude Code's `Stop` hook lists that work in `background_tasks`, each with its
+`type` (`shell` for a Bash call with `run_in_background`, `monitor` for `Monitor`) and its `status`. While a shell
+or a monitor that ends is `running`, the connection does not end the turn: it waits for Claude Code to start a turn
+of its own when the work ends or a monitor speaks or times out, and ends the daemon's turn at the first `Stop` with
+none running. A monitor ends when its own call's response said `persistent: false`, matched by its `taskId`. A
+persistent monitor, or one the session's calls did not start, runs until the session ends, so it holds no turn. Meanwhile the idle
+state on the terminal ends nothing, an interrupt ends the turn at once, and the connection stalls only after the
+time a running tool has (`StallPolicy::while_tool_runs`). Why: on T-001 a worker ran its crate's tests in the
+background and ended its turn to wait for them, and each such end was counted as stopping, twice within two
+minutes, so the task was reported failed while the tests still compiled. Codex has no equivalent: its app-server
+starts a turn only on `turn/start` and reports no background work at `turn/completed` (0.177.4's schema). Tested by
+`x100-harness`'s `claude_in_a_terminal_waiting_on_a_background_command_ends_the_turn_after_it` (the installed Claude
+Code against the fake provider), `claude_in_a_terminal_waiting_on_a_monitor_ends_the_turn_after_its_timeout`,
+`a_stop_with_work_running_in_the_background_waits_for_the_stop_after_it`,
+`a_stop_with_only_a_monitor_that_runs_until_the_session_ends_ends_the_turn` and
+`a_turn_waiting_on_work_in_the_background_has_the_time_a_running_tool_has`.
+
+**proposed (2026-12-17)** When the daemon reports a task failed for its agent after the turns without progress, it
+first commits the agent's working directory to the task's branch, as the agent's own `report` does
+(`connection::end::save_work`, the same `CommitRecorded` and `BranchUpdated`), so the Review run that the report
+opens reads the work. Why: on T-001 the review of such a report saw a branch equal to main and sent it back as "no
+implementation", while the work was only in a checkpoint. Tested by `x100-orch --test failures`'s
+`a_task_given_up_for_its_agent_has_its_saved_work_on_its_branch_before_the_review`.
+When the review accepts such a report, the commit that lands it on main carries the task's title and no summary: a
+landing message quotes a report's summary only when the report says the work is completed, so a failure the review
+overruled never becomes the body of a commit on main (`merging::landing_message`; T-001's 521c276cb quoted "Its agent
+stopped 3 times in a row"; `a_failed_report_its_review_accepts_lands_under_the_tasks_title_not_the_failure`).
 
 **decided (owner, 2026-11-28)** A wait on something that has already happened is over at once, its answer saying
 what happened. **proposed** As built: a wait on a merge that ended before the call (R7, round 4), on the report of
@@ -3344,7 +3382,13 @@ stages with `git add -A -- . ':(exclude,glob)<pattern>'…` for each pattern of 
 `node_modules`, `bower_components`, `target`, `.venv`, `venv`, `__pycache__`, `*.pyc`, `.pytest_cache`,
 `.mypy_cache`, `.ruff_cache`, `.tox`, `dist`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo`, `.parcel-cache`,
 `.gradle`, `coverage`, `playwright-report` and `test-results` at any depth, and `build` at the top only, since a
-folder of that name further down is as often source (a Rust module, a Gradle convention). A pathspec of the
+folder of that name further down is as often source (a Rust module, a Gradle convention). The runtime files Claude
+Code writes in a working directory are left out too, at any depth: in `.claude`, `scheduled_tasks.lock`,
+`scheduled_tasks.json`, `agent-registry.json`, `first-run`, and the folders `worktrees`, `checkpoints`, `mailbox`
+and `routines/.state`. That is the list Claude Code 2.1.347 itself writes under `# claude-code-runtime`. The rest of
+`.claude`, such as `settings.json`, skills and routines, is the project's and is committed (2026-12-17, after
+`.claude/scheduled_tasks.lock` reached a worker's commit on T-001; `x100-store --test git`'s
+`the_daemons_commit_leaves_out_claude_codes_runtime_files`). A pathspec of the
 daemon's own command, not an exclude file: `.git/info/exclude` and `core.excludesFile` would change the agent's
 own `git add` too, which stays as it was, and the private store's configuration is the agent's own. A file
 already tracked under one of them keeps what was committed of it until an agent commits a change itself. Why: on

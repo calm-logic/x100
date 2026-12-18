@@ -569,7 +569,9 @@ pub(crate) fn landing_message(state: &ProjectState, plan: &MergePlan) -> String 
     let code = x100_core::task_search::number_of(state, task)
         .map_or_else(|| task.to_string(), x100_core::task::task_code);
     let summary = match &rec.state {
-        x100_core::task::TaskState::InReview(_, r, _) | x100_core::task::TaskState::Done(_, r) => {
+        x100_core::task::TaskState::InReview(_, r, _) | x100_core::task::TaskState::Done(_, r)
+            if r.outcome == x100_core::task::Outcome::Completed =>
+        {
             r.summary.trim()
         }
         _ => "",

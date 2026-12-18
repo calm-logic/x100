@@ -304,9 +304,16 @@ impl Actor_ {
                     .collect()
             });
             close.checkpoint = end::checkpoint(&ctx, agent, (lease.run, task));
+            let saved = if ctx.store.log.with_state(|s| turns::gives_up(s, &close)) {
+                end::save_work(&ctx, agent, lease)
+            } else {
+                Vec::new()
+            };
             ctx.commit_with_items(|s, clock| {
                 let (told, notes) = turns::steers_unread(s, clock, lease);
-                let (mut events, after) = turns::close(&shared, s, clock, close);
+                let (closed, after) = turns::close(&shared, s, clock, close);
+                let mut events = saved;
+                events.extend(closed);
                 events.extend(told);
                 let items = ended_item.into_iter().chain(notes).collect();
                 (events, items, after)

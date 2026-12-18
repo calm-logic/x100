@@ -6,12 +6,13 @@ use x100_core::fold::ProjectState;
 use x100_core::git::CommitId;
 use x100_core::id::{AgentId, BranchId, CodebaseId, InboxItemId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
-use x100_core::party::Party;
+use x100_core::party::{Actor, Party};
 use x100_core::task::TaskState;
 use x100_core::time::Clock;
 use x100_store::Git;
 use x100_store::git::{ChangeKind, Landed, MergeOutcome, Prepared};
 
+use crate::ctx::Events;
 use crate::ids::new_id;
 
 pub(crate) fn branch(agent: AgentId) -> String {
@@ -114,6 +115,20 @@ pub(crate) fn commit_run(
         message,
         at: clock.now(),
     }))
+}
+
+pub(crate) fn recorded(rec: CommitRecord) -> Events {
+    let updated = rec.branch.map(|branch| {
+        let head = rec.hash.clone();
+        let event = ProjectEvent::BranchUpdated {
+            branch,
+            head,
+            status: None,
+        };
+        (Actor::Daemon, event)
+    });
+    let committed = (Actor::Agent(rec.worker), ProjectEvent::CommitRecorded(rec));
+    updated.into_iter().chain([committed]).collect()
 }
 
 pub(crate) fn ready_run(

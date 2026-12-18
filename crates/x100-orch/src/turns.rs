@@ -196,8 +196,41 @@ fn carries_on(
     waited: bool,
     limit: u32,
 ) -> bool {
-    unfinished(state, agent, lease, waited)
-        .is_some_and(|task| nudged(state, agent, given, task) + 1 < limit)
+    matches!(
+        stopped(state, agent, lease, given, waited, limit),
+        Some(Stopped::Nudged { .. })
+    )
+}
+
+enum Stopped {
+    Nudged { task: TaskId, turns: u32 },
+    GivenUp { task: TaskId, turns: u32 },
+}
+
+fn stopped(
+    state: &ProjectState,
+    agent: AgentId,
+    lease: Lease,
+    given: &[InboxItemId],
+    waited: bool,
+    limit: u32,
+) -> Option<Stopped> {
+    let task = unfinished(state, agent, lease, waited)?;
+    let turns = nudged(state, agent, given, task) + 1;
+    if turns < limit {
+        return Some(Stopped::Nudged { task, turns });
+    }
+    reviewing(state, lease)
+        .is_none()
+        .then_some(Stopped::GivenUp { task, turns })
+}
+
+pub(crate) fn gives_up(state: &ProjectState, c: &Close) -> bool {
+    let waited = waits_opened(state, c.lease) > c.waits_before;
+    matches!(
+        stopped(state, c.agent, c.lease, &c.given, waited, c.limit),
+        Some(Stopped::GivenUp { .. })
+    )
 }
 
 fn reviewing(state: &ProjectState, lease: Lease) -> Option<TaskId> {
@@ -329,14 +362,11 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
     ));
     if let Some(a) = state.agent(e.agent) {
         let mut closed: Option<TaskId> = None;
-        let stalled = unfinished(state, e.agent, e.lease, e.waited)
-            .map(|task| (task, nudged(state, e.agent, &e.given, task) + 1));
-        match stalled {
-            Some((task, turns)) if turns < e.limit => {
+        match stopped(state, e.agent, e.lease, &e.given, e.waited, e.limit) {
+            Some(Stopped::Nudged { task, turns }) => {
                 out.push(deliver(clock, e.agent, InboxItem::Nudge { task, turns }));
             }
-            Some(_) if reviewing(state, e.lease).is_some() => {}
-            Some((task, turns)) => {
+            Some(Stopped::GivenUp { task, turns }) => {
                 let mut summary = format!(
                     "Its agent stopped {turns} times in a row with the task neither reported nor waited on."
                 );

@@ -271,6 +271,16 @@ second turn that kept context, compacted on `/compact`, and stopped with nothing
 - **Turn end.** The `Stop` hook, with the last message. `StopFailure` on an error, with a category
   (`rate_limit`, `authentication_failed`, `server_error`). An interrupt fires neither. Hooks can be of type
   `http`, so the daemon is the hook.
+- **Background work.** Seen on 2.1.347 against the fake provider: a Bash call with `run_in_background` answers at
+  once with `tool_response.backgroundTaskId` and `backgroundOutputPath`, and `Monitor` with `taskId`, `timeoutMs` and
+  `persistent`. The `Stop` hook lists what still runs in `background_tasks`, each with `id`, `type` (`shell`,
+  `monitor`), `command`, `description` and `status` (`running`), and nothing that says whether a monitor is
+  persistent. A monitor's `id` is the `taskId` of its call. A persistent monitor (`persistent: true`, `timeoutMs`
+  0) runs until the session ends; 2.1.347 against the fake provider dropped `persistent` from the input and gave
+  the default `timeout_ms` of 300000. When the work ends, or a monitor prints a line or times out, Claude Code
+  starts a turn of its own on a `<task-notification>`, with a `Stop` hook of its own. So x100 ends its turn only at
+  a `Stop` with no running shell and no running monitor whose call said `persistent: false`. Codex 0.177.4's
+  app-server has no equivalent.
 - **State on the terminal.** Claude asks `OSC 7501 ?`, and once the terminal answers it reports
   `state=idle|working|done|blocked|error` with a kind. This covers the interrupt and serves as a watchdog.
 - **Usage.** On `Stop`, the rows added to the session file named in the hook carry each request's tokens. The

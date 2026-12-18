@@ -7,6 +7,7 @@ use x100_core::id::{AgentId, CommentId, FileId, InboxItemId, RunId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::message::{ChatTarget, Route};
 use x100_core::party::Party;
+use x100_core::run::Failure;
 use x100_core::stuck::StuckWork;
 use x100_core::task::{Outcome, ReviewState, TaskFailure, TaskState, Verdict};
 use x100_core::time::Timestamp;
@@ -589,11 +590,7 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
             failure,
             redoing,
         } => {
-            let mut text = format!(
-                "You were cut off before you finished: {}.\nFailure: {}",
-                super::why::failure(failure),
-                super::why::kind(failure)
-            );
+            let mut text = cut_off(failure);
             if let Some(task) = task {
                 text.push_str(&format!("\nTask: {task}"));
             }
@@ -648,6 +645,21 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
             output,
         } => after_merge_text(commit, outcome, output),
     }
+}
+
+fn cut_off(failure: &Failure) -> String {
+    let kind = super::why::kind(failure);
+    if *failure == Failure::DaemonRestarted {
+        return format!(
+            "x100 restarted, or moved onto a new build, and that ended your connection.\n\
+             Failure: {kind}\n{}",
+            super::why::STOPPED_WITH_IT
+        );
+    }
+    format!(
+        "You were cut off before you finished: {}.\nFailure: {kind}",
+        super::why::failure(failure)
+    )
 }
 
 fn after_merge_text(commit: &CommitId, outcome: &AfterMergeOutcome, output: &str) -> String {

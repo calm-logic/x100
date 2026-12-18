@@ -406,7 +406,8 @@ async fn stopping_claude_in_a_terminal_leaves_nothing_running() {
     let mut w = s.start(s.spec(5)).await;
     let pgid = w.handle.info().pid;
     w.handle.turn("Start a background job.").await.unwrap();
-    w.until_end().await;
+    w.until(|o| matches!(unplaced(o), ConnectionOutput::ToolResult { .. }))
+        .await;
     eventually("the command to start", || read_pid(&pid_file).is_some()).await;
     let sleeper = read_pid(&pid_file).unwrap();
     assert!(process_alive(sleeper));
@@ -779,4 +780,85 @@ fn placed(o: &ConnectionOutput) -> Option<(Option<String>, &ConnectionOutput)> {
         ConnectionOutput::Placed { parent, output, .. } => Some((parent.clone(), output)),
         _ => None,
     }
+}
+
+#[tokio::test]
+async fn claude_in_a_terminal_waiting_on_a_background_command_ends_the_turn_after_it() {
+    let Some(s) = setup().await else { return };
+    s.provider.reply(Reply::Tool {
+        name: "Bash".into(),
+        input: json!({
+            "command": "sleep 3; echo finished",
+            "description": "wait",
+            "run_in_background": true,
+        }),
+    });
+    s.provider
+        .reply(Reply::Text("I wait for the command.".into()));
+    s.provider
+        .reply(Reply::Text("The command finished.".into()));
+    let mut w = s.start(s.spec(10)).await;
+    w.handle
+        .turn("Run a command in the background.")
+        .await
+        .unwrap();
+    let seen = w.until_end().await;
+    let texts: Vec<_> = seen
+        .iter()
+        .filter_map(|o| match unplaced(o) {
+            ConnectionOutput::Text(t) => Some(t.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        texts,
+        ["I wait for the command.", "The command finished."],
+        "{seen:#?}"
+    );
+    assert_eq!(
+        seen.last(),
+        Some(&ConnectionOutput::TurnEnded(TurnEnd::Completed))
+    );
+    let woken = s.provider.requests().last().unwrap().body.to_string();
+    assert!(woken.contains("task-notification"), "{woken}");
+    assert_eq!(s.provider.unused(), 0);
+    w.handle.stop().await;
+    s.assert_nothing_left_the_machine();
+}
+
+#[tokio::test]
+async fn claude_in_a_terminal_waiting_on_a_monitor_ends_the_turn_after_its_timeout() {
+    let Some(s) = setup().await else { return };
+    s.provider.reply(Reply::Tool {
+        name: "Monitor".into(),
+        input: json!({
+            "command": "sleep 60",
+            "description": "watch",
+            "timeout_ms": 3000,
+        }),
+    });
+    s.provider.reply(Reply::Text("I watch the command.".into()));
+    s.provider.reply(Reply::Text("The watch ended.".into()));
+    let mut w = s.start(s.spec(11)).await;
+    w.handle.turn("Watch a command.").await.unwrap();
+    let seen = w.until_end().await;
+    let texts: Vec<_> = seen
+        .iter()
+        .filter_map(|o| match unplaced(o) {
+            ConnectionOutput::Text(t) => Some(t.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        texts,
+        ["I watch the command.", "The watch ended."],
+        "{seen:#?}"
+    );
+    assert_eq!(
+        seen.last(),
+        Some(&ConnectionOutput::TurnEnded(TurnEnd::Completed))
+    );
+    assert_eq!(s.provider.unused(), 0);
+    w.handle.stop().await;
+    s.assert_nothing_left_the_machine();
 }

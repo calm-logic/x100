@@ -312,7 +312,7 @@ impl Supervisor {
         if !owes_output {
             return None;
         }
-        let limit = if self.tools.is_empty() {
+        let limit = if self.tools.is_empty() && !self.protocol.waits_in_background() {
             self.launch.stall.silent
         } else {
             self.launch.stall.while_tool_runs

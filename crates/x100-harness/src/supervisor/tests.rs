@@ -16,6 +16,7 @@ use crate::wire::{Incoming, Wire};
 #[derive(Default)]
 struct Echo {
     holds: bool,
+    background: bool,
 }
 
 impl Protocol for Echo {
@@ -29,6 +30,7 @@ impl Protocol for Echo {
 
     fn line(&mut self, line: &str, fx: &mut Effects) {
         self.holds = line == "a call";
+        self.background = line == "in the background";
         fx.emit(ConnectionOutput::Text(line.to_owned()));
     }
 
@@ -40,24 +42,36 @@ impl Protocol for Echo {
         !self.holds
     }
 
+    fn waits_in_background(&self) -> bool {
+        self.background
+    }
+
     fn closing(&mut self, fx: &mut Effects) {
         fx.emit(ConnectionOutput::Text("closing".into()));
     }
 }
 
 async fn echo() -> (ConnectionHandle, mpsc::UnboundedSender<Incoming>) {
+    let minute = Duration::from_secs(60);
+    let stall = StallPolicy {
+        silent: minute,
+        while_tool_runs: minute,
+        check_every: minute,
+    };
+    echo_with(stall, Arc::new(FakeClock::new(Timestamp::from_millis(1)))).await
+}
+
+async fn echo_with(
+    stall: StallPolicy,
+    clock: Arc<FakeClock>,
+) -> (ConnectionHandle, mpsc::UnboundedSender<Incoming>) {
     let wire = Wire::new();
     let lines = wire.tx.clone();
-    let minute = Duration::from_secs(60);
     let launched = Launch {
         support: Support::default(),
-        stall: StallPolicy {
-            silent: minute,
-            while_tool_runs: minute,
-            check_every: minute,
-        },
+        stall,
         permissions: Permissions::AllowAll,
-        clock: Arc::new(FakeClock::new(Timestamp::from_millis(1))),
+        clock,
         daemon_call: None,
         cleanup: None,
     };
@@ -120,4 +134,30 @@ async fn a_connection_settles_once_every_call_it_holds_back_is_shown() {
     lines.send(Incoming::Line("its error".into())).unwrap();
     settled.await;
     assert_eq!(read(&mut handle), [text("a call"), text("its error")]);
+}
+
+#[tokio::test]
+async fn a_turn_waiting_on_work_in_the_background_has_the_time_a_running_tool_has() {
+    let minute = Duration::from_secs(60);
+    let stall = StallPolicy {
+        silent: minute,
+        while_tool_runs: 30 * minute,
+        check_every: Duration::from_millis(10),
+    };
+    let clock = Arc::new(FakeClock::new(Timestamp::from_millis(1)));
+    let (mut handle, lines) = echo_with(stall, Arc::clone(&clock)).await;
+    handle.turn("go").await.unwrap();
+    lines
+        .send(Incoming::Line("in the background".into()))
+        .unwrap();
+    assert_eq!(handle.next().await, Some(text("in the background")));
+    clock.advance(2 * minute);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    clock.advance(30 * minute);
+    assert_eq!(handle.next().await, Some(text("closing")));
+    let out = handle.next().await;
+    let Some(ConnectionOutput::Failed(Failure::Stalled { silent_for })) = out else {
+        panic!("the turn stalls once the longer limit passes: {out:?}");
+    };
+    assert_eq!(silent_for, 32 * minute);
 }

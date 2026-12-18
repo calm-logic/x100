@@ -418,6 +418,14 @@ pub(crate) const LEFT_OUT: &[&str] = &[
     "**/playwright-report/**",
     "**/test-results/**",
     "build/**",
+    "**/.claude/scheduled_tasks.lock",
+    "**/.claude/scheduled_tasks.json",
+    "**/.claude/agent-registry.json",
+    "**/.claude/first-run",
+    "**/.claude/worktrees/**",
+    "**/.claude/checkpoints/**",
+    "**/.claude/mailbox/**",
+    "**/.claude/routines/.state/**",
 ];
 
 fn add_all(dir: &Path, env: &[(&str, &OsStr)]) -> Result<()> {
