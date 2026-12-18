@@ -563,3 +563,57 @@ async fn what_a_run_prints_is_cut_of_credential_values() {
     assert!(kept.contains(&reference.to_string()), "{kept}");
     w.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn with_a_release_pipeline_the_after_merge_run_is_still_cut_of_credential_values() {
+    use x100_core::pipeline::{Stage, StageEnvironment};
+
+    let secret = x100_vault::SecretValue::from("tok_live_0123456789abcdef");
+    let reference = CredentialRef::from_u128(7);
+    let redactor = x100_vault::Redactor::for_values(&[(reference, &secret)]);
+    let w = world_with(LEAD, redactor).await;
+    let ship = Stage {
+        name: "ship".into(),
+        command: "echo staging".into(),
+        environment: StageEnvironment::Staging,
+        needs_yes: true,
+    };
+    w.store
+        .log
+        .append(
+            Actor::Builder,
+            ProjectEvent::SettingChanged(SettingChange::Pipeline(vec![ship.clone()])),
+        )
+        .expect("the builder's pipeline is taken");
+    set(
+        &w,
+        Some(on_host(
+            "echo before; echo \"key tok_live_0123456789abcdef here\" >&2; echo after".into(),
+        )),
+    );
+    w.orch.run_after_merge(w.project).await.expect("it runs");
+    ended(&w, 1).await;
+    let (_, outcome, output) = ends(&w).remove(0);
+    assert_eq!(outcome, AfterMergeOutcome::Passed);
+    assert!(!output.contains("tok_live"), "{output}");
+    assert!(output.contains(&reference.to_string()), "{output}");
+    let runs: Vec<_> = std::fs::read_dir(w.store.dir.join("after-merge"))
+        .expect("the runs' directory")
+        .flatten()
+        .collect();
+    assert_eq!(runs.len(), 1);
+    let kept = std::fs::read_to_string(runs[0].path().join("output.log")).unwrap();
+    assert!(!kept.contains("tok_live"), "{kept}");
+    assert!(kept.contains(&reference.to_string()), "{kept}");
+    let stages = w
+        .store
+        .log
+        .with_state(|s| s.project().unwrap().settings.stages());
+    assert_eq!(
+        stages.len(),
+        2,
+        "the after-merge command is read first, then the pipeline"
+    );
+    assert_eq!(stages[1], ship);
+    w.finish().await;
+}
