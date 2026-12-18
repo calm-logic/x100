@@ -1096,6 +1096,13 @@ unknown outcome and the builder checks what happened upstream before another wri
   another limit. Each start and end is a line in the Log; one that does not pass waits for the builder, with
   the end of what it printed and Run it again, until one passes. The command is given `X100_COMMIT`, the main it
   runs for. Architecture: [After a merge into main](ARCHITECTURE.md#after-a-merge-into-main).
+- **proposed (2026-12-18, T-017)** The release pipeline: an ordered list of stages, each with a name, a command,
+  the environment it runs in by purpose (development, staging or production) and whether it needs the builder's yes.
+  Only the builder sets it, through the builder's MCP `change_setting` as `{"pipeline": [...]}`; an empty list clears
+  it. Stage names are unique and `after-merge` is kept for the after-merge command. A project with an after-merge
+  command reads it as its first stage, named after-merge, and nothing changes for it; a project without one has no
+  stages until the builder sets some. The builder's `settings` shows the stages in order. Running the stages is not
+  built yet: today a stage is only kept and shown. Architecture: [Release pipeline](ARCHITECTURE.md#release-pipeline).
 - **v1 (owner, 2026-11-17, R12)** The project's sandboxes: host paths every sandbox of the project shows
   read-only, such as a toolchain and its package cache, the variables every command there is given, such as
   where that toolchain is, and how much disk each agent's build may take. Only the builder sets them.

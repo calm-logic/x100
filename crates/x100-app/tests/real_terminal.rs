@@ -155,6 +155,7 @@ fn the_leads_view_shows_its_terminal_connections_screen_as_recorded() {
             max_delegation_depth: x100_core::project::MAX_DELEGATION_DEPTH,
             max_open_children: x100_core::project::MAX_OPEN_CHILDREN,
             after_merge: None,
+            pipeline: Vec::new(),
             reflection: Default::default(),
             allowed: Default::default(),
         };

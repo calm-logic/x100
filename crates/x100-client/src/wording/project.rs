@@ -62,6 +62,9 @@ pub(super) fn setting(n: &Names, change: &SettingChange) -> String {
             words::after_merge(a)
         ),
         SettingChange::AfterMerge(None) => "Cleared the after-merge command".into(),
+        SettingChange::Pipeline(stages) => {
+            format!("Set the release pipeline to {} stages", stages.len())
+        }
         SettingChange::Sandbox(setup) => sandbox_setup(setup),
         SettingChange::Specs(true) => "Turned specs on".into(),
         SettingChange::Specs(false) => {

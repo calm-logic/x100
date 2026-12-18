@@ -49,6 +49,7 @@ fn scene(reflection: ReflectionSettings) -> Scene {
                 max_delegation_depth: x100_core::project::MAX_DELEGATION_DEPTH,
                 max_open_children: x100_core::project::MAX_OPEN_CHILDREN,
                 after_merge: None,
+                pipeline: Vec::new(),
                 reflection,
                 allowed: Default::default(),
                 effort: EffortRange::FULL,

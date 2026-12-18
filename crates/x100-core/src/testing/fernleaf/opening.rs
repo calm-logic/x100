@@ -56,6 +56,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         max_delegation_depth: crate::project::MAX_DELEGATION_DEPTH,
         max_open_children: crate::project::MAX_OPEN_CHILDREN,
         after_merge: None,
+        pipeline: Vec::new(),
         reflection: Default::default(),
         allowed: [CLAUDE, CODEX].into(),
         effort: EffortRange::FULL,

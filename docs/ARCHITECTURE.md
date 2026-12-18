@@ -2655,6 +2655,26 @@ daemon again.
   and the terminal's Settings tab show the command and its last run, read-only in the app and the terminal for
   now; `x100 after-merge` shows, sets, clears and runs it.
 
+## Release pipeline
+
+**proposed (2026-12-18, T-017)** The project's release pipeline is an ordered list of stages, each a `Stage` of
+name, command, `StageEnvironment` (`development`, `staging` or `production`, by purpose) and `needs_yes`. It is
+`Settings::pipeline`, with a serde default and skipped when empty, so every stored settings value and each
+`SettingChanged` event written before it reads as an empty pipeline. Only the builder sets it: `SettingChange::Pipeline`
+goes through `projects.change_setting` (MCP `change_setting`, `{"pipeline": [...]}`), which checks it with
+`pipeline::check_pipeline` before it is taken: a non-empty name and command, no NUL character, names unique, and
+`after-merge` reserved. Refusals are `rejected` with the reason. The fold replaces the list whole; an empty list
+clears it.
+
+`Settings::stages()` is the one reading of it: the after-merge command, when set, comes first as a stage named
+`after-merge`, in the development environment, with `needs_yes` equal to its `on_host`, then the pipeline's stages
+in order. The after-merge command keeps its own setting, its own events and its own runs, so a project with only
+that command behaves as before. A stage names its environment by purpose, not by id, so a stage whose purpose has
+no environment yet is kept as it is; nothing resolves the purpose until a stage runs. No stage runs yet. When one
+does, its output will be cut of every credential value the vault knows, as the after-merge output is.
+Stored shapes: `SettingChanged(Pipeline)` is a new stored shape with its fixture in `scripts/save-stored-log.sh`
+(scenario `pipeline`); the 0.1.0 log and every `AfterMerge` event and record are read as before.
+
 ## What needs the builder, pause and stop
 
 **decided (owner, 2026-11-17)** One view, across projects, lists what waits for the builder: held actions,

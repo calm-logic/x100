@@ -22,6 +22,7 @@ pub fn settings(daemon: &DaemonState, scripted: bool) -> Settings {
         max_delegation_depth: x100_core::project::MAX_DELEGATION_DEPTH,
         max_open_children: x100_core::project::MAX_OPEN_CHILDREN,
         after_merge: None,
+        pipeline: Vec::new(),
         reflection: x100_core::signal::ReflectionSettings::NEW_PROJECT,
         allowed: allowed(daemon, scripted),
     }

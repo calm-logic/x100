@@ -747,6 +747,7 @@ impl ProjectState {
                 }
                 settings.after_merge = command.clone();
             }
+            SettingChange::Pipeline(stages) => settings.pipeline = stages.clone(),
             SettingChange::Specs(on) => settings.specs = *on,
             SettingChange::SpecDir(dir) => settings.spec_dir = dir.clone(),
             SettingChange::MaxDelegationDepth(depth) => settings.max_delegation_depth = *depth,

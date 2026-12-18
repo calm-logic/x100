@@ -375,6 +375,7 @@ impl World {
                 max_open_children: x100_core::project::MAX_OPEN_CHILDREN,
                 effort: EffortRange::FULL,
                 after_merge: None,
+                pipeline: Vec::new(),
                 reflection: setup.reflection,
                 allowed,
             },

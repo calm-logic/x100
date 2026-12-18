@@ -158,6 +158,7 @@ fn project() -> Log {
             max_delegation_depth: x100_core::project::MAX_DELEGATION_DEPTH,
             max_open_children: x100_core::project::MAX_OPEN_CHILDREN,
             after_merge: None,
+            pipeline: Vec::new(),
             allowed: BTreeSet::new(),
             reflection: Default::default(),
             effort: x100_core::effort::EffortRange::FULL,

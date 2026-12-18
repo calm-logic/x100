@@ -88,6 +88,7 @@ impl Run {
             max_delegation_depth: x100_core::project::MAX_DELEGATION_DEPTH,
             max_open_children: x100_core::project::MAX_OPEN_CHILDREN,
             after_merge: None,
+            pipeline: Vec::new(),
             reflection: Default::default(),
             allowed: [harness].into(),
         };
@@ -496,6 +497,7 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
         max_delegation_depth: x100_core::project::MAX_DELEGATION_DEPTH,
         max_open_children: 18,
         after_merge: None,
+        pipeline: Vec::new(),
         reflection: Default::default(),
         allowed: [harness].into(),
     };
@@ -791,6 +793,7 @@ async fn a_reset_that_fell_due_while_the_daemon_was_stopped_fires_when_it_starts
         max_delegation_depth: x100_core::project::MAX_DELEGATION_DEPTH,
         max_open_children: x100_core::project::MAX_OPEN_CHILDREN,
         after_merge: None,
+        pipeline: Vec::new(),
         reflection: Default::default(),
         allowed: [harness].into(),
     };

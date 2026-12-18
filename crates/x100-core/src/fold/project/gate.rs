@@ -194,6 +194,7 @@ mod tests {
                     max_delegation_depth: crate::project::MAX_DELEGATION_DEPTH,
                     max_open_children: crate::project::MAX_OPEN_CHILDREN,
                     after_merge: None,
+                    pipeline: Vec::new(),
                     reflection: Default::default(),
                     allowed: Default::default(),
                     effort: crate::effort::EffortRange::FULL,

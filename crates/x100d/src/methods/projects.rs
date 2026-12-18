@@ -417,6 +417,10 @@ pub async fn change_setting(hub: &Hub, mut p: ChangeProjectSetting) -> Result<Do
                 .check()
                 .map_err(|why| RpcError::new(ErrorCode::Rejected, why))?;
         }
+        SettingChange::Pipeline(stages) => {
+            x100_core::pipeline::check_pipeline(stages)
+                .map_err(|why| RpcError::new(ErrorCode::Rejected, why))?;
+        }
         SettingChange::Sandbox(setup) => {
             let code = store
                 .log
