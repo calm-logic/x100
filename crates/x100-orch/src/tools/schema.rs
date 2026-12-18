@@ -223,7 +223,6 @@ pub(crate) fn schema(tool: Tool) -> Value {
                         "description": "A short, single-line title for the new subject.",
                         "minLength": 1,
                         "maxLength": super::talk::MAX_THREAD_TITLE,
-                        "pattern": r"^[^\u0000-\u001f\u007f-\u009f\u2028\u2029]+$",
                     }),
                 ),
                 (
