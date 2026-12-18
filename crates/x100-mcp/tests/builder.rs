@@ -93,7 +93,7 @@ struct Daemon {
 
 impl Daemon {
     fn start(script: &str) -> Daemon {
-        let dir = tempfile::tempdir().expect("a temporary directory");
+        let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a temporary directory");
         let scripts = dir.path().join("scripts");
         std::fs::create_dir_all(&scripts).expect("the scripts directory");
         std::fs::write(scripts.join("fake.toml"), script).expect("the script is written");

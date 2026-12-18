@@ -86,7 +86,7 @@ impl Daemon {
     }
 
     fn start(script: Option<&str>, env: &[(&str, String)]) -> Daemon {
-        let dir = tempfile::tempdir().expect("a temporary directory");
+        let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a temporary directory");
         let scripts = match script {
             Some(script) => {
                 let scripts = dir.path().join("scripts");
@@ -193,13 +193,6 @@ impl Run {
                 setting: DaemonSetting::RunWithoutSandbox(true),
             }))
             .expect("the setting is taken");
-        }
-        for setting in [
-            DaemonSetting::MemoryFloor(x100_core::capacity::ByteCount(0)),
-            DaemonSetting::DiskFloor(x100_core::capacity::ByteCount(0)),
-        ] {
-            rt.block_on(client.request(SetDaemonSetting { setting }))
-                .expect("the setting is taken");
         }
         Run { rt, daemon, client }
     }

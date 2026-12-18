@@ -80,7 +80,7 @@ impl Daemon {
     }
 
     fn start(scripts: Option<&[(&str, &str)]>, env: &[(&str, String)]) -> Daemon {
-        let dir = tempfile::tempdir().expect("a temporary directory");
+        let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a temporary directory");
         let scripts = match scripts {
             Some(scripts) => {
                 let dir = dir.path().join("scripts");
