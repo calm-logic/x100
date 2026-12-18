@@ -1789,7 +1789,10 @@ progress: the turn has not ended. Claude Code's `Stop` hook lists that work in `
 `type` (`shell` for a Bash call with `run_in_background`, `monitor` for `Monitor`) and its `status`. While a shell
 or a monitor that ends is `running`, the connection does not end the turn: it waits for Claude Code to start a turn
 of its own when the work ends or a monitor speaks or times out, and ends the daemon's turn at the first `Stop` with
-none running. A monitor ends when its own call's response said `persistent: false`, matched by its `taskId`. A
+none running. A pending `ScheduleWakeup` counts the same way: a `Stop` while its `delaySeconds` from the call's
+input has not yet passed, plus a 60 s margin (`WAKE_MARGIN`), holds the turn, and the turn ends at that time if
+nothing else holds it. Claude Code resuming (a `working` state while the turn is held) ends the hold, so a stop after the
+wake has fired ends the turn at once. A monitor ends when its own call's response said `persistent: false`, matched by its `taskId`. A
 persistent monitor, or one the session's calls did not start, runs until the session ends, so it holds no turn. Meanwhile the idle
 state on the terminal ends nothing, an interrupt ends the turn at once, and the connection stalls only after the
 time a running tool has (`StallPolicy::while_tool_runs`). Why: on T-001 a worker ran its crate's tests in the
@@ -1800,7 +1803,10 @@ starts a turn only on `turn/start` and reports no background work at `turn/compl
 Code against the fake provider), `claude_in_a_terminal_waiting_on_a_monitor_ends_the_turn_after_its_timeout`,
 `a_stop_with_work_running_in_the_background_waits_for_the_stop_after_it`,
 `a_stop_with_only_a_monitor_that_runs_until_the_session_ends_ends_the_turn` and
-`a_turn_waiting_on_work_in_the_background_has_the_time_a_running_tool_has`.
+`a_turn_waiting_on_work_in_the_background_has_the_time_a_running_tool_has`, and for a pending wake
+`a_stop_with_a_schedule_wakeup_pending_waits_until_its_time_plus_a_margin`,
+`a_stop_after_a_schedule_wakeup_fired_ends_the_turn_though_its_margin_has_not_passed` and
+`a_stop_past_the_wakeups_time_plus_its_margin_ends_the_turn_as_any_stop_does`.
 
 **proposed (2026-12-17)** When the daemon reports a task failed for its agent after the turns without progress, it
 first commits the agent's working directory to the task's branch, as the agent's own `report` does

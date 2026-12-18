@@ -33,6 +33,7 @@ const ROWS_EVERY: Duration = Duration::from_millis(50);
 const ROWS_TRIES: u32 = 100;
 const CHILD_EVERY: Duration = Duration::from_millis(250);
 const ENTER_AFTER_COMMAND: Duration = Duration::from_millis(500);
+const WAKE_MARGIN: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -47,6 +48,7 @@ enum Waiting {
     Rows { want: String, tries: u32 },
     Calls { tries: u32 },
     Children,
+    Wake { turn: u64 },
 }
 
 pub(crate) struct Setup {
@@ -71,6 +73,8 @@ pub(crate) struct ClaudeTerminal {
     compact_seq: u64,
     interrupting: bool,
     background: bool,
+    work_running: bool,
+    wake_due: Option<Duration>,
     ending_monitors: HashSet<String>,
     waiting: Option<Waiting>,
     transcript: Option<Transcript>,
@@ -96,6 +100,8 @@ impl ClaudeTerminal {
             compact_seq: 0,
             interrupting: false,
             background: false,
+            work_running: false,
+            wake_due: None,
             ending_monitors: HashSet::new(),
             waiting: None,
             transcript: None,
@@ -249,6 +255,8 @@ impl ClaudeTerminal {
         self.report_windows(fx);
         let interrupted = std::mem::take(&mut self.interrupting);
         self.background = false;
+        self.work_running = false;
+        self.wake_due = None;
         self.phase = None;
         self.waiting = None;
         if let Some(context) = self.spent(fx) {
@@ -305,15 +313,26 @@ impl ClaudeTerminal {
     }
 
     fn end_unless_in_background(&mut self, fx: &mut Effects) {
-        if self.background {
-            self.waiting = None;
+        if !self.background {
+            self.end_turn(fx);
             return;
         }
-        self.end_turn(fx);
+        self.waiting = None;
+        if let Some(after) = self.wake_limit().filter(|_| !self.work_running) {
+            self.wait(Waiting::Wake { turn: self.turn }, after, fx);
+        }
+    }
+
+    fn wake_limit(&self) -> Option<Duration> {
+        let until = self.wake_due? + WAKE_MARGIN;
+        let now = self.children.now();
+        (now < until).then(|| until - now)
     }
 
     fn fail(&mut self, failure: Failure, fx: &mut Effects) {
         self.background = false;
+        self.work_running = false;
+        self.wake_due = None;
         self.phase = None;
         self.waiting = None;
         self.spent(fx);
@@ -373,6 +392,13 @@ impl ClaudeTerminal {
             other => other.to_string(),
         }
     }
+}
+
+fn wake_delay(tool: &str, input: &Value) -> Option<Duration> {
+    (tool == "ScheduleWakeup")
+        .then(|| input["delaySeconds"].as_u64())
+        .flatten()
+        .map(Duration::from_secs)
 }
 
 fn ending_monitor<'a>(tool: &str, response: &'a Value) -> Option<&'a str> {
@@ -472,6 +498,9 @@ impl Protocol for ClaudeTerminal {
                     if let Some(task) = ending_monitor(tool, &body["tool_response"]) {
                         self.ending_monitors.insert(task.to_owned());
                     }
+                    if let Some(delay) = wake_delay(tool, &body["tool_input"]) {
+                        self.wake_due = Some(self.children.now() + delay);
+                    }
                     Self::tool_output(&body["tool_response"])
                 };
                 let source = (!call_id.is_empty())
@@ -499,7 +528,8 @@ impl Protocol for ClaudeTerminal {
                 self.held.then(request, fx);
             }
             "Stop" if self.phase == Some(Phase::Turn) => {
-                self.background = self.runs_in_background(body);
+                self.work_running = self.runs_in_background(body);
+                self.background = self.work_running || self.wake_limit().is_some();
                 let want = body["last_assistant_message"]
                     .as_str()
                     .unwrap_or_default()
@@ -589,7 +619,10 @@ impl Protocol for ClaudeTerminal {
             }
             Status::Working => {
                 self.idle = false;
-                self.background = false;
+                if std::mem::take(&mut self.background) {
+                    self.wake_due = None;
+                }
+                self.work_running = false;
             }
             Status::Error | Status::Clear => {}
         }
@@ -608,6 +641,10 @@ impl Protocol for ClaudeTerminal {
                 self.end_when_written(want, tries, fx);
             }
             Some(Waiting::Calls { tries }) => self.wait_for_calls(tries, fx),
+            Some(Waiting::Wake { turn }) if turn == self.turn && self.background => {
+                self.background = self.work_running || self.wake_limit().is_some();
+                self.end_unless_in_background(fx);
+            }
             Some(Waiting::Hook { turn, error }) if turn == self.turn && self.phase.is_some() => {
                 match error {
                     None => {
@@ -688,6 +725,9 @@ impl Protocol for ClaudeTerminal {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
     use super::*;
     use crate::terminal::Size;
 
@@ -903,6 +943,104 @@ mod tests {
             Some(&ConnectionOutput::TurnEnded(TurnEnd::Interrupted))
         );
         assert!(!claude.waits_in_background());
+    }
+
+    fn wake_scheduled(claude: &mut ClaudeTerminal, seconds: u64) {
+        let body = json!({
+            "tool_name": "ScheduleWakeup",
+            "tool_use_id": "toolu_2",
+            "tool_input": { "delaySeconds": seconds, "prompt": "check the build", "reason": "wait" },
+            "tool_response": { "scheduled": true },
+        });
+        hook(claude, "PreToolUse", body.clone());
+        hook(claude, "PostToolUse", body);
+    }
+
+    fn stop_effects(claude: &mut ClaudeTerminal) -> Effects {
+        let mut fx = Effects::default();
+        let body = json!({ "last_assistant_message": "", "background_tasks": [] });
+        let call = HookCall {
+            event: "Stop".into(),
+            body,
+            reply: None,
+        };
+        claude.hook(call, &mut fx);
+        fx
+    }
+
+    fn fake_clock(claude: &mut ClaudeTerminal, start_ms: u64) -> Arc<AtomicU64> {
+        let now = Arc::new(AtomicU64::new(start_ms));
+        let shared = Arc::clone(&now);
+        claude.set_clock(Box::new(move || {
+            Duration::from_millis(shared.load(Ordering::SeqCst))
+        }));
+        now
+    }
+
+    #[test]
+    fn a_stop_with_a_schedule_wakeup_pending_waits_until_its_time_plus_a_margin() {
+        let (mut claude, _dir) = mid_turn("");
+        let now = fake_clock(&mut claude, 1_000);
+        wake_scheduled(&mut claude, 900);
+        let stop = stop_effects(&mut claude);
+        assert!(!ends(&stop.emit), "{:?}", stop.emit);
+        assert!(claude.waits_in_background());
+        assert_eq!(
+            stop.wake_after,
+            Some(Duration::from_secs(900) + WAKE_MARGIN)
+        );
+
+        let until = 901_000 + WAKE_MARGIN.as_millis() as u64;
+        now.store(until - 1, Ordering::SeqCst);
+        let mut early = Effects::default();
+        claude.wake(&mut early);
+        assert!(!ends(&early.emit), "{:?}", early.emit);
+        assert!(claude.waits_in_background());
+        assert_eq!(early.wake_after, Some(Duration::from_millis(1)));
+
+        now.store(until, Ordering::SeqCst);
+        let mut due = Effects::default();
+        claude.wake(&mut due);
+        assert_eq!(
+            due.emit.last(),
+            Some(&ConnectionOutput::TurnEnded(TurnEnd::Completed)),
+            "{:?}",
+            due.emit
+        );
+        assert!(!claude.waits_in_background());
+    }
+
+    #[test]
+    fn a_stop_after_a_schedule_wakeup_fired_ends_the_turn_though_its_margin_has_not_passed() {
+        let (mut claude, _dir) = mid_turn("");
+        fake_clock(&mut claude, 1_000);
+        wake_scheduled(&mut claude, 900);
+        assert!(!ends(&stop_effects(&mut claude).emit));
+        report(&mut claude, Status::Working);
+        assert!(!claude.waits_in_background());
+        let stop = stop_effects(&mut claude);
+        assert_eq!(
+            stop.emit.last(),
+            Some(&ConnectionOutput::TurnEnded(TurnEnd::Completed)),
+            "{:?}",
+            stop.emit
+        );
+    }
+
+    #[test]
+    fn a_stop_past_the_wakeups_time_plus_its_margin_ends_the_turn_as_any_stop_does() {
+        let (mut claude, _dir) = mid_turn("");
+        let now = fake_clock(&mut claude, 1_000);
+        wake_scheduled(&mut claude, 900);
+        assert!(!ends(&stop_effects(&mut claude).emit));
+        now.store(901_000 + WAKE_MARGIN.as_millis() as u64, Ordering::SeqCst);
+        let stop = stop_effects(&mut claude);
+        assert_eq!(
+            stop.emit.last(),
+            Some(&ConnectionOutput::TurnEnded(TurnEnd::Completed)),
+            "{:?}",
+            stop.emit
+        );
     }
 
     const PROMPT_ON_SCREEN: &str =
