@@ -60,6 +60,7 @@ pub(crate) enum FromFake {
     Context {
         used: u64,
     },
+    Background,
     Windows(Vec<WindowSpec>),
     TurnEnded {
         interrupted: bool,

@@ -239,6 +239,7 @@ pub enum Step {
     },
     Usage(UsageSpec),
     Context(u64),
+    Background,
     Windows(Vec<WindowSpec>),
     Sleep(Duration),
     Crash(i32),
@@ -309,6 +310,7 @@ struct RawStep {
     input: Option<Value>,
     usage: Option<UsageSpec>,
     context: Option<u64>,
+    background: Option<bool>,
     windows: Option<Vec<WindowSpec>>,
     sleep_ms: Option<u64>,
     crash: Option<i32>,
@@ -399,6 +401,9 @@ impl TryFrom<RawStep> for Step {
         if let Some(used) = raw.context {
             steps.push(Step::Context(used));
         }
+        if raw.background == Some(true) {
+            steps.push(Step::Background);
+        }
         if let Some(windows) = raw.windows {
             steps.push(Step::Windows(windows));
         }
@@ -433,7 +438,7 @@ fn finish(
     }
     let step = match steps.len() {
         1 => steps.remove(0),
-        0 => return Err("a step needs one action: text, thinking, child, call, write, run, ask, usage, context, windows, sleep_ms, crash, stall or fail".into()),
+        0 => return Err("a step needs one action: text, thinking, child, call, write, run, ask, usage, context, background, windows, sleep_ms, crash, stall or fail".into()),
         _ => return Err("a step has exactly one action".into()),
     };
     match source {

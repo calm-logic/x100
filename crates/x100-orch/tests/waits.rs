@@ -917,3 +917,29 @@ async fn an_agent_whose_turn_left_background_work_running_is_told_once_after_a_r
     woken_and_told(&w, wait).await;
     w.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_whose_lease_failed_with_background_work_recorded_is_not_told_after_a_restart() {
+    let (mut w, _wait) = waiting_on_its_check(false).await;
+    let lease = w
+        .state()
+        .leases()
+        .find(|l| l.run.agent == w.lead && l.state.is_live())
+        .expect("the project lead has a live lease")
+        .lease;
+    for event in [
+        x100_core::run::LeaseEvent::BackgroundWork,
+        x100_core::run::LeaseEvent::Failed(Failure::Stalled {
+            silent_for: std::time::Duration::from_secs(1),
+        }),
+    ] {
+        w.store
+            .log
+            .append(Actor::Daemon, ProjectEvent::Lease { lease, event })
+            .expect("the event is recorded");
+    }
+    w.restart().await;
+    w.settle().await;
+    assert_eq!(restart_notices(&w), 0, "its lease had already failed");
+    w.finish().await;
+}
