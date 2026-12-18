@@ -893,3 +893,27 @@ async fn an_agent_waiting_with_nothing_running_sleeps_through_a_restart() {
     assert!(lead.waits.contains_key(&wait), "it still waits");
     w.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_whose_turn_left_background_work_running_is_told_once_after_a_restart() {
+    let (mut w, wait) = waiting_on_its_check(false).await;
+    let lease = w
+        .state()
+        .leases()
+        .find(|l| l.run.agent == w.lead && l.state.is_live())
+        .expect("the project lead has a live lease")
+        .lease;
+    w.store
+        .log
+        .append(
+            Actor::Daemon,
+            ProjectEvent::Lease {
+                lease,
+                event: x100_core::run::LeaseEvent::BackgroundWork,
+            },
+        )
+        .expect("the background work is recorded");
+    w.restart().await;
+    woken_and_told(&w, wait).await;
+    w.finish().await;
+}

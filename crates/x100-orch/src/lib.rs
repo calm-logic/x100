@@ -99,6 +99,7 @@ fn with_processes(s: &ProjectState) -> Vec<AgentId> {
     s.agents()
         .filter(|a| !a.processes.is_empty())
         .map(|a| a.id)
+        .chain(recover::left_running(s))
         .collect()
 }
 

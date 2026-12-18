@@ -307,6 +307,7 @@ impl ClaudeTerminal {
     fn end_unless_in_background(&mut self, fx: &mut Effects) {
         if self.background {
             self.waiting = None;
+            fx.emit(ConnectionOutput::BackgroundWork);
             return;
         }
         self.end_turn(fx);
@@ -844,6 +845,10 @@ mod tests {
             }
             let out = stop_with(&mut claude, running(kind));
             assert!(!ends(&out), "{kind}: {out:?}");
+            assert!(
+                out.contains(&ConnectionOutput::BackgroundWork),
+                "{kind}: {out:?}"
+            );
             assert!(claude.waits_in_background(), "{kind}");
             let idle = report(&mut claude, Status::Idle);
             assert!(

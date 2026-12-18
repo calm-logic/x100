@@ -119,6 +119,8 @@ pub struct LeaseRecord {
     pub context: Option<ContextFill>,
     pub spent: Spent,
     pub task: Option<TaskId>,
+    #[serde(default)]
+    pub background: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
