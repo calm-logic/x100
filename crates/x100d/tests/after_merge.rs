@@ -277,6 +277,12 @@ async fn a_release_pipeline_is_kept_across_a_restart_with_the_after_merge_comman
     let names: Vec<_> = settings.stages().into_iter().map(|s| s.name).collect();
     assert_eq!(names, ["after-merge", "ship", "release"]);
     assert_eq!(settings.stages()[0], Stage::after_merge(&after));
+    let purposes: Vec<_> = p.environments().map(|e| e.purpose).collect();
+    assert!(
+        !purposes.contains(&x100_core::environment::EnvironmentPurpose::Production)
+            && !purposes.contains(&x100_core::environment::EnvironmentPurpose::Staging),
+        "the stages name a purpose with no environment yet, so none is made for it: {purposes:?}"
+    );
     drop(client);
     daemon.terminate();
 }
