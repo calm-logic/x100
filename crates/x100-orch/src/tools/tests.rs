@@ -347,6 +347,33 @@ fn wait_refuses_a_target_and_its_schema_has_none() {
     );
 }
 
+#[test]
+fn every_schema_pattern_is_one_go_harnesses_accept() {
+    fn patterns(value: &serde_json::Value, found: &mut Vec<String>) {
+        match value {
+            serde_json::Value::Object(map) => {
+                if let Some(serde_json::Value::String(p)) = map.get("pattern") {
+                    found.push(p.clone());
+                }
+                map.values().for_each(|v| patterns(v, found));
+            }
+            serde_json::Value::Array(items) => items.iter().for_each(|v| patterns(v, found)),
+            _ => {}
+        }
+    }
+    for tool in crate::tools::Tool::ALL {
+        let mut found = Vec::new();
+        patterns(&crate::tools::schema::schema(tool), &mut found);
+        for pattern in found {
+            assert!(
+                !pattern.contains("\\u") && !pattern.contains("\\p"),
+                "{}: {pattern}",
+                tool.name()
+            );
+        }
+    }
+}
+
 fn new_task(title: &str) -> Delegated {
     Delegated::New {
         title: title.into(),
