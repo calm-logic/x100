@@ -41,7 +41,8 @@ cargo fmt --check
 `scripts/check.sh` runs all four in a sandbox, where `scripts/test.sh nested` leaves out the tests named in
 `scripts/host-only.filter`. Those need the machine itself, and `scripts/test.sh host` runs exactly them. An agent
 inside x100 runs the tests of the crates it changed, as `cargo build --workspace` and then
-`scripts/test.sh nested -p <crate>`, in the foreground, and leaves the whole run to the project's check. Some
+`scripts/test.sh nested -p <crate>`, in the foreground, and leaves the whole run to the project's check. x100 runs that check on every merge and lands
+nothing that fails it, so neither a worker nor a reviewer runs `scripts/check.sh` or asks for it. Some
 tests start the workspace's other programs, which the build makes. In a sandbox with a long folder path the script
 builds in `$HOME/target`, where the tests' socket paths fit.
 
