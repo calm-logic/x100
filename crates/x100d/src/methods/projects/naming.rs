@@ -11,16 +11,18 @@ pub(super) fn infer(dir: &Path) -> Option<String> {
 fn cargo_name(dir: &Path) -> Option<String> {
     let manifest = read_toml(&dir.join("Cargo.toml"))?;
     let package = manifest.get("package").and_then(|p| p.get("name"));
-    let workspace = manifest
-        .get("workspace")
-        .and_then(|w| w.get("package"))
-        .and_then(|p| p.get("name"));
-    named(
-        package
-            .or(workspace)
-            .and_then(|n| n.as_str())
-            .map(str::to_owned),
-    )
+    let workspace = manifest.get("workspace").and_then(|w| w.get("package"));
+    let name = package
+        .or_else(|| workspace.and_then(|p| p.get("name")))
+        .and_then(|n| n.as_str())
+        .map(str::to_owned);
+    named(name).or_else(|| repository_name(workspace))
+}
+
+fn repository_name(workspace: Option<&toml::Value>) -> Option<String> {
+    let url = workspace?.get("repository")?.as_str()?;
+    let last = url.trim().trim_end_matches('/').rsplit('/').next()?;
+    named(Some(last.trim_end_matches(".git").to_owned()))
 }
 
 fn package_json_name(dir: &Path) -> Option<String> {
@@ -47,10 +49,8 @@ fn pyproject_name(dir: &Path) -> Option<String> {
 fn readme_heading(dir: &Path) -> Option<String> {
     let text = std::fs::read_to_string(dir.join("README.md")).ok()?;
     text.lines().find_map(|line| {
-        let line = line.trim_start();
-        line.starts_with('#')
-            .then(|| named(Some(line.trim_start_matches('#').trim().to_owned())))
-            .flatten()
+        let title = line.trim_start().strip_prefix("# ")?;
+        named(Some(title.to_owned()))
     })
 }
 
@@ -78,8 +78,8 @@ mod tests {
         std::fs::create_dir(&dir).unwrap();
         assert_eq!(infer(&dir).as_deref(), Some("folder"));
 
-        std::fs::write(dir.join("README.md"), "intro\n\n## Heading Two\n").unwrap();
-        assert_eq!(infer(&dir).as_deref(), Some("Heading Two"));
+        std::fs::write(dir.join("README.md"), "intro\n\n# Heading One\n").unwrap();
+        assert_eq!(infer(&dir).as_deref(), Some("Heading One"));
 
         std::fs::write(dir.join("README.md"), "# Readme Title\n").unwrap();
         assert_eq!(infer(&dir).as_deref(), Some("Readme Title"));
@@ -107,6 +107,49 @@ mod tests {
         )
         .unwrap();
         assert_eq!(infer(&dir).as_deref(), Some("cargo-name"));
+    }
+
+    #[test]
+    fn this_repository_shape_is_named_by_its_repository() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("x100-in");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            "[workspace]\nmembers = [\"crates/*\"]\n\n[workspace.package]\nrepository = \"https://github.com/calm-logic/x100\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("README.md"),
+            "## Contents\n\n- [Guide](docs/guide.md)\n",
+        )
+        .unwrap();
+        assert_eq!(infer(&dir).as_deref(), Some("x100"));
+    }
+
+    #[test]
+    fn a_repository_url_names_by_its_last_component() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("folder");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            "[workspace]\n\n[workspace.package]\nrepository = \"git@host:team/tool.git/\"\n",
+        )
+        .unwrap();
+        assert_eq!(infer(&dir).as_deref(), Some("tool"));
+    }
+
+    #[test]
+    fn only_a_level_one_heading_names_a_project() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("folder");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("README.md"), "## Contents\n### Setup\n#Tight\n").unwrap();
+        assert_eq!(infer(&dir).as_deref(), Some("folder"));
+
+        std::fs::write(dir.join("README.md"), "## Contents\n# Real Title\n").unwrap();
+        assert_eq!(infer(&dir).as_deref(), Some("Real Title"));
     }
 
     #[test]
