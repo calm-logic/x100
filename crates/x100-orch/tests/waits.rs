@@ -9,7 +9,7 @@ use x100_core::id::{InboxItemId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
 use x100_core::party::{Actor, Party};
-use x100_core::run::{Failure, Lease, LeaseEvent, LeaseState};
+use x100_core::run::{Failure, Lease, LeaseEvent, LeaseState, StopReason};
 use x100_core::task::{Assignment, Opening, TaskState};
 use x100_core::thread::{ItemBody, TurnEnd};
 use x100_core::wait::WaitEnd;
@@ -894,25 +894,35 @@ async fn an_agent_waiting_with_nothing_running_sleeps_through_a_restart() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn an_agent_whose_turn_left_background_work_running_is_told_once_after_a_restart() {
-    let (mut w, wait) = waiting_on_its_check(false).await;
+async fn record_lease_events(w: &World, events: Vec<x100_core::run::LeaseEvent>) {
     let lease = w
         .state()
         .leases()
         .find(|l| l.run.agent == w.lead && l.state.is_live())
         .expect("the project lead has a live lease")
         .lease;
-    w.store
-        .log
-        .append(
-            Actor::Daemon,
-            ProjectEvent::Lease {
-                lease,
-                event: x100_core::run::LeaseEvent::BackgroundWork,
-            },
-        )
-        .expect("the background work is recorded");
+    for event in events {
+        w.store
+            .log
+            .append(Actor::Daemon, ProjectEvent::Lease { lease, event })
+            .expect("the event is recorded");
+    }
+}
+
+async fn restarted_after(events: Vec<x100_core::run::LeaseEvent>) -> usize {
+    let (mut w, _wait) = waiting_on_its_check(false).await;
+    record_lease_events(&w, events).await;
+    w.restart().await;
+    w.settle().await;
+    let told = restart_notices(&w);
+    w.finish().await;
+    told
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_whose_turn_left_background_work_running_is_told_once_after_a_restart() {
+    let (mut w, wait) = waiting_on_its_check(false).await;
+    record_lease_events(&w, vec![LeaseEvent::BackgroundWork]).await;
     w.restart().await;
     woken_and_told(&w, wait).await;
     w.finish().await;
@@ -920,53 +930,40 @@ async fn an_agent_whose_turn_left_background_work_running_is_told_once_after_a_r
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_agent_whose_lease_failed_with_background_work_recorded_is_not_told_after_a_restart() {
-    let (mut w, _wait) = waiting_on_its_check(false).await;
-    let lease = w
-        .state()
-        .leases()
-        .find(|l| l.run.agent == w.lead && l.state.is_live())
-        .expect("the project lead has a live lease")
-        .lease;
-    for event in [
-        x100_core::run::LeaseEvent::BackgroundWork,
-        x100_core::run::LeaseEvent::Failed(Failure::Stalled {
-            silent_for: std::time::Duration::from_secs(1),
-        }),
-    ] {
-        w.store
-            .log
-            .append(Actor::Daemon, ProjectEvent::Lease { lease, event })
-            .expect("the event is recorded");
-    }
-    w.restart().await;
-    w.settle().await;
-    assert_eq!(restart_notices(&w), 0, "its lease had already failed");
-    w.finish().await;
+    let failed = Failure::Stalled {
+        silent_for: std::time::Duration::from_secs(1),
+    };
+    let told = restarted_after(vec![LeaseEvent::BackgroundWork, LeaseEvent::Failed(failed)]).await;
+    assert_eq!(told, 0, "its lease had already failed");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_whose_lease_was_stopped_on_request_with_background_work_recorded_is_not_told() {
+    let stopped = LeaseEvent::Stopped(StopReason::StoppedByBuilder);
+    let told = restarted_after(vec![LeaseEvent::BackgroundWork, stopped]).await;
+    assert_eq!(told, 0, "its lease had already been stopped");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_agent_whose_background_work_finished_before_a_restart_is_not_told() {
-    use x100_core::run::LeaseEvent;
-    let (mut w, _wait) = waiting_on_its_check(false).await;
-    let lease = w
-        .state()
-        .leases()
-        .find(|l| l.run.agent == w.lead && l.state.is_live())
-        .expect("the project lead has a live lease")
-        .lease;
-    for event in [
+    let ended = vec![
         LeaseEvent::BackgroundWork,
         LeaseEvent::TurnStarted { given: Vec::new() },
         LeaseEvent::TurnEnded,
-    ] {
-        w.store
-            .log
-            .append(Actor::Daemon, ProjectEvent::Lease { lease, event })
-            .expect("the event is recorded");
-    }
-    assert!(!w.state().lease(lease).unwrap().background);
-    w.restart().await;
-    w.settle().await;
-    assert_eq!(restart_notices(&w), 0, "its background work had finished");
-    w.finish().await;
+    ];
+    assert_eq!(restarted_after(ended).await, 0, "its work had finished");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_interrupted_turn_keeps_its_background_work_and_is_told_after_a_restart() {
+    let interrupted = vec![
+        LeaseEvent::TurnStarted { given: Vec::new() },
+        LeaseEvent::BackgroundWork,
+        LeaseEvent::TurnInterrupted,
+    ];
+    assert_eq!(
+        restarted_after(interrupted).await,
+        1,
+        "its work was cut off"
+    );
 }
