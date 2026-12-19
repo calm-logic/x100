@@ -29,6 +29,7 @@ pub mod thread_view;
 pub mod threads;
 pub mod throughput;
 pub mod timeline;
+pub mod tool_usage;
 pub mod waiting;
 pub mod wording;
 pub mod words;

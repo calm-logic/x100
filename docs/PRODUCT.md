@@ -903,6 +903,16 @@ This is in the desktop app. Nothing here changes the repository.
 - **v1 (owner, 2026-12-17)** The Usage tab, in the desktop app and the terminal, shows the project's total
   tokens, input, output and cache, and tokens per agent. Each token counts once. Neither client shows a dollar
   figure or a budget setting.
+- **v1 (owner, 2026-12-19)** Usage also shows where the input goes by tool, so the builder can see which tools are
+  worth making leaner. A tool result is read again, as cached input, by every later request until the conversation is
+  compacted. A table by tool and one by shell program (the command's real program, with how many calls were piped
+  through `head` or `tail`) give the calls, the tokens their results returned, the tokens later requests carried
+  them for and that as a share of the project's input, sortable by each column, then the twenty calls carried most
+  with agent, time, command, result and carried tokens, each opening its thread at that call, with the group
+  holding it unfolded. An agent's thread has the same
+  tables for that agent, behind the chart button in its header, and the terminal interface lists them under Usage.
+  Sizes are estimates, about four characters a token, and the view says so. The builder's MCP server gives the
+  numbers with `usage` and `by_tool`. This measures only; no tool changes.
 - **v1** A project has one usage limit, a safety stop for the whole project and not a monthly fee. It is
   counted at list price inside x100, and a new project starts at $100. When it is reached, a card in chat says
   so and **Allow as much again** raises it by the old limit on top of what was used (Alt+u in the terminal).

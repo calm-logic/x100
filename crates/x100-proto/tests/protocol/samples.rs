@@ -252,6 +252,47 @@ pub fn samples() -> Vec<Sample> {
                 threads: vec![thread_info(false), thread_info(true)],
             },
         ),
+        s(
+            ReadToolUsage {
+                project: prj,
+                agent: Some(agt),
+            },
+            {
+                use x100_core::tool_usage::{CallRow, Row, ToolUsage};
+                let row = |name: &str, calls, result_tokens, carried_tokens, trimmed| Row {
+                    name: name.into(),
+                    calls,
+                    result_tokens,
+                    carried_tokens,
+                    trimmed,
+                };
+                ToolUsage {
+                    input_tokens: 90_000,
+                    total: row("all", 3, 2_100, 21_000, 1),
+                    by_tool: vec![
+                        row("Bash", 2, 2_000, 20_000, 1),
+                        row("Read", 1, 100, 1_000, 0),
+                    ],
+                    by_program: vec![row("cargo", 2, 2_000, 20_000, 1)],
+                    top_calls: vec![CallRow {
+                        agent: agt,
+                        thread: format!("{agt}/{}", drv.run),
+                        position: x100_core::thread::Pos(12),
+                        call: "toolu_12".into(),
+                        at: Timestamp::from_millis(1_764_461_400_000),
+                        tool: "Bash".into(),
+                        program: Some("cargo".into()),
+                        trimmed: true,
+                        shown: "cargo test 2>&1 | tail -40".into(),
+                        input_tokens: 9,
+                        result_tokens: 1_000,
+                        answered: true,
+                        carried_requests: 10,
+                        carried_tokens: 10_000,
+                    }],
+                }
+            },
+        ),
         s(ListRuns { project: prj }, RunList { runs: run_rows() }),
         s(
             SearchThreads {

@@ -5,6 +5,13 @@ use x100_core::thread::{Pos, Slice, ThreadAddress, ThreadInfo, ThreadItem};
 use super::SubscriptionId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadToolUsage {
+    pub project: ProjectId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<AgentId>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ListThreads {
     pub project: ProjectId,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -328,13 +328,12 @@ impl<H> ThreadController<H> {
         (!parent.is_child()).then(|| parent.child(call.to_owned()))
     }
 
-    pub fn read_older(&mut self, runs: &Runs, io: &mut impl Adapter<Handle = H>) {
-        if self.child.is_some() || self.reading.is_some() {
-            return;
+    fn next_older<'a>(&self, runs: &'a Runs) -> Option<&'a ThreadInfo> {
+        if self.child.is_some() {
+            return None;
         }
-        let Some(root) = self.root(runs) else { return };
-        let next = runs
-            .active
+        let root = self.root(runs)?;
+        runs.active
             .iter()
             .chain(&runs.earlier)
             .filter(|info| {
@@ -342,8 +341,20 @@ impl<H> ThreadController<H> {
                     && !self.history.contains_key(&info.key)
                     && !self.concurrent.contains_key(&info.key)
             })
-            .max_by_key(|info| (info.started, info.key.run));
-        let Some(info) = next else { return };
+            .max_by_key(|info| (info.started, info.key.run))
+    }
+
+    pub fn older_unread(&self, runs: &Runs) -> bool {
+        self.next_older(runs).is_some()
+    }
+
+    pub fn read_older(&mut self, runs: &Runs, io: &mut impl Adapter<Handle = H>) {
+        if self.reading.is_some() {
+            return;
+        }
+        let Some(info) = self.next_older(runs) else {
+            return;
+        };
         self.reading = Some(io.read_older(info.key.clone()));
     }
 

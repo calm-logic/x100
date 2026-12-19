@@ -122,6 +122,10 @@ impl Group {
         })
     }
 
+    pub fn holds_call(&self, call: &str) -> bool {
+        self.tools().any(|t| t.call == call)
+    }
+
     pub fn running(&self) -> bool {
         self.tools().any(|t| t.result.is_none() && !is_parked(t))
     }

@@ -230,7 +230,7 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { input_contains = "Blue" }
-steps = [{ text = "Recorded." }]
+steps = [{ request = true }, { text = "Recorded." }]
 [[turn]]
 when = { input_contains = "Plan delivery" }
 steps = [{call = { ask = { text = "When should it ship?", header = "Shipping", options = [{label = "Today", description = "Now"}, {label = "Later", description = "Tomorrow"}] } }}]
@@ -239,7 +239,7 @@ when = { input_contains = "Plan colour" }
 steps = [{call = { ask = { text = "Which colour?", header = "Colour", options = [{label = "Red", description = "Warm"}, {label = "Blue", description = "Cool"}] } }}]
 [[turn]]
 repeat = true
-steps = [{ text = "Recorded." }]
+steps = [{ request = true }, { text = "Recorded." }]
 "#).unwrap();
     let mut daemon = env.spawn();
     let client = env.client().await;

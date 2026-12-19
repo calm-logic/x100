@@ -258,6 +258,7 @@ pub struct Notice {
 }
 
 const ROOM_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+const TOOLS_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
 
 pub struct App {
     pub client: Client,
@@ -273,6 +274,7 @@ pub struct App {
     next_token: u64,
     pub integrations: crate::integrations::Integrations,
     pub room: Option<x100_proto::MachineRoom>,
+    pub tools: Option<(ProjectId, x100_core::tool_usage::ToolUsage)>,
     pub(crate) open: x100_client::waiting::Open,
     pub(crate) stopping: bool,
     pub roadmaps: HashMap<ProjectId, x100_client::roadmap::Folding>,
@@ -303,6 +305,7 @@ impl App {
             next_token: 1,
             integrations: Default::default(),
             room: None,
+            tools: None,
             open: Default::default(),
             stopping: false,
             roadmaps: HashMap::new(),
@@ -421,7 +424,10 @@ impl App {
         self.saved();
         match tab {
             Tab::Log => self.sync_log_for(id),
-            Tab::Budget => self.ask_room(std::time::Duration::ZERO),
+            Tab::Budget => {
+                self.ask_room(std::time::Duration::ZERO);
+                self.ask_tools(id, std::time::Duration::ZERO);
+            }
             Tab::Specs => self.load_specs(id),
             Tab::Settings => {
                 self.integrations.projects = None;
@@ -430,6 +436,18 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    fn ask_tools(&mut self, project: ProjectId, after: std::time::Duration) {
+        let (client, tx) = (self.client.clone(), self.tx.clone());
+        self.handle.spawn(async move {
+            tokio::time::sleep(after).await;
+            let asked = x100_proto::ReadToolUsage {
+                project,
+                agent: None,
+            };
+            let _ = tx.send(Msg::Tools(project, client.request(asked).await));
+        });
     }
 
     fn ask_room(&mut self, after: std::time::Duration) {
@@ -607,6 +625,17 @@ impl App {
                 self.room = room.ok();
                 if self.project_ui().is_some_and(|ui| ui.tab == Tab::Budget) {
                     self.ask_room(ROOM_EVERY);
+                }
+            }
+            Msg::Tools(project, usage) => {
+                if let Ok(usage) = usage {
+                    self.tools = Some((project, usage));
+                }
+                if self
+                    .project_ui()
+                    .is_some_and(|ui| ui.id == project && ui.tab == Tab::Budget)
+                {
+                    self.ask_tools(project, TOOLS_EVERY);
                 }
             }
             Msg::TerminalRefused {

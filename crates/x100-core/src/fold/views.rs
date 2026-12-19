@@ -815,6 +815,18 @@ impl ProjectState {
         })
     }
 
+    pub fn input_tokens(&self, agent: Option<AgentId>) -> u64 {
+        match agent {
+            None => self.usage.all_input(),
+            Some(agent) => self
+                .leases
+                .values()
+                .filter(|rec| rec.run.agent == agent)
+                .map(|rec| rec.spent.usage.all_input())
+                .fold(0, u64::saturating_add),
+        }
+    }
+
     fn cache_summary(&self, lead: AgentId) -> CacheSummary {
         let mut by_group = AgentGroup::ALL.map(|group| GroupCache {
             group,

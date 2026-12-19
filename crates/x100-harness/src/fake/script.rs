@@ -212,6 +212,7 @@ pub enum FailKind {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(try_from = "RawStep")]
 pub enum Step {
+    Request,
     Text(String),
     Thinking(String),
     Child {
@@ -292,6 +293,7 @@ pub enum ChildStep {
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawStep {
+    request: Option<bool>,
     text: Option<String>,
     thinking: Option<String>,
     child: Option<String>,
@@ -323,6 +325,9 @@ impl TryFrom<RawStep> for Step {
 
     fn try_from(mut raw: RawStep) -> Result<Self, String> {
         let mut steps = Vec::new();
+        if raw.request == Some(true) {
+            steps.push(Step::Request);
+        }
         if let Some(text) = raw.text {
             steps.push(Step::Text(text));
         }
@@ -433,7 +438,7 @@ fn finish(
     }
     let step = match steps.len() {
         1 => steps.remove(0),
-        0 => return Err("a step needs one action: text, thinking, child, call, write, run, ask, usage, context, windows, sleep_ms, crash, stall or fail".into()),
+        0 => return Err("a step needs one action: request, text, thinking, child, call, write, run, ask, usage, context, windows, sleep_ms, crash, stall or fail".into()),
         _ => return Err("a step has exactly one action".into()),
     };
     match source {

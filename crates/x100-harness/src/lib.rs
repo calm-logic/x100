@@ -19,6 +19,8 @@ mod supervisor;
 pub mod terminal;
 #[cfg(feature = "testing")]
 pub mod testing;
+#[cfg(test)]
+mod tool_usage_tests;
 mod version;
 mod wire;
 

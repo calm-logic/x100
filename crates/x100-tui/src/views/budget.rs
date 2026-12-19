@@ -1,8 +1,9 @@
 use x100_client::capacity::CapacityView;
-use x100_client::words;
+use x100_client::{tool_usage, words};
 use x100_core::fold::CacheSummary;
+use x100_core::tool_usage::{Row, ToolUsage};
 
-use super::Ctx;
+use super::{Ctx, role};
 use crate::page::{BAD, BOLD, DIM, Page, cell, span, spans};
 
 fn share(tokens: u64, of: u64) -> usize {
@@ -116,7 +117,60 @@ fn capacity(page: &mut Page, c: &Ctx, room: Option<&x100_proto::MachineRoom>) {
     }
 }
 
-pub fn page(c: &Ctx, room: Option<&x100_proto::MachineRoom>) -> Page {
+fn tool_rows(page: &mut Page, first: &str, rows: &[Row], input: u64) {
+    page.line(spans(vec![span(
+        format!(
+            "  {}{}{}{}{}",
+            cell(first, 18),
+            cell("calls", 8),
+            cell("result", 9),
+            cell("carried", 9),
+            "share"
+        ),
+        DIM,
+    )]));
+    for row in rows {
+        page.text(format!(
+            "  {}{}{}{}{}",
+            cell(&row.name, 18),
+            cell(&row.calls.to_string(), 8),
+            cell(&words::tokens(row.result_tokens), 9),
+            cell(&words::tokens(row.carried_tokens), 9),
+            tool_usage::share(row.carried_tokens, input)
+        ));
+    }
+}
+
+fn tools(page: &mut Page, usage: &ToolUsage, c: &Ctx) {
+    page.blank().heading("Tool calls");
+    if usage.total.calls == 0 {
+        page.styled("  No tool calls yet.", DIM);
+        return;
+    }
+    page.paragraph(
+        &format!(
+            "{} Carried is the result times the later requests that read it.",
+            tool_usage::ESTIMATE
+        ),
+        "  ",
+        c.width,
+    );
+    tool_rows(page, "tool", &usage.by_tool, usage.input_tokens);
+    page.blank().heading("Shell programs");
+    tool_rows(page, "program", &usage.by_program, usage.input_tokens);
+    page.blank().heading("Top calls");
+    for call in &usage.top_calls {
+        page.text(format!(
+            "  {}{}{}{}",
+            cell(&role(c.p, call.agent), 14),
+            cell(&words::tokens(call.result_tokens), 8),
+            cell(&words::tokens(call.carried_tokens), 8),
+            tool_usage::call_label(call)
+        ));
+    }
+}
+
+pub fn page(c: &Ctx, room: Option<&x100_proto::MachineRoom>, usage: Option<&ToolUsage>) -> Page {
     let mut page = Page::new();
     let Some(v) = c.p.budget() else {
         return page;
@@ -155,6 +209,9 @@ pub fn page(c: &Ctx, room: Option<&x100_proto::MachineRoom>) -> Page {
             span(words::tokens(used), Default::default()),
         ]));
     }
+    if let Some(usage) = usage {
+        tools(&mut page, usage, c);
+    }
     page
 }
 
@@ -175,11 +232,55 @@ mod tests {
             width: 80,
             files: &Default::default(),
         };
-        let text = page(&c, None).plain();
+        let text = page(&c, None, None).plain();
         assert!(text.contains("PROMPT CACHE"), "{text}");
         assert!(text.contains("74% cache hit"), "{text}");
         assert!(text.contains("13 of 32 turns warm"), "{text}");
         assert!(text.contains("Project lead"), "{text}");
         assert!(text.contains("Other agents"), "{text}");
+    }
+
+    #[test]
+    fn tool_calls_are_listed_by_tool_program_and_top_call() {
+        use x100_core::thread::Pos;
+        use x100_core::time::Timestamp;
+        use x100_core::tool_usage::{CallRow, report};
+
+        let f = x100_core::testing::fernleaf();
+        let p = ProjectState::fold(&f.log).unwrap();
+        let d = DaemonState::default();
+        let c = Ctx {
+            p: &p,
+            d: &d,
+            width: 80,
+            files: &Default::default(),
+        };
+        let call = CallRow {
+            agent: f.lead,
+            thread: "t".into(),
+            position: Pos(3),
+            call: "toolu_3".into(),
+            at: Timestamp::from_millis(1_796_083_200_000),
+            tool: "Bash".into(),
+            program: Some("cargo".into()),
+            trimmed: true,
+            shown: "cargo test | tail -5".into(),
+            input_tokens: 5,
+            result_tokens: 1200,
+            answered: true,
+            carried_requests: 3,
+            carried_tokens: 3600,
+        };
+        let usage = report(vec![call], 36_000, 20);
+        let text = page(&c, None, Some(&usage)).plain();
+        assert!(text.contains("TOOL CALLS"), "{text}");
+        assert!(text.contains("Bash") && text.contains("10.0%"), "{text}");
+        assert!(
+            text.contains("SHELL PROGRAMS") && text.contains("cargo"),
+            "{text}"
+        );
+        assert!(text.contains("cargo test | tail -5"), "{text}");
+        let none = page(&c, None, Some(&report(Vec::new(), 0, 20))).plain();
+        assert!(none.contains("No tool calls yet."), "{none}");
     }
 }

@@ -65,6 +65,7 @@ pub(crate) struct CodexRpc {
     phase: Option<Phase>,
     interrupt_waiting: bool,
     spent: Spent,
+    request_open: bool,
     last: Option<(u64, u64)>,
     changes: HashMap<String, Value>,
     commands: HashMap<String, (String, Option<String>)>,
@@ -179,6 +180,7 @@ impl CodexRpc {
             phase: None,
             interrupt_waiting: false,
             spent: nothing_spent(),
+            request_open: false,
             last: None,
             changes: HashMap::new(),
             commands: HashMap::new(),
@@ -395,6 +397,7 @@ impl CodexRpc {
     fn on_item(&mut self, item: &Value, completed: bool, fx: &mut Effects) {
         let id = item["id"].as_str().unwrap_or_default().to_owned();
         let status = item["status"].as_str().unwrap_or_default();
+        self.open_request(item["type"].as_str(), fx);
         match (item["type"].as_str(), completed) {
             (Some("agentMessage"), true) => {
                 let streamed = self.streamed(&id);
@@ -499,7 +502,7 @@ impl CodexRpc {
                     for (index, action) in actions.iter().enumerate() {
                         if let Some(path) = action["path"].as_str() {
                             self.show_file_read(
-                                &format!("{id}:read:{index}"),
+                                &x100_core::thread::display_read_call(&id, index),
                                 "read_file",
                                 path,
                                 fx,
@@ -599,6 +602,18 @@ impl CodexRpc {
         }
     }
 
+    fn open_request(&mut self, kind: Option<&str>, fx: &mut Effects) {
+        let by_model = kind.is_some_and(|k| {
+            !matches!(k, "userMessage" | "contextCompaction" | "ContextCompaction")
+        });
+        if !by_model || self.request_open {
+            return;
+        }
+        self.request_open = true;
+        let source = self.next_source("request");
+        fx.emit(ConnectionOutput::ModelRequest.placed(None, Some(source)));
+    }
+
     fn show_file_read(&self, id: &str, name: &str, path: &str, fx: &mut Effects) {
         if id.is_empty() || path.is_empty() {
             return;
@@ -628,6 +643,7 @@ impl CodexRpc {
         let Some(delta) = params["delta"].as_str().filter(|s| !s.is_empty()) else {
             return;
         };
+        self.open_request(Some("delta"), fx);
         let first = !self.deltas.contains_key(id);
         let held = self.deltas.entry(id.to_owned()).or_insert(Delta {
             kind,
@@ -674,6 +690,7 @@ impl CodexRpc {
     }
 
     fn on_token_usage(&mut self, usage: &Value) {
+        self.request_open = false;
         let last = &usage["last"];
         let n = |k: &str| last[k].as_u64().unwrap_or(0);
         let (input, cached, written, output) = (
@@ -697,6 +714,7 @@ impl CodexRpc {
     }
 
     fn on_turn_completed(&mut self, turn: &Value, fx: &mut Effects) {
+        self.request_open = false;
         self.deltas.clear();
         self.early_users.clear();
         let phase = self.phase.take();
@@ -791,6 +809,7 @@ impl CodexRpc {
                 self.on_delta(Streamed::Output, params, fx)
             }
             Some("thread/compacted") => {
+                self.request_open = false;
                 let turn_id = params["turnId"].as_str().unwrap_or_default();
                 let source = if turn_id.is_empty() {
                     self.next_source("compact")
@@ -1005,6 +1024,10 @@ mod tests {
     use x100_core::effort::Effort;
     use x100_core::harness::ModelName;
     use x100_core::run::Lease;
+
+    fn request(n: u64) -> String {
+        format!("codex:th-1:run_00000000000000000000000001/1:request:{n}")
+    }
 
     fn rpc() -> CodexRpc {
         let spec = ConnectionSpec {
@@ -1222,6 +1245,7 @@ mod tests {
         assert_eq!(
             fx.emit,
             vec![
+                ConnectionOutput::ModelRequest.placed(None, Some(request(2))),
                 ConnectionOutput::Text(words.trim().into())
                     .placed(None, Some("codex:th-1:item:m".into()))
             ]
@@ -1257,6 +1281,7 @@ mod tests {
         assert_eq!(
             fx.emit,
             vec![
+                ConnectionOutput::ModelRequest.placed(None, Some(request(1))),
                 ConnectionOutput::Thinking(
                     "Looking at the schema.\n\nThen the writer.\n\nChecking index coverage.".into()
                 )
@@ -1274,7 +1299,7 @@ mod tests {
         let mut fx = Effects::default();
         let image = json!({ "type": "imageView", "id": "picture", "path": "/work/shot.png" });
         rpc.on_item(&image, false, &mut fx);
-        assert!(fx.emit.is_empty());
+        assert!(!fx.emit.iter().any(|o| matches!(o, ConnectionOutput::Placed { output, .. } if matches!(**output, ConnectionOutput::ToolCall { .. }))));
         rpc.on_item(&image, true, &mut fx);
         let read = json!({ "type": "read", "path": "/work/notes.md", "name": "notes.md", "command": "cat notes.md" });
         let mut command = json!({ "type": "commandExecution", "id": "command", "status": "completed",
@@ -1468,13 +1493,13 @@ mod tests {
         done["status"] = json!("completed");
         rpc.on_item(&done, true, &mut fx);
         assert!(matches!(
-            &fx.emit[0],
+            &fx.emit[1],
             ConnectionOutput::Placed { source: Some(s), output, .. }
                 if s == "codex:th-1:call:c1"
                 && matches!(**output, ConnectionOutput::ToolCall { ref name, .. } if name == "spawnAgent")
         ));
         assert!(matches!(
-            &fx.emit[1],
+            &fx.emit[2],
             ConnectionOutput::Placed { source: Some(s), output, .. }
                 if s == "codex:th-1:result:c1"
                 && matches!(**output, ConnectionOutput::ToolResult { is_error: false, .. })

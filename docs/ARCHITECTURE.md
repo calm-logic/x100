@@ -1227,6 +1227,28 @@ Room comes from `machines.room`, which the tab asks for every five seconds while
 - **Observability.** `BudgetView` derives project-wide and per-group (the project lead and other agents) prompt cache hit
   ratios (`cache_read / all_input`), warm-reused turns vs total turns, and cold vs resumed lease starts directly
   from the event log, shown in Usage and in `x100-bench` reports.
+- **Usage by tool.** A result a tool returns is read again, as cached input, by every later request of the same
+  conversation until it is compacted, so a small change to a tool's output pays back many times. The daemon's
+  `usage.tools` (**proposed**) measures where that goes, derived on read, with one new stored row kind
+  (`model_request`, below): it reads the run threads already stored, one conversation at a time (a subagent's thread is its own conversation, and a
+  compaction or a connection that did not resume ends the context), and for every tool call records the program of a
+  shell command (the real one, past `cd`, environment assignments, wrappers and `bash -c`, and whether a `head` or
+  `tail` stage follows a pipe), the size of what the model wrote and of the result, and how many later requests carried
+  the result. Sizes are estimates, a quarter token for an ASCII character and one for any other, because the
+  transcripts carry no count for a single result. A result cut to the stored limit is counted at its whole size from
+  the cut's own marker. Which model request a call belongs to is read two ways. The Codex adapter stores a
+  `model_request` row (a unit item, shown nowhere) before the first thing each model response produces, found from
+  the end of the response before it (`thread/tokenUsage/updated`) or the start of the turn, because a Codex command
+  is one row holding both the call and its result and so says nothing of which response it came from; commands of
+  one response share a request however their rows interleave. Where a connection stored no such row, a request is
+  a run of model output, text, thinking or calls, that follows an input or a result, which counts a call that
+  launches while an earlier call of the same response has already answered as a request of its own (Claude's
+  parallel subagent launches). The display-only `read_file` rows Codex adds for a read-only command are not calls
+  (`x100_core::thread::display_read_call` names them for the adapter and the analysis alike). A compaction or a
+  connection that did not resume ends the context. The carried cost is the result size times
+  those requests, the shares are read against the input the project or agent was billed for, and `x100_core::tool_usage`
+  holds the whole derivation, so the app, the terminal interface and the builder's MCP `usage` tool show the same
+  numbers.
 
 These thresholds are settings with defaults, measured and tuned in M17. They are daemon settings, the same for
 every project, along with `compact_at_context`, the stall timeout, the default wait deadline, the minimum repeat,

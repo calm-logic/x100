@@ -411,6 +411,77 @@ Errors: not_found
 }
 ```
 
+### `usage.tools`
+
+Where an agent's input tokens go, by tool: for every tool call in the project's runs, or in one agent's if `agent` is given, the call's input and result in estimated tokens (about four ASCII characters or one other character a token), and how many later model requests carried the result before the conversation was compacted, resumed as a new one or ended. A subagent's conversation is counted in its own context. The answer holds the totals, a row for each tool and for each shell program (the command's real program, and how many calls were piped through `head` or `tail`), the twenty calls that were carried most with where each sits in its thread, and `input_tokens`, the input the project or agent was billed for, which the shares are read against. It is derived on read from the threads.
+
+Params type `ReadToolUsage`, result type `x100_core::tool_usage::ToolUsage`.
+
+Errors: not_found
+
+```json params
+{
+  "agent": "agt_01M74XBRM00000000000000002",
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{
+  "by_program": [
+    {
+      "calls": 2,
+      "carried_tokens": 20000,
+      "name": "cargo",
+      "result_tokens": 2000,
+      "trimmed": 1
+    }
+  ],
+  "by_tool": [
+    {
+      "calls": 2,
+      "carried_tokens": 20000,
+      "name": "Bash",
+      "result_tokens": 2000,
+      "trimmed": 1
+    },
+    {
+      "calls": 1,
+      "carried_tokens": 1000,
+      "name": "Read",
+      "result_tokens": 100,
+      "trimmed": 0
+    }
+  ],
+  "input_tokens": 90000,
+  "top_calls": [
+    {
+      "agent": "agt_01M74XBRM00000000000000002",
+      "answered": true,
+      "at": 1764461400000,
+      "call": "toolu_12",
+      "carried_requests": 10,
+      "carried_tokens": 10000,
+      "input_tokens": 9,
+      "position": 12,
+      "program": "cargo",
+      "result_tokens": 1000,
+      "shown": "cargo test 2>&1 | tail -40",
+      "thread": "agt_01M74XBRM00000000000000002/run_01M74XBRM00000000000000004",
+      "tool": "Bash",
+      "trimmed": true
+    }
+  ],
+  "total": {
+    "calls": 3,
+    "carried_tokens": 21000,
+    "name": "all",
+    "result_tokens": 2100,
+    "trimmed": 1
+  }
+}
+```
+
 ### `runs.list`
 
 Lists every run of a project, oldest first, as the lineage from the project lead: each run's id, its parent run, its agent's id and name, its purpose, the task it holds and that task's title (the project's name for a run that holds none), its state (opened, working, waiting, warm, ended or failed), its latest lease's harness, model and effort, when it opened, was last active and ended, and what it spent. A run that continues an earlier one names it in `continues`. `reuse_refused` says why its delegator's `delegate` with `reuse` would refuse it, by the same rule `delegate` applies, and is left out when it would not.

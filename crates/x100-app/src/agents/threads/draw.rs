@@ -35,6 +35,8 @@ impl ThreadPane {
         }
         let raw = !chat && key.as_ref().is_some_and(|k| !k.is_child()) && self.has_terminal(cx);
         let raw_on = self.raw_on;
+        let tools = !chat && key.as_ref().is_some_and(|k| !k.is_child());
+        let tools_on = self.tools_on();
         let partial = header.as_ref().and_then(|h| h.partial.clone());
         let title = if chat {
             self.session.read(cx).thread_title(self.project)
@@ -101,6 +103,18 @@ impl ThreadPane {
             .children(orb)
             .when_some(merged, |row, bar| {
                 row.py(px(4.)).child(div().flex_1().min_w_0().child(bar))
+            })
+            .when(tools, |d| {
+                d.child(
+                    widgets::reachable(widgets::icon_button(
+                        "tool-usage",
+                        "Usage by tool",
+                        tools_on,
+                    ))
+                    .debug_selector(|| "tool-usage".into())
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_tools(cx)))
+                    .child(crate::chat::icons::drawn(icons::BARS, 15.)),
+                )
             })
             .when(raw, |d| {
                 d.child(
@@ -1039,7 +1053,20 @@ impl Render for ThreadPane {
         }
         self.rebuild(cx);
         self.reveal(cx);
-        let body = if self.raw_on {
+        self.reveal_call(cx);
+        let body = if let Some(view) = self.tools.as_ref().filter(|t| t.0).map(|t| t.1.clone()) {
+            div()
+                .id("tool-usage-pane")
+                .debug_selector(|| "tool-usage-pane".into())
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .overflow_y_scroll()
+                .px(px(16.))
+                .pb(px(16.))
+                .child(view)
+                .into_any_element()
+        } else if self.raw_on {
             self.raw_body(window, cx)
         } else {
             self.thread_body(cx)

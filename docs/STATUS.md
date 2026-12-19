@@ -5,6 +5,31 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Usage by tool (2026-12-19).** Usage shows where an agent's input goes by tool. `x100_core::tool_usage` derives it on
+  read from the stored run threads: per call the tool, the shell command's real program (past `cd`, assignments,
+  wrappers, `bash -c`, quotes and heredocs) and whether `head` or `tail` follows a pipe, the estimated size of the
+  input and result, and the later requests that carried the result until a compaction or a connection that did not
+  resume; a subagent's thread is its own context. One new stored row kind, `model_request`, written by the Codex
+  adapter before the first item of each model response, says which commands share a request (a Codex command is one
+  row, call and result together, so item order cannot); the fake harness has a `request` script step, and
+  `x100d/tests/questions.rs` writes the row into the stored-log fixture `crates/x100-store/tests/stored_logs/`.
+  Codex's display-only `read_file` rows for read-only commands are not calls. The daemon answers `usage.tools`
+  (PROTOCOL.md), the app's Usage tab has sortable tables by tool and by program and the top 20 calls, each opening
+  its thread at the call with the group holding it unfolded (`Session::call_jump`, read by the thread pane), an
+  agent's thread header has the same for that agent, the terminal interface lists them under Usage, and the builder's
+  MCP `usage` tool takes `by_tool` and `agent`. Checked by `x100-harness/src/tool_usage_tests.rs`, which replays a
+  recording of the real `codex app-server` 0.177.4 (a read command, two commands of one response, a non-ASCII
+  result, a compaction; `tests/fixtures/codex-0.177.4-tool-usage`, made by `tests/record_codex_usage.rs` against the
+  fake provider) and the recorded Claude 2.1.333 subagent stream through the adapters into stored rows and asserts
+  the exact numbers; by `x100-core/tests/tool_usage.rs` on thread rows (a compaction, a subagent, a call with no
+  result, an empty and a cut result, a resumed and a fresh connection, no usage rows, the Codex read and parallel
+  cases); the parser's own tests; `x100d/tests/threads.rs` (paging past 500 rows); `x100-mcp/tests/builder.rs`; and
+  the screenshots `tool-usage-*.png` from `capture-tool-usage.sh` (a top call opened from the Usage tab and from an
+  agent's panel, each looked at). Sizes are estimates (no transcript counts one result). A Claude or Antigravity
+  connection stores no `model_request` row, so its requests are read from item order, which counts a call launched
+  after an earlier call of the same message was answered (parallel subagent launches) as a request of its own: the
+  recorded Claude stream shows it. The link scrolls to the group holding the call, not to the line within it.
+  Unverified on macOS.
 - **The lead answers each owner message in the chat (2026-12-18).** A project lead turn that ends in `wait` after a
   message or a card answer it has not replied to now counts as unanswered, also while it holds work: it gets the
   `Unanswered` reminder first, and only a lead that still does not answer brings the "ended its turns without

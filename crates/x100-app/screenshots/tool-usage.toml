@@ -1,0 +1,39 @@
+# The Usage tab's tool table and an agent's tool table in the real window, for capture-tool-usage.sh:
+# the project lead sets the project up on the builder's first message and then runs commands whose
+# results differ in size, so the tables have programs to rank, a call piped through tail, and calls
+# whose results later requests carried.
+
+[harness]
+name = "fake-tool-usage"
+
+[[model]]
+model = "fake-small"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Survey the repository" }
+steps = [
+  { call = { task = { raise = { title = "Survey the repository", ask = "Survey the repository.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "setup" },
+  { text = "I will list the files and read the log." },
+  { usage = { input = 3200, output = 120, cache_read = 9000 } },
+  { run = "cd . && seq 1 6000" },
+  { text = "That listing was long." },
+  { usage = { input = 400, output = 90, cache_read = 15000 } },
+  { run = "seq 1 6000 | tail -5" },
+  { run = "git log --oneline | head -5" },
+  { run = "printf 'one\\ntwo\\n' | sed -n 1p" },
+  { run = "ls -la" },
+  { run = "seq 1 900 | rg 7" },
+  { usage = { input = 300, output = 150, cache_read = 40000 } },
+  { text = "Done reading." },
+  { usage = { input = 200, output = 60, cache_read = 45000 } },
+  { call = { report = { task = "{{setup.task}}", outcome = "completed", summary = "Surveyed.", coverage = [{ requirement = "Survey the repository", spec = "specs/request.md#request", met = true, how = "Ran the commands." }] } } },
+  { text = "The survey is written up." },
+]
+
+[[turn]]
+repeat = true
+steps = [{ thinking = "Nothing here is for the builder." }]

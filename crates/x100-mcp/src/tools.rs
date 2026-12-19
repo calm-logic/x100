@@ -37,6 +37,7 @@ pub enum Tool {
     Inbox,
     Decide,
     Team,
+    Usage,
     Skills,
     ReadSkill,
     WriteSkill,
@@ -905,6 +906,32 @@ pub(crate) const TOOLS: &[Spec] = &[
                 title or goal, agent name and id, run id, state, and the connection it runs on \
                 (harness, model, effort).",
         params: &[PROJECT],
+    },
+    Spec {
+        tool: Tool::Usage,
+        name: "usage",
+        about: "The project's tokens: input (uncached, read from cache, written to cache), output \
+                and each agent's total. With `agent`, only that agent's. With `by_tool` set, also \
+                where the input goes by tool: for each tool and each shell program (the \
+                command's real program, and how many calls were piped through head or tail) the \
+                calls, the tokens their results returned, the tokens later requests carried \
+                them for (a result is read again by every later request of its conversation \
+                until it is compacted) and that carried share of the input, then the twenty \
+                calls carried most, each with its thread and position. Sizes are estimates, \
+                about four characters a token. Derived on read from the project's threads.",
+        params: &[
+            PROJECT,
+            opt(
+                "agent",
+                Kind::Text,
+                "Only this agent: its id (agt_...) or its name.",
+            ),
+            opt(
+                "by_tool",
+                Kind::Flag,
+                "Also say where the input goes, by tool and by shell program.",
+            ),
+        ],
     },
     Spec {
         tool: Tool::Skills,
