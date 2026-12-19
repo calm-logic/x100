@@ -1262,6 +1262,7 @@ mod coverage;
 mod evidence;
 mod forgiving;
 mod no_retired_title;
+mod open_children;
 mod reflect;
 mod reuse;
 mod search;

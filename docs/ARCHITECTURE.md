@@ -1480,7 +1480,7 @@ by the owner, 2026-12-08), except where a point says proposed. Built in K5b2.** 
   live, resumable or gone (`SessionState`; resumable means inside its warm window now and not continued by a
   newer run), and why a reuse would be refused.
 - **Bounds.** Two project settings: `max_delegation_depth` (4) is how many Work runs below the project lead a
-  child may be, and `max_open_children` (32) is how many open Work child runs one run may have. A `delegate`, a
+  child may be, and `max_open_children` (32) is how many open Work child runs with work in flight one run may have (a task held pending, in progress, in review or sent back; a child whose tasks are all done or cancelled does not count). A `delegate`, a
   `schedule` of one, and a fired one past either are refused naming the setting and its value
   (`ProjectState::over_bounds`). Review runs count toward neither.
 
