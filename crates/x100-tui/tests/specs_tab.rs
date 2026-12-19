@@ -90,7 +90,9 @@ fn the_specs_tab_is_hidden_until_a_spec_file_lands_and_no_key_reaches_it_before(
     screen.tui.app.set_tab(Tab::Tasks);
     let link = x100_core::spec::SpecLink::parse("design/site.md#fernleaf").unwrap();
     screen.tui.app.open_spec_link(&link);
-    let text = screen.text();
+    let text = screen.wait_for("the link says why it did not open", |s| {
+        s.contains(x100_client::spec_files::NO_SPECS)
+    });
     assert_eq!(
         tab(&mut screen),
         Tab::Tasks,
