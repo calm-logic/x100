@@ -20,7 +20,8 @@ pub use fold::{Fold, folded, folded_with_media, stands_alone, summary};
 
 pub use group::{
     Edit, FileRead, Group, Kind, Part, activity_label, call_input, call_line, call_output,
-    clip_chars, display_output, first_line, kind, notable, one_line, outcome_line,
+    clip_chars, display_output, first_line, is_parked, kind, notable, one_line, outcome_line,
+    parked_words,
 };
 pub use notices::{Notices, coalesced};
 pub(crate) use runs::run_title;

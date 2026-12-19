@@ -694,7 +694,7 @@ impl ThreadPane {
                             } else {
                                 call_line(tool)
                             },
-                            tool.result.is_none() && self.busy(cx),
+                            tool.result.is_none() && !tv::is_parked(tool) && self.busy(cx),
                             cx,
                         ))
                         .when(failed, |d| {

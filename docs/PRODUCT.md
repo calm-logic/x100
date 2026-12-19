@@ -339,7 +339,9 @@ Each item is tagged:
   only when asked or when the builder would clearly need it. This governs its messages to the builder only,
   never its own work or its connection's output. While the agent works, the chat and subagent panes
   show one activity row with the command count and shimmering current action or “Thinking”.
-  A timer at the right shows seconds, then whole minutes such as “3m”. The bot button appears
+  A timer at the right shows seconds, then whole minutes such as “3m”. An agent parked in `wait` is not working: the row
+  says “Idle, waiting for your answer” while a card is open in that conversation and “Idle, waiting for updates”
+  otherwise, with no shimmer and no timer. The bot button appears
   for any agent that has had children and counts active children only. Clicking the row opens
   one flat list of commands, inputs and thoughts above it. Expand an individual step to see its
   contents. Its heading stays in view for the next click. Messages, media and subagent cards
@@ -1341,9 +1343,14 @@ say whether its teams climb better than a lone agent or a team that never change
     - A click on an option, or its number, sends that option alone as the answer to its own card. The draft stays,
       with its files, even when it was for the same question.
     - When the draft's question is answered, the line says "Already answered: Shipping". Sending is refused, and
-      the line turns red, until the builder picks "Answer Carrier" or "Send separately".
-    - "Send separately" makes the draft an ordinary message and leaves the question open. The choice is for that
-      draft only: the next one answers again.
+      the line turns red, until the builder picks "Answer Carrier" or "New message".
+    - "New message" is shown whenever a card is open, with or without a draft. It makes the box write an ordinary
+      message and leaves the question open: the line says "Separate message, not an answer" and a digit is typed,
+      not chosen. "Answer Carrier" switches back. The choice is for one message only: after one is sent the box
+      answers again.
+    - Once the daemon records an answer, from this app, the terminal or MCP, the card, its "N of M" and the
+      "Answering" line leave, and an empty box is an ordinary message again. Another card keeps its place in the
+      count.
     - A sent draft leaves the box once the daemon has taken it. Text edited and files added in the meantime stay. A
       send that is refused keeps the draft and what it answers. If the connection drops first, the app says the send
       is not confirmed, not that it failed, since the daemon may have taken it.

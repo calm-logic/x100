@@ -5,6 +5,20 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Chat cards and idle waiting (2026-12-18).** A lead parked in `wait` shows "Idle, waiting for your answer" or "Idle,
+  waiting for updates" with no timer and no shimmer, in the app (and `Group::running` no longer counts it in the
+  terminal interface). The composer has one switch, "New message" and "Answer ...", that works with an empty box
+  too, and a digit is text in a new message. Tests in `x100-app/tests/questions.rs` and `x100-client`'s
+  `thread_view/tests.rs` fail without these. The owner's stuck card is not an app bug as far as the lead's
+  inbox shows. The card (msg_01MA5QSKQKQ7Y2DGB5QXCH5X5D, asked 23:29:02) was answered by
+  msg_01MA5QWJJ2J84EZR94T40S533S at 23:30:39 with `in_reply_to` set, from MCP, so the fold closes it, and the lead
+  asked no second card. The screenshot's timer reads "1m", which is 60 to 119 seconds after the turn began at 23:28:30,
+  so it was taken before the answer, while the card was open and the lead sat in a blocked `wait`: the
+  "Waiting for updates" row with a timer made that look stuck, which the idle row now fixes. The screenshot has no
+  timestamp and the stored log was not readable from the worker, so this is inferred, not read. Tests that pass on
+  main as well show the app clears every card part after an answer from the app (option or text), from another
+  client, and one recorded while the app was disconnected. No stored shape and
+  no protocol change. Unverified on macOS.
 - **Waiting on background work, and the daemon's own commits (2026-12-17).** A Claude Code turn that ends while a
   Bash call with `run_in_background` or a `Monitor` with a timeout still runs is not counted as a turn without
   progress: the connection keeps the turn until Claude Code's `Stop` hook lists none of them running in

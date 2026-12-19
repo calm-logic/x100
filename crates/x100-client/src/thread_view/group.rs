@@ -123,7 +123,7 @@ impl Group {
     }
 
     pub fn running(&self) -> bool {
-        self.tools().any(|t| t.result.is_none())
+        self.tools().any(|t| t.result.is_none() && !is_parked(t))
     }
 
     pub fn failures(&self) -> usize {
@@ -400,6 +400,18 @@ impl Group {
             }
         }
         combine(edits)
+    }
+}
+
+pub fn is_parked(t: &Tool) -> bool {
+    t.result.is_none() && short_name(&t.name) == "wait"
+}
+
+pub fn parked_words(awaiting_answer: bool) -> &'static str {
+    if awaiting_answer {
+        "Idle, waiting for your answer"
+    } else {
+        "Idle, waiting for updates"
     }
 }
 
