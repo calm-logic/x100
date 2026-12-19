@@ -48,10 +48,11 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$host" ] || wrong "there is no host after --"
 
+behaviour=$(cat "$state/behaviour")
 home_name=$(cat "$state/home_name")
 knows_kerberos=$(cat "$state/kerberos")
 if [ "$resolve" = yes ]; then
-  case $(cat "$state/behaviour") in
+  case $behaviour in
     hangs-here) exec sleep 600 ;;
     resolves-slowly) sleep 3 ;;
   esac
@@ -123,7 +124,7 @@ esac
 printf '%s\n' "$socket" >"$state/socket"
 [ -d "$(dirname "$socket")" ] || wrong "the folder of $socket is not there"
 
-case $(cat "$state/behaviour") in
+case $behaviour in
   refuses) fails_with "ssh: connect to host $host port $port: Connection refused" ;;
   no-route) fails_with "ssh: connect to host $host port $port: No route to host" ;;
   times-out) fails_with "ssh: connect to host $host port $port: Connection timed out" ;;
@@ -140,12 +141,12 @@ if ! grep -qxF "$alias $(cat "$state/host_key")" "$known_hosts"; then
   fails_with "Host key verification failed."
 fi
 shell=/bin/sh
-case $(cat "$state/behaviour") in
+case $behaviour in
   no-key) fails_with "$user@$host: Permission denied (publickey,password)." ;;
   broken-shell) shell=/bin/false ;;
 esac
 
-if [ "$(cat "$state/behaviour")" = speaks-like-ssh ]; then
+if [ "$behaviour" = speaks-like-ssh ]; then
   echo "Host key verification failed." >&2
   exit 255
 fi
@@ -154,7 +155,7 @@ echo "a warning the login shell prints" >&2
 cd "$state/$home_name" || exit 255
 home=$(pwd)
 there() { env -i HOME="$home" USER=standin SHELL=/bin/sh PATH="$home/../tools:$PATH" "$shell" -c "$*"; }
-[ "$(cat "$state/behaviour")" = loses-link ] || { there "$@"; exit; }
+[ "$behaviour" = loses-link ] || { there "$@"; exit; }
 link=$(mktemp -d "$state/link.XXXXXX")
 mkfifo "$link/in" "$link/out" "$link/err"
 exec 3<&0

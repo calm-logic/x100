@@ -55,9 +55,12 @@ fn say(words: &str) -> String {
     format!("{{ text = \"{words}\" }}")
 }
 
+fn script_of(turns: &[String]) -> String {
+    format!("{HARNESS}{}", turns.concat())
+}
+
 async fn world(turns: &[String]) -> World {
-    let script = format!("{HARNESS}{}", turns.concat());
-    World::new(Setup::new(&script)).await
+    World::new(Setup::new(&script_of(turns))).await
 }
 
 fn held_script(turns: &[String]) -> String {
@@ -622,7 +625,7 @@ fn a_call(name: &str, n: usize) -> ItemBody {
 async fn after_a_crash_with(rows: Vec<ItemBody>) -> Vec<String> {
     let mut w = world(&[on(
         "Make it blue.",
-        &["{ sleep_ms = 2000 }", &say("It is blue now.")],
+        &["{ sleep_ms = 1 }", "{ stall = true }"],
     )])
     .await;
     w.say("Make it blue.").await;
@@ -630,6 +633,10 @@ async fn after_a_crash_with(rows: Vec<ItemBody>) -> Vec<String> {
         .await;
     add_rows(&w, rows).await;
     w.crash().await;
+    w.rescript(&script_of(&[on(
+        "Make it blue.",
+        &[&say("It is blue now.")],
+    )]));
     w.settle().await;
     let after = bodies(&w);
     w.orch.shutdown().await;
