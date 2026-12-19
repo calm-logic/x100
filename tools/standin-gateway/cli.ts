@@ -1,8 +1,10 @@
 import { createInterface } from 'node:readline';
+import { encodePairingCode } from '../../src/pairing/offer';
 import { startStandin, type Standin } from './server';
 
 const DEFAULT_HOST = '127.0.0.1';
 const DEFAULT_PORT = 8443;
+const DAEMON_NAME = '[fixture] Stand-in desktop';
 
 function flagValue(args: string[], flag: string, fallback: string): string {
   const index = args.indexOf(flag);
@@ -18,7 +20,14 @@ function flagValue(args: string[], flag: string, fallback: string): string {
 
 function printPairing(standin: Standin): void {
   const offer = standin.createPairing();
-  console.log(`[fixture] pairing secret: ${offer.secret}`);
+  const code = encodePairingCode({
+    gateway: standin.url,
+    fingerprint256: standin.fingerprint256,
+    secret: offer.secret,
+    expiresAt: offer.expires_at,
+    daemonName: DAEMON_NAME,
+  });
+  console.log(`[fixture] pairing code: ${code}`);
   console.log(`[fixture] expires: ${new Date(offer.expires_at).toISOString()} (2 minutes, one use)`);
   console.log('press Enter for a new pairing secret');
 }

@@ -10,7 +10,8 @@ Start it from the repository root (Node 24):
 Options: `--host` (default `127.0.0.1`; use the LAN address to reach it from a phone) and `--port` (default `8443`).
 
 It prints the address, the certificate SHA-256 fingerprint (generated fresh on every start) and a one-time
-pairing secret valid for 2 minutes. Press Enter to print a new secret.
+pairing code valid for 2 minutes, in the form the app reads: `x100://pair?gateway=…&fingerprint=…&secret=…&expires=…&name=…`.
+The name is `[fixture] Stand-in desktop`. Press Enter to print a new code.
 
 Methods: `hello`, `pair.redeem` and `auth.challenge` / `auth.prove` are allowed before sign-in.
 `projects.list` and `events.subscribe` need a signed-in connection. Every other method on an unpaired

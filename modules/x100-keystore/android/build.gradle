@@ -1,0 +1,12 @@
+apply plugin: 'com.android.library'
+apply plugin: 'expo-module-gradle-plugin'
+
+group = 'expo.modules.x100keystore'
+
+android {
+  namespace "expo.modules.x100keystore"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
