@@ -2,7 +2,7 @@ mod common;
 use common::*;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn work_left_in_the_background_by_a_turn_is_read_again_after_a_restart() {
+async fn a_restart_tells_an_agent_whose_turn_left_background_work_running_once() {
     let env = Env::new();
     std::fs::write(
         env.scripts.join("fake.toml"),
@@ -35,6 +35,23 @@ steps = [{ text = "Started it." }, { background = true }]
     daemon = env.spawn();
     let client = env.client().await;
     let p = caught_up(&client, project).await;
-    assert!(p.leases().any(|l| l.turns > 0));
+    let lead = p.project().unwrap().lead;
+    let notices = || async {
+        x100_client::thread_view::read_agent_items(&client, project, lead)
+            .await
+            .unwrap()
+            .iter()
+            .filter(|e| {
+                matches!(&e.body, x100_core::thread::ItemBody::Input { text, .. }
+                if text.contains("Every process it had started stopped with it"))
+            })
+            .count()
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while notices().await == 0 && std::time::Instant::now() < deadline {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    assert_eq!(notices().await, 1, "one notice of the restart");
     daemon.terminate();
 }

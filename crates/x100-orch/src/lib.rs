@@ -99,7 +99,6 @@ fn with_processes(s: &ProjectState) -> Vec<AgentId> {
     s.agents()
         .filter(|a| !a.processes.is_empty())
         .map(|a| a.id)
-        .chain(recover::left_running(s))
         .collect()
 }
 
@@ -1130,6 +1129,9 @@ impl Orchestrator {
             .map(|(_, p)| p)
             .collect();
         for p in handles {
+            let ctx = Arc::clone(&p.ctx);
+            let left_running =
+                blocking(move || ctx.store.log.with_state(recover::left_running)).await;
             let (ack, done) = oneshot::channel();
             if p.ctl.send(project::Ctl::Shutdown(ack)).is_ok() {
                 let _ = done.await;
@@ -1137,7 +1139,8 @@ impl Orchestrator {
             let _ = p.task.await;
             self.end_remote_runs(p.ctx.id, "x100 stopped").await;
             let ctx = Arc::clone(&p.ctx);
-            let had = blocking(move || ctx.store.log.with_state(with_processes)).await;
+            let mut had = blocking(move || ctx.store.log.with_state(with_processes)).await;
+            had.extend(left_running);
             let ended = self.shared.sandboxes.destroy_project(p.ctx.id).await;
             processes_ended(&p.ctx, ended).await;
             told_of_stopped_processes(&p.ctx, had).await;

@@ -967,3 +967,56 @@ async fn an_interrupted_turn_keeps_its_background_work_and_is_told_after_a_resta
         "its work was cut off"
     );
 }
+
+const BACKGROUNDS_ITS_CHECK: &str = r#"
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Run the long check" }
+steps = [
+  { text = "Started it in the background." },
+  { background = true },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The check runs." } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Every process it had started stopped with it" }
+steps = [
+  { text = "Starting the check again." },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The check runs again." } } } },
+]
+"#;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_whose_harness_reported_background_work_is_told_once_after_a_restart() {
+    let mut w = World::new(Setup::new(&script(BACKGROUNDS_ITS_CHECK))).await;
+    w.send("Run the long check").await;
+    w.settle().await;
+    let lead = w.state().agent(w.lead).unwrap().clone();
+    assert_eq!(lead.state, AgentState::Waiting(Waiting::OnWaits));
+    let wait = *lead.waits.keys().next().expect("the project lead waits");
+    assert!(
+        w.state()
+            .leases()
+            .any(|l| l.run.agent == w.lead && l.background),
+        "the harness reported the work"
+    );
+    w.restart().await;
+    woken_and_told(&w, wait).await;
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_graceful_shutdown_tells_an_agent_whose_running_turn_has_background_work_once() {
+    let (mut w, _wait) = waiting_on_its_check(false).await;
+    let started = LeaseEvent::TurnStarted { given: Vec::new() };
+    record_lease_events(&w, vec![started, LeaseEvent::BackgroundWork]).await;
+    assert!(
+        w.state()
+            .leases()
+            .any(|l| l.run.agent == w.lead && l.state == LeaseState::Running && l.background),
+        "its lease is running with background work"
+    );
+    w.restart().await;
+    w.settle().await;
+    assert_eq!(restart_notices(&w), 1, "one notice of the restart");
+    w.finish().await;
+}
