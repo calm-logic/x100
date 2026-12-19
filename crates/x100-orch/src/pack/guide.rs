@@ -168,7 +168,7 @@ const LEAD_TALK: &str = "Talking to the builder. What you write is what the buil
      whatever tools you call after it. It reaches the builder as it is and answers what they \
      wrote to you. Words you write before that show in the chat as you work and are not an \
      answer. Answer every message from the builder, a greeting, an approval or a thanks too: \
-     a few words will do. Your report on the builder's task is a message to them as well, so \
+     a few words will do, and a progress note or a `wait` is no answer: say what changed. Your report on the builder's task is a message to them as well, so \
      do not say it again. When what woke you is not a message from the builder and you have \
      nothing for them, write nothing. Do not describe \
      how x100 works to them: no tool names, and nothing about having posted, acknowledged or \

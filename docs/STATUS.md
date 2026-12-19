@@ -5,6 +5,15 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The lead answers each owner message in the chat (2026-12-18).** A project lead turn that ends in `wait` after a
+  message or a card answer it has not replied to now counts as unanswered, also while it holds work: it gets the
+  `Unanswered` reminder first, and only a lead that still does not answer brings the "ended its turns without
+  answering" notice. A progress note and a `wait` are no answer; a card, a reply or a `report` to the builder is. The
+  daemon holds the lead to it (`x100-orch/src/turns.rs`), and the lead's guide and the reminder say the same. Tests
+  in `x100-orch/tests/unanswered.rs` cover a card answer followed by a bare `wait` (fails without the change), a card
+  answer that is replied to, a message answered by a card, two messages and one reply, a turn ending in `report`,
+  and a `wait` with nothing to answer. Scripts in `waits.rs` and `mcp.rs` whose lead waited without a word now write
+  a line first. No stored shape and no protocol change. Unverified on macOS.
 - **Chat cards and idle waiting (2026-12-18).** A lead parked in `wait` shows "Idle, waiting for your answer" or "Idle,
   waiting for updates" with no timer and no shimmer, in the app (and `Group::running` no longer counts it in the
   terminal interface). The composer has one switch, "New message" and "Answer ...", that works with an empty box

@@ -25,6 +25,7 @@ when = { start_pack_contains = "NAME: Lead\n", input_contains = "Try two strateg
 steps = [
   { call = { task = { raise = { title = "Compare A and B", ask = "Compare A and B.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "setup" },
   { call = { delegate = { name = "Tech", task = { new = { title = "Try two strategies", ask = "Try A and B.", attachments = [] } }, effort = "medium" } }, save = "opt" },
+  { text = "On it." },
   { call = { wait = { task = "{{setup.task}}", progress = { note = "Tech is on it.", done = 10 } } } },
 ]
 

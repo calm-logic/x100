@@ -31,12 +31,14 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Two at once" }
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "Build it", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "job" },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { input_contains = "CRASH", start_pack_contains = "which failed" }
 steps = [
+  { text = "Taking over." },
   { call = { schedule = { when = { once = { at = 1794423600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Taken over.", done = 0 } } } },
 ]

@@ -31,12 +31,14 @@ steps = [
   { call = { task = { raise = { title = "HOLD", ask = "Hold the line.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Look again." } } } }, save = "later" },
   { call = { task = { update = { task = "{{requested.task}}", progress = { note = "Holding.", done = 10 } } } }, save = "hold" },
+  { text = "On it." },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Holding.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { input_contains = "\nCARRY ON" }
 steps = [
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Holding.", done = 10 } } } },
 ]
 

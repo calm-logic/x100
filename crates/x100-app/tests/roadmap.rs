@@ -530,6 +530,7 @@ when = { start_pack_contains = "NAME: Lead\n", input_contains = "A message from 
 steps = [
   { call = { task = { raise = { title = "Build large tree", ask = "Build large tree.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { task = { raise = { title = "Checkout", ask = "Top.", attachments = [], specs = ["specs/request.md#request"] } } } },
+  { text = "On it." },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Planned.", done = 10 } } } },
 ]
 

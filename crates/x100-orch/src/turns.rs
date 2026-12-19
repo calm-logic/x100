@@ -387,7 +387,7 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
             .open_tasks
             .iter()
             .any(|t| Some(*t) != closed && !expects_reply(state, e.agent, *t));
-        let woken = match unanswered(state, e.agent, &e.given).filter(|_| !answered) {
+        let woken = match unanswered(state, e.agent, &e.given, e.waited).filter(|_| !answered) {
             Some((messages, turns)) if turns >= e.limit => {
                 let thread = messages
                     .first()
@@ -562,11 +562,13 @@ fn unanswered(
     state: &ProjectState,
     agent: AgentId,
     given: &[InboxItemId],
+    waited: bool,
 ) -> Option<(Vec<MessageId>, u32)> {
     let project = state.project()?;
     let a = state.agent(agent)?;
     let holds_work = state.has_work_in(agent, state.input_target(given));
-    if project.lead != agent || holds_work && !state.lead_ends_reflecting() {
+    let takes_it_up = holds_work && !waited && !state.lead_ends_reflecting();
+    if project.lead != agent || takes_it_up {
         return None;
     }
     let mut before = 0;
@@ -793,7 +795,10 @@ mod tests {
             .waiting()
             .collect::<Vec<_>>();
         b.turn(lease, 1000, |b| {
-            assert_eq!(unanswered(b.state(), f.lead, &given), Some((vec![root], 1)));
+            assert_eq!(
+                unanswered(b.state(), f.lead, &given, false),
+                Some((vec![root], 1))
+            );
             let input = crate::pack::turn_input(b.state(), f.lead, None, &given, &[]);
             assert!(!input.contains("Current task: "), "{input}");
             let primary = b.state().current_task(f.lead).unwrap().task.id;
@@ -812,7 +817,7 @@ mod tests {
             assert_eq!(unfinished(b.state(), f.lead, lease, false), Some(id));
             let input = crate::pack::turn_input(b.state(), f.lead, None, &given, &[]);
             assert!(input.ends_with(&format!("Current task: {id}")), "{input}");
-            assert_eq!(unanswered(b.state(), f.lead, &given), None);
+            assert_eq!(unanswered(b.state(), f.lead, &given, false), None);
         });
     }
 

@@ -38,6 +38,7 @@ steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" 
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Build feature R" }
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "Feature R", ask = "Build R.", attachments = [] } }, effort = "medium" } }, save = "r" },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech builds R.", done = 10 } } } },
 ]
 
@@ -284,6 +285,7 @@ const TEAM: &str = r#"
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Two parts" }
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "Two parts", ask = "Build P and Q.", attachments = [] } }, effort = "medium" } }, save = "k" },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech has it.", done = 10 } } } },
 ]
 
@@ -454,6 +456,7 @@ steps = [
   { call = { task = { raise = { title = "Idea one", ask = "Maybe.", attachments = [], parent = "{{input:Current task}}" } } } },
   { call = { task = { raise = { title = "Idea two", ask = "Maybe.", attachments = [], parent = "{{input:Current task}}" } } } },
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Ideas raised.", done = 10 } } } },
 ]
 

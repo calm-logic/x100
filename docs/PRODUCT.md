@@ -709,7 +709,9 @@ This is in the desktop app. Nothing here changes the repository.
   dropped: every one gets an answer, a thanks too, in a few words. A project lead that stops without writing anything to the builder or taking the message up as work is woken again with a
   reminder, as many times as a stalled task is nudged; then the chat tells the builder that the project lead ended its
   turns without answering, so they can ask again or read the Log. That notice is all: the daemon never opens the
-  request as a task. A message that asks nothing, one that says "No reply needed", never counts as unanswered.
+  request as a task. A message that asks nothing, one that says "No reply needed", never counts as unanswered. A card the builder answers is a message too. A project lead that ends its turn in `wait` after a
+  message or a card answer it has not replied to is reminded the same way, whatever work it holds: a progress note
+  and a `wait` are no answer.
 - **v1** The builder communicates with the team in three modes: comments on work items (epics, stories or tasks,
   routed to the owner), comments on evidence (which share the thread with their task), and the project chat with
   the project lead. Every task has a thread holding its

@@ -72,6 +72,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Which framework is the site on?" }
 steps = [
   { call = { comment = { on = "{{input:On}}", text = "Astro with Tailwind.", in_reply_to = "{{input:Comment}}" } } },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Answered Product's question.", done = 20 } } } },
   { usage = { input = 300, output = 40, cost_micros = 1500 } },
 ]
@@ -158,6 +159,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "The site is built." }
 steps = [
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The site is in; the PRD is next.", done = 35 } } } },
   { usage = { input = 1000, output = 100, cost_micros = 10000 } },
 ]
@@ -168,6 +170,7 @@ when = { start_pack_contains = "NAME: Lead\n", input_contains = "Forest greens."
 steps = [
   { call = { delegate = { name = "Marketing", task = { new = { title = "Write the launch copy", ask = "Short and warm.", attachments = [] } }, effort = "low" } }, save = "copy" },
   { call = { schedule = { when = { every = { first = 1794394800000, every = { secs = 86400, nanos = 0 } } }, does = { delegate = { name = "Tech", title = "Run the smoke tests", ask = "Every morning.", effort = "low" } } } }, save = "smoke" },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Palette chosen; smoke tests daily.", done = 40 } } } },
   { usage = { input = 2000, output = 400, cost_micros = 20000 } },
 ]
@@ -199,6 +202,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Launch copy written." }
 steps = [
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Copy in; waiting on the PRD.", done = 60 } } } },
   { usage = { input = 900, output = 150, cost_micros = 9000 } },
 ]

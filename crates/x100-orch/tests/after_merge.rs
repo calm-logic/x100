@@ -37,6 +37,7 @@ when = { start_pack_contains = "NAME: Lead\n", input_contains = "Change " }
 repeat = true
 steps = [
   { call = { delegate = { name = "Coder {{input:Current task}}", task = { new = { title = "Write it", ask = "One file.", attachments = [] } }, effort = "low" } }, save = "job" },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With a coder.", done = 10 } } } },
 ]
 
@@ -65,6 +66,7 @@ const TEAM_LEAD: &str = r#"
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Ship it" }
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "Build the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The site is with Tech.", done = 10 } } } },
 ]
 

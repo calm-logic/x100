@@ -24,6 +24,7 @@ when = { start_pack_contains = "NAME: Lead\n", input_contains = "Build the waitl
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "Waitlist form", ask = "A form for the waitlist.", attachments = [] } }, effort = "low", size = 3 } }, save = "story" },
   { call = { task = { size = { task = "{{story.task}}", size = 4, why = "It touches two areas." } } } },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 

@@ -48,6 +48,7 @@ TURNS[[turn]]
 when = { input_contains = "SHOW THE VALUE THERE" }
 steps = [
   { call = { remote_run = { environment = "mac", command = "echo remote-output-value-58213+xyz/" } } },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting for the next command." } } } },
 ]
 
@@ -56,6 +57,7 @@ when = { input_contains = "LOOK AT RUNS" }
 repeat = true
 steps = [
   { call = { remote_status = { operation = "{{input:Operation}}" } } },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting for the next command." } } } },
 ]
 
@@ -64,6 +66,7 @@ when = { input_contains = "STOP THE RUN" }
 repeat = true
 steps = [
   { call = { remote_stop = { operation = "{{input:Operation}}" } } },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting for the next command." } } } },
 ]
 
@@ -78,7 +81,8 @@ steps = [{ text = "ready" }]
 "#;
 
 fn script(commands: &[&str]) -> String {
-    let wait = r#"{ call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting for the next command." } } } }"#;
+    let wait = r#"{ text = "On it." },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting for the next command." } } } }"#;
     let turns: String = commands
         .iter()
         .flat_map(|command| {

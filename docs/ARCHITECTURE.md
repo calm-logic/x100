@@ -1616,7 +1616,9 @@ needed") never counts as unanswered; at the limit the daemon only tells the buil
 dropped. It is handled once the project lead, after a turn has given it the message, replies in the chat (words it
 writes once it has read it, or a question it asks), reports on the builder's work, or opens work: raises a task or delegates
 one. A project lead that holds a task has taken the message into that
-work, whose report answers it. When a turn of the project lead's that was given builder messages ends with any of them
+work, whose report answers it, unless the turn ends in a `wait`: a progress note and a `wait` are no answer, so a turn
+that waits with a message unhandled counts as unanswered whatever work the lead holds. A builder's answer to a card is a
+message like any other. When a turn of the project lead's that was given builder messages ends with any of them
 not handled and no task held, the daemon puts an `Unanswered` item in its inbox, which names the messages and
 counts the turns, and wakes it with words that say what handles them. The count rides on the item, as a task's
 nudge does, and has the same limit: when the turns without progress reach it, the chat shows the builder a

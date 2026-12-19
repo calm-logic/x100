@@ -113,6 +113,7 @@ repeat = true
 steps = [
   { call = { task = { raise = { title = "Ship the page", ask = "Ship the page.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { delegate = { name = "Ops", task = { new = { title = "Ship the file", ask = "One file.", attachments = [] } }, effort = "low" } }, save = "file" },
+  { text = "On it." },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "The file is with Ops.", done = 20 } } } },
 ]
 
