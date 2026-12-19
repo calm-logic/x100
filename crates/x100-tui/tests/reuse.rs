@@ -96,14 +96,14 @@ fn the_delegation_bounds_are_shown_and_set_from_the_settings_tab() {
         s.contains("Open children per run")
     });
     assert!(text.contains("  Delegation depth          4"), "{text}");
-    assert!(text.contains("  Open children per run     6"), "{text}");
+    assert!(text.contains("  Open children per run     32"), "{text}");
 
     let held = |run: &Run| {
         let s = run.caught_up(project).project().unwrap().settings.clone();
         (s.max_delegation_depth, s.max_open_children)
     };
     for (setting, value, want) in [
-        (Setting::MaxDelegationDepth, "2", (2, 6)),
+        (Setting::MaxDelegationDepth, "2", (2, 32)),
         (Setting::MaxOpenChildren, "3", (2, 3)),
     ] {
         assert!(screen.select(&Target::Setting(setting)));

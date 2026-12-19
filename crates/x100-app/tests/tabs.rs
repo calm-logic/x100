@@ -549,7 +549,7 @@ fn the_hidden_delegation_bounds_are_preserved(o: &mut Open) {
         let s = &p.project().unwrap().settings;
         (s.max_delegation_depth, s.max_open_children)
     };
-    assert_eq!(held(&o.state()), (4, 6));
+    assert_eq!(held(&o.state()), (4, 32));
     assert!(bounds(&mut o.vcx, "max-delegation-depth-field").is_none());
     assert!(bounds(&mut o.vcx, "max-open-children-field").is_none());
     o.run
@@ -559,7 +559,7 @@ fn the_hidden_delegation_bounds_are_preserved(o: &mut Open) {
                 .change_setting(o.project, SettingChange::MaxDelegationDepth(41)),
         )
         .unwrap();
-    o.until_state("the daemon holds the new depth", |p| held(p) == (41, 6));
+    o.until_state("the daemon holds the new depth", |p| held(p) == (41, 32));
     o.run
         .rt
         .block_on(

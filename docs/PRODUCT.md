@@ -120,7 +120,7 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    when it fires and, refused, delegates nothing and tells the scheduler why. A `delegate`, scheduled or not, is
    also refused past either of two project
    bounds, named with its value: `max_delegation_depth`, how far below the project lead a run may be (4), and
-   `max_open_children`, how many children one run may have open at once (6). Both count open Work runs only
+   `max_open_children`, how many children one run may have open at once (32). Both count open Work runs only
    (section 15.1 point 1).
 7. Every agent may raise tasks and delegate; only the project lead is held to
    delegating, and x100 does not block other agents from editing code themselves. A connection ends with its
@@ -1039,7 +1039,7 @@ unknown outcome and the builder checks what happened upstream before another wri
   clamped into it (owner's plan of record, 2026-12-05, section 18.1 point 1; agents have no ranges of their own, and the project lead
   no longer sets any).
 - **v1** Delegation bounds: Delegation depth (`max_delegation_depth`, 4 below the project lead) and Open children
-  per run (`max_open_children`, 6), each 1 or more, set by the builder in the terminal interface and MCP
+  per run (`max_open_children`, 32), each 1 or more, set by the builder in the terminal interface and MCP
   `change_setting`. The project lead cannot change them (owner's plan of record, 2026-12-05, section 15.1 point 1).
 - **v1** Credentials and vaults: one global vault (shared across projects) and per-project vaults. Add a secret to
   the global vault or a project's vault, limit the hosts it may reach and the commands that may receive it, and

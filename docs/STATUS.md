@@ -1381,7 +1381,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     `LeaseStart::Continued { from }`, whose start pack names the earlier run's thread. A reader also reads the
     runs it continues, transitively. `thread { kind: subagent }` on a run thread of the caller's agent lists the
     child runs of every run of that agent with their `SessionState` and why a reuse would be refused; another
-    agent's run is refused. The project settings `max_delegation_depth` (4) and `max_open_children` (6) refuse a
+    agent's run is refused. The project settings `max_delegation_depth` (4) and `max_open_children` (32) refuse a
     `delegate` past them, naming the setting; the app's and the terminal's Settings and MCP's `change_setting`
     set them. `runs.list` gains `continues` and `reuse_refused`, and the Team tab of both clients marks a run
     that continues another. The guide and the orchestrate skills say to reuse a finished child only when its

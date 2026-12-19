@@ -226,7 +226,7 @@ pub(crate) const TOOLS: &[Spec] = &[
                 and the Specs tab is hidden), {\"spec_dir\": \"docs/specs\"} (the folder of spec \
                 files, from the repository's root), {\"max_delegation_depth\": 4} (how many \
                 delegations below the project lead an agent may be, 1 or more), \
-                {\"max_open_children\": 6} (how many delegated runs one run may have open at \
+                {\"max_open_children\": 32} (how many delegated runs one run may have open at \
                 once, 1 or more), \
                 {\"after_merge\": {\"command\": \"make install\", \"on_host\": false, \"timeout\": \
                 {\"secs\": 3600, \"nanos\": 0}, \"quiet_for\": {\"secs\": 300, \"nanos\": 0}, \
