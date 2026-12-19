@@ -47,6 +47,7 @@ pub(crate) fn spec(model: &str) -> ConnectionSpec {
         resume: None,
         session_dir: None,
         long_cache: false,
+        code_mode: false,
     }
 }
 

@@ -17,6 +17,7 @@ fn new_project_settings() -> Settings {
         effort: x100_core::effort::EffortRange::NEW_PROJECT,
         max_delegation_depth: MAX_DELEGATION_DEPTH,
         max_open_children: MAX_OPEN_CHILDREN,
+        code_mode: false,
     }
 }
 
@@ -39,4 +40,12 @@ fn a_stored_project_without_the_field_reads_the_default() {
     stored.as_object_mut().unwrap().remove("max_open_children");
     let read: Settings = serde_json::from_value(stored).unwrap();
     assert_eq!(read.max_open_children, 32);
+}
+
+#[test]
+fn a_stored_project_without_code_mode_reads_it_off() {
+    let mut stored = serde_json::to_value(new_project_settings()).unwrap();
+    stored.as_object_mut().unwrap().remove("code_mode");
+    let read: Settings = serde_json::from_value(stored).unwrap();
+    assert!(!read.code_mode);
 }

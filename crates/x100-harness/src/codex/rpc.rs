@@ -1054,6 +1054,7 @@ mod tests {
             resume: None,
             session_dir: None,
             long_cache: false,
+            code_mode: false,
         };
         let mut rpc = CodexRpc::new(&spec, crate::codex::models()[3].levels[0].1, true);
         rpc.thread = Some("th-1".into());

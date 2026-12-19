@@ -10,7 +10,7 @@ use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Price, Usage};
 use x100_core::run::Lease;
 use x100_core::run::{ContextFill, Failure};
-use x100_core::thread::SubEnd;
+use x100_core::thread::{SubEnd, bound_output};
 
 use super::children::Children;
 use super::held::Held;
@@ -350,6 +350,17 @@ impl ClaudeTerminal {
         }
     }
 
+    fn repl_output(response: &Value) -> String {
+        ["result", "stdout", "stderr"]
+            .iter()
+            .map(|key| &response[*key])
+            .filter(|part| !part.is_null())
+            .map(Self::tool_output)
+            .filter(|text| !text.trim().is_empty())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
     fn tool_output(response: &Value) -> String {
         match response {
             Value::String(s) => s.clone(),
@@ -373,6 +384,19 @@ impl ClaudeTerminal {
             other => other.to_string(),
         }
     }
+}
+
+const REPL_TOOL: &str = "REPL";
+
+fn shown_input(tool: &str, input: &Value) -> Value {
+    let mut shown = input.clone();
+    if tool != REPL_TOOL {
+        return shown;
+    }
+    if let Some(code) = input["code"].as_str() {
+        shown["code"] = Value::String(bound_output(code.to_owned()));
+    }
+    shown
 }
 
 fn ending_monitor<'a>(tool: &str, response: &'a Value) -> Option<&'a str> {
@@ -459,7 +483,7 @@ impl Protocol for ClaudeTerminal {
                 let shown = ConnectionOutput::ToolCall {
                     id: call_id.to_owned(),
                     name: tool.to_owned(),
-                    input: body["tool_input"].clone(),
+                    input: shown_input(tool, &body["tool_input"]),
                 };
                 self.held.call(call_id, shown.placed(None, source), fx);
             }
@@ -472,7 +496,12 @@ impl Protocol for ClaudeTerminal {
                     if let Some(task) = ending_monitor(tool, &body["tool_response"]) {
                         self.ending_monitors.insert(task.to_owned());
                     }
-                    Self::tool_output(&body["tool_response"])
+                    let response = &body["tool_response"];
+                    if tool == REPL_TOOL && response.is_object() {
+                        Self::repl_output(response)
+                    } else {
+                        Self::tool_output(response)
+                    }
                 };
                 let source = (!call_id.is_empty())
                     .then(|| format!("claude:{}:result:{call_id}", self.setup.session));

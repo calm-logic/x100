@@ -1479,6 +1479,21 @@ by the owner, 2026-12-08), except where a point says proposed. Built in K5b2.** 
   the task and its state, the outcome, the model, the last activity, the context size, whether the session is
   live, resumable or gone (`SessionState`; resumable means inside its warm window now and not continued by a
   newer run), and why a reuse would be refused.
+- **Code Mode.** `Settings::code_mode` (off; a project stored before it reads off) is read when a connection is
+  built, as `ConnectionSpec::code_mode`, so a running connection keeps what it started with and every start and
+  resume of a new one applies the same value. The Claude terminal harness then sets
+  `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` and writes `codeModeCaveatsAcceptedV1` and
+  `codeModeAutoModeCaveatAcceptedV1` into the connection's home, so the consent screen never shows. Without the
+  keys Claude Code asks once and restarts itself in the same terminal, as a child of the process the harness
+  started, which stays alive; the harness does not treat that as an end. In Code Mode the model's call is a
+  `REPL` tool call whose input is `{code}`, and each call the script makes is a `PreToolUse` and `PostToolUse`
+  pair nested inside the REPL's, with a tool use id `repl_<uuid>`; the session file gets an `assistant` row for
+  each, with model `<synthetic>`, zero usage, a uuid for message id and `isVirtual`, and its result row has no
+  content. The harness shows the hooks' calls and results as ordinary rows, charges only rows that are not
+  synthetic (one charge per real request), shows a `repl_` call without waiting for the session file to name it,
+  and shows a `REPL` result as what the script returned (`tool_response.result`, with its stdout and stderr), not
+  the code or "(dispatched #N)". A script's text is bounded as a tool result is. `searchTools` fires no hook and so
+  shows nothing.
 - **Bounds.** Two project settings: `max_delegation_depth` (4) is how many Work runs below the project lead a
   child may be, and `max_open_children` (32) is how many open Work child runs with work in flight one run may have (a task held pending, in progress, in review or sent back; a child whose tasks are all done or cancelled does not count). A `delegate`, a
   `schedule` of one, and a fired one past either are refused naming the setting and its value

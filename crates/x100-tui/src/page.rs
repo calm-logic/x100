@@ -50,6 +50,7 @@ pub enum Setting {
     AskMeAbout,
     RemoteRepo,
     Specs,
+    CodeMode,
     Effort,
     MaxDelegationDepth,
     MaxOpenChildren,

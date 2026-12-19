@@ -3,6 +3,12 @@ use std::collections::{HashSet, VecDeque};
 use crate::output::ConnectionOutput;
 use crate::protocol::Effects;
 
+const SCRIPT_CALL_PREFIX: &str = "repl_";
+
+pub(super) fn is_script_call(id: &str) -> bool {
+    id.starts_with(SCRIPT_CALL_PREFIX)
+}
+
 #[derive(Default)]
 pub(super) struct Held {
     written: HashSet<String>,
@@ -15,7 +21,8 @@ impl Held {
     }
 
     pub fn call(&mut self, id: &str, shown: ConnectionOutput, fx: &mut Effects) {
-        let unwritten = (!id.is_empty() && !self.written.contains(id)).then(|| id.to_owned());
+        let unwritten = (!id.is_empty() && !is_script_call(id) && !self.written.contains(id))
+            .then(|| id.to_owned());
         self.waiting.push_back((unwritten, shown));
         self.give(fx);
     }

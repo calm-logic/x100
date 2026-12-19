@@ -956,3 +956,19 @@ fn the_primary_actions_are_glass_buttons() {
         s.messages().count() > before
     });
 }
+
+#[test]
+fn the_settings_page_has_a_code_mode_toggle_that_is_off_until_clicked() {
+    let mut o = script();
+    o.open::<x100_app::settings::SettingsView>(Tab::Settings);
+    assert!(bounds(&mut o.vcx, "project-code-mode").is_some());
+    assert!(!o.state().project().unwrap().settings.code_mode);
+    o.click("project-code-mode".into());
+    let (client, project) = (o.client.clone(), o.project);
+    o.pump_until("the toggle turns Code Mode on", move |_| {
+        client
+            .project(project)
+            .and_then(|p| p.project().map(|p| p.settings.code_mode))
+            == Some(true)
+    });
+}

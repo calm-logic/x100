@@ -1019,6 +1019,12 @@ pub fn settings(p: &ProjectState, d: &DaemonState) -> Option<String> {
     );
     let _ = writeln!(
         out,
+        "Code Mode (experimental, Claude connections): {}  change {{\"code_mode\": {}}}",
+        if s.code_mode { "on" } else { "off" },
+        !s.code_mode
+    );
+    let _ = writeln!(
+        out,
         "Harness accounts, each change {{\"allow\": {{\"harness\": ID, \"allowed\": true|false}}}}:"
     );
     for h in d.harnesses() {

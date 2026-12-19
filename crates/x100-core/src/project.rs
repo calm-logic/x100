@@ -37,6 +37,8 @@ pub struct Settings {
     pub max_delegation_depth: u32,
     #[serde(default = "default_max_open_children")]
     pub max_open_children: u32,
+    #[serde(default)]
+    pub code_mode: bool,
 }
 
 pub const MAX_DELEGATION_DEPTH: u32 = 4;
@@ -73,6 +75,7 @@ pub enum SettingChange {
     SpecDir(String),
     MaxDelegationDepth(u32),
     MaxOpenChildren(u32),
+    CodeMode(bool),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

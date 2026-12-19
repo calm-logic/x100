@@ -52,6 +52,7 @@ pub struct World {
     pub tools: Option<ToolServer>,
     pub endpoints: Endpoints,
     pub starts: Starts,
+    pub modes: Modes,
     pub room: Arc<Mutex<Option<x100_core::capacity::Room>>>,
     pub room_takes: Arc<Mutex<Duration>>,
     pub on_room: OnRoom,
@@ -125,6 +126,8 @@ pub type OnRoom = Arc<Mutex<Option<Box<dyn FnOnce() + Send>>>>;
 pub type Endpoints = Arc<Mutex<HashMap<Lease, ToolEndpoint>>>;
 
 pub type Starts = Arc<Mutex<Vec<Lease>>>;
+
+pub type Modes = Arc<Mutex<Vec<bool>>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Start {
@@ -280,6 +283,7 @@ struct Parts<'a> {
     desk: &'a Arc<Desk>,
     endpoints: &'a Endpoints,
     starts: &'a Starts,
+    modes: &'a Modes,
     room: &'a Arc<Mutex<Option<x100_core::capacity::Room>>>,
     room_takes: &'a Arc<Mutex<Duration>>,
     on_room: &'a OnRoom,
@@ -304,6 +308,7 @@ impl Parts<'_> {
                 inner: Arc::new(fake),
                 endpoints: Arc::clone(self.endpoints),
                 starts: Arc::clone(self.starts),
+                modes: Arc::clone(self.modes),
             };
             harnesses.insert(harness_id(n), Arc::new(recording));
         }
@@ -386,6 +391,7 @@ impl World {
                 spec_dir: "specs".into(),
                 max_delegation_depth: x100_core::project::MAX_DELEGATION_DEPTH,
                 max_open_children: x100_core::project::MAX_OPEN_CHILDREN,
+                code_mode: false,
                 effort: EffortRange::FULL,
                 after_merge: None,
                 reflection: setup.reflection,
@@ -438,6 +444,7 @@ impl World {
         };
         let endpoints = Endpoints::default();
         let starts = Starts::default();
+        let modes = Modes::default();
         let ids: Vec<HarnessId> = (0..scripts.len()).map(harness_id).collect();
         for (n, text) in scripts.iter().enumerate() {
             std::fs::write(dir.path().join(format!("script-{n}.toml")), text).expect("the script");
@@ -454,6 +461,7 @@ impl World {
             desk: &desk,
             endpoints: &endpoints,
             starts: &starts,
+            modes: &modes,
             room: &room,
             room_takes: &room_takes,
             on_room: &on_room,
@@ -485,6 +493,7 @@ impl World {
             tools,
             endpoints,
             starts,
+            modes,
             room,
             room_takes,
             on_room,
@@ -520,6 +529,10 @@ impl World {
         std::fs::write(self.dir.path().join("script-0.toml"), script).expect("the script");
     }
 
+    pub fn code_modes(&self) -> Vec<bool> {
+        self.modes.lock().expect("modes lock").clone()
+    }
+
     pub fn starts(&self) -> Vec<Lease> {
         self.starts.lock().expect("starts lock").clone()
     }
@@ -539,6 +552,7 @@ impl World {
             desk: &self.desk,
             endpoints: &self.endpoints,
             starts: &self.starts,
+            modes: &self.modes,
             room: &self.room,
             room_takes: &self.room_takes,
             on_room: &self.on_room,

@@ -10,6 +10,7 @@ THIS PROJECT
   Open children per run     32  delegated runs open at once, at most
   Remote repository         Off (creates private GitHub repo on enable)
   Specs                     On  specs/ on main · off hides it and task links · takes effect at each agent's next lease
+  Code Mode (experimental)  Off  Claude writes one script that calls several tools · applies to new connections
 
 REVIEW BEFORE MERGE
   Review merges before landing  as Ask me about says: off
@@ -36,5 +37,4 @@ PATHS GIVEN TO THE AGENTS
 
 HARNESSES X100 MAY USE, WITH EVERY MODEL EACH OFFERS
   [x] fake-fernleaf  fake-long, fake-brief
-
 Enter changes or connects · c credential · v value · x remove · r range · Ctrl-G for every project  ·  Tab next · p projects · q …

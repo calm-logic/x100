@@ -5,6 +5,18 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Code Mode (experimental) setting (2026-12-19).** A project setting `code_mode`, off, in Settings (app and terminal
+  interface) and MCP `change_setting`; a project stored without it reads off (a stored shape: `Settings.code_mode` and
+  `SettingChange::CodeMode`, in every scenario of the new stored-log fixture `code-mode`). Claude terminal connections
+  built while it is on start with `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` and the consent keys in their home, on every
+  start and resume; the harness's tested version is now 2.1.353. The harness charges no synthetic row, shows the calls
+  a script makes without waiting on the session file, and shows a `REPL` result as what the script returned. The
+  fixture `claude-2.1.353-code-mode` is one real session (two turns and a resume) on the builder's own login, as the
+  fake provider cannot record it: Claude Code starts without Code Mode behind `ANTHROPIC_BASE_URL`. The replay tests in
+  `code_mode_tests.rs`, the scripted ones in `order_tests.rs` and `x100-orch/tests/code_mode.rs` fail without the change;
+  `tests/real_logins.rs` has an ignored test that records the shape again (it spends the subscription). Not
+  checked: the consent screen's self-restart inside x100 (probed by hand: the parent process stays alive while its child
+  runs, so nothing in the harness changes), a script held by `AskDaemon` permissions with a real Claude Code, and macOS.
 - **Pausing a project frees its warm connections (2026-12-19).** A paused project's warm connections held login slots
   while other projects queued on "the login is full". The project loop (`x100-orch/src/project/control.rs`,
   `release_paused`) now ends each warm connection of a paused project with `SlotNeeded`, after every event, so a

@@ -1053,6 +1053,15 @@ unknown outcome and the builder checks what happened upstream before another wri
 - **v1** Delegation bounds: Delegation depth (`max_delegation_depth`, 4 below the project lead) and Open children
   per run (`max_open_children`, 32), each 1 or more, set by the builder in the terminal interface and MCP
   `change_setting`. The project lead cannot change them (owner's plan of record, 2026-12-05, section 15.1 point 1).
+- **v1** Code Mode (experimental): a project setting, off by default, for Claude terminal connections. On, they
+  start with Claude Code's experimental Code Mode (`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`), where the model writes
+  one script that calls several tools in one step instead of one tool call per request, so the builder can measure
+  its effect on tokens, time and load. It is in Settings in the app and the terminal interface as "Code Mode
+  (experimental)" and in MCP `change_setting` as `{"code_mode": true}`. It applies to connections started after the
+  change, and to every start and resume of one, since a session resumed without it moves to the ordinary tools for
+  good. The chat shows the script as one row and each call it makes as an ordinary tool row. Claude Code does not
+  offer Code Mode through a gateway (`ANTHROPIC_BASE_URL`), so a connection with a custom base URL starts with the
+  ordinary tools and Claude Code says so on its screen.
 - **v1** Credentials and vaults: one global vault (shared across projects) and per-project vaults. Add a secret to
   the global vault or a project's vault, limit the hosts it may reach and the commands that may receive it, and
   replace or remove it. Values are never read back; workers inspect available placeholder references (`ref_...`),

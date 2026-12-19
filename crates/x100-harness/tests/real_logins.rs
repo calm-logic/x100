@@ -161,3 +161,110 @@ async fn read_codex_limits(socket: &std::path::Path) -> String {
     }
     "no answer".into()
 }
+
+fn script_calls(outputs: &[ConnectionOutput]) -> Vec<String> {
+    outputs
+        .iter()
+        .filter_map(|o| match unplaced(o) {
+            ConnectionOutput::ToolCall { id, name, .. } if id.starts_with("repl_") => {
+                Some(name.clone())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn script_was_run(outputs: &[ConnectionOutput]) -> bool {
+    outputs
+        .iter()
+        .any(|o| matches!(unplaced(o), ConnectionOutput::ToolCall { name, .. } if name == "REPL"))
+}
+
+#[tokio::test]
+#[ignore = "runs on the builder's own Claude login; see the module docs"]
+async fn claude_in_a_terminal_in_code_mode_runs_a_script_of_calls_and_stays_in_code_mode_on_resume()
+{
+    let login = opted_in(".claude").canonicalize().unwrap();
+    let program = installed("claude").expect("claude must be installed for this test");
+    let dir = tempfile::tempdir().unwrap();
+    let work = dir.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    std::fs::write(work.join("a.txt"), "alpha\n").unwrap();
+    std::fs::write(work.join("b.txt"), "beta\n").unwrap();
+    let mut config = ClaudeTerminalConfig::new();
+    config.program = program;
+    config.inherit_env.extend(
+        [
+            "HTTPS_PROXY",
+            "https_proxy",
+            "HTTP_PROXY",
+            "http_proxy",
+            "ALL_PROXY",
+            "all_proxy",
+            "NODE_EXTRA_CA_CERTS",
+            "SSL_CERT_FILE",
+        ]
+        .map(String::from),
+    );
+    let harness = ClaudeTerminal::new(config, Arc::new(FakeClock::new(Timestamp::from_millis(1))));
+    let start = |n: u128, resume: Option<String>| {
+        let mut spec = spec(n, &work, "claude-sonnet-5-5", Effort::Low);
+        spec.login = Some(x100_harness::LoginPlace::same(&login));
+        spec.code_mode = true;
+        spec.resume = resume;
+        spec
+    };
+
+    let handle = harness.start(start(1, None)).await.unwrap();
+    let session = handle.info().session.clone().unwrap();
+    let mut w = Watched::new(handle);
+    w.handle
+        .turn(
+            "Use the REPL tool exactly once, with one script that runs `cat a.txt` in the shell \
+             and reads b.txt with the Read tool. Then reply with one short sentence.",
+        )
+        .await
+        .unwrap();
+    let first = w.until_end().await;
+    assert!(script_was_run(&first), "{first:#?}");
+    let inner = script_calls(&first);
+    assert!(
+        inner.contains(&"Bash".to_owned()) && inner.contains(&"Read".to_owned()),
+        "{inner:?}"
+    );
+    let charged: Vec<_> = first
+        .iter()
+        .filter_map(|o| match o {
+            ConnectionOutput::Placed { output, source, .. } => match &**output {
+                ConnectionOutput::Spent(spent) => Some((source.clone(), spent.usage)),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    assert!(charged.len() >= 2, "{charged:#?}");
+    assert!(
+        charged.iter().all(|(_, usage)| usage.output > 0),
+        "a synthetic row was charged: {charged:#?}"
+    );
+    w.handle.stop().await;
+    while w.next().await.is_some() {}
+
+    let handle = harness.start(start(2, Some(session))).await.unwrap();
+    let mut w = Watched::new(handle);
+    w.handle
+        .turn(
+            "Use the REPL tool exactly once, with one script that runs `echo again` in the \
+             shell. Then reply with one short sentence.",
+        )
+        .await
+        .unwrap();
+    let second = w.until_end().await;
+    assert!(
+        script_was_run(&second),
+        "the resumed session left Code Mode: {second:#?}"
+    );
+    assert_eq!(script_calls(&second), ["Bash"], "{second:#?}");
+    w.handle.stop().await;
+    while w.next().await.is_some() {}
+}
