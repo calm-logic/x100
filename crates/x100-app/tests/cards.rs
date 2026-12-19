@@ -1413,9 +1413,31 @@ fn an_acknowledged_login_alert_keeps_its_occurrence_when_the_project_switches_co
     });
     acknowledge_alert(&mut vcx, &initial);
     vcx.deactivate_window();
-    pump_until(&mut vcx, "only Orchard is acknowledged", |vcx| {
-        count(window, vcx, "Orchard") == 0 && count(window, vcx, "Meadow") == 1
-    });
+    let dbg_until = std::time::Instant::now() + WAIT;
+    let dbg_started = std::time::Instant::now();
+    loop {
+        pump(&mut vcx);
+        if count(window, &mut vcx, "Orchard") == 0 && count(window, &mut vcx, "Meadow") == 1 {
+            eprintln!("DBG ok after {:?}", dbg_started.elapsed());
+            break;
+        }
+        if std::time::Instant::now() > dbg_until {
+            eprintln!("DBG TIMEOUT only-orchard-acknowledged");
+            for (name, id) in [("Orchard", orchard), ("Meadow", meadow)] {
+                eprintln!("DBG {name} count={} cards={:#?}", count(window, &mut vcx, name), cards(window, &mut vcx, id));
+            }
+            let sent = vcx.read(|cx| window.read(cx).unwrap().session().read(cx).sent().to_vec());
+            eprintln!("DBG sent={sent:?}");
+            client.with_state(|s| {
+                eprintln!("DBG blocked={:?}", s.daemon.blocked().collect::<Vec<_>>());
+                for (name, id) in [("Orchard", orchard), ("Meadow", meadow)] {
+                    let p = &s.projects[&id];
+                    eprintln!("DBG {name} waiting={:#?}", x100_client::waiting::open(p, &s.daemon));
+                }
+            });
+            panic!("timed out waiting until only Orchard is acknowledged");
+        }
+    }
     for project in [orchard, meadow] {
         allow(&run.rt, project, first, false);
     }
