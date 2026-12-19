@@ -1,0 +1,254 @@
+import { createPublicKey, randomBytes, verify, X509Certificate } from 'node:crypto';
+import { createServer, type Server } from 'node:https';
+import { base64 } from '@scure/base';
+import { generate } from 'selfsigned';
+import { WebSocketServer, type RawData, type WebSocket } from 'ws';
+import {
+  INVALID_PARAMS_CODE,
+  INVALID_REQUEST_CODE,
+  METHOD_NOT_FOUND_CODE,
+  PARSE_ERROR_CODE,
+  PROTOCOL_VERSION,
+  REFUSED_CODE,
+  UNSUPPORTED_PROTOCOL_CODE,
+  type ChallengeIssued,
+  type PairingOffer,
+  type RpcErrorBody,
+  type Welcome,
+} from '../../src/gateway/protocol';
+import { FIXTURE_EVENT, FIXTURE_PROJECTS, FIXTURE_SNAPSHOT } from './fixtures';
+
+const PAIRING_TTL_MS = 2 * 60 * 1000;
+const CHALLENGE_BYTES = 32;
+const PAIRING_SECRET_BYTES = 32;
+const MAX_MESSAGE_BYTES = 8 * 1024 * 1024;
+const PRE_AUTH_METHODS = new Set(['hello', 'pair.redeem', 'auth.challenge', 'auth.prove']);
+const BUILD = 'standin-gateway';
+const FOLLOW_UPS = new Map<string, unknown[]>([
+  ['events.subscribe', [{ jsonrpc: '2.0', method: 'events.event', params: FIXTURE_EVENT }]],
+]);
+
+export type StandinOptions = { host: string; port: number; now: () => number };
+
+export type PairedDevice = { name: string; key: string };
+
+export type Standin = {
+  url: string;
+  fingerprint256: string;
+  createPairing(): PairingOffer;
+  devices(): PairedDevice[];
+  upgrades(): number;
+  close(): Promise<void>;
+};
+
+class RpcFailure extends Error {
+  constructor(
+    readonly code: number,
+    message: string,
+    readonly data?: unknown,
+  ) {
+    super(message);
+  }
+}
+
+const refused = () => new RpcFailure(REFUSED_CODE, 'refused');
+
+type Session = {
+  socket: WebSocket;
+  signedIn: string | null;
+  challenge: { key: string; bytes: Uint8Array } | null;
+};
+
+type Handler = (session: Session, params: Record<string, unknown>) => unknown;
+
+function asRecord(value: unknown): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new RpcFailure(INVALID_PARAMS_CODE, 'params must be an object');
+  }
+  return value as Record<string, unknown>;
+}
+
+function requireString(params: Record<string, unknown>, name: string): string {
+  const value = params[name];
+  if (typeof value !== 'string') {
+    throw new RpcFailure(INVALID_PARAMS_CODE, `${name} must be a string`);
+  }
+  return value;
+}
+
+function isP256PublicKey(key: string): boolean {
+  try {
+    const publicKey = createPublicKey({ key: Buffer.from(base64.decode(key)), format: 'der', type: 'spki' });
+    return publicKey.asymmetricKeyType === 'ec' && publicKey.asymmetricKeyDetails?.namedCurve === 'prime256v1';
+  } catch {
+    return false;
+  }
+}
+
+function proofIsValid(key: string, challenge: Uint8Array, signature: string): boolean {
+  try {
+    const publicKey = createPublicKey({ key: Buffer.from(base64.decode(key)), format: 'der', type: 'spki' });
+    return verify('sha256', challenge, publicKey, Buffer.from(base64.decode(signature)));
+  } catch {
+    return false;
+  }
+}
+
+export async function startStandin(options: StandinOptions): Promise<Standin> {
+  const pems = await generate([{ name: 'commonName', value: 'x100 stand-in gateway' }], { keyType: 'ec', curve: 'P-256', algorithm: 'sha256' });
+  const fingerprint256 = new X509Certificate(pems.cert).fingerprint256;
+  const pairings = new Map<string, number>();
+  const devices = new Map<string, PairedDevice>();
+  const sessions = new Set<Session>();
+  let upgradeCount = 0;
+
+  function consumePairing(secret: string): boolean {
+    const expiresAt = pairings.get(secret);
+    pairings.delete(secret);
+    return expiresAt !== undefined && options.now() < expiresAt;
+  }
+
+  const handlers: Record<string, Handler> = {
+    hello(_session, params) {
+      if (params.protocol !== PROTOCOL_VERSION) {
+        throw new RpcFailure(UNSUPPORTED_PROTOCOL_CODE, 'unsupported_protocol', welcome());
+      }
+      return welcome();
+    },
+    'pair.redeem'(_session, params) {
+      const secret = requireString(params, 'secret');
+      const name = requireString(params, 'name');
+      const key = requireString(params, 'key');
+      if (name.length === 0 || name.length > 100) {
+        throw new RpcFailure(INVALID_PARAMS_CODE, 'name must be 1 to 100 characters');
+      }
+      if (!consumePairing(secret) || !isP256PublicKey(key)) {
+        throw refused();
+      }
+      devices.set(key, { name, key });
+      return {};
+    },
+    'auth.challenge'(session, params) {
+      const key = requireString(params, 'key');
+      const bytes = randomBytes(CHALLENGE_BYTES);
+      session.challenge = { key, bytes };
+      const issued: ChallengeIssued = { challenge: base64.encode(bytes) };
+      return issued;
+    },
+    'auth.prove'(session, params) {
+      const key = requireString(params, 'key');
+      const signature = requireString(params, 'signature');
+      const pending = session.challenge;
+      session.challenge = null;
+      const proven =
+        pending !== null &&
+        pending.key === key &&
+        devices.has(key) &&
+        proofIsValid(key, pending.bytes, signature);
+      if (!proven) {
+        throw refused();
+      }
+      session.signedIn = key;
+      return {};
+    },
+    'projects.list'() {
+      return { projects: FIXTURE_PROJECTS };
+    },
+    'events.subscribe'() {
+      return { snapshot: FIXTURE_SNAPSHOT, subscription: 1 };
+    },
+  };
+
+  function welcome(): Welcome {
+    return { build: BUILD, pid: process.pid, protocol: PROTOCOL_VERSION, replacing: false };
+  }
+
+  function answer(session: Session, method: string, params: Record<string, unknown>): unknown {
+    if (!PRE_AUTH_METHODS.has(method) && session.signedIn === null) {
+      throw refused();
+    }
+    const handler = Object.hasOwn(handlers, method) ? handlers[method] : undefined;
+    if (handler === undefined) {
+      throw new RpcFailure(METHOD_NOT_FOUND_CODE, `method not found: ${method}`);
+    }
+    return handler(session, params);
+  }
+
+  function respond(session: Session, id: number | null, body: { result: unknown } | { error: RpcErrorBody }): void {
+    session.socket.send(JSON.stringify({ jsonrpc: '2.0', id, ...body }));
+  }
+
+  function failure(error: unknown): RpcErrorBody {
+    if (error instanceof RpcFailure) {
+      return { code: error.code, message: error.message, data: error.data };
+    }
+    return { code: -32603, message: 'internal error' };
+  }
+
+  function dispatch(session: Session, raw: RawData): void {
+    let request: unknown;
+    try {
+      request = JSON.parse(raw.toString('utf8'));
+    } catch {
+      respond(session, null, { error: { code: PARSE_ERROR_CODE, message: 'parse error' } });
+      return;
+    }
+    const envelope = typeof request === 'object' && request !== null ? (request as Record<string, unknown>) : {};
+    if (typeof envelope.id !== 'number' || typeof envelope.method !== 'string') {
+      respond(session, null, { error: { code: INVALID_REQUEST_CODE, message: 'invalid request' } });
+      return;
+    }
+    try {
+      const params = asRecord(envelope.params ?? {});
+      const result = answer(session, envelope.method, params);
+      respond(session, envelope.id, { result });
+      for (const note of FOLLOW_UPS.get(envelope.method) ?? []) {
+        session.socket.send(JSON.stringify(note));
+      }
+    } catch (error) {
+      respond(session, envelope.id, { error: failure(error) });
+    }
+  }
+
+  const server: Server = createServer({ key: pems.private, cert: pems.cert });
+  server.on('upgrade', () => {
+    upgradeCount++;
+  });
+  const wss = new WebSocketServer({ server, maxPayload: MAX_MESSAGE_BYTES });
+  wss.on('connection', (socket) => {
+    const session: Session = { socket, signedIn: null, challenge: null };
+    sessions.add(session);
+    socket.on('message', (raw, isBinary) => {
+      if (isBinary) {
+        socket.close(1003, 'binary frames are not used');
+        return;
+      }
+      dispatch(session, raw);
+    });
+    socket.on('close', () => sessions.delete(session));
+  });
+
+  await new Promise<void>((resolve) => server.listen(options.port, options.host, resolve));
+  const address = server.address();
+  const port = typeof address === 'object' && address !== null ? address.port : options.port;
+
+  return {
+    url: `wss://${options.host}:${port}`,
+    fingerprint256,
+    createPairing() {
+      const secret = base64.encode(randomBytes(PAIRING_SECRET_BYTES));
+      const expiresAt = options.now() + PAIRING_TTL_MS;
+      pairings.set(secret, expiresAt);
+      return { secret, expires_at: expiresAt };
+    },
+    devices: () => [...devices.values()],
+    upgrades: () => upgradeCount,
+    close() {
+      for (const session of sessions) {
+        session.socket.terminate();
+      }
+      wss.close();
+      return new Promise((resolve) => server.close(() => resolve()));
+    },
+  };
+}
