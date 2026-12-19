@@ -253,6 +253,11 @@ Core entities (aligned with the 20-entity organisation model; the wire names are
   back. The project lead's warm connection, kept open while work is under way, gave room back only when it ended,
   so an agent queued behind it waited until its own deadline. A warm connection of another project is not retired for
   this one: a queue behind it waits for its warm period to end.
+- A paused project holds no warm connection. Its loop ends every warm connection of the project with `SlotNeeded`
+  (its session stays resumable) as soon as the project is paused and whenever a turn ends in the pause, so the
+  login's slots go to projects that can use them. A turn running when the pause came is not cut short: its connection
+  ends when the turn does. Resuming warms connections again as turns start. A daemon restarted with the project
+  paused starts none, since a paused project starts no turn.
 
 **Task.** Open → Pending → In progress → In review → Done, and Cancelled from any of them. **Decided by the
 owner, 2026-12-01:** tasks behave like issues, and statuses only move forward. In the owner's words, "Tasks,

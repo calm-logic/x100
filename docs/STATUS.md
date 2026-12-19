@@ -5,6 +5,14 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Pausing a project frees its warm connections (2026-12-19).** A paused project's warm connections held login slots
+  while other projects queued on "the login is full". The project loop (`x100-orch/src/project/control.rs`,
+  `release_paused`) now ends each warm connection of a paused project with `SlotNeeded`, after every event, so a
+  connection that goes warm in a pause goes at once and a running turn ends first. No new stored shape. Checked by
+  `x100-orch/tests/paused_slots.rs` on the fake harness and fake clock with a login of one slot, which fail without
+  the fix: another project's first turn starts at once; a running turn is not cut short, a queued project waits for it
+  and starts when it ends; pause and resume quickly leave one slot counted once; a restart with the project paused
+  starts no connection.
 - **Usage by tool (2026-12-19).** Usage shows where an agent's input goes by tool. `x100_core::tool_usage` derives it on
   read from the stored run threads: per call the tool, the shell command's real program (past `cd`, assignments,
   wrappers, `bash -c`, quotes and heredocs) and whether `head` or `tail` follows a pipe, the estimated size of the

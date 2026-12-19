@@ -76,6 +76,19 @@ impl Drop for World {
     }
 }
 
+pub async fn follow_until(store: &ProjectStore, done: impl Fn(&ProjectState) -> bool) -> bool {
+    let (_, mut events) = store.log.snapshot_and_follow();
+    loop {
+        if store.log.with_state(&done) {
+            return true;
+        }
+        match tokio::time::timeout(WAIT, events.recv()).await {
+            Ok(Some(_)) => {}
+            _ => return false,
+        }
+    }
+}
+
 pub fn refused_reviews(log: &[Envelope<ProjectEvent>]) -> Vec<String> {
     use x100_core::action::{ActionEvent, Request};
     use x100_core::tool::ToolCall;
@@ -662,15 +675,8 @@ impl World {
     }
 
     pub async fn until(&self, what: &str, done: impl Fn(&ProjectState) -> bool) {
-        let (_, mut events) = self.store.log.snapshot_and_follow();
-        loop {
-            if self.store.log.with_state(&done) {
-                return;
-            }
-            match tokio::time::timeout(WAIT, events.recv()).await {
-                Ok(Some(_)) => {}
-                _ => panic!("timed out waiting until {what}\n{}", self.summary()),
-            }
+        if !follow_until(&self.store, done).await {
+            panic!("timed out waiting until {what}\n{}", self.summary());
         }
     }
 
