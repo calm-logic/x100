@@ -11,6 +11,7 @@ import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.PrivateKey
+import java.security.Signature
 import java.security.spec.ECGenParameterSpec
 
 private const val PROVIDER = "AndroidKeyStore"
@@ -40,6 +41,14 @@ class X100KeystoreModule : Module() {
 
         AsyncFunction("deleteKey") { alias: String ->
             keyStore().deleteEntry(alias)
+        }
+
+        AsyncFunction("sign") { alias: String, messageBase64: String ->
+            val key = keyStore().getKey(alias, null) as PrivateKey
+            val signer = Signature.getInstance("SHA256withECDSA")
+            signer.initSign(key)
+            signer.update(Base64.decode(messageBase64, Base64.DEFAULT))
+            Base64.encodeToString(signer.sign(), Base64.NO_WRAP)
         }
     }
 

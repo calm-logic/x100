@@ -40,6 +40,7 @@ function memoryKeys(device: TestDevice): DeviceKeys & { aliases: Set<string> } {
     remove: async (alias) => {
       aliases.delete(alias);
     },
+    sign: async (_alias, message) => device.sign(message),
   };
 }
 

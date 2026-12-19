@@ -7,9 +7,11 @@ Start it from the repository root (Node 24):
 
     npm run standin -- --host 127.0.0.1 --port 8443
 
-Options: `--host` (default `127.0.0.1`; use the LAN address to reach it from a phone) and `--port` (default `8443`).
+Options: `--host` (default `127.0.0.1`; use the LAN address to reach it from a phone), `--port` (default `8443`) and `--state` (default `.standin/state.json`, git-ignored).
 
-It prints the address, the certificate SHA-256 fingerprint (generated fresh on every start) and a one-time
+The state file keeps the certificate and the paired devices across restarts, so a restarted stand-in keeps its fingerprint and still accepts paired phones. Type `unpair` and press Enter to remove every paired device; open sessions of those devices are closed, and the next connection is refused.
+
+It prints the address, the certificate SHA-256 fingerprint (generated on the first start, then kept in the state file) and a one-time
 pairing code valid for 2 minutes, in the form the app reads: `x100://pair?gateway=…&fingerprint=…&secret=…&expires=…&name=…`.
 The name is `[fixture] Stand-in desktop`. Press Enter to print a new code.
 

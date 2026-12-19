@@ -71,7 +71,7 @@ function required(fields: Map<string, string>, name: string): string {
   return value;
 }
 
-function parseGateway(gateway: string): { host: string; port: number } {
+export function parseGateway(gateway: string): { host: string; port: number } {
   const match = GATEWAY_PATTERN.exec(gateway);
   const port = match === null ? 0 : Number(match[2]);
   if (match === null || port < 1 || port > 65535) {

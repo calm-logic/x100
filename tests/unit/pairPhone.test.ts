@@ -41,6 +41,7 @@ function fakeKeys(options: { createFails?: boolean; hardware?: 'hardware' | 'sof
     remove: async (alias) => {
       aliases.delete(alias);
     },
+    sign: async () => new Uint8Array(0),
   };
   return { keys, aliases };
 }

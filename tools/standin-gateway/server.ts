@@ -1,5 +1,7 @@
 import { createPublicKey, randomBytes, verify, X509Certificate } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:https';
+import { dirname } from 'node:path';
 import { base64 } from '@scure/base';
 import { generate } from 'selfsigned';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
@@ -28,7 +30,7 @@ const FOLLOW_UPS = new Map<string, unknown[]>([
   ['events.subscribe', [{ jsonrpc: '2.0', method: 'events.event', params: FIXTURE_EVENT }]],
 ]);
 
-export type StandinOptions = { host: string; port: number; now: () => number };
+export type StandinOptions = { host: string; port: number; now: () => number; statePath?: string };
 
 export type PairedDevice = { name: string; key: string };
 
@@ -37,9 +39,13 @@ export type Standin = {
   fingerprint256: string;
   createPairing(): PairingOffer;
   devices(): PairedDevice[];
+  unpairAll(): number;
   upgrades(): number;
   close(): Promise<void>;
 };
+
+type Identity = { key: string; cert: string };
+type StoredState = Identity & { devices: PairedDevice[] };
 
 class RpcFailure extends Error {
   constructor(
@@ -94,13 +100,41 @@ function proofIsValid(key: string, challenge: Uint8Array, signature: string): bo
   }
 }
 
-export async function startStandin(options: StandinOptions): Promise<Standin> {
+function readState(path: string): StoredState | null {
+  if (!existsSync(path)) {
+    return null;
+  }
+  const parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<StoredState>;
+  if (typeof parsed.key !== 'string' || typeof parsed.cert !== 'string' || !Array.isArray(parsed.devices)) {
+    throw new Error(`stand-in state file is not readable: ${path}`);
+  }
+  return { key: parsed.key, cert: parsed.cert, devices: parsed.devices };
+}
+
+function writeState(path: string, state: StoredState): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify(state), { mode: 0o600 });
+}
+
+async function createIdentity(): Promise<Identity> {
   const pems = await generate([{ name: 'commonName', value: 'x100 stand-in gateway' }], { keyType: 'ec', curve: 'P-256', algorithm: 'sha256' });
-  const fingerprint256 = new X509Certificate(pems.cert).fingerprint256;
+  return { key: pems.private, cert: pems.cert };
+}
+
+export async function startStandin(options: StandinOptions): Promise<Standin> {
+  const stored = options.statePath === undefined ? null : readState(options.statePath);
+  const identity = stored ?? (await createIdentity());
+  const fingerprint256 = new X509Certificate(identity.cert).fingerprint256;
   const pairings = new Map<string, number>();
-  const devices = new Map<string, PairedDevice>();
+  const devices = new Map<string, PairedDevice>((stored?.devices ?? []).map((device) => [device.key, device]));
   const sessions = new Set<Session>();
   let upgradeCount = 0;
+
+  function save(): void {
+    if (options.statePath !== undefined) {
+      writeState(options.statePath, { ...identity, devices: [...devices.values()] });
+    }
+  }
 
   function consumePairing(secret: string): boolean {
     const expiresAt = pairings.get(secret);
@@ -126,6 +160,7 @@ export async function startStandin(options: StandinOptions): Promise<Standin> {
         throw refused();
       }
       devices.set(key, { name, key });
+      save();
       return {};
     },
     'auth.challenge'(session, params) {
@@ -210,7 +245,7 @@ export async function startStandin(options: StandinOptions): Promise<Standin> {
     }
   }
 
-  const server: Server = createServer({ key: pems.private, cert: pems.cert });
+  const server: Server = createServer({ key: identity.key, cert: identity.cert });
   server.on('upgrade', () => {
     upgradeCount++;
   });
@@ -242,6 +277,17 @@ export async function startStandin(options: StandinOptions): Promise<Standin> {
       return { secret, expires_at: expiresAt };
     },
     devices: () => [...devices.values()],
+    unpairAll() {
+      const removed = devices.size;
+      devices.clear();
+      save();
+      for (const session of sessions) {
+        if (session.signedIn !== null) {
+          session.socket.terminate();
+        }
+      }
+      return removed;
+    },
     upgrades: () => upgradeCount,
     close() {
       for (const session of sessions) {

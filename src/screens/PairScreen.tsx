@@ -2,6 +2,7 @@ import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'ex
 import * as Device from 'expo-device';
 import { useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { clock } from '../format/clock';
 import { connectGateway } from '../gateway';
 import { messageFor, type MessageKey } from '../pairing/messages';
 import { limitName } from '../pairing/names';
@@ -26,12 +27,6 @@ function phoneName(): string {
   return limitName(Device.deviceName ?? Device.modelName ?? 'Android phone') || 'Android phone';
 }
 
-function clock(epochMs: number): string {
-  const at = new Date(epochMs);
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return `${pad(at.getHours())}:${pad(at.getMinutes())}`;
-}
-
 function Button({ label, onPress, primary = false }: { label: string; onPress: () => void; primary?: boolean }) {
   return (
     <Pressable
@@ -45,7 +40,7 @@ function Button({ label, onPress, primary = false }: { label: string; onPress: (
   );
 }
 
-export function PairScreen({ onPaired }: { onPaired: (record: DeviceRecord) => void }) {
+export function PairScreen({ onPaired, notice }: { onPaired: (record: DeviceRecord) => void; notice: string | null }) {
   const [step, setStep] = useState<Step>('choose');
   const [offer, setOffer] = useState<PairingOffer | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -174,6 +169,7 @@ export function PairScreen({ onPaired }: { onPaired: (record: DeviceRecord) => v
   return (
     <View style={styles.body}>
       <Text style={[styles.heading, type.heading]}>Pair this phone</Text>
+      {notice === null ? null : <Text style={styles.error}>{notice}</Text>}
       <Text style={styles.muted}>Show the pairing code on the desktop.</Text>
       <Button label="Scan code" primary onPress={startScan} />
       <Button label="Enter code by hand" onPress={() => setStep('manual')} />

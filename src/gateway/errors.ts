@@ -1,4 +1,4 @@
-export type GatewayErrorKind = 'rpc' | 'timeout' | 'closed' | 'protocol' | 'certificate' | 'transport';
+export type GatewayErrorKind = 'rpc' | 'timeout' | 'closed' | 'protocol' | 'certificate' | 'transport' | 'keystore';
 
 export class GatewayError extends Error {
   constructor(

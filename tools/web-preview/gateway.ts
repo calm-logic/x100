@@ -1,31 +1,174 @@
-import type { Endpoint, GatewayClient } from '../../src/gateway/client';
+import { base64 } from '@scure/base';
+import type { Endpoint, GatewayClient, Status } from '../../src/gateway/client';
 import { GatewayError } from '../../src/gateway/errors';
-import { REFUSED_CODE } from '../../src/gateway/protocol';
+import { REFUSED_CODE, type Project } from '../../src/gateway/protocol';
+import { FIXTURE_PROJECTS } from '../standin-gateway/fixtures';
 import { previewParam } from './query';
 
 const STEP_MS = 700;
+const METHOD_NOT_FOUND_CODE = -32601;
 
-function failure(net: string): GatewayError | null {
-  if (net === 'refused') {
-    return new GatewayError('rpc', 'refused', REFUSED_CODE);
-  }
-  if (net === 'network') {
-    return new GatewayError('transport', 'no route to host');
-  }
-  if (net === 'fingerprint') {
-    return new GatewayError('certificate', 'gateway certificate does not match the pinned fingerprint');
-  }
-  return null;
+type Exchange = (method: string, params: unknown) => Promise<unknown>;
+type Waiter = { resolve: (value: unknown) => void; reject: (error: GatewayError) => void };
+
+const delay = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+function refusal(): GatewayError {
+  return new GatewayError('rpc', 'refused', REFUSED_CODE);
 }
 
-type Waiter = { resolve: (value: unknown) => void; reject: (error: GatewayError) => void };
+class PreviewClient implements GatewayClient {
+  private state: Status = { state: 'connected' };
+  private readonly listeners = new Set<(status: Status) => void>();
+
+  constructor(
+    private readonly exchange: Exchange,
+    private readonly closeTransport: () => void,
+  ) {}
+
+  get status(): Status {
+    return this.state;
+  }
+
+  onStatus(listener: (status: Status) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  subscribe(): () => void {
+    return () => undefined;
+  }
+
+  call(method: string, params: unknown): Promise<unknown> {
+    return this.exchange(method, params);
+  }
+
+  async signIn(publicKey: Uint8Array, sign: (challenge: Uint8Array) => Promise<Uint8Array>): Promise<void> {
+    const key = base64.encode(publicKey);
+    const issued = (await this.call('auth.challenge', { key })) as { challenge: string };
+    const signature = await sign(base64.decode(issued.challenge));
+    try {
+      await this.call('auth.prove', { key, signature: base64.encode(signature) });
+    } catch (error) {
+      if (error instanceof GatewayError && error.code === REFUSED_CODE) {
+        this.set({ state: 'auth_failed', reason: 'refused by gateway' });
+      }
+      throw error;
+    }
+  }
+
+  end(reason: string): void {
+    this.set({ state: 'closed', reason });
+  }
+
+  close(): void {
+    this.closeTransport();
+    this.end('closed by this app');
+  }
+
+  private set(next: Status): void {
+    this.state = next;
+    for (const listener of this.listeners) {
+      listener(next);
+    }
+  }
+}
+
+function previewProject(index: number, name: string): Project {
+  return {
+    agents: index % 3,
+    archived: false,
+    dir: `/fixture/project-${index}`,
+    live: index % 3 === 0,
+    name,
+    project: `prj_${String(index + 1).padStart(26, '0')}`,
+  };
+}
+
+const UNICODE_NAMES = ['Проект Аргон 📱', '项目 北京 🚀', 'مشروع الفجر', 'プロジェクト 🌸', 'Projet café ✅'];
+
+function previewProjects(variant: string): Project[] {
+  if (variant === 'zero') {
+    return [];
+  }
+  if (variant === 'one') {
+    return [FIXTURE_PROJECTS[0]];
+  }
+  if (variant === 'many') {
+    return Array.from({ length: 200 }, (_, index) => previewProject(index, `[fixture] Project ${index + 1}`));
+  }
+  if (variant === 'long') {
+    return [previewProject(0, `[fixture] ${'Long name, no break '.repeat(20)}`.slice(0, 300))];
+  }
+  if (variant === 'unicode') {
+    return UNICODE_NAMES.map((name, index) => previewProject(index, name));
+  }
+  return FIXTURE_PROJECTS;
+}
+
+const FLAP_DROP_MS = 2000;
+let flapConnects = 0;
+
+function simulated(net: string, variant: string): PreviewClient {
+  const client: PreviewClient = new PreviewClient(async (method) => {
+    await delay(STEP_MS);
+    if (method === 'pair.redeem' && net === 'refused') {
+      throw refusal();
+    }
+    if (method === 'auth.prove' && net === 'refused') {
+      throw refusal();
+    }
+    if (method === 'auth.challenge') {
+      return { challenge: base64.encode(crypto.getRandomValues(new Uint8Array(32))) };
+    }
+    if (method === 'auth.prove' || method === 'pair.redeem') {
+      return {};
+    }
+    if (method === 'hello') {
+      return { build: 'standin-gateway', pid: 0, protocol: 3, replacing: false };
+    }
+    if (method === 'projects.list') {
+      if (net === 'drop') {
+        client.end('socket closed');
+        throw new GatewayError('closed', 'connection closed');
+      }
+      if (net === 'flap') {
+        setTimeout(() => client.end('socket closed'), FLAP_DROP_MS);
+      }
+      return { projects: previewProjects(variant) };
+    }
+    throw new GatewayError('rpc', `method not found: ${method}`, METHOD_NOT_FOUND_CODE);
+  }, () => undefined);
+  return client;
+}
 
 function liveConnect(endpoint: Endpoint): Promise<GatewayClient> {
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(`wss://${endpoint.host}:${endpoint.port}`);
     const pending = new Map<number, Waiter>();
     let nextId = 1;
+    const exchange: Exchange = (method, params) =>
+      new Promise((done, fail) => {
+        if (socket.readyState !== WebSocket.OPEN) {
+          fail(new GatewayError('closed', 'not connected'));
+          return;
+        }
+        const id = nextId++;
+        pending.set(id, { resolve: done, reject: fail });
+        socket.send(JSON.stringify({ jsonrpc: '2.0', id, method, params }));
+      });
+    const client = new PreviewClient(exchange, () => socket.close());
     socket.onerror = () => reject(new GatewayError('transport', 'connection failed'));
+    socket.onopen = () => resolve(client);
+    socket.onclose = () => {
+      for (const waiter of pending.values()) {
+        waiter.reject(new GatewayError('closed', 'connection closed'));
+      }
+      pending.clear();
+      client.end('connection closed');
+    };
     socket.onmessage = (event: MessageEvent<string>) => {
       const message = JSON.parse(event.data) as { id: number; result?: unknown; error?: { code: number; message: string } };
       const waiter = pending.get(message.id);
@@ -36,18 +179,6 @@ function liveConnect(endpoint: Endpoint): Promise<GatewayClient> {
         waiter?.resolve(message.result);
       }
     };
-    socket.onopen = () => {
-      const client = {
-        call: (method: string, params: unknown) =>
-          new Promise((done, fail) => {
-            const id = nextId++;
-            pending.set(id, { resolve: done, reject: fail });
-            socket.send(JSON.stringify({ jsonrpc: '2.0', id, method, params }));
-          }),
-        close: () => socket.close(),
-      };
-      resolve(client as unknown as GatewayClient);
-    };
   });
 }
 
@@ -55,20 +186,19 @@ export async function connectGateway(endpoint: Endpoint): Promise<GatewayClient>
   if (previewParam('live', '0') === '1') {
     return liveConnect(endpoint);
   }
-  await new Promise((done) => setTimeout(done, STEP_MS));
-  const error = failure(previewParam('net', 'ok'));
-  if (error !== null && error.kind !== 'rpc') {
-    throw error;
+  await delay(STEP_MS);
+  const net = previewParam('net', 'ok');
+  if (net === 'network') {
+    throw new GatewayError('transport', 'no route to host');
   }
-  const client = {
-    call: async () => {
-      await new Promise((done) => setTimeout(done, STEP_MS));
-      if (error !== null) {
-        throw error;
-      }
-      return {};
-    },
-    close: () => undefined,
-  };
-  return client as unknown as GatewayClient;
+  if (net === 'fingerprint') {
+    throw new GatewayError('certificate', 'gateway certificate does not match the pinned fingerprint');
+  }
+  if (net === 'flap') {
+    if (flapConnects > 0) {
+      throw new GatewayError('transport', 'no route to host');
+    }
+    flapConnects++;
+  }
+  return simulated(net, previewParam('list', 'fixture'));
 }

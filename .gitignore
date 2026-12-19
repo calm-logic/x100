@@ -39,3 +39,6 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# stand-in gateway state (certificate key, paired devices)
+/.standin/
