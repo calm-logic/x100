@@ -41,7 +41,7 @@ x100 never pushes. Pull the work into your own checkout from the clone and push 
    the daemon tests put a Unix socket under its `target/tmp`, whose path has at most 107 bytes. At a path of 32
    characters those tests fail with "path must be shorter than SUN_LEN".
 2. **Have room.** A worker that builds the workspace and runs its tests takes 35 to 70 GB, and the installer keeps
-   about as much in `~/.cache/x100-install`. No connection starts with less than 50 GB free.
+   about as much in `~/.cache/x100-install`. No connection starts with less than 25 GB free, the default `disk_floor`.
 3. **Set the daemon's limits**, which hold for every project ("Settings for every project" in the app):
 
    | Setting | Value | Why |

@@ -127,7 +127,7 @@ impl Default for DaemonSettings {
             lead_and_delegators_below: percent(97),
             limit_fallback: minutes(60),
             memory_floor: ByteCount::gib(2),
-            disk_floor: ByteCount::gib(50),
+            disk_floor: ByteCount::gib(25),
             projects_root: None,
             run_without_sandbox: false,
             sandbox_programs: Vec::new(),

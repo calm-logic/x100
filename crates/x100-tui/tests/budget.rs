@@ -81,5 +81,5 @@ fn the_budget_tab_shows_a_nearly_spent_window_and_the_queue_in_start_order() {
         "{text}"
     );
     assert!(line("Memory").contains("floor 2.0 GB"), "{text}");
-    assert!(line("Disk").contains("floor 50.0 GB"), "{text}");
+    assert!(line("Disk").contains("floor 25.0 GB"), "{text}");
 }
