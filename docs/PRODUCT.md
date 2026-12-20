@@ -1080,7 +1080,8 @@ unknown outcome and the builder checks what happened upstream before another wri
   deploys.
 - **proposed (owner asked for it, 2026-12-20)** Work on GitHub: a per-project setting, the builder's alone and off by
   default. While on, a task is linked to a GitHub issue and its accepted work waits in a pull request until it is
-  approved, then lands on GitHub's main. A task shows its issue, its pull request and what it waits for. Two machines
+  approved, then lands on GitHub's main. When the other machine has been silent for a set time, a review by a fresh
+  agent on this machine is enough, and the other machine reviews it when it is back. A task shows its issue, its pull request and what it waits for. Two machines
   can divide one repository's issues, and each works only on those it has claimed. Comments from accounts the builder
   has not listed are shown and never acted on. See ARCHITECTURE, "Working on GitHub".
 - **v1** Decision models: a Harnesses-style list of configured decision model providers (Gemini Decision 1, OpenAI's

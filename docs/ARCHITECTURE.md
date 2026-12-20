@@ -2700,10 +2700,10 @@ It keeps [Several machines](#several-machines-later) as decided: each daemon own
 nothing is copied between daemons. GitHub is the only thing they share. It is for one builder with several machines.
 Several people on one project stays out of scope.
 
-**One change to a decided rule, which needs the owner.** [Landing on main](#landing-on-main) moves the local main as
-soon as a task is accepted and its check passes. In a project that uses pull requests, an accepted task waits for its
-pull request first, and Done means that its work is on GitHub's main. A project that does not use them lands as it
-does today.
+**decided (owner, 2026-12-20)** In a project that uses pull requests, an accepted task waits for its pull request
+before it lands, and Done means that its work is on GitHub's main. This changes [Landing on main](#landing-on-main) for
+those projects only, which otherwise moves the local main as soon as a task is accepted and its check passes. A
+project that does not use them lands as it does today.
 
 **The setting.** A project's `github` setting is the builder's alone: off, or on with the repository and this
 machine's name there (`pc`, `mac`). It replaces `remote_repo` in a project that has it on: `remote_repo` pushes main
@@ -2772,13 +2772,39 @@ fixed line naming the agent, and the text comes below it.
 
 - *An approval* gives the machine, the verdict and the full commit. GitHub does not let an account approve its own pull
   request, so it is a comment. It counts only from a trusted account and from a machine other than the one that opened
-  the pull request. A GitHub review by a trusted account counts too, so the builder can approve on the site.
+  the pull request, except as "When the other machine is away" says. A GitHub review by a trusted account counts too,
+  so the builder can approve on the site.
 - *A claim* gives the machine. Of the claims made since the last release, the one with the lowest comment id holds the
   issue. The loser removes its own label and says that it let go. The comments decide, and the label is only for
   people. The daemon reads them again before it cuts the branch. An edited claim no longer counts, so a machine that
   finds its own edited claims again. A deleted one is a release.
 - A claim does not expire by itself, since a machine that is off has not let go. Only its holder or the builder
   releases it.
+
+**When the other machine is away. decided (owner, 2026-12-20)** A machine may land its own pull request when the other
+is unreachable, without asking the builder each time, after a review by a fresh agent on the same machine. The owner
+chose this over asking each time, which was recommended. **proposed** How:
+
+- *Unreachable* means silent on GitHub. The machine has asked for a review, and the other has written nothing anywhere
+  in the repository, neither a comment nor a push, for the whole wait. The wait is a project setting, two hours by
+  default. It runs from the request or from the other machine's last sign, whichever is later, so a machine that is
+  only busy can hold its review by saying so. When GitHub itself cannot be read, nothing is known about the other
+  machine and the wait does not run.
+- *The fresh review* is a run of its own (`RunPurpose::Review`) by an agent that neither wrote nor planned the change.
+  It gets the issue, the pull request with its comments, and the code, and not the author's thread. It reads the whole
+  change against main, deletions included. If the other machine had asked for changes before it went silent, the
+  review says for each point how it was settled, and one that was not settled stops the landing.
+- *The record* is a comment in the approval's fixed form, marked as a stand-in: the machine, the machine it stands in
+  for, the verdict, the full commit, when the review was asked for and the other machine's last sign. Below the fixed
+  line come what was read and run, and what could not be checked here, such as the other platform. The log holds the
+  same as an event, so a stand-in is never counted as the other machine's approval.
+- *The landing* is the same as any other: the check passes on the exact commit and GitHub makes the squash merge. Just
+  before it asks, the daemon reads the pull request again. If the other machine has written anything since, the landing
+  stops and waits for its review.
+- *The review after the fact.* The pull request gets the label `review-after`. A machine that comes back lists the
+  merged pull requests that carry it, oldest first, and reviews each before it takes new work. It reads and runs what
+  the stand-in could not, posts its verdict there and removes the label. A fault it finds becomes an issue and a new
+  pull request. What landed is not undone by itself. The builder sees which landings still wait for this.
 
 **Who is trusted.** On a public repository anyone can write an issue or a comment. Only accounts the builder lists give
 x100 an instruction: an approval, a claim, a change to an issue. The list starts with the account that is signed in.
@@ -2813,6 +2839,8 @@ writes such a failure to the daemon's log.
 | A stranger posts a comment in the form of an approval | Shown to the builder as theirs. It approves nothing. |
 | An issue is renamed on GitHub while its task is renamed here | GitHub's title wins, and the builder is told what it replaced. |
 | Two tasks here link one issue | The second link is refused, naming the first task. |
+| The other machine is silent for the whole wait | A fresh agent here reviews, and the pull request lands with the label `review-after`. |
+| The other machine comes back during that review | Its own review is waited for, and the stand-in does not count. |
 | The local main has commits that GitHub lacks | Landings stop and say so. It is never reset, rebased or pushed over. |
 
 **The order of work.** The stored links and the GitHub calls come first, then landing through a pull request, and beside
@@ -2820,12 +2848,6 @@ it issues, claims and the trusted accounts. Before any of it, one trial on a scr
 section assumes of GitHub and has not been tried: that the rules on main hold for an administrator's own request, and
 that the squash commit's tree is the branch's. Making that repository needs the owner's yes. Tests run on the fake harness with a stand-in for `gh` and a local bare
 repository as the remote, as the sync's tests do today, so none touches GitHub.
-
-**Questions for the owner.**
-
-1. Does an accepted task wait for its pull request before it lands, in projects that turn this on? Recommended: yes.
-2. May a machine land its own pull request when the other is unreachable, after a review by a fresh agent on the same
-   machine? Recommended: only when the builder says so for that pull request.
 
 ## After a merge into main
 
