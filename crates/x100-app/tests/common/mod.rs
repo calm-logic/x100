@@ -22,6 +22,8 @@ pub use commit::{FERNLEAF_SPEC, code_dir, commit_files, git, seed_request};
 mod dump;
 #[allow(unused_imports)]
 pub use dump::dump;
+#[path = "../../../x100d/tests/common/any_host.rs"]
+pub mod any_host;
 #[path = "../../../x100-client/tests/common/card_kinds.rs"]
 pub mod card_kinds;
 #[path = "../../../x100-client/tests/common/held_command.rs"]
@@ -304,13 +306,7 @@ steps = [{ text = "Noted." }]
             .rt
             .block_on(Client::connect(options))
             .expect("the daemon answers");
-        if !available::sandbox_works() {
-            self.rt
-                .block_on(client.request(SetDaemonSetting {
-                    setting: DaemonSetting::RunWithoutSandbox(true),
-                }))
-                .expect("the setting is taken");
-        }
+        self.rt.block_on(any_host::on_any_host(&client));
         client
     }
 

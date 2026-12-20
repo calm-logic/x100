@@ -58,6 +58,8 @@ steps = [{ text = "noted" }]
 
 const DEMO_SPEC: &str = "# Demo\n\n## BRD-1: The builder follows the work over MCP\n\n## BRD-4: Who approves a release\nRead the [release guide](https://example.org/guide).\n";
 
+#[path = "../../x100d/tests/common/any_host.rs"]
+mod any_host;
 #[path = "../../x100d/tests/common/binary.rs"]
 mod binary_helper;
 #[path = "../../x100d/tests/common/commit.rs"]
@@ -233,14 +235,7 @@ async fn session(script: &str) -> Session {
         })
         .await
         .expect("the setting is taken");
-    if !available::sandbox_works() {
-        setup
-            .request(SetDaemonSetting {
-                setting: DaemonSetting::RunWithoutSandbox(true),
-            })
-            .await
-            .expect("the setting is taken");
-    }
+    any_host::on_any_host(&setup).await;
 
     let (server, mcp) = serve(&daemon.socket()).await;
     Session {
@@ -265,6 +260,21 @@ async fn serve(socket: &Path) -> (tokio::process::Child, Mcp) {
     );
     let mcp: Mcp = ().serve(io).await.expect("the server initializes");
     (server, mcp)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_test_daemon_does_not_wait_for_the_host_to_have_memory_and_disk_free() {
+    let Session {
+        daemon,
+        mut server,
+        mcp,
+    } = session(SCRIPT).await;
+    let client = Client::connect(Options::new(daemon.socket(), "room-test"))
+        .await
+        .unwrap();
+    any_host::waits_for_no_room(&client).await;
+    mcp.cancel().await.expect("the session ends");
+    let _ = server.wait().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
