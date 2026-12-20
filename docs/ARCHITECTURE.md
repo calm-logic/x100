@@ -690,6 +690,9 @@ it, which gives structured events as well as the terminal. The daemon keeps a te
 since the program asks its terminal questions and expects answers whether or not anyone is watching.
 `docs/HARNESSES.md` records how each program is driven.
 
+*On macOS a Claude terminal connection uses a token from the vault, not the local login: see
+[Seatbelt on macOS](#seatbelt-on-macos), point 4 (decided, owner, 2026-12-20).*
+
 **decided (owner, 2026-11-12)** A harness on a local login reads its own login, and rewrites it when the token
 refreshes, so the login must be reachable and writable inside the agent's sandbox, where commands the agent runs
 could read it. This is an exception to "agents never hold credential values", for the provider login only, and
@@ -3209,9 +3212,14 @@ meters spend and collects the curve; the first task is the product build with a 
 
 **decided (owner, 2026-11-11)** Containers or bubblewrap, and it has to perform well.
 
-**proposed** Two backends behind one trait. Bubblewrap is the default on Linux and under WSL: it needs no daemon
-and starts in milliseconds. Containers are the default on macOS, where bubblewrap does not exist, and an option
-on Linux. Performance is part of the acceptance check: record the time to create a sandbox, the time to start a
+**decided (owner, 2026-12-20)** On macOS the sandbox is built on the system's own, Seatbelt (`sandbox-exec`), and it
+is the default there. Containers stay an option. This changes the line above for macOS only. The reason: a container on
+a Mac runs Linux, so it cannot run the Mac's own programs, the agent's tools and x100's helpers among them (#50, #51).
+How it is built is in [Seatbelt on macOS](#seatbelt-on-macos).
+
+**proposed** Three backends behind one trait. Bubblewrap is the default on Linux and under WSL: it needs no daemon
+and starts in milliseconds. Seatbelt is the default on macOS, where bubblewrap does not exist. Containers are an
+option on both. Performance is part of the acceptance check: record the time to create a sandbox, the time to start a
 command in one, and the overhead on a build, for each backend.
 
 | Option | Isolation | Cost |
@@ -3306,6 +3314,243 @@ its daemon a stand-in builder's home and checks from inside each kind that both 
 seen there, and that a file written there never reaches it. Each kind's `cargo` is also the build slots' shim
 (see Disk, there): with the test holding both slots on the host, a build inside waits, a `--version` does not, and
 no slot can be written.
+
+### Seatbelt on macOS
+
+**proposed (plan for review, 2026-12-20, #57)** A third backend, `Seatbelt`, in `x100-sandbox`, built only on macOS. It
+keeps the trait, `SandboxSpec` and `Sandbox`, so `x100-orch` and the daemon change only where this says, and it must pass
+the same contract (`crates/x100-sandbox/tests/contract.rs`). Nothing here is built.
+
+The measurements below were made on macOS 27.3 on an Apple-silicon Mac mini, with hand-written profiles, small probes
+and scratch repositories, not with x100. What is not measured says so.
+
+Seatbelt differs from bubblewrap in four ways that decide the design:
+- There are no namespaces. A process inside sees the host's real paths, loopback and process table.
+- A path can only be allowed or denied. It cannot be moved or hidden.
+- A profile is fixed once applied. *Measured:* a process already in a profile cannot apply another, even a narrower one
+  (`sandbox_apply: Operation not permitted`).
+- Apple marks `sandbox-exec` and `sandbox_init` as deprecated, though both work on 27.3.
+
+**The launcher.** Because a profile cannot be narrowed from inside, the helper, `x100d-sandbox` built for the Mac, runs
+outside any profile as the sandbox's launcher. It is x100's own program, and nothing inside can signal it or reach its
+socket. For every command it starts, it starts itself again in a small mode of its own, with no threads, that applies
+a fresh profile to itself with `sandbox_init_with_parameters` and then execs the command. The profile and its
+parameters reach it on a pipe it closes before the exec, so the command never sees them. The launcher is an async
+program with threads, and applying a profile between fork and exec there would allocate memory in a forked child,
+which is not safe. Every path, port and marker reaches the profile as a parameter, never pasted into its text, so a
+path with a quote or a bracket cannot change a rule. Each command's profile is the sandbox's rules plus that command's
+own marker (see point 3). The profile denies by default. Starting a profile took about 16 ms in the first trial.
+
+**1. Paths.**
+- *Rules, not moves.* Paths of `SandboxSpec` shown at their own place become allow rules on their resolved path. `/tmp`
+  and `/var` resolve to `/private/...`, and so does anything else under a link. `Source::Nothing` becomes a deny rule
+  after the allows, since a later rule wins.
+  - *Measured:* a path denied by rule stayed denied when asked for in another letter case.
+  - *Measured:* a hard link from a read-only file into a writable folder was refused, and the original was unchanged.
+- *Git keeps its private store.* The design under "What a sandbox shows of the repository" stays as it is: nothing of
+  the repository's own Git directory is visible but its objects, read-only, and the daemon validates each object before
+  taking it and only fast-forwards. Only the way it is shown changes. The agent's worktree's `.git` file names a private
+  administrative directory in the sandbox's folder, whose `commondir` names the private common directory. That common
+  directory's `objects/info/alternates` names the repository's objects, which the profile allows read-only. Its
+  `upstream`, `refs/remotes` and `refs/x100` are files the daemon writes there, read-only to the agent. So no variable
+  is needed inside. The daemon's own Git always names the repository's directory explicitly.
+
+  *Measured* in a scratch repository: an agent's commit, branch and tag all stayed in the private store, the
+  repository's refs and objects were unchanged, `git fsck` passed, and another worktree's `git status` was unaffected.
+  `GIT_COMMON_DIR` and `GIT_DIR` are not used: the PC showed that the first moves the real branch, and the second
+  confuses a reviewer's worktree.
+- *The builder's own Git follows that `.git` too.* On Linux the worktree's `.git` on disk names the repository, and only
+  the sandbox sees the private store. Here the file on disk names the private store, so any Git run in the worktree
+  outside the sandbox reads its settings: a shell prompt, an editor, or the builder typing `git status`. The PC showed
+  that a `core.fsmonitor` written to the private `config` ran on a plain `git status` outside, and a hook in the private
+  `hooks` ran on a plain `git checkout -b`. So on macOS:
+  - *Writes in the private store are allowed only by name.* The agent may write the files Git changes while working:
+    `HEAD`, `ORIG_HEAD`, `FETCH_HEAD`, the merge, cherry-pick, revert and rebase state, `index`, `COMMIT_EDITMSG`,
+    `packed-refs`, `logs/`, `refs/heads/`, `refs/tags/`, `objects/` but not `objects/info/`, and the lock files of
+    these. One list in the code holds them. Everything else in the private common directory and administrative
+    directory is read-only, and a new name is refused. That covers `config`, `config.worktree`, `hooks/`, `info/`,
+    `commondir`, `gitdir` and `objects/info/alternates`, and also the worktree's `.git`. The daemon writes them.
+  - *The agent's own Git settings and hooks* go in the global config of its private home, which nothing outside reads.
+    A `core.hooksPath` there points at hooks in that home, so hooks still run inside. `git config --local` fails inside,
+    and the guide says why and says to use `--global`.
+  - *The contract changes on macOS for this reason.* `git_inside_cannot_touch_the_repository` writes the private store's
+    own `config` (`git config user.x y`, later `core.fsmonitor`) and a hook in `$g/hooks`, and expects them to work and
+    to last. On macOS the test does the same through the global config and `core.hooksPath`, and also expects the
+    writes to `config` and `hooks` to fail. Linux keeps the test as it is.
+  - *An escape test* plants `core.fsmonitor`, a hook, `include.path` and a `filter` from inside, then runs plain
+    `git status`, `git checkout -b` and `git add` in the worktree outside, and finds nothing ran. It is shown failing
+    with the write rule removed.
+  - *What stays.* The rebase and sequencer state the agent may write holds commands, such as `exec` lines, that run if
+    the builder continues the agent's rebase outside. That runs agent-written commands at the builder's request, as
+    running the agent's scripts would, and the guide says so.
+- *One administrative directory is live.* On Linux the daemon reads the worktree's `HEAD` and index from the
+  repository's own administrative directory, which the sandbox sees with only `commondir` replaced. Here the private
+  one is the only one in use. Its `HEAD` and index are the worktree's, and staged but uncommitted work is in that
+  index. `Git::commit`, `undone_merges` and the check that `HEAD` names the worktree's own branch read them there,
+  through the worktree's read-only `.git`, with hooks and `core.fsmonitor` turned off as the daemon's Git does today.
+  Objects and the branch reach the repository only through the validated fast-forward. The repository keeps its
+  registration of the worktree, locked, so the branch cannot be checked out twice, and its `HEAD` and index there are
+  not used. Step 1 lands this with tests of a commit of staged work, of `undone_merges` and of the `HEAD` check.
+- *The orchestration folder and skill assets* are at fixed paths on Linux (`/x100/orchestration`, the assets' root).
+  On macOS each sandbox gets its own real path, and the agent is told it in its environment and its start pack, where
+  it is told the fixed path today.
+- *The home* is a private folder in the sandbox's own directory, with `HOME`, `TMPDIR` and `XDG_*` pointing at it.
+  `CARGO_HOME` and `RUSTUP_HOME` point at the shared toolchain, read-only, as on Linux.
+- *Never allowed:*
+  - `~/.x100`, `~/.ssh`, `~/.claude`, `~/Library` and other sandboxes' folders
+  - the daemon's socket and data directory, except the sandbox's own folder
+- *Metadata.* Reading names and sizes is allowed only on the paths a sandbox is shown and their parent directories, not
+  everywhere. The trial profile allowed it everywhere, which shows more of the builder's home than Linux does. Whether
+  the toolchain runs with the narrower rule is to be measured in step 1.
+
+**2. Network.** There is no network namespace, so every sandbox shares the host's loopback. Seatbelt filters by port,
+with host `localhost` or `*`. It cannot tell 127.0.0.2 from 127.0.0.1, so a sandbox cannot have an address of its own.
+
+*Measured:* with `network-bind`, `network-inbound` and `network-outbound` allowed for `localhost:18001` only, a process
+inside listened on 18001 and reached a host listener there. Binding 18002 failed with "Operation not permitted", and so
+did connecting to a host listener on 18003.
+
+A profile cannot grow, so each sandbox gets two blocks of ports when it is made:
+
+- *The daemon's block.* This holds the tool address and the routes of leases to come.
+  - The profile allows only `network-outbound` to it, never `network-bind` or `network-inbound`, so an agent cannot take
+    one of its ports.
+  - The daemon binds every port of the block when the sandbox is made, and keeps it bound and listening until the
+    sandbox is destroyed. When no lease owns a port, a connection to it is accepted and closed at once, so there is no
+    moment when it is free.
+  - A lease's route takes a port of the block and gives it back when it ends.
+  - The block's size is a setting with a safe default. A sandbox that runs out fails the lease with a clear message, and
+    it never widens its rules.
+- *The agent's block.* This is for servers the agent starts.
+  - The profile allows `network-bind` and `network-inbound` here only, and nobody else's profile allows it.
+  - The ports are chosen when the sandbox is made, from ports free at that moment, away from the ports common
+    development servers use. Nothing holds them in between, since a held port could not be bound by the agent.
+  - `start_process` with a port takes one of the block's free ports, says which in its reply and in `PORT`, and if all
+    are taken says so and starts nothing.
+  - The builder reaches the server directly at that port on 127.0.0.1, so the tunnel is not needed for it.
+- *Nothing else.* Outbound to anything but the daemon's block is denied, the internet included. The vault's proxy route
+  is in the daemon's block, so traffic leaves as on Linux.
+
+Limits that are real differences from Linux, for the builder to know:
+- A program that insists on a fixed port, such as a development server on 3000 or a test suite with a fixed port, fails
+  with "Operation not permitted". On Linux two agents can both serve 3000. The guide and the error both name the ports
+  the agent has.
+- On Linux, a server started without a port cannot be reached from the host. Here any server in the agent's block can
+  be, by the builder's own processes, before any approval. The gate on `tool.start_process.exposed` still decides
+  whether x100 records and shows the address. That is accepted as a limit, since only processes of the builder's on
+  this machine can connect.
+
+**3. Ending everything.** There is no process namespace. A child that calls `setsid` leaves its parent's process group,
+and `launchd` adopts it, so neither the process tree nor the group finds it.
+
+*Measured:* a process can be tested for membership of a profile with `sandbox_check`. Each profile allows reading its
+own marker and denies a canary that no x100 profile allows. A process belongs to a marker when it is sandboxed, may read
+that marker and may not read the canary. macOS's own sandboxed services may read most files, so they fail the canary
+test. In the trial:
+- A `perl` that forked, called `setsid` and was adopted by `launchd` was found under its sandbox's marker and not under
+  another's.
+- A `sleep` in the other sandbox was found only there.
+- Killing the first sandbox's members ended the `perl` and left the `sleep` running.
+- With the marker file removed, nothing matched it, so a marker must exist for the test to work.
+
+How it is used:
+- *Two markers per command.* Each command's profile allows reading the sandbox's marker and its own command marker. So
+  `destroy` ends everything with the sandbox's marker. `stopping_a_connection_ends_its_background` ends the commands of
+  that connection by their markers, and stopping one server ends only its own, while the sandbox stays.
+- *A command reads only its own markers.* The markers sit in a folder of the sandbox's directory that a rule denies,
+  reading and listing included. Each command's profile then allows reading exactly two files in it by name: the
+  sandbox's marker and its own. No other rule may allow that folder, or every command would belong to every marker and
+  stopping one server would end them all. A test runs two commands in one sandbox and finds each a member of its own
+  marker only.
+- *Markers cannot be removed by the agent.* The profile denies writing them and their folder. The daemon checks they exist before it ends anything. A missing marker is an error that
+  stops new commands in the sandbox and is shown to the builder.
+- *How a set is ended.* The daemon lists the members among the builder's own processes. It stops them all with
+  `SIGSTOP` first, so a process that keeps forking cannot outrun the listing. It lists again until the list stops
+  growing, then sends the polite signal and, after the same grace as bubblewrap, `SIGKILL`. The rounds have a limit,
+  and when it is reached the error names what still runs.
+- *Each process is checked again just before its signal.* This narrows the window in which a process id is freed and
+  reused by a process outside the sandbox. It does not close it, since there is no process handle to signal by on
+  macOS.
+- *After a restart* the daemon ends the members of every sandbox folder still on disk.
+- *`sandbox_check` is not a public interface.* The startup probe therefore also proves it: it starts a command that
+  detaches a `setsid` child, and must find that child by its marker, must not find a process of its own outside, and
+  must end the child. If any of that fails, there is no sandbox on this machine and no agent runs.
+
+**4. Logins. decided (owner, 2026-12-20)** On macOS a Claude terminal connection does not use the builder's local
+login. The builder makes a long-lived token once with `claude setup-token`, x100 keeps it in the vault, and the proxy
+adds it to the agent's requests to `api.anthropic.com` and to no other host. No token is inside the sandbox, so nothing refreshes and no file of a login is shared.
+This changes the decided "a terminal connection uses the builder's local login" for macOS. It is the follow-up that
+"What a sandbox shows of a login" already describes, the placeholder the proxy swaps.
+
+Why not the local login:
+- Claude Code 2.1.353 refuses to write its credentials through a link (read from its program: "Refusing to write
+  through symlink"). So the trick of a link to the builder's file does not work.
+- A copy per agent lets one agent's refresh sign out the others and the builder, and splits Claude Code's refresh lock,
+  as the review of the first version of this plan showed.
+- A login in the keychain cannot be used inside a sandbox at all. *Measured:* `security find-generic-password` for Claude
+  Code's item answered "could not be found" inside, while the item exists.
+
+Without a token in the vault, the Claude harness on macOS is passed over, with that reason and what to run. Other
+harnesses that need a login get the same treatment when they come to macOS. Whether Claude Code accepts the proxy's
+token in place of its own, with no login of its own inside, is the first thing step 5 measures.
+
+**5. Mach services, Unix sockets and Apple events.** A port rule covers none of these. Each gets an escape test, shown
+failing with its rule removed.
+- *Mach services.* The profile lists only the Mach services the toolchain needs (`git`, `node`, `cargo`, `rustc`,
+  `claude`, `bash`, `zsh`), found by running them inside with denials logged, and denies all others. That includes
+  services that make a network request for their caller, such as `nsurlsessiond`, and the DNS responder, since a
+  sandbox resolves names only through the proxy.
+- *Unix sockets.* Connecting to any Unix socket outside the sandbox's own folder is denied, by name. Tests cover the
+  Docker socket, the SSH agent's socket, the DNS responder's socket and the daemon's socket. The contract's
+  `host_reaches_a_socket_inside` uses a path short enough for a Unix socket in the sandbox's folder.
+- *Apple events.* `appleevent-send` is denied, with the services that carry them. In a first trial `osascript` printed
+  an answer from Finder even with `appleevent-send` denied. That answer may be AppleScript's own, never sent. A real
+  event hung in the trial, at the system's Automation prompt on the host itself. So the test uses an event with an
+  effect that can be checked, such as making a folder, and is run once with someone at the screen.
+- *The rest:*
+  - `launchctl` and the launchd services
+  - `open` and LaunchServices. *Measured:* `open -a` found no application inside.
+  - the clipboard, the keychain, notifications and screen capture
+  - other users' and processes' information
+
+**A browser.** In the first trial Chrome would not start, because it could not load its own framework. Chrome also
+needs WindowServer, GPU and font services. The first step is to try headless Chrome inside with those allowed. If the
+list grows to cover the desktop, the recorder runs the browser in a sandbox of its own, with only the network route of
+the page it records, and agents reach it only through x100's tools. The pull request says which.
+
+**If Apple removes it, or `sandbox_check` changes.** The startup probe makes a sandbox, runs the membership test above
+and destroys it. If `sandbox_init_with_parameters` is missing, refuses the profile, or the membership test fails, every
+harness is passed over with that reason, and creating a project says so. Agents never run without a sandbox, except
+through the builder's existing, unsafe `run_without_sandbox`. Containers do not help on a Mac today (#50, #51), so until
+they are fixed the honest answer is that agents do not run.
+
+**Performance**, as the decided line asks, for each backend: the time to make a sandbox, the time to start a command in
+one, and the overhead on a build of x100 itself.
+
+**Not a default, nor selectable in a release, until steps 1 to 4 and the security review are done.** Until then
+`Seatbelt` is reachable only with a development setting.
+
+**Done when**, beside #57's own list:
+- The contract tests pass on the Mac against `Seatbelt`. A test that cannot hold there is named with its reason, not
+  weakened.
+- Every escape test in points 1, 2, 3 and 5 is shown failing with its rule removed. These include Git settings and
+  hooks planted for the builder's Git, an agent binding the daemon's block, a detached child after `destroy`, a command
+  that is a member of another command's marker, and one connection's background ending while another's runs.
+- With no sandbox available, the new-project error names the real reason.
+- One Claude agent edits a file, runs a command, commits and merges inside it on the Mac, using the vault token.
+- Linux is unchanged: the PC runs the sandbox and daemon tests (rule 8 of #1).
+- An agent that did not write it does a security review.
+
+**The order of work.** These wait on review of this plan. Each lands as its own pull request:
+1. The launcher, the profile and paths, including Git's private store, its write list and its one live
+   administrative directory, with the contract tests that need no network.
+2. Network.
+3. Ending everything.
+4. Mach services, sockets and the escape tests.
+5. The vault token for Claude on macOS.
+6. The browser.
+
+The end-to-end check needs step 5.
 
 ### What a sandbox shows of a login
 
