@@ -11,7 +11,7 @@ pub fn measure_room(paths: Vec<PathBuf>) -> RoomProbe {
         let (memory_free, memory_total) = {
             let mut s = system.lock().expect("room lock");
             s.refresh_memory();
-            (s.available_memory(), s.total_memory())
+            (free_memory(&s), s.total_memory())
         };
         let disk = paths
             .iter()
@@ -26,6 +26,13 @@ pub fn measure_room(paths: Vec<PathBuf>) -> RoomProbe {
     })
 }
 
+fn free_memory(s: &sysinfo::System) -> u64 {
+    match s.available_memory() {
+        0 if cfg!(target_os = "macos") => s.total_memory().saturating_sub(s.used_memory()),
+        available => available,
+    }
+}
+
 #[allow(clippy::useless_conversion)]
 fn disk_of(path: &Path) -> Option<(u64, u64)> {
     let at = path.ancestors().find(|p| p.exists())?;
@@ -35,4 +42,18 @@ fn disk_of(path: &Path) -> Option<(u64, u64)> {
         u64::from(s.blocks_available()).saturating_mul(block),
         u64::from(s.blocks()).saturating_mul(block),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_room_reads_real_free_memory() {
+        let dir = tempfile::tempdir().unwrap();
+        let room = measure_room(vec![dir.path().to_path_buf()])().expect("a room");
+        assert!(room.memory_total.0 > 0);
+        assert!(room.memory_free.0 > 0, "free memory read as 0");
+        assert!(room.memory_free.0 <= room.memory_total.0);
+    }
 }
