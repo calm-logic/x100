@@ -1633,8 +1633,27 @@ Review run, and only for its own task (`tools/catalogue.rs` `Tool::listed`, `too
   (K5d)** Thread scope is the Review purpose's isolation: no parent, no lead thread, no run outside its lineage.
 - **Its guide.** The system prompt names the review role and its limits. The full review guide,
   including hard inputs and verdict rules, is available through `x100:workflow`.
-- **The builder's tasks.** A task delegated by the builder is still reviewed by the builder (`tasks.review`), and so
-  is a task whose Review run told the builder it cannot see the work, while it waits.
+- **The builder's tasks.** A task delegated by the builder is the builder's to decide (`tasks.review`), and so is a
+  task whose Review run told the builder it cannot see the work, while it waits. The lead's completed report on one
+  is accepted as it arrives, unless the work was built in parts.
+- **The final review.** **proposed (2026-12-20)** When the work below the builder's task was done in two or more
+  parts, at any depth, the lead's completed report on it opens a Review run for the whole
+  (`ProjectState::wants_final_review`), and the task stays In review until its verdict. The run's start pack says it
+  is the final review, quotes what the builder wrote, and asks it to use the product, look at every state of it,
+  repeat each fault before counting it, and send everything back in one note (`pack/guide.rs` `FINAL`). Why: in the
+  SVG editor benchmark every part was reviewed and nobody independent used the whole, so faults that any user would
+  meet were reported as done.
+  - The lead hears the verdict as `Reviewed`, on `accept` after the merge. On `send_back` it gets its task again with
+    the note, and delegates the repairs. `discard` is refused: only the builder drops its own ask. The reviewer's
+    comments do not wake the lead, so it acts on the verdict and not on half of it.
+  - The report is kept from the builder's chat until the task is done (`ProjectState::is_held_back`), since it says
+    the work is done before anyone independent agrees. A report that was sent back stays hidden.
+  - The reviewer's checkout is the reported commit with main merged in, so it holds every part that landed.
+  - At most two reports on a task get a final review. A report after the second is accepted as it arrives, so a
+    disagreement cannot hold the work back for ever.
+  - A run that keeps stopping with no verdict is replaced once, as for any report. When no further review is left,
+    `turns::close` writes `RunEvent::CannotSee` for it, so the builder gets the usual card and decides.
+  - The builder can decide at any time with `tasks.review`, which closes the run and stops the reviewer.
 
 **decided (owner, 2026-12-01)** Accepting a task lands the assignee's branch for it on main as one squash
 commit: see [Landing on main](#landing-on-main). The landing is an action the gate can hold. If it conflicts, the

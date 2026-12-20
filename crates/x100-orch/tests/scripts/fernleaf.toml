@@ -232,6 +232,14 @@ steps = [
   { usage = { input = 1200, output = 200, cost_micros = 12000 } },
 ]
 
+# The brief took several tasks, so a Review run of the whole comes before the builder hears it is done.
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "A review of Launch Fernleaf: accepted." }
+steps = [
+  { text = "Fernleaf is ready: the site, the copy and the PRD are in." },
+  { usage = { input = 600, output = 80, cost_micros = 6000 } },
+]
+
 # Each morning's smoke tests, a fresh task each time.
 [[turn]]
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "Run the smoke tests" }

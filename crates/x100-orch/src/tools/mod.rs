@@ -835,7 +835,7 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
 
 pub(crate) fn reviewer(state: &ProjectState, task: TaskId) -> Option<String> {
     let a = state.task(task)?.state.assignment()?;
-    if a.delegator == Party::Builder {
+    if a.delegator == Party::Builder && !state.in_final_review(task) {
         return Some(who(state, Party::Builder));
     }
     Some(state.review_run_on(task).map_or_else(

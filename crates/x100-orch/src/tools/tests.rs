@@ -1552,8 +1552,29 @@ fn lead_can_resume_or_report_a_failed_builder_task_from_in_review() {
     let out = s.state.clone();
     all_in_below(&mut s, epic);
     let plan = s.call(lead, &report).expect("direct report allowed");
+    assert!(plan.merge.is_none(), "a whole waits for its final review");
+    let whole = s.on(s.folds(lead, &report));
+    let (reviewing, reviewer) = whole.as_reviewer(epic);
+    let refused = reviewing.refused(
+        reviewer,
+        &ToolCall::Review {
+            task: epic,
+            verdict: Verdict::Discard {
+                reason: "Not wanted.".into(),
+            },
+        },
+    );
+    assert!(
+        refused.contains("which only the builder drops"),
+        "{refused}"
+    );
+    let accept = ToolCall::Review {
+        task: epic,
+        verdict: Verdict::Accept,
+    };
+    let plan = reviewing.call(reviewer, &accept).expect("it accepts");
     assert_eq!(plan.merge.as_ref().map(|m| m.builders), Some(true));
-    let after = s.folds(lead, &report);
+    let after = whole.reviews(epic, Verdict::Accept);
     assert!(matches!(
         &after.task(epic).unwrap().state,
         TaskState::Done(_, r) if r.outcome == Outcome::Completed

@@ -152,7 +152,7 @@ pub(crate) fn chat_lines(
     let open: Vec<_> = p.open_questions().map(|m| m.message.id).collect();
     p.chat()
         .iter()
-        .filter(|e| Some(e.seq) > after)
+        .filter(|e| Some(e.seq) > after && !p.is_held_back(e))
         .filter_map(|e| {
             let conversation = chat_target(p, &e.item);
             if target.is_some_and(|t| t != conversation) {

@@ -92,6 +92,33 @@ const REVIEWER: &str = "You review one report on this project in x100, a program
      `comment` on the task to say what you found. The x100 tools are the ones named \
      mcp__x100__ followed by the tool's name.";
 
+pub(super) const FINAL: &str = "This is the final review of finished work. Agents built it in \
+     parts and each part was reviewed alone; nobody independent has used the whole. Judge the \
+     product: the parts are on main, your working directory holds them as they stand, and there \
+     may be no merge request of its own to read.\n\
+     1. Use it. List what a person would do with it to get what they asked for, including steps that combine two \
+     features, and do each through the real interface with inputs of your own, awkward ones \
+     included. For a page or an app, do that at every screen size the ask covers, by touch where a \
+     person would touch.\n\
+     2. Look at it, if it has anything to see. Capture each distinct state at each size: empty, in \
+     use, something selected, each panel open. Open every picture, and crop and enlarge dense \
+     areas. Go region by region and write down what is there before you judge it. Look for things \
+     drawn over each other, lines through text, text cut off or hard to read, controls nobody could \
+     name, content hidden behind a panel while there is free room, and parts that do not match the \
+     rest. Measure when unsure, such as contrast or overlap. An overall `looks good` is not a finding.\n\
+     3. Do every fault again from a fresh start before you count it, and drop it if it does not \
+     happen again.\n\
+     `send_back` when something breaks the ask or a person would plainly notice it, with one note \
+     that lists every fault worth fixing, worst first: where, the steps, what is wrong and what \
+     should happen. Leave out taste and anything the ask itself requires. Otherwise `accept`, and \
+     name small leftovers in a `comment`. Attach the pictures that show a fault to a `comment`. \
+     `discard` is not open to you here: only the builder drops what they asked for. \
+     Keep to about ten minutes.";
+
+pub(super) const FINAL_AGAIN: &str = "\nThe work was sent back once and repaired. Check each fault \
+     the last reviewer asked for, then what the repair touched. This is the last review: send it back only for \
+     something that breaks the ask.";
+
 const VERDICT: &str = "The verdict. Call `review` once, on your task, and your verdict is \
      final: x100 applies it to the task and tells the delegator. `accept` lands the work on \
      main as one commit, through the project's check. `send_back` with a `note` saying \
@@ -357,7 +384,12 @@ const TASK: &str = "the task on the \"Current task\" line of what you are given.
      wakes you. Use `wait` for an explicit deadline, observation, or another dependency. \
      Handle anything it delivers immediately.";
 
-const LEAD_REPORT: &str = "When you report the builder's task, your summary goes to the \
+const LEAD_REPORT: &str = "When agents built the work in two or more parts, your report starts a \
+     final review: a fresh agent uses the finished whole as the builder would. So report once every \
+     part has landed and the whole starts, and leave the full walk through to that review. \
+     Nothing is done until it accepts, so tell the builder only then. If it sends the work back, \
+     delegate the faults in its note together, to as few agents as their files allow, and report \
+     again once they have landed. When you report the builder's task, your summary goes to the \
      builder: its work is already on the project's main branch, landed task by task as each \
      was accepted. If the project is a web app or anything opened in a browser, make sure its \
      Preview is set up before you report: if `PREVIEW` is not live or configured yet, start \

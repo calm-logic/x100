@@ -196,7 +196,15 @@ fn reviewed(
         .state
         .assignment()
         .map(|a| party(state, Party::Agent(a.assignee)));
+    let builders = state.is_the_builders(task);
     let (word, then) = match verdict {
+        Verdict::Accept if builders => (
+            "accepted",
+            "Its work is merged and done, and the builder sees your report from now on. Tell them \
+             in a line or two that it is ready and how to open it. If they asked for a deploy, \
+             call `deploy` first."
+                .to_owned(),
+        ),
         Verdict::Accept => ("accepted", "Its work is merged.".to_owned()),
         Verdict::SendBack { note, .. } => (
             "sent back",
@@ -213,6 +221,7 @@ fn reviewed(
         text.push_str(&format!("\nFrom: {from}"));
     }
     text.push_str(&match by {
+        Party::Builder if builders => "\nBy: the builder".to_owned(),
         Party::Builder => {
             "\nBy: the builder, which decided it because its Review run could not see the work"
                 .to_owned()
@@ -280,9 +289,14 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                     return text;
                 }
                 if let Some(ReviewState::ChangesRequested(by)) = t.state.review() {
+                    let next = if state.is_the_builders(*task) && t.sent_back.is_some() {
+                        "Delegate what the note asks for together, then `report` it again once that \
+                         has landed."
+                    } else {
+                        "Work on your branch, then `report` it to ask for review again."
+                    };
                     text.push_str(&format!(
-                        "\nIt is In review, {}, and it is with you. Work on your branch, then `report` it \
-                         to ask for review again.",
+                        "\nIt is In review, {}, and it is with you. {next}",
                         by.words()
                     ));
                     if let Some(note) = &t.sent_back {
@@ -299,7 +313,11 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                     .children
                     .iter()
                     .any(|c| state.task(*c).is_some_and(|r| !r.state.is_finished()));
-                if !t.children.is_empty() && !open_below && t.state.worked_by() == Some(reader) {
+                if !t.children.is_empty()
+                    && !open_below
+                    && t.state.worked_by() == Some(reader)
+                    && !state.awaits_repair(*task)
+                {
                     text.push_str(
                         "\nEvery task under it is done: `report` it to ask for its review.",
                     );
@@ -402,6 +420,13 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                     .filter(|e| matches!(e.said, Said::Report { .. }))
                     .count();
                 if rounds > 1 {
+                    if let Some(note) = t
+                        .last_note
+                        .as_ref()
+                        .filter(|_| state.was_reviewed_before(*task))
+                    {
+                        text.push_str(&format!("\nThe last reviewer asked: {note}"));
+                    }
                     text.push_str(&format!(
                         "\nReview requested again: round {rounds}. What is new since the last \
                          review:"
@@ -413,6 +438,11 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                         "\nSend it back with `review` (`send_back`, clarifying what is needed or \
                          raising `effort`) to have the assignee fix or finish it, or accept the \
                          failure only if the task truly cannot be done.",
+                    );
+                } else if state.is_a_whole(*task) {
+                    text.push_str(
+                        "\nUse the finished whole before you accept, and check the coverage \
+                         against the ask yourself. Accept it or send it back with `review`.",
                     );
                 } else {
                     text.push_str(

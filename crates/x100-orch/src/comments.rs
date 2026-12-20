@@ -98,6 +98,13 @@ pub(crate) fn comment(
     )
 }
 
+fn by_the_final_reviewer(state: &ProjectState, task: TaskId, by: Party) -> bool {
+    state.is_the_builders(task)
+        && state
+            .open_review_of(task)
+            .is_some_and(|r| by == Party::Agent(r.run.agent))
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn comment_with_options(
     state: &ProjectState,
@@ -208,7 +215,9 @@ pub(crate) fn comment_with_options(
     } else {
         match &on {
             Target::Task(t) => {
-                let owner = state.comment_route(Target::Task(*t));
+                let owner = state
+                    .comment_route(Target::Task(*t))
+                    .filter(|_| !by_the_final_reviewer(state, *t, by));
                 if let Some(o) = owner {
                     if Party::Agent(o) != by {
                         notify(o);

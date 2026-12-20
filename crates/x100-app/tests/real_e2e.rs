@@ -183,6 +183,7 @@ impl Models {
                 "report",
                 json!({"task":task,"outcome":"completed","summary":"The todo app is built: index.html and its API, server.js.","coverage":[{"requirement":"Todo app with an API","spec":"specs/request.md#request","met":true,"how":"Reviewed the accepted UI and API work together."}]}),
             ),
+            Reply::Text("A last check is running.".into()),
             Reply::Text("Done: the todo app is on main. Run node server.js.".into()),
             tool(
                 "report",
@@ -212,7 +213,7 @@ impl Models {
         ] {
             provider.reply_for("NAME: Tech\n", reply);
         }
-        for _ in ["UI", "API", "Tech"] {
+        for _ in ["UI", "API", "Tech", "the whole"] {
             provider.reply_for("PURPOSE: review\n", accept());
             provider.reply_for("PURPOSE: review\n", Reply::Text("Accepted.".into()));
         }

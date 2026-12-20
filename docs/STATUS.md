@@ -5,6 +5,20 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A final review of work built in parts (2026-12-20).** When the work below the builder's task was done in two or
+  more parts, at any depth, the lead's completed report opens a Review run for the whole before the task is done
+  (`ProjectState::wants_final_review`, `x100-orch` `tools/work.rs`). It uses the finished product, looks at each state
+  of it, repeats each fault before counting it, and accepts it or sends every fault back in one note. The lead
+  delegates the repairs and reports again. Two reports at most get a final review. A silent reviewer is replaced once,
+  and then the builder decides on the "cannot see" card. The builder's chat and the tools that read it show the lead's
+  report only once the task is done. The reviewer works on the reported commit with main merged in. Every second-round
+  reviewer, of a part or of the whole, is now shown what the last one asked for; before, that note was dropped when
+  the work was reported again. Two new optional fields on `TaskRecord`, `last_note` and `verdict_by`, and no new
+  stored event. Checked by `x100-orch/tests/final_review.rs` on the fake harness: accepted, sent back and repaired,
+  sent back twice, one part only, parts below one team lead, a task handed on whole, a reviewer silent once and for
+  good, and the builder deciding first. Tried by hand first: two Sonnet agents given an early form of the same brief
+  on two finished apps, where one headline finding did not happen again, which is why each fault is repeated first.
+  Not checked yet: a real project, macOS, and a final reviewer that stays busy and never ends, which nothing notices.
 - **Code Mode (experimental) setting (2026-12-19).** A project setting `code_mode`, off, in Settings (app and terminal
   interface) and MCP `change_setting`; a project stored without it reads off (a stored shape: `Settings.code_mode` and
   `SettingChange::CodeMode`, in every scenario of the new stored-log fixture `code-mode`). Claude terminal connections

@@ -615,10 +615,52 @@ fn reviews(state: &ProjectState, agent: AgentId) -> String {
     } else {
         ""
     };
-    format!(
+    let opening = format!(
         "x100 started you to review task {} ({}), which {delegator} delegated to {author}. You are \
          neither, and your verdict is final.{after}",
         t.task.id, t.task.title
+    );
+    let finished = t
+        .state
+        .report()
+        .is_some_and(|r| r.outcome == x100_core::task::Outcome::Completed);
+    if !finished || !state.is_a_whole(t.task.id) {
+        return opening;
+    }
+    let again = if state.is_the_builders(t.task.id) && t.last_note.is_some() {
+        guide::FINAL_AGAIN
+    } else {
+        ""
+    };
+    format!(
+        "{opening}\n\n{}{again}{}\n",
+        guide::FINAL,
+        builders_words(state, t)
+    )
+}
+
+fn builders_words(state: &ProjectState, t: &x100_core::fold::TaskRecord) -> String {
+    if t.task.raised_by == Party::Builder {
+        return String::new();
+    }
+    let wrote: Vec<&str> = state
+        .messages()
+        .filter(|m| m.message.route == x100_core::message::Route::BuilderToLead)
+        .filter(|m| state.message_target(m.message.id) == state.task_target(t.task.id))
+        .map(|m| m.message.body.as_str())
+        .collect();
+    let recent = &wrote[wrote.len().saturating_sub(BUILDERS_MESSAGES)..];
+    if recent.is_empty() {
+        return String::new();
+    }
+    let said: Vec<String> = recent
+        .iter()
+        .map(|b| format!("---\n{}", cut(b, BUILDERS_CHARS)))
+        .collect();
+    format!(
+        "\n\nWhat the builder wrote in this conversation, oldest first. The task says which of it \
+         this work is for, and a later message changes an earlier one:\n{}",
+        said.join("\n")
     )
 }
 
@@ -676,6 +718,8 @@ fn on_main(git: &Git, link: &x100_core::spec::SpecLink) -> bool {
 }
 
 const SPECS_CHARS: usize = 3_500;
+const BUILDERS_MESSAGES: usize = 8;
+const BUILDERS_CHARS: usize = 8_000;
 
 fn marked(t: &x100_core::fold::TaskRecord) -> String {
     match t.marks() {

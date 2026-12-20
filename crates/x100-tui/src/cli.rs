@@ -646,7 +646,7 @@ fn chat_line(p: &ProjectState, entry: &ChatEntry, target: Option<ChatTarget>) ->
         ChatItem::Message(id) => p.message_target(id),
         ChatItem::Report { task, .. } => p.task_target(task),
     };
-    if target.is_some_and(|t| t != conversation) {
+    if p.is_held_back(entry) || target.is_some_and(|t| t != conversation) {
         return None;
     }
     let tag = match (target, conversation) {

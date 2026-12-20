@@ -278,8 +278,17 @@ pub fn interleave_conversation(
             (key, (entry.seq, origin))
         })
         .collect::<std::collections::HashMap<_, _>>();
+    let held_back: std::collections::HashSet<_> = project
+        .chat()
+        .iter()
+        .filter(|entry| project.is_held_back(entry))
+        .map(|entry| format!("report:{}", entry.seq.0))
+        .collect();
     let mut before = true;
     rows.retain_mut(|row| {
+        if held_back.contains(&row.key) {
+            return false;
+        }
         if row.item.is_open_need() {
             return true;
         }
