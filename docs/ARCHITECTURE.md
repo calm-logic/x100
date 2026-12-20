@@ -690,6 +690,9 @@ it, which gives structured events as well as the terminal. The daemon keeps a te
 since the program asks its terminal questions and expects answers whether or not anyone is watching.
 `docs/HARNESSES.md` records how each program is driven.
 
+*On macOS a Claude terminal connection uses a token from the vault, not the local login: see
+[Seatbelt on macOS](#seatbelt-on-macos), point 4 (decided, owner, 2026-12-20).*
+
 **decided (owner, 2026-11-12)** A harness on a local login reads its own login, and rewrites it when the token
 refreshes, so the login must be reachable and writable inside the agent's sandbox, where commands the agent runs
 could read it. This is an exception to "agents never hold credential values", for the provider login only, and
@@ -3330,8 +3333,11 @@ Seatbelt differs from bubblewrap in four ways that decide the design:
 
 **The launcher.** Because a profile cannot be narrowed from inside, the helper, `x100d-sandbox` built for the Mac, runs
 outside any profile as the sandbox's launcher. It is x100's own program, and nothing inside can signal it or reach its
-socket. For every command it starts, it applies a fresh profile to the child, with `sandbox_init_with_parameters`,
-between fork and exec. Every path, port and marker reaches the profile as a parameter, never pasted into its text, so a
+socket. For every command it starts, it starts itself again in a small mode of its own, with no threads, that applies
+a fresh profile to itself with `sandbox_init_with_parameters` and then execs the command. The profile and its
+parameters reach it on a pipe it closes before the exec, so the command never sees them. The launcher is an async
+program with threads, and applying a profile between fork and exec there would allocate memory in a forked child,
+which is not safe. Every path, port and marker reaches the profile as a parameter, never pasted into its text, so a
 path with a quote or a bracket cannot change a rule. Each command's profile is the sandbox's rules plus that command's
 own marker (see point 3). The profile denies by default. Starting a profile took about 16 ms in the first trial.
 
@@ -3353,6 +3359,38 @@ own marker (see point 3). The profile denies by default. Starting a profile took
   repository's refs and objects were unchanged, `git fsck` passed, and another worktree's `git status` was unaffected.
   `GIT_COMMON_DIR` and `GIT_DIR` are not used: the PC showed that the first moves the real branch, and the second
   confuses a reviewer's worktree.
+- *The builder's own Git follows that `.git` too.* On Linux the worktree's `.git` on disk names the repository, and only
+  the sandbox sees the private store. Here the file on disk names the private store, so any Git run in the worktree
+  outside the sandbox reads its settings: a shell prompt, an editor, or the builder typing `git status`. The PC showed
+  that a `core.fsmonitor` written to the private `config` ran on a plain `git status` outside, and a hook in the private
+  `hooks` ran on a plain `git checkout -b`. So on macOS:
+  - *Writes in the private store are allowed only by name.* The agent may write the files Git changes while working:
+    `HEAD`, `ORIG_HEAD`, `FETCH_HEAD`, the merge, cherry-pick, revert and rebase state, `index`, `COMMIT_EDITMSG`,
+    `packed-refs`, `logs/`, `refs/heads/`, `refs/tags/`, `objects/` but not `objects/info/`, and the lock files of
+    these. One list in the code holds them. Everything else in the private common directory and administrative
+    directory is read-only, and a new name is refused. That covers `config`, `config.worktree`, `hooks/`, `info/`,
+    `commondir`, `gitdir` and `objects/info/alternates`, and also the worktree's `.git`. The daemon writes them.
+  - *The agent's own Git settings and hooks* go in the global config of its private home, which nothing outside reads.
+    A `core.hooksPath` there points at hooks in that home, so hooks still run inside. `git config --local` fails inside,
+    and the guide says why and says to use `--global`.
+  - *The contract changes on macOS for this reason.* `git_inside_cannot_touch_the_repository` writes the private store's
+    own `config` (`git config user.x y`, later `core.fsmonitor`) and a hook in `$g/hooks`, and expects them to work and
+    to last. On macOS the test does the same through the global config and `core.hooksPath`, and also expects the
+    writes to `config` and `hooks` to fail. Linux keeps the test as it is.
+  - *An escape test* plants `core.fsmonitor`, a hook, `include.path` and a `filter` from inside, then runs plain
+    `git status`, `git checkout -b` and `git add` in the worktree outside, and finds nothing ran. It is shown failing
+    with the write rule removed.
+  - *What stays.* The rebase and sequencer state the agent may write holds commands, such as `exec` lines, that run if
+    the builder continues the agent's rebase outside. That runs agent-written commands at the builder's request, as
+    running the agent's scripts would, and the guide says so.
+- *One administrative directory is live.* On Linux the daemon reads the worktree's `HEAD` and index from the
+  repository's own administrative directory, which the sandbox sees with only `commondir` replaced. Here the private
+  one is the only one in use. Its `HEAD` and index are the worktree's, and staged but uncommitted work is in that
+  index. `Git::commit`, `undone_merges` and the check that `HEAD` names the worktree's own branch read them there,
+  through the worktree's read-only `.git`, with hooks and `core.fsmonitor` turned off as the daemon's Git does today.
+  Objects and the branch reach the repository only through the validated fast-forward. The repository keeps its
+  registration of the worktree, locked, so the branch cannot be checked out twice, and its `HEAD` and index there are
+  not used. Step 1 lands this with tests of a commit of staged work, of `undone_merges` and of the `HEAD` check.
 - *The orchestration folder and skill assets* are at fixed paths on Linux (`/x100/orchestration`, the assets' root).
   On macOS each sandbox gets its own real path, and the agent is told it in its environment and its start pack, where
   it is told the fixed path today.
@@ -3419,8 +3457,12 @@ How it is used:
 - *Two markers per command.* Each command's profile allows reading the sandbox's marker and its own command marker. So
   `destroy` ends everything with the sandbox's marker. `stopping_a_connection_ends_its_background` ends the commands of
   that connection by their markers, and stopping one server ends only its own, while the sandbox stays.
-- *Markers cannot be removed by the agent.* They are files in the sandbox's own directory that the profile allows to be
-  read and denies writing. The daemon checks they exist before it ends anything. A missing marker is an error that
+- *A command reads only its own markers.* The markers sit in a folder of the sandbox's directory that a rule denies,
+  reading and listing included. Each command's profile then allows reading exactly two files in it by name: the
+  sandbox's marker and its own. No other rule may allow that folder, or every command would belong to every marker and
+  stopping one server would end them all. A test runs two commands in one sandbox and finds each a member of its own
+  marker only.
+- *Markers cannot be removed by the agent.* The profile denies writing them and their folder. The daemon checks they exist before it ends anything. A missing marker is an error that
   stops new commands in the sandbox and is shown to the builder.
 - *How a set is ended.* The daemon lists the members among the builder's own processes. It stops them all with
   `SIGSTOP` first, so a process that keeps forking cannot outrun the listing. It lists again until the list stops
@@ -3436,7 +3478,7 @@ How it is used:
 
 **4. Logins. decided (owner, 2026-12-20)** On macOS a Claude terminal connection does not use the builder's local
 login. The builder makes a long-lived token once with `claude setup-token`, x100 keeps it in the vault, and the proxy
-adds it to the agent's requests. No token is inside the sandbox, so nothing refreshes and no file of a login is shared.
+adds it to the agent's requests to `api.anthropic.com` and to no other host. No token is inside the sandbox, so nothing refreshes and no file of a login is shared.
 This changes the decided "a terminal connection uses the builder's local login" for macOS. It is the follow-up that
 "What a sandbox shows of a login" already describes, the placeholder the proxy swaps.
 
@@ -3491,15 +3533,17 @@ one, and the overhead on a build of x100 itself.
 **Done when**, beside #57's own list:
 - The contract tests pass on the Mac against `Seatbelt`. A test that cannot hold there is named with its reason, not
   weakened.
-- Every escape test in points 1, 2, 3 and 5 is shown failing with its rule removed. These include an agent binding the
-  daemon's block, a detached child after `destroy`, and one connection's background ending while another's runs.
+- Every escape test in points 1, 2, 3 and 5 is shown failing with its rule removed. These include Git settings and
+  hooks planted for the builder's Git, an agent binding the daemon's block, a detached child after `destroy`, a command
+  that is a member of another command's marker, and one connection's background ending while another's runs.
 - With no sandbox available, the new-project error names the real reason.
 - One Claude agent edits a file, runs a command, commits and merges inside it on the Mac, using the vault token.
 - Linux is unchanged: the PC runs the sandbox and daemon tests (rule 8 of #1).
 - An agent that did not write it does a security review.
 
 **The order of work.** These wait on review of this plan. Each lands as its own pull request:
-1. The launcher, the profile and paths, including Git's private store, with the contract tests that need no network.
+1. The launcher, the profile and paths, including Git's private store, its write list and its one live
+   administrative directory, with the contract tests that need no network.
 2. Network.
 3. Ending everything.
 4. Mach services, sockets and the escape tests.
