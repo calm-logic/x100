@@ -2710,7 +2710,9 @@ machine's name there (`pc`, `mac`). It replaces `remote_repo` in a project that 
 after every landing, with no pull request, so the two cannot both be on. A lead cannot turn either on in such a project.
 Turning it on is refused, saying what is missing, unless GitHub protects the repository's main with these rules, for
 administrators too: a pull request's branch must be up to date with main, and the `x100/check` status must have passed
-on it. The builder sets them on GitHub. x100 reads them and never changes them.
+on it. The builder sets them on GitHub. x100 reads them and never changes them. For x100's own repository the
+`x100/check` rule is switched on only when this is built, since nothing sets that status on the pull requests merged by
+hand until then.
 
 **What each side decides.**
 
@@ -2805,7 +2807,7 @@ writes such a failure to the daemon's log.
 | GitHub merged, and its answer was lost | The same, without a restart. |
 | Two machines claim one issue at once | The lower comment id holds it. The other lets go before it cuts a branch. |
 | The pull request is closed by hand | The task goes back to its assignee, saying so. |
-| The pull request is merged by hand | Recorded as landed, with the person who merged it. |
+| The pull request is merged by hand | Recorded as landed, with the person who merged it. The builder is told if its tree differs from the one x100 checked, as in step 6. |
 | The branch is deleted by hand | The daemon pushes it again from its own copy, while the task still waits. |
 | GitHub cannot be reached for a day | Running work goes on. Claims, pull requests and merges wait, and the builder sees since when. |
 | A stranger posts a comment in the form of an approval | Shown to the builder as theirs. It approves nothing. |
@@ -2816,7 +2818,7 @@ writes such a failure to the daemon's log.
 **The order of work.** The stored links and the GitHub calls come first, then landing through a pull request, and beside
 it issues, claims and the trusted accounts. Before any of it, one trial on a scratch repository confirms what this
 section assumes of GitHub and has not been tried: that the rules on main hold for an administrator's own request, and
-that the squash commit's tree is the branch's. Tests run on the fake harness with a stand-in for `gh` and a local bare
+that the squash commit's tree is the branch's. Making that repository needs the owner's yes. Tests run on the fake harness with a stand-in for `gh` and a local bare
 repository as the remote, as the sync's tests do today, so none touches GitHub.
 
 **Questions for the owner.**
