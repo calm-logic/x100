@@ -35,12 +35,19 @@ pub struct Settings {
     pub spec_dir: String,
     pub effort: EffortRange,
     pub max_delegation_depth: u32,
+    #[serde(default = "default_max_open_children")]
     pub max_open_children: u32,
+    #[serde(default)]
+    pub code_mode: bool,
 }
 
 pub const MAX_DELEGATION_DEPTH: u32 = 4;
 
-pub const MAX_OPEN_CHILDREN: u32 = 6;
+pub const MAX_OPEN_CHILDREN: u32 = 32;
+
+fn default_max_open_children() -> u32 {
+    MAX_OPEN_CHILDREN
+}
 
 impl Settings {
     pub fn merges_wait(&self) -> bool {
@@ -68,6 +75,7 @@ pub enum SettingChange {
     SpecDir(String),
     MaxDelegationDepth(u32),
     MaxOpenChildren(u32),
+    CodeMode(bool),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

@@ -58,6 +58,7 @@ pub struct SettingsModel {
     pub harnesses: Vec<HarnessChoice>,
     pub specs: bool,
     pub spec_dir: String,
+    pub code_mode: bool,
 }
 
 impl SettingsModel {
@@ -120,6 +121,7 @@ impl SettingsModel {
             harnesses,
             specs: project.settings.specs,
             spec_dir: project.settings.spec_dir.clone(),
+            code_mode: project.settings.code_mode,
         })
     }
 }
@@ -128,6 +130,7 @@ impl SettingsModel {
 pub enum Control {
     Name,
     Specs,
+    CodeMode,
     Harness(HarnessId),
     ConnectHarness,
     Archive,
@@ -360,6 +363,19 @@ impl SettingsView {
             async move {
                 client
                     .change_setting(project, SettingChange::Specs(on))
+                    .await
+            },
+            cx,
+        );
+    }
+
+    pub fn set_code_mode(&mut self, on: bool, cx: &mut Context<Self>) {
+        let (client, project) = (self.client(cx), self.project);
+        self.send(
+            Control::CodeMode,
+            async move {
+                client
+                    .change_setting(project, SettingChange::CodeMode(on))
                     .await
             },
             cx,

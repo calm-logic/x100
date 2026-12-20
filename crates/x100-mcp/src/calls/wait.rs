@@ -65,6 +65,7 @@ pub(super) async fn wait(c: &Client, a: &Args) -> Result<String, String> {
             let done = match until {
                 "chat" => p.chat().iter().any(|e| {
                     Some(e.seq) > after
+                        && !p.is_held_back(e)
                         && target.is_none_or(|t| t == view::chat_target(p, &e.item))
                         && match e.item {
                             ChatItem::Message(m) => p

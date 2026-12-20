@@ -30,6 +30,12 @@ fn the_live_timer_uses_whole_minutes_after_the_first_minute() {
     }
 }
 
+struct Step {
+    label: String,
+    detail: String,
+    elapsed: Option<String>,
+}
+
 pub(crate) struct Child {
     pub target: ChatTarget,
     pub key: ThreadKey,
@@ -253,7 +259,20 @@ impl ThreadPane {
         .into_any_element()
     }
 
-    fn current_step(&self, key: &ThreadKey, cx: &gpui::App) -> Option<(String, String, String)> {
+    fn awaiting_answer(&self, cx: &gpui::App) -> bool {
+        let Some(chat) = &self.chat else {
+            return false;
+        };
+        let target = *chat.conversation.read(cx);
+        self.session
+            .read(cx)
+            .project(self.project, |p, _| {
+                x100_client::questions::awaiting_answer(p, target)
+            })
+            .unwrap_or(false)
+    }
+
+    fn current_step(&self, key: &ThreadKey, cx: &gpui::App) -> Option<Step> {
         use x100_core::run::LeaseState;
         use x100_core::thread::ThreadState;
         let info = self.controller.info(key);
@@ -294,6 +313,13 @@ impl ThreadPane {
                 Block::Tool(t) if t.result.is_none() => Some(t),
                 _ => None,
             }) {
+                if tv::is_parked(tool) {
+                    return Some(Step {
+                        label: tv::parked_words(self.awaiting_answer(cx)).into(),
+                        detail: String::new(),
+                        elapsed: None,
+                    });
+                }
                 label = tv::activity_label(tool);
                 detail = format!(
                     "{}\n{}",
@@ -319,8 +345,12 @@ impl ThreadPane {
                 }
             }
         }
-        let elapsed = timer(crate::words::now().since(since));
-        Some((label, detail, elapsed))
+        let elapsed = Some(timer(crate::words::now().since(since)));
+        Some(Step {
+            label,
+            detail,
+            elapsed,
+        })
     }
 
     pub(super) fn activity(
@@ -390,7 +420,8 @@ impl ThreadPane {
             if children.is_empty() && !waiting {
                 return None;
             }
-        } else if self.tick.is_none() {
+        } else if self.tick.is_none() && current.as_ref().is_some_and(|step| step.elapsed.is_some())
+        {
             self.tick = Some(cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
                 let _ = this.update(cx, |pane, cx| {
@@ -455,7 +486,13 @@ impl ThreadPane {
                 _ => None,
             });
         let mut expanded = None;
-        let status = current.map(|(label, detail, elapsed)| {
+        let status = current.map(|step| {
+            let Step {
+                label,
+                detail,
+                elapsed,
+            } = step;
+            let running = elapsed.is_some();
             let expandable = group.is_some() || !detail.trim().is_empty();
             let open = group.is_none() && expandable && self.detail.as_ref() == Some(&label);
             let commands = group.as_ref().map_or(0, |(commands, _)| *commands);
@@ -472,6 +509,7 @@ impl ThreadPane {
                 );
             }
             let select = label.clone();
+            let words = label.clone();
             div()
                 .id("current-step")
                 .debug_selector(|| "current-step".into())
@@ -498,21 +536,22 @@ impl ThreadPane {
                 })
                 .child(
                     div()
+                        .debug_selector(move || format!("current-step: {words}"))
                         .flex_1()
                         .min_w_0()
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_ellipsis()
-                        .child(super::draw::shine("shine-step".into(), label, true, cx)),
+                        .child(super::draw::shine("shine-step".into(), label, running, cx)),
                 )
-                .child(
+                .children(elapsed.map(|elapsed| {
                     div()
                         .debug_selector(|| "working-time".into())
                         .flex_none()
                         .whitespace_nowrap()
                         .text_size(px(theme::TINY))
-                        .child(elapsed),
-                )
+                        .child(elapsed)
+                }))
                 .when(expandable, |d| {
                     d.cursor_pointer()
                         .on_click(cx.listener(move |this, _, _, cx| {

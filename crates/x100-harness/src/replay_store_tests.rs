@@ -47,10 +47,11 @@ pub(crate) fn spec(model: &str) -> ConnectionSpec {
         resume: None,
         session_dir: None,
         long_cache: false,
+        code_mode: false,
     }
 }
 
-fn ingest(
+pub(crate) fn ingest(
     store: &ProjectStore,
     agent: AgentId,
     lease: Lease,
@@ -313,43 +314,44 @@ fn codex_replay_upserts_reasoning_text_command_file_change_and_deduplicates() {
 
     let thread = ThreadKey::run(agent, lease.run).to_string();
     let rows = store.threads.read_thread(&thread, None, 100).unwrap();
-    assert_eq!(rows.len(), 6, "{rows:#?}");
+    assert_eq!(rows.len(), 7, "{rows:#?}");
     assert!(!format!("{rows:?}").contains("TOP-SECRET-CIPHERTEXT"));
-    assert_eq!(rows[0].position, Pos(1));
-    assert!(!rows[0].streaming);
-    assert_eq!(
-        rows[0].body,
-        ItemBody::Thinking {
-            text: "Inspect schema.\n\nPlain extra thought.".into()
-        }
-    );
+    assert_eq!(rows[0].body, ItemBody::ModelRequest);
     assert_eq!(rows[1].position, Pos(2));
     assert!(!rows[1].streaming);
     assert_eq!(
         rows[1].body,
+        ItemBody::Thinking {
+            text: "Inspect schema.\n\nPlain extra thought.".into()
+        }
+    );
+    assert_eq!(rows[2].position, Pos(3));
+    assert!(!rows[2].streaming);
+    assert_eq!(
+        rows[2].body,
         ItemBody::Text {
             text: "Done now.".into()
         }
     );
     assert!(matches!(
-        rows[2].body,
+        rows[3].body,
         ItemBody::Command {
             exit_code: Some(0),
             is_error: false,
             ..
         }
     ));
-    assert!(!rows[2].streaming);
+    assert!(!rows[3].streaming);
     assert!(matches!(
-        rows[3].body,
+        rows[4].body,
         ItemBody::FileChange {
             is_error: false,
             ..
         }
     ));
-    assert!(!rows[3].streaming);
-    assert!(matches!(rows[4].body, ItemBody::Compaction { .. }));
-    assert!(matches!(rows[5].body, ItemBody::Warning { .. }));
+    assert!(!rows[4].streaming);
+    assert!(matches!(rows[5].body, ItemBody::Compaction { .. }));
+    assert!(matches!(rows[6].body, ItemBody::Warning { .. }));
 }
 
 #[test]

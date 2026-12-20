@@ -20,7 +20,8 @@ pub use fold::{Fold, folded, folded_with_media, stands_alone, summary};
 
 pub use group::{
     Edit, FileRead, Group, Kind, Part, activity_label, call_input, call_line, call_output,
-    clip_chars, display_output, first_line, kind, notable, one_line, outcome_line,
+    clip_chars, display_output, first_line, is_parked, kind, notable, one_line, outcome_line,
+    parked_words,
 };
 pub use notices::{Notices, coalesced};
 pub(crate) use runs::run_title;
@@ -277,8 +278,17 @@ pub fn interleave_conversation(
             (key, (entry.seq, origin))
         })
         .collect::<std::collections::HashMap<_, _>>();
+    let held_back: std::collections::HashSet<_> = project
+        .chat()
+        .iter()
+        .filter(|entry| project.is_held_back(entry))
+        .map(|entry| format!("report:{}", entry.seq.0))
+        .collect();
     let mut before = true;
     rows.retain_mut(|row| {
+        if held_back.contains(&row.key) {
+            return false;
+        }
         if row.item.is_open_need() {
             return true;
         }

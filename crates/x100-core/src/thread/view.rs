@@ -314,7 +314,7 @@ impl View {
             ItemBody::Error { detail } => {
                 self.upsert_block(key, Block::Error(stamp, detail));
             }
-            ItemBody::Usage { .. } => {}
+            ItemBody::Usage { .. } | ItemBody::ModelRequest => {}
             ItemBody::TurnStarted => self.upsert_block(key, Block::TurnStarted(stamp)),
             ItemBody::TurnEnded { how } => self.upsert_block(key, Block::TurnEnded(stamp, how)),
             ItemBody::LeadMessage {

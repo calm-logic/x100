@@ -233,6 +233,7 @@ pub async fn call(
             ))
         }
         Tool::Team => read(c, a, |p, d| Ok(view::team(p, d))),
+        Tool::Usage => usage(c, a).await,
         Tool::Skills => skills(c, a).await,
         Tool::ReadSkill => read_skill(c, a).await,
         Tool::WriteSkill => write_skill(c, a).await,
@@ -1232,6 +1233,47 @@ async fn set_task_size(c: &Client, a: &Args) -> Result<String, String> {
     let why = a.needed("why");
     c.set_task_size(id, task, size, why).await.map_err(failed)?;
     Ok(format!("Set the size of {task} to {}.", size.words()))
+}
+
+async fn usage(c: &Client, a: &Args) -> Result<String, String> {
+    let project = project(c, a)?;
+    let agent = a
+        .text("agent")
+        .map(|given| read(c, a, |p, _| agent_named(p, given)))
+        .transpose()?;
+    let mut text = read(c, a, |p, _| Ok(view::usage(p, agent)))?;
+    if a.flag("by_tool") != Some(true) {
+        return Ok(text);
+    }
+    let tools = c
+        .request(x100_proto::ReadToolUsage { project, agent })
+        .await
+        .map_err(failed)?;
+    let name_of = |agent: AgentId| {
+        read(c, a, |p, _| Ok(p.agent(agent).map(|r| r.name.clone())))
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| agent.to_string())
+    };
+    text.push('\n');
+    text.push_str(&x100_client::tool_usage::table(&tools, &name_of));
+    Ok(text)
+}
+
+fn agent_named(p: &ProjectState, given: &str) -> Result<AgentId, String> {
+    let given = given.trim();
+    if let Ok(id) = given.parse::<AgentId>() {
+        return p
+            .agent(id)
+            .map(|a| a.id)
+            .ok_or_else(|| format!("no agent {id}"));
+    }
+    let mut named = p.agents().filter(|a| a.name == given);
+    match (named.next(), named.next()) {
+        (Some(a), None) => Ok(a.id),
+        (Some(_), Some(_)) => Err(format!("several agents are named {given}: use an agt_ id")),
+        _ => Err(format!("no agent {given}")),
+    }
 }
 
 async fn task_throughput(c: &Client, a: &Args) -> Result<String, String> {

@@ -5,11 +5,101 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Claude connections compact within a long turn (2026-12-20).** `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is 200,000 for both
+  Claude harnesses (`x100-harness` `AUTOCOMPACT_WINDOW`), so a turn compacts near 150k tokens on models with a larger
+  window too. Checked by `claude_in_a_terminal_compacts_within_a_long_turn`, which runs the installed Claude Code
+  against the fake provider and fails without the setting. Estimated from the logs of five benchmark builds, not
+  measured: 18% to 47% fewer tokens. Not checked: what a worker forgets when it compacts, Codex and Antigravity, which
+  keep their own limits, and macOS.
+- **A final review of work built in parts (2026-12-20).** When the work below the builder's task was done in two or
+  more parts, at any depth, the lead's completed report opens a Review run for the whole before the task is done
+  (`ProjectState::wants_final_review`, `x100-orch` `tools/work.rs`). The reviewer first looks at pictures of each state
+  and comments on what is in each. Only then does x100 ask it to use the product, repeat each fault and give its
+  verdict, and a verdict before the comment is refused. It accepts the work or sends every fault back in one note. The lead
+  delegates the repairs and reports again. Two reports at most get a final review. A silent reviewer is replaced once,
+  and then the builder decides on the "cannot see" card. The builder's chat and the tools that read it show the lead's
+  report only once the task is done. The reviewer works on the reported commit with main merged in. Every second-round
+  reviewer, of a part or of the whole, is now shown what the last one asked for; before, that note was dropped when
+  the work was reported again. Two new optional fields on `TaskRecord`, `last_note` and `verdict_by`, and no new
+  stored event. Checked by `x100-orch/tests/final_review.rs` on the fake harness: accepted, sent back and repaired,
+  sent back twice, one part only, parts below one team lead, a task handed on whole, a reviewer silent once and for
+  good, and the builder deciding first. Tried by hand first: two Sonnet agents given an early form of the same brief
+  on two finished apps, where one headline finding did not happen again, which is why each fault is repeated first.
+  Not checked yet: a real project, macOS, and a final reviewer that stays busy and never ends, which nothing notices.
+- **Code Mode (experimental) setting (2026-12-19).** A project setting `code_mode`, off, in Settings (app and terminal
+  interface) and MCP `change_setting`; a project stored without it reads off (a stored shape: `Settings.code_mode` and
+  `SettingChange::CodeMode`, in every scenario of the new stored-log fixture `code-mode`). Claude terminal connections
+  built while it is on start with `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` and the consent keys in their home, on every
+  start and resume; the harness's tested version is now 2.1.353. The harness charges no synthetic row, shows the calls
+  a script makes without waiting on the session file, and shows a `REPL` result as what the script returned. The
+  fixture `claude-2.1.353-code-mode` is one real session (two turns and a resume) on the builder's own login, as the
+  fake provider cannot record it: Claude Code starts without Code Mode behind `ANTHROPIC_BASE_URL`. The replay tests in
+  `code_mode_tests.rs`, the scripted ones in `order_tests.rs` and `x100-orch/tests/code_mode.rs` fail without the change;
+  `tests/real_logins.rs` has an ignored test that records the shape again (it spends the subscription). Not
+  checked: the consent screen's self-restart inside x100 (probed by hand: the parent process stays alive while its child
+  runs, so nothing in the harness changes), a script held by `AskDaemon` permissions with a real Claude Code, and macOS.
+- **Pausing a project frees its warm connections (2026-12-19).** A paused project's warm connections held login slots
+  while other projects queued on "the login is full". The project loop (`x100-orch/src/project/control.rs`,
+  `release_paused`) now ends each warm connection of a paused project with `SlotNeeded`, after every event, so a
+  connection that goes warm in a pause goes at once and a running turn ends first. No new stored shape. Checked by
+  `x100-orch/tests/paused_slots.rs` on the fake harness and fake clock with a login of one slot, which fail without
+  the fix: another project's first turn starts at once; a running turn is not cut short, a queued project waits for it
+  and starts when it ends; pause and resume quickly leave one slot counted once; a restart with the project paused
+  starts no connection.
+- **Usage by tool (2026-12-19).** Usage shows where an agent's input goes by tool. `x100_core::tool_usage` derives it on
+  read from the stored run threads: per call the tool, the shell command's real program (past `cd`, assignments,
+  wrappers, `bash -c`, quotes and heredocs) and whether `head` or `tail` follows a pipe, the estimated size of the
+  input and result, and the later requests that carried the result until a compaction or a connection that did not
+  resume; a subagent's thread is its own context. One new stored row kind, `model_request`, written by the Codex
+  adapter before the first item of each model response, says which commands share a request (a Codex command is one
+  row, call and result together, so item order cannot); the fake harness has a `request` script step, and
+  `x100d/tests/questions.rs` writes the row into the stored-log fixture `crates/x100-store/tests/stored_logs/`.
+  Codex's display-only `read_file` rows for read-only commands are not calls. The daemon answers `usage.tools`
+  (PROTOCOL.md), the app's Usage tab has sortable tables by tool and by program and the top 20 calls, each opening
+  its thread at the call with the group holding it unfolded (`Session::call_jump`, read by the thread pane), an
+  agent's thread header has the same for that agent, the terminal interface lists them under Usage, and the builder's
+  MCP `usage` tool takes `by_tool` and `agent`. Checked by `x100-harness/src/tool_usage_tests.rs`, which replays a
+  recording of the real `codex app-server` 0.177.4 (a read command, two commands of one response, a non-ASCII
+  result, a compaction; `tests/fixtures/codex-0.177.4-tool-usage`, made by `tests/record_codex_usage.rs` against the
+  fake provider) and the recorded Claude 2.1.333 subagent stream through the adapters into stored rows and asserts
+  the exact numbers; by `x100-core/tests/tool_usage.rs` on thread rows (a compaction, a subagent, a call with no
+  result, an empty and a cut result, a resumed and a fresh connection, no usage rows, the Codex read and parallel
+  cases); the parser's own tests; `x100d/tests/threads.rs` (paging past 500 rows); `x100-mcp/tests/builder.rs`; and
+  the screenshots `tool-usage-*.png` from `capture-tool-usage.sh` (a top call opened from the Usage tab and from an
+  agent's panel, each looked at). Sizes are estimates (no transcript counts one result). A Claude or Antigravity
+  connection stores no `model_request` row, so its requests are read from item order, which counts a call launched
+  after an earlier call of the same message was answered (parallel subagent launches) as a request of its own: the
+  recorded Claude stream shows it. The link scrolls to the group holding the call, not to the line within it.
+  Unverified on macOS.
+- **The lead answers each owner message in the chat (2026-12-18).** A project lead turn that ends in `wait` after a
+  message or a card answer it has not replied to now counts as unanswered, also while it holds work: it gets the
+  `Unanswered` reminder first, and only a lead that still does not answer brings the "ended its turns without
+  answering" notice. A progress note and a `wait` are no answer; a card, a reply or a `report` to the builder is. The
+  daemon holds the lead to it (`x100-orch/src/turns.rs`), and the lead's guide and the reminder say the same. Tests
+  in `x100-orch/tests/unanswered.rs` cover a card answer followed by a bare `wait` (fails without the change), a card
+  answer that is replied to, a message answered by a card, two messages and one reply, a turn ending in `report`,
+  and a `wait` with nothing to answer. Scripts in `waits.rs` and `mcp.rs` whose lead waited without a word now write
+  a line first. No stored shape and no protocol change. Unverified on macOS.
+- **Chat cards and idle waiting (2026-12-18).** A lead parked in `wait` shows "Idle, waiting for your answer" or "Idle,
+  waiting for updates" with no timer and no shimmer, in the app (and `Group::running` no longer counts it in the
+  terminal interface). The composer has one switch, "New message" and "Answer ...", that works with an empty box
+  too, and a digit is text in a new message. Tests in `x100-app/tests/questions.rs` and `x100-client`'s
+  `thread_view/tests.rs` fail without these. The owner's stuck card is not an app bug as far as the lead's
+  inbox shows. The card (msg_01MA5QSKQKQ7Y2DGB5QXCH5X5D, asked 23:29:02) was answered by
+  msg_01MA5QWJJ2J84EZR94T40S533S at 23:30:39 with `in_reply_to` set, from MCP, so the fold closes it, and the lead
+  asked no second card. The screenshot's timer reads "1m", which is 60 to 119 seconds after the turn began at 23:28:30,
+  so it was taken before the answer, while the card was open and the lead sat in a blocked `wait`: the
+  "Waiting for updates" row with a timer made that look stuck, which the idle row now fixes. The screenshot has no
+  timestamp and the stored log was not readable from the worker, so this is inferred, not read. Tests that pass on
+  main as well show the app clears every card part after an answer from the app (option or text), from another
+  client, and one recorded while the app was disconnected. No stored shape and
+  no protocol change. Unverified on macOS.
 - **Waiting on background work, and the daemon's own commits (2026-12-17).** A Claude Code turn that ends while a
   Bash call with `run_in_background` or a `Monitor` with a timeout still runs is not counted as a turn without
   progress: the connection keeps the turn until Claude Code's `Stop` hook lists none of them running in
-  `background_tasks`. A persistent monitor holds no turn. A pending `ScheduleWakeup` holds the turn the same way until
-its time plus 60 s, and a stop after the wake has fired ends it at once. When the
+  `background_tasks`. A persistent monitor holds no turn. Since 2026-12-20 the agent is first asked, once per stop, to
+  stop what never ends by itself, such as a web server. A pending `ScheduleWakeup` holds the turn the same way until
+  its time plus 60 s, and a stop after the wake has fired ends it at once. When the
   daemon reports a task failed for its agent, it commits the agent's work to the task's branch before the review
   opens, and a failed report its review accepts lands under the task's title without the failure as its body.
   The daemon's commits leave out Claude Code's runtime files, such as `.claude/scheduled_tasks.lock`. No
@@ -1368,7 +1458,7 @@ its time plus 60 s, and a stop after the wake has fired ends it at once. When th
     `LeaseStart::Continued { from }`, whose start pack names the earlier run's thread. A reader also reads the
     runs it continues, transitively. `thread { kind: subagent }` on a run thread of the caller's agent lists the
     child runs of every run of that agent with their `SessionState` and why a reuse would be refused; another
-    agent's run is refused. The project settings `max_delegation_depth` (4) and `max_open_children` (6) refuse a
+    agent's run is refused. The project settings `max_delegation_depth` (4) and `max_open_children` (32) refuse a
     `delegate` past them, naming the setting; the app's and the terminal's Settings and MCP's `change_setting`
     set them. `runs.list` gains `continues` and `reuse_refused`, and the Team tab of both clients marks a run
     that continues another. The guide and the orchestrate skills say to reuse a finished child only when its

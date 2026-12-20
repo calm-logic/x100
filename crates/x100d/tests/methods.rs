@@ -8,6 +8,7 @@ fn every_method_is_real_and_listed_here() {
         "unsubscribe",
         "events.read",
         "threads.list",
+        "usage.tools",
         "needs.open",
         "runs.list",
         "threads.read",

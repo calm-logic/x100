@@ -23,6 +23,7 @@ when = { start_pack_contains = "NAME: Lead\n", input_contains = "A message from 
 steps = [
   { call = { task = { raise = { title = "Make a todo page", ask = "Build the todo page.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { delegate = { name = "Tech", task = { new = { title = "The todo feature", ask = "One page to add todos.", attachments = [] } }, effort = "low" } }, save = "job" },
+  { text = "On it." },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 

@@ -530,6 +530,15 @@ fn reports_a_reflection(s: &x100_core::fold::ProjectState, call: &ToolCall) -> b
     matches!(call, ToolCall::Report { task, .. } if s.reflection_of(*task).is_some())
 }
 
+const FINAL_REVIEW_RUNS: &str = "Your report is in. A fresh agent now gives the finished whole its \
+     final review, so the work is not done yet and the builder has not been told it is. If they \
+     wrote to you and have no answer yet, answer in a few words that a last check is running. \
+     Otherwise write nothing. Then stop: the verdict reaches your inbox.";
+
+fn opens_a_review(event: &ProjectEvent) -> bool {
+    matches!(event, ProjectEvent::RunOpened(r) if r.purpose == x100_core::run::RunPurpose::Review)
+}
+
 fn answer(call: &ToolCall, events: &[ProjectEvent], to_builder: bool) -> String {
     let reply = tools::reply(call, events);
     let reports = matches!(call, ToolCall::Report { .. });
@@ -545,6 +554,8 @@ fn answer(call: &ToolCall, events: &[ProjectEvent], to_builder: bool) -> String 
         });
     let next = if matches!(call, ToolCall::Ask { .. }) {
         "The builder can see the question and its choices. Do not repeat it in prose. If you need the answer to continue, wait for the reply before writing again.".to_owned()
+    } else if reports && to_builder && events.iter().any(opens_a_review) {
+        FINAL_REVIEW_RUNS.to_owned()
     } else if reports && to_builder {
         let then = on_main.then_some(ON_MAIN);
         then.into_iter()

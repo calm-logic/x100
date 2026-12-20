@@ -142,6 +142,7 @@ when = { input_contains = "Get started." }
 steps = [
   { call = { delegate = { name = "Dev", task = { new = { title = "Build", ask = "Build at max effort.", attachments = [] } }, effort = "max" } }, save = "dev" },
   { call = { schedule = { when = { once = { at = 1794389400000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Check the build." } } } }, save = "check" },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting to check the build.", done = 25 } } } },
 ]
 

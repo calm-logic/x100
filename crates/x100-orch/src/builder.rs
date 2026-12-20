@@ -107,7 +107,9 @@ pub(crate) fn builder_effort(state: &ProjectState) -> Effort {
 
 pub(crate) fn builder_task_open(state: &ProjectState, lead: AgentId) -> Option<TaskId> {
     state.tasks().find_map(|t| match &t.state {
-        TaskState::Pending(a) | TaskState::InProgress(a)
+        TaskState::Pending(a)
+        | TaskState::InProgress(a)
+        | TaskState::InReview(a, _, x100_core::task::ReviewState::ChangesRequested(_))
             if a.delegator == Party::Builder
                 && a.assignee == lead
                 && state.reflection_of(t.task.id).is_none() =>
@@ -641,7 +643,10 @@ pub(crate) fn review(
     verdict: BuilderVerdict,
 ) -> Result<Option<x100_core::review::MergeKey>, Refused> {
     use x100_core::task::{ReviewState, TaskEvent, Verdict};
-    ctx.commit(|s, clock| -> Decided<Option<x100_core::review::MergeKey>> {
+    let reviewer = ctx
+        .writer()
+        .read(|s| s.open_review_of(task).map(|r| r.run.agent));
+    let lands = ctx.commit(|s, clock| -> Decided<Option<x100_core::review::MergeKey>> {
         let Some(rec) = s.task(task) else {
             return refused(Refused::NotFound(format!("no task {task}")));
         };
@@ -688,10 +693,14 @@ pub(crate) fn review(
         let mut events = vec![reviewed];
         if let (Verdict::Discard { .. }, Some(a)) = (&verdict, rec.state.assignment()) {
             events.extend(crate::tools::curate::nothing_lands(s, clock, task, a));
-            if let (Some(run), Party::Agent(d)) = (&unseen, a.delegator) {
+            let heard = match a.delegator {
+                Party::Agent(d) => unseen.as_ref().map(|r| (r.id, d)),
+                Party::Builder => s.open_review_of(task).map(|r| (r.run.id, a.assignee)),
+            };
+            if let Some((run, d)) = heard {
                 let what = InboxItem::Reviewed {
                     task,
-                    run: run.id,
+                    run,
                     verdict: verdict.clone(),
                     by: Party::Builder,
                 };
@@ -700,7 +709,11 @@ pub(crate) fn review(
         }
         events.extend(unseen.and_then(|run| reviewer_retired(s, run.agent)));
         (events, Ok(s.merge_key(task).filter(|_| lands)))
-    })?
+    })??;
+    if let Some(agent) = reviewer {
+        ctx.interrupt(agent, Some(task));
+    }
+    Ok(lands)
 }
 
 #[cfg(test)]

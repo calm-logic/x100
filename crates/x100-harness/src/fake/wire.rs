@@ -57,6 +57,7 @@ pub(crate) enum FromFake {
         usage: UsageSpec,
         source: String,
     },
+    Request,
     Context {
         used: u64,
     },

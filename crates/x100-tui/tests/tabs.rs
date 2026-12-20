@@ -545,3 +545,24 @@ fn a_tasks_link_opens_its_heading_shows_missing_and_hides_with_the_specs_toggle(
     });
     capture("spec-link-missing", &text);
 }
+
+#[test]
+fn the_settings_page_shows_code_mode_off_and_enter_turns_it_on_and_off_again() {
+    use x100_tui::page::{Setting, Target};
+    let mut o = script();
+    let settings = o.tab(Tab::Settings);
+    shows(&settings, "Code Mode (experimental)");
+    assert!(!o.state().project().unwrap().settings.code_mode);
+    assert!(o.screen.select(&Target::Setting(Setting::CodeMode)));
+    for on in [true, false] {
+        o.screen.press(KeyCode::Enter);
+        let client = o.run.client.clone();
+        let project = o.project;
+        o.wait("the toggle reaches the daemon", |_| {
+            client
+                .project(project)
+                .and_then(|p| p.project().map(|p| p.settings.code_mode))
+                == Some(on)
+        });
+    }
+}

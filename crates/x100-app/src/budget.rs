@@ -2,7 +2,10 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use crate::zoom::px;
-use gpui::{Context, ElementId, Entity, FontWeight, Subscription, Task, Window, div, prelude::*};
+use gpui::{
+    Context, ElementId, Entity, EventEmitter, FontWeight, Subscription, Task, Window, div,
+    prelude::*,
+};
 use x100_client::Change;
 use x100_client::capacity::CapacityView;
 use x100_core::fold::DaemonPart;
@@ -13,6 +16,8 @@ use x100_proto::MachineRoom;
 use crate::chat::icons;
 use crate::select;
 use crate::session::{Session, SessionEvent};
+use crate::tabs::Open;
+use crate::tool_usage::ToolUsageView;
 use crate::widgets;
 use crate::{theme, words};
 
@@ -51,9 +56,13 @@ pub struct BudgetTab {
     model: Option<BudgetModel>,
     room: Option<MachineRoom>,
     open: BTreeSet<String>,
+    tools: Entity<ToolUsageView>,
     _subscription: Subscription,
+    _forward: Subscription,
     _poll: Task<()>,
 }
+
+impl EventEmitter<Open> for BudgetTab {}
 
 impl BudgetTab {
     pub fn new(session: Entity<Session>, project: ProjectId, cx: &mut Context<Self>) -> Self {
@@ -95,13 +104,17 @@ impl BudgetTab {
                 cx.background_executor().timer(ROOM_EVERY).await;
             }
         });
+        let tools = cx.new(|cx| ToolUsageView::new(session.clone(), project, None, cx));
+        let forward = cx.subscribe(&tools, |_, _, open: &Open, cx| cx.emit(open.clone()));
         let mut view = Self {
             session,
             project,
             model: None,
             room: None,
             open: BTreeSet::new(),
+            tools,
             _subscription: subscription,
+            _forward: forward,
             _poll: poll,
         };
         view.refresh(cx);
@@ -282,7 +295,7 @@ impl Row {
     }
 }
 
-fn short_moment(at: x100_core::time::Timestamp) -> String {
+pub(crate) fn short_moment(at: x100_core::time::Timestamp) -> String {
     let full = words::moment(at);
     full.rsplit_once(':')
         .map_or(full.clone(), |(rest, _)| rest.to_owned())
@@ -539,6 +552,7 @@ impl Render for BudgetTab {
                 words::tokens(used),
             )
         }))
+        .child(self.tools.clone())
     }
 }
 

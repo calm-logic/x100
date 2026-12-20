@@ -56,6 +56,7 @@ steps = [{ call = { upsert_homebox = {} } }]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "From: builder\nONLY CHANGE" }
 steps = [{ call = { task = { raise = { title = "ONLY CHANGE", ask = "ONLY CHANGE", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { delegate = { name = "Tech", task = { new = { title = "Build synced change", ask = "A new heading.", attachments = [] } }, effort = "low" } }, save = "change" },
+  { text = "On it." },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "The change is with Tech.", done = 20 } } } },
 ]
 
@@ -93,6 +94,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "From: builder\nCHANGE AND DEPLOY" }
 steps = [{ call = { task = { raise = { title = "CHANGE AND DEPLOY", ask = "CHANGE AND DEPLOY", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { delegate = { name = "Tech", task = { new = { title = "Build the change", ask = "A new heading.", attachments = [] } }, effort = "low" } }, save = "change" },
+  { text = "On it." },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "The change is with Tech.", done = 20 } } } },
 ]
 

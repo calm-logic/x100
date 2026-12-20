@@ -17,6 +17,9 @@ use crate::run::{Lease, LeaseGrant, LeaseStart, LeaseState, Run, RunPurpose};
 use crate::task::TaskState;
 use crate::time::Timestamp;
 
+const FINAL_REVIEWS: usize = 2;
+const PARTS_OF_A_WHOLE: usize = 2;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RunPhase {
@@ -178,12 +181,18 @@ impl ProjectState {
         run: RunId,
     ) -> Option<(crate::agent::Agent, Run)> {
         let a = self.tasks.get(&task)?.state.assignment()?;
-        let crate::party::Party::Agent(delegator) = a.delegator else {
-            return None;
+        let above = match a.delegator {
+            crate::party::Party::Agent(delegator) => delegator,
+            crate::party::Party::Builder
+                if self.wants_final_review(task) || self.in_final_review(task) =>
+            {
+                a.assignee
+            }
+            crate::party::Party::Builder => return None,
         };
         let parent = a
             .parent_run
-            .or_else(|| self.latest_run(delegator).map(|r| r.run.id));
+            .or_else(|| self.latest_run(above).map(|r| r.run.id));
         let code = crate::task_search::number_of(self, task)
             .map_or_else(|| task.to_string(), crate::task::task_code);
         let reviewer = crate::agent::Agent {
@@ -201,8 +210,117 @@ impl ProjectState {
         Some((reviewer, run))
     }
 
+    pub fn wants_final_review(&self, task: TaskId) -> bool {
+        let reviewed = self
+            .reports_of(task)
+            .filter(|r| self.went_to_review(task, *r))
+            .count();
+        self.is_the_builders(task) && self.is_a_whole(task) && reviewed < FINAL_REVIEWS
+    }
+
+    pub fn is_a_whole(&self, task: TaskId) -> bool {
+        self.tasks
+            .get(&task)
+            .and_then(|t| t.state.assignment())
+            .is_some_and(|a| a.delegated_by(crate::party::Party::Builder))
+            && self.reflection_of(task).is_none()
+            && self.parts_done(task) >= PARTS_OF_A_WHOLE
+    }
+
+    pub fn is_a_finished_whole(&self, task: TaskId) -> bool {
+        self.is_a_whole(task)
+            && self
+                .tasks
+                .get(&task)
+                .and_then(|t| t.state.report())
+                .is_some_and(|r| r.outcome == crate::task::Outcome::Completed)
+    }
+
+    pub fn owes_a_look(&self, reviewer: AgentId, task: TaskId) -> bool {
+        self.is_a_finished_whole(task)
+            && !self.tasks.get(&task).is_some_and(|t| {
+                t.thread.iter().filter_map(|e| e.comment()).any(|c| {
+                    c.by == crate::party::Party::Agent(reviewer) && c.in_reply_to.is_none()
+                })
+            })
+    }
+
+    fn parts_done(&self, task: TaskId) -> usize {
+        self.subtasks(task)
+            .filter(|t| matches!(t.state, TaskState::Done(..)))
+            .map(|t| self.parts_done(t.task.id).max(1))
+            .sum()
+    }
+
+    fn reports_of(&self, task: TaskId) -> impl Iterator<Item = Seq> {
+        self.tasks
+            .get(&task)
+            .into_iter()
+            .flat_map(|t| &t.thread)
+            .filter(|e| matches!(e.said, Said::Report { .. }))
+            .map(|e| e.seq)
+    }
+
+    fn went_to_review(&self, task: TaskId, report: Seq) -> bool {
+        let next = self.reports_of(task).find(|r| *r > report);
+        self.review_runs_on(task)
+            .any(|r| r.opened_at > report && next.is_none_or(|n| r.opened_at < n))
+    }
+
+    pub fn is_held_back(&self, entry: &super::records::ChatEntry) -> bool {
+        match entry.item {
+            super::records::ChatItem::Report { task, .. } => {
+                let told = self.reports_of(task).last() == Some(entry.seq)
+                    && self
+                        .tasks
+                        .get(&task)
+                        .is_some_and(|t| matches!(t.state, TaskState::Done(..)));
+                self.is_the_builders(task) && !told && self.went_to_review(task, entry.seq)
+            }
+            super::records::ChatItem::Message(_) => false,
+        }
+    }
+
+    pub fn was_reviewed_before(&self, task: TaskId) -> bool {
+        self.review_runs_on(task).count() > self.reviews_of_latest_report(task)
+    }
+
+    pub fn in_final_review(&self, task: TaskId) -> bool {
+        self.is_the_builders(task)
+            && self
+                .review_runs_on(task)
+                .any(|r| r.is_open() && r.cannot_see.is_none())
+    }
+
+    pub fn awaits_repair(&self, task: TaskId) -> bool {
+        let Some(t) = self.tasks.get(&task).filter(|t| t.sent_back.is_some()) else {
+            return false;
+        };
+        let reported = t
+            .thread
+            .iter()
+            .rev()
+            .find(|e| matches!(e.said, Said::Report { .. }))
+            .map(|e| e.seq);
+        self.is_the_builders(task)
+            && !self.runs.values().any(|r| {
+                Some(r.opened_at) > reported && r.run.task.is_some_and(|c| t.children.contains(&c))
+            })
+    }
+
+    pub fn is_the_builders(&self, task: TaskId) -> bool {
+        self.tasks
+            .get(&task)
+            .and_then(|t| t.state.assignment())
+            .is_some_and(|a| a.delegator == crate::party::Party::Builder)
+    }
+
     pub fn review_run_on(&self, task: TaskId) -> Option<&RunRecord> {
         self.review_runs_on(task).max_by_key(|r| r.opened_at)
+    }
+
+    pub fn open_review_of(&self, task: TaskId) -> Option<&RunRecord> {
+        self.review_runs_on(task).find(|r| r.is_open())
     }
 
     pub fn cannot_see_on(&self, task: TaskId) -> Option<(&RunRecord, &crate::fold::CannotSee)> {
@@ -813,6 +931,18 @@ impl ProjectState {
             usage: self.usage,
             cache: self.cache_summary(project.lead),
         })
+    }
+
+    pub fn input_tokens(&self, agent: Option<AgentId>) -> u64 {
+        match agent {
+            None => self.usage.all_input(),
+            Some(agent) => self
+                .leases
+                .values()
+                .filter(|rec| rec.run.agent == agent)
+                .map(|rec| rec.spent.usage.all_input())
+                .fold(0, u64::saturating_add),
+        }
     }
 
     fn cache_summary(&self, lead: AgentId) -> CacheSummary {

@@ -22,6 +22,7 @@ pub enum Reply {
     Compaction(String),
     Blocks(Vec<Block>),
     After(u64, Box<Reply>),
+    AtContext(u64, Box<Reply>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -245,7 +246,11 @@ fn respond(
     }
     if anthropic && asks_for_a_session_title(&body) {
         let title = Reply::Text(json!({ "title": "Test session" }).to_string());
-        return (200, SSE, anthropic_stream(&title, &body["model"], 0));
+        return (
+            200,
+            SSE,
+            anthropic_stream(&title, &body["model"], 0, REPLY_CACHE_READ),
+        );
     }
     if gemini && path.contains("flash-lite") {
         let side = gemini_candidate(&Reply::Text("ok".into()), 0);
@@ -304,13 +309,17 @@ fn respond(
         }
         reply => reply,
     };
+    let (reply, read) = match reply {
+        Reply::AtContext(tokens, reply) => (*reply, tokens),
+        reply => (reply, REPLY_CACHE_READ),
+    };
     let reply = fill(reply, &body);
     let model = body["model"].clone();
     match (reply, anthropic, gemini) {
         (Reply::Status(status), true, _) => (status, JSON, anthropic_error(status)),
         (Reply::Status(status), _, true) => (status, JSON, gemini_error(status)),
         (Reply::Status(status), false, false) => (status, JSON, openai_error(status)),
-        (reply, true, _) => (200, SSE, anthropic_stream(&reply, &model, n)),
+        (reply, true, _) => (200, SSE, anthropic_stream(&reply, &model, n, read)),
         (reply, _, true) => (200, SSE, gemini_stream(&reply, n)),
         (reply, false, false) => (200, SSE, openai_stream(&reply, &model, n)),
     }
@@ -428,7 +437,7 @@ fn event(name: &str, data: &Value) -> String {
     format!("event: {name}\ndata: {data}\n\n")
 }
 
-fn anthropic_stream(reply: &Reply, model: &Value, n: u64) -> Vec<u8> {
+fn anthropic_stream(reply: &Reply, model: &Value, n: u64, read: u64) -> Vec<u8> {
     let mut out = event(
         "message_start",
         &json!({ "type": "message_start", "message": {
@@ -437,7 +446,7 @@ fn anthropic_stream(reply: &Reply, model: &Value, n: u64) -> Vec<u8> {
             "usage": {
                 "input_tokens": REPLY_INPUT, "output_tokens": 1,
                 "cache_creation_input_tokens": REPLY_CACHE_WRITE,
-                "cache_read_input_tokens": REPLY_CACHE_READ,
+                "cache_read_input_tokens": read,
             },
         }}),
     );
@@ -458,8 +467,10 @@ fn anthropic_stream(reply: &Reply, model: &Value, n: u64) -> Vec<u8> {
             "tool_use",
         ),
         Reply::Status(_) => unreachable!("errors are not streamed"),
-        Reply::Blocks(blocks) => return anthropic_blocks(blocks, model, n),
-        Reply::After(..) => unreachable!("a delay is taken off before the reply is sent"),
+        Reply::Blocks(blocks) => return anthropic_blocks(blocks, model, n, read),
+        Reply::After(..) | Reply::AtContext(..) => {
+            unreachable!("a wrapper is taken off before the reply is sent")
+        }
     };
     out += &event(
         "content_block_start",
@@ -485,7 +496,7 @@ fn anthropic_stream(reply: &Reply, model: &Value, n: u64) -> Vec<u8> {
     out.into_bytes()
 }
 
-fn anthropic_blocks(blocks: &[Block], model: &Value, n: u64) -> Vec<u8> {
+fn anthropic_blocks(blocks: &[Block], model: &Value, n: u64, read: u64) -> Vec<u8> {
     let mut out = event(
         "message_start",
         &json!({ "type": "message_start", "message": {
@@ -494,7 +505,7 @@ fn anthropic_blocks(blocks: &[Block], model: &Value, n: u64) -> Vec<u8> {
             "usage": {
                 "input_tokens": REPLY_INPUT, "output_tokens": 1,
                 "cache_creation_input_tokens": REPLY_CACHE_WRITE,
-                "cache_read_input_tokens": REPLY_CACHE_READ,
+                "cache_read_input_tokens": read,
             },
         }}),
     );
@@ -628,7 +639,9 @@ fn openai_item(reply: &Reply, n: &str, index: usize, out: &mut String) -> Value 
         }
         Reply::Status(_) => unreachable!("errors are not streamed"),
         Reply::Blocks(_) => unreachable!("blocks are sent one by one"),
-        Reply::After(..) => unreachable!("a delay is taken off before the reply is sent"),
+        Reply::After(..) | Reply::AtContext(..) => {
+            unreachable!("a wrapper is taken off before the reply is sent")
+        }
     };
     if !matches!(reply, Reply::Text(_)) {
         *out += &event(
@@ -668,7 +681,9 @@ fn gemini_candidate(reply: &Reply, n: u64) -> Value {
         }),
         Reply::Status(_) => unreachable!("errors are not streamed"),
         Reply::Blocks(_) => unreachable!("blocks are Anthropic's"),
-        Reply::After(..) => unreachable!("a delay is taken off before the reply is sent"),
+        Reply::After(..) | Reply::AtContext(..) => {
+            unreachable!("a wrapper is taken off before the reply is sent")
+        }
     };
     json!({
         "candidates": [{

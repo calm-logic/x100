@@ -24,6 +24,7 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Retry it" }
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "Report twice", ask = "Report.", attachments = [] } }, effort = "medium" } } },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech reports.", done = 10 } } } },
 ]
 

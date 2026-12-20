@@ -102,6 +102,12 @@ impl ProjectCtx {
         })
     }
 
+    pub(crate) fn code_mode(&self) -> bool {
+        self.store
+            .log
+            .with_state(|s| s.project().is_some_and(|p| p.settings.code_mode))
+    }
+
     pub(crate) fn sandbox_mounts(&self) -> Vec<x100_sandbox::Mount> {
         self.store.log.with_state(crate::access::mounts)
     }

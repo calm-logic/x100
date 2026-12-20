@@ -35,6 +35,7 @@ pub mod tasks;
 pub mod term;
 pub mod theme;
 pub mod thread;
+pub mod tool_usage;
 pub mod viewer;
 pub mod web;
 pub mod widgets;

@@ -267,6 +267,7 @@ impl Protocol for FakeProtocol {
             FromFake::UsageFrom { usage, source } => {
                 ConnectionOutput::Spent(self.spent(usage)).placed(None, Some(source))
             }
+            FromFake::Request => ConnectionOutput::ModelRequest,
             FromFake::Context { used } => ConnectionOutput::Context(ContextFill {
                 used,
                 window: self.window,

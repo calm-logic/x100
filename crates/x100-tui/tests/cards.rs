@@ -207,6 +207,7 @@ steps = [
 [[turn]]
 when = { input_contains = "\nCARRY ON" }
 steps = [
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Started.", done = 20 } } } },
 ]
 
