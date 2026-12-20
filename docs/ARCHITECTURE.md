@@ -2326,6 +2326,9 @@ feature"; the builder recommended landing directly and the owner agreed. The own
 to have Tasks, Commits, Merge Requests mirror how a tech org usually works with GitHub (Issues ~ Tasks, Commits
 and Merge Requests 1:1 with their git equivalents); at the same time keep the system as efficient as possible."
 
+**Changed by the owner, 2026-12-20,** for a project that uses pull requests: its accepted task waits for its pull
+request first. See [Working on GitHub](#working-on-github).
+
 Why, from what happened under lead branches:
 
 - T-137 was accepted into Tech's branch and marked Done; a later hand-built commit in that branch (f59ea893)
