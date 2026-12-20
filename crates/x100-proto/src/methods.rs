@@ -117,6 +117,17 @@ methods! {
     /// its capture is partial.
     ListThreads, "threads.list", ListThreads => ThreadList, [NotFound];
 
+    /// Where an agent's input tokens go, by tool: for every tool call in the project's runs, or in
+    /// one agent's if `agent` is given, the call's input and result in estimated tokens (about
+    /// four ASCII characters or one other character a token), and how many later model requests
+    /// carried the result before the conversation was compacted, resumed as a new one or ended.
+    /// A subagent's conversation is counted in its own context. The answer holds the totals, a
+    /// row for each tool and for each shell program (the command's real program, and how many
+    /// calls were piped through `head` or `tail`), the twenty calls that were carried most with
+    /// where each sits in its thread, and `input_tokens`, the input the project or agent was
+    /// billed for, which the shares are read against. It is derived on read from the threads.
+    ReadToolUsage, "usage.tools", ReadToolUsage => x100_core::tool_usage::ToolUsage, [NotFound];
+
     /// Lists every run of a project, oldest first, as the lineage from the project lead: each
     /// run's id, its parent run, its agent's id and name, its purpose, the task it holds and that
     /// task's title (the project's name for a run that holds none), its state (opened, working,

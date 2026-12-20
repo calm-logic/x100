@@ -245,6 +245,8 @@ impl ProjectState {
                 send_backs: 0,
                 done_at: None,
                 sent_back: None,
+                last_note: None,
+                verdict_by: None,
                 conflict: None,
                 merged: None,
                 children: Vec::new(),
@@ -359,6 +361,22 @@ impl ProjectState {
             self.builder_answered(s.seq, self.task_target(id), ch);
         }
         let rec = self.tasks.get_mut(&id).ok_or(unknown(record))?;
+        if let TaskEvent::Reviewed(verdict) = event {
+            rec.verdict_by = match s.by {
+                Actor::Agent(a) => Some(Party::Agent(a)),
+                Actor::Builder => Some(Party::Builder),
+                Actor::Daemon => None,
+            };
+            let by_its_assignee =
+                rec.verdict_by == next.assignment().map(|a| Party::Agent(a.assignee));
+            match verdict {
+                Verdict::SendBack { note, .. } if !by_its_assignee => {
+                    rec.last_note = Some(note.clone());
+                }
+                Verdict::SendBack { .. } => {}
+                Verdict::Accept | Verdict::Discard { .. } => rec.last_note = None,
+            }
+        }
         rec.revision = s.seq.0;
         match event {
             TaskEvent::ProgressNoted(p) => match noted_above {

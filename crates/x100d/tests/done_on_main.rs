@@ -20,6 +20,7 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "A message from the builder." }
 steps = [{ call = { task = { raise = { title = "SHIP", ask = "{{input}}", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { delegate = { name = "Tech", task = { new = { title = "Ship the page", ask = "Ship shipped.txt.", attachments = [] } }, effort = "low" } }, save = "story" },
+  { text = "On it." },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Tech ships it.", done = 10 } } } },
 ]
 

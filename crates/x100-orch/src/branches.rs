@@ -199,6 +199,7 @@ pub(crate) fn ready_review(
     agent: AgentId,
     run: RunId,
     commit: Option<CommitId>,
+    whole: bool,
 ) -> Result<Ready, String> {
     let Some(git) = git else {
         return std::fs::create_dir_all(scratch)
@@ -216,7 +217,12 @@ pub(crate) fn ready_review(
     git.create_run_worktree(agent, run, &run_branch(agent, run), &at)
         .map_err(|e| format!("could not check out the reported commit: {e}"))?;
     tell_socket_room(&path);
-    Ok(Ready::default())
+    let mut ready = Ready::default();
+    if whole {
+        take_main(git, &path, &run_branch(agent, run), agent, &mut ready)?;
+        ready.events.clear();
+    }
+    Ok(ready)
 }
 
 fn take_main(

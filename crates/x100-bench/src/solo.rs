@@ -121,6 +121,7 @@ pub async fn run(
             resume: None,
             session_dir: None,
             long_cache: false,
+            code_mode: false,
         })
         .await
         .map_err(|e| format!("the solo agent could not start: {e}"))?;

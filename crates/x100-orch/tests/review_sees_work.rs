@@ -20,6 +20,7 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Convert files" }
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "Build the converter", ask = "Markdown to text.", attachments = [] } }, effort = "low" } } },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 

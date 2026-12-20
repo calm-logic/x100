@@ -32,6 +32,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Ship it" }
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "Build the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The site is with Tech.", done = 10 } } } },
 ]
 

@@ -44,6 +44,7 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Build the todo page" }
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "Todo feature", ask = "A page to add todos.", attachments = [] } }, effort = "low" } }, save = "job" },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
@@ -208,6 +209,7 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Record it" }
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "The feature", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "job" },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
@@ -321,6 +323,7 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Run atomic check" }
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "Atomic feature", ask = "Run tests and post evidence.", attachments = [] } }, effort = "low" } }, save = "job" },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 

@@ -215,6 +215,17 @@ fn clip(text: &str, max: usize) -> String {
     }
 }
 
+const DISPLAY_READ: &str = ":read:";
+
+pub fn display_read_call(command: &str, index: usize) -> String {
+    format!("{command}{DISPLAY_READ}{index}")
+}
+
+pub fn is_display_read_call(call: &str) -> bool {
+    call.rsplit_once(DISPLAY_READ)
+        .is_some_and(|(command, index)| !command.is_empty() && index.parse::<usize>().is_ok())
+}
+
 pub fn bound_output(text: String) -> String {
     if text.len() <= MAX_TOOL_RESULT_BYTES {
         return text;
@@ -361,6 +372,7 @@ pub enum ItemBody {
     Usage {
         usage: Usage,
     },
+    ModelRequest,
     TurnStarted,
     TurnEnded {
         how: TurnEnd,
@@ -458,6 +470,7 @@ impl ItemBody {
             ItemBody::Error { .. } => "error",
             ItemBody::CaptureGap { .. } => "capture_gap",
             ItemBody::Usage { .. } => "usage",
+            ItemBody::ModelRequest => "model_request",
             ItemBody::TurnStarted => "turn_started",
             ItemBody::TurnEnded { .. } => "turn_ended",
             ItemBody::Post { .. } => "post",

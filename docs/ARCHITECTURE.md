@@ -253,6 +253,11 @@ Core entities (aligned with the 20-entity organisation model; the wire names are
   back. The project lead's warm connection, kept open while work is under way, gave room back only when it ended,
   so an agent queued behind it waited until its own deadline. A warm connection of another project is not retired for
   this one: a queue behind it waits for its warm period to end.
+- A paused project holds no warm connection. Its loop ends every warm connection of the project with `SlotNeeded`
+  (its session stays resumable) as soon as the project is paused and whenever a turn ends in the pause, so the
+  login's slots go to projects that can use them. A turn running when the pause came is not cut short: its connection
+  ends when the turn does. Resuming warms connections again as turns start. A daemon restarted with the project
+  paused starts none, since a paused project starts no turn.
 
 **Task.** Open → Pending → In progress → In review → Done, and Cancelled from any of them. **Decided by the
 owner, 2026-12-01:** tasks behave like issues, and statuses only move forward. In the owner's words, "Tasks,
@@ -1199,10 +1204,15 @@ Room comes from `machines.room`, which the tab asks for every five seconds while
   with the next turn's end, so a compaction that leaves one of those past the share is found at the turn after. A connection past
   the share that gives up its slot (`SlotNeeded`, `SandboxChanged`) leaves no session to resume. A `wait` held
   open in a turn ends the turn once the connection is past the share (below). Within a turn the harness's own
-  auto-compaction is the backstop: Claude Code compacts at 75% of its window (`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`)
-  and Codex at its model's default `model_auto_compact_token_limit`, so one turn that reads a long build's
-  output compacts instead of failing on "Prompt is too long". Seen 2026-12-01: three connections on 200k-token
-  models failed that way in one hour while auto-compaction was off.
+  auto-compaction is the backstop: Claude Code compacts at 75% of its window (`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`),
+  **proposed (2026-12-20)** counted as 200k tokens whatever the model has (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`), so at
+  about 150k. The shares x100 judges a connection by still use the model's own window. A worker does its whole job in
+  one turn and every request sends the history again, so on a model with a 1M window the turn-boundary rules above
+  never act and the cost of a long job grows with the square of its length. In the SVG editor benchmark one worker's
+  history reached 452k tokens, and four workers used 85M of the build's 108M. Codex compacts at its model's default
+  `model_auto_compact_token_limit`, so one turn that reads a long build's output compacts instead of failing on
+  "Prompt is too long". Seen 2026-12-01: three connections on 200k-token models failed that way in one hour while
+  auto-compaction was off.
 - **Context-gated post-task compaction.** After a task's Review run accepts it and x100 merges it, the connection is compacted
   before its next turn when its reported context fill is at or above the daemon setting `compact_at_context`
   (default 40%; setting 0 compacts after every accepted task). It is below `retire_at_context` so a warm connection
@@ -1227,6 +1237,28 @@ Room comes from `machines.room`, which the tab asks for every five seconds while
 - **Observability.** `BudgetView` derives project-wide and per-group (the project lead and other agents) prompt cache hit
   ratios (`cache_read / all_input`), warm-reused turns vs total turns, and cold vs resumed lease starts directly
   from the event log, shown in Usage and in `x100-bench` reports.
+- **Usage by tool.** A result a tool returns is read again, as cached input, by every later request of the same
+  conversation until it is compacted, so a small change to a tool's output pays back many times. The daemon's
+  `usage.tools` (**proposed**) measures where that goes, derived on read, with one new stored row kind
+  (`model_request`, below): it reads the run threads already stored, one conversation at a time (a subagent's thread is its own conversation, and a
+  compaction or a connection that did not resume ends the context), and for every tool call records the program of a
+  shell command (the real one, past `cd`, environment assignments, wrappers and `bash -c`, and whether a `head` or
+  `tail` stage follows a pipe), the size of what the model wrote and of the result, and how many later requests carried
+  the result. Sizes are estimates, a quarter token for an ASCII character and one for any other, because the
+  transcripts carry no count for a single result. A result cut to the stored limit is counted at its whole size from
+  the cut's own marker. Which model request a call belongs to is read two ways. The Codex adapter stores a
+  `model_request` row (a unit item, shown nowhere) before the first thing each model response produces, found from
+  the end of the response before it (`thread/tokenUsage/updated`) or the start of the turn, because a Codex command
+  is one row holding both the call and its result and so says nothing of which response it came from; commands of
+  one response share a request however their rows interleave. Where a connection stored no such row, a request is
+  a run of model output, text, thinking or calls, that follows an input or a result, which counts a call that
+  launches while an earlier call of the same response has already answered as a request of its own (Claude's
+  parallel subagent launches). The display-only `read_file` rows Codex adds for a read-only command are not calls
+  (`x100_core::thread::display_read_call` names them for the adapter and the analysis alike). A compaction or a
+  connection that did not resume ends the context. The carried cost is the result size times
+  those requests, the shares are read against the input the project or agent was billed for, and `x100_core::tool_usage`
+  holds the whole derivation, so the app, the terminal interface and the builder's MCP `usage` tool show the same
+  numbers.
 
 These thresholds are settings with defaults, measured and tuned in M17. They are daemon settings, the same for
 every project, along with `compact_at_context`, the stall timeout, the default wait deadline, the minimum repeat,
@@ -1452,8 +1484,23 @@ by the owner, 2026-12-08), except where a point says proposed. Built in K5b2.** 
   the task and its state, the outcome, the model, the last activity, the context size, whether the session is
   live, resumable or gone (`SessionState`; resumable means inside its warm window now and not continued by a
   newer run), and why a reuse would be refused.
+- **Code Mode.** `Settings::code_mode` (off; a project stored before it reads off) is read when a connection is
+  built, as `ConnectionSpec::code_mode`, so a running connection keeps what it started with and every start and
+  resume of a new one applies the same value. The Claude terminal harness then sets
+  `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` and writes `codeModeCaveatsAcceptedV1` and
+  `codeModeAutoModeCaveatAcceptedV1` into the connection's home, so the consent screen never shows. Without the
+  keys Claude Code asks once and restarts itself in the same terminal, as a child of the process the harness
+  started, which stays alive; the harness does not treat that as an end. In Code Mode the model's call is a
+  `REPL` tool call whose input is `{code}`, and each call the script makes is a `PreToolUse` and `PostToolUse`
+  pair nested inside the REPL's, with a tool use id `repl_<uuid>`; the session file gets an `assistant` row for
+  each, with model `<synthetic>`, zero usage, a uuid for message id and `isVirtual`, and its result row has no
+  content. The harness shows the hooks' calls and results as ordinary rows, charges only rows that are not
+  synthetic (one charge per real request), shows a `repl_` call without waiting for the session file to name it,
+  and shows a `REPL` result as what the script returned (`tool_response.result`, with its stdout and stderr), not
+  the code or "(dispatched #N)". A script's text is bounded as a tool result is. `searchTools` fires no hook and so
+  shows nothing.
 - **Bounds.** Two project settings: `max_delegation_depth` (4) is how many Work runs below the project lead a
-  child may be, and `max_open_children` (6) is how many open Work child runs one run may have. A `delegate`, a
+  child may be, and `max_open_children` (32) is how many open Work child runs with work in flight one run may have (a task held pending, in progress, in review or sent back; a child whose tasks are all done or cancelled does not count). A `delegate`, a
   `schedule` of one, and a fired one past either are refused naming the setting and its value
   (`ProjectState::over_bounds`). Review runs count toward neither.
 
@@ -1591,8 +1638,36 @@ Review run, and only for its own task (`tools/catalogue.rs` `Tool::listed`, `too
   (K5d)** Thread scope is the Review purpose's isolation: no parent, no lead thread, no run outside its lineage.
 - **Its guide.** The system prompt names the review role and its limits. The full review guide,
   including hard inputs and verdict rules, is available through `x100:workflow`.
-- **The builder's tasks.** A task delegated by the builder is still reviewed by the builder (`tasks.review`), and so
-  is a task whose Review run told the builder it cannot see the work, while it waits.
+- **The builder's tasks.** A task delegated by the builder is the builder's to decide (`tasks.review`), and so is a
+  task whose Review run told the builder it cannot see the work, while it waits. The lead's completed report on one
+  is accepted as it arrives, unless the work was built in parts.
+- **The final review.** **proposed (2026-12-20)** When the work below the builder's task was done in two or more
+  parts, at any depth, the lead's completed report on it opens a Review run for the whole
+  (`ProjectState::wants_final_review`), and the task stays In review until its verdict. The run's start pack says it
+  is the final review and quotes what the builder wrote. Everything worth fixing goes back in one note. Why: in the
+  SVG editor benchmark every part was reviewed and nobody independent used the whole, so faults that any user would
+  meet were reported as done.
+  - The review has two halves, and x100 gives them one at a time (`pack/guide.rs` `final_review`). The start pack
+    asks only for looking: open the pictures of each state one at a time, and put what is in each in one `comment` on
+    the task. The answer to that comment asks the reviewer to use the product, repeat each fault before counting it,
+    and give its verdict. `review` is refused until the comment is in (`ProjectState::owes_a_look`, read from the
+    task's thread). Why: a reviewer asked for both at once opened its pictures several at a time and missed faults
+    that the same model named when looking was all it was asked to do. Asking it to give the looking to a subagent did
+    not help: it opened five pictures, described none and accepted.
+  - On the first review any fault that happened again sends the work back, small ones too. After a
+    repair only something that breaks the ask does. Why: a reviewer told to judge what a person would plainly notice repeated
+    four visible faults, called them small and accepted.
+  - The lead hears the verdict as `Reviewed`, on `accept` after the merge. On `send_back` it gets its task again with
+    the note, and delegates the repairs. `discard` is refused: only the builder drops its own ask. The reviewer's
+    comments do not wake the lead, so it acts on the verdict and not on half of it.
+  - The report is kept from the builder's chat until the task is done (`ProjectState::is_held_back`), since it says
+    the work is done before anyone independent agrees. A report that was sent back stays hidden.
+  - The reviewer's checkout is the reported commit with main merged in, so it holds every part that landed.
+  - At most two reports on a task get a final review. A report after the second is accepted as it arrives, so a
+    disagreement cannot hold the work back for ever.
+  - A run that keeps stopping with no verdict is replaced once, as for any report. When no further review is left,
+    `turns::close` writes `RunEvent::CannotSee` for it, so the builder gets the usual card and decides.
+  - The builder can decide at any time with `tasks.review`, which closes the run and stops the reviewer.
 
 **decided (owner, 2026-12-01)** Accepting a task lands the assignee's branch for it on main as one squash
 commit: see [Landing on main](#landing-on-main). The landing is an action the gate can hold. If it conflicts, the
@@ -1616,7 +1691,9 @@ needed") never counts as unanswered; at the limit the daemon only tells the buil
 dropped. It is handled once the project lead, after a turn has given it the message, replies in the chat (words it
 writes once it has read it, or a question it asks), reports on the builder's work, or opens work: raises a task or delegates
 one. A project lead that holds a task has taken the message into that
-work, whose report answers it. When a turn of the project lead's that was given builder messages ends with any of them
+work, whose report answers it, unless the turn ends in a `wait`: a progress note and a `wait` are no answer, so a turn
+that waits with a message unhandled counts as unanswered whatever work the lead holds. A builder's answer to a card is a
+message like any other. When a turn of the project lead's that was given builder messages ends with any of them
 not handled and no task held, the daemon puts an `Unanswered` item in its inbox, which names the messages and
 counts the turns, and wakes it with words that say what handles them. The count rides on the item, as a task's
 nudge does, and has the same limit: when the turns without progress reach it, the chat shows the builder a
@@ -1790,7 +1867,11 @@ progress: the turn has not ended. Claude Code's `Stop` hook lists that work in `
 or a monitor that ends is `running`, the connection does not end the turn: it waits for Claude Code to start a turn
 of its own when the work ends or a monitor speaks or times out, and ends the daemon's turn at the first `Stop` with
 none running. A monitor ends when its own call's response said `persistent: false`, matched by its `taskId`. A
-persistent monitor, or one the session's calls did not start, runs until the session ends, so it holds no turn. Meanwhile the idle
+persistent monitor, or one the session's calls did not start, runs until the session ends, so it holds no turn. A
+command that never ends, such as a web server, looks the same in that list as a build. So the first `Stop` that lists
+such work is answered with `decision: block` and a reason that names each command: the agent stops what never ends by
+itself and ends its turn again. Only the `Stop` after that answer (`stop_hook_active`) waits (2026-12-20; before, a
+worker and its finished work sat for 78 minutes behind two `python3 -m http.server` processes). Meanwhile the idle
 state on the terminal ends nothing, an interrupt ends the turn at once, and the connection stalls only after the
 time a running tool has (`StallPolicy::while_tool_runs`). Why: on T-001 a worker ran its crate's tests in the
 background and ended its turn to wait for them, and each such end was counted as stopping, twice within two
@@ -1798,6 +1879,8 @@ minutes, so the task was reported failed while the tests still compiled. Codex h
 starts a turn only on `turn/start` and reports no background work at `turn/completed` (0.177.4's schema). Tested by
 `x100-harness`'s `claude_in_a_terminal_waiting_on_a_background_command_ends_the_turn_after_it` (the installed Claude
 Code against the fake provider), `claude_in_a_terminal_waiting_on_a_monitor_ends_the_turn_after_its_timeout`,
+`claude_in_a_terminal_asked_about_a_server_it_left_running_stops_it_and_ends_the_turn`,
+`a_stop_with_a_command_still_running_asks_once_and_then_waits_for_it`,
 `a_stop_with_work_running_in_the_background_waits_for_the_stop_after_it`,
 `a_stop_with_only_a_monitor_that_runs_until_the_session_ends_ends_the_turn` and
 `a_turn_waiting_on_work_in_the_background_has_the_time_a_running_tool_has`.

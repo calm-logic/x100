@@ -48,6 +48,7 @@ TURNS[[turn]]
 when = { input_contains = "SHOW THE VALUE THERE" }
 steps = [
   { call = { remote_run = { environment = "mac", command = "echo remote-output-value-58213+xyz/" } } },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting for the next command." } } } },
 ]
 
@@ -56,6 +57,7 @@ when = { input_contains = "LOOK AT RUNS" }
 repeat = true
 steps = [
   { call = { remote_status = { operation = "{{input:Operation}}" } } },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting for the next command." } } } },
 ]
 
@@ -64,6 +66,7 @@ when = { input_contains = "STOP THE RUN" }
 repeat = true
 steps = [
   { call = { remote_stop = { operation = "{{input:Operation}}" } } },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting for the next command." } } } },
 ]
 
@@ -78,7 +81,8 @@ steps = [{ text = "ready" }]
 "#;
 
 fn script(commands: &[&str]) -> String {
-    let wait = r#"{ call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting for the next command." } } } }"#;
+    let wait = r#"{ text = "On it." },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting for the next command." } } } }"#;
     let turns: String = commands
         .iter()
         .flat_map(|command| {
@@ -277,7 +281,7 @@ impl There {
             .unwrap()
     }
 
-    async fn block(&self, id: ActionId) -> Shown {
+    async fn block(&self, id: ActionId) -> Option<Shown> {
         let rows = self.thread().await;
         let mut blocks = rows.iter().filter_map(|row| match &row.body {
             Item::Command {
@@ -297,7 +301,7 @@ impl There {
             }),
             _ => None,
         });
-        let only = blocks.next().expect("the command's block");
+        let only = blocks.next();
         assert!(blocks.next().is_none(), "one command has one block");
         only
     }
@@ -306,10 +310,10 @@ impl There {
         let hung = std::time::Instant::now() + WAIT;
         loop {
             let block = self.block(id).await;
-            if f(&block) {
-                return block;
+            match block {
+                Some(block) if f(&block) => return block,
+                seen => assert!(std::time::Instant::now() < hung, "never {what}: {seen:?}"),
             }
-            assert!(std::time::Instant::now() < hung, "never {what}: {block:?}");
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     }
@@ -649,6 +653,12 @@ async fn a_daemon_that_dies_finds_out_how_the_command_ended_and_never_runs_it_ag
         block.output.contains("was not seen") || block.output.contains("not known"),
         "{block:?}"
     );
+    there
+        .until("the lead asks for the command again", |p| {
+            (runs(p, command).count() == 2).then_some(())
+        })
+        .await;
+    there.until_written("count", &"started\n".repeat(2)).await;
     tokio::time::sleep(Duration::from_secs(2)).await;
     let asked = there.runs_of(command).await.len();
     assert_eq!(there.written("count"), "started\n".repeat(asked), "{asked}");

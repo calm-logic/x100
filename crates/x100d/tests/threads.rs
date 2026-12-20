@@ -20,7 +20,9 @@ use x100_core::thread::{
     ThreadState, TurnEnd, View as ThreadView,
 };
 use x100_core::time::{FakeClock, Timestamp};
-use x100_proto::{ListThreads, ReadTerminal, ReadThread, SearchThreads, ThreadMatches, ThreadPage};
+use x100_proto::{
+    ListThreads, ReadTerminal, ReadThread, ReadToolUsage, SearchThreads, ThreadMatches, ThreadPage,
+};
 use x100_store::ProjectStore;
 
 const T0: u64 = 1_794_387_600_000;
@@ -881,4 +883,121 @@ async fn steering_saves_only_the_recipients_pick_and_rejects_the_whole_message_o
         3
     );
     rig.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_builder_reads_where_an_agents_tokens_go_by_tool_across_pages_and_subagents() {
+    let r = Rig::start().await;
+    let d = Lease::first(RunId::from_u128(41));
+    let key = ThreadKey::run(r.agent, d.run);
+    let put = |key: &ThreadKey, n: u64, body: ItemBody| {
+        let mut item = NewThreadItem::for_run(
+            key,
+            d,
+            d.run,
+            format!("tu-{n}"),
+            Timestamp::from_millis(T0 + n),
+            body,
+        );
+        item.turn = Some(1);
+        r.store.threads.upsert(item).unwrap();
+    };
+    let call = |n: u64, name: &str, input: serde_json::Value| {
+        put(
+            &key,
+            n,
+            ItemBody::ToolCall {
+                call: format!("c{n}"),
+                name: name.into(),
+                input,
+            },
+        )
+    };
+    let result = |n: u64, size: usize| {
+        put(
+            &key,
+            n + 1,
+            ItemBody::ToolResult {
+                call: format!("c{n}"),
+                output: "x".repeat(size),
+                is_error: false,
+            },
+        )
+    };
+    call(
+        1,
+        "Bash",
+        serde_json::json!({"command": "cd x && cargo build 2>&1 | tail -3"}),
+    );
+    result(1, 400);
+    for n in (3..=520).step_by(2) {
+        call(n, "Read", serde_json::json!({"file_path": "/a"}));
+        result(n, 40);
+    }
+    put(
+        &key,
+        600,
+        ItemBody::Text {
+            text: "done".into(),
+        },
+    );
+    let child = key.child("toolu_a");
+    put(
+        &child,
+        700,
+        ItemBody::ToolCall {
+            call: "k1".into(),
+            name: "Bash".into(),
+            input: serde_json::json!({"command": "git log"}),
+        },
+    );
+    put(
+        &child,
+        701,
+        ItemBody::ToolResult {
+            call: "k1".into(),
+            output: "y".repeat(80),
+            is_error: false,
+        },
+    );
+    put(
+        &child,
+        702,
+        ItemBody::Text {
+            text: "found".into(),
+        },
+    );
+
+    let usage = |agent| {
+        r.client.request(ReadToolUsage {
+            project: r.project,
+            agent,
+        })
+    };
+    let own = usage(Some(r.agent)).await.unwrap();
+    assert_eq!(own, usage(None).await.unwrap());
+    assert_eq!(own.total.calls, 259 + 2);
+    assert_eq!(own.total.result_tokens, 100 + 259 * 10 + 20);
+    let tools: Vec<_> = own
+        .by_tool
+        .iter()
+        .map(|t| (t.name.as_str(), t.calls))
+        .collect();
+    assert_eq!(tools, [("Read", 259), ("Bash", 2)]);
+    let cargo = own.by_program.iter().find(|p| p.name == "cargo").unwrap();
+    assert_eq!(
+        (cargo.calls, cargo.trimmed, cargo.carried_tokens),
+        (1, 1, 100 * 260)
+    );
+    let git = own.by_program.iter().find(|p| p.name == "git").unwrap();
+    assert_eq!((git.calls, git.carried_tokens), (1, 20));
+    assert_eq!(own.top_calls[0].position, Pos(1));
+    assert_eq!(own.top_calls[0].thread, key.to_string());
+    assert_eq!(own.input_tokens, 0);
+
+    let missing = usage(Some(AgentId::from_u128(99))).await.unwrap_err();
+    assert!(
+        matches!(missing, x100_client::ClientError::Rpc(e) if e.code == x100_proto::ErrorCode::NotFound)
+    );
+    r.finish().await;
 }

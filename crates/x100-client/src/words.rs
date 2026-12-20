@@ -313,6 +313,10 @@ pub fn specs_help(dir: &str) -> String {
     )
 }
 
+pub const CODE_MODE_HELP: &str = "Claude Code writes one script that calls several tools in a \
+     step, which can cut model requests and time. It is experimental. A change reaches new Claude \
+     connections; running ones keep what they started with.";
+
 pub fn ask_me_about(level: AskMeAbout) -> &'static str {
     match level {
         AskMeAbout::Nothing => "Nothing",

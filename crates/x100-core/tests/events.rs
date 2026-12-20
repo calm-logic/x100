@@ -79,6 +79,7 @@ fn project_events() -> Vec<ProjectEvent> {
         spec_dir: "specs".into(),
         max_delegation_depth: x100_core::project::MAX_DELEGATION_DEPTH,
         max_open_children: x100_core::project::MAX_OPEN_CHILDREN,
+        code_mode: false,
         after_merge: None,
         pipeline: Vec::new(),
         reflection: Default::default(),
@@ -534,6 +535,7 @@ fn project_events() -> Vec<ProjectEvent> {
         },
         P::SettingChanged(SettingChange::Specs(false)),
         P::SettingChanged(SettingChange::SpecDir("docs".into())),
+        P::SettingChanged(SettingChange::CodeMode(true)),
         P::FileAdded(FileRef {
             id: FileId::from_u128(1),
             name: "sketch.png".into(),
@@ -1335,6 +1337,29 @@ fn only_the_builder_may_add_an_environment_with_http() {
             .revision,
         event.seq
     );
+}
+
+#[test]
+fn only_the_builder_turns_code_mode_on_and_a_project_reads_it_off_until_then() {
+    use x100_core::fold::ProjectState;
+    let f = x100_core::testing::fernleaf();
+    let mut state = ProjectState::fold(&f.log).unwrap();
+    assert!(!state.project().unwrap().settings.code_mode);
+    let event = Envelope {
+        seq: Seq(state.seq().unwrap().0 + 1),
+        at: f.log.last().unwrap().at,
+        by: Actor::Agent(f.lead),
+        event: ProjectEvent::SettingChanged(SettingChange::CodeMode(true)),
+    };
+    assert!(state.apply(&event).is_err());
+    assert!(!state.project().unwrap().settings.code_mode);
+    state
+        .apply(&Envelope {
+            by: Actor::Builder,
+            ..event
+        })
+        .unwrap();
+    assert!(state.project().unwrap().settings.code_mode);
 }
 
 #[test]

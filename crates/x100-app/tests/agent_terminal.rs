@@ -855,8 +855,8 @@ fn the_live_row_owns_only_the_commands_since_the_last_message_or_subagent_card()
                 inbox: vec![],
             },
             Item::ToolCall {
-                call: "wait".into(),
-                name: "mcp__x100__wait".into(),
+                call: "message".into(),
+                name: "mcp__x100__message".into(),
                 input: serde_json::json!({}),
             },
         ],

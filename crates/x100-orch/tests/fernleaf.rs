@@ -111,12 +111,14 @@ async fn fernleaf_runs_as_an_organisation() {
     for review in reviews {
         let task = s.task(review.run.task.expect("bound")).unwrap();
         let a = task.state.assignment().expect("assigned");
+        let over = match a.delegator {
+            Party::Builder => Party::Agent(a.assignee),
+            by => by,
+        };
         assert_eq!(
-            Some(x100_core::party::Party::Agent(
-                s.parent_of(review.run.agent).unwrap()
-            )),
-            Some(a.delegator),
-            "a Review run sits under its task's delegator"
+            s.parent_of(review.run.agent).map(Party::Agent),
+            Some(over),
+            "a Review run sits under its task's delegator, and the whole's under the lead"
         );
         assert_ne!(review.run.agent, a.assignee);
         assert!(!review.is_open(), "every review gave its verdict");
@@ -251,10 +253,19 @@ async fn fernleaf_runs_as_an_organisation() {
         (asg.delegator, &report.outcome),
         (Party::Builder, &Outcome::Completed)
     );
-    assert!(s.chat().iter().any(|c| matches!(
-        &c.item,
-        x100_core::fold::ChatItem::Report { task, .. } if *task == brief
-    )));
+    assert_eq!(
+        s.runs()
+            .filter(|r| r.run.purpose == x100_core::run::RunPurpose::Review
+                && r.run.task == Some(brief))
+            .count(),
+        1,
+        "the whole had one final review"
+    );
+    assert!(s.chat().iter().any(|c| !s.is_held_back(c)
+        && matches!(
+            &c.item,
+            x100_core::fold::ChatItem::Report { task, .. } if *task == brief
+        )));
 
     for file in [
         "site/index.html",

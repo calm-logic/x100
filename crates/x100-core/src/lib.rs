@@ -51,6 +51,7 @@ pub mod thread;
 pub mod thread_search;
 pub mod time;
 pub mod tool;
+pub mod tool_usage;
 pub mod wait;
 
 #[cfg(test)]

@@ -118,6 +118,71 @@ steps = [
 when = { start_pack_contains = "NAME: Tech\n", input_contains = "The builder wants the button green." }
 steps = [{ text = "Noted." }]
 
+# The project lead puts a card up for a colour, and when the builder answers it only waits.
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Pick a paint colour." }
+steps = [
+  { call = { ask = { text = "Teal or plum?", header = "Paint", options = [{ label = "Teal", description = "Cool" }, { label = "Plum", description = "Warm" }] } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "- Teal" }
+steps = [
+  { text = "Teal it is: only the walls change." },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Noted.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Teal" }
+steps = [
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Teal chosen.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Pick a trim colour." }
+steps = [
+  { call = { ask = { text = "Oak or ash?", header = "Trim", options = [{ label = "Oak", description = "Warm" }, { label = "Ash", description = "Pale" }] } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Oak" }
+steps = [
+  { text = "Oak trim: the doors change, the windows keep their colour." },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Oak chosen.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Pick a door colour." }
+steps = [
+  { call = { ask = { text = "Red or blue?", header = "Doors", options = [{ label = "Red", description = "Bold" }, { label = "Blue", description = "Calm" }] } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "- Paint the fence" }
+steps = [
+  { text = "The fence and the shed are both on the list." },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Noted.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Paint the fence" }
+steps = [
+  { sleep_ms = 1500 },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Painting.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "Finish the gate." }
+steps = [
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The gate is finished." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Lead\n", input_contains = "The deploy finished." }
+steps = [
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Deployed.", done = 90 } } } },
+]
+
 [[turn]]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "The waitlist form is in." }
 steps = [
@@ -452,5 +517,127 @@ async fn a_message_no_turn_was_given_is_never_brought_up() {
     );
     assert!(reminders(&w.log()).is_empty());
     assert!(notices(&w.state()).is_empty());
+    w.finish().await;
+}
+
+async fn answer_the_card(w: &World, label: &str) -> MessageId {
+    let card = w
+        .state()
+        .open_questions()
+        .next()
+        .expect("the project lead put a card up")
+        .message
+        .id;
+    w.orch
+        .send_chat(w.project, label.into(), vec![], Some(card))
+        .await
+        .expect("the card is answered")
+        .message
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_lead_that_only_waits_after_a_card_answer_is_reminded_and_then_answers() {
+    let w = world().await;
+    w.send("Pick a paint colour.").await;
+    w.until("the card is up", |s| s.open_questions().count() == 1)
+        .await;
+    let teal = answer_the_card(&w, "Teal").await;
+    w.settle().await;
+    let s = w.state();
+    assert_eq!(reminders(&w.log()), [(w.lead, vec![teal], 1)]);
+    assert!(notices(&s).is_empty());
+    assert_eq!(s.message(teal).unwrap().answer, Answer::Handled);
+    let last = s.chat().last().unwrap();
+    assert!(
+        matches!(last.item, ChatItem::Message(m) if s.message(m).unwrap().message.body == "Teal it is: only the walls change."),
+        "the reminded project lead answered in the chat"
+    );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_lead_that_replies_to_a_card_answer_and_waits_is_not_reminded() {
+    let w = world().await;
+    w.send("Pick a trim colour.").await;
+    w.until("the card is up", |s| s.open_questions().count() == 1)
+        .await;
+    let oak = answer_the_card(&w, "Oak").await;
+    w.settle().await;
+    let s = w.state();
+    assert!(reminders(&w.log()).is_empty());
+    assert!(notices(&s).is_empty());
+    assert_eq!(s.message(oak).unwrap().answer, Answer::Handled);
+    assert_eq!(lead_turns(&s, w.lead), 2);
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_card_answers_the_message_that_brought_it() {
+    let w = world().await;
+    let asked = w.send("Pick a door colour.").await;
+    w.until("the card is up", |s| s.open_questions().count() == 1)
+        .await;
+    w.settle().await;
+    let s = w.state();
+    assert!(reminders(&w.log()).is_empty());
+    assert!(notices(&s).is_empty());
+    assert!(s.task(asked).is_some());
+    let message = s
+        .messages()
+        .find(|m| {
+            m.message.body == "Pick a door colour." && m.message.route == Route::BuilderToLead
+        })
+        .unwrap();
+    assert_eq!(message.answer, Answer::Handled);
+    assert_eq!(lead_turns(&s, w.lead), 1);
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_reply_covers_two_messages_in_a_row() {
+    let w = world().await;
+    w.send("Paint the fence.").await;
+    w.until("the project lead reads the first message", |s| {
+        lead_turns(s, s.project().unwrap().lead) == 1
+    })
+    .await;
+    let shed = w.say("Paint the shed too.").await;
+    w.settle().await;
+    let s = w.state();
+    let fence = s
+        .messages()
+        .find(|m| m.message.body == "Paint the fence." && m.message.route == Route::BuilderToLead)
+        .unwrap()
+        .message
+        .id;
+    assert_eq!(reminders(&w.log()), [(w.lead, vec![fence], 1)]);
+    assert!(notices(&s).is_empty());
+    assert_eq!(s.message(fence).unwrap().answer, Answer::Handled);
+    assert_eq!(s.message(shed).unwrap().answer, Answer::Handled);
+    assert_eq!(lead_turns(&s, w.lead), 2);
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_lead_turn_that_ends_in_a_report_is_never_reminded() {
+    let w = world().await;
+    let gate = w.send("Finish the gate.").await;
+    w.settle().await;
+    let s = w.state();
+    assert!(matches!(s.task(gate).unwrap().state, TaskState::Done(..)));
+    assert!(reminders(&w.log()).is_empty());
+    assert!(notices(&s).is_empty());
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_lead_that_waits_with_nothing_to_answer_is_never_reminded() {
+    let w = world().await;
+    w.send("The deploy finished.\nNo reply needed.").await;
+    w.settle().await;
+    let s = w.state();
+    assert!(reminders(&w.log()).is_empty());
+    assert!(notices(&s).is_empty());
+    assert_eq!(lead_turns(&s, w.lead), 1);
     w.finish().await;
 }

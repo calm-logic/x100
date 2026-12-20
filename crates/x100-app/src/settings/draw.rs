@@ -57,7 +57,31 @@ impl Render for SettingsView {
                         .on_click(cx.listener(move |this, _, _, cx| this.set_specs(!specs_on, cx))),
                 ),
         );
-        let project_rows = vec![name.into_any_element(), specs.into_any_element()];
+        let code_mode_on = m.code_mode;
+        let code_mode =
+            ui::row(
+                "help-code-mode",
+                "Code Mode (experimental)",
+                Some(SharedString::from(x100_client::words::CODE_MODE_HELP)),
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .gap(px(6.))
+                    .children(outcome(self, Control::CodeMode))
+                    .child(
+                        ui::toggle("project-code-mode", code_mode_on, false)
+                            .debug_selector(|| "project-code-mode".into())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.set_code_mode(!code_mode_on, cx)
+                            })),
+                    ),
+            );
+        let project_rows = vec![
+            name.into_any_element(),
+            specs.into_any_element(),
+            code_mode.into_any_element(),
+        ];
 
         let mut harness_rows: Vec<AnyElement> = m
             .harnesses

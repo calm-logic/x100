@@ -7,9 +7,10 @@ use x100_core::party::Actor;
 use x100_core::run::{Lease, View};
 use x100_core::settings::DaemonSetting;
 use x100_core::task_history::Series;
+use x100_core::tool_usage::ToolUsage;
 use x100_proto::{
     Done, ErrorCode, GetRoom, ListThreads, LogId, LogPage, MachineRoom, Page, PositionedChunk,
-    ReadLog, ReadTaskSeries, ReadTaskTimes, ReadTerminal, ReadThread, ReleaseWindow,
+    ReadLog, ReadTaskSeries, ReadTaskTimes, ReadTerminal, ReadThread, ReadToolUsage, ReleaseWindow,
     RescanHarnesses, Rescanned, RpcError, SetClock, SetDaemonSetting, SetMachineCap,
     TaskThroughput, TaskTimesList, TerminalPage, ThreadList, ThreadPage, WindowReleased,
 };
@@ -162,6 +163,11 @@ pub async fn list_threads(hub: &Hub, p: ListThreads) -> Result<ThreadList, RpcEr
     let store = project(hub, p.project)?;
     let threads = blocking(move || crate::threads::list(&store, p.agent, p.task)).await?;
     Ok(ThreadList { threads })
+}
+
+pub async fn tool_usage(hub: &Hub, p: ReadToolUsage) -> Result<ToolUsage, RpcError> {
+    let store = project(hub, p.project)?;
+    blocking(move || crate::threads::tool_usage(&store, p.agent)).await
 }
 
 pub async fn open_needs(

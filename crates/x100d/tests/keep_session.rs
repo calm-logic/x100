@@ -36,6 +36,7 @@ when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nScenario: KEE
 steps = [
   # Open the scenario task.
   { call = { delegate = { name = "Tech", task = { new = { title = "Build it", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "story" },
+  { text = "On it." },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]
 
@@ -58,6 +59,7 @@ when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nScenario: STE
 steps = [
   # Open the scenario task.
   { call = { delegate = { name = "Tech", task = { new = { title = "Steer me", ask = "Work.", attachments = [] } }, effort = "low" } }, save = "story" },
+  { text = "On it." },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]
 
@@ -83,6 +85,7 @@ when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nScenario: DIR
 steps = [
   # Open the scenario task.
   { call = { delegate = { name = "Tech", task = { new = { title = "Message me", ask = "Work.", attachments = [] } }, effort = "low" } }, save = "story" },
+  { text = "On it." },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]
 
@@ -108,6 +111,7 @@ when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nScenario: BOU
 steps = [
   # Open the scenario task.
   { call = { delegate = { name = "Tech", task = { new = { title = "Bound me", ask = "Work.", attachments = [] } }, effort = "low" } }, save = "story" },
+  { text = "On it." },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]
 
@@ -131,6 +135,7 @@ when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nScenario: HEL
 steps = [
   # Open the scenario task.
   { call = { delegate = { name = "Tech", task = { held = "{{requested.task}}" }, effort = "low" } } },
+  { text = "On it." },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Handed on to Tech.", done = 10 } } } },
 ]
 
@@ -146,6 +151,7 @@ when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nScenario: IDL
 steps = [
   # Open the scenario task.
   { call = { delegate = { name = "Tech", task = { new = { title = "Idle about", ask = "Work.", attachments = [] } }, effort = "low" } }, save = "story" },
+  { text = "On it." },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]
 
@@ -161,6 +167,7 @@ steps = [
   # Open the scenario task.
   { call = { delegate = { name = "Tech", task = { new = { title = "Fill me", ask = "Work.", attachments = [] } }, effort = "low" } }, save = "story" },
   { context = 120000 },
+  { text = "On it." },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]
 

@@ -37,6 +37,7 @@ pub enum Tool {
     Inbox,
     Decide,
     Team,
+    Usage,
     Skills,
     ReadSkill,
     WriteSkill,
@@ -226,8 +227,10 @@ pub(crate) const TOOLS: &[Spec] = &[
                 and the Specs tab is hidden), {\"spec_dir\": \"docs/specs\"} (the folder of spec \
                 files, from the repository's root), {\"max_delegation_depth\": 4} (how many \
                 delegations below the project lead an agent may be, 1 or more), \
-                {\"max_open_children\": 6} (how many delegated runs one run may have open at \
-                once, 1 or more), \
+                {\"max_open_children\": 32} (how many delegated runs one run may have open at \
+                once, 1 or more), {\"code_mode\": false} (Claude Code's experimental Code Mode, where \
+                the model writes one script that calls several tools in a step; it applies to \
+                connections started after the change), \
                 {\"after_merge\": {\"command\": \"make install\", \"on_host\": false, \"timeout\": \
                 {\"secs\": 3600, \"nanos\": 0}, \"quiet_for\": {\"secs\": 300, \"nanos\": 0}, \
                 \"network\": false}} or null (the command run after x100 merges into main; \
@@ -910,6 +913,32 @@ pub(crate) const TOOLS: &[Spec] = &[
                 title or goal, agent name and id, run id, state, and the connection it runs on \
                 (harness, model, effort).",
         params: &[PROJECT],
+    },
+    Spec {
+        tool: Tool::Usage,
+        name: "usage",
+        about: "The project's tokens: input (uncached, read from cache, written to cache), output \
+                and each agent's total. With `agent`, only that agent's. With `by_tool` set, also \
+                where the input goes by tool: for each tool and each shell program (the \
+                command's real program, and how many calls were piped through head or tail) the \
+                calls, the tokens their results returned, the tokens later requests carried \
+                them for (a result is read again by every later request of its conversation \
+                until it is compacted) and that carried share of the input, then the twenty \
+                calls carried most, each with its thread and position. Sizes are estimates, \
+                about four characters a token. Derived on read from the project's threads.",
+        params: &[
+            PROJECT,
+            opt(
+                "agent",
+                Kind::Text,
+                "Only this agent: its id (agt_...) or its name.",
+            ),
+            opt(
+                "by_tool",
+                Kind::Flag,
+                "Also say where the input goes, by tool and by shell program.",
+            ),
+        ],
     },
     Spec {
         tool: Tool::Skills,

@@ -27,6 +27,7 @@ steps = [
   { write = "own.txt", content = "the project lead's own" },
   { run = "git add -A && git -c user.name=project-lead -c user.email=project-lead@x100 commit -qm 'my own'" },
   { call = { delegate = { name = "Tech", task = { new = { title = "Build the page", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "page" },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The page is with Tech.", done = 20 } } } },
 ]
 
@@ -63,6 +64,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Make the list" }
 steps = [
   { call = { delegate = { name = "List", task = { new = { title = "Write the list", ask = "One list.", attachments = [] } }, effort = "low" } }, save = "list" },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The list is with List.", done = 20 } } } },
 ]
 
@@ -106,6 +108,7 @@ steps = [
 when = { input_contains = "Build the API" }
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "Build the API part", ask = "The routes.", attachments = [] } }, effort = "low" } }, save = "api" },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The API is with Tech.", done = 20 } } } },
 ]
 

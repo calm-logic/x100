@@ -1,0 +1,8 @@
+{"seq":1,"at":1797683337137,"by":"daemon","event":{"harness_added":{"id":"hns_01MA74DNXHVBNZS56N3VFXWGAS","kind":{"custom":{"name":"fake-project-chats"}},"support":{"further_turns":true,"compaction":true,"context_fill":true,"permission_hook":true,"session_resume":true,"holds_calls":false},"models":[{"model":"fake-one","tier":"mid","context_window":200000,"cache_lifetime":{"secs":300,"nanos":0},"levels":[["low",{"rates":{"input":1000000,"output":5000000,"cache_read":0,"cache_write_short":0,"cache_write_long":0},"long_context":null}],["medium",{"rates":{"input":1000000,"output":5000000,"cache_read":0,"cache_write_short":0,"cache_write_long":0},"long_context":null}],["high",{"rates":{"input":1000000,"output":5000000,"cache_read":0,"cache_write_short":0,"cache_write_long":0},"long_context":null}]]}],"login":null}}}
+{"seq":2,"at":1797683337137,"by":"daemon","event":{"machine_added":{"id":"mch_01MA74DNXHH1MDFTFCWSG5D29F","name":"local","harnesses":["hns_01MA74DNXHVBNZS56N3VFXWGAS"],"cap":16,"passed_over":[],"reach":"here","risk_floor":"low"}}}
+{"seq":3,"at":1797683337374,"by":"builder","event":{"setting_changed":{"memory_floor":0}}}
+{"seq":4,"at":1797683337449,"by":"builder","event":{"setting_changed":{"disk_floor":0}}}
+{"seq":5,"at":1797683337453,"by":"builder","event":{"setting_changed":{"turns_without_progress":1}}}
+{"seq":6,"at":1797683337534,"by":"builder","event":{"project_added":{"project":"prj_01MA74DP7G9XV8EKG2TFYDFNTM"}}}
+{"seq":7,"at":1797683338031,"by":"builder","event":{"setting_changed":{"memory_floor":0}}}
+{"seq":8,"at":1797683338050,"by":"builder","event":{"setting_changed":{"disk_floor":0}}}

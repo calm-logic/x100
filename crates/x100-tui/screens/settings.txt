@@ -1,16 +1,16 @@
 x100 · Fernleaf · 8 agents
- 1 Chat(1)  2 Agents  3 Specs  4 Tasks  5 Budget  6 Log  7 Preview  8 Settings
+ 1 Chat(1)  2 Agents  3 Specs  4 Tasks  5 Usage  6 Log  7 Preview  8 Settings
 Enter changes the selected setting. c adds a credential, v replaces its value, x removes it.
 x100's own settings, the same for every project, are a page of their own: Ctrl-G.
 
 THIS PROJECT
   Ask me about              High risk only
-  Project budget            $100.00
   Effort range              Low to High
   Delegation depth          4  delegations below the project lead, at most
-  Open children per run     6  delegated runs open at once, at most
+  Open children per run     32  delegated runs open at once, at most
   Remote repository         Off (creates private GitHub repo on enable)
   Specs                     On  specs/ on main · off hides it and task links · takes effect at each agent's next lease
+  Code Mode (experimental)  Off  Claude writes one script that calls several tools · applies to new connections
 
 REVIEW BEFORE MERGE
   Review merges before landing  as Ask me about says: off

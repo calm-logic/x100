@@ -3,12 +3,13 @@ use std::sync::Arc;
 use x100_core::harness::{HarnessKind, ModelOffer, Support};
 use x100_harness::{ConnectionHandle, ConnectionSpec, Harness, StartError};
 
-use super::{Endpoints, Starts};
+use super::{Endpoints, Modes, Starts};
 
 pub struct Recording {
     pub inner: Arc<dyn Harness>,
     pub endpoints: Endpoints,
     pub starts: Starts,
+    pub modes: Modes,
 }
 
 #[async_trait]
@@ -27,6 +28,7 @@ impl Harness for Recording {
 
     async fn start(&self, spec: ConnectionSpec) -> Result<ConnectionHandle, StartError> {
         self.starts.lock().expect("starts lock").push(spec.lease);
+        self.modes.lock().expect("modes lock").push(spec.code_mode);
         if let Some(endpoint) = &spec.tools {
             self.endpoints
                 .lock()

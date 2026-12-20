@@ -7,9 +7,11 @@ use std::time::Duration;
 use common::*;
 use x100_client::Client;
 use x100_core::after_merge::{AfterMerge, AfterMergeOutcome};
+use x100_core::agent::AgentEvent;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
-use x100_core::id::ProjectId;
+use x100_core::git::CommitId;
+use x100_core::id::{AgentId, ProjectId};
 use x100_core::inbox::InboxItem;
 use x100_core::project::SettingChange;
 
@@ -88,6 +90,36 @@ fn recorded(env: &Env, project: ProjectId) -> (usize, Vec<String>) {
         })
         .collect();
     (started, ended)
+}
+
+fn notices(env: &Env, project: ProjectId) -> Vec<(AgentId, CommitId, AfterMergeOutcome, String)> {
+    let clock: Arc<dyn x100_core::time::Clock> = Arc::new(x100_core::time::FakeClock::new(
+        x100_core::time::Timestamp::from_millis(1_794_387_600_000),
+    ));
+    let store = x100_store::ProjectStore::open(&x100_store::project_dir(&env.data, project), clock)
+        .expect("the project's store opens");
+    let log = store
+        .log
+        .read_after(None, usize::MAX)
+        .expect("the log reads");
+    log.into_iter()
+        .filter_map(|e| match e.event {
+            ProjectEvent::Agent {
+                agent,
+                event:
+                    AgentEvent::Delivered {
+                        what:
+                            InboxItem::AfterMergeFailed {
+                                commit,
+                                outcome,
+                                output,
+                            },
+                        ..
+                    },
+            } => Some((agent, commit, outcome, output)),
+            _ => None,
+        })
+        .collect()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -202,28 +234,30 @@ async fn a_failed_run_is_told_to_the_project_lead_and_stays_told_after_a_restart
         .await
         .expect("it runs")
         .commit;
-    let told = |p: &ProjectState| {
-        let lead = p.project()?.lead;
-        p.agent(lead)?.items.values().find_map(|i| match i {
-            InboxItem::AfterMergeFailed {
-                commit,
-                outcome,
-                output,
-            } => Some((commit.clone(), outcome.clone(), output.clone())),
-            _ => None,
-        })
+    let ended = |p: &ProjectState| {
+        let r = &p.project()?.after_merge;
+        (r.running.is_none()).then(|| r.last.clone())?
     };
-    let notice = until_while(&client, project, "the lead is told", |_| true, told).await;
+    let last = until_while(&client, project, "the run ends", |_| true, ended).await;
     let failed = AfterMergeOutcome::Failed { exit: Some(3) };
-    assert_eq!(notice, (ran, failed, "the install broke".to_owned()));
+    assert_eq!(last.outcome, failed);
+    let lead = client
+        .request(x100_proto::GetProject { project })
+        .await
+        .expect("the project")
+        .project()
+        .expect("it exists")
+        .lead;
     drop(client);
     daemon.terminate();
+    let expected = vec![(lead, ran, failed, "the install broke".to_owned())];
+    assert_eq!(notices(&env, project), expected);
 
     let mut daemon = env.spawn();
     let client = daemon.client(&env).await;
-    let p = caught_up(&client, project).await;
-    assert_eq!(told(&p), Some(notice));
+    caught_up(&client, project).await;
     daemon.terminate();
+    assert_eq!(notices(&env, project), expected);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -78,6 +78,7 @@ fn project(allowed: &[HarnessId]) -> LogBuilder {
                 spec_dir: "specs".into(),
                 max_delegation_depth: x100_core::project::MAX_DELEGATION_DEPTH,
                 max_open_children: x100_core::project::MAX_OPEN_CHILDREN,
+                code_mode: false,
                 after_merge: None,
                 pipeline: Vec::new(),
                 reflection: Default::default(),

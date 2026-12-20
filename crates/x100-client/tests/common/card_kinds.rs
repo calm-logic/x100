@@ -37,6 +37,7 @@ steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" 
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nBegin the work." }
 steps = [
   { call = { task = { raise = { title = "The builder's work", ask = "Do the work.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
+  { text = "On it." },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Ready.", done = 5 } } } },
 ]
 
@@ -44,6 +45,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nHide the part." }
 steps = [
   { call = { delegate = { name = "Coder", task = { new = { title = "Hidden part", ask = "Build H.", attachments = [] } }, effort = "low" } } },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Task for the builder}}", progress = { note = "With Coder.", done = 10 } } } },
 ]
 
@@ -51,6 +53,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "\nCheck the part." }
 steps = [
   { call = { delegate = { name = "Coder", task = { new = { title = "Checked part", ask = "Build C.", attachments = [] } }, effort = "low" } } },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Task for the builder}}", progress = { note = "With Coder.", done = 10 } } } },
 ]
 

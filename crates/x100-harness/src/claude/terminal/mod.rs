@@ -1,4 +1,6 @@
 mod children;
+#[cfg(test)]
+mod code_mode_tests;
 mod held;
 mod hooks;
 #[cfg(test)]
@@ -33,7 +35,7 @@ use crate::wire::{Wire, remove_dir};
 pub(crate) const VERSIONS: VersionPolicy = VersionPolicy {
     harness: "Claude Code",
     minimum: "2.1.295",
-    tested: "2.1.322",
+    tested: "2.1.353",
 };
 
 const HOOKS: &[&str] = &[
@@ -56,6 +58,13 @@ const LOGIN_HOSTS: &[&str] = &[
     "console.anthropic.com",
     "platform.claude.com",
     "claude.ai",
+];
+
+const CODE_MODE_ENV: (&str, &str) = ("CLAUDE_CODE_EXPERIMENTAL_CODE_MODE", "1");
+
+const CODE_MODE_CONSENT: &[&str] = &[
+    "codeModeCaveatsAcceptedV1",
+    "codeModeAutoModeCaveatAcceptedV1",
 ];
 
 const PERMISSION_WAIT_SECS: u64 = 24 * 60 * 60;
@@ -150,10 +159,10 @@ impl ClaudeTerminal {
 
     #[cfg(test)]
     pub(crate) fn environment_for_test(&self, home: &Path) -> Vec<(String, String)> {
-        self.environment(home)
+        self.environment(home, false)
     }
 
-    fn environment(&self, home: &Path) -> Vec<(String, String)> {
+    fn environment(&self, home: &Path, code_mode: bool) -> Vec<(String, String)> {
         let mut env: Vec<(String, String)> = self
             .config
             .inherit_env
@@ -171,6 +180,10 @@ impl ClaudeTerminal {
             (
                 "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
                 crate::AUTOCOMPACT_PCT.to_string(),
+            ),
+            (
+                "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
+                crate::AUTOCOMPACT_WINDOW.to_string(),
             ),
             ("MCP_TOOL_TIMEOUT", crate::MCP_TOOL_TIMEOUT_MS.to_string()),
             ("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1".into()),
@@ -192,6 +205,9 @@ impl ClaudeTerminal {
                 .chain(super::HELD)
                 .map(|(k, v)| ((*k).to_owned(), (*v).to_owned())),
         );
+        if code_mode {
+            env.push((CODE_MODE_ENV.0.into(), CODE_MODE_ENV.1.into()));
+        }
         if let Some(url) = &self.config.base_url {
             env.push(("ANTHROPIC_BASE_URL".into(), url.clone()));
         }
@@ -217,7 +233,7 @@ fn write_private(path: &Path, content: &str) -> std::io::Result<()> {
     file.write_all(content.as_bytes())
 }
 
-fn make_home(home: &Path, login: &Path, worktree: &Path) -> std::io::Result<()> {
+fn make_home(home: &Path, login: &Path, worktree: &Path, code_mode: bool) -> std::io::Result<()> {
     std::fs::create_dir_all(home)?;
     std::os::unix::fs::symlink(login, home.join(".claude"))?;
     let mut projects = serde_json::Map::new();
@@ -226,11 +242,16 @@ fn make_home(home: &Path, login: &Path, worktree: &Path) -> std::io::Result<()> 
     if let Ok(real) = worktree.canonicalize() {
         projects.insert(real.display().to_string(), trusted);
     }
-    let state = json!({
+    let mut state = json!({
         "hasCompletedOnboarding": true,
         "theme": "dark",
         "projects": projects,
     });
+    if code_mode {
+        for key in CODE_MODE_CONSENT {
+            state[*key] = json!(true);
+        }
+    }
     write_private(&home.join(".claude.json"), &state.to_string())
 }
 
@@ -296,8 +317,9 @@ impl Harness for ClaudeTerminal {
             let home = connection_dir.join("home");
             let own = connection_dir.join("x100");
             std::fs::create_dir_all(&own).map_err(StartError::Prepare)?;
-            make_home(&home, &login.inside, &spec.dir).map_err(StartError::Prepare)?;
-            let mut env = self.environment(&home);
+            make_home(&home, &login.inside, &spec.dir, spec.code_mode)
+                .map_err(StartError::Prepare)?;
+            let mut env = self.environment(&home, spec.code_mode);
             env.extend(spec.env.iter().cloned());
             let reported = self.version(&spec, &env).await?;
             let reported = reported
@@ -469,7 +491,7 @@ mod tests {
         let worktree = base.path().join("work");
         std::fs::create_dir_all(&worktree).unwrap();
         let home = base.path().join("home");
-        super::make_home(&home, &place, &worktree).unwrap();
+        super::make_home(&home, &place, &worktree, false).unwrap();
         assert_eq!(std::fs::read_link(home.join(".claude")).unwrap(), place);
         let state: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(home.join(".claude.json")).unwrap())
@@ -485,5 +507,36 @@ mod tests {
             .collect();
         names.sort();
         assert_eq!(names, [".claude", ".claude.json"]);
+    }
+
+    #[test]
+    fn code_mode_is_asked_for_by_the_variable_and_the_consent_keys_and_off_asks_for_neither() {
+        use x100_core::time::{FakeClock, Timestamp};
+        let base = tempfile::tempdir().unwrap();
+        let worktree = base.path().join("work");
+        std::fs::create_dir_all(&worktree).unwrap();
+        let harness = super::ClaudeTerminal::new(
+            super::ClaudeTerminalConfig::new(),
+            std::sync::Arc::new(FakeClock::new(Timestamp::from_millis(0))),
+        );
+        for on in [true, false] {
+            let home = base.path().join(format!("home-{on}"));
+            super::make_home(&home, &base.path().join("login"), &worktree, on).unwrap();
+            let state: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(home.join(".claude.json")).unwrap())
+                    .unwrap();
+            for key in super::CODE_MODE_CONSENT {
+                assert_eq!(
+                    state.get(*key),
+                    on.then_some(&serde_json::Value::Bool(true)),
+                    "{key}"
+                );
+            }
+            let env = harness.environment(&home, on);
+            let (name, value) = super::CODE_MODE_ENV;
+            let set = env.iter().any(|(k, v)| k == name && v == value);
+            assert_eq!(set, on);
+            assert_eq!(env.iter().any(|(k, _)| k == name), on);
+        }
     }
 }

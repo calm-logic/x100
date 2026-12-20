@@ -53,6 +53,7 @@ when = { start_pack_contains = "NAME: Lead\n", input_contains = "Start: " }
 steps = [
   { call = { delegate = { name = "Alpha", task = { new = { title = "alpha-work", ask = "Build.", attachments = [] } }, effort = "low" } }, save = "a" },
   { call = { delegate = { name = "Beta", task = { new = { title = "beta-work", ask = "Build.", attachments = [] } }, effort = "low" } }, save = "b" },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Alpha and Beta build; their work waits in review.", done = 10 } } } },
 ]
 

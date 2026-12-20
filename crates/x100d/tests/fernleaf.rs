@@ -85,6 +85,7 @@ impl Run {
             spec_dir: "specs".into(),
             max_delegation_depth: x100_core::project::MAX_DELEGATION_DEPTH,
             max_open_children: x100_core::project::MAX_OPEN_CHILDREN,
+            code_mode: false,
             after_merge: None,
             pipeline: Vec::new(),
             reflection: Default::default(),
@@ -191,6 +192,11 @@ async fn fernleaf_runs_through_the_daemon() {
         &[("specs/brief.md", BRIEF)],
         "The brief",
     );
+    run.client
+        .change_setting(project, x100_core::project::SettingChange::CodeMode(true))
+        .await
+        .expect("the builder turns Code Mode on");
+    assert!(run.state().project().unwrap().settings.code_mode);
     run.client
         .send_chat(
             project,

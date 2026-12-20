@@ -193,6 +193,7 @@ mod tests {
                     spec_dir: "specs".into(),
                     max_delegation_depth: crate::project::MAX_DELEGATION_DEPTH,
                     max_open_children: crate::project::MAX_OPEN_CHILDREN,
+                    code_mode: false,
                     after_merge: None,
                     pipeline: Vec::new(),
                     reflection: Default::default(),
