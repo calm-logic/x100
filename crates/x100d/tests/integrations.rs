@@ -837,10 +837,10 @@ async fn archive_unarchive_and_delete_project_respects_remote_cleanup_scope() {
         p_keep.dir.join("index.html").exists(),
         "user source files preserved"
     );
-    assert!(
-        r.client.project(p_keep.id).is_none(),
-        "deleted project removed from daemon state"
-    );
+    r.client
+        .wait_for(WAIT, |s| s.projects.get(&p_keep.id).is_none().then_some(()))
+        .await
+        .expect("deleted project removed from daemon state");
     assert!(
         !r.hb
             .received()
