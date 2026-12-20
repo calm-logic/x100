@@ -28,6 +28,7 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Build the waitlist" }
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "Waitlist form", ask = "A form for the waitlist.", attachments = [] } }, effort = "low" } }, save = "story" },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
@@ -71,6 +72,7 @@ when = { start_pack_contains = "NAME: Lead\n", input_contains = "- Add a dark mo
 steps = [
   { call = { task = { raise = { title = "Dark mode", ask = "A dark theme for the page.", attachments = [], specs = ["specs/waitlist.md#dark-mode"] } } }, save = "dark" },
   { call = { delegate = { name = "Tech", task = { new = { title = "Theme the page", ask = "Dark colours.", attachments = [], parent = "{{dark.task}}" } }, effort = "low" } }, save = "theme" },
+  { text = "On it." },
   { call = { wait = { task = "{{dark.task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 

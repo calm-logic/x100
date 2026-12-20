@@ -549,7 +549,7 @@ fn the_hidden_delegation_bounds_are_preserved(o: &mut Open) {
         let s = &p.project().unwrap().settings;
         (s.max_delegation_depth, s.max_open_children)
     };
-    assert_eq!(held(&o.state()), (4, 6));
+    assert_eq!(held(&o.state()), (4, 32));
     assert!(bounds(&mut o.vcx, "max-delegation-depth-field").is_none());
     assert!(bounds(&mut o.vcx, "max-open-children-field").is_none());
     o.run
@@ -559,7 +559,7 @@ fn the_hidden_delegation_bounds_are_preserved(o: &mut Open) {
                 .change_setting(o.project, SettingChange::MaxDelegationDepth(41)),
         )
         .unwrap();
-    o.until_state("the daemon holds the new depth", |p| held(p) == (41, 6));
+    o.until_state("the daemon holds the new depth", |p| held(p) == (41, 32));
     o.run
         .rt
         .block_on(
@@ -954,5 +954,21 @@ fn the_primary_actions_are_glass_buttons() {
     click(&mut o.vcx, "send");
     o.until_state("the message reaches the daemon", move |s| {
         s.messages().count() > before
+    });
+}
+
+#[test]
+fn the_settings_page_has_a_code_mode_toggle_that_is_off_until_clicked() {
+    let mut o = script();
+    o.open::<x100_app::settings::SettingsView>(Tab::Settings);
+    assert!(bounds(&mut o.vcx, "project-code-mode").is_some());
+    assert!(!o.state().project().unwrap().settings.code_mode);
+    o.click("project-code-mode".into());
+    let (client, project) = (o.client.clone(), o.project);
+    o.pump_until("the toggle turns Code Mode on", move |_| {
+        client
+            .project(project)
+            .and_then(|p| p.project().map(|p| p.settings.code_mode))
+            == Some(true)
     });
 }

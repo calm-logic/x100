@@ -48,6 +48,7 @@ steps = [
   { call = { start_process = { name = "watch", command = "while true; do date +%s%N > %ALBUM%/alive; sleep 0.1; done" } } },
   { call = { task = { raise = { title = "Inspect the pictures", ask = "Look at them.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "setup" },
   { call = { delegate = { name = "Ops", task = { new = { title = "Look at them", ask = "LOOK", attachments = [] } }, effort = "low" } }, save = "look" },
+  { text = "On it." },
   { call = { wait = { task = "{{setup.task}}", progress = { note = "Ops looks.", done = 20 } } } },
 ]
 

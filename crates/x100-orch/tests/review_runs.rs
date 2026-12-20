@@ -52,6 +52,7 @@ steps = [{ call = { review = { task = "{{input:Task}}", verdict = "accept" } } }
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Hide it" }
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "Hold the parts", ask = "Hide.", attachments = [] } }, effort = "low" } } },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
@@ -59,6 +60,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Mine it" }
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "Hold the parts", ask = "Mine.", attachments = [] } }, effort = "low" } } },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
@@ -66,6 +68,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Drop it" }
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "Hold the parts", ask = "Drop.", attachments = [] } }, effort = "low" } } },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
@@ -149,6 +152,7 @@ steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" 
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Nudge it" }
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "Hold the parts", ask = "Nudge.", attachments = [] } }, effort = "low" } } },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
@@ -156,6 +160,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Replace it" }
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "Hold the parts", ask = "Replace.", attachments = [] } }, effort = "low" } } },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
@@ -191,6 +196,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Isolate fresh" }
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "Build the feature", ask = "Fresh.", attachments = [] } }, effort = "low" } } },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
@@ -198,6 +204,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Isolate reused" }
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "Build the feature", ask = "Reused.", attachments = [] } }, effort = "low" } } },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
@@ -205,6 +212,7 @@ steps = [
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Judge it" }
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "Judge the part", ask = "Judge.", attachments = [] } }, effort = "low" } } },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 

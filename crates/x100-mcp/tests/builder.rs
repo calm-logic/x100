@@ -2347,6 +2347,38 @@ async fn a_run_is_read_as_a_thread_with_its_subagent_linked_and_the_task_lists_i
         serde_json::from_str::<serde_json::Value>(&missing).unwrap()["passages"],
         json!([])
     );
+    let plain = call(&mcp, "usage", json!({ "project": project })).await;
+    assert!(plain.starts_with("The project: "), "{plain}");
+    assert!(plain.contains("Tokens by agent:\n- Lead agt_"), "{plain}");
+    assert!(!plain.contains("shell program"), "{plain}");
+    let by_tool = call(
+        &mcp,
+        "usage",
+        json!({ "project": project, "by_tool": true }),
+    )
+    .await;
+    assert!(by_tool.contains("| shell program | calls |"), "{by_tool}");
+    assert!(
+        by_tool.contains("| true | 1 | 0 | 0 | – | 0 |"),
+        "{by_tool}"
+    );
+    assert!(by_tool.contains("| run | 1 | 0 | 0 | – |"), "{by_tool}");
+    assert!(by_tool.contains("| true | 0 | 0 | agt_"), "{by_tool}");
+    let lead = call(
+        &mcp,
+        "usage",
+        json!({ "project": project, "agent": "Lead", "by_tool": true }),
+    )
+    .await;
+    assert!(lead.starts_with("Lead: "), "{lead}");
+    assert!(lead.contains("| true | 1 |"), "{lead}");
+    let (unknown, failed) = try_call(
+        &mcp,
+        "usage",
+        json!({ "project": project, "agent": "Nobody", "by_tool": true }),
+    )
+    .await;
+    assert!(failed && unknown.contains("no agent Nobody"), "{unknown}");
     let _ = server.kill().await;
 }
 

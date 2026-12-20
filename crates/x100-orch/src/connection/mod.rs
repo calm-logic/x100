@@ -294,12 +294,13 @@ pub(crate) fn ready_for(
                 reported
                     .and_then(|r| r.change.as_ref())
                     .map(|c| c.commit.clone()),
+                r.run.task.is_some_and(|t| s.is_a_whole(t)),
             ))
         });
         (git_of(s), s.is_lead(agent), refresh, review, branched)
     });
-    if let Some((r, commit)) = review {
-        return branches::ready_review(git.as_ref(), &ctx.store.scratch(), agent, r, commit);
+    if let Some((r, commit, whole)) = review {
+        return branches::ready_review(git.as_ref(), &ctx.store.scratch(), agent, r, commit, whole);
     }
     if let Some(run) = branched {
         return branches::ready_run(

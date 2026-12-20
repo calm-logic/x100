@@ -21,6 +21,7 @@ when = { input_contains = "TWO FEATURES" }
 steps = [
   { call = { task = { raise = { title = "Ship A and B", ask = "Ship A and B.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "setup" },
   { call = { delegate = { name = "Tech", task = { new = { title = "Two features", ask = "A and B.", attachments = [] } }, effort = "low" } }, save = "both" },
+  { text = "On it." },
   { call = { wait = { task = "{{setup.task}}", progress = { note = "With Tech.", done = 20 } } } },
 ]
 

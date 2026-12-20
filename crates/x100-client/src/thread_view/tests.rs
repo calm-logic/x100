@@ -507,3 +507,44 @@ fn warnings_errors_and_failed_turns_lose_their_terminal_colour_codes() {
             .all(|s| !s.contains('\u{1b}') && !s.contains("[0m"))
     );
 }
+
+fn pending_tool(name: &str, finished: bool) -> Tool {
+    Tool {
+        at: Timestamp::from_millis(0),
+        turn: None,
+        call: "t".into(),
+        name: name.into(),
+        input: Value::Null,
+        live: String::new(),
+        result: finished.then(|| ("ok".into(), false)),
+    }
+}
+
+#[test]
+fn a_wait_in_flight_is_parked_and_never_counts_as_running_work() {
+    for name in ["wait", "mcp__x100__wait", "mcp_x100_wait"] {
+        assert!(is_parked(&pending_tool(name, false)), "{name}");
+        assert!(!is_parked(&pending_tool(name, true)), "{name} came back");
+    }
+    assert!(!is_parked(&pending_tool("Bash", false)));
+    let group = |tools: Vec<Tool>| Group {
+        parts: tools
+            .into_iter()
+            .map(|tool| Part::Call {
+                tool,
+                outcome: None,
+            })
+            .collect(),
+        from: x100_proto::FileFrom::Main,
+    };
+    assert!(!group(vec![pending_tool("mcp__x100__wait", false)]).running());
+    assert!(group(vec![pending_tool("Bash", false)]).running());
+    assert!(
+        group(vec![
+            pending_tool("mcp__x100__wait", false),
+            pending_tool("Bash", false)
+        ])
+        .running()
+    );
+    assert_ne!(parked_words(true), parked_words(false));
+}

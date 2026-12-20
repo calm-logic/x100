@@ -24,6 +24,7 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Build the signup" }
 steps = [
   { call = { delegate = { name = "Tech", task = { new = { title = "Build the signup", ask = "Spec it, then build it.", attachments = [] } }, effort = "low" } } },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 "#;

@@ -18,6 +18,7 @@ when = { input_contains = "\nWRITE THE DOCS" }
 steps = [
   { call = { task = { raise = { title = "Fernleaf's API docs", ask = "Write the API docs and extend them.", attachments = [], specs = ["specs/brief.md#launch"] } } }, save = "requested" },
   { call = { delegate = { name = "Docs", task = { new = { title = "Write the API docs", ask = "The docs.", attachments = [] } }, effort = "low" } } },
+  { text = "On it." },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on Docs.", done = 10 } } } },
 ]
 
@@ -31,6 +32,7 @@ steps = [
 when = { input_contains = "\nAND THE NEW ROUTE" }
 steps = [
   { call = { delegate = { reuse = "{{input:Run}}", task = { new = { title = "Document the new route", ask = "The new route.", attachments = [] } }, effort = "low" } } },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Docs continues its first run.", done = 60 } } } },
 ]
 

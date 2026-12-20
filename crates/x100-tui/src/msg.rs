@@ -108,4 +108,8 @@ pub enum Msg {
     },
     Integration(crate::integrations::Arrived),
     Room(Result<x100_proto::MachineRoom, ClientError>),
+    Tools(
+        ProjectId,
+        Result<x100_core::tool_usage::ToolUsage, ClientError>,
+    ),
 }

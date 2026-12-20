@@ -1,6 +1,6 @@
 use tokio::sync::oneshot;
 use x100_core::id::{AgentId, TaskId};
-use x100_core::run::Lease;
+use x100_core::run::{Lease, RetireReason};
 use x100_harness::terminal::Size;
 
 use crate::connection::{Cmd, How};
@@ -13,6 +13,22 @@ impl Loop {
             if live.state == LiveState::Busy && agent.is_none_or(|id| *a == id) {
                 let _ = live.cmds.send(Cmd::Inbox);
             }
+        }
+    }
+
+    pub(super) async fn release_paused(&mut self) {
+        if !self.ctx.store.log.with_state(|s| s.is_paused()) {
+            return;
+        }
+        let warm: Vec<_> = self
+            .pool
+            .live
+            .iter()
+            .filter(|(_, live)| live.state == LiveState::Warm)
+            .map(|(slot, _)| *slot)
+            .collect();
+        for slot in warm {
+            self.end(slot, RetireReason::SlotNeeded, None).await;
         }
     }
 

@@ -279,7 +279,9 @@ second turn that kept context, compacted on `/compact`, and stopped with nothing
   0) runs until the session ends; 2.1.347 against the fake provider dropped `persistent` from the input and gave
   the default `timeout_ms` of 300000. When the work ends, or a monitor prints a line or times out, Claude Code
   starts a turn of its own on a `<task-notification>`, with a `Stop` hook of its own. So x100 ends its turn only at
-  a `Stop` with no running shell and no running monitor whose call said `persistent: false`. Codex 0.177.4's
+  a `Stop` with no running shell and no running monitor whose call said `persistent: false`. A `Stop` hook answered with
+  `{"decision": "block", "reason": ...}` gives the reason to the model, and the next `Stop` says
+  `stop_hook_active: true`. x100 uses it once per stop to ask about what still runs. Codex 0.177.4's
   app-server has no equivalent.
 - **State on the terminal.** Claude asks `OSC 7501 ?`, and once the terminal answers it reports
   `state=idle|working|done|blocked|error` with a kind. This covers the interrupt and serves as a watchdog.

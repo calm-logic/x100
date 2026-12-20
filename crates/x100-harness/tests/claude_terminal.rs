@@ -369,6 +369,44 @@ async fn claude_in_a_terminal_compacts_on_request() {
 }
 
 #[tokio::test]
+async fn claude_in_a_terminal_compacts_within_a_long_turn() {
+    let Some(s) = setup().await else { return };
+    let step = |context: u64, word: &str| {
+        Reply::AtContext(
+            context,
+            Box::new(Reply::Tool {
+                name: "Bash".into(),
+                input: json!({ "command": format!("echo {word}"), "description": "say a word" }),
+            }),
+        )
+    };
+    for reply in [
+        step(120_000, "under"),
+        step(170_000, "over"),
+        Reply::Text("<analysis>Long.</analysis><summary>Two words said.</summary>".into()),
+        Reply::Text("Done.".into()),
+    ] {
+        s.provider.reply(reply);
+    }
+    let mut spec = s.spec(5);
+    spec.model = x100_core::harness::ModelName("claude-sonnet-5-5".into());
+    let mut w = s.start(spec).await;
+    w.handle.turn("Say two words.").await.unwrap();
+    let turn = w.until_end().await;
+    let count = |what: &dyn Fn(&ConnectionOutput) -> bool| {
+        turn.iter().filter(|o| what(unplaced(o))).count()
+    };
+    let calls = count(&|o| matches!(o, ConnectionOutput::ToolCall { .. }));
+    let compactions = count(&|o| matches!(o, ConnectionOutput::CompactionBoundary(_)));
+    assert_eq!((calls, compactions), (2, 1), "{turn:#?}");
+    let after = s.provider.requests().last().unwrap().body.to_string();
+    assert!(after.contains("Two words said."), "{after}");
+    assert!(!after.contains("echo under"), "{after}");
+    w.handle.stop().await;
+    s.assert_nothing_left_the_machine();
+}
+
+#[tokio::test]
 async fn claude_in_a_terminal_interrupted_mid_command_ends_the_turn() {
     let Some(s) = setup().await else { return };
     s.provider.reply(Reply::Tool {
@@ -403,6 +441,7 @@ async fn stopping_claude_in_a_terminal_leaves_nothing_running() {
         }),
     });
     s.provider.reply(Reply::Text("Started.".into()));
+    s.provider.reply(Reply::Text("I wait for it.".into()));
     let mut w = s.start(s.spec(5)).await;
     let pgid = w.handle.info().pid;
     w.handle.turn("Start a background job.").await.unwrap();
@@ -796,6 +835,8 @@ async fn claude_in_a_terminal_waiting_on_a_background_command_ends_the_turn_afte
     s.provider
         .reply(Reply::Text("I wait for the command.".into()));
     s.provider
+        .reply(Reply::Text("It ends by itself, so I still wait.".into()));
+    s.provider
         .reply(Reply::Text("The command finished.".into()));
     let mut w = s.start(s.spec(10)).await;
     w.handle
@@ -812,7 +853,11 @@ async fn claude_in_a_terminal_waiting_on_a_background_command_ends_the_turn_afte
         .collect();
     assert_eq!(
         texts,
-        ["I wait for the command.", "The command finished."],
+        [
+            "I wait for the command.",
+            "It ends by itself, so I still wait.",
+            "The command finished.",
+        ],
         "{seen:#?}"
     );
     assert_eq!(
@@ -822,6 +867,42 @@ async fn claude_in_a_terminal_waiting_on_a_background_command_ends_the_turn_afte
     let woken = s.provider.requests().last().unwrap().body.to_string();
     assert!(woken.contains("task-notification"), "{woken}");
     assert_eq!(s.provider.unused(), 0);
+    w.handle.stop().await;
+    s.assert_nothing_left_the_machine();
+}
+
+#[tokio::test]
+async fn claude_in_a_terminal_asked_about_a_server_it_left_running_stops_it_and_ends_the_turn() {
+    let Some(s) = setup().await else { return };
+    s.provider.reply(Reply::Tool {
+        name: "Bash".into(),
+        input: json!({
+            "command": "echo $$ > server.pid; exec sleep 600",
+            "description": "serve",
+            "run_in_background": true,
+        }),
+    });
+    s.provider.reply(Reply::Text("The page works.".into()));
+    s.provider.reply(Reply::Tool {
+        name: "Bash".into(),
+        input: json!({ "command": "kill $(cat server.pid)", "description": "stop the server" }),
+    });
+    s.provider
+        .reply(Reply::Text("I stopped the server.".into()));
+    let mut w = s.start(s.spec(12)).await;
+    w.handle.turn("Check the page.").await.unwrap();
+    let seen = w.until_end().await;
+    assert_eq!(
+        seen.last(),
+        Some(&ConnectionOutput::TurnEnded(TurnEnd::Completed)),
+        "{seen:#?}"
+    );
+    let asked = s.provider.requests().iter().any(|r| {
+        r.body
+            .to_string()
+            .contains("exec sleep 600\\nYour turn stays open")
+    });
+    assert!(asked, "{:#?}", s.provider.requests().last().unwrap().body);
     w.handle.stop().await;
     s.assert_nothing_left_the_machine();
 }
@@ -838,6 +919,8 @@ async fn claude_in_a_terminal_waiting_on_a_monitor_ends_the_turn_after_its_timeo
         }),
     });
     s.provider.reply(Reply::Text("I watch the command.".into()));
+    s.provider
+        .reply(Reply::Text("The watch has a limit, so I wait.".into()));
     s.provider.reply(Reply::Text("The watch ended.".into()));
     let mut w = s.start(s.spec(11)).await;
     w.handle.turn("Watch a command.").await.unwrap();
@@ -851,7 +934,11 @@ async fn claude_in_a_terminal_waiting_on_a_monitor_ends_the_turn_after_its_timeo
         .collect();
     assert_eq!(
         texts,
-        ["I watch the command.", "The watch ended."],
+        [
+            "I watch the command.",
+            "The watch has a limit, so I wait.",
+            "The watch ended.",
+        ],
         "{seen:#?}"
     );
     assert_eq!(

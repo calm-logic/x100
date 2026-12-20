@@ -9,12 +9,14 @@ use x100_core::thread::{
     Capture, ItemBody, Partial, Pos, Slice, SubEnd, ThreadAddress, ThreadInfo, ThreadItem,
     ThreadKey, ThreadState,
 };
+use x100_core::tool_usage::{Analyser, CallRow, TOP_CALLS, ToolUsage, report};
 use x100_proto::{ErrorCode, RpcError};
 use x100_store::{ProjectStore, ThreadSummary};
 
 use crate::methods::store_error;
 
 pub const MOST_ROWS: u32 = 500;
+const TOOL_USAGE_PAGE: usize = 500;
 
 fn not_found(key: &ThreadKey) -> RpcError {
     RpcError::new(ErrorCode::NotFound, format!("no thread {key}"))
@@ -25,17 +27,8 @@ pub fn list(
     agent: Option<AgentId>,
     task: Option<TaskId>,
 ) -> Result<Vec<ThreadInfo>, RpcError> {
-    let agents: Vec<AgentId> = match agent {
-        Some(a) => {
-            if store.log.with_state(|s| s.agent(a).is_none()) {
-                return Err(RpcError::new(ErrorCode::NotFound, format!("no agent {a}")));
-            }
-            vec![a]
-        }
-        None => store.log.with_state(|s| s.agents().map(|a| a.id).collect()),
-    };
     let mut out = Vec::new();
-    for agent in agents {
+    for agent in agents_in(store, agent)? {
         out.extend(infos(store, agent).map_err(|e| store_error(&e))?);
     }
     if let Some(task) = task {
@@ -43,6 +36,49 @@ pub fn list(
     }
     out.sort_by_key(|t| t.started);
     Ok(out)
+}
+
+fn agents_in(store: &ProjectStore, agent: Option<AgentId>) -> Result<Vec<AgentId>, RpcError> {
+    let Some(agent) = agent else {
+        return Ok(store.log.with_state(|s| s.agents().map(|a| a.id).collect()));
+    };
+    if store.log.with_state(|s| s.agent(agent).is_none()) {
+        return Err(RpcError::new(
+            ErrorCode::NotFound,
+            format!("no agent {agent}"),
+        ));
+    }
+    Ok(vec![agent])
+}
+
+pub fn tool_usage(store: &ProjectStore, agent: Option<AgentId>) -> Result<ToolUsage, RpcError> {
+    let mut calls = Vec::new();
+    for agent in agents_in(store, agent)? {
+        calls.extend(agent_calls(store, agent).map_err(|e| store_error(&e))?);
+    }
+    let input_tokens = store.log.with_state(|s| s.input_tokens(agent));
+    Ok(report(calls, input_tokens, TOP_CALLS))
+}
+
+fn agent_calls(store: &ProjectStore, agent: AgentId) -> x100_store::Result<Vec<CallRow>> {
+    let mut calls = Vec::new();
+    for summary in store.threads.list_threads(agent)? {
+        let mut analyser = Analyser::new(agent);
+        let mut after = None;
+        loop {
+            let page = store
+                .threads
+                .read_thread(&summary.thread, after, TOOL_USAGE_PAGE)?;
+            page.iter().for_each(|item| analyser.push(item));
+            let Some(last) = page.last() else { break };
+            if page.len() < TOOL_USAGE_PAGE {
+                break;
+            }
+            after = Some(last.position);
+        }
+        calls.extend(analyser.finish());
+    }
+    Ok(calls)
 }
 
 pub fn info(store: &ProjectStore, key: &ThreadKey) -> Result<ThreadInfo, RpcError> {

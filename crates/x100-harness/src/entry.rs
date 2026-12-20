@@ -133,6 +133,7 @@ impl ConnectionOutput {
                 call: None,
                 why: Partial::Gap { detail },
             },
+            ConnectionOutput::ModelRequest => ItemBody::ModelRequest,
             ConnectionOutput::CompactionBoundary(detail) => ItemBody::Compaction {
                 detail: Some(detail),
             },

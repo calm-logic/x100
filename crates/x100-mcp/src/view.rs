@@ -152,7 +152,7 @@ pub(crate) fn chat_lines(
     let open: Vec<_> = p.open_questions().map(|m| m.message.id).collect();
     p.chat()
         .iter()
-        .filter(|e| Some(e.seq) > after)
+        .filter(|e| Some(e.seq) > after && !p.is_held_back(e))
         .filter_map(|e| {
             let conversation = chat_target(p, &e.item);
             if target.is_some_and(|t| t != conversation) {
@@ -804,6 +804,46 @@ pub fn inbox(s: &Snapshot, open: &[(ProjectId, Waiting)]) -> String {
         .collect()
 }
 
+pub fn usage(p: &ProjectState, only: Option<x100_core::id::AgentId>) -> String {
+    let Some(view) = p.budget() else {
+        return "No usage yet.".into();
+    };
+    let spent = |agent: x100_core::id::AgentId| {
+        view.agents.get(&agent).map(|s| s.usage).unwrap_or_default()
+    };
+    let (whose, u) = match only {
+        Some(agent) => (
+            p.agent(agent)
+                .map_or_else(|| agent.to_string(), |a| a.name.clone()),
+            spent(agent),
+        ),
+        None => ("The project".into(), view.usage),
+    };
+    let mut out = format!(
+        "{whose}: {} tokens. Input {}: {} uncached, {} read from cache, {} written to cache. \
+         Output {}.\n",
+        words::tokens(u.total()),
+        words::tokens(u.all_input()),
+        words::tokens(u.input),
+        words::tokens(u.cache_read),
+        words::tokens(u.cache_write_short.saturating_add(u.cache_write_long)),
+        words::tokens(u.output),
+    );
+    if only.is_none() {
+        out.push_str("\nTokens by agent:\n");
+        for agent in p.agents() {
+            let _ = writeln!(
+                out,
+                "- {} {}: {}",
+                agent.name,
+                agent.id,
+                words::tokens(spent(agent.id).total())
+            );
+        }
+    }
+    out
+}
+
 pub fn team(p: &ProjectState, d: &DaemonState) -> String {
     let rows = x100_client::team_view::tree(p, &Default::default());
     if rows.is_empty() {
@@ -976,6 +1016,12 @@ pub fn settings(p: &ProjectState, d: &DaemonState) -> Option<String> {
         out,
         "Open children per run: {}  change {{\"max_open_children\": {}}}",
         s.max_open_children, s.max_open_children
+    );
+    let _ = writeln!(
+        out,
+        "Code Mode (experimental, Claude connections): {}  change {{\"code_mode\": {}}}",
+        if s.code_mode { "on" } else { "off" },
+        !s.code_mode
     );
     let _ = writeln!(
         out,

@@ -74,6 +74,12 @@ pub(super) fn setting(n: &Names, change: &SettingChange) -> String {
         SettingChange::MaxOpenChildren(open) => {
             format!("Allowed each run at most {open} children open at once")
         }
+        SettingChange::CodeMode(true) => {
+            "Turned Code Mode (experimental) on for new Claude connections".into()
+        }
+        SettingChange::CodeMode(false) => {
+            "Turned Code Mode (experimental) off for new Claude connections".into()
+        }
     }
 }
 

@@ -395,6 +395,7 @@ impl Loop {
                     }
                 },
             }
+            self.release_paused().await;
             self.tidy().await;
             self.evaluate().await;
             self.publish_busy();

@@ -237,7 +237,13 @@ impl Orchestrator {
             let writer = ctx.writer();
             let id = patch.task;
             let interrupt = matches!(patch.state, Some(CloseState::Cancel | CloseState::Discard))
-                .then(|| writer.read(|s| s.task(id).and_then(|r| r.state.worked_by())))
+                .then(|| {
+                    writer.read(|s| {
+                        s.task(id)
+                            .and_then(|r| r.state.worked_by())
+                            .or_else(|| s.open_review_of(id).map(|r| r.run.agent))
+                    })
+                })
                 .flatten();
             let texts = patch
                 .specs

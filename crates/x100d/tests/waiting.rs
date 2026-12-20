@@ -38,6 +38,7 @@ when = { input_contains = "\nSCENARIO BETA" }
 steps = [
   { call = { task = { raise = { title = "BETA: the work", ask = "BETA: the work.", attachments = [], specs = ["specs/request.md#request"] } } }, save = "requested" },
   { call = { delegate = { name = "Tech", task = { new = { title = "Beta work", ask = "Write it.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { text = "On it." },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 

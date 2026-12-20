@@ -761,6 +761,7 @@ steps = [{ text = "Ready." }]
 when = { start_pack_contains = "NAME: Lead\n", input_contains = "Try tier routing" }
 steps = [
   { call = { delegate = { name = "Manager", task = { new = { title = "Manages", ask = "Start the leaf.", attachments = [] } }, effort = "high" } }, save = "lead" },
+  { text = "On it." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Manager." } } } },
 ]
 

@@ -120,7 +120,7 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    when it fires and, refused, delegates nothing and tells the scheduler why. A `delegate`, scheduled or not, is
    also refused past either of two project
    bounds, named with its value: `max_delegation_depth`, how far below the project lead a run may be (4), and
-   `max_open_children`, how many children one run may have open at once (6). Both count open Work runs only
+   `max_open_children`, how many children one run may have open at once (32). Both count open Work runs only
    (section 15.1 point 1).
 7. Every agent may raise tasks and delegate; only the project lead is held to
    delegating, and x100 does not block other agents from editing code themselves. A connection ends with its
@@ -339,7 +339,9 @@ Each item is tagged:
   only when asked or when the builder would clearly need it. This governs its messages to the builder only,
   never its own work or its connection's output. While the agent works, the chat and subagent panes
   show one activity row with the command count and shimmering current action or “Thinking”.
-  A timer at the right shows seconds, then whole minutes such as “3m”. The bot button appears
+  A timer at the right shows seconds, then whole minutes such as “3m”. An agent parked in `wait` is not working: the row
+  says “Idle, waiting for your answer” while a card is open in that conversation and “Idle, waiting for updates”
+  otherwise, with no shimmer and no timer. The bot button appears
   for any agent that has had children and counts active children only. Clicking the row opens
   one flat list of commands, inputs and thoughts above it. Expand an individual step to see its
   contents. Its heading stays in view for the next click. Messages, media and subagent cards
@@ -707,7 +709,9 @@ This is in the desktop app. Nothing here changes the repository.
   dropped: every one gets an answer, a thanks too, in a few words. A project lead that stops without writing anything to the builder or taking the message up as work is woken again with a
   reminder, as many times as a stalled task is nudged; then the chat tells the builder that the project lead ended its
   turns without answering, so they can ask again or read the Log. That notice is all: the daemon never opens the
-  request as a task. A message that asks nothing, one that says "No reply needed", never counts as unanswered.
+  request as a task. A message that asks nothing, one that says "No reply needed", never counts as unanswered. A card the builder answers is a message too. A project lead that ends its turn in `wait` after a
+  message or a card answer it has not replied to is reminded the same way, whatever work it holds: a progress note
+  and a `wait` are no answer.
 - **v1** The builder communicates with the team in three modes: comments on work items (epics, stories or tasks,
   routed to the owner), comments on evidence (which share the thread with their task), and the project chat with
   the project lead. Every task has a thread holding its
@@ -899,6 +903,16 @@ This is in the desktop app. Nothing here changes the repository.
 - **v1 (owner, 2026-12-17)** The Usage tab, in the desktop app and the terminal, shows the project's total
   tokens, input, output and cache, and tokens per agent. Each token counts once. Neither client shows a dollar
   figure or a budget setting.
+- **v1 (owner, 2026-12-19)** Usage also shows where the input goes by tool, so the builder can see which tools are
+  worth making leaner. A tool result is read again, as cached input, by every later request until the conversation is
+  compacted. A table by tool and one by shell program (the command's real program, with how many calls were piped
+  through `head` or `tail`) give the calls, the tokens their results returned, the tokens later requests carried
+  them for and that as a share of the project's input, sortable by each column, then the twenty calls carried most
+  with agent, time, command, result and carried tokens, each opening its thread at that call, with the group
+  holding it unfolded. An agent's thread has the same
+  tables for that agent, behind the chart button in its header, and the terminal interface lists them under Usage.
+  Sizes are estimates, about four characters a token, and the view says so. The builder's MCP server gives the
+  numbers with `usage` and `by_tool`. This measures only; no tool changes.
 - **v1** A project has one usage limit, a safety stop for the whole project and not a monthly fee. It is
   counted at list price inside x100, and a new project starts at $100. When it is reached, a card in chat says
   so and **Allow as much again** raises it by the old limit on top of what was used (Alt+u in the terminal).
@@ -1037,8 +1051,17 @@ unknown outcome and the builder checks what happened upstream before another wri
   clamped into it (owner's plan of record, 2026-12-05, section 18.1 point 1; agents have no ranges of their own, and the project lead
   no longer sets any).
 - **v1** Delegation bounds: Delegation depth (`max_delegation_depth`, 4 below the project lead) and Open children
-  per run (`max_open_children`, 6), each 1 or more, set by the builder in the terminal interface and MCP
+  per run (`max_open_children`, 32), each 1 or more, set by the builder in the terminal interface and MCP
   `change_setting`. The project lead cannot change them (owner's plan of record, 2026-12-05, section 15.1 point 1).
+- **v1** Code Mode (experimental): a project setting, off by default, for Claude terminal connections. On, they
+  start with Claude Code's experimental Code Mode (`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`), where the model writes
+  one script that calls several tools in one step instead of one tool call per request, so the builder can measure
+  its effect on tokens, time and load. It is in Settings in the app and the terminal interface as "Code Mode
+  (experimental)" and in MCP `change_setting` as `{"code_mode": true}`. It applies to connections started after the
+  change, and to every start and resume of one, since a session resumed without it moves to the ordinary tools for
+  good. The chat shows the script as one row and each call it makes as an ordinary tool row. Claude Code does not
+  offer Code Mode through a gateway (`ANTHROPIC_BASE_URL`), so a connection with a custom base URL starts with the
+  ordinary tools and Claude Code says so on its screen.
 - **v1** Credentials and vaults: one global vault (shared across projects) and per-project vaults. Add a secret to
   the global vault or a project's vault, limit the hosts it may reach and the commands that may receive it, and
   replace or remove it. Values are never read back; workers inspect available placeholder references (`ref_...`),
@@ -1341,9 +1364,14 @@ say whether its teams climb better than a lone agent or a team that never change
     - A click on an option, or its number, sends that option alone as the answer to its own card. The draft stays,
       with its files, even when it was for the same question.
     - When the draft's question is answered, the line says "Already answered: Shipping". Sending is refused, and
-      the line turns red, until the builder picks "Answer Carrier" or "Send separately".
-    - "Send separately" makes the draft an ordinary message and leaves the question open. The choice is for that
-      draft only: the next one answers again.
+      the line turns red, until the builder picks "Answer Carrier" or "New message".
+    - "New message" is shown whenever a card is open, with or without a draft. It makes the box write an ordinary
+      message and leaves the question open: the line says "Separate message, not an answer" and a digit is typed,
+      not chosen. "Answer Carrier" switches back. The choice is for one message only: after one is sent the box
+      answers again.
+    - Once the daemon records an answer, from this app, the terminal or MCP, the card, its "N of M" and the
+      "Answering" line leave, and an empty box is an ordinary message again. Another card keeps its place in the
+      count.
     - A sent draft leaves the box once the daemon has taken it. Text edited and files added in the meantime stay. A
       send that is refused keeps the draft and what it answers. If the connection drops first, the app says the send
       is not confirmed, not that it failed, since the daemon may have taken it.

@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::time::Duration;
 
 use gpui::{Context, Entity, FollowMode, ListState, Subscription, Task, prelude::*};
 use x100_client::chrome::Chrome;
@@ -27,6 +28,8 @@ use crate::face::Face;
 use crate::markdown::Markdown;
 use crate::session::{Session, SessionEvent};
 use crate::tabs::Open;
+
+const CALL_JUMP_PATIENCE: Duration = Duration::from_secs(10);
 use crate::term::{Sizing, TerminalView};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,6 +149,7 @@ pub struct ThreadPane {
     markdown: HashMap<String, (String, Markdown, x100_proto::FileFrom)>,
     list: ListState,
     raw_on: bool,
+    tools: Option<(bool, Entity<crate::tool_usage::ToolUsageView>, Subscription)>,
     raw: Option<Raw>,
     raw_scroll: gpui::ScrollHandle,
     menu: Option<subagents::Menu>,
@@ -296,6 +300,7 @@ impl ThreadPane {
             markdown: HashMap::new(),
             list,
             raw_on: false,
+            tools: None,
             raw: None,
             raw_scroll: gpui::ScrollHandle::new(),
             menu: None,
@@ -504,6 +509,23 @@ impl ThreadPane {
         cx.notify();
     }
 
+    pub fn tools_on(&self) -> bool {
+        self.tools.as_ref().is_some_and(|(on, _, _)| *on)
+    }
+
+    pub fn toggle_tools(&mut self, cx: &mut Context<Self>) {
+        if let Some((on, _, _)) = &mut self.tools {
+            *on = !*on;
+            return cx.notify();
+        }
+        let (session, project, agent) = (self.session.clone(), self.project, self.agent());
+        let view =
+            cx.new(|cx| crate::tool_usage::ToolUsageView::new(session, project, Some(agent), cx));
+        let forward = cx.subscribe(&view, |_, _, open: &Open, cx| cx.emit(open.clone()));
+        self.tools = Some((true, view, forward));
+        cx.notify();
+    }
+
     pub fn raw_on(&self) -> bool {
         self.raw_on
     }
@@ -660,13 +682,70 @@ impl ThreadPane {
                 (rows, live)
             })
             .unwrap_or_default();
+        let rows = tv::coalesced(rows);
+        self.open_call(&rows, cx);
         let rows = tv::folded_with_media(
-            tv::coalesced(rows),
+            rows,
             live,
             |k| self.controller.is_open(k),
             |read| self.has_media([read], cx),
         );
         self.relayout(rows, cx);
+    }
+
+    fn pending_call(&self, cx: &gpui::App) -> Option<String> {
+        if self.chat.is_some() {
+            return None;
+        }
+        let (key, call, at) = self.session.read(cx).call_jump.clone()?;
+        if at.elapsed() > CALL_JUMP_PATIENCE {
+            return None;
+        }
+        let ours = match self.controller.loaded_key() {
+            Some(loaded) if key.is_child() => *loaded == key,
+            _ => key.agent == self.agent() && self.controller.child().is_none(),
+        };
+        ours.then_some(call)
+    }
+
+    fn open_call(&mut self, rows: &[Shown], cx: &gpui::App) {
+        let Some(call) = self.pending_call(cx) else {
+            return;
+        };
+        let held = rows
+            .iter()
+            .find(|r| matches!(&r.item, Item::Group(g) if g.holds_call(&call)));
+        if let Some(row) = held
+            && !self.controller.is_open(&row.key)
+        {
+            self.controller.toggle(&row.key);
+        }
+    }
+
+    fn reveal_call(&mut self, cx: &mut Context<Self>) {
+        let Some(call) = self.pending_call(cx) else {
+            return;
+        };
+        if self.tools_on() {
+            self.toggle_tools(cx);
+        }
+        let found = self
+            .drawn
+            .iter()
+            .position(|d| matches!(&d.shown.item, Item::Group(g) if g.holds_call(&call)));
+        if let Some(i) = found {
+            self.list.set_follow_mode(FollowMode::Normal);
+            self.list.scroll_to(gpui::ListOffset {
+                item_ix: i,
+                offset_in_item: gpui::px(0.),
+            });
+            self.session.update(cx, |s, _| s.call_jump = None);
+            return;
+        }
+        let runs = self.runs(cx);
+        if self.controller.older_unread(&runs) {
+            self.read_older(cx);
+        }
     }
 
     fn reveal(&mut self, cx: &mut Context<Self>) {

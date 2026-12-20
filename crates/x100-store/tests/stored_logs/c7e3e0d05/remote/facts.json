@@ -1,0 +1,297 @@
+{
+  "daemon": {
+    "cool_offs": 0,
+    "credentials": {},
+    "events": 8,
+    "harnesses": {
+      "hns_01MA6YA70XG3ZBE37ZVVPCEDFQ": {
+        "kind": {
+          "custom": {
+            "name": "fake-remote"
+          }
+        },
+        "models": [
+          "fake-one"
+        ],
+        "tiers": [
+          "mid"
+        ]
+      }
+    },
+    "jobs": {},
+    "machines": {
+      "mch_01MA6YA70XQBF05TPHSABQ9SA8": {
+        "cap": 16,
+        "harnesses": 1,
+        "name": "local"
+      },
+      "mch_01MA6YA7HA62PXHZ7GBP8GNVY8": {
+        "cap": 0,
+        "harnesses": 0,
+        "name": "mac"
+      }
+    },
+    "projects": [
+      "prj_01MA6YA79BDGMFKZTRGEERW8KC"
+    ],
+    "settings": {
+      "accounts": [],
+      "build_cleanup_margin": 21474836480,
+      "build_memory_floor": 8589934592,
+      "build_output_cap": 32212254720,
+      "build_slots": 2,
+      "build_slots_dir": null,
+      "compact_at_context": 40,
+      "cool_off": {
+        "nanos": 0,
+        "secs": 600
+      },
+      "decision_threshold": 70,
+      "default_wait_deadline": {
+        "nanos": 0,
+        "secs": 86400
+      },
+      "desktop_notifications": true,
+      "disk_floor": 0,
+      "github": null,
+      "gitlab": false,
+      "homebox": null,
+      "last_turn_limit": {
+        "nanos": 0,
+        "secs": 180
+      },
+      "lead_and_delegators_below": 97,
+      "limit_fallback": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "memory_floor": 0,
+      "minimum_repeat": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "new_work_below": 90,
+      "projects_root": null,
+      "retire_after_age": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "retire_after_tasks": 10,
+      "retire_at_context": 50,
+      "run_without_sandbox": false,
+      "sandbox_programs": [],
+      "stall_timeout": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "start_pack_share": 50,
+      "stuck_connection_after": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "stuck_renudge_after": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "stuck_review_after": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "terminal_connections_per_login": 4,
+      "turns_without_progress": 250,
+      "upgrade_wait": {
+        "nanos": 0,
+        "secs": 1200
+      }
+    }
+  },
+  "projects": {
+    "prj_01MA6YA79BDGMFKZTRGEERW8KC": {
+      "actions": {
+        "act_01MA6YA7WF1042Q6Y94Y77YSFR": {
+          "agent": "agt_01MA6YA7F98FK7AKECM0AT1PJ2",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01MA6YA87YQ13PDF0CX56XCCY7": {
+          "agent": "agt_01MA6YA7F98FK7AKECM0AT1PJ2",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01MA6YA8D77SHPY9VSRG3ZJ4R5": {
+          "agent": "agt_01MA6YA7F98FK7AKECM0AT1PJ2",
+          "error": null,
+          "request": "remote",
+          "state": "CarriedOut"
+        },
+        "act_01MA6YA8PCC58K1G8VGNE7J6RS": {
+          "agent": "agt_01MA6YA7F98FK7AKECM0AT1PJ2",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        }
+      },
+      "agents": {
+        "agt_01MA6YA7F98FK7AKECM0AT1PJ2": {
+          "connections": 2,
+          "cost": 0,
+          "name": "Lead",
+          "open_tasks": 1,
+          "parent": null,
+          "processes": [],
+          "skills": 0,
+          "state": "Waiting(OnWaits)",
+          "waits": 1
+        }
+      },
+      "chat": [
+        "message",
+        "message"
+      ],
+      "code_dir": "/work/test/fernleaf",
+      "connections": {
+        "run_01MA6YA7JA4RM4C2FZHP5KMK4R/1": {
+          "accepted": true,
+          "agent": "agt_01MA6YA7F98FK7AKECM0AT1PJ2",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01MA6YA70XG3ZBE37ZVVPCEDFQ",
+          "launched": true,
+          "model": "fake-one",
+          "purpose": "lead",
+          "session": true,
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        },
+        "run_01MA6YA7JA4RM4C2FZHP5KMK4R/2": {
+          "accepted": true,
+          "agent": "agt_01MA6YA7F98FK7AKECM0AT1PJ2",
+          "cost": 0,
+          "ended": false,
+          "harness": "hns_01MA6YA70XG3ZBE37ZVVPCEDFQ",
+          "launched": true,
+          "model": "fake-one",
+          "purpose": "lead",
+          "session": true,
+          "state": "Running",
+          "turns": 2,
+          "why": "handoff"
+        }
+      },
+      "events": 55,
+      "files": {},
+      "grants": [],
+      "homebox": false,
+      "intent": "",
+      "jobs": {
+        "job_01MA6YA87Z6ZMZX8XVGKJM816F": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01MA6YA89QBCX6GNSS1GFJ1MGE": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01MA6YA8PCBJPCFNC1ZSYXGCY7": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Scheduled"
+        }
+      },
+      "lead": "agt_01MA6YA7F98FK7AKECM0AT1PJ2",
+      "messages": {
+        "msg_01MA6YA7J57N8GDERVRJED0GW5": {
+          "attachments": 0,
+          "body": "SET UP REMOTE WORK",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_lead"
+        },
+        "msg_01MA6YA88FCGK12Y713EQ9P1Q5": {
+          "attachments": 0,
+          "body": "RUN: echo built; echo warned >&2; pwd; echo once >> count; exit 3\nTask: tsk_01MA6YA7WXKETBYQNHCVH9MKBF",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_lead"
+        }
+      },
+      "name": "fernleaf",
+      "preview": null,
+      "reflections": [],
+      "repository": null,
+      "settings": {
+        "allowed": [
+          "hns_01MA6YA70XG3ZBE37ZVVPCEDFQ"
+        ],
+        "ask_me_about": "high_risk_only",
+        "budget": 100000000,
+        "effort": {
+          "max": "high",
+          "min": "low"
+        },
+        "max_delegation_depth": 4,
+        "max_open_children": 32,
+        "reflection": {
+          "after_accepted": true,
+          "every": "off"
+        },
+        "remote_repo": false,
+        "review": {
+          "check": null,
+          "merges": null
+        },
+        "sandbox": {
+          "build_room": null,
+          "env": {},
+          "show": []
+        },
+        "spec_dir": "specs",
+        "specs": true
+      },
+      "signals": {
+        "steered": 1
+      },
+      "skills": [],
+      "tasks": {
+        "tsk_01MA6YA7WXKETBYQNHCVH9MKBF": {
+          "ask": "Build on the Mac.",
+          "assignee": "agt_01MA6YA7F98FK7AKECM0AT1PJ2",
+          "delegator": "builder",
+          "merged": false,
+          "outcome": null,
+          "parent": null,
+          "progress": true,
+          "raised_by": {
+            "agent": "agt_01MA6YA7F98FK7AKECM0AT1PJ2"
+          },
+          "specs": [
+            "specs/request.md#request"
+          ],
+          "state": "InProgress",
+          "summary": null,
+          "thread": 0,
+          "title": "Build on the Mac"
+        }
+      },
+      "terminals": {},
+      "thread_items": {
+        "agt_01MA6YA7F98FK7AKECM0AT1PJ2": {
+          "action": 16,
+          "command": 1,
+          "connection_started": 2,
+          "input": 8,
+          "text": 1,
+          "tool_call": 4,
+          "tool_result": 4,
+          "turn_ended": 3,
+          "turn_started": 4
+        }
+      }
+    }
+  }
+}
