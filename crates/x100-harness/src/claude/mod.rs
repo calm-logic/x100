@@ -334,7 +334,8 @@ impl Harness for ClaudeCode {
             spec.tools.is_some(),
             persist.then_some(session_id),
             spec.lease,
-        );
+        )
+        .with_model_window(context_window(&spec.model.0));
         let launch = Launch {
             support: self.supports(),
             stall: spec.stall,

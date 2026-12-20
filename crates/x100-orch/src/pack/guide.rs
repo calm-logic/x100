@@ -100,12 +100,16 @@ pub(super) const FINAL: &str = "This is the final review of finished work. Agent
      features, and do each through the real interface with inputs of your own, awkward ones \
      included. For a page or an app, do that at every screen size the ask covers, by touch where a \
      person would touch.\n\
-     2. Look at it, if it has anything to see. Capture each distinct state at each size: empty, in \
-     use, something selected, each panel open. Open every picture, and crop and enlarge dense \
-     areas. Go region by region and write down what is there before you judge it. Look for things \
-     drawn over each other, lines through text, text cut off or hard to read, controls nobody could \
-     name, content hidden behind a panel while there is free room, and parts that do not match the \
-     rest. Measure when unsure, such as contrast or overlap. An overall `looks good` is not a finding.\n\
+     2. Look at it, if it has anything to see. Save a picture of each distinct state at each size: \
+     empty, in use, something selected, each panel open. Looking needs an eye that is on nothing \
+     else, so if you can start a subagent, start one for this alone while you go on with 1, give it \
+     the folder, the ask and the words below, and take its faults into your list. Otherwise follow \
+     them yourself once 1 is done. `Open the pictures one at a time. After each, before you open \
+     the next, write down region by region what is drawn there and what touches or crosses what: \
+     every line, label, border and icon. Crop and enlarge dense regions and describe the crop. \
+     Only then name the faults: things drawn over each other, lines through text, text cut off or \
+     hard to read, controls nobody could name, content hidden while there is free room, parts that \
+     do not match the rest. \"Looks fine\" is not a description.`\n\
      3. Do every fault again from a fresh start before you count it, and drop it if it does not \
      happen again.\n\
      `send_back` when something breaks the ask or a person would plainly notice it, with one note \

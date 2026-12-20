@@ -44,6 +44,7 @@ pub(crate) struct ClaudeStream {
     interrupting: bool,
     held_end: Option<ConnectionOutput>,
     context_request: Option<String>,
+    model_window: Option<u64>,
     next_request: u64,
     asked: HashMap<String, Value>,
     error_category: Option<String>,
@@ -76,6 +77,7 @@ impl ClaudeStream {
             interrupting: false,
             held_end: None,
             context_request: None,
+            model_window: None,
             next_request: 0,
             asked: HashMap::new(),
             error_category: None,
@@ -88,6 +90,11 @@ impl ClaudeStream {
             stream_blocks: HashMap::new(),
             streamed_sources: HashMap::new(),
         }
+    }
+
+    pub(crate) fn with_model_window(mut self, window: u64) -> Self {
+        self.model_window = Some(window);
+        self
     }
 
     fn request_id(&mut self, what: &str) -> String {
@@ -133,7 +140,7 @@ impl ClaudeStream {
         if self.context_request.as_deref() == Some(id) {
             self.context_request = None;
             let used = body["totalTokens"].as_u64();
-            let window = body["maxTokens"].as_u64();
+            let window = self.model_window.or_else(|| body["maxTokens"].as_u64());
             if let (true, Some(used), Some(window)) = (ok, used, window) {
                 fx.emit(ConnectionOutput::Context(ContextFill { used, window }));
             }

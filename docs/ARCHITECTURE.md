@@ -1206,12 +1206,13 @@ Room comes from `machines.room`, which the tab asks for every five seconds while
   open in a turn ends the turn once the connection is past the share (below). Within a turn the harness's own
   auto-compaction is the backstop: Claude Code compacts at 75% of its window (`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`),
   **proposed (2026-12-20)** counted as 200k tokens whatever the model has (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`), so at
-  about 150k. A worker does its whole job in one turn and every request sends the history again, so on a model with a
-  1M window the turn-boundary rules above never act and the cost of a long job grows with the square of its length.
-  In the SVG editor benchmark one worker's history reached 452k tokens, and four workers used 85M of the build's
-  108M. Codex compacts at its model's default `model_auto_compact_token_limit`, so one turn that reads a long build's
-  output compacts instead of failing on "Prompt is too long". Seen 2026-12-01: three connections on 200k-token
-  models failed that way in one hour while auto-compaction was off.
+  about 150k. The shares x100 judges a connection by still use the model's own window. A worker does its whole job in
+  one turn and every request sends the history again, so on a model with a 1M window the turn-boundary rules above
+  never act and the cost of a long job grows with the square of its length. In the SVG editor benchmark one worker's
+  history reached 452k tokens, and four workers used 85M of the build's 108M. Codex compacts at its model's default
+  `model_auto_compact_token_limit`, so one turn that reads a long build's output compacts instead of failing on
+  "Prompt is too long". Seen 2026-12-01: three connections on 200k-token models failed that way in one hour while
+  auto-compaction was off.
 - **Context-gated post-task compaction.** After a task's Review run accepts it and x100 merges it, the connection is compacted
   before its next turn when its reported context fill is at or above the daemon setting `compact_at_context`
   (default 40%; setting 0 compacts after every accepted task). It is below `retire_at_context` so a warm connection
@@ -1647,6 +1648,9 @@ Review run, and only for its own task (`tools/catalogue.rs` `Tool::listed`, `too
   repeat each fault before counting it, and send everything back in one note (`pack/guide.rs` `FINAL`). Why: in the
   SVG editor benchmark every part was reviewed and nobody independent used the whole, so faults that any user would
   meet were reported as done.
+  - The looking is a subagent's own job, where the harness has subagents: it gets the saved pictures, opens them one
+    at a time and describes each before it judges. Why: a final reviewer that tested and looked at once opened its
+    pictures four at a time and missed faults that the same model, given only the pictures, named in one minute.
   - The lead hears the verdict as `Reviewed`, on `accept` after the merge. On `send_back` it gets its task again with
     the note, and delegates the repairs. `discard` is refused: only the builder drops its own ask. The reviewer's
     comments do not wake the lead, so it acts on the verdict and not on half of it.
