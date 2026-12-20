@@ -10,6 +10,7 @@ use x100_core::message::Route;
 use x100_core::party::Party;
 use x100_core::run::{LeaseState, RunPurpose};
 use x100_core::task::{TaskState, Verdict};
+use x100_core::thread::ItemBody;
 
 const HEAD: &str = r#"
 [harness]
@@ -89,6 +90,14 @@ when = { start_pack_contains = "NAME: Mender\n", input_contains = "A task for yo
 steps = [
   { write = "seam.txt", content = "seam\n" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The seam is mended." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "NAME: Tech\n", input_contains = "Its reviewer asked: The halves do not meet" }
+repeat = true
+steps = [
+  { call = { delegate = { name = "Mender", task = { new = { title = "Mend the seam", ask = "Mend.", attachments = [] } }, effort = "low" } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "The seam is out.", done = 80 } } } },
 ]
 
 [[turn]]
@@ -245,6 +254,36 @@ fn verdicts_heard(w: &World, to: AgentId, task: TaskId) -> Vec<(RunId, Verdict, 
         .collect()
 }
 
+fn woken_by_a_comment(w: &World, who: AgentId) -> bool {
+    w.log().iter().any(|e| {
+        matches!(&e.event, ProjectEvent::Agent {
+            agent,
+            event: AgentEvent::Delivered { what: InboxItem::Comment { .. }, .. },
+        } if *agent == who)
+    })
+}
+
+fn told(w: &World, reviewer: AgentId, words: &str) -> bool {
+    let thread = w.store.threads.read_agent(reviewer, None, 1_000).unwrap();
+    thread.into_iter().any(
+        |(_, e)| matches!(e.body, ItemBody::ToolResult { output, .. } if output.contains(words)),
+    )
+}
+
+fn small_faults_go_back_once(w: &World, runs: &[&RunRecord]) {
+    for (run, small_faults) in runs.iter().zip([true, false]) {
+        let reviewer = run.run.agent;
+        assert_eq!(
+            told(w, reviewer, "send_back` if any fault happened again"),
+            small_faults
+        );
+        assert_eq!(
+            told(w, reviewer, "The round for small repairs is over"),
+            !small_faults
+        );
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_whole_built_in_parts_is_done_only_after_a_fresh_agent_accepts_it() {
     let (w, task) = world(&[ACCEPT], "Make both halves").await;
@@ -314,19 +353,16 @@ async fn a_whole_sent_back_is_repaired_and_reviewed_again() {
     let again = s.leases_of_run(runs[1].run.id).next().unwrap().lease;
     let pack = w.initial_context(again).unwrap();
     assert!(pack.contains("The work was sent back once and repaired"));
+    small_faults_go_back_once(&w, &runs);
     assert_eq!(
         reports_seen(&s),
         [false, true],
         "the builder never reads the report that was sent back"
     );
-    let lead = w.agent("Lead");
-    let woken_by_a_comment = w.log().iter().any(|e| {
-        matches!(&e.event, ProjectEvent::Agent {
-            agent,
-            event: AgentEvent::Delivered { what: InboxItem::Comment { .. }, .. },
-        } if *agent == lead)
-    });
-    assert!(!woken_by_a_comment, "the lead waits for the verdict");
+    assert!(
+        !woken_by_a_comment(&w, w.agent("Lead")),
+        "the lead waits for the verdict"
+    );
     w.finish().await;
 }
 
@@ -452,5 +488,22 @@ async fn the_reviewer_of_a_whole_handed_on_has_its_parts() {
     for half in ["left.txt", "right.txt"] {
         assert!(checkout.join(half).exists(), "{half} is missing");
     }
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn small_faults_send_a_whole_handed_on_back_only_once() {
+    let (w, task) = world(&[ACCEPT_REPAIRED, SEND_BACK], "Hand on the halves").await;
+    w.until("the second review gives its verdict", |s| {
+        let runs = finals(s, task);
+        runs.len() == 2 && !runs[1].is_open()
+    })
+    .await;
+    let s = w.state();
+    small_faults_go_back_once(&w, &finals(&s, task));
+    assert!(
+        !woken_by_a_comment(&w, w.agent("Tech")),
+        "its author waits for the verdict"
+    );
     w.finish().await;
 }

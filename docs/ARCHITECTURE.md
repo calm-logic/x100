@@ -1654,8 +1654,8 @@ Review run, and only for its own task (`tools/catalogue.rs` `Tool::listed`, `too
     task's thread). Why: a reviewer asked for both at once opened its pictures several at a time and missed faults
     that the same model named when looking was all it was asked to do. Asking it to give the looking to a subagent did
     not help: it opened five pictures, described none and accepted.
-  - On the first review any fault that happened again sends the work back, small ones too. On the second only
-    something that breaks the ask does. Why: a reviewer told to judge what a person would plainly notice repeated
+  - On the first review any fault that happened again sends the work back, small ones too. After a
+    repair only something that breaks the ask does. Why: a reviewer told to judge what a person would plainly notice repeated
     four visible faults, called them small and accepted.
   - The lead hears the verdict as `Reviewed`, on `accept` after the merge. On `send_back` it gets its task again with
     the note, and delegates the repairs. `discard` is refused: only the builder drops its own ask. The reviewer's

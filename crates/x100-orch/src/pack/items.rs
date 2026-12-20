@@ -441,8 +441,9 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                     );
                 } else if state.is_a_whole(*task) {
                     text.push_str(
-                        "\nUse the finished whole before you accept, and check the coverage \
-                         against the ask yourself. Accept it or send it back with `review`.",
+                        "\nThis is the final review of finished work. Do its first half now, as \
+                         you were told when you started: look, then `comment` on the task with \
+                         what you saw. The answer tells you what comes next.",
                     );
                 } else {
                     text.push_str(
@@ -593,14 +594,20 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
             )
         }
         InboxItem::LookAgain { task, note } => {
+            let then = if state.owes_a_look(reader, *task) {
+                "put what you see in one `comment` on the task. Its answer is the second half of \
+                 your review"
+            } else {
+                "give your verdict with `review`"
+            };
             let said = match note.trim() {
                 "" => String::new(),
                 note => format!(" The builder says: {note}"),
             };
             format!(
                 "The builder has fixed what you could not see on the work you review, and asks \
-                 you to look again.{said}\nLook at the work again, then give your verdict with \
-                 `review`. If you still cannot see it, say so again with `cannot_see`.\nTask: \
+                 you to look again.{said}\nLook at the work again, then {then}. \
+                 If you still cannot see it, say so again with `cannot_see`.\nTask: \
                  {task}"
             )
         }

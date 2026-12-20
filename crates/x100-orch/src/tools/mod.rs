@@ -245,7 +245,7 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
         )
         .map(|(id, _, events)| Plan {
             events,
-            reply: second_half(&at, on)
+            reply: second_half(&at, on, *in_reply_to)
                 .map(|next| json!({ "comment": id, "next": next }).to_string()),
             ..Plan::default()
         }),
@@ -630,10 +630,14 @@ fn task(at: &At, op: &TaskOp) -> Result<Plan, Refusal> {
     .map_err(|why| format!("`task` `{}` refused: {why}", op.name()))
 }
 
-fn second_half(at: &At, on: &x100_core::comment::Target) -> Option<String> {
+fn second_half(
+    at: &At,
+    on: &x100_core::comment::Target,
+    in_reply_to: Option<x100_core::id::CommentId>,
+) -> Option<String> {
     let task = at
         .review_task()
-        .filter(|t| *on == x100_core::comment::Target::Task(*t))?;
+        .filter(|t| in_reply_to.is_none() && *on == x100_core::comment::Target::Task(*t))?;
     at.state
         .owes_a_look(at.id(), task)
         .then(|| crate::pack::second_half(at.state, task))

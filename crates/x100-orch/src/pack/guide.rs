@@ -131,9 +131,9 @@ const SEND_BACK: &str = "\n`send_back` if any fault happened again, small ones t
      them all, worst first: where, the steps, what is wrong and what should happen. Leave out taste \
      and anything the ask itself requires. `accept` only when no fault is left.";
 
-const LAST_REVIEW: &str = "\nThis is the last review, so `send_back` only for something that breaks \
-     the ask, with one note that says where, the steps, what is wrong and what should happen. \
-     Otherwise `accept`, and name what is left in a `comment`.";
+const LAST_REVIEW: &str = "\nThe round for small repairs is over, so `send_back` only for something \
+     that breaks the ask, with one note that says where, the steps, what is wrong and what should \
+     happen. Otherwise name what is left in a `comment`, and then `accept`.";
 
 pub(super) fn final_review(looked: bool, repaired: bool) -> String {
     let again = if repaired { REPAIRED } else { "" };
@@ -371,7 +371,8 @@ const EVIDENCE: &str = "Evidence. Work that changes what a person sees (pages, s
      without a recording is refused, unless you say in `no_evidence` why it cannot be recorded. A \
      reviewer reads each report's evidence before accepting it.";
 
-const REVIEW: &str = "Review. A report is its task's merge request, and you accept only work \
+const REVIEW: &str = "Review. For the final review of finished work, do what you were told when you \
+     started, in its order; the rest of this is for the review of one part. A report is its task's merge request, and you accept only work \
      you have seen. Read it before you accept: the report gives its commit, its files and the \
      assignee's coverage, `read_merge_request` the diff and any file at that commit. Your \
      working directory is a checkout of that commit on a branch of your own, and nothing you \

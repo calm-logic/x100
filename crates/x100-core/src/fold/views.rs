@@ -239,10 +239,9 @@ impl ProjectState {
     pub fn owes_a_look(&self, reviewer: AgentId, task: TaskId) -> bool {
         self.is_a_finished_whole(task)
             && !self.tasks.get(&task).is_some_and(|t| {
-                t.thread
-                    .iter()
-                    .filter_map(|e| e.comment())
-                    .any(|c| c.by == crate::party::Party::Agent(reviewer))
+                t.thread.iter().filter_map(|e| e.comment()).any(|c| {
+                    c.by == crate::party::Party::Agent(reviewer) && c.in_reply_to.is_none()
+                })
             })
     }
 

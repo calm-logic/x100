@@ -626,18 +626,14 @@ fn reviews(state: &ProjectState, agent: AgentId) -> String {
     let looked = !state.owes_a_look(agent, t.task.id);
     format!(
         "{opening}\n\n{}{}\n",
-        guide::final_review(looked, repaired(state, t)),
+        guide::final_review(looked, t.last_note.is_some()),
         builders_words(state, t)
     )
 }
 
 pub(crate) fn second_half(state: &ProjectState, task: TaskId) -> Option<String> {
     let t = state.task(task)?;
-    Some(guide::use_it(repaired(state, t)))
-}
-
-fn repaired(state: &ProjectState, t: &x100_core::fold::TaskRecord) -> bool {
-    state.is_the_builders(t.task.id) && t.last_note.is_some()
+    Some(guide::use_it(t.last_note.is_some()))
 }
 
 fn builders_words(state: &ProjectState, t: &x100_core::fold::TaskRecord) -> String {
