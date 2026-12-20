@@ -227,6 +227,25 @@ impl ProjectState {
             && self.parts_done(task) >= PARTS_OF_A_WHOLE
     }
 
+    pub fn is_a_finished_whole(&self, task: TaskId) -> bool {
+        self.is_a_whole(task)
+            && self
+                .tasks
+                .get(&task)
+                .and_then(|t| t.state.report())
+                .is_some_and(|r| r.outcome == crate::task::Outcome::Completed)
+    }
+
+    pub fn owes_a_look(&self, reviewer: AgentId, task: TaskId) -> bool {
+        self.is_a_finished_whole(task)
+            && !self.tasks.get(&task).is_some_and(|t| {
+                t.thread
+                    .iter()
+                    .filter_map(|e| e.comment())
+                    .any(|c| c.by == crate::party::Party::Agent(reviewer))
+            })
+    }
+
     fn parts_done(&self, task: TaskId) -> usize {
         self.subtasks(task)
             .filter(|t| matches!(t.state, TaskState::Done(..)))

@@ -319,6 +319,13 @@ pub(super) fn review(at: &At, task: TaskId, verdict: &Verdict) -> Result<Plan, R
         },
         other => return Ok(settled(task, other)),
     };
+    if at.state.owes_a_look(me, task) {
+        return Err(format!(
+            "look at the work first: open its pictures one at a time and put what you see in each \
+             in one `comment` on task {task}. The answer to that comment is the second half of \
+             your review, and the verdict comes after it"
+        ));
+    }
     let mut events = vec![task_event(
         Actor::Agent(me),
         task,

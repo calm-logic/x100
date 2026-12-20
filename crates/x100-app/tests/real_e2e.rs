@@ -213,7 +213,12 @@ impl Models {
         ] {
             provider.reply_for("NAME: Tech\n", reply);
         }
-        for _ in ["UI", "API", "Tech", "the whole"] {
+        for reviewed in ["UI", "API", "Tech", "the whole"] {
+            if reviewed == "the whole" {
+                let saw = "The list and its form, with nothing over anything else.";
+                let look = json!({ "on": "{{last:Report on: }}", "text": saw });
+                provider.reply_for("PURPOSE: review\n", tool("comment", look));
+            }
             provider.reply_for("PURPOSE: review\n", accept());
             provider.reply_for("PURPOSE: review\n", Reply::Text("Accepted.".into()));
         }

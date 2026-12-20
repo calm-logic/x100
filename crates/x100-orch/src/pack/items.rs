@@ -604,6 +604,17 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                  {task}"
             )
         }
+        InboxItem::Nudge { task, turns }
+            if state.review_run_of(reader).is_some() && state.owes_a_look(reader, *task) =>
+        {
+            format!(
+                "You have stopped {} before the first half of your review was in. Open the pictures of \
+             the work one at a time and put what you see in each in one `comment` on your task. Its \
+             answer is the second half. If you keep stopping without a verdict, x100 closes this \
+             review and gives it to a fresh run.\nTask: {task}",
+                times(*turns)
+            )
+        }
         InboxItem::Nudge { task, turns } if state.review_run_of(reader).is_some() => format!(
             "You have stopped {} with no verdict on the report you review. Read what you need, \
              then `review` it: accept it, send it back with a note, or discard it with a reason. If \

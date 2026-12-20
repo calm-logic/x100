@@ -116,7 +116,15 @@ pub struct When {
 
 pub const REVIEW_PURPOSE: &str = "PURPOSE: review\n";
 
-pub const REVIEW_TURN: &str = r#"
+pub const REVIEW_TURNS: &str = r#"
+[[turn]]
+when = { start_pack_contains = "PURPOSE: review\n", input_contains = "Report on: ", initial_context_contains = "This is the final review of finished work" }
+repeat = true
+steps = [
+  { call = { comment = { on = "{{input:Report on}}", text = "One picture, with nothing over anything else." } } },
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+]
+
 [[turn]]
 when = { start_pack_contains = "PURPOSE: review\n", input_contains = "Report on: " }
 repeat = true
@@ -129,11 +137,10 @@ struct Turns {
     turn: Vec<TurnScript>,
 }
 
-fn review_turn() -> TurnScript {
-    let mut turns = toml::from_str::<Turns>(REVIEW_TURN)
-        .expect("the shared review turn parses")
-        .turn;
-    turns.remove(0)
+fn review_turns() -> Vec<TurnScript> {
+    toml::from_str::<Turns>(REVIEW_TURNS)
+        .expect("the shared review turns parse")
+        .turn
 }
 
 impl When {
@@ -474,7 +481,7 @@ impl Script {
         let mut script: Script = toml::from_str(text)?;
         script.validate()?;
         if !script.turns.iter().any(|t| t.when.reviews()) {
-            script.turns.insert(0, review_turn());
+            script.turns.splice(0..0, review_turns());
         }
         Ok(script)
     }
@@ -699,8 +706,12 @@ mod tests {
                 .collect()
         };
         let plain = Script::parse(&format!("{MINIMAL}\n{rest}")).unwrap();
-        assert_eq!(shared(&plain), [0], "first, before every other turn");
-        assert!(plain.turns[0].repeat && plain.turns[0].steps[0].reviews());
+        assert_eq!(shared(&plain), [0, 1], "first, before every other turn");
+        assert!(
+            plain.turns[..2]
+                .iter()
+                .all(|t| t.repeat && t.steps.iter().any(Step::reviews))
+        );
         let own = "[[turn]]\nwhen = { start_pack_contains = \"PURPOSE: review\\n\", input_contains = \"Report on: X\" }\n\
                    steps = [{ text = \"send it back\" }]\n";
         let explicit = Script::parse(&format!("{MINIMAL}\n{rest}{own}")).unwrap();
@@ -711,8 +722,8 @@ mod tests {
         let bare = Script::parse(MINIMAL).unwrap();
         assert_eq!(
             bare.turns.len(),
-            1,
-            "a script with no turns gets the review turn"
+            2,
+            "a script with no turns gets the review turns"
         );
     }
 

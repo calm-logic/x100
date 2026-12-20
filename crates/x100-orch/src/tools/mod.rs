@@ -243,8 +243,10 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             ctx.suppress_comment_wake,
             None,
         )
-        .map(|(_, _, events)| Plan {
+        .map(|(id, _, events)| Plan {
             events,
+            reply: second_half(&at, on)
+                .map(|next| json!({ "comment": id, "next": next }).to_string()),
             ..Plan::default()
         }),
         ToolCall::Message {
@@ -626,6 +628,16 @@ fn task(at: &At, op: &TaskOp) -> Result<Plan, Refusal> {
         TaskOp::Size { task, size, why } => work::set_size(at, *task, *size, why),
     }
     .map_err(|why| format!("`task` `{}` refused: {why}", op.name()))
+}
+
+fn second_half(at: &At, on: &x100_core::comment::Target) -> Option<String> {
+    let task = at
+        .review_task()
+        .filter(|t| *on == x100_core::comment::Target::Task(*t))?;
+    at.state
+        .owes_a_look(at.id(), task)
+        .then(|| crate::pack::second_half(at.state, task))
+        .flatten()
 }
 
 pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {

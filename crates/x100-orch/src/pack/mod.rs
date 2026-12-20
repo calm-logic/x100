@@ -620,23 +620,24 @@ fn reviews(state: &ProjectState, agent: AgentId) -> String {
          neither, and your verdict is final.{after}",
         t.task.id, t.task.title
     );
-    let finished = t
-        .state
-        .report()
-        .is_some_and(|r| r.outcome == x100_core::task::Outcome::Completed);
-    if !finished || !state.is_a_whole(t.task.id) {
+    if !state.is_a_finished_whole(t.task.id) {
         return opening;
     }
-    let again = if state.is_the_builders(t.task.id) && t.last_note.is_some() {
-        guide::FINAL_AGAIN
-    } else {
-        ""
-    };
+    let looked = !state.owes_a_look(agent, t.task.id);
     format!(
-        "{opening}\n\n{}{again}{}\n",
-        guide::FINAL,
+        "{opening}\n\n{}{}\n",
+        guide::final_review(looked, repaired(state, t)),
         builders_words(state, t)
     )
+}
+
+pub(crate) fn second_half(state: &ProjectState, task: TaskId) -> Option<String> {
+    let t = state.task(task)?;
+    Some(guide::use_it(repaired(state, t)))
+}
+
+fn repaired(state: &ProjectState, t: &x100_core::fold::TaskRecord) -> bool {
+    state.is_the_builders(t.task.id) && t.last_note.is_some()
 }
 
 fn builders_words(state: &ProjectState, t: &x100_core::fold::TaskRecord) -> String {

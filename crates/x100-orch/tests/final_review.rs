@@ -135,7 +135,17 @@ type Final = (&'static str, &'static str);
 
 const ACCEPT: Final = (
     "",
-    r#"steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]"#,
+    r#"steps = [
+  { call = { comment = { on = "{{input:Report on}}", text = "One picture, with nothing over anything else." } } },
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+]"#,
+);
+const LOOK_WHEN_TOLD: Final = (
+    r#", input_contains = "before the first half of your review was in""#,
+    r#"steps = [
+  { call = { comment = { on = "{{input:Task}}", text = "One picture, with nothing over anything else." } } },
+  { call = { review = { task = "{{input:Task}}", verdict = "accept" } } },
+]"#,
 );
 const ACCEPT_REPAIRED: Final = (
     r#", input_contains = "The last reviewer asked: The halves do not meet.""#,
@@ -273,6 +283,22 @@ async fn a_whole_built_in_parts_is_done_only_after_a_fresh_agent_accepts_it() {
         told,
         "the lead answers the verdict with words for the builder"
     );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_final_reviewer_that_stops_before_it_looks_is_told_to_look() {
+    let (w, task) = world(&[LOOK_WHEN_TOLD, SILENT], "Make both halves").await;
+    let s = done(&w, task).await;
+    let runs = finals(&s, task);
+    assert_eq!(runs.len(), 1, "the same reviewer looks and then accepts");
+    let reviewer = Party::Agent(runs[0].run.agent);
+    let thread = &s.task(task).unwrap().thread;
+    let looks = thread
+        .iter()
+        .filter_map(|e| e.comment())
+        .filter(|c| c.by == reviewer);
+    assert_eq!(looks.count(), 1);
     w.finish().await;
 }
 

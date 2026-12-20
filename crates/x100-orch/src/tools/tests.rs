@@ -1572,9 +1572,30 @@ fn lead_can_resume_or_report_a_failed_builder_task_from_in_review() {
         task: epic,
         verdict: Verdict::Accept,
     };
+    let refused = reviewing.refused(reviewer, &accept);
+    assert!(refused.contains("look at the work first"), "{refused}");
+    let look = ToolCall::Comment {
+        contains_evidence: false,
+        on: x100_core::comment::Target::Task(epic),
+        text: "One picture, with nothing over anything else.".into(),
+        attachments: vec![],
+        in_reply_to: None,
+        mentions: vec![],
+    };
+    let reply = |s: &Scene| s.call(reviewer, &look).expect("it comments").reply;
+    let answer = reply(&reviewing).expect("the answer to the look");
+    assert!(
+        answer.contains("Now use it.") && answer.contains("Give your verdict with `review`"),
+        "{answer}"
+    );
+    let reviewing = Scene {
+        lease: reviewing.lease,
+        ..reviewing.on(reviewing.folds(reviewer, &look))
+    };
+    assert_eq!(reply(&reviewing), None, "the second half is given once");
     let plan = reviewing.call(reviewer, &accept).expect("it accepts");
     assert_eq!(plan.merge.as_ref().map(|m| m.builders), Some(true));
-    let after = whole.reviews(epic, Verdict::Accept);
+    let after = reviewing.folds(reviewer, &accept);
     assert!(matches!(
         &after.task(epic).unwrap().state,
         TaskState::Done(_, r) if r.outcome == Outcome::Completed

@@ -1644,13 +1644,19 @@ Review run, and only for its own task (`tools/catalogue.rs` `Tool::listed`, `too
 - **The final review.** **proposed (2026-12-20)** When the work below the builder's task was done in two or more
   parts, at any depth, the lead's completed report on it opens a Review run for the whole
   (`ProjectState::wants_final_review`), and the task stays In review until its verdict. The run's start pack says it
-  is the final review, quotes what the builder wrote, and asks it to use the product, look at every state of it,
-  repeat each fault before counting it, and send everything back in one note (`pack/guide.rs` `FINAL`). Why: in the
+  is the final review and quotes what the builder wrote. Everything worth fixing goes back in one note. Why: in the
   SVG editor benchmark every part was reviewed and nobody independent used the whole, so faults that any user would
   meet were reported as done.
-  - The looking is a subagent's own job, where the harness has subagents: it gets the saved pictures, opens them one
-    at a time and describes each before it judges. Why: a final reviewer that tested and looked at once opened its
-    pictures four at a time and missed faults that the same model, given only the pictures, named in one minute.
+  - The review has two halves, and x100 gives them one at a time (`pack/guide.rs` `final_review`). The start pack
+    asks only for looking: open the pictures of each state one at a time, and put what is in each in one `comment` on
+    the task. The answer to that comment asks the reviewer to use the product, repeat each fault before counting it,
+    and give its verdict. `review` is refused until the comment is in (`ProjectState::owes_a_look`, read from the
+    task's thread). Why: a reviewer asked for both at once opened its pictures several at a time and missed faults
+    that the same model named when looking was all it was asked to do. Asking it to give the looking to a subagent did
+    not help: it opened five pictures, described none and accepted.
+  - On the first review any fault that happened again sends the work back, small ones too. On the second only
+    something that breaks the ask does. Why: a reviewer told to judge what a person would plainly notice repeated
+    four visible faults, called them small and accepted.
   - The lead hears the verdict as `Reviewed`, on `accept` after the merge. On `send_back` it gets its task again with
     the note, and delegates the repairs. `discard` is refused: only the builder drops its own ask. The reviewer's
     comments do not wake the lead, so it acts on the verdict and not on half of it.

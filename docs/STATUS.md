@@ -13,8 +13,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   keep their own limits, and macOS.
 - **A final review of work built in parts (2026-12-20).** When the work below the builder's task was done in two or
   more parts, at any depth, the lead's completed report opens a Review run for the whole before the task is done
-  (`ProjectState::wants_final_review`, `x100-orch` `tools/work.rs`). It uses the finished product, looks at each state
-  of it, repeats each fault before counting it, and accepts it or sends every fault back in one note. The lead
+  (`ProjectState::wants_final_review`, `x100-orch` `tools/work.rs`). The reviewer first looks at pictures of each state
+  and comments on what is in each. Only then does x100 ask it to use the product, repeat each fault and give its
+  verdict, and a verdict before the comment is refused. It accepts the work or sends every fault back in one note. The lead
   delegates the repairs and reports again. Two reports at most get a final review. A silent reviewer is replaced once,
   and then the builder decides on the "cannot see" card. The builder's chat and the tools that read it show the lead's
   report only once the task is done. The reviewer works on the reported commit with main merged in. Every second-round

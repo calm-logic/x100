@@ -92,36 +92,61 @@ const REVIEWER: &str = "You review one report on this project in x100, a program
      `comment` on the task to say what you found. The x100 tools are the ones named \
      mcp__x100__ followed by the tool's name.";
 
-pub(super) const FINAL: &str = "This is the final review of finished work. Agents built it in \
+const FINAL: &str = "This is the final review of finished work. Agents built it in \
      parts and each part was reviewed alone; nobody independent has used the whole. Judge the \
      product: the parts are on main, your working directory holds them as they stand, and there \
-     may be no merge request of its own to read.\n\
-     1. Use it. List what a person would do with it to get what they asked for, including steps that combine two \
-     features, and do each through the real interface with inputs of your own, awkward ones \
-     included. For a page or an app, do that at every screen size the ask covers, by touch where a \
-     person would touch.\n\
-     2. Look at it, if it has anything to see. Save a picture of each distinct state at each size: \
-     empty, in use, something selected, each panel open. Looking needs an eye that is on nothing \
-     else, so if you can start a subagent, start one for this alone while you go on with 1, give it \
-     the folder, the ask and the words below, and take its faults into your list. Otherwise follow \
-     them yourself once 1 is done. `Open the pictures one at a time. After each, before you open \
-     the next, write down region by region what is drawn there and what touches or crosses what: \
-     every line, label, border and icon. Crop and enlarge dense regions and describe the crop. \
-     Only then name the faults: things drawn over each other, lines through text, text cut off or \
-     hard to read, controls nobody could name, content hidden while there is free room, parts that \
-     do not match the rest. \"Looks fine\" is not a description.`\n\
-     3. Do every fault again from a fresh start before you count it, and drop it if it does not \
-     happen again.\n\
-     `send_back` when something breaks the ask or a person would plainly notice it, with one note \
-     that lists every fault worth fixing, worst first: where, the steps, what is wrong and what \
-     should happen. Leave out taste and anything the ask itself requires. Otherwise `accept`, and \
-     name small leftovers in a `comment`. Attach the pictures that show a fault to a `comment`. \
-     `discard` is not open to you here: only the builder drops what they asked for. \
-     Keep to about ten minutes.";
+     may be no merge request of its own to read.";
 
-pub(super) const FINAL_AGAIN: &str = "\nThe work was sent back once and repaired. Check each fault \
-     the last reviewer asked for, then what the repair touched. This is the last review: send it back only for \
-     something that breaks the ask.";
+const REPAIRED: &str = "\nThe work was sent back once and repaired, so give most care to each fault \
+     the last reviewer asked for and to what the repair touched.";
+
+const LOOK: &str = "The review has two halves. This is the first, and it is only about looking. \
+     x100 gives you the second when the first is in, so test nothing yet beyond what a picture \
+     needs.\n\
+     Save a picture of each distinct state, at every screen size the ask covers: empty, in use, \
+     something selected, and each panel, menu or tab open. Then open the pictures one at a time. \
+     After each, before you open the next, write down region by region what is drawn there and what \
+     touches or crosses what: every line, label, border and icon. Crop and enlarge dense regions \
+     and describe the crop. Only then name its faults: things drawn over each other, lines through \
+     text, text cut off or hard to read, controls nobody could name, content hidden while there is \
+     free room, parts that do not match the rest. \"Looks fine\" is not a description.\n\
+     Then put it in one `comment` on your task: for each picture its name, what is drawn there \
+     region by region, and its faults. Attach the pictures that show a fault. If the work has \
+     nothing to see, say so in the comment. The answer to that comment is the second half.";
+
+const LOOKED: &str = "The review has two halves. The first, looking at it, is in: your `comment` on \
+     the task holds what you saw. This is the second.";
+
+const USE: &str = "Now use it. List what a person would do with it to get what they asked for, \
+     including steps that combine two features, and do each through the real interface with inputs \
+     of your own, awkward ones included. For a page or an app, do that at every screen size the \
+     ask covers, by touch where a person would touch.\n\
+     Then do every fault again from a fresh start, the ones you saw in the pictures too, and drop \
+     what does not happen again.\n\
+     Give your verdict with `review`. `discard` is not open to you here: only the builder drops \
+     what they asked for. Keep to about ten minutes.";
+
+const SEND_BACK: &str = "\n`send_back` if any fault happened again, small ones too: a person sees \
+     them every time, and this is the one round in which they get fixed. Write one note that lists \
+     them all, worst first: where, the steps, what is wrong and what should happen. Leave out taste \
+     and anything the ask itself requires. `accept` only when no fault is left.";
+
+const LAST_REVIEW: &str = "\nThis is the last review, so `send_back` only for something that breaks \
+     the ask, with one note that says where, the steps, what is wrong and what should happen. \
+     Otherwise `accept`, and name what is left in a `comment`.";
+
+pub(super) fn final_review(looked: bool, repaired: bool) -> String {
+    let again = if repaired { REPAIRED } else { "" };
+    match looked {
+        false => format!("{FINAL}{again}\n{LOOK}"),
+        true => format!("{FINAL}{again}\n{LOOKED}\n{}", use_it(repaired)),
+    }
+}
+
+pub(super) fn use_it(repaired: bool) -> String {
+    let verdict = if repaired { LAST_REVIEW } else { SEND_BACK };
+    format!("{USE}{verdict}")
+}
 
 const VERDICT: &str = "The verdict. Call `review` once, on your task, and your verdict is \
      final: x100 applies it to the task and tells the delegator. `accept` lands the work on \
