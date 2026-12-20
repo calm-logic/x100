@@ -45,7 +45,7 @@ fn answer(screen: &mut Screen, field: Field, text: &str) {
 fn every_daemon_setting_is_shown_set_refused_and_reset_on_its_own_page() {
     let run = Run::start();
     let client = run.client.clone();
-    let defaults = DaemonSettings::default();
+    let defaults = DaemonSettings::new_daemon();
     let mut screen = run.tui_sized(Remember::none(), 160, 200);
     assert!(screen.text().contains("Sources"));
     screen.ctrl('g');

@@ -662,15 +662,15 @@ mod tests {
     #[test]
     fn the_disk_is_short_under_the_floor_and_its_margin() {
         let settings = DaemonSettings::default();
-        assert_eq!(settings.disk_floor, ByteCount::gib(25));
+        assert_eq!(settings.disk_floor, ByteCount::gib(50));
         assert_eq!(settings.build_cleanup_margin, ByteCount::gib(20));
         assert_eq!(settings.build_output_cap, ByteCount::gib(30));
         assert!(short_of_disk(&settings, ByteCount::gib(39)));
         assert!(short_of_disk(
             &settings,
-            ByteCount(ByteCount::gib(45).0 - 1)
+            ByteCount(ByteCount::gib(70).0 - 1)
         ));
-        assert!(!short_of_disk(&settings, ByteCount::gib(45)));
+        assert!(!short_of_disk(&settings, ByteCount::gib(70)));
         assert!(!short_of_disk(&settings, ByteCount::gib(275)));
     }
 
