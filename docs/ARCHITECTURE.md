@@ -1834,7 +1834,11 @@ progress: the turn has not ended. Claude Code's `Stop` hook lists that work in `
 or a monitor that ends is `running`, the connection does not end the turn: it waits for Claude Code to start a turn
 of its own when the work ends or a monitor speaks or times out, and ends the daemon's turn at the first `Stop` with
 none running. A monitor ends when its own call's response said `persistent: false`, matched by its `taskId`. A
-persistent monitor, or one the session's calls did not start, runs until the session ends, so it holds no turn. Meanwhile the idle
+persistent monitor, or one the session's calls did not start, runs until the session ends, so it holds no turn. A
+command that never ends, such as a web server, looks the same in that list as a build. So the first `Stop` that lists
+such work is answered with `decision: block` and a reason that names each command: the agent stops what never ends by
+itself and ends its turn again. Only the `Stop` after that answer (`stop_hook_active`) waits (2026-12-20; before, a
+worker and its finished work sat for 78 minutes behind two `python3 -m http.server` processes). Meanwhile the idle
 state on the terminal ends nothing, an interrupt ends the turn at once, and the connection stalls only after the
 time a running tool has (`StallPolicy::while_tool_runs`). Why: on T-001 a worker ran its crate's tests in the
 background and ended its turn to wait for them, and each such end was counted as stopping, twice within two
@@ -1842,6 +1846,8 @@ minutes, so the task was reported failed while the tests still compiled. Codex h
 starts a turn only on `turn/start` and reports no background work at `turn/completed` (0.177.4's schema). Tested by
 `x100-harness`'s `claude_in_a_terminal_waiting_on_a_background_command_ends_the_turn_after_it` (the installed Claude
 Code against the fake provider), `claude_in_a_terminal_waiting_on_a_monitor_ends_the_turn_after_its_timeout`,
+`claude_in_a_terminal_asked_about_a_server_it_left_running_stops_it_and_ends_the_turn`,
+`a_stop_with_a_command_still_running_asks_once_and_then_waits_for_it`,
 `a_stop_with_work_running_in_the_background_waits_for_the_stop_after_it`,
 `a_stop_with_only_a_monitor_that_runs_until_the_session_ends_ends_the_turn` and
 `a_turn_waiting_on_work_in_the_background_has_the_time_a_running_tool_has`.

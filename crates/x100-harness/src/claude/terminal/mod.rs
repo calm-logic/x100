@@ -524,7 +524,7 @@ mod tests {
             for key in super::CODE_MODE_CONSENT {
                 assert_eq!(
                     state.get(*key),
-                    on.then(|| &serde_json::Value::Bool(true)),
+                    on.then_some(&serde_json::Value::Bool(true)),
                     "{key}"
                 );
             }

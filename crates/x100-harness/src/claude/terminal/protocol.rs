@@ -33,6 +33,7 @@ const ROWS_EVERY: Duration = Duration::from_millis(50);
 const ROWS_TRIES: u32 = 100;
 const CHILD_EVERY: Duration = Duration::from_millis(250);
 const ENTER_AFTER_COMMAND: Duration = Duration::from_millis(500);
+const COMMAND_SHOWN: usize = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -290,7 +291,7 @@ impl ClaudeTerminal {
         }
     }
 
-    fn runs_in_background(&self, stop: &Value) -> bool {
+    fn running_in_background<'a>(&self, stop: &'a Value) -> Vec<&'a Value> {
         let ends = |t: &Value| match t["type"].as_str() {
             Some("shell") => true,
             Some("monitor") => t["id"]
@@ -299,9 +300,26 @@ impl ClaudeTerminal {
             _ => false,
         };
         let waited_on = |t: &Value| t["status"] == "running" && ends(t);
-        stop["background_tasks"]
-            .as_array()
-            .is_some_and(|tasks| tasks.iter().any(waited_on))
+        let tasks = stop["background_tasks"].as_array();
+        tasks
+            .into_iter()
+            .flatten()
+            .filter(|t| waited_on(t))
+            .collect()
+    }
+
+    fn asks_to_stop_servers(
+        &self,
+        stop: &Value,
+        running: &[&Value],
+        reply: Option<oneshot::Sender<Value>>,
+    ) -> bool {
+        let asked_already = stop["stop_hook_active"] == true;
+        if running.is_empty() || asked_already || self.interrupting {
+            return false;
+        }
+        let question = json!({ "decision": "block", "reason": still_running(running) });
+        reply.is_some_and(|reply| reply.send(question).is_ok())
     }
 
     fn end_unless_in_background(&mut self, fx: &mut Effects) {
@@ -395,6 +413,32 @@ fn shown_input(tool: &str, input: &Value) -> Value {
     }
     if let Some(code) = input["code"].as_str() {
         shown["code"] = Value::String(bound_output(code.to_owned()));
+    }
+    shown
+}
+
+fn still_running(tasks: &[&Value]) -> String {
+    let listed: Vec<_> = tasks
+        .iter()
+        .map(|t| {
+            let id = t["id"].as_str().unwrap_or_default();
+            let command = t["command"].as_str().unwrap_or_default();
+            format!("- {id}: {}", clipped(command))
+        })
+        .collect();
+    format!(
+        "Still running in the background:\n{}\nYour turn stays open until these end. Stop each one \
+         that never ends by itself, such as a web server or a file watcher, and each one you no \
+         longer need. If you are waiting for the rest to finish, end your turn again: you are \
+         woken when they end. Do not repeat what you said already.",
+        listed.join("\n")
+    )
+}
+
+fn clipped(command: &str) -> String {
+    let mut shown: String = command.chars().take(COMMAND_SHOWN).collect();
+    if shown.len() < command.len() {
+        shown.push('…');
     }
     shown
 }
@@ -528,13 +572,20 @@ impl Protocol for ClaudeTerminal {
                 self.held.then(request, fx);
             }
             "Stop" if self.phase == Some(Phase::Turn) => {
-                self.background = self.runs_in_background(body);
-                let want = body["last_assistant_message"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .trim()
-                    .to_owned();
-                self.end_when_written(want, 0, fx);
+                let running = self.running_in_background(body);
+                if self.asks_to_stop_servers(body, &running, call.reply) {
+                    self.background = false;
+                    self.waiting = None;
+                    self.read_text(fx);
+                } else {
+                    self.background = !running.is_empty();
+                    let want = body["last_assistant_message"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .trim()
+                        .to_owned();
+                    self.end_when_written(want, 0, fx);
+                }
             }
             "StopFailure" if self.phase.is_some() => {
                 let detail = body["last_assistant_message"]
@@ -888,6 +939,72 @@ mod tests {
                 "{kind}"
             );
         }
+    }
+
+    fn stop_answered(
+        claude: &mut ClaudeTerminal,
+        background: Value,
+        asked_already: bool,
+    ) -> (Option<Value>, Vec<ConnectionOutput>) {
+        let (reply, mut answer) = oneshot::channel();
+        let mut fx = Effects::default();
+        let call = HookCall {
+            event: "Stop".into(),
+            body: json!({
+                "last_assistant_message": "",
+                "stop_hook_active": asked_already,
+                "background_tasks": background,
+            }),
+            reply: Some(reply),
+        };
+        claude.hook(call, &mut fx);
+        (answer.try_recv().ok(), fx.emit)
+    }
+
+    #[test]
+    fn a_stop_with_a_command_still_running_asks_once_and_then_waits_for_it() {
+        let (mut claude, _dir) = mid_turn("");
+        let (answer, out) = stop_answered(&mut claude, running("shell"), false);
+        let answer = answer.expect("the agent was not asked");
+        assert_eq!(answer["decision"], "block");
+        let reason = answer["reason"].as_str().unwrap();
+        assert!(reason.contains("- b2: cargo test"), "{reason}");
+        assert!(!reason.contains("b1"), "{reason}");
+        assert!(!ends(&out), "{out:?}");
+        assert!(!claude.waits_in_background());
+
+        let (answer, out) = stop_answered(&mut claude, running("shell"), true);
+        assert_eq!(answer, None);
+        assert!(!ends(&out), "{out:?}");
+        assert!(claude.waits_in_background());
+    }
+
+    #[test]
+    fn a_stop_after_the_agent_stopped_its_server_ends_the_turn() {
+        let (mut claude, _dir) = mid_turn("");
+        assert!(
+            stop_answered(&mut claude, running("shell"), false)
+                .0
+                .is_some()
+        );
+        let (answer, out) = stop_answered(&mut claude, json!([]), true);
+        assert_eq!(answer, None);
+        assert_eq!(
+            out.last(),
+            Some(&ConnectionOutput::TurnEnded(TurnEnd::Completed))
+        );
+    }
+
+    #[test]
+    fn a_stop_with_nothing_to_wait_for_or_an_interrupt_asks_nothing() {
+        let (mut claude, _dir) = mid_turn("");
+        let (answer, out) = stop_answered(&mut claude, json!([]), false);
+        assert_eq!(answer, None);
+        assert!(ends(&out), "{out:?}");
+
+        let (mut claude, _dir) = mid_turn("");
+        claude.interrupting = true;
+        assert_eq!(stop_answered(&mut claude, running("shell"), false).0, None);
     }
 
     #[test]

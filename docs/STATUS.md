@@ -76,7 +76,8 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Waiting on background work, and the daemon's own commits (2026-12-17).** A Claude Code turn that ends while a
   Bash call with `run_in_background` or a `Monitor` with a timeout still runs is not counted as a turn without
   progress: the connection keeps the turn until Claude Code's `Stop` hook lists none of them running in
-  `background_tasks`. A persistent monitor holds no turn. When the
+  `background_tasks`. A persistent monitor holds no turn. Since 2026-12-20 the agent is first asked, once per stop, to
+  stop what never ends by itself, such as a web server. When the
   daemon reports a task failed for its agent, it commits the agent's work to the task's branch before the review
   opens, and a failed report its review accepts lands under the task's title without the failure as its body.
   The daemon's commits leave out Claude Code's runtime files, such as `.claude/scheduled_tasks.lock`. No
