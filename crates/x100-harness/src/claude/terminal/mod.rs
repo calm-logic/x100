@@ -181,6 +181,10 @@ impl ClaudeTerminal {
                 "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
                 crate::AUTOCOMPACT_PCT.to_string(),
             ),
+            (
+                "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
+                crate::AUTOCOMPACT_WINDOW.to_string(),
+            ),
             ("MCP_TOOL_TIMEOUT", crate::MCP_TOOL_TIMEOUT_MS.to_string()),
             ("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1".into()),
             ("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1".into()),

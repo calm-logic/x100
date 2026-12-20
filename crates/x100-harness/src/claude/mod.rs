@@ -176,6 +176,10 @@ impl ClaudeCode {
                 "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
                 crate::AUTOCOMPACT_PCT.to_string(),
             ),
+            (
+                "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
+                crate::AUTOCOMPACT_WINDOW.to_string(),
+            ),
             ("MCP_TOOL_TIMEOUT", crate::MCP_TOOL_TIMEOUT_MS.to_string()),
             (
                 "CLAUDE_CODE_MAX_RETRIES",
@@ -375,6 +379,10 @@ mod tests {
             assert_eq!(
                 get("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE").as_deref(),
                 Some("75")
+            );
+            assert_eq!(
+                get("CLAUDE_CODE_AUTO_COMPACT_WINDOW").as_deref(),
+                Some("200000")
             );
             assert_eq!(get("DISABLE_AUTO_COMPACT"), None);
         }

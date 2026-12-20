@@ -5,6 +5,12 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Claude connections compact within a long turn (2026-12-20).** `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is 200,000 for both
+  Claude harnesses (`x100-harness` `AUTOCOMPACT_WINDOW`), so a turn compacts near 150k tokens on models with a larger
+  window too. Checked by `claude_in_a_terminal_compacts_within_a_long_turn`, which runs the installed Claude Code
+  against the fake provider and fails without the setting. Estimated from the logs of five benchmark builds, not
+  measured: 18% to 47% fewer tokens. Not checked: what a worker forgets when it compacts, Codex and Antigravity, which
+  keep their own limits, and macOS.
 - **A final review of work built in parts (2026-12-20).** When the work below the builder's task was done in two or
   more parts, at any depth, the lead's completed report opens a Review run for the whole before the task is done
   (`ProjectState::wants_final_review`, `x100-orch` `tools/work.rs`). It uses the finished product, looks at each state

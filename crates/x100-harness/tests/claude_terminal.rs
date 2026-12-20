@@ -369,6 +369,44 @@ async fn claude_in_a_terminal_compacts_on_request() {
 }
 
 #[tokio::test]
+async fn claude_in_a_terminal_compacts_within_a_long_turn() {
+    let Some(s) = setup().await else { return };
+    let step = |context: u64, word: &str| {
+        Reply::AtContext(
+            context,
+            Box::new(Reply::Tool {
+                name: "Bash".into(),
+                input: json!({ "command": format!("echo {word}"), "description": "say a word" }),
+            }),
+        )
+    };
+    for reply in [
+        step(120_000, "under"),
+        step(170_000, "over"),
+        Reply::Text("<analysis>Long.</analysis><summary>Two words said.</summary>".into()),
+        Reply::Text("Done.".into()),
+    ] {
+        s.provider.reply(reply);
+    }
+    let mut spec = s.spec(5);
+    spec.model = x100_core::harness::ModelName("claude-sonnet-5-5".into());
+    let mut w = s.start(spec).await;
+    w.handle.turn("Say two words.").await.unwrap();
+    let turn = w.until_end().await;
+    let count = |what: &dyn Fn(&ConnectionOutput) -> bool| {
+        turn.iter().filter(|o| what(unplaced(o))).count()
+    };
+    let calls = count(&|o| matches!(o, ConnectionOutput::ToolCall { .. }));
+    let compactions = count(&|o| matches!(o, ConnectionOutput::CompactionBoundary(_)));
+    assert_eq!((calls, compactions), (2, 1), "{turn:#?}");
+    let after = s.provider.requests().last().unwrap().body.to_string();
+    assert!(after.contains("Two words said."), "{after}");
+    assert!(!after.contains("echo under"), "{after}");
+    w.handle.stop().await;
+    s.assert_nothing_left_the_machine();
+}
+
+#[tokio::test]
 async fn claude_in_a_terminal_interrupted_mid_command_ends_the_turn() {
     let Some(s) = setup().await else { return };
     s.provider.reply(Reply::Tool {

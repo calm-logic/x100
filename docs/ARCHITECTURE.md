@@ -1204,8 +1204,12 @@ Room comes from `machines.room`, which the tab asks for every five seconds while
   with the next turn's end, so a compaction that leaves one of those past the share is found at the turn after. A connection past
   the share that gives up its slot (`SlotNeeded`, `SandboxChanged`) leaves no session to resume. A `wait` held
   open in a turn ends the turn once the connection is past the share (below). Within a turn the harness's own
-  auto-compaction is the backstop: Claude Code compacts at 75% of its window (`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`)
-  and Codex at its model's default `model_auto_compact_token_limit`, so one turn that reads a long build's
+  auto-compaction is the backstop: Claude Code compacts at 75% of its window (`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`),
+  **proposed (2026-12-20)** counted as 200k tokens whatever the model has (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`), so at
+  about 150k. A worker does its whole job in one turn and every request sends the history again, so on a model with a
+  1M window the turn-boundary rules above never act and the cost of a long job grows with the square of its length.
+  In the SVG editor benchmark one worker's history reached 452k tokens, and four workers used 85M of the build's
+  108M. Codex compacts at its model's default `model_auto_compact_token_limit`, so one turn that reads a long build's
   output compacts instead of failing on "Prompt is too long". Seen 2026-12-01: three connections on 200k-token
   models failed that way in one hour while auto-compaction was off.
 - **Context-gated post-task compaction.** After a task's Review run accepts it and x100 merges it, the connection is compacted
