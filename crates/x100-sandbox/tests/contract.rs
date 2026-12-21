@@ -51,6 +51,11 @@ on_seatbelt!(
     everyday_git_that_writes_refs_works_inside,
     git_in_place_cannot_touch_the_repository_or_its_own_settings,
     nothing_planted_inside_runs_outside,
+    endpoints_reach_the_host,
+    a_dropped_mapping_frees_its_address_inside,
+    a_served_port_is_reachable_on_the_hosts_loopback_only,
+    an_agent_reaches_only_the_daemons_ports_and_its_own,
+    sandboxes_reach_none_of_each_others_ports,
 );
 
 async fn the_network_is_there_only_when_asked_for(backend: &dyn Backend) {
@@ -1125,12 +1130,17 @@ async fn endpoints_reach_the_host(backend: &dyn Backend) {
     let mut spec = spec("endpoints", base.path(), &work);
     spec.endpoints = vec![proxy, tools];
     let sandbox = backend.create(spec).await.unwrap();
-    let _hooks = sandbox.forward(hooks).await.unwrap();
+    let hooks = sandbox.forward(hooks).await.unwrap();
+    let (proxy, tools) = (
+        sandbox.endpoint(proxy).expect("the proxy is mapped"),
+        sandbox.endpoint(tools).expect("the tools are mapped"),
+    );
     let mut env = base_env(&sandbox);
     env.push(("http_proxy".into(), format!("http://{proxy}")));
     env.push(("no_proxy".into(), "127.0.0.1".into()));
     let script = format!(
-        "curl -s http://example.invalid/hello; echo; curl -s http://{tools}/connections/d1/mcp; echo; curl -s -X POST http://{hooks}/hook/Stop"
+        "curl -s http://example.invalid/hello; echo; curl -s http://{tools}/connections/d1/mcp; echo; curl -s -X POST http://{}/hook/Stop",
+        hooks.inside()
     );
     let out = run_env(&sandbox, &script, &env).await;
     assert_eq!(stdout(&out), "proxied\ntooled\nhooked", "{}", text(&out));
@@ -1159,18 +1169,190 @@ async fn a_dropped_mapping_frees_its_address_inside(backend: &dyn Backend) {
         .create(spec("unmap", base.path(), &work))
         .await
         .unwrap();
-    let fetch = format!("curl -s -m 5 http://{route}/ || echo refused");
+    let fetch = |at: SocketAddr| format!("curl -s -m 5 http://{at}/ || echo refused");
     let first = sandbox.forward(route).await.unwrap();
-    assert_eq!(stdout(&run(&sandbox, &fetch).await), "routed");
+    let was = first.inside();
+    assert_eq!(stdout(&run(&sandbox, &fetch(was)).await), "routed");
     drop(first);
-    let _other = sandbox.forward(other).await.unwrap();
-    assert_eq!(stdout(&run(&sandbox, &fetch).await), "refused");
-    let _again = sandbox
+    assert_eq!(stdout(&run(&sandbox, &fetch(was)).await), "refused");
+    let other = sandbox.forward(other).await.unwrap();
+    assert_eq!(
+        stdout(&run(&sandbox, &fetch(other.inside())).await),
+        "other"
+    );
+    let again = sandbox
         .forward(route)
         .await
         .expect("the address is mapped again");
-    assert_eq!(stdout(&run(&sandbox, &fetch).await), "routed");
+    assert_eq!(
+        stdout(&run(&sandbox, &fetch(again.inside())).await),
+        "routed"
+    );
     sandbox.destroy().await.unwrap();
+}
+
+#[cfg(target_os = "macos")]
+const PROBE: &str = r#"use IO::Socket::INET;
+$| = 1;
+for my $asked (@ARGV) {
+    my ($op, $port) = split /:/, $asked;
+    if ($op eq "connect") {
+        my $s = IO::Socket::INET->new(PeerAddr => "127.0.0.1:$port", Timeout => 3);
+        if (!$s) { print "$asked ", $! + 0, "\n"; next }
+        my $got;
+        my $n = sysread($s, $got, 64);
+        print "$asked ", (defined $n && $n > 0 ? "answered" : "closed"), "\n";
+    } elsif ($op eq "bind") {
+        my $s = IO::Socket::INET->new(LocalAddr => "127.0.0.1:$port", Listen => 1, ReuseAddr => 1);
+        print "$asked ", ($s ? "bound" : $! + 0), "\n";
+    }
+}
+"#;
+
+#[cfg(target_os = "macos")]
+const NOT_PERMITTED: &str = "1";
+
+#[cfg(target_os = "macos")]
+async fn greeter() -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = listener.accept().await {
+            let _ = s.write_all(b"hello").await;
+        }
+    });
+    addr
+}
+
+#[cfg(target_os = "macos")]
+async fn probe(sandbox: &x100_sandbox::Sandbox, asked: &[String]) -> Vec<String> {
+    let script = sandbox.worktree().join("probe.pl");
+    std::fs::write(&script, PROBE).unwrap();
+    let out = run(sandbox, &format!("perl probe.pl {}", asked.join(" "))).await;
+    let lines: Vec<String> = stdout(&out).lines().map(str::to_owned).collect();
+    assert_eq!(lines.len(), asked.len(), "{}", text(&out));
+    lines
+}
+
+#[cfg(target_os = "macos")]
+async fn an_agent_reaches_only_the_daemons_ports_and_its_own(backend: &dyn Backend) {
+    let routed = greeter().await;
+    let elsewhere = greeter().await;
+    let base = scratch();
+    let work = dir(base.path().join("work"));
+    let sandbox = backend
+        .create(spec("ports", base.path(), &work))
+        .await
+        .unwrap();
+    let route = sandbox.forward(routed).await.unwrap();
+    let ended = sandbox.forward(routed).await.unwrap();
+    let unleased = ended.inside().port();
+    drop(ended);
+    let daemons = route.inside().port();
+    let free = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let asked: Vec<String> = [
+        format!("connect:{daemons}"),
+        format!("connect:{unleased}"),
+        format!("connect:{}", elsewhere.port()),
+        format!("bind:{daemons}"),
+        format!("bind:{free}"),
+        "bind:0".to_owned(),
+    ]
+    .into();
+    let got = probe(&sandbox, &asked).await;
+    let expected: Vec<String> = [
+        "answered",
+        "closed",
+        NOT_PERMITTED,
+        NOT_PERMITTED,
+        NOT_PERMITTED,
+        NOT_PERMITTED,
+    ]
+    .iter()
+    .zip(&asked)
+    .map(|(e, a)| format!("{a} {e}"))
+    .collect();
+    assert_eq!(got, expected);
+
+    let server = sandbox
+        .start_process(
+            sh(r#"exec perl -MIO::Socket::INET -e '$l = IO::Socket::INET->new(LocalAddr => "127.0.0.1:$ENV{PORT}", Listen => 5) or die $!; while ($c = $l->accept) { print $c "own" }'"#),
+            base_env(&sandbox),
+            Some(3000),
+        )
+        .await
+        .unwrap();
+    let own = server.port.expect("a port to serve on");
+    assert_eq!(server.exposed.unwrap().port(), own);
+    assert_eq!(fetch_raw(server.exposed.unwrap()).await, "own");
+    let got = probe(&sandbox, &[format!("connect:{own}")]).await;
+    assert_eq!(got, [format!("connect:{own} answered")]);
+    drop(route);
+    sandbox.destroy().await.unwrap();
+}
+
+#[cfg(target_os = "macos")]
+async fn fetch_raw(at: SocketAddr) -> String {
+    for _ in 0..100 {
+        if let Ok(mut s) = tokio::net::TcpStream::connect(at).await {
+            let mut got = vec![0u8; 16];
+            if let Ok(n) = s.read(&mut got).await
+                && n > 0
+            {
+                return String::from_utf8_lossy(&got[..n]).into_owned();
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("nothing answered at {at}");
+}
+
+#[cfg(target_os = "macos")]
+async fn sandboxes_reach_none_of_each_others_ports(backend: &dyn Backend) {
+    let routed = greeter().await;
+    let base = scratch();
+    let (a_work, b_work) = (dir(base.path().join("a")), dir(base.path().join("b")));
+    let a = backend
+        .create(spec("ports-a", base.path(), &a_work))
+        .await
+        .unwrap();
+    let b = backend
+        .create(spec("ports-b", base.path(), &b_work))
+        .await
+        .unwrap();
+    let a_route = a.forward(routed).await.unwrap();
+    let b_route = b.forward(routed).await.unwrap();
+    let a_server = a
+        .start_process(
+            sh(r#"exec perl -MIO::Socket::INET -e '$l = IO::Socket::INET->new(LocalAddr => "127.0.0.1:$ENV{PORT}", Listen => 5) or die $!; while ($c = $l->accept) { print $c "a" }'"#),
+            base_env(&a),
+            Some(3000),
+        )
+        .await
+        .unwrap();
+    let a_serves = a_server.port.unwrap();
+    assert_eq!(fetch_raw(a_server.exposed.unwrap()).await, "a");
+    let asked: Vec<String> = [
+        format!("connect:{}", b_route.inside().port()),
+        format!("connect:{}", a_route.inside().port()),
+        format!("connect:{a_serves}"),
+    ]
+    .into();
+    let got = probe(&b, &asked).await;
+    assert_eq!(
+        got,
+        [
+            format!("{} answered", asked[0]),
+            format!("{} {NOT_PERMITTED}", asked[1]),
+            format!("{} {NOT_PERMITTED}", asked[2]),
+        ]
+    );
+    a.destroy().await.unwrap();
+    b.destroy().await.unwrap();
 }
 
 async fn a_sandbox_with_no_proxy_has_no_way_out(backend: &dyn Backend) {
@@ -1427,6 +1609,7 @@ async fn a_served_port_is_reachable_on_the_hosts_loopback_only(backend: &dyn Bac
         .await
         .unwrap();
     let (at_a, at_b) = (first.exposed.unwrap(), second.exposed.unwrap());
+    assert!(first.port.is_some() && second.port.is_some());
     assert_eq!(fetch(at_a, "/").await, "from a");
     assert_eq!(fetch(at_b, "/").await, "from b");
     assert_ne!(at_a.port(), at_b.port());
@@ -1499,7 +1682,7 @@ async fn node_sandbox(
 
 fn serve_on_18080(body: &str) -> String {
     format!(
-        "exec node -e \"require('http').createServer((q,s)=>s.end('{body}',q.url==='/quit'?()=>process.exit(3):undefined)).listen(18080,'127.0.0.1')\""
+        "exec node -e \"require('http').createServer((q,s)=>s.end('{body}',q.url==='/quit'?()=>process.exit(3):undefined)).listen(Number(process.env.PORT),'127.0.0.1')\""
     )
 }
 

@@ -3708,42 +3708,101 @@ The rest wait for their step:
     reads `config.worktree` only when the repository's config turns on `extensions.worktreeConfig`, so that rule is a
     second wall.
 
-**2. Network.** There is no network namespace, so every sandbox shares the host's loopback. Seatbelt filters by port,
-with host `localhost` or `*`. It cannot tell 127.0.0.2 from 127.0.0.1, so a sandbox cannot have an address of its own.
+**2. Network. built (step 2, 2026-12-21)** There is no network namespace, so every sandbox shares the host's
+loopback. Seatbelt filters by port, with host `localhost` or `*`. It cannot tell 127.0.0.2 from 127.0.0.1, so a sandbox
+cannot have an address of its own.
 
 *Measured:* with `network-bind`, `network-inbound` and `network-outbound` allowed for `localhost:18001` only, a process
 inside listened on 18001 and reached a host listener there. Binding 18002 failed with "Operation not permitted", and so
 did connecting to a host listener on 18003.
 
-A profile cannot grow, so each sandbox gets two blocks of ports when it is made:
+*Measured while building step 2, on macOS 27.3:*
+- A host other than `localhost` or `*` is refused when the profile is read ("host must be * or localhost in network
+  address"), and so is port 0.
+- `listen` needs `network-inbound` on the local address. With `network-bind` alone the bind fails.
+- `localhost:P` also allows binding `0.0.0.0:P` and `[::]:P`, and such a server took connections on the Mac's
+  network address as well as on 127.0.0.1. Denying `*:P` after allowing `localhost:P` changed nothing, and in the
+  other order 127.0.0.1 was refused too. A deny on the remote address of `network-inbound` did not stop a connection
+  from the network address, so the check is made when the socket listens, not for each connection.
+- A program that binds port 0 is refused unless binding is allowed on `localhost:*`, and it then reaches itself only
+  if connecting is allowed on `localhost:*` too.
 
-- *The daemon's block.* This holds the tool address and the routes of leases to come.
-  - The profile allows only `network-outbound` to it, never `network-bind` or `network-inbound`, so an agent cannot take
-    one of its ports.
-  - The daemon binds every port of the block when the sandbox is made, and keeps it bound and listening until the
-    sandbox is destroyed. When no lease owns a port, a connection to it is accepted and closed at once, so there is no
-    moment when it is free.
-  - A lease's route takes a port of the block and gives it back when it ends.
-  - The block's size is a setting with a safe default. A sandbox that runs out fails the lease with a clear message, and
-    it never widens its rules.
-- *The agent's block.* This is for servers the agent starts.
-  - The profile allows `network-bind` and `network-inbound` here only, and nobody else's profile allows it.
-  - The ports are chosen when the sandbox is made, from ports free at that moment, away from the ports common
-    development servers use. Nothing holds them in between, since a held port could not be bound by the agent.
-  - `start_process` with a port takes one of the block's free ports, says which in its reply and in `PORT`, and if all
-    are taken says so and starts nothing.
+A profile cannot grow, so each sandbox gets two sets of ports when it is made (`ports.rs`). Each is written into the
+profile by number. Only paths are parameters.
+
+- *The daemon's ports.* These hold the tool address and the routes of leases to come.
+  - The profile allows only `network-outbound` to them, never `network-bind` or `network-inbound`, so an agent cannot
+    take one of them.
+  - The daemon binds every one on 127.0.0.1 when the sandbox is made, and keeps it bound and listening until the
+    sandbox is destroyed. A connection to a port no route owns is accepted and closed at once, so there is no moment
+    when it is free.
+  - A route takes the next free port in turn and gives it back when its `Mapping` is dropped. The daemon copies each
+    connection to the route's address.
+  - `Seatbelt::daemon_ports`, 32 by default. A sandbox that runs out fails the route with a message saying so, and its
+    rules never widen.
+- *The agent's ports.* These are for servers the agent starts.
+  - The profile allows `network-bind` and `network-inbound` on these only, and no other sandbox of the daemon gets
+    them.
+  - They are chosen when the sandbox is made, from 20000 to 32767, below the system's range for outgoing connections,
+    skipping a few known ports, and only ports that neither bind nor answer is taken. Nothing holds them in between,
+    since a held port could not be bound by the agent.
+  - The profile also allows `network-outbound` to them, which the plan left out, so an agent can test its own server.
+  - `start_process` with a port takes one of the free ones, gives it in `Started::port` and in `PORT`, and if all are
+    taken says so and starts nothing. The port asked for is not used. `Seatbelt::agent_ports`, 8 by default.
   - The builder reaches the server directly at that port on 127.0.0.1, so the tunnel is not needed for it.
-- *Nothing else.* Outbound to anything but the daemon's block is denied, the internet included. The vault's proxy route
-  is in the daemon's block, so traffic leaves as on Linux.
+- *Nothing else.* Outbound to any other port is denied, the internet included. The vault's proxy route is one of the
+  daemon's ports, so traffic leaves as on Linux.
+
+On every backend now:
+- `Mapping::inside` is the address that reaches a route from inside, and `Sandbox::endpoint` the one for an address of
+  the spec. On Linux both are the host's address, as before.
+- `start_process` sets `PORT` to the port it gives, which on Linux is the one asked for.
+- The tunnel still starts every sandbox and is its anchor. Under `Seatbelt` it carries no connection.
 
 Limits that are real differences from Linux, for the builder to know:
-- A program that insists on a fixed port, such as a development server on 3000 or a test suite with a fixed port, fails
-  with "Operation not permitted". On Linux two agents can both serve 3000. The guide and the error both name the ports
-  the agent has.
-- On Linux, a server started without a port cannot be reached from the host. Here any server in the agent's block can
-  be, by the builder's own processes, before any approval. The gate on `tool.start_process.exposed` still decides
-  whether x100 records and shows the address. That is accepted as a limit, since only processes of the builder's on
-  this machine can connect.
+- *A server can face the network.* **decided (owner, 2026-12-21)**, after the measurement above. The agent's ports
+  are kept as planned, and this is documented. On Linux an agent's server is in a network namespace, out of reach of
+  the network. Here a server that binds `0.0.0.0` or `::` on one of its ports takes connections from the network.
+  Such a connection is a way in and out that does not pass the proxy, for anyone who can reach the Mac. No rule can
+  prevent it.
+- *Fixed ports.* A program that insists on a fixed port, such as a development server on 3000 or a test suite with a
+  fixed port, fails with "Operation not permitted". On Linux two agents can both serve 3000. The guide and the error
+  both name the ports the agent has.
+- *Port 0.* A program that binds port 0, as most test suites do (x100's own among them), fails with "Operation not
+  permitted".
+- *Reachable before approval.* On Linux, a server started without a port cannot be reached from the host. Here any
+  server in the agent's ports can be, by the builder's own processes, before any approval. The gate on
+  `tool.start_process.exposed` still decides whether x100 records and shows the address. That is accepted as a limit,
+  since only processes of the builder's on this machine can connect.
+- *A host program on an agent's port.* An agent's ports are not held, so a program of the host that later binds one of
+  them can be reached from that sandbox. They are chosen away from the ports programs usually take.
+
+*The contract on Seatbelt, step 2.* These pass on the Mac:
+- `endpoints_reach_the_host`, `a_dropped_mapping_frees_its_address_inside` and
+  `a_served_port_is_reachable_on_the_hosts_loopback_only`. They now use the addresses the sandbox gives, and the server
+  serves on `PORT`. Linux is unchanged by that, since there they are the same addresses and port.
+- Two tests for Seatbelt only:
+  - `an_agent_reaches_only_the_daemons_ports_and_its_own`. Inside, a route answers, and a daemon's port with no route
+    closes at once. Connecting to any other host port, and binding a daemon's port, a port outside the agent's or port
+    0, each fail with "Operation not permitted". The agent reaches a server on its own port.
+  - `sandboxes_reach_none_of_each_others_ports`. One sandbox can reach neither another's daemon's ports nor its
+    server.
+- `ports.rs` has unit tests for ports never shared between sandboxes, a route and a port with none, and a full set.
+  `seatbelt.rs` has one that the profile names each port once, for its side and direction only, and never `*`.
+
+*Rules changed one at a time:*
+- Outbound to every loopback port: 4 tests fail (`contained`, `a_sandbox_with_no_proxy_has_no_way_out` and the two
+  above).
+- No outbound to the daemon's ports: 4 fail (the endpoints test, the mapping test and the two above).
+- Bind on the daemon's ports, bind on every loopback port, or no outbound to the agent's ports: the first of the two
+  above fails.
+
+*Not yet,* for when the orchestrator can choose `Seatbelt`:
+- The proxy's route in the environment, the tool address in the MCP settings and the harness's `Expose` give the
+  host's address. They must give `Mapping::inside` and `Sandbox::endpoint`.
+- `start_process`'s reply must name `Started::port`.
+- The two port counts become daemon settings.
+- The guide must name the agent's ports and the limits above.
 
 **3. Ending everything.** There is no process namespace. A child that calls `setsid` leaves its parent's process group,
 and `launchd` adopts it, so neither the process tree nor the group finds it.
@@ -3853,7 +3912,7 @@ one, and the overhead on a build of x100 itself.
      Git's private store.
    - *1b, built:* Git's private store, its write list and its one live administrative directory, with the Git
      contract tests.
-2. Network.
+2. *Network, built.*
 3. Ending everything.
 4. Mach services, sockets and the escape tests.
 5. The vault token for Claude on macOS.
