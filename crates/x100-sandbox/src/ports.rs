@@ -1,6 +1,6 @@
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, RandomState};
-use std::net::{Ipv4Addr, SocketAddr, TcpStream as StdStream};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream as StdStream, UdpSocket};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -18,8 +18,6 @@ pub const AGENT_PORTS: usize = 8;
 const AGENT_RANGE: (u16, u16) = (20000, 32767);
 const AVOIDED: &[u16] = &[24678, 25565, 27017, 27018, 27019, 28017];
 
-static GIVEN: Mutex<BTreeSet<u16>> = Mutex::new(BTreeSet::new());
-
 pub(crate) struct Ports {
     daemon: Vec<u16>,
     routes: Arc<Mutex<HashMap<u16, SocketAddr>>>,
@@ -27,16 +25,13 @@ pub(crate) struct Ports {
     agent: Vec<u16>,
     serving: Arc<Mutex<HashSet<u16>>>,
     listeners: Vec<JoinHandle<()>>,
+    _claims: Vec<UdpSocket>,
 }
 
 impl Drop for Ports {
     fn drop(&mut self) {
         for task in &self.listeners {
             task.abort();
-        }
-        let mut given = GIVEN.lock().expect("ports lock");
-        for port in &self.agent {
-            given.remove(port);
         }
     }
 }
@@ -51,6 +46,7 @@ impl Ports {
             agent: Vec::new(),
             serving: Arc::default(),
             listeners: Vec::new(),
+            _claims: Vec::new(),
         };
         for _ in 0..daemon {
             let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
@@ -65,7 +61,9 @@ impl Ports {
                 .listeners
                 .push(tokio::spawn(hold(listener, port, Arc::clone(&routes))));
         }
-        ports.agent = give(agent)?;
+        let given = give(agent)?;
+        ports.agent = given.iter().map(|(port, _)| *port).collect();
+        ports._claims = given.into_iter().map(|(_, claim)| claim).collect();
         Ok(ports)
     }
 
@@ -112,18 +110,20 @@ fn answers(port: u16) -> bool {
     .is_ok()
 }
 
-fn free(port: u16) -> bool {
-    !AVOIDED.contains(&port)
-        && std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok()
-        && !answers(port)
+fn claim(port: u16) -> Option<UdpSocket> {
+    if AVOIDED.contains(&port) {
+        return None;
+    }
+    let claim = UdpSocket::bind((Ipv4Addr::LOCALHOST, port)).ok()?;
+    let bindable = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok();
+    (bindable && !answers(port)).then_some(claim)
 }
 
-fn give(n: usize) -> Result<Vec<u16>, Error> {
+fn give(n: usize) -> Result<Vec<(u16, UdpSocket)>, Error> {
     let (first, last) = AGENT_RANGE;
     let span = usize::from(last - first) + 1;
     let start = usize::try_from(RandomState::new().hash_one(std::process::id()) % span as u64)
         .unwrap_or_default();
-    let mut given = GIVEN.lock().expect("ports lock");
     let mut chosen = Vec::new();
     for step in 0..span {
         if chosen.len() == n {
@@ -133,8 +133,8 @@ fn give(n: usize) -> Result<Vec<u16>, Error> {
             continue;
         };
         let port = first + offset;
-        if !given.contains(&port) && free(port) {
-            chosen.push(port);
+        if let Some(claim) = claim(port) {
+            chosen.push((port, claim));
         }
     }
     if chosen.len() < n {
@@ -143,7 +143,6 @@ fn give(n: usize) -> Result<Vec<u16>, Error> {
             chosen.len()
         )));
     }
-    given.extend(&chosen);
     Ok(chosen)
 }
 
@@ -235,9 +234,21 @@ mod tests {
             assert!((AGENT_RANGE.0..=AGENT_RANGE.1).contains(p), "{p}");
         }
         let given: Vec<u16> = a.agent().to_vec();
+        for p in &given {
+            assert!(claim(*p).is_none(), "{p} can be claimed twice");
+        }
         drop(a);
-        let left = GIVEN.lock().unwrap();
-        assert!(given.iter().all(|p| !left.contains(p)));
+        for p in &given {
+            assert!(claim(*p).is_some(), "{p} is still claimed");
+        }
+    }
+
+    #[test]
+    fn a_port_claimed_by_another_process_is_not_given() {
+        let held = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = held.local_addr().unwrap().port();
+        assert!(claim(port).is_none());
+        drop(held);
     }
 
     #[tokio::test]
