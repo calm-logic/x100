@@ -1223,10 +1223,14 @@ async fn an_unsafe_switch_never_turns_on_in_one_call_over_mcp() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_after_merge_command_on_the_host_is_set_only_with_its_code_over_mcp() {
     let Session {
-        daemon: _daemon,
+        daemon,
         server: _server,
         mcp,
     } = bare_session().await;
+    let setup = Client::connect(Options::new(daemon.socket(), "any-host"))
+        .await
+        .expect("the daemon answers");
+    any_host::on_any_host(&setup).await;
     let folder = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     std::fs::write(folder.path().join("README.md"), "A demo.\n").unwrap();
     std::fs::write(
