@@ -367,7 +367,10 @@ impl Git {
         };
         let staged = run(worktree, ["ls-files", "-s", "-z"], &[])?.stdout;
         let mut ids = Vec::new();
-        for entry in staged.split(|b| *b == 0).filter(|e| !e.is_empty()) {
+        for entry in staged
+            .split(|b| *b == 0)
+            .filter(|e| !e.is_empty() && !e.starts_with(b"160000 "))
+        {
             let entry = String::from_utf8_lossy(entry);
             if let Some(id) = entry.split_whitespace().nth(1).filter(|id| hex(id)) {
                 ids.push(format!("{id}\n"));
