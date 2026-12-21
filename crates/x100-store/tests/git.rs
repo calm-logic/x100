@@ -1214,6 +1214,110 @@ fn the_daemon_never_commits_a_worktree_whose_head_names_another_branch() {
     assert_eq!(git.resolve("main").unwrap(), main, "main did not move");
 }
 
+fn head_of_worktree(wt: &Path) -> std::path::PathBuf {
+    let admin = sh(wt, &["rev-parse", "--path-format=absolute", "--git-dir"]);
+    Path::new(admin.trim()).join("HEAD")
+}
+
+fn filter_points_head_at(git: &Git, wt: &Path, branch: &str) {
+    let script = git.project_dir().join(".git/swap.sh");
+    write(
+        &script,
+        &format!(
+            "#!/bin/sh\nprintf 'ref: refs/heads/{branch}\\n' > '{}'\nexec cat\n",
+            head_of_worktree(wt).display()
+        ),
+    );
+    chmod(&script, 0o755);
+    let script = script.display().to_string();
+    sh(git.project_dir(), &["config", "filter.swap.clean", &script]);
+    sh(
+        git.project_dir(),
+        &["config", "filter.swap.smudge", &script],
+    );
+}
+
+#[test]
+fn a_head_pointed_at_main_after_the_check_leaves_main_where_it_was() {
+    let (_dir, git) = project_with_history();
+    let agent = AgentId::from_u128(7);
+    let branch = format!("x100/{agent}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    git.private_for(&wt, &branch).unwrap();
+    let main = git.resolve("main").unwrap();
+    filter_points_head_at(&git, &wt, "main");
+    write(&wt.join(".gitattributes"), "feature.txt filter=swap\n");
+    write(&wt.join("feature.txt"), "x\n");
+    let made = git.commit(&wt, "report").unwrap().expect("a commit");
+    assert_eq!(git.resolve("main").unwrap(), main, "main did not move");
+    assert_eq!(
+        git.resolve(&branch).unwrap(),
+        made,
+        "the agent's branch did"
+    );
+}
+
+#[test]
+fn a_head_pointed_elsewhere_during_the_daemons_merge_moves_only_the_agents_branch() {
+    let (_dir, git) = project_with_history();
+    let agent = AgentId::from_u128(7);
+    let branch = format!("x100/{agent}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    let p = git.private_for(&wt, &branch).unwrap();
+    commit_inside(&git, &wt, &p, "feature.txt");
+    let mine = git.resolve(&branch).unwrap();
+    sh(git.project_dir(), &["branch", "other", &mine.0]);
+    write(&git.project_dir().join("later.txt"), "later\n");
+    write(
+        &git.project_dir().join(".gitattributes"),
+        "later.txt filter=swap\n",
+    );
+    sh(git.project_dir(), &["add", "-A"]);
+    sh(git.project_dir(), &["commit", "-qm", "later"]);
+    filter_points_head_at(&git, &wt, "other");
+    let merged = git.merge(&wt, "main").unwrap();
+    let MergeOutcome::Merged { commit } = merged else {
+        panic!("{merged:?}");
+    };
+    assert_eq!(git.resolve("other").unwrap(), mine, "other did not move");
+    assert_eq!(
+        git.resolve(&branch).unwrap(),
+        commit,
+        "the agent's branch did"
+    );
+    assert_eq!(
+        fs::read_to_string(wt.join("later.txt")).unwrap(),
+        "later\n",
+        "the worktree has the merged files"
+    );
+}
+
+#[test]
+fn a_planted_merge_head_gets_the_daemons_commit_refused_not_its_parents_chosen() {
+    let (_dir, git) = project_with_history();
+    let agent = AgentId::from_u128(7);
+    let branch = format!("x100/{agent}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    git.private_for(&wt, &branch).unwrap();
+    let before = git.resolve(&branch).unwrap();
+    write(&git.project_dir().join("later.txt"), "later\n");
+    sh(git.project_dir(), &["add", "-A"]);
+    sh(git.project_dir(), &["commit", "-qm", "later"]);
+    let later = git.resolve("main").unwrap();
+    write(
+        &head_of_worktree(&wt).with_file_name("MERGE_HEAD"),
+        &format!("{}\n", later.0),
+    );
+    write(&wt.join("feature.txt"), "x\n");
+    let refused = git.commit(&wt, "report").unwrap_err().to_string();
+    assert!(refused.contains("git merge --abort"), "{refused}");
+    assert_eq!(
+        git.resolve(&branch).unwrap(),
+        before,
+        "nothing was committed"
+    );
+}
+
 #[test]
 fn what_a_sandbox_staged_and_did_not_commit_is_committed_whole() {
     let (_dir, git) = project_with_history();
