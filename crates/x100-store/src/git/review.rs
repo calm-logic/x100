@@ -100,7 +100,7 @@ impl Git {
                 base: base.clone(),
             });
         }
-        let files = super::unmerged(scratch)?;
+        let files = super::unmerged(scratch, &[])?;
         let detail = String::from_utf8_lossy(&merge.stdout).trim().to_owned();
         if files.is_empty() {
             return Err(Error::Git {

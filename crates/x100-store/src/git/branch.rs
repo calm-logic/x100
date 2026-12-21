@@ -140,29 +140,56 @@ impl Git {
     }
 
     fn commit_now(&self, worktree: &Path, message: &str) -> Result<Option<CommitId>> {
+        let target = self.target_ref(worktree)?;
+        refuse_unfinished_merge(worktree)?;
         let lock = IndexLock::take(worktree)?;
         let index = self.stage(worktree)?;
-        let env = index.env();
-        let staged = run_raw(worktree, ["diff", "--cached", "--quiet"], &env)?;
-        match staged.status.code() {
-            Some(0) => return Ok(None),
-            Some(1) => {}
-            _ => {
-                return Err(Error::Git {
-                    args: "diff --cached --quiet".into(),
-                    said: super::said(&staged),
-                });
-            }
+        let parent = self.tip_of(&target)?;
+        let tree = out(&self.project, ["write-tree"], &index.env())?;
+        if out(
+            &self.project,
+            ["rev-parse", &format!("{parent}^{{tree}}")],
+            &[],
+        )? == tree
+        {
+            return Ok(None);
         }
-        if let Err(e) = run(worktree, ["commit", "-q", "-m", message], &env) {
-            let left = run_raw(worktree, ["diff", "--cached", "--quiet"], &env)?;
-            return match left.status.code() {
-                Some(0) => Ok(None),
-                _ => Err(e),
-            };
-        }
+        let commit = out(
+            &self.project,
+            ["commit-tree", &tree, "-p", &parent, "-m", message],
+            &[],
+        )?;
+        let reflog = format!("commit: {message}");
+        run(
+            &self.project,
+            ["update-ref", "-m", &reflog, &target, &commit, &parent],
+            &[],
+        )?;
         lock.replace_with(&index)?;
-        out(worktree, ["rev-parse", "HEAD"], &[]).map(|c| Some(CommitId(c)))
+        Ok(Some(CommitId(commit)))
+    }
+
+    fn target_ref(&self, worktree: &Path) -> Result<String> {
+        if let Some(branch) = self.own_branch(worktree) {
+            return Ok(format!("refs/heads/{branch}"));
+        }
+        let head = run_raw(worktree, ["symbolic-ref", "-q", "HEAD"], &[])?;
+        let head = String::from_utf8_lossy(&head.stdout).trim().to_owned();
+        if head.is_empty() {
+            return Err(Error::Git {
+                args: "symbolic-ref HEAD".into(),
+                said: format!("{} has no branch checked out", worktree.display()),
+            });
+        }
+        Ok(head)
+    }
+
+    fn tip_of(&self, target: &str) -> Result<String> {
+        out(
+            &self.project,
+            ["rev-parse", "--verify", &format!("{target}^{{commit}}")],
+            &[],
+        )
     }
 
     pub fn merge(&self, into: &Path, from: &str) -> Result<MergeOutcome> {
@@ -174,20 +201,24 @@ impl Git {
 
     fn merge_now(&self, into: &Path, from: &str) -> Result<MergeOutcome> {
         name_ok(from)?;
-        let before = out(into, ["rev-parse", "HEAD"], &[])?;
+        let target = self.target_ref(into)?;
+        let before = self.tip_of(&target)?;
+        let lock = IndexLock::take(into)?;
+        let own = self.own_git_dir(into, &target)?;
+        let env = own.env(into);
         let message = format!("x100: merge {from}");
-        let merge = run_raw(into, ["merge", "--no-edit", "-m", &message, from], &[])?;
+        let merge = run_raw(into, ["merge", "--no-edit", "-m", &message, from], &env)?;
         if merge.status.success() {
-            let after = out(into, ["rev-parse", "HEAD"], &[])?;
-            return Ok(if after == before {
-                MergeOutcome::UpToDate
-            } else {
-                MergeOutcome::Merged {
-                    commit: CommitId(after),
-                }
+            let after = self.tip_of(&target)?;
+            if after == before {
+                return Ok(MergeOutcome::UpToDate);
+            }
+            lock.replace_with(own.index())?;
+            return Ok(MergeOutcome::Merged {
+                commit: CommitId(after),
             });
         }
-        let files = unmerged(into)?;
+        let files = unmerged(into, &env)?;
         let detail = String::from_utf8_lossy(&merge.stdout).trim().to_owned();
         if files.is_empty() {
             return Err(Error::Git {
@@ -195,7 +226,31 @@ impl Git {
                 said: format!("{detail}\n{}", super::said(&merge)),
             });
         }
-        run(into, ["merge", "--abort"], &[])?;
+        run(into, ["merge", "--abort"], &env)?;
         Ok(MergeOutcome::Conflict { files, detail })
     }
+}
+
+fn refuse_unfinished_merge(worktree: &Path) -> Result<()> {
+    let merging = out(
+        worktree,
+        [
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-path",
+            "MERGE_HEAD",
+        ],
+        &[],
+    )?;
+    if std::fs::symlink_metadata(&merging).is_err() {
+        return Ok(());
+    }
+    Err(Error::Git {
+        args: "commit".into(),
+        said: format!(
+            "{} has a merge in progress. Finish it with `git commit`, or drop it with \
+             `git merge --abort`, then try again.",
+            worktree.display()
+        ),
+    })
 }
