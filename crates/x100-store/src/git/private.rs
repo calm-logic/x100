@@ -147,6 +147,18 @@ pub(crate) fn real_dir(base: &Path, rel: &Path) -> Result<PathBuf> {
     Ok(at)
 }
 
+fn copy_keeping_time(from: &Path, to: &Path) -> Result<()> {
+    let modified = fs::metadata(from)
+        .and_then(|m| m.modified())
+        .map_err(io(from))?;
+    fs::copy(from, to).map_err(io(to))?;
+    fs::File::options()
+        .write(true)
+        .open(to)
+        .and_then(|f| f.set_modified(modified))
+        .map_err(io(to))
+}
+
 pub(crate) fn write_new(path: &Path, text: &str) -> Result<()> {
     static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let tmp = path.with_file_name(format!(
@@ -314,9 +326,9 @@ impl Git {
                 args: "worktree HEAD".into(),
                 said: format!("{} has no HEAD", repository.display()),
             })?;
-            if let Ok(index) = fs::read(repository.join("index")) {
-                let at = admin.join("index");
-                fs::write(&at, index).map_err(io(&at))?;
+            let index = repository.join("index");
+            if index.exists() {
+                copy_keeping_time(&index, &admin.join("index"))?;
             }
             write_new(&admin.join("HEAD"), &format!("{head}\n"))?;
         }
@@ -326,7 +338,10 @@ impl Git {
             &format!("{}\n", worktree.join(".git").display()),
         )?;
         write_new(&admin.join("config.worktree"), "")?;
-        write_new(&dir.join("repository-admin"), &repository.display().to_string())?;
+        write_new(
+            &dir.join("repository-admin"),
+            &repository.display().to_string(),
+        )?;
         write_new(&dir.join("layout"), IN_PLACE)?;
         write_new(
             &worktree.join(".git"),
@@ -344,8 +359,8 @@ impl Git {
         };
         let admin = dir.join("admin");
         for file in ["HEAD", "index"] {
-            if let Ok(bytes) = fs::read(admin.join(file)) {
-                let _ = fs::write(repository.join(file), bytes);
+            if admin.join(file).exists() {
+                let _ = copy_keeping_time(&admin.join(file), &repository.join(file));
             }
         }
         let _ = write_new(

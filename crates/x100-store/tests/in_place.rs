@@ -78,13 +78,24 @@ fn an_in_place_worktree_names_its_private_store_on_disk() {
         format!("gitdir: {}\n", admin.display())
     );
     assert_eq!(
-        sh(&wt, &["rev-parse", "--path-format=absolute", "--git-common-dir"]),
+        sh(
+            &wt,
+            &["rev-parse", "--path-format=absolute", "--git-common-dir"]
+        ),
         p.common.canonicalize().unwrap().display().to_string()
     );
-    assert_eq!(sh(&wt, &["symbolic-ref", "HEAD"]), format!("refs/heads/{branch}"));
-    assert_eq!(fs::read_to_string(admin.join("config.worktree")).unwrap(), "");
     assert_eq!(
-        fs::read_to_string(p.info.join("alternates")).unwrap().trim(),
+        sh(&wt, &["symbolic-ref", "HEAD"]),
+        format!("refs/heads/{branch}")
+    );
+    assert_eq!(
+        fs::read_to_string(admin.join("config.worktree")).unwrap(),
+        ""
+    );
+    assert_eq!(
+        fs::read_to_string(p.info.join("alternates"))
+            .unwrap()
+            .trim(),
         p.repository_objects.display().to_string()
     );
     assert_eq!(
@@ -125,7 +136,11 @@ fn the_daemon_sees_an_in_place_worktree_as_it_does_on_linux() {
         "the daemon's commit moved the repository's branch at once"
     );
     git.resolve("main").unwrap();
-    assert_eq!(sh(&wt, &["rev-parse", "HEAD"]), commit.0, "and the agent sees it");
+    assert_eq!(
+        sh(&wt, &["rev-parse", "HEAD"]),
+        commit.0,
+        "and the agent sees it"
+    );
 
     write(&git.project_dir().join("later.txt"), "later\n");
     sh(git.project_dir(), &["add", "-A"]);
@@ -137,7 +152,10 @@ fn the_daemon_sees_an_in_place_worktree_as_it_does_on_linux() {
 
     write(&wt.join("saved.txt"), "saved\n");
     let checkpoint = git.checkpoint(&wt, "saved").unwrap();
-    assert!(has(&git, &checkpoint.0), "the checkpoint is in the repository");
+    assert!(
+        has(&git, &checkpoint.0),
+        "the checkpoint is in the repository"
+    );
 
     git.remove_worktree(agent).unwrap();
     assert!(!wt.exists());
@@ -160,7 +178,10 @@ fn work_staged_in_place_survives_forgetting_the_store() {
     );
     assert_eq!(sh(&wt, &["rev-parse", ":staged.txt"]), blob);
     assert!(has(&git, &blob), "the staged object came along");
-    assert_eq!(sh(&wt, &["symbolic-ref", "HEAD"]), format!("refs/heads/{branch}"));
+    assert_eq!(
+        sh(&wt, &["symbolic-ref", "HEAD"]),
+        format!("refs/heads/{branch}")
+    );
 }
 
 #[test]
@@ -174,7 +195,10 @@ fn a_bound_store_takes_back_a_worktree_that_was_in_place() {
         fs::read_to_string(wt.join(".git")).unwrap(),
         format!("gitdir: {}\n", repository.display())
     );
-    assert_eq!(sh(&wt, &["symbolic-ref", "HEAD"]), format!("refs/heads/{branch}"));
+    assert_eq!(
+        sh(&wt, &["symbolic-ref", "HEAD"]),
+        format!("refs/heads/{branch}")
+    );
 }
 
 #[test]
@@ -188,5 +212,28 @@ fn a_daemon_merge_waits_for_one_the_agent_has_in_progress() {
     );
     let refused = git.merge(&wt, "main").unwrap_err().to_string();
     assert!(refused.contains("MERGE_HEAD"), "{refused}");
-    assert!(p.admin.unwrap().join("MERGE_HEAD").exists(), "it was left alone");
+    assert!(
+        p.admin.unwrap().join("MERGE_HEAD").exists(),
+        "it was left alone"
+    );
+}
+
+#[test]
+fn the_index_keeps_its_time_when_it_moves_between_admin_directories() {
+    let (_dir, git) = project();
+    let agent = AgentId::from_u128(7);
+    let branch = format!("x100/{agent}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    let repository = repository_admin_of(&git, &wt);
+    let modified = |p: &Path| fs::metadata(p).unwrap().modified().unwrap();
+    let was = modified(&repository.join("index"));
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let p = git.private_in_place(&wt, &branch).unwrap();
+    let admin = p.admin.unwrap();
+    assert_eq!(modified(&admin.join("index")), was);
+    write(&wt.join("README.md"), "change\n");
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let staged = modified(&admin.join("index"));
+    git.forget_private(&wt);
+    assert_eq!(modified(&repository.join("index")), staged);
 }
