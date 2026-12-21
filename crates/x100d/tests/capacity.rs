@@ -472,7 +472,6 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
         env!("CARGO_BIN_EXE_x100d-fake-harness").into(),
     ]);
     let client = env.client().await;
-    uncontained_if_no_sandbox(&client).await;
     let (machine, harness) = client.with_state(|s| {
         (
             s.daemon.machines().next().map(|m| m.id).unwrap(),
@@ -777,7 +776,6 @@ async fn a_reset_that_fell_due_while_the_daemon_was_stopped_fires_when_it_starts
     ];
     let mut daemon = DaemonProc::spawn(args.clone());
     let client = env.client().await;
-    uncontained_if_no_sandbox(&client).await;
     let harness = client.with_state(|s| s.daemon.harnesses().next().map(|h| h.id).unwrap());
     let settings = Settings {
         effort: x100_core::effort::EffortRange::FULL,

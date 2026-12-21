@@ -4,10 +4,12 @@ use std::time::{Duration, Instant};
 
 use x100_client::Client;
 use x100_core::action::Decision;
+use x100_core::capacity::ByteCount;
 use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::{Key, ProjectState, Stuck, Waiting, WaitingKind};
 use x100_core::id::ProjectId;
 use x100_core::money::Money;
+use x100_core::settings::DaemonSetting;
 use x100_core::signal::Trigger;
 use x100_proto::{CreateProject, CreateTasks, SetDaemonSetting, TaskEditResult};
 
@@ -44,12 +46,19 @@ pub async fn run(ctx: &Ctx<'_>, client: &Client) -> Result<Ran, String> {
                 ctx.dir.join("data/x100d.log").display()
             )
         })?;
-    client
-        .request(SetDaemonSetting {
-            setting: x100_core::settings::DaemonSetting::SandboxPrograms(ctx.shown.clone()),
-        })
-        .await
-        .map_err(|e| format!("the daemon took no programs: {e}"))?;
+    let mut daemon_settings = vec![DaemonSetting::SandboxPrograms(ctx.shown.clone())];
+    if ctx.fake {
+        daemon_settings.extend([
+            DaemonSetting::MemoryFloor(ByteCount(0)),
+            DaemonSetting::DiskFloor(ByteCount(0)),
+        ]);
+    }
+    for setting in daemon_settings {
+        client
+            .request(SetDaemonSetting { setting })
+            .await
+            .map_err(|e| format!("the daemon took no setting: {e}"))?;
+    }
     let settings = ctx
         .arm
         .project_settings(setup, &ctx.task.operator, harness)

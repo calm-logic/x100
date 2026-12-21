@@ -57,7 +57,7 @@ async fn open() -> Opened {
     let mut o = Options::new(env.socket(), "test");
     o.startup_timeout = WAIT;
     let client = Client::connect(o).await.unwrap();
-    uncontained_if_no_sandbox(&client).await;
+    on_any_host(&client).await;
     let project = create_project(&client, &env, "specs").await;
     Opened {
         env,

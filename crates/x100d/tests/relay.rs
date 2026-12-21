@@ -63,7 +63,7 @@ async fn a_client_reaches_the_daemon_through_the_relay_which_starts_it() {
     let client = Client::connect(options)
         .await
         .expect("the relay started a daemon");
-    uncontained_if_no_sandbox(&client).await;
+    on_any_host(&client).await;
     let project = create_project(&client, &env, "relayed").await;
     answered(&client, project, "hello").await;
 
