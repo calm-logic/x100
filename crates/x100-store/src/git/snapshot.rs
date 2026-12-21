@@ -1,49 +1,11 @@
-use std::ffi::OsStr;
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use x100_core::git::CommitId;
 
 use super::{Git, out, run, run_raw};
 use crate::error::{Error, Result, io};
-
-static SERIAL: AtomicU64 = AtomicU64::new(0);
-
-struct TempIndex {
-    path: PathBuf,
-}
-
-impl TempIndex {
-    fn new(worktree: &Path, from_real: bool) -> Result<Self> {
-        let gitdir = PathBuf::from(out(
-            worktree,
-            ["rev-parse", "--path-format=absolute", "--git-dir"],
-            &[],
-        )?);
-        let path = gitdir.join(format!(
-            "x100-index-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ));
-        let real = gitdir.join("index");
-        if from_real && real.exists() {
-            fs::copy(&real, &path).map_err(io(&path))?;
-        }
-        Ok(Self { path })
-    }
-
-    fn env(&self) -> [(&'static str, &OsStr); 1] {
-        [("GIT_INDEX_FILE", self.path.as_os_str())]
-    }
-}
-
-impl Drop for TempIndex {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -76,7 +38,7 @@ impl Git {
 
     fn checkpoint_now(&self, worktree: &Path, name: &str) -> Result<CommitId> {
         ref_name_ok(name)?;
-        let tree = working_tree(worktree)?;
+        let tree = self.working_tree(worktree)?;
         let commit = out(
             worktree,
             ["commit-tree", &tree, "-p", "HEAD", "-m", "x100 checkpoint"],
@@ -93,7 +55,7 @@ impl Git {
 
     fn restore_now(&self, worktree: &Path, checkpoint: &CommitId) -> Result<()> {
         let checkpoint = self.resolve_now(&checkpoint.0)?;
-        let idx = TempIndex::new(worktree, false)?;
+        let idx = self.empty_index()?;
         let env = idx.env();
         run(worktree, ["read-tree", &checkpoint.0], &env)?;
         let others = run(
@@ -121,7 +83,7 @@ impl Git {
 
     fn diff_since_now(&self, worktree: &Path, checkpoint: &CommitId) -> Result<Diff> {
         let checkpoint = self.resolve_now(&checkpoint.0)?;
-        let tree = working_tree(worktree)?;
+        let tree = self.working_tree(worktree)?;
         let names = run(
             worktree,
             [
@@ -188,7 +150,7 @@ impl Git {
     }
 
     fn undone_merges_now(&self, worktree: &Path) -> Result<Vec<Undone>> {
-        let tree = working_tree(worktree)?;
+        let tree = self.working_tree(worktree)?;
         let mut left = raw_changes(worktree, "HEAD", &tree)?;
         if left.is_empty() {
             return Ok(Vec::new());
@@ -235,11 +197,11 @@ impl Git {
     }
 }
 
-fn working_tree(worktree: &Path) -> Result<String> {
-    let idx = TempIndex::new(worktree, true)?;
-    let env = idx.env();
-    super::add_all(worktree, &env)?;
-    out(worktree, ["write-tree"], &env)
+impl Git {
+    fn working_tree(&self, worktree: &Path) -> Result<String> {
+        let staged = self.stage(worktree)?;
+        out(worktree, ["write-tree"], &staged.env())
+    }
 }
 
 fn prune_empty_dirs(root: &Path, mut dir: Option<&Path>) {

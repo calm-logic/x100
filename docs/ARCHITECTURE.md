@@ -3856,6 +3856,16 @@ reads (the repository's own config, never shown in the sandbox, and the builder'
 which no sandbox shows), so an agent can pick among the builder's own drivers, such as git-lfs, and not name a
 program of its own for host git to run.
 
+**A repository inside a worktree (2026-12-20).** Git asks a nested repository that its index names for its status, and
+that run reads the nested repository's own configuration, which the agent writes: a filter named there ran under x100's
+own git, outside the sandbox. No flag stops it for `git add`. So the daemon stages in an index of its own under
+`.x100/index`, which no sandbox shows, and takes nested repositories out of it first. Git then adds each again at its
+current commit without running anything in it (`Git::stage`, `a_nested_repository_runs_nothing_outside_the_sandbox`). A
+submodule that is not checked out keeps its entry. For a commit the daemon holds the worktree's `index.lock` from before
+it stages until its index has replaced the worktree's. It reads the files of a conflict from the index, not with
+`git diff`. This covers x100's own git only. The builder's plain `git status` in an agent's worktree still runs what a
+nested repository there names.
+
 A tip that does not follow the branch, because the agent rewound or rewrote its own branch inside, is not taken,
 and not dropped unsaid: the next commit of the worktree, at the agent's report, is refused with words the agent
 gets back, naming the branch's tip and how to put the work on top of it (`git reset --soft <tip>` and a new

@@ -5,6 +5,7 @@ mod private;
 mod private_ref;
 mod review;
 mod snapshot;
+mod stage;
 
 use std::ffi::OsStr;
 use std::fs;
@@ -432,6 +433,17 @@ fn add_all(dir: &Path, env: &[(&str, &OsStr)]) -> Result<()> {
     let mut args = vec!["add".to_owned(), "-A".into(), "--".into(), ".".into()];
     args.extend(LEFT_OUT.iter().map(|p| format!(":(exclude,glob){p}")));
     run(dir, &args, env).map(drop)
+}
+
+fn unmerged(dir: &Path) -> Result<Vec<String>> {
+    let listed = run(dir, ["ls-files", "-u", "-z"], &[])?.stdout;
+    let mut files: Vec<String> = listed
+        .split(|b| *b == 0)
+        .filter_map(|e| e.splitn(2, |b| *b == b'\t').nth(1))
+        .map(|p| String::from_utf8_lossy(p).into_owned())
+        .collect();
+    files.dedup();
+    Ok(files)
 }
 
 fn run<I, S>(dir: &Path, args: I, env: &[(&str, &OsStr)]) -> Result<Output>
