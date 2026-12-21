@@ -35,6 +35,7 @@ Two rules hold throughout:
 | [The task tree and threads](#the-task-tree-and-threads) | Tasks tied to the specs, their threads, and where a comment goes. |
 | [Landing on main](#landing-on-main) | Every accepted task lands on main as one squash commit, its merge request, what its reviewer sees of it and the coverage a report carries; nothing holds a landing for what it deletes, since git keeps it. |
 | [Review before merge](#review-before-merge) | Which merges wait for the builder, the check command, a merge's diff and comments on its lines. |
+| [Working on GitHub](#working-on-github) | Proposed: tasks as issues, landing through pull requests, claims between machines, and who is trusted. |
 | [After a merge into main](#after-a-merge-into-main) | The builder's command run once x100's merges into main stop for a while, on the host or in a sandbox. |
 | [What needs the builder, pause and stop](#what-needs-the-builder-pause-and-stop) | One list across projects, the notification, and the builder's controls. |
 | [Scheduled jobs](#scheduled-jobs) | The one clock that fires everything time-based. |
@@ -2333,6 +2334,9 @@ feature"; the builder recommended landing directly and the owner agreed. The own
 to have Tasks, Commits, Merge Requests mirror how a tech org usually works with GitHub (Issues ~ Tasks, Commits
 and Merge Requests 1:1 with their git equivalents); at the same time keep the system as efficient as possible."
 
+**Changed by the owner, 2026-12-20,** for a project that uses pull requests: its accepted task waits for its pull
+request first. See [Working on GitHub](#working-on-github).
+
 Why, from what happened under lead branches:
 
 - T-137 was accepted into Tech's branch and marked Done; a later hand-built commit in that branch (f59ea893)
@@ -2693,6 +2697,168 @@ is `{ merges: Option<bool>, check: Option<CheckCommand> }`, and an approval is a
 
 **Not built.** A comment from an agent on a line; a lane that orders merges into one branch by anything but the
 order their checks were asked for; a number of checks at once that the builder sets.
+
+## Working on GitHub
+
+**decided (owner, 2026-12-20)** x100's own tasks and merge requests are tracked on GitHub, in public: "I want to start
+tracking all of it in GitHub including merge requests and issues-as-tasks". Two machines build x100, each with its own
+daemon and its own project, and they divide the work through that repository.
+
+This section says how x100 supports it, for any project that turns it on. Nothing in it is built, and everything below
+is **proposed**.
+
+It keeps [Several machines](#several-machines-later) as decided: each daemon owns its projects and their log, and
+nothing is copied between daemons. GitHub is the only thing they share. It is for one builder with several machines.
+Several people on one project stays out of scope.
+
+**decided (owner, 2026-12-20)** In a project that uses pull requests, an accepted task waits for its pull request
+before it lands, and Done means that its work is on GitHub's main. This changes [Landing on main](#landing-on-main) for
+those projects only, which otherwise moves the local main as soon as a task is accepted and its check passes. A
+project that does not use them lands as it does today.
+
+**The setting.** A project's `github` setting is the builder's alone: off, or on with the repository and this
+machine's name there (`pc`, `mac`). It replaces `remote_repo` in a project that has it on: `remote_repo` pushes main
+after every landing, with no pull request, so the two cannot both be on. A lead cannot turn either on in such a project.
+Turning it on is refused, saying what is missing, unless GitHub protects the repository's main with these rules, for
+administrators too: a pull request's branch must be up to date with main, and the `x100/check` status must have passed
+on it. The builder sets them on GitHub. x100 reads them and never changes them. For x100's own repository the
+`x100/check` rule is switched on only when this is built, since nothing sets that status on the pull requests merged by
+hand until then.
+
+**What each side decides.**
+
+| | x100's log | GitHub |
+|---|---|---|
+| Who owns an issue, and whether it is open | a copy | decides |
+| An issue's title, parent and labels | a copy, once linked | decides |
+| An issue's body | a copy, see "Who is trusted" | decides, when its author is trusted |
+| Runs, messages, reports, evidence, checks | decides | a summary in the pull request |
+| What is on main | follows | decides |
+
+**What is stored.** A task gains `issue: Option<IssueRef>` and a merge gains `pull: Option<PullRef>`. Both name their
+repository beside the number, so `#12` keeps its meaning if the setting changes, and changing the repository is refused
+while a task that is not finished links an issue. Both are events with defaults, so an earlier log reads as having
+neither, and both get a stored-log fixture. Task numbers stay local to a project, and the issue's number is the one the
+machines share. A landing commit in such a project is titled without the local number and ends with `Closes #<issue>`.
+
+**Landing through a pull request.** It reuses [Review before merge](#review-before-merge): the candidate, the check,
+and the rule that an approval is of a change. `MergeStage` gains one stage, `Published`, between a check that passed
+and the landing. GitHub makes the commit that lands, as its own squash merge.
+
+1. The reviewer accepts. x100 makes the candidate on GitHub's main and checks it.
+2. The daemon pushes the candidate as `<machine>/<issue>-<slug>`, sets `x100/check` on it and opens the pull request:
+   the report's summary, the coverage, the check that passed and `Closes #<issue>`. The task's own branch takes the
+   candidate in with an ordinary merge, so later work builds on what was published. Checkpoints are never pushed.
+3. The task waits. Its assignee's run has ended, so nothing is held open and no agent is nudged.
+4. An approval names the branch's commit. One of an older commit counts only if the change against main is the same
+   (`ChangeId`).
+5. The daemon asks GitHub to squash the pull request, naming the commit it checked. GitHub refuses if the branch has
+   another commit or is behind main.
+6. The daemon fetches main and compares the new commit's tree with the one it checked. They are the same when the rules
+   above hold. If they differ, the builder is told at once. The local main follows, and the task is Done.
+
+When main moved, the daemon merges it into the pull request's branch, as an ordinary merge, and pushes that. The check
+runs again, and the approval carries over if the change is the same, or is asked for again. Work done after a request
+for changes is one more commit on the same branch. So no branch is ever pushed with force, the pull request and its
+review stay one thread, and main gets one commit for each task.
+
+A request for changes sends the task back to its assignee with the review, as the builder's send back does. Closing the
+pull request without merging does the same. A commit on the branch that the daemon did not push stops the landing, and
+the builder is told.
+
+**Records around a call to GitHub.** Each call that changes something is recorded before it is made and again with
+GitHub's answer, so a restart or a lost answer is settled by asking GitHub and never by guessing from a commit's text:
+
+- *Branch and pull request.* The branch's name is recorded first. On start the daemon looks for an open pull request
+  from that branch in the same repository, never from a fork, and adopts it. It opens one only if there is none.
+- *The merge.* The pull request and its commit are recorded first. On start the daemon reads the pull request. If it is
+  merged, GitHub names the commit and the landing is recorded once. If it is open, the daemon asks again, which is safe
+  because the request names the commit.
+- *A comment.* It carries the id of the record it came from, so one already posted is found and not posted twice.
+
+**Comments that count.** Claims, releases and approvals have a fixed form, which is read only from a comment's first
+line. The daemon alone writes them, from the builder's own action or from the review stage. Both machines can post as
+the same account, so an agent's words must never pass for one: every comment that carries an agent's text starts with a
+fixed line naming the agent, and the text comes below it.
+
+- *An approval* gives the machine, the verdict and the full commit. GitHub does not let an account approve its own pull
+  request, so it is a comment. It counts only from a trusted account and from a machine other than the one that opened
+  the pull request, except as "When the other machine is away" says. A GitHub review by a trusted account counts too,
+  so the builder can approve on the site.
+- *A claim* gives the machine. Of the claims made since the last release, the one with the lowest comment id holds the
+  issue. The loser removes its own label and says that it let go. The comments decide, and the label is only for
+  people. The daemon reads them again before it cuts the branch. An edited claim no longer counts, so a machine that
+  finds its own edited claims again. A deleted one is a release.
+- A claim does not expire by itself, since a machine that is off has not let go. Only its holder or the builder
+  releases it.
+
+**When the other machine is away. decided (owner, 2026-12-20)** A machine may land its own pull request when the other
+is unreachable, without asking the builder each time, after a review by a fresh agent on the same machine. The owner
+chose this over asking each time, which was recommended. **proposed** How:
+
+- *Unreachable* means silent on GitHub. The machine has asked for a review, and the other has written nothing anywhere
+  in the repository, neither a comment nor a push, for the whole wait. The wait is a project setting, two hours by
+  default. It runs from the request or from the other machine's last sign, whichever is later, so a machine that is
+  only busy can hold its review by saying so. When GitHub itself cannot be read, nothing is known about the other
+  machine and the wait does not run.
+- *The fresh review* is a run of its own (`RunPurpose::Review`) by an agent that neither wrote nor planned the change.
+  It gets the issue, the pull request with its comments, and the code, and not the author's thread. It reads the whole
+  change against main, deletions included. If the other machine had asked for changes before it went silent, the
+  review says for each point how it was settled, and one that was not settled stops the landing.
+- *The record* is a comment in the approval's fixed form, marked as a stand-in: the machine, the machine it stands in
+  for, the verdict, the full commit, when the review was asked for and the other machine's last sign. Below the fixed
+  line come what was read and run, and what could not be checked here, such as the other platform. The log holds the
+  same as an event, so a stand-in is never counted as the other machine's approval.
+- *The landing* is the same as any other: the check passes on the exact commit and GitHub makes the squash merge. Just
+  before it asks, the daemon reads the pull request again. If the other machine has written anything since, the landing
+  stops and waits for its review.
+- *The review after the fact.* The pull request gets the label `review-after`. A machine that comes back lists the
+  merged pull requests that carry it, oldest first, and reviews each before it takes new work. It reads and runs what
+  the stand-in could not, posts its verdict there and removes the label. A fault it finds becomes an issue and a new
+  pull request. What landed is not undone by itself. The builder sees which landings still wait for this.
+
+**Who is trusted.** On a public repository anyone can write an issue or a comment. Only accounts the builder lists give
+x100 an instruction: an approval, a claim, a change to an issue. The list starts with the account that is signed in.
+Text from anyone else is shown to the builder as theirs and never enters an agent's pack or inbox. An issue by someone
+else becomes a task only when the builder takes it, and the task keeps the title and body as they were then. The author
+can still edit them on GitHub: such an edit is shown to the builder beside the kept text, and reaches an agent only if
+the builder accepts it.
+
+**What is sent out.** The daemon talks to GitHub, with the builder's own `gh` login, as it does today. No agent pushes
+or holds a token. The builder's setting is the standing yes for the project's issues, branches and pull requests, and
+for merging one that is approved. Everything else an agent wants to send still goes through the [Gate](#gate). Before a
+text leaves for a public repository, it is checked for credential values and for paths of this machine, and one that
+has either is held for the builder. Task threads are never sent.
+
+**Staying in step.** The daemon fetches main when the project opens, before it cuts a task's branch and before it makes
+a candidate. Issues and pull requests are read on a schedule while something waits on them, and no process is kept for
+it. A failure to fetch, push or read is shown to the builder with its reason, and the work waits. Today's sync only
+writes such a failure to the daemon's log.
+
+**Cases it must hold for.**
+
+| Case | What happens |
+|---|---|
+| Main moves between the approval and the merge | GitHub refuses. Main is merged into the branch and the check runs again. |
+| The daemon stops after the merge and before its record | On start the pull request says it is merged, and by which commit. Recorded once. |
+| GitHub merged, and its answer was lost | The same, without a restart. |
+| Two machines claim one issue at once | The lower comment id holds it. The other lets go before it cuts a branch. |
+| The pull request is closed by hand | The task goes back to its assignee, saying so. |
+| The pull request is merged by hand | Recorded as landed, with the person who merged it. The builder is told if its tree differs from the one x100 checked, as in step 6. |
+| The branch is deleted by hand | The daemon pushes it again from its own copy, while the task still waits. |
+| GitHub cannot be reached for a day | Running work goes on. Claims, pull requests and merges wait, and the builder sees since when. |
+| A stranger posts a comment in the form of an approval | Shown to the builder as theirs. It approves nothing. |
+| An issue is renamed on GitHub while its task is renamed here | GitHub's title wins, and the builder is told what it replaced. |
+| Two tasks here link one issue | The second link is refused, naming the first task. |
+| The other machine is silent for the whole wait | A fresh agent here reviews, and the pull request lands with the label `review-after`. |
+| The other machine comes back during that review | Its own review is waited for, and the stand-in does not count. |
+| The local main has commits that GitHub lacks | Landings stop and say so. It is never reset, rebased or pushed over. |
+
+**The order of work.** The stored links and the GitHub calls come first, then landing through a pull request, and beside
+it issues, claims and the trusted accounts. Before any of it, one trial on a scratch repository confirms what this
+section assumes of GitHub and has not been tried: that the rules on main hold for an administrator's own request, and
+that the squash commit's tree is the branch's. Making that repository needs the owner's yes. Tests run on the fake harness with a stand-in for `gh` and a local bare
+repository as the remote, as the sync's tests do today, so none touches GitHub.
 
 ## After a merge into main
 
