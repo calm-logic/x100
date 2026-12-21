@@ -12,8 +12,19 @@ static TOLD: std::sync::Mutex<std::collections::BTreeSet<(PathBuf, String)>> =
     std::sync::Mutex::new(std::collections::BTreeSet::new());
 use crate::error::{Error, Result, io};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Layout {
+    Bound,
+    InPlace,
+}
+
+const IN_PLACE: &str = "in-place";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Private {
+    pub layout: Layout,
+    pub admin: Option<PathBuf>,
+    pub repository_objects: PathBuf,
     pub branch: String,
     pub common: PathBuf,
     pub objects: PathBuf,
@@ -74,6 +85,48 @@ fn directory_id(path: &Path) -> Option<(u64, u64)> {
 
 fn objects_of(dir: &Path) -> PathBuf {
     dir.join("common").join("objects")
+}
+
+fn in_place(dir: &Path) -> bool {
+    read_trim(&dir.join("layout")).as_deref() == Some(IN_PLACE)
+}
+
+fn upstream_dirs(dir: &Path) -> (PathBuf, PathBuf) {
+    if in_place(dir) {
+        (
+            PathBuf::from("common/refs/remotes"),
+            PathBuf::from("common/upstream"),
+        )
+    } else {
+        (PathBuf::from("upstream-names"), PathBuf::from("upstream"))
+    }
+}
+
+pub(super) fn in_place_view(dir: &Path) -> Option<[(&'static str, PathBuf); 3]> {
+    let worktrees = dir.parent()?;
+    let x100 = worktrees.parent()?;
+    if worktrees.file_name()? != "worktrees" || x100.file_name()? != ".x100" {
+        return None;
+    }
+    let store = fs::read_dir(x100.join("git"))
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .find(|d| {
+            in_place(d) && read_trim(&d.join("worktree")).is_some_and(|w| Path::new(&w) == dir)
+        })?;
+    let repository = PathBuf::from(read_trim(&store.join("repository-admin"))?);
+    let admin = store.join("admin");
+    if let Some(head) = read_trim(&admin.join("HEAD"))
+        && read_trim(&repository.join("HEAD")).as_deref() != Some(head.as_str())
+    {
+        write_new(&repository.join("HEAD"), &format!("{head}\n")).ok()?;
+    }
+    Some([
+        ("GIT_DIR", repository),
+        ("GIT_WORK_TREE", dir.to_path_buf()),
+        ("GIT_INDEX_FILE", admin.join("index")),
+    ])
 }
 
 pub(crate) fn real_dir(base: &Path, rel: &Path) -> Result<PathBuf> {
@@ -159,8 +212,9 @@ impl Git {
 
     fn refresh_upstream(dir: &Path, tips: &Arc<UpstreamTips>) -> Result<()> {
         let mut refreshed = UPSTREAM_REFRESHES.lock().unwrap_or_else(|e| e.into_inner());
-        let names = dir.join("upstream-names");
-        let values = dir.join("upstream");
+        let (names_at, values_at) = upstream_dirs(dir);
+        let names = dir.join(&names_at);
+        let values = dir.join(&values_at);
         let dirs = || Some([directory_id(&names)?, directory_id(&values)?]);
         if let Some(previous) = refreshed.get(dir)
             && previous.tips == *tips
@@ -169,8 +223,8 @@ impl Git {
             return Ok(());
         }
         refreshed.remove(dir);
-        real_dir(dir, Path::new("upstream-names"))?;
-        real_dir(dir, Path::new("upstream"))?;
+        real_dir(dir, &names_at)?;
+        real_dir(dir, &values_at)?;
         Self::write_upstream(&values, tips, false)?;
         Self::write_upstream(&names, tips, true)?;
         if let Some(dirs) = dirs() {
@@ -222,6 +276,86 @@ impl Git {
     }
 
     pub fn private_for(&self, worktree: &Path, branch: &str) -> Result<Private> {
+        self.private_with(worktree, branch, Layout::Bound)
+    }
+
+    pub fn private_in_place(&self, worktree: &Path, branch: &str) -> Result<Private> {
+        self.private_with(worktree, branch, Layout::InPlace)
+    }
+
+    fn repository_admin(&self, worktree: &Path) -> Result<PathBuf> {
+        let marker = worktree.join(".git");
+        let wanted = marker.canonicalize().unwrap_or(marker);
+        let admins = self.project.join(".git").join("worktrees");
+        fs::read_dir(&admins)
+            .map_err(io(&admins))?
+            .flatten()
+            .map(|e| e.path())
+            .find(|a| {
+                read_trim(&a.join("gitdir")).is_some_and(|g| {
+                    let g = PathBuf::from(g);
+                    g.canonicalize().unwrap_or(g) == wanted
+                })
+            })
+            .ok_or_else(|| Error::Git {
+                args: "worktree list".into(),
+                said: format!(
+                    "the repository has no worktree registered at {}",
+                    worktree.display()
+                ),
+            })
+    }
+
+    fn in_place_admin(&self, dir: &Path, common: &Path, worktree: &Path) -> Result<PathBuf> {
+        let repository = self.repository_admin(worktree)?;
+        let admin = real_dir(dir, Path::new("admin"))?;
+        if !admin.join("HEAD").exists() {
+            let head = read_trim(&repository.join("HEAD")).ok_or_else(|| Error::Git {
+                args: "worktree HEAD".into(),
+                said: format!("{} has no HEAD", repository.display()),
+            })?;
+            if let Ok(index) = fs::read(repository.join("index")) {
+                let at = admin.join("index");
+                fs::write(&at, index).map_err(io(&at))?;
+            }
+            write_new(&admin.join("HEAD"), &format!("{head}\n"))?;
+        }
+        write_new(&admin.join("commondir"), &format!("{}\n", common.display()))?;
+        write_new(
+            &admin.join("gitdir"),
+            &format!("{}\n", worktree.join(".git").display()),
+        )?;
+        write_new(&admin.join("config.worktree"), "")?;
+        write_new(&dir.join("repository-admin"), &repository.display().to_string())?;
+        write_new(&dir.join("layout"), IN_PLACE)?;
+        write_new(
+            &worktree.join(".git"),
+            &format!("gitdir: {}\n", admin.display()),
+        )?;
+        Ok(admin)
+    }
+
+    fn give_back(dir: &Path, worktree: &Path) {
+        if !in_place(dir) {
+            return;
+        }
+        let Some(repository) = read_trim(&dir.join("repository-admin")).map(PathBuf::from) else {
+            return;
+        };
+        let admin = dir.join("admin");
+        for file in ["HEAD", "index"] {
+            if let Ok(bytes) = fs::read(admin.join(file)) {
+                let _ = fs::write(repository.join(file), bytes);
+            }
+        }
+        let _ = write_new(
+            &worktree.join(".git"),
+            &format!("gitdir: {}\n", repository.display()),
+        );
+        let _ = fs::remove_file(dir.join("layout"));
+    }
+
+    fn private_with(&self, worktree: &Path, branch: &str, layout: Layout) -> Result<Private> {
         static PREPARE: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _guard = PREPARE.lock().unwrap_or_else(|e| e.into_inner());
         super::name_ok(branch)?;
@@ -253,7 +387,17 @@ impl Git {
                     .map_err(io(common.join(path)))?;
             }
         }
+        let repository_objects = self.project.join(".git").join("objects");
+        let repository_objects = repository_objects
+            .canonicalize()
+            .unwrap_or(repository_objects);
+        if layout == Layout::Bound {
+            Self::give_back(&dir, worktree);
+        }
         let p = Private {
+            layout,
+            admin: None,
+            repository_objects: repository_objects.clone(),
             branch: branch.clone(),
             objects: common.join("objects"),
             info: common.join("objects/info"),
@@ -271,8 +415,10 @@ impl Git {
             let config = self.sanitized_config()?;
             let config = fs::read_to_string(&config).map_err(io(&config))?;
             let who = branch.rsplit('/').next().unwrap_or(&branch);
-            let config =
-                format!("{config}[user]\n\tname = x100 {who}\n\temail = {who}@x100.localhost\n");
+            let config = format!(
+                "{config}[user]\n\tname = x100 {who}\n\temail = {who}@x100.localhost\n\
+                 [gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n"
+            );
             write_new(&common.join("config"), &config)?;
             let real = self.project.join(".git");
             let head =
@@ -284,17 +430,21 @@ impl Git {
             if let Ok(shallow) = fs::read_to_string(real.join("shallow")) {
                 write_new(&common.join("shallow"), &shallow)?;
             }
-            write_new(
-                &p.info.join("alternates"),
-                &format!("{}\n", p.shared.display()),
-            )?;
+
             let packed = common.join("packed-refs");
             if packed.exists() {
                 fs::remove_file(&packed).map_err(io(&packed))?;
             }
             write_new(&initialized, "1\n")?;
         }
-        Self::refresh_upstream(&dir, &upstream_tips(&self.tips()?))?;
+        let alternate = match layout {
+            Layout::Bound => &p.shared,
+            Layout::InPlace => &repository_objects,
+        };
+        write_new(
+            &p.info.join("alternates"),
+            &format!("{}\n", alternate.display()),
+        )?;
         write_new(&p.commondir, &format!("{}\n", common.display()))?;
         for (name, text) in [
             ("branch", branch.clone()),
@@ -302,6 +452,11 @@ impl Git {
         ] {
             write_new(&dir.join(name), &text)?;
         }
+        let mut p = p;
+        if layout == Layout::InPlace {
+            p.admin = Some(self.in_place_admin(&dir, &common, worktree)?);
+        }
+        Self::refresh_upstream(&dir, &upstream_tips(&self.tips()?))?;
         let repairing = self.unresolved_head(worktree, &branch)?.is_some();
         let previous = super::private_ref::tip(&common, &branch);
         if !repairing {
@@ -335,12 +490,16 @@ impl Git {
 
     pub fn forget_private(&self, worktree: &Path) {
         self.sync_in();
+        if self.store_of(worktree).is_some_and(|d| in_place(&d)) {
+            let _ = self.take_index(worktree);
+        }
         let Ok(entries) = fs::read_dir(self.privates()) else {
             return;
         };
         for e in entries.flatten() {
             let dir = e.path();
             if read_trim(&dir.join("worktree")).is_some_and(|w| Path::new(&w) == worktree) {
+                Self::give_back(&dir, worktree);
                 let mut refreshed = UPSTREAM_REFRESHES.lock().unwrap_or_else(|e| e.into_inner());
                 refreshed.remove(&dir);
                 let _ = fs::remove_dir_all(&dir);
@@ -498,6 +657,41 @@ impl Git {
             worktree.display(),
             if head.is_empty() { "no branch" } else { &head }
         )))
+    }
+
+    pub(super) fn nothing_in_progress(&self, worktree: &Path) -> Result<()> {
+        let admin = match self.store_of(worktree).filter(|d| in_place(d)) {
+            Some(store) => store.join("admin"),
+            None => PathBuf::from(out(
+                worktree,
+                ["rev-parse", "--path-format=absolute", "--git-dir"],
+                &[],
+            )?),
+        };
+        let admin = admin.as_path();
+        let found: Vec<&str> = [
+            "MERGE_HEAD",
+            "CHERRY_PICK_HEAD",
+            "REVERT_HEAD",
+            "rebase-merge",
+            "rebase-apply",
+            "sequencer",
+        ]
+        .into_iter()
+        .filter(|name| fs::symlink_metadata(admin.join(name)).is_ok())
+        .collect();
+        if found.is_empty() {
+            return Ok(());
+        }
+        Err(Error::Git {
+            args: "merge".into(),
+            said: format!(
+                "{} has a merge, cherry-pick, revert or rebase in progress ({}). Finish or abort \
+                 it first, so that x100's merge does not end it for you.",
+                worktree.display(),
+                found.join(", ")
+            ),
+        })
     }
 
     fn tips(&self) -> Result<HashMap<String, String>> {

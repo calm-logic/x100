@@ -168,6 +168,7 @@ impl Git {
     pub fn merge(&self, into: &Path, from: &str) -> Result<MergeOutcome> {
         self.synced(|_| {
             self.head_is_own(into)?;
+            self.nothing_in_progress(into)?;
             self.merge_now(into, from)
         })
     }

@@ -37,6 +37,10 @@ use processes::Processes;
 #[async_trait]
 pub trait Backend: Send + Sync {
     async fn create(&self, spec: SandboxSpec) -> Result<Sandbox, Error>;
+
+    fn git_in_place(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -61,6 +65,8 @@ pub enum Source {
     Same,
     Host(PathBuf),
     Nothing,
+    Named,
+    Prefix,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,6 +101,22 @@ impl Mount {
         }
     }
 
+    pub fn named(path: impl Into<PathBuf>, access: Access) -> Self {
+        Self {
+            path: path.into(),
+            access,
+            source: Source::Named,
+        }
+    }
+
+    pub fn prefix(path: impl Into<PathBuf>, access: Access) -> Self {
+        Self {
+            path: path.into(),
+            access,
+            source: Source::Prefix,
+        }
+    }
+
     pub fn hidden(path: impl Into<PathBuf>) -> Self {
         Self {
             path: path.into(),
@@ -107,7 +129,7 @@ impl Mount {
         match &self.source {
             Source::Same => Some(&self.path),
             Source::Host(from) => Some(from),
-            Source::Nothing => None,
+            Source::Nothing | Source::Named | Source::Prefix => None,
         }
     }
 }
@@ -238,6 +260,20 @@ fn check(spec: &SandboxSpec) -> Result<(), Error> {
         }
     }
     Ok(())
+}
+
+pub(crate) fn only_mounts(spec: &SandboxSpec) -> Result<(), Error> {
+    match spec
+        .paths
+        .iter()
+        .find(|m| matches!(m.source, Source::Named | Source::Prefix))
+    {
+        Some(m) => Err(Error::Spec(format!(
+            "{} is allowed by name, which only Seatbelt can do",
+            m.path.display()
+        ))),
+        None => Ok(()),
+    }
 }
 
 pub(crate) fn mounts(spec: &SandboxSpec, layout: &Layout) -> Vec<Mount> {

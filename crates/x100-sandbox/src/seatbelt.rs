@@ -87,7 +87,13 @@ impl Rules {
 }
 
 fn real(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+    if let Ok(found) = path.canonicalize() {
+        return found;
+    }
+    match (path.parent(), path.file_name()) {
+        (Some(parent), Some(name)) => real(parent).join(name),
+        _ => path.to_path_buf(),
+    }
 }
 
 fn ancestors<'a>(paths: impl IntoIterator<Item = &'a PathBuf>) -> Vec<PathBuf> {
@@ -117,21 +123,18 @@ pub(crate) fn profile(spec: &SandboxSpec, layout: &Layout, helper: &Path) -> Pro
     let trees = existing(SYSTEM_TREES);
     let files = existing(SYSTEM_FILES);
 
-    let mut read = vec![real(helper)];
-    let mut write = Vec::new();
-    let mut hidden = Vec::new();
-    let mut named = vec![helper.to_path_buf()];
-    for m in mounts(spec, layout)
+    let mut shown: Vec<(Mount, PathBuf)> = mounts(spec, layout)
         .into_iter()
         .chain([Mount::read_write(&layout.tmp)])
-    {
-        let at = real(&m.path);
+        .map(|m| {
+            let at = real(&m.path);
+            (m, at)
+        })
+        .collect();
+    shown.sort_by_key(|(_, at)| at.components().count());
+    let mut named = vec![helper.to_path_buf()];
+    for (m, at) in &shown {
         named.extend([m.path.clone(), at.clone()]);
-        match (&m.source, m.access) {
-            (Source::Nothing, _) => hidden.push(at),
-            (_, Access::ReadOnly) => read.push(at),
-            (_, Access::ReadWrite) => write.push(at),
-        }
     }
     let mut metadata = ancestors(named.iter().chain(&trees).chain(&files));
     metadata.extend(named.into_iter().filter(|p| p.is_symlink()));
@@ -154,21 +157,40 @@ pub(crate) fn profile(spec: &SandboxSpec, layout: &Layout, helper: &Path) -> Pro
         "(subpath {})",
         &[real(&spec.dir.join("processes"))],
     );
-    r.rule("allow", "file-read*", "(subpath {})", &read);
-    r.rule("allow", "file-read* file-write*", "(subpath {})", &write);
-    r.rule(
-        "allow",
-        "network-bind network-inbound",
-        "(local unix-socket (subpath {}))",
-        &write,
-    );
-    r.rule(
-        "allow",
-        "network-outbound",
-        "(remote unix-socket (subpath {}))",
-        &write,
-    );
-    r.rule("deny", "file-read* file-write*", "(subpath {})", &hidden);
+    r.rule("allow", "file-read*", "(literal {})", &[real(helper)]);
+    for (m, at) in shown {
+        let at = [at];
+        if m.source == Source::Prefix {
+            let ops = match m.access {
+                Access::ReadOnly => "file-read*",
+                Access::ReadWrite => "file-read* file-write*",
+            };
+            r.rule("allow", ops, "(prefix {})", &at);
+            continue;
+        }
+        match (&m.source, m.access) {
+            (Source::Nothing, _) => r.rule("deny", "file-read* file-write*", "(subpath {})", &at),
+            (_, Access::ReadOnly) => {
+                r.rule("allow", "file-read*", "(subpath {})", &at);
+                r.rule("deny", "file-write*", "(subpath {})", &at);
+            }
+            (_, Access::ReadWrite) => {
+                r.rule("allow", "file-read* file-write*", "(subpath {})", &at);
+                r.rule(
+                    "allow",
+                    "network-bind network-inbound",
+                    "(local unix-socket (subpath {}))",
+                    &at,
+                );
+                r.rule(
+                    "allow",
+                    "network-outbound",
+                    "(remote unix-socket (subpath {}))",
+                    &at,
+                );
+            }
+        }
+    }
     Profile {
         text: r.text,
         params: r.params,
@@ -234,6 +256,10 @@ fn prefix(file: &Path, profile: &Profile, tmp: &Path, developer: Option<&Path>) 
 
 #[async_trait]
 impl Backend for Seatbelt {
+    fn git_in_place(&self) -> bool {
+        true
+    }
+
     async fn create(&self, spec: SandboxSpec) -> Result<Sandbox, Error> {
         refuse(&spec)?;
         if !Path::new(SANDBOX_EXEC).is_file() {
@@ -338,23 +364,72 @@ mod tests {
         name_of(&made, &odd);
     }
 
+    fn names_of(made: &Profile, path: &Path) -> Vec<String> {
+        let path = real(path).display().to_string();
+        made.params
+            .iter()
+            .filter(|(_, v)| *v == path)
+            .map(|(k, _)| format!("\"{k}\""))
+            .collect()
+    }
+
+    fn rules_naming<'a>(made: &'a Profile, path: &Path) -> Vec<&'a str> {
+        let names = names_of(made, path);
+        made.text
+            .split("\n(")
+            .filter(|rule| names.iter().any(|n| rule.contains(n.as_str())))
+            .collect()
+    }
+
+    fn rule_at(made: &Profile, path: &Path, verdict: &str) -> usize {
+        let names = names_of(made, path);
+        made.text
+            .split("\n(")
+            .position(|rule| {
+                rule.starts_with(verdict) && names.iter().any(|n| rule.contains(n.as_str()))
+            })
+            .unwrap_or_else(|| panic!("no {verdict} rule names {}: {}", path.display(), made.text))
+    }
+
     #[test]
-    fn a_hidden_path_is_denied_after_everything_is_allowed() {
+    fn a_deeper_path_decides_over_the_folder_around_it() {
         let base = tempfile::tempdir().unwrap();
-        let secret = base.path().join("work/secret");
-        std::fs::create_dir_all(&secret).unwrap();
         let mut spec = spec_in(base.path());
-        spec.paths = vec![Mount::hidden(&secret)];
+        let secret = spec.worktree.join("secret");
+        std::fs::create_dir_all(&secret).unwrap();
+        let marker = spec.worktree.join(".git");
+        std::fs::write(&marker, "gitdir: elsewhere\n").unwrap();
+        let store = base.path().join("store");
+        let heads = store.join("refs/heads");
+        std::fs::create_dir_all(&heads).unwrap();
+        spec.paths = vec![
+            Mount::read_only(&store),
+            Mount::read_write(&heads),
+            Mount::hidden(&secret),
+            Mount::read_only(&marker),
+        ];
         let layout = Layout::make(&spec).unwrap();
         let made = profile(&spec, &layout, Path::new("/usr/bin/true"));
-        let deny = made.text.find("(deny file-read* file-write*").unwrap();
-        assert!(made.text.rfind("(allow").unwrap() < deny, "{}", made.text);
-        let name = name_of(&made, &secret);
-        assert!(
-            made.text[deny..].contains(&format!("\"{name}\"")),
-            "{}",
-            made.text
-        );
+        let work = rule_at(&made, &spec.worktree, "allow file-read* file-write*");
+        assert!(rule_at(&made, &secret, "deny file-read* file-write*") > work);
+        assert!(rule_at(&made, &marker, "deny file-write*") > work);
+        let store_denied = rule_at(&made, &store, "deny file-write*");
+        assert!(rule_at(&made, &heads, "allow file-read* file-write*") > store_denied);
+    }
+
+    #[test]
+    fn a_name_that_does_not_exist_yet_is_allowed_where_it_would_be() {
+        let base = tempfile::tempdir().unwrap();
+        let mut spec = spec_in(base.path());
+        let lock = base.path().join("store/HEAD.lock");
+        std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+        spec.paths = vec![Mount::named(&lock, Access::ReadWrite)];
+        let layout = Layout::make(&spec).unwrap();
+        let made = profile(&spec, &layout, Path::new("/usr/bin/true"));
+        let real_lock = real(&lock);
+        assert_eq!(real_lock.file_name().unwrap(), "HEAD.lock");
+        assert!(real_lock.parent().unwrap().exists());
+        rule_at(&made, &lock, "allow file-read* file-write*");
     }
 
     #[test]
@@ -366,24 +441,18 @@ mod tests {
         spec.paths = vec![Mount::read_only(&shown)];
         let layout = Layout::make(&spec).unwrap();
         let made = profile(&spec, &layout, Path::new("/usr/bin/true"));
-        let writable = made.text.find("(allow file-read* file-write*").unwrap();
         for p in [&spec.worktree, &layout.home, &layout.tmp] {
-            let at = made
-                .text
-                .find(&format!("\"{}\"", name_of(&made, p)))
-                .unwrap();
-            assert!(
-                at > writable,
-                "{} is not writable: {}",
-                p.display(),
-                made.text
-            );
+            rule_at(&made, p, "allow file-read* file-write*");
         }
-        let at = made
-            .text
-            .find(&format!("\"{}\"", name_of(&made, &shown)))
-            .unwrap();
-        assert!(at < writable, "{}", made.text);
+        rule_at(&made, &shown, "allow file-read*");
+        rule_at(&made, &shown, "deny file-write*");
+        assert!(
+            !rules_naming(&made, &shown)
+                .iter()
+                .any(|r| r.starts_with("allow") && r.contains("file-write*")),
+            "{}",
+            made.text
+        );
     }
 
     #[test]
