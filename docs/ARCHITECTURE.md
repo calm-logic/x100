@@ -3784,6 +3784,16 @@ one, and the overhead on a build of x100 itself.
 
 The end-to-end check needs step 5.
 
+**Nothing runs a real agent under `Seatbelt` before step 4 lands.** Steps 1 to 3 take Apple's `system.sb` whole, and
+with it the Mach services it allows. The known Seatbelt escapes go through those services rather than files:
+`launchctl submit`, `open` through LaunchServices, Apple events, and `defaults write` through `cfprefsd` into another
+application's settings. Point 5 tests each of them, in step 4. Until then the backend is used by its own tests only,
+and no daemon code, setting or development switch chooses it (the PC's condition on #75).
+
+The profile lets a command write to `/dev/tty`, its controlling terminal. Under the daemon that is the agent's own
+pseudo-terminal, so this is harmless there. When terminals are wired to `Seatbelt`, check that the terminal a command
+gets is always one the daemon made for it.
+
 ### What a sandbox shows of a login
 
 **proposed (the builder's direction, 2026-11-28: the least a harness needs, read-only where possible, only the

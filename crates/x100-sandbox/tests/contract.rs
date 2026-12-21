@@ -119,12 +119,18 @@ async fn contained(backend: &dyn Backend) {
     assert!(toolchain.join("tool").exists());
     assert!(!home.join("x100-probe").exists());
     assert!(!std::path::Path::new("/tmp").join(&probe).exists());
+    let own_tmp = sandbox.tmp().join(&probe);
+    assert!(
+        own_tmp.exists(),
+        "the probe is not in the sandbox's own tmp"
+    );
     listener.set_nonblocking(true).unwrap();
     assert!(
         listener.accept().is_err(),
         "the host's listener was reached"
     );
     sandbox.destroy().await.unwrap();
+    assert!(!own_tmp.exists(), "the probe outlived the sandbox");
 }
 
 async fn a_hidden_path_is_not_there_inside(backend: &dyn Backend) {
