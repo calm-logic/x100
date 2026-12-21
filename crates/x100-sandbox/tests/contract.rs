@@ -452,6 +452,7 @@ fn private(backend: &dyn Backend, git: &Git, wt: &std::path::Path, branch: &str)
     }
 }
 
+#[cfg(target_os = "macos")]
 fn host_git(dir: &std::path::Path, args: &[&str]) -> std::process::Output {
     std::process::Command::new("git")
         .arg("-C")
@@ -466,6 +467,7 @@ fn host_git(dir: &std::path::Path, args: &[&str]) -> std::process::Output {
         .unwrap()
 }
 
+#[cfg(target_os = "macos")]
 async fn git_in_place_cannot_touch_the_repository_or_its_own_settings(backend: &dyn Backend) {
     let base = scratch();
     let project = dir(base.path().join("project"));
@@ -630,6 +632,7 @@ async fn git_in_place_cannot_touch_the_repository_or_its_own_settings(backend: &
     sandbox.destroy().await.unwrap();
 }
 
+#[cfg(target_os = "macos")]
 async fn nothing_planted_inside_runs_outside(backend: &dyn Backend) {
     let base = scratch();
     let project = dir(base.path().join("project"));
@@ -669,7 +672,11 @@ async fn nothing_planted_inside_runs_outside(backend: &dyn Backend) {
     );
     let out = run(&sandbox, &script).await;
     assert!(stdout(&out).ends_with("done"), "{}", text(&out));
-    assert!(!stdout(&out).contains("nested-has-no-commit"), "{}", text(&out));
+    assert!(
+        !stdout(&out).contains("nested-has-no-commit"),
+        "{}",
+        text(&out)
+    );
     std::fs::remove_file(&ran).ok();
     sandbox.destroy().await.unwrap();
     for args in [

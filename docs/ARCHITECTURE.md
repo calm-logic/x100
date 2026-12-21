@@ -3672,8 +3672,10 @@ The rest wait for their step:
 - *Also built:*
   - The private config holds `gc.auto = 0` and `maintenance.auto = false` for both layouts, since an automatic gc
     inside would write names the list refuses (the PC's point 7).
-  - The daemon's `merge` refuses while the agent has a merge, cherry-pick, revert or rebase in progress, and names
-    it, rather than ending it with `merge --abort` (the PC's point 5b).
+  - The daemon's `merge` and `commit` refuse while the agent has a merge, cherry-pick, revert or rebase in progress,
+    name it and the command that drops it, rather than ending it (the PC's point 5b). One check,
+    `nothing_in_progress`, serves both, and looks in the private admin when in place, where the agent's git writes
+    those files (`a_daemon_*_waits_for_*` tests).
 - *Not yet:* the orchestrator still asks for the bound layout. These come when `Seatbelt` can be chosen:
   - choosing the layout from the backend
   - showing the orchestration folder and skill assets at real paths
@@ -3980,7 +3982,8 @@ error, so it read "could not commit …: " with nothing after it (log #24730). I
 tip of the worktree's own branch alone, and moves that branch with `update-ref <branch> <new> <old>`. A tree the
 same as the tip's is no commit. `HEAD` and `MERGE_HEAD` are never read, so an agent cannot point `HEAD` at another
 branch after the check below and have the daemon's commit move it, as it could with `git commit`, nor choose the
-commit's parents. A worktree with a merge in progress is refused, with how to finish or drop it. The daemon's merge
+commit's parents. A worktree with a merge, cherry-pick, revert or rebase in progress is refused, with how to drop
+it. The daemon's merge
 into a worktree (`Git::merge`) runs `git merge` with `GIT_DIR` set to a fresh directory of its own under
 `.x100/merge`, which no sandbox shows. It holds a `commondir` file naming the repository, a `HEAD` naming the
 worktree's own branch and a copy of the worktree's index. The copy replaces the worktree's index, under its lock,

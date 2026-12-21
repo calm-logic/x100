@@ -674,7 +674,7 @@ impl Git {
         )))
     }
 
-    pub(super) fn nothing_in_progress(&self, worktree: &Path) -> Result<()> {
+    pub(super) fn nothing_in_progress(&self, worktree: &Path, action: &str) -> Result<()> {
         let admin = match self.store_of(worktree).filter(|d| in_place(d)) {
             Some(store) => store.join("admin"),
             None => PathBuf::from(out(
@@ -684,27 +684,28 @@ impl Git {
             )?),
         };
         let admin = admin.as_path();
-        let found: Vec<&str> = [
-            "MERGE_HEAD",
-            "CHERRY_PICK_HEAD",
-            "REVERT_HEAD",
-            "rebase-merge",
-            "rebase-apply",
-            "sequencer",
+        let found: Vec<(&str, &str)> = [
+            ("MERGE_HEAD", "git merge --abort"),
+            ("CHERRY_PICK_HEAD", "git cherry-pick --abort"),
+            ("REVERT_HEAD", "git revert --abort"),
+            ("rebase-merge", "git rebase --abort"),
+            ("rebase-apply", "git rebase --abort"),
+            ("sequencer", "git cherry-pick --abort"),
         ]
         .into_iter()
-        .filter(|name| fs::symlink_metadata(admin.join(name)).is_ok())
+        .filter(|(name, _)| fs::symlink_metadata(admin.join(name)).is_ok())
         .collect();
-        if found.is_empty() {
+        let Some((_, abort)) = found.first() else {
             return Ok(());
-        }
+        };
+        let names: Vec<&str> = found.iter().map(|(name, _)| *name).collect();
         Err(Error::Git {
-            args: "merge".into(),
+            args: action.into(),
             said: format!(
-                "{} has a merge, cherry-pick, revert or rebase in progress ({}). Finish or abort \
-                 it first, so that x100's merge does not end it for you.",
+                "{} has a merge, cherry-pick, revert or rebase in progress ({}). Finish it, or drop \
+                 it with `{abort}`, then try again, so that x100's {action} does not end it for you.",
                 worktree.display(),
-                found.join(", ")
+                names.join(", ")
             ),
         })
     }

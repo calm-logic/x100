@@ -237,3 +237,27 @@ fn the_index_keeps_its_time_when_it_moves_between_admin_directories() {
     git.forget_private(&wt);
     assert_eq!(modified(&repository.join("index")), staged);
 }
+
+#[test]
+fn a_daemon_commit_waits_for_a_merge_the_agent_has_in_progress() {
+    let (_dir, git) = project();
+    let (_, branch, wt, p) = in_place(&git, 9);
+    let before = git.resolve(&branch).unwrap();
+    let head = sh(&wt, &["rev-parse", "HEAD"]);
+    write(
+        &p.admin.clone().unwrap().join("MERGE_HEAD"),
+        &format!("{head}\n"),
+    );
+    write(&wt.join("feature.txt"), "x\n");
+    let refused = git.commit(&wt, "report").unwrap_err().to_string();
+    assert!(refused.contains("git merge --abort"), "{refused}");
+    assert_eq!(
+        git.resolve(&branch).unwrap(),
+        before,
+        "nothing was committed"
+    );
+    assert!(
+        p.admin.unwrap().join("MERGE_HEAD").exists(),
+        "it was left alone"
+    );
+}
