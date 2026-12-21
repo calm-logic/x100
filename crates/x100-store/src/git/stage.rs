@@ -170,12 +170,12 @@ impl Git {
 }
 
 fn index_of(worktree: &Path) -> Result<PathBuf> {
-    let gitdir = out(
+    out(
         worktree,
-        ["rev-parse", "--path-format=absolute", "--git-dir"],
+        ["rev-parse", "--path-format=absolute", "--git-path", "index"],
         &[],
-    )?;
-    Ok(PathBuf::from(gitdir).join("index"))
+    )
+    .map(PathBuf::from)
 }
 
 fn nested_repositories(worktree: &Path, index: &OwnIndex) -> Result<BTreeMap<Vec<u8>, String>> {

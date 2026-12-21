@@ -3538,8 +3538,8 @@ profile took about 16 ms in the first trial.
 
   *Measured* in a scratch repository: an agent's commit, branch and tag all stayed in the private store, the
   repository's refs and objects were unchanged, `git fsck` passed, and another worktree's `git status` was unaffected.
-  `GIT_COMMON_DIR` and `GIT_DIR` are not used: the PC showed that the first moves the real branch, and the second
-  confuses a reviewer's worktree.
+  The agent's view sets neither `GIT_COMMON_DIR` nor `GIT_DIR`: the PC showed that the first moves the real branch,
+  and the second confuses a reviewer's worktree. The daemon's own view does set variables, for the reason below.
 - *The builder's own Git follows that `.git` too.* On Linux the worktree's `.git` on disk names the repository, and only
   the sandbox sees the private store. Here the file on disk names the private store, so any Git run in the worktree
   outside the sandbox reads its settings: a shell prompt, an editor, or the builder typing `git status`. The PC showed
@@ -3620,16 +3620,93 @@ both systems, and Linux is unchanged by either:
 - `terminal_reaches_inside` calls BSD `script` with its own arguments on macOS.
 
 The rest wait for their step:
-- *1b, Git's private store:* `git_commits_inside_and_merges_outside`,
-  `a_reviewer_reads_its_workers_reported_commit_inside`, `an_agent_commits_under_a_name_of_its_own`,
-  `git_inside_cannot_touch_the_repository`, `a_ref_pack_on_the_host_leaves_commits_inside_working` and
-  `everyday_git_that_writes_refs_works_inside`.
+- *1b, Git's private store:* built, below.
 - *2, network:* `endpoints_reach_the_host`, `a_dropped_mapping_frees_its_address_inside`,
   `next_connection_finds_files_and_server` and `a_served_port_is_reachable_on_the_hosts_loopback_only`. Also
   `the_network_is_there_only_when_asked_for`, which reads `/proc/net/dev` and so needs a macOS form of its own.
 - *3, ending everything:* `stopping_a_connection_ends_its_background` and `destroy_ends_everything`, which also start
   their detached child with `setsid`, a program macOS does not have.
 - *5, the login:* `login_link_is_writable`, which shows the login file from another place.
+
+**Git's private store on Seatbelt. built (step 1b, 2026-12-21)**
+- *The layout.* `Git::private_in_place` makes the store with a private administrative directory at
+  `.x100/git/<branch>/admin`, beside `common`, and points the worktree's `.git` on disk at it. Its `commondir` names
+  the private common directory, whose `objects/info/alternates` names the repository's objects directly. `upstream`
+  and `refs/remotes` are written straight into the private common directory. The first time, the admin directory
+  takes the worktree's `HEAD` and index from the repository's. `private_for` keeps the bound layout of bubblewrap and
+  containers unchanged.
+- *The layout is chosen from x100's own records, never from `.git`* (the PC's review on #57). `Backend::git_in_place`
+  says which layout a backend needs. Only `Seatbelt` answers yes. The store's folder records `layout`, `worktree` and
+  `repository-admin`, which the agent cannot see.
+- *The daemon's view.* Every Git call the daemon makes in such a worktree runs with `GIT_DIR` set to the repository's
+  own administrative directory for that worktree, `GIT_WORK_TREE` set to the worktree, and `GIT_INDEX_FILE` set to the
+  private admin's index. Just before the call, the daemon copies the private `HEAD` into the repository's. Refs,
+  objects, config and `HEAD` resolve as they do for the Linux daemon. The index is the one live index the agent also
+  uses. The variables go in that call's environment only, never in the daemon's own (the PC's point 6).
+  - *Measured, git 2.54.0:* the proposal on #57 was `GIT_DIR` at the private admin with `GIT_COMMON_DIR` at the
+    repository. But when the directory `GIT_DIR` names has a `commondir` file, Git reads and writes refs through that
+    file and ignores `GIT_COMMON_DIR`, while objects follow `GIT_COMMON_DIR`. A daemon commit wrote its object to the
+    repository and moved the private branch. Hence the repository's own admin directory.
+  - `index_of` asks Git for `--git-path index`, which honours `GIT_INDEX_FILE`. On Linux the answer is the same file.
+- *Giving the worktree back.* `forget_private`, which `remove_worktree` and a run without a sandbox call, first takes
+  the agent's staged objects into the repository. It then copies the private `HEAD` and index back, and points `.git`
+  at the repository's admin directory again. `private_for` does the same if a worktree that was in place is shown
+  bound.
+- *The write list,* as Seatbelt rules. The private common directory and the private admin directory are read-only.
+  Each allows writing, by name, only:
+  - the state files: `HEAD`, `ORIG_HEAD`, `FETCH_HEAD`, `MERGE_HEAD`, `MERGE_MSG`, `MERGE_MODE`, `MERGE_RR`,
+    `AUTO_MERGE`, `CHERRY_PICK_HEAD`, `REVERT_HEAD` and `REBASE_HEAD`
+  - the bisect files, `index`, `COMMIT_EDITMSG`, `packed-refs` and `packed-refs.new`, each with its `.lock`
+  - the folders `logs/`, `refs/`, `objects/`, `worktrees/`, `rr-cache/`, `rebase-merge/`, `rebase-apply/` and
+    `sequencer/`. Inside them, `refs/remotes`, `refs/x100` and `objects/info` stay read-only.
+  - In the admin directory only, names beginning `index.stash.` and `next-index-`, the temporary indexes of
+    `git stash` and a partial `git commit`, which carry a process number. They use Seatbelt's `prefix` filter.
+  - Never `config`, `config.worktree`, `commondir`, `gitdir`, `hooks/`, `info/` or `objects/info/alternates`, and no
+    new name.
+  - The worktree's `.git` is read-only, so it cannot be rewritten, removed or renamed (the PC's point 2).
+  - The repository's objects are read-only, and nothing else of the repository's Git directory is shown.
+- *How rules combine.* Measured: the last matching rule wins. So the profile emits one rule per path, from the
+  shallowest to the deepest, as a later, deeper mount wins on Linux. A path that does not exist yet resolves through
+  its nearest existing parent. `Mount::named` and `Mount::prefix` express "this name may be written". Only `Seatbelt`
+  takes them, and bubblewrap and containers refuse them.
+- *Also built:*
+  - The private config holds `gc.auto = 0` and `maintenance.auto = false` for both layouts, since an automatic gc
+    inside would write names the list refuses (the PC's point 7).
+  - The daemon's `merge` and `commit` refuse while the agent has a merge, cherry-pick, revert or rebase in progress,
+    name it and the command that drops it, rather than ending it (the PC's point 5b). One check,
+    `nothing_in_progress`, serves both, and looks in the private admin when in place, where the agent's git writes
+    those files (`a_daemon_*_waits_for_*` tests).
+- *Not yet:* the orchestrator still asks for the bound layout. These come when `Seatbelt` can be chosen:
+  - choosing the layout from the backend
+  - showing the orchestration folder and skill assets at real paths
+  - the guide's lines saying that `git config --local` fails inside and `--global` is the way, and what `git branch
+    -d` prints when it cannot update the read-only config.
+
+**The Git contract on Seatbelt.** These pass on the Mac:
+- `git_commits_inside_and_merges_outside`, `a_reviewer_reads_its_workers_reported_commit_inside`,
+  `an_agent_commits_under_a_name_of_its_own`, `a_ref_pack_on_the_host_leaves_commits_inside_working` and
+  `everyday_git_that_writes_refs_works_inside`.
+- `everyday_git_that_writes_refs_works_inside` changed so that one text holds on both systems:
+  - it strips the spaces BSD `wc -l` pads its count with
+  - it turns `rerere` on with `git config --global`, which is where an agent's settings go, rather than in the
+    store's `config`.
+- `git_inside_cannot_touch_the_repository` stays for bubblewrap and containers. It writes the store's own `config`
+  and `hooks`, and expects that to work and to last, which this design forbids. On Seatbelt two tests take its place:
+  - `git_in_place_cannot_touch_the_repository_or_its_own_settings` makes the same 13 checks as that test. It adds 12
+    more: writes to the store's settings, the admin directory and the worktree's `.git`, and which directories Git
+    uses inside. Each write fails. Settings and a hook set through `--global` and `core.hooksPath` in the agent's
+    home do work.
+  - `nothing_planted_inside_runs_outside` plants `core.fsmonitor`, `include.path`, a `filter`, a hook, attributes,
+    `config.worktree`, a rewritten `.git`, and a nested repository with its own filter and fsmonitor (the case of
+    GHSA-2wv2-5rrf-58wv). Then it runs the builder's plain `git status`, `git add` and `git checkout -b`, and a
+    daemon commit, outside, and nothing runs.
+- *Shown failing with a rule removed:*
+  - With the private common directory writable, both new tests and `everyday_git_that_writes_refs_works_inside`
+    fail.
+  - With `.git` writable, both new tests fail.
+  - With the private admin directory writable, the first new test fails. The escape test still passes, because Git
+    reads `config.worktree` only when the repository's config turns on `extensions.worktreeConfig`, so that rule is a
+    second wall.
 
 **2. Network.** There is no network namespace, so every sandbox shares the host's loopback. Seatbelt filters by port,
 with host `localhost` or `*`. It cannot tell 127.0.0.2 from 127.0.0.1, so a sandbox cannot have an address of its own.
@@ -3774,8 +3851,8 @@ one, and the overhead on a build of x100 itself.
    administrative directory, with the contract tests that need no network. It lands in two parts:
    - *1a, built:* the launcher, the profile and paths, with the contract tests that need neither the network nor
      Git's private store.
-   - *1b:* Git's private store, its write list and its one live administrative directory, with the Git contract
-     tests.
+   - *1b, built:* Git's private store, its write list and its one live administrative directory, with the Git
+     contract tests.
 2. Network.
 3. Ending everything.
 4. Mach services, sockets and the escape tests.
@@ -3905,7 +3982,8 @@ error, so it read "could not commit …: " with nothing after it (log #24730). I
 tip of the worktree's own branch alone, and moves that branch with `update-ref <branch> <new> <old>`. A tree the
 same as the tip's is no commit. `HEAD` and `MERGE_HEAD` are never read, so an agent cannot point `HEAD` at another
 branch after the check below and have the daemon's commit move it, as it could with `git commit`, nor choose the
-commit's parents. A worktree with a merge in progress is refused, with how to finish or drop it. The daemon's merge
+commit's parents. A worktree with a merge, cherry-pick, revert or rebase in progress is refused, with how to drop
+it. The daemon's merge
 into a worktree (`Git::merge`) runs `git merge` with `GIT_DIR` set to a fresh directory of its own under
 `.x100/merge`, which no sandbox shows. It holds a `commondir` file naming the repository, a `HEAD` naming the
 worktree's own branch and a copy of the worktree's index. The copy replaces the worktree's index, under its lock,

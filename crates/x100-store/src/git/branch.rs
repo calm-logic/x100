@@ -134,6 +134,7 @@ impl Git {
             self.refused(worktree, seen)?;
             self.require_resolved_head(worktree)?;
             self.head_is_own(worktree)?;
+            self.nothing_in_progress(worktree, "commit")?;
             self.take_index(worktree)?;
             self.commit_now(worktree, message)
         })
@@ -141,7 +142,6 @@ impl Git {
 
     fn commit_now(&self, worktree: &Path, message: &str) -> Result<Option<CommitId>> {
         let target = self.target_ref(worktree)?;
-        refuse_unfinished_merge(worktree)?;
         let lock = IndexLock::take(worktree)?;
         let index = self.stage(worktree)?;
         let parent = self.tip_of(&target)?;
@@ -195,6 +195,7 @@ impl Git {
     pub fn merge(&self, into: &Path, from: &str) -> Result<MergeOutcome> {
         self.synced(|_| {
             self.head_is_own(into)?;
+            self.nothing_in_progress(into, "merge")?;
             self.merge_now(into, from)
         })
     }
@@ -229,28 +230,4 @@ impl Git {
         run(into, ["merge", "--abort"], &env)?;
         Ok(MergeOutcome::Conflict { files, detail })
     }
-}
-
-fn refuse_unfinished_merge(worktree: &Path) -> Result<()> {
-    let merging = out(
-        worktree,
-        [
-            "rev-parse",
-            "--path-format=absolute",
-            "--git-path",
-            "MERGE_HEAD",
-        ],
-        &[],
-    )?;
-    if std::fs::symlink_metadata(&merging).is_err() {
-        return Ok(());
-    }
-    Err(Error::Git {
-        args: "commit".into(),
-        said: format!(
-            "{} has a merge in progress. Finish it with `git commit`, or drop it with \
-             `git merge --abort`, then try again.",
-            worktree.display()
-        ),
-    })
 }

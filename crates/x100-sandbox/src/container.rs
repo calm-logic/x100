@@ -158,6 +158,7 @@ impl Container {
 #[async_trait]
 impl Backend for Container {
     async fn create(&self, spec: SandboxSpec) -> Result<Sandbox, Error> {
+        crate::only_mounts(&spec)?;
         let layout = Layout::make(&spec)?;
         let env_dir = spec.dir.join("env");
         std::fs::create_dir_all(&env_dir).map_err(io("making the environment directory"))?;
@@ -200,7 +201,9 @@ impl Backend for Container {
             let dir = m.from().unwrap_or(&m.path).is_dir();
             make_mount_point(&layout.tmp, &m.path, dir)?;
             match &m.source {
-                Source::Same => args.extend(bind(&m.path, &m.path, m.access)?),
+                Source::Same | Source::Named | Source::Prefix => {
+                    args.extend(bind(&m.path, &m.path, m.access)?)
+                }
                 Source::Host(from) => args.extend(bind(from, &m.path, m.access)?),
                 Source::Nothing if m.path.is_dir() => args.extend([
                     "--mount".into(),

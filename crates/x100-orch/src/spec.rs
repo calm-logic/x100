@@ -217,6 +217,8 @@ pub(crate) fn git_private(
         refs: p.refs,
         logs: p.logs,
         commondir: p.commondir,
+        admin: p.admin,
+        repository_objects: p.repository_objects,
     }))
 }
 
