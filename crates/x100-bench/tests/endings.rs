@@ -188,6 +188,20 @@ async fn a_run_in_which_nothing_happens_with_money_left_ends_idle() {
     );
     assert_eq!(idle.rounds.len(), 1);
     assert_eq!(found(&out.join("fixed-1")), Found::Finished);
+
+    let run_dir = out.join("fixed-1");
+    let again = x100_bench::daemon::Daemon::start(
+        &common::programs(),
+        &run_dir.join("data"),
+        &run_dir.join("projects"),
+        Some(&x100_bench::daemon::Fake {
+            scripts: run_dir.join("scripts"),
+            clock: 1_800_000_000_000,
+        }),
+    )
+    .unwrap();
+    let client = x100_bench::daemon::connect(&again.socket).await.unwrap();
+    common::any_host::waits_for_no_room(&client).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

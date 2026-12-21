@@ -9,6 +9,9 @@ pub mod available;
 #[path = "../../../x100-sandbox/tests/common/program.rs"]
 pub mod program;
 
+pub mod any_host;
+#[allow(unused_imports)]
+pub use any_host::on_any_host;
 pub mod cards;
 mod commit;
 mod dump;
@@ -343,8 +346,7 @@ impl Env {
         let mut options = Options::new(self.socket(), "test");
         options.startup_timeout = STARTUP;
         let client = Client::connect(options).await.expect("the daemon answers");
-        uncontained_if_no_sandbox(&client).await;
-        without_host_room_floors(&client).await;
+        on_any_host(&client).await;
         client
     }
 
@@ -406,30 +408,6 @@ pub fn crash(data: &Path, lease: Lease) -> Vec<u32> {
 impl Drop for Env {
     fn drop(&mut self) {
         self.keep_stores();
-    }
-}
-
-pub async fn uncontained_if_no_sandbox(client: &Client) {
-    if available::sandbox_works() {
-        return;
-    }
-    client
-        .request(x100_proto::SetDaemonSetting {
-            setting: x100_core::settings::DaemonSetting::RunWithoutSandbox(true),
-        })
-        .await
-        .expect("the setting is taken");
-}
-
-pub async fn without_host_room_floors(client: &Client) {
-    for setting in [
-        x100_core::settings::DaemonSetting::MemoryFloor(x100_core::capacity::ByteCount(0)),
-        x100_core::settings::DaemonSetting::DiskFloor(x100_core::capacity::ByteCount(0)),
-    ] {
-        client
-            .request(x100_proto::SetDaemonSetting { setting })
-            .await
-            .expect("the setting is taken");
     }
 }
 
@@ -540,8 +518,7 @@ impl DaemonProc {
                 }
             }
         }
-        uncontained_if_no_sandbox(&client).await;
-        without_host_room_floors(&client).await;
+        on_any_host(&client).await;
         client
     }
 

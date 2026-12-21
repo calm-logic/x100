@@ -54,6 +54,7 @@ impl Rig {
         let mut options = Options::new(env.socket(), "test");
         options.startup_timeout = STARTUP;
         let client = Client::connect(options).await.unwrap();
+        on_any_host(&client).await;
         let project = create_project(&client, &env, "threads").await;
         let store = handle.project_store(project).expect("the project's stores");
         let agent = client.with_state(|s| s.projects[&project].project().unwrap().lead);

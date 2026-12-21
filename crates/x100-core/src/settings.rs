@@ -104,6 +104,17 @@ const fn minutes(n: u64) -> Duration {
     Duration::from_secs(n * 60)
 }
 
+pub const NEW_DAEMON_DISK_FLOOR: ByteCount = ByteCount::gib(25);
+
+impl DaemonSettings {
+    pub fn new_daemon() -> DaemonSettings {
+        DaemonSettings {
+            disk_floor: NEW_DAEMON_DISK_FLOOR,
+            ..DaemonSettings::default()
+        }
+    }
+}
+
 impl Default for DaemonSettings {
     fn default() -> Self {
         Self {
