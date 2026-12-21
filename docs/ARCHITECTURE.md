@@ -3502,15 +3502,25 @@ Seatbelt differs from bubblewrap in four ways that decide the design:
   (`sandbox_apply: Operation not permitted`).
 - Apple marks `sandbox-exec` and `sandbox_init` as deprecated, though both work on 27.3.
 
-**The launcher.** Because a profile cannot be narrowed from inside, the helper, `x100d-sandbox` built for the Mac, runs
-outside any profile as the sandbox's launcher. It is x100's own program, and nothing inside can signal it or reach its
-socket. For every command it starts, it starts itself again in a small mode of its own, with no threads, that applies
-a fresh profile to itself with `sandbox_init_with_parameters` and then execs the command. The profile and its
-parameters reach it on a pipe it closes before the exec, so the command never sees them. The launcher is an async
-program with threads, and applying a profile between fork and exec there would allocate memory in a forked child,
-which is not safe. Every path, port and marker reaches the profile as a parameter, never pasted into its text, so a
-path with a quote or a bracket cannot change a rule. Each command's profile is the sandbox's rules plus that command's
-own marker (see point 3). The profile denies by default. Starting a profile took about 16 ms in the first trial.
+**The launcher. built (step 1a, 2026-12-20)** A profile cannot be narrowed from inside, so every command is started
+from outside any profile, by the daemon, as `/usr/bin/sandbox-exec -f PROFILE -D NAME=VALUE ... COMMAND`. Apple's
+`sandbox-exec` applies the profile to itself with `sandbox_init_with_parameters` and then execs the command, which is
+what the plan asked of a mode of x100's own helper. It is used in place of that mode because the workspace forbids
+`unsafe` code, which a call into `libsandbox` needs, and because the owner's decision on #57 names `sandbox-exec`.
+What the plan asked of the mode holds:
+- *No profile is applied in a forked child of a program with threads.* The daemon starts `sandbox-exec` as it starts
+  any program, and `sandbox-exec` is single-threaded.
+- *The command never sees the profile or its parameters.* After the exec they are no longer its arguments, and the
+  profile's file is in the sandbox's own folder, which the profile does not show. A process outside the sandbox that
+  lists the daemon's children can see the parameters while `sandbox-exec` starts, as it could see the folder anyway.
+- *Every path is a parameter, never pasted into the profile's text.* A unit test makes a sandbox over a folder named
+  `a") (allow default) ("b` and finds no path in the text.
+
+Each command gets its own `sandbox-exec`, so a command's own marker (point 3) is one more parameter. Between the
+profile and the command, `/bin/sh -c` sets `TMPDIR` to the sandbox's own `tmp` and puts the developer directory's
+`usr/bin` (from `xcode-select -p`) first on the search path, since the `/usr/bin` shims of Git and the other developer
+tools write a cache to the user's temporary folder, which the profile denies. The profile denies by default. Starting a
+profile took about 16 ms in the first trial.
 
 **1. Paths.**
 - *Rules, not moves.* Paths of `SandboxSpec` shown at their own place become allow rules on their resolved path. `/tmp`
@@ -3573,6 +3583,53 @@ own marker (see point 3). The profile denies by default. Starting a profile took
 - *Metadata.* Reading names and sizes is allowed only on the paths a sandbox is shown and their parent directories, not
   everywhere. The trial profile allowed it everywhere, which shows more of the builder's home than Linux does. Whether
   the toolchain runs with the narrower rule is to be measured in step 1.
+
+  *Measured (step 1a):* with the narrower rule, `git init`, `add`, `commit` and `log`, `node`, and `claude --version`
+  (2.1.353) ran inside, and `ls` of a folder beside a shown one was denied. Three things were needed beyond the shown
+  paths and their parents:
+  - The links themselves: a shown path that is a link, such as a program's folder, and `/tmp`, `/var` and `/etc`.
+  - The parents of the system folders the profile shows, such as `/Applications` for Xcode.
+  - The sandbox's own `processes` folder, which holds the logs that started processes write to. `node` aborts at
+    start unless it can read the metadata of the file its output goes to.
+
+**The profile of step 1a**, built from the paths in the order a later rule wins:
+- `system.sb`, which Apple ships, and nothing of `bsd.sb`, which allows reading metadata everywhere and reading and
+  writing any `.CFUserTextEncoding`.
+- Forking, executing and signalling processes of the same sandbox.
+- Reading the system's folders: `/usr`, `/bin`, `/sbin`, `/System`, `/Library/Developer`, Xcode, `/opt/homebrew`,
+  `/private/etc`, the time zones, the shared cache and `/private/var/select`, with the few files `xcode-select` and the
+  devices need.
+- Reading metadata as above.
+- Reading the programs and the paths shown read-only, and reading and writing the worktree, the home, the sandbox's
+  `tmp` and the paths shown writable.
+- Listening on, and connecting to, a Unix socket in those writable paths, which the contract's
+  `host_reaches_a_socket_inside` needs. Point 5 still decides every other Unix socket.
+- Denying every hidden path, after all of that.
+
+A path shown from another place (`Source::Host`) is refused with an error that says Seatbelt cannot move a path, and so
+are the network and the host's addresses until step 2. So the orchestration folder, skill assets and a login file,
+all shown from another place on Linux, reach a Seatbelt sandbox only when their steps land.
+
+**The contract on Seatbelt, step 1a.** These pass on the Mac: `contained`, `sandboxes_are_apart`,
+`terminal_reaches_inside`, `host_reaches_a_socket_inside`, `a_path_under_tmp_leaves_nothing_behind`,
+`a_sandbox_with_no_proxy_has_no_way_out` and `real_harnesses_start`. The last checks nothing on a machine without
+`codex`, as on Linux. `claude --version` was run inside by hand instead. Two tests changed so that one text holds on
+both systems, and Linux is unchanged by either:
+- `contained` writes its probe to `$TMPDIR`, which is `/tmp` in a bubblewrap sandbox or a container and the sandbox's
+  own `tmp` under Seatbelt. It still checks that nothing reached the host's `/tmp`.
+- `terminal_reaches_inside` calls BSD `script` with its own arguments on macOS.
+
+The rest wait for their step:
+- *1b, Git's private store:* `git_commits_inside_and_merges_outside`,
+  `a_reviewer_reads_its_workers_reported_commit_inside`, `an_agent_commits_under_a_name_of_its_own`,
+  `git_inside_cannot_touch_the_repository`, `a_ref_pack_on_the_host_leaves_commits_inside_working` and
+  `everyday_git_that_writes_refs_works_inside`.
+- *2, network:* `endpoints_reach_the_host`, `a_dropped_mapping_frees_its_address_inside`,
+  `next_connection_finds_files_and_server` and `a_served_port_is_reachable_on_the_hosts_loopback_only`. Also
+  `the_network_is_there_only_when_asked_for`, which reads `/proc/net/dev` and so needs a macOS form of its own.
+- *3, ending everything:* `stopping_a_connection_ends_its_background` and `destroy_ends_everything`, which also start
+  their detached child with `setsid`, a program macOS does not have.
+- *5, the login:* `login_link_is_writable`, which shows the login file from another place.
 
 **2. Network.** There is no network namespace, so every sandbox shares the host's loopback. Seatbelt filters by port,
 with host `localhost` or `*`. It cannot tell 127.0.0.2 from 127.0.0.1, so a sandbox cannot have an address of its own.
@@ -3714,7 +3771,11 @@ one, and the overhead on a build of x100 itself.
 
 **The order of work.** These wait on review of this plan. Each lands as its own pull request:
 1. The launcher, the profile and paths, including Git's private store, its write list and its one live
-   administrative directory, with the contract tests that need no network.
+   administrative directory, with the contract tests that need no network. It lands in two parts:
+   - *1a, built:* the launcher, the profile and paths, with the contract tests that need neither the network nor
+     Git's private store.
+   - *1b:* Git's private store, its write list and its one live administrative directory, with the Git contract
+     tests.
 2. Network.
 3. Ending everything.
 4. Mach services, sockets and the escape tests.
@@ -3722,6 +3783,16 @@ one, and the overhead on a build of x100 itself.
 6. The browser.
 
 The end-to-end check needs step 5.
+
+**Nothing runs a real agent under `Seatbelt` before step 4 lands.** Steps 1 to 3 take Apple's `system.sb` whole, and
+with it the Mach services it allows. The known Seatbelt escapes go through those services rather than files:
+`launchctl submit`, `open` through LaunchServices, Apple events, and `defaults write` through `cfprefsd` into another
+application's settings. Point 5 tests each of them, in step 4. Until then the backend is used by its own tests only,
+and no daemon code, setting or development switch chooses it (the PC's condition on #75).
+
+The profile lets a command write to `/dev/tty`, its controlling terminal. Under the daemon that is the agent's own
+pseudo-terminal, so this is harmless there. When terminals are wired to `Seatbelt`, check that the terminal a command
+gets is always one the daemon made for it.
 
 ### What a sandbox shows of a login
 

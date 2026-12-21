@@ -5,6 +5,8 @@ mod git;
 pub mod helper;
 mod processes;
 mod programs;
+#[cfg(target_os = "macos")]
+mod seatbelt;
 pub mod toolchain;
 pub mod tunnel;
 
@@ -25,6 +27,8 @@ pub use container::{Container, Runtime};
 pub use git::{GitPrivate, git_paths, repo_paths};
 pub use processes::{Exit, ProcessId, ProcessInfo};
 pub use programs::program_paths;
+#[cfg(target_os = "macos")]
+pub use seatbelt::Seatbelt;
 pub use toolchain::Toolchain;
 pub use x100_harness::{CommandLine, CommandWrapper};
 

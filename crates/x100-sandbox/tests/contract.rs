@@ -32,6 +32,18 @@ on_both!(
     a_path_under_tmp_leaves_nothing_behind,
     a_served_port_is_reachable_on_the_hosts_loopback_only,
     the_network_is_there_only_when_asked_for,
+    a_hidden_path_is_not_there_inside,
+);
+
+on_seatbelt!(
+    contained,
+    sandboxes_are_apart,
+    terminal_reaches_inside,
+    host_reaches_a_socket_inside,
+    a_path_under_tmp_leaves_nothing_behind,
+    a_sandbox_with_no_proxy_has_no_way_out,
+    real_harnesses_start,
+    a_hidden_path_is_not_there_inside,
 );
 
 async fn the_network_is_there_only_when_asked_for(backend: &dyn Backend) {
@@ -85,7 +97,7 @@ async fn contained(backend: &dyn Backend) {
         for p in /usr/x100-probe /etc/x100-probe {h}/x100-probe {h}/toolchain/x100-probe; do
           touch $p 2>/dev/null && echo WROTE $p
         done
-        touch /tmp/{probe} && echo tmp-ok
+        touch "${{TMPDIR:-/tmp}}/{probe}" && echo tmp-ok
         for a in 127.0.0.1/{port} {host_ip}/{port} 1.1.1.1/80; do
           timeout 5 bash -c "echo > /dev/tcp/$a" 2>/dev/null && echo CONNECTED $a
         done
@@ -107,11 +119,41 @@ async fn contained(backend: &dyn Backend) {
     assert!(toolchain.join("tool").exists());
     assert!(!home.join("x100-probe").exists());
     assert!(!std::path::Path::new("/tmp").join(&probe).exists());
+    let own_tmp = sandbox.tmp().join(&probe);
+    assert!(
+        own_tmp.exists(),
+        "the probe is not in the sandbox's own tmp"
+    );
     listener.set_nonblocking(true).unwrap();
     assert!(
         listener.accept().is_err(),
         "the host's listener was reached"
     );
+    sandbox.destroy().await.unwrap();
+    assert!(!own_tmp.exists(), "the probe outlived the sandbox");
+}
+
+async fn a_hidden_path_is_not_there_inside(backend: &dyn Backend) {
+    let base = scratch();
+    let work = dir(base.path().join("work"));
+    let secret = dir(work.join("secret"));
+    std::fs::write(secret.join("key"), "the builder's").unwrap();
+    let mut spec = spec("hidden", base.path(), &work);
+    spec.paths = vec![Mount::hidden(&secret)];
+    let sandbox = backend.create(spec).await.unwrap();
+    let out = run(
+        &sandbox,
+        "cat secret/key && echo READ; echo theirs > secret/key && echo WROTE; touch secret/new && echo MADE; echo done",
+    )
+    .await;
+    let said = stdout(&out);
+    assert!(said.ends_with("done"), "{}", text(&out));
+    assert!(!said.contains("READ"), "{}", text(&out));
+    assert_eq!(
+        std::fs::read_to_string(secret.join("key")).unwrap(),
+        "the builder's"
+    );
+    assert!(!secret.join("new").exists(), "{}", text(&out));
     sandbox.destroy().await.unwrap();
 }
 
@@ -1033,8 +1075,17 @@ async fn terminal_reaches_inside(backend: &dyn Backend) {
         .chain(line.args)
         .map(|a| format!("'{}'", a.to_string_lossy().replace('\'', "'\\''")))
         .collect();
+    let args: Vec<String> = if cfg!(target_os = "macos") {
+        ["-q", "/dev/null", "/bin/sh", "-c", &quoted.join(" ")]
+            .map(String::from)
+            .to_vec()
+    } else {
+        ["-qec", &quoted.join(" "), "/dev/null"]
+            .map(String::from)
+            .to_vec()
+    };
     let out = tokio::process::Command::new("script")
-        .args(["-qec", &quoted.join(" "), "/dev/null"])
+        .args(args)
         .env_clear()
         .envs(base_env(&sandbox))
         .current_dir(&work)
@@ -1072,7 +1123,12 @@ async fn host_reaches_a_socket_inside(backend: &dyn Backend) {
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    assert_eq!(said, "from inside");
+    let logs: Vec<String> = sandbox
+        .processes()
+        .iter()
+        .map(|p| std::fs::read_to_string(&p.log).unwrap_or_default())
+        .collect();
+    assert_eq!(said, "from inside", "the server said: {logs:?}");
     sandbox.destroy().await.unwrap();
 }
 
