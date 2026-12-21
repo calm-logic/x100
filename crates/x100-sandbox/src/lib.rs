@@ -527,10 +527,6 @@ impl Mapping {
     pub fn inside(&self) -> SocketAddr {
         self.inside
     }
-
-    pub fn to(&self) -> SocketAddr {
-        self.to
-    }
 }
 
 impl Drop for Mapping {

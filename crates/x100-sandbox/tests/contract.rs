@@ -1601,11 +1601,11 @@ async fn a_served_port_is_reachable_on_the_hosts_loopback_only(backend: &dyn Bac
     let (a, a_env) = node_sandbox(backend, base.path(), "expose-a").await;
     let (b, b_env) = node_sandbox(backend, base.path(), "expose-b").await;
     let first = a
-        .start_process(sh(&serve_on_18080("from a")), a_env.clone(), Some(18080))
+        .start_process(sh(&serve_on_port("from a")), a_env.clone(), Some(18080))
         .await
         .unwrap();
     let second = b
-        .start_process(sh(&serve_on_18080("from b")), b_env, Some(18080))
+        .start_process(sh(&serve_on_port("from b")), b_env, Some(18080))
         .await
         .unwrap();
     let (at_a, at_b) = (first.exposed.unwrap(), second.exposed.unwrap());
@@ -1648,7 +1648,7 @@ async fn a_served_port_is_reachable_on_the_hosts_loopback_only(backend: &dyn Bac
         "{listed:?}"
     );
     let third = a
-        .start_process(sh(&serve_on_18080("again")), a_env, Some(18080))
+        .start_process(sh(&serve_on_port("again")), a_env, Some(18080))
         .await
         .unwrap();
     let at = third.exposed.unwrap();
@@ -1680,7 +1680,7 @@ async fn node_sandbox(
     (sandbox, env)
 }
 
-fn serve_on_18080(body: &str) -> String {
+fn serve_on_port(body: &str) -> String {
     format!(
         "exec node -e \"require('http').createServer((q,s)=>s.end('{body}',q.url==='/quit'?()=>process.exit(3):undefined)).listen(Number(process.env.PORT),'127.0.0.1')\""
     )

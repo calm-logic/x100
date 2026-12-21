@@ -3741,11 +3741,13 @@ profile by number. Only paths are parameters.
   - `Seatbelt::daemon_ports`, 32 by default. A sandbox that runs out fails the route with a message saying so, and its
     rules never widen.
 - *The agent's ports.* These are for servers the agent starts.
-  - The profile allows `network-bind` and `network-inbound` on these only, and no other sandbox of the daemon gets
-    them.
+  - The profile allows `network-bind` and `network-inbound` on these only, and no other sandbox gets them, from this
+    x100 or any other on the machine.
   - They are chosen when the sandbox is made, from 20000 to 32767, below the system's range for outgoing connections,
-    skipping a few known ports, and only ports that neither bind nor answer is taken. Nothing holds them in between,
-    since a held port could not be bound by the agent.
+    skipping a few known ports. A port is taken only if it neither binds nor answers over TCP, and if the daemon can
+    bind it over UDP on 127.0.0.1. That UDP socket is the claim, held until the sandbox is gone, so another x100
+    process, of any user, finds the port claimed and passes it over (the PC's note on #81). No TCP socket is held in
+    between, since a held port could not be bound by the agent. An agent's server cannot use UDP on its own port.
   - The profile also allows `network-outbound` to them, which the plan left out, so an agent can test its own server.
   - `start_process` with a port takes one of the free ones, gives it in `Started::port` and in `PORT`, and if all are
     taken says so and starts nothing. The port asked for is not used. `Seatbelt::agent_ports`, 8 by default.
@@ -3774,8 +3776,8 @@ Limits that are real differences from Linux, for the builder to know:
   server in the agent's ports can be, by the builder's own processes, before any approval. The gate on
   `tool.start_process.exposed` still decides whether x100 records and shows the address. That is accepted as a limit,
   since only processes of the builder's on this machine can connect.
-- *A host program on an agent's port.* An agent's ports are not held, so a program of the host that later binds one of
-  them can be reached from that sandbox. They are chosen away from the ports programs usually take.
+- *A host program on an agent's port.* An agent's ports are not held over TCP, so a program of the host that later
+  binds one of them can be reached from that sandbox. They are chosen away from the ports programs usually take.
 
 *The contract on Seatbelt, step 2.* These pass on the Mac:
 - `endpoints_reach_the_host`, `a_dropped_mapping_frees_its_address_inside` and
@@ -3787,7 +3789,8 @@ Limits that are real differences from Linux, for the builder to know:
     0, each fail with "Operation not permitted". The agent reaches a server on its own port.
   - `sandboxes_reach_none_of_each_others_ports`. One sandbox can reach neither another's daemon's ports nor its
     server.
-- `ports.rs` has unit tests for ports never shared between sandboxes, a route and a port with none, and a full set.
+- `ports.rs` has unit tests for ports never shared between sandboxes, a port another process has claimed, a route and
+  a port with none, and a full set.
   `seatbelt.rs` has one that the profile names each port once, for its side and direction only, and never `*`.
 
 *Rules changed one at a time:*
