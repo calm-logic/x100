@@ -1000,7 +1000,7 @@ async fn the_daemons_settings_are_read_and_changed_over_mcp() {
     } = bare_session().await;
 
     let text = call(&mcp, "daemon_settings", json!({})).await;
-    let defaults = x100_core::settings::DaemonSettings::default();
+    let defaults = x100_core::settings::DaemonSettings::new_daemon();
     for row in rows(&defaults) {
         let f = row.field;
         assert!(
@@ -1119,6 +1119,10 @@ async fn the_daemons_settings_are_read_and_changed_over_mcp() {
     assert_eq!(
         changes,
         vec![
+            (
+                Actor::Daemon,
+                DaemonSetting::DiskFloor(x100_core::settings::NEW_DAEMON_DISK_FLOOR)
+            ),
             (
                 Actor::Builder,
                 DaemonSetting::TerminalConnectionsPerLogin(6)

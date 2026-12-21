@@ -1138,7 +1138,7 @@ the reasons it waited for, and the agent goes idle and leaves the queue.
 
 **A machine's room.** Before a connection starts, the daemon measures free memory (`sysinfo`'s available memory) and
 free disk (`statvfs`, the least free of the daemon's data directory and the projects root). A start is refused
-when either is below the daemon's floor, `memory_floor` (2 GB) or `disk_floor` (50 GB), and the Log says how much
+when either is below the daemon's floor, `memory_floor` (2 GB) or `disk_floor` (25 GB for a daemon made since 2026-12-20, see below), and the Log says how much
 is free against the floor. An agent held by room is tried again when a connection ends and every 30 seconds, since
 room also frees as other programs on the machine end. A further turn on a warm connection is not refused: its memory
 is already taken and its work is in flight. Room is never recorded.
@@ -1147,8 +1147,13 @@ Measured (see `docs/STATUS.md`, R9): a fake connection in its bubblewrap sandbox
 takes about 40 MB; a real Claude Code process on this machine 200 to 520 MB, Codex's app-server about 100 MB. The
 memory floor of 2 GB keeps room for about four real connections beyond the floor's own margin. A worktree of a small
 project costs little, but its build output does not: x100's own worktree is 20 MB of source and grew a 65 GB
-`target` directory through one round of workspace builds and tests. The disk floor of 50 GB keeps one such build's
-room. The floor stops new connections; it does not stop builds already running from filling the disk.
+`target` directory through one round of workspace builds and tests. The disk floor was 50 GB, to keep one such build's
+room. **decided (owner, 2026-12-20)** The floor is 25 GB: a Mac mini with a 228 GB disk, or a hosted runner, is often
+below 50 GB free and then starts no agent. So that a recorded history reads as it was written, the default in
+`DaemonSettings` stays 50 GB, and a new daemon records `disk_floor` 25 GB through the setting event when its log is
+first created (`NEW_DAEMON_DISK_FLOOR`). A daemon made before that keeps 50 GB until the builder changes the setting.
+The settings show 25 GB as the default, and resetting the setting sets 25 GB (`DaemonSettings::new_daemon`).
+A machine that builds large output sets the floor higher, and a project's own builds are covered by `build_room`. The floor stops new connections; it does not stop builds already running from filling the disk.
 
 **proposed, not built: a project's build output.** (R12 built the first step and a build room per agent instead
 of the third: see [A repository x100 did not create](#a-repository-x100-did-not-create).) Three steps, cheapest
@@ -3893,7 +3898,7 @@ on its `PATH`, is given the variables, sees the browsers, and its start pack nam
   and once for each of the project's live connections, each of which may be building and has not yet written all it
   will. Refused, the agent is queued with `Incompatible::BuildRoom { free, needed, builds }`, a capacity reason
   like `DiskLow`, and tried again as room frees. A check waits for the floor and one build room. With a build room
-  of 70 GB and the floor of 50 GB, four builds need 330 GB free.
+  of 70 GB and the floor of 25 GB, four builds need 305 GB free.
 - **Build output goes when the work has merged.** When an agent's merge lands and it holds no other task and runs
   no process, the files git ignores in its worktree (`target`, `node_modules`) are renamed into `.x100/trash/` at
   once and removed on a thread of their own (`branches::drop_build_output`). Its branch keeps the work, and its
