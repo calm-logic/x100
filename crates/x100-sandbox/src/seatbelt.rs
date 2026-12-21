@@ -7,6 +7,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use tokio::process::Command;
 
+use crate::expose::Ways;
+use crate::ports::{AGENT_PORTS, DAEMON_PORTS, Ports};
 use crate::{
     Access, Backend, CommandLine, Enter, Error, Layout, Mount, Sandbox, SandboxSpec, Source, io,
     mounts,
@@ -48,12 +50,16 @@ const SEARCH_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 #[derive(Debug, Clone)]
 pub struct Seatbelt {
     pub helper: PathBuf,
+    pub daemon_ports: usize,
+    pub agent_ports: usize,
 }
 
 impl Seatbelt {
     pub fn new(helper: impl Into<PathBuf>) -> Self {
         Self {
             helper: helper.into(),
+            daemon_ports: DAEMON_PORTS,
+            agent_ports: AGENT_PORTS,
         }
     }
 }
@@ -83,6 +89,18 @@ impl Rules {
         }
         self.text
             .push_str(&format!("({verdict} {ops}\n  {})\n", filters.join("\n  ")));
+    }
+
+    fn ports(&mut self, ops: &str, side: &str, ports: &[u16]) {
+        if ports.is_empty() {
+            return;
+        }
+        let filters: Vec<String> = ports
+            .iter()
+            .map(|p| format!("({side} ip \"localhost:{p}\")"))
+            .collect();
+        self.text
+            .push_str(&format!("(allow {ops}\n  {})\n", filters.join("\n  ")));
     }
 }
 
@@ -114,7 +132,12 @@ fn existing(paths: &[&str]) -> Vec<PathBuf> {
         .collect()
 }
 
-pub(crate) fn profile(spec: &SandboxSpec, layout: &Layout, helper: &Path) -> Profile {
+pub(crate) struct Net<'a> {
+    pub daemon: &'a [u16],
+    pub agent: &'a [u16],
+}
+
+pub(crate) fn profile(spec: &SandboxSpec, layout: &Layout, helper: &Path, net: &Net) -> Profile {
     let mut r = Rules::default();
     r.text.push_str(
         "(version 1)\n(deny default)\n(import \"system.sb\")\n\
@@ -191,6 +214,9 @@ pub(crate) fn profile(spec: &SandboxSpec, layout: &Layout, helper: &Path) -> Pro
             }
         }
     }
+    r.ports("network-outbound", "remote", net.daemon);
+    r.ports("network-bind network-inbound", "local", net.agent);
+    r.ports("network-outbound", "remote", net.agent);
     Profile {
         text: r.text,
         params: r.params,
@@ -209,9 +235,11 @@ fn refuse(spec: &SandboxSpec) -> Result<(), Error> {
             m.path.display()
         )));
     }
-    if spec.network || !spec.endpoints.is_empty() {
+    if spec.network {
         return Err(Error::Spec(
-            "Seatbelt does not give a sandbox the network or addresses of the host yet".into(),
+            "Seatbelt gives a sandbox none of the host's network: it reaches the host only at the \
+             addresses x100 forwards to it"
+                .into(),
         ));
     }
     Ok(())
@@ -268,7 +296,12 @@ impl Backend for Seatbelt {
             )));
         }
         let layout = Layout::make(&spec)?;
-        let made = profile(&spec, &layout, &self.helper);
+        let ports = Arc::new(Ports::open(self.daemon_ports, self.agent_ports).await?);
+        let net = Net {
+            daemon: ports.daemon(),
+            agent: ports.agent(),
+        };
+        let made = profile(&spec, &layout, &self.helper, &net);
         let own = spec.dir.join("seatbelt");
         std::fs::create_dir_all(&own).map_err(io(format!("making {}", own.display())))?;
         let file = own.join("profile.sb");
@@ -298,6 +331,7 @@ impl Backend for Seatbelt {
             Arc::new(enter),
             anchor,
             Duration::from_secs(10),
+            Some(ports as Arc<dyn Ways>),
         )
         .await
     }
@@ -326,6 +360,11 @@ impl Enter for Enterer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const NO_NET: Net = Net {
+        daemon: &[],
+        agent: &[],
+    };
 
     fn spec_in(base: &Path) -> SandboxSpec {
         let work = base.join("work");
@@ -358,7 +397,7 @@ mod tests {
         let mut spec = spec_in(base.path());
         spec.paths = vec![Mount::read_only(&odd)];
         let layout = Layout::make(&spec).unwrap();
-        let made = profile(&spec, &layout, Path::new("/usr/bin/true"));
+        let made = profile(&spec, &layout, Path::new("/usr/bin/true"), &NO_NET);
         assert!(!made.text.contains("allow default"), "{}", made.text);
         assert!(!made.text.contains('/'), "{}", made.text);
         name_of(&made, &odd);
@@ -409,7 +448,7 @@ mod tests {
             Mount::read_only(&marker),
         ];
         let layout = Layout::make(&spec).unwrap();
-        let made = profile(&spec, &layout, Path::new("/usr/bin/true"));
+        let made = profile(&spec, &layout, Path::new("/usr/bin/true"), &NO_NET);
         let work = rule_at(&made, &spec.worktree, "allow file-read* file-write*");
         assert!(rule_at(&made, &secret, "deny file-read* file-write*") > work);
         assert!(rule_at(&made, &marker, "deny file-write*") > work);
@@ -425,7 +464,7 @@ mod tests {
         std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
         spec.paths = vec![Mount::named(&lock, Access::ReadWrite)];
         let layout = Layout::make(&spec).unwrap();
-        let made = profile(&spec, &layout, Path::new("/usr/bin/true"));
+        let made = profile(&spec, &layout, Path::new("/usr/bin/true"), &NO_NET);
         let real_lock = real(&lock);
         assert_eq!(real_lock.file_name().unwrap(), "HEAD.lock");
         assert!(real_lock.parent().unwrap().exists());
@@ -440,7 +479,7 @@ mod tests {
         let mut spec = spec_in(base.path());
         spec.paths = vec![Mount::read_only(&shown)];
         let layout = Layout::make(&spec).unwrap();
-        let made = profile(&spec, &layout, Path::new("/usr/bin/true"));
+        let made = profile(&spec, &layout, Path::new("/usr/bin/true"), &NO_NET);
         for p in [&spec.worktree, &layout.home, &layout.tmp] {
             rule_at(&made, p, "allow file-read* file-write*");
         }
@@ -469,7 +508,7 @@ mod tests {
     }
 
     #[test]
-    fn the_network_is_refused_until_it_is_built() {
+    fn the_hosts_network_is_refused_and_its_addresses_are_not() {
         let base = tempfile::tempdir().unwrap();
         let spec = SandboxSpec {
             network: true,
@@ -480,7 +519,39 @@ mod tests {
             endpoints: vec!["127.0.0.1:9".parse().unwrap()],
             ..spec_in(base.path())
         };
-        assert!(refuse(&spec).is_err());
+        refuse(&spec).unwrap();
+    }
+
+    #[test]
+    fn the_daemons_ports_are_only_reached_and_the_agents_are_served_and_reached() {
+        let base = tempfile::tempdir().unwrap();
+        let spec = spec_in(base.path());
+        let layout = Layout::make(&spec).unwrap();
+        let net = Net {
+            daemon: &[41001, 41002],
+            agent: &[21001],
+        };
+        let made = profile(&spec, &layout, Path::new("/usr/bin/true"), &net);
+        let rules: Vec<&str> = made
+            .text
+            .split("\n(")
+            .filter(|r| r.contains(" ip "))
+            .collect();
+        assert_eq!(rules.len(), 3, "{}", made.text);
+        assert!(
+            rules[0].starts_with("allow network-outbound"),
+            "{}",
+            rules[0]
+        );
+        assert!(rules[0].contains("(remote ip \"localhost:41001\")"));
+        assert!(rules[0].contains("(remote ip \"localhost:41002\")"));
+        assert!(rules[1].starts_with("allow network-bind network-inbound"));
+        assert_eq!(rules[1].matches("localhost:").count(), 1, "{}", rules[1]);
+        assert!(rules[1].contains("(local ip \"localhost:21001\")"));
+        assert!(rules[2].starts_with("allow network-outbound"));
+        assert!(rules[2].contains("(remote ip \"localhost:21001\")"));
+        assert!(!made.text.contains(":*"), "{}", made.text);
+        assert!(!made.text.contains("\"*"), "{}", made.text);
     }
 
     #[test]
