@@ -522,7 +522,7 @@ impl Git {
         }
     }
 
-    fn own_branch(&self, worktree: &Path) -> Option<String> {
+    pub(super) fn own_branch(&self, worktree: &Path) -> Option<String> {
         self.store_of(worktree)
             .and_then(|d| read_trim(&d.join("branch")))
     }

@@ -442,8 +442,8 @@ fn add_all(dir: &Path, env: &[(&str, &OsStr)]) -> Result<()> {
     run(dir, &args, env).map(drop)
 }
 
-fn unmerged(dir: &Path) -> Result<Vec<String>> {
-    let listed = run(dir, ["ls-files", "-u", "-z"], &[])?.stdout;
+fn unmerged(dir: &Path, env: &[(&str, &OsStr)]) -> Result<Vec<String>> {
+    let listed = run(dir, ["ls-files", "-u", "-z"], env)?.stdout;
     let mut files: Vec<String> = listed
         .split(|b| *b == 0)
         .filter_map(|e| e.splitn(2, |b| *b == b'\t').nth(1))

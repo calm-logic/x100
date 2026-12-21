@@ -3975,9 +3975,20 @@ inside the sandbox. The daemon's Git uses its own configuration and disables hoo
 **The daemon's commit of a worktree** (`Git::commit`) runs one at a time per worktree in the daemon, so a report
 and a handoff that commit the same worktree in the same second make one commit and no error. Before, the second
 found nothing left to commit, which git says only on its standard output, and the error carried only standard
-error, so it read "could not commit …: " with nothing after it (log #24730). A `git commit` that fails while the
-index then matches `HEAD` is no commit, since the agent's own git may have committed what was staged. Every git
-error the store reports carries what git said on standard error and then standard output, with each URL in it
+error, so it read "could not commit …: " with nothing after it (log #24730). It never runs `git commit`
+(2026-12-20, #77). It stages into an index of its own, writes that tree, makes the commit with `commit-tree` on the
+tip of the worktree's own branch alone, and moves that branch with `update-ref <branch> <new> <old>`. A tree the
+same as the tip's is no commit. `HEAD` and `MERGE_HEAD` are never read, so an agent cannot point `HEAD` at another
+branch after the check below and have the daemon's commit move it, as it could with `git commit`, nor choose the
+commit's parents. A worktree with a merge in progress is refused, with how to finish or drop it. The daemon's merge
+into a worktree (`Git::merge`) runs `git merge` with `GIT_DIR` set to a fresh directory of its own under
+`.x100/merge`, which no sandbox shows. It holds a `commondir` file naming the repository, a `HEAD` naming the
+worktree's own branch and a copy of the worktree's index. The copy replaces the worktree's index, under its lock,
+once the merge is made, so nothing in the worktree's administrative directory steers the merge (`a_head_pointed_*`
+tests). With git 2.34, `GIT_COMMON_DIR` in the environment did not resolve the repository's branches, so the file
+is used. A copy of an index keeps the original's modification time, which git compares with its entries' to catch a
+file changed in the same second at the same size (`commits_of_one_worktree_at_once_make_one_commit_and_no_error`).
+Every git error the store reports carries what git said on standard error and then standard output, with each URL in it
 and in the command cut as egress lines are: no user information, and no path segment that looks like a secret.
 
 The daemon's git takes what the sandboxes wrote before it reads or moves a branch (`Git::sync_in`): for each
