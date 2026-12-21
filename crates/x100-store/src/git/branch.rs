@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 use x100_core::git::CommitId;
 use x100_core::id::{AgentId, RunId};
 
-use super::{Git, name_ok, out, run, run_raw};
+use super::stage::IndexLock;
+use super::{Git, name_ok, out, run, run_raw, unmerged};
 use crate::error::{Error, Result, io};
 
 fn commit_lock(worktree: &Path) -> Arc<Mutex<()>> {
@@ -139,8 +140,10 @@ impl Git {
     }
 
     fn commit_now(&self, worktree: &Path, message: &str) -> Result<Option<CommitId>> {
-        super::add_all(worktree, &[])?;
-        let staged = run_raw(worktree, ["diff", "--cached", "--quiet"], &[])?;
+        let lock = IndexLock::take(worktree)?;
+        let index = self.stage(worktree)?;
+        let env = index.env();
+        let staged = run_raw(worktree, ["diff", "--cached", "--quiet"], &env)?;
         match staged.status.code() {
             Some(0) => return Ok(None),
             Some(1) => {}
@@ -151,13 +154,14 @@ impl Git {
                 });
             }
         }
-        if let Err(e) = run(worktree, ["commit", "-q", "-m", message], &[]) {
-            let left = run_raw(worktree, ["diff", "--cached", "--quiet"], &[])?;
+        if let Err(e) = run(worktree, ["commit", "-q", "-m", message], &env) {
+            let left = run_raw(worktree, ["diff", "--cached", "--quiet"], &env)?;
             return match left.status.code() {
                 Some(0) => Ok(None),
                 _ => Err(e),
             };
         }
+        lock.replace_with(&index)?;
         out(worktree, ["rev-parse", "HEAD"], &[]).map(|c| Some(CommitId(c)))
     }
 
@@ -183,13 +187,7 @@ impl Git {
                 }
             });
         }
-        let unmerged = run(into, ["diff", "--name-only", "--diff-filter=U", "-z"], &[])?;
-        let files: Vec<String> = unmerged
-            .stdout
-            .split(|b| *b == 0)
-            .filter(|p| !p.is_empty())
-            .map(|p| String::from_utf8_lossy(p).into_owned())
-            .collect();
+        let files = unmerged(into)?;
         let detail = String::from_utf8_lossy(&merge.stdout).trim().to_owned();
         if files.is_empty() {
             return Err(Error::Git {

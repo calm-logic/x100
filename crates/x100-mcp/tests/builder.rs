@@ -58,6 +58,8 @@ steps = [{ text = "noted" }]
 
 const DEMO_SPEC: &str = "# Demo\n\n## BRD-1: The builder follows the work over MCP\n\n## BRD-4: Who approves a release\nRead the [release guide](https://example.org/guide).\n";
 
+#[path = "../../x100d/tests/common/any_host.rs"]
+mod any_host;
 #[path = "../../x100d/tests/common/binary.rs"]
 mod binary_helper;
 #[path = "../../x100d/tests/common/commit.rs"]
@@ -233,14 +235,7 @@ async fn session(script: &str) -> Session {
         })
         .await
         .expect("the setting is taken");
-    if !available::sandbox_works() {
-        setup
-            .request(SetDaemonSetting {
-                setting: DaemonSetting::RunWithoutSandbox(true),
-            })
-            .await
-            .expect("the setting is taken");
-    }
+    any_host::on_any_host(&setup).await;
 
     let (server, mcp) = serve(&daemon.socket()).await;
     Session {
@@ -265,6 +260,21 @@ async fn serve(socket: &Path) -> (tokio::process::Child, Mcp) {
     );
     let mcp: Mcp = ().serve(io).await.expect("the server initializes");
     (server, mcp)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_test_daemon_does_not_wait_for_the_host_to_have_memory_and_disk_free() {
+    let Session {
+        daemon,
+        mut server,
+        mcp,
+    } = session(SCRIPT).await;
+    let client = Client::connect(Options::new(daemon.socket(), "room-test"))
+        .await
+        .unwrap();
+    any_host::waits_for_no_room(&client).await;
+    mcp.cancel().await.expect("the session ends");
+    let _ = server.wait().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -990,7 +1000,7 @@ async fn the_daemons_settings_are_read_and_changed_over_mcp() {
     } = bare_session().await;
 
     let text = call(&mcp, "daemon_settings", json!({})).await;
-    let defaults = x100_core::settings::DaemonSettings::default();
+    let defaults = x100_core::settings::DaemonSettings::new_daemon();
     for row in rows(&defaults) {
         let f = row.field;
         assert!(
@@ -1110,6 +1120,10 @@ async fn the_daemons_settings_are_read_and_changed_over_mcp() {
         changes,
         vec![
             (
+                Actor::Daemon,
+                DaemonSetting::DiskFloor(x100_core::settings::NEW_DAEMON_DISK_FLOOR)
+            ),
+            (
                 Actor::Builder,
                 DaemonSetting::TerminalConnectionsPerLogin(6)
             ),
@@ -1226,10 +1240,14 @@ async fn local_project(mcp: &Mcp) -> (String, String) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_after_merge_command_on_the_host_is_set_only_with_its_code_over_mcp() {
     let Session {
-        daemon: _daemon,
+        daemon,
         server: _server,
         mcp,
     } = bare_session().await;
+    let setup = Client::connect(Options::new(daemon.socket(), "any-host"))
+        .await
+        .expect("the daemon answers");
+    any_host::on_any_host(&setup).await;
     let (project, listed) = local_project(&mcp).await;
     assert!(listed.contains("Inferred Demo"), "{listed}");
     let reads = |text: &str| {

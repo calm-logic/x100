@@ -759,7 +759,7 @@ async fn a_client_that_finds_no_daemon_starts_one() {
     let client = x100_client::Client::connect(options)
         .await
         .expect("a daemon was started");
-    uncontained_if_no_sandbox(&client).await;
+    on_any_host(&client).await;
     let project = create_project(&client, &env, "auto").await;
     drop(client);
     let again = env.client().await;
