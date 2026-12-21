@@ -138,6 +138,18 @@ pub fn small_project() -> ProjectState {
     ProjectState::fold(&fernleaf().log[..1]).unwrap()
 }
 
+pub fn new_daemon() -> DaemonState {
+    DaemonState::fold(&[Envelope {
+        seq: Seq(1),
+        at: at(0),
+        by: x100_core::party::Actor::Daemon,
+        event: x100_core::event::DaemonEvent::SettingChanged(DaemonSetting::DiskFloor(
+            x100_core::settings::NEW_DAEMON_DISK_FLOOR,
+        )),
+    }])
+    .unwrap()
+}
+
 pub fn project_events(n: usize) -> Vec<Envelope<x100_core::event::ProjectEvent>> {
     fernleaf().log[..n].to_vec()
 }
@@ -220,7 +232,7 @@ pub fn samples() -> Vec<Sample> {
             Subscribed {
                 subscription: SubscriptionId(1),
                 snapshot: Some(Snapshot {
-                    daemon: DaemonState::default(),
+                    daemon: new_daemon(),
                     projects: [(prj, small_project())].into(),
                 }),
             },
@@ -440,7 +452,7 @@ pub fn samples() -> Vec<Sample> {
             },
             Done {},
         ),
-        s(GetDaemon {}, DaemonState::default()),
+        s(GetDaemon {}, new_daemon()),
         s(
             SetDaemonSetting {
                 setting: DaemonSetting::StallTimeout(Duration::from_secs(600)),
