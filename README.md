@@ -261,6 +261,7 @@ of it, so every client shows the same state. The workspace has one crate per are
 | `x100-router` | Picks a harness, model and effort for each task, keeps budgets and reuses warm connections |
 | `x100-jobs` | The real clock, and scheduled jobs: scheduling, cancelling and firing them through the event log |
 | `x100-sandbox`, `x100-vault` | Sandboxes, and the vault and proxy that keep credentials out of them |
+| `x100-seatbelt` | On macOS, tells which processes a sandbox holds, so that ending it ends them all |
 | `x100-gate` | Classifies every action and holds the ones that need you |
 | `x100-integrations` | Integrations, with Homebox and GitHub first |
 | `x100-remote` | Runs commands on another machine over SSH, ends them with the processes it can find, and says what it could not end |

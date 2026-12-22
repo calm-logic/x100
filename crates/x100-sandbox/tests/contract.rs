@@ -21,6 +21,7 @@ on_both!(
     everyday_git_that_writes_refs_works_inside,
     next_connection_finds_files_and_server,
     stopping_a_connection_ends_its_background,
+    a_connection_that_ends_by_itself_ends_its_background,
     destroy_ends_everything,
     endpoints_reach_the_host,
     a_dropped_mapping_frees_its_address_inside,
@@ -56,6 +57,10 @@ on_seatbelt!(
     a_served_port_is_reachable_on_the_hosts_loopback_only,
     an_agent_reaches_only_the_daemons_ports_and_its_own,
     sandboxes_reach_none_of_each_others_ports,
+    next_connection_finds_files_and_a_served_port,
+    stopping_a_connection_ends_its_background,
+    a_connection_that_ends_by_itself_ends_its_background,
+    destroy_ends_everything,
 );
 
 async fn the_network_is_there_only_when_asked_for(backend: &dyn Backend) {
@@ -984,6 +989,15 @@ async fn a_ref_pack_on_the_host_leaves_commits_inside_working(backend: &dyn Back
 }
 
 async fn next_connection_finds_files_and_server(backend: &dyn Backend) {
+    next_connection(backend, None).await
+}
+
+#[cfg(target_os = "macos")]
+async fn next_connection_finds_files_and_a_served_port(backend: &dyn Backend) {
+    next_connection(backend, Some(18080)).await
+}
+
+async fn next_connection(backend: &dyn Backend, expose: Option<u16>) {
     let Some(node) = program_paths("node") else {
         panic!("node is not installed on this machine");
     };
@@ -1003,29 +1017,28 @@ async fn next_connection_finds_files_and_server(backend: &dyn Backend) {
     )
     .await;
     assert_eq!(stdout(&out), "ok", "{}", text(&out));
-    let server = sandbox
-        .start_process(
-            sh("exec node -e \"require('http').createServer((q,s)=>s.end('still serving')).listen(18080,'127.0.0.1')\""),
-            env.clone(),
-            None,
-        )
+    let mut server_env = env.clone();
+    server_env.push(("PORT".into(), "18080".into()));
+    let started = sandbox
+        .start_process(sh(&serve_on_port("still serving")), server_env, expose)
         .await
-        .unwrap()
-        .id;
+        .unwrap();
+    let (server, port) = (started.id, started.port.unwrap_or(18080));
     assert!(
         sandbox
             .processes()
             .iter()
-            .any(|p| p.id == server && p.running && p.exposed.is_none())
+            .any(|p| p.id == server && p.running && p.exposed.is_some() == expose.is_some())
     );
 
-    let fetch = "for i in $(seq 100); do curl -s http://127.0.0.1:18080/ && exit 0; sleep 0.1; done; exit 1";
+    let at = format!("http://127.0.0.1:{port}/");
+    let fetch = format!("for i in $(seq 100); do curl -s {at} && exit 0; sleep 0.1; done; exit 1");
     let out = run_env(&sandbox, &format!("cat left.txt $HOME/note; {fetch}"), &env).await;
     assert_eq!(stdout(&out), "left\nnoted\nstill serving", "{}", text(&out));
 
     sandbox.stop_process(server).await.unwrap();
     assert!(sandbox.processes().is_empty());
-    let out = run(&sandbox, "curl -s http://127.0.0.1:18080/ || echo stopped").await;
+    let out = run(&sandbox, &format!("curl -s {at} || echo stopped")).await;
     assert_eq!(stdout(&out), "stopped", "{}", text(&out));
     sandbox.destroy().await.unwrap();
 }
@@ -1039,7 +1052,7 @@ async fn stopping_a_connection_ends_its_background(backend: &dyn Backend) {
         .unwrap();
     let mut child = spawn(
         &sandbox,
-        "setsid sh -c 'while :; do echo x >> beat; sleep 0.05; done' & sleep 1000",
+        &format!("{} & sleep 1000", beating("beat")),
         &base_env(&sandbox),
     );
     let pgid = child.id().unwrap();
@@ -1058,6 +1071,31 @@ async fn stopping_a_connection_ends_its_background(backend: &dyn Backend) {
     sandbox.destroy().await.unwrap();
 }
 
+async fn a_connection_that_ends_by_itself_ends_its_background(backend: &dyn Backend) {
+    let base = scratch();
+    let work = dir(base.path().join("work"));
+    let sandbox = backend
+        .create(spec("leaves", base.path(), &work))
+        .await
+        .unwrap();
+    let mut child = spawn(
+        &sandbox,
+        &format!(
+            "{} & until [ -e leave ]; do sleep 0.05; done; exit 7",
+            beating("beat")
+        ),
+        &base_env(&sandbox),
+    );
+    assert_stops(&work.join("beat"), async {
+        std::fs::write(work.join("leave"), "").unwrap();
+        let left = tokio::time::timeout(Duration::from_secs(10), child.wait());
+        let status = left.await.expect("the connection ends").unwrap();
+        assert_eq!(status.code(), Some(7));
+    })
+    .await;
+    sandbox.destroy().await.unwrap();
+}
+
 async fn destroy_ends_everything(backend: &dyn Backend) {
     let base = scratch();
     let work = dir(base.path().join("work"));
@@ -1066,7 +1104,7 @@ async fn destroy_ends_everything(backend: &dyn Backend) {
         .await
         .unwrap();
     let double_fork = |file: &str| {
-        format!("setsid sh -c '(while :; do echo x >> {file}; sleep 0.05; done) &'; sleep 1000")
+        format!("{DETACHED} sh -c '(while :; do echo x >> {file}; sleep 0.05; done) &'; sleep 1000")
     };
     sandbox
         .start_process(sh(&double_fork("owned")), base_env(&sandbox), None)

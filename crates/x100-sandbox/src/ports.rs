@@ -244,7 +244,7 @@ mod tests {
     }
 
     #[test]
-    fn a_port_claimed_by_another_process_is_not_given() {
+    fn a_port_whose_claim_is_held_elsewhere_is_not_given() {
         let held = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let port = held.local_addr().unwrap().port();
         assert!(claim(port).is_none());
