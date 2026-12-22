@@ -65,6 +65,11 @@ commands:
                                    machine as you and asks you first, on a terminal
   after-merge clear [--project ID] clear it
   after-merge run [--project ID]   run it now on main as it is; print the commit
+  pipeline [--project ID]          the release stages in order, the after-merge command first
+  pipeline add [--project ID] [--yes] NAME ENVIRONMENT COMMAND
+                                   append a stage: ENVIRONMENT is development, staging or
+                                   production; --yes asks your yes before it runs
+  pipeline clear [--project ID]    clear the stages after the after-merge command
   machines                         list machines: name, address, health, risk floor, host key
                                    fingerprint, id
   machines scan HOST [--user USER] [--port PORT]
@@ -175,6 +180,10 @@ pub enum Command {
         project: Option<ProjectId>,
         what: AfterMergeCmd,
     },
+    Pipeline {
+        project: Option<ProjectId>,
+        what: PipelineCmd,
+    },
     Machines(MachinesCmd),
     Environments {
         project: Option<ProjectId>,
@@ -207,6 +216,13 @@ pub enum AfterMergeCmd {
     Set(x100_core::after_merge::AfterMerge),
     Clear,
     Run,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum PipelineCmd {
+    Show,
+    Add(x100_core::pipeline::Stage),
+    Clear,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -276,6 +292,7 @@ struct Flags {
     follow: Follow,
     host: bool,
     network: bool,
+    yes: bool,
     quiet: Option<u64>,
     bucket: Option<x100_core::task_history::throughput::Bucket>,
     from: Option<x100_core::time::Timestamp>,
@@ -314,6 +331,7 @@ fn flags(rest: Vec<String>) -> Result<Flags, String> {
         follow: Follow::default(),
         host: false,
         network: false,
+        yes: false,
         quiet: None,
         bucket: None,
         from: None,
@@ -388,6 +406,7 @@ fn flags(rest: Vec<String>) -> Result<Flags, String> {
             "--housekeeping" => f.housekeeping = true,
             "--host" => f.host = true,
             "--network" => f.network = true,
+            "--yes" => f.yes = true,
             "--quiet" => {
                 let v = value("seconds")?;
                 f.quiet = Some(v.parse().map_err(|_| format!("{v} is not a number"))?);
@@ -722,6 +741,36 @@ fn command(name: &str, rest: Vec<String>) -> Result<Command, String> {
                 what,
             }
         }
+        "pipeline" => {
+            let what = match f.positional.as_slice() {
+                [] => PipelineCmd::Show,
+                [verb] if verb == "clear" => PipelineCmd::Clear,
+                [verb, name, env, command] if verb == "add" => {
+                    let environment = x100_core::pipeline::StageEnvironment::named(env)
+                        .ok_or_else(|| {
+                            format!(
+                                "pipeline add takes development, staging or production, not {env}"
+                            )
+                        })?;
+                    PipelineCmd::Add(x100_core::pipeline::Stage {
+                        name: name.clone(),
+                        command: command.clone(),
+                        environment,
+                        needs_yes: f.yes,
+                    })
+                }
+                _ => {
+                    return Err(
+                        "pipeline takes add NAME ENVIRONMENT COMMAND, clear, or nothing; quote the command"
+                            .into(),
+                    );
+                }
+            };
+            Command::Pipeline {
+                project: f.project,
+                what,
+            }
+        }
         "machines" => Command::Machines(machines(f)?),
         "environments" => Command::Environments {
             project: f.project,
@@ -869,6 +918,54 @@ mod tests {
                 .contains("one command")
         );
         assert!(p(&["after-merge", "go"]).unwrap_err().contains("not go"));
+    }
+
+    #[test]
+    fn pipeline_adds_stages_by_environment_and_clears_them() {
+        let Command::Pipeline {
+            what: PipelineCmd::Add(stage),
+            ..
+        } = p(&[
+            "pipeline",
+            "add",
+            "--yes",
+            "ship",
+            "production",
+            "make ship",
+        ])
+        .unwrap()
+        .command
+        .unwrap()
+        else {
+            panic!("an add");
+        };
+        assert_eq!(stage.name, "ship");
+        assert_eq!(stage.command, "make ship");
+        assert_eq!(
+            stage.environment,
+            x100_core::pipeline::StageEnvironment::Production
+        );
+        assert!(stage.needs_yes);
+        assert!(matches!(
+            p(&["pipeline"]).unwrap().command,
+            Some(Command::Pipeline {
+                what: PipelineCmd::Show,
+                ..
+            })
+        ));
+        assert!(matches!(
+            p(&["pipeline", "clear"]).unwrap().command,
+            Some(Command::Pipeline {
+                what: PipelineCmd::Clear,
+                ..
+            })
+        ));
+        assert!(
+            p(&["pipeline", "add", "ship", "preview", "make"])
+                .unwrap_err()
+                .contains("not preview")
+        );
+        assert!(p(&["pipeline", "add", "ship"]).is_err());
     }
 
     #[test]

@@ -76,6 +76,7 @@ fn the_toolchain_is_shown_to_the_projects_sandboxes_from_settings_and_cargo_whol
             max_open_children: x100_core::project::MAX_OPEN_CHILDREN,
             code_mode: false,
             after_merge: None,
+            pipeline: Vec::new(),
             reflection: Default::default(),
             allowed: [harness].into(),
         };

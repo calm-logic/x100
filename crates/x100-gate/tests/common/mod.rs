@@ -69,6 +69,7 @@ pub fn bare(level: AskMeAbout) -> (ProjectState, AgentId) {
                 max_open_children: x100_core::project::MAX_OPEN_CHILDREN,
                 code_mode: false,
                 after_merge: None,
+                pipeline: Vec::new(),
                 reflection: Default::default(),
                 allowed: [CLAUDE, CODEX].into(),
                 effort: x100_core::effort::EffortRange::FULL,

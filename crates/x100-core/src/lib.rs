@@ -28,6 +28,7 @@ pub mod message;
 pub mod money;
 pub mod need;
 pub mod party;
+pub mod pipeline;
 pub mod process;
 pub mod project;
 pub mod repo_file;

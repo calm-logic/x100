@@ -971,6 +971,29 @@ pub fn settings(p: &ProjectState, d: &DaemonState) -> Option<String> {
             ""
         }
     );
+    let stages: Vec<String> = s
+        .stages()
+        .iter()
+        .map(|st| {
+            format!(
+                "{} ({}, {}, {})",
+                st.name,
+                st.environment.name(),
+                if st.needs_yes { "asks yes" } else { "no yes" },
+                st.command
+            )
+        })
+        .collect();
+    let shown = if stages.is_empty() {
+        "none".to_owned()
+    } else {
+        stages.join(" -> ")
+    };
+    let _ = writeln!(
+        out,
+        "Release pipeline: {shown}  change {{\"pipeline\": {}}}",
+        json(&s.pipeline)
+    );
     let runs = &project.after_merge;
     if let Some((run, at)) = &runs.running {
         let _ = writeln!(

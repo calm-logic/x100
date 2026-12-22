@@ -81,6 +81,7 @@ fn project_events() -> Vec<ProjectEvent> {
         max_open_children: x100_core::project::MAX_OPEN_CHILDREN,
         code_mode: false,
         after_merge: None,
+        pipeline: Vec::new(),
         reflection: Default::default(),
         allowed: BTreeSet::from([hm().harness]),
         effort: x100_core::effort::EffortRange::FULL,
@@ -653,6 +654,12 @@ fn project_events() -> Vec<ProjectEvent> {
             },
         ))),
         P::SettingChanged(SettingChange::AfterMerge(None)),
+        P::SettingChanged(SettingChange::Pipeline(vec![x100_core::pipeline::Stage {
+            name: "ship".into(),
+            command: "make ship".into(),
+            environment: x100_core::pipeline::StageEnvironment::Staging,
+            needs_yes: true,
+        }])),
         P::MergePrepared {
             run: x100_core::id::RunId::from_u128(2),
             task: Some(TaskId::from_u128(1)),

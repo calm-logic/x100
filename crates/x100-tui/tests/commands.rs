@@ -628,3 +628,54 @@ fn a_send_to_another_conversation_leaves_primary_questions_open() {
         1
     );
 }
+
+#[test]
+fn a_release_pipeline_is_added_listed_and_cleared_from_the_command_line() {
+    let run = Run::start();
+    let project = run.fernleaf_project();
+    let id = project.to_string();
+    let listed = |run: &Run| out(&x100(run, &["pipeline", "--project", &id]));
+    assert_eq!(listed(&run), format!("{id}\tnone\n"));
+    let after = x100(
+        &run,
+        &["after-merge", "set", "--project", &id, "make install"],
+    );
+    assert_eq!(code(&after), 0, "{}", err(&after));
+    let add = |args: &[&str]| {
+        let mut all = vec!["pipeline", "add", "--project", id.as_str()];
+        all.extend_from_slice(args);
+        x100(&run, &all)
+    };
+    let ship = add(&["ship", "staging", "make ship"]);
+    assert_eq!(code(&ship), 0, "{}", err(&ship));
+    let release = add(&["--yes", "release", "production", "make release"]);
+    assert_eq!(code(&release), 0, "{}", err(&release));
+    let shown = listed(&run);
+    let rows: Vec<Vec<&str>> = shown
+        .lines()
+        .map(|l| l.split('\t').skip(1).collect())
+        .collect();
+    assert_eq!(
+        rows,
+        vec![
+            vec!["1", "after-merge", "development", "no", "make install"],
+            vec!["2", "ship", "staging", "no", "make ship"],
+            vec!["3", "release", "production", "yes", "make release"],
+        ],
+        "{shown}"
+    );
+    let bad = add(&["x", "preview", "make"]);
+    assert_ne!(code(&bad), 0);
+    assert!(err(&bad).contains("not preview"), "{}", err(&bad));
+    let empty = add(&["blank", "staging", " "]);
+    assert_ne!(code(&empty), 0, "{}", out(&empty));
+    assert!(
+        listed(&run).lines().count() == 3,
+        "a refused stage is not kept"
+    );
+    let clear = x100(&run, &["pipeline", "clear", "--project", &id]);
+    assert_eq!(code(&clear), 0, "{}", err(&clear));
+    let after_clear: Vec<String> = listed(&run).lines().map(str::to_owned).collect();
+    assert_eq!(after_clear.len(), 1);
+    assert!(after_clear[0].contains("\t1\tafter-merge\t"));
+}

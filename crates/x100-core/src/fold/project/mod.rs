@@ -357,6 +357,7 @@ impl ProjectState {
                 | SettingChange::Check(_)
                 | SettingChange::Sandbox(_)
                 | SettingChange::AfterMerge(_)
+                | SettingChange::Pipeline(_)
                 | SettingChange::Specs(_)
                 | SettingChange::SpecDir(_)
                 | SettingChange::MaxDelegationDepth(_)
@@ -748,6 +749,7 @@ impl ProjectState {
                 }
                 settings.after_merge = command.clone();
             }
+            SettingChange::Pipeline(stages) => settings.pipeline = stages.clone(),
             SettingChange::Specs(on) => settings.specs = *on,
             SettingChange::SpecDir(dir) => settings.spec_dir = dir.clone(),
             SettingChange::MaxDelegationDepth(depth) => settings.max_delegation_depth = *depth,

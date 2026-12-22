@@ -237,7 +237,12 @@ pub(crate) const TOOLS: &[Spec] = &[
                 timeout and quiet_for may be left out for an hour and five minutes). A command \
                 with on_host true runs on this machine as the builder, outside every sandbox, \
                 and is never set by one call: the first is refused with the question and a code, \
-                and only a second call with the same change and that code as `confirm` sets it.",
+                and only a second call with the same change and that code as `confirm` sets it. \
+                {\"pipeline\": [{\"name\": \"ship\", \"command\": \"make ship\", \"environment\": \
+                \"staging\", \"needs_yes\": true}]} sets the release stages in order, after the \
+                after-merge command: environment is development, staging or production, \
+                needs_yes asks the builder's yes before the stage runs, names are unique, and an \
+                empty list clears them.",
         params: &[
             PROJECT,
             req("change", Kind::Object, "The setting and its new value."),

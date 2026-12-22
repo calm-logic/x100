@@ -12,6 +12,7 @@ fn new_project_settings() -> Settings {
         sandbox: Default::default(),
         remote_repo: false,
         after_merge: None,
+        pipeline: Vec::new(),
         specs: true,
         spec_dir: "specs".into(),
         effort: x100_core::effort::EffortRange::NEW_PROJECT,

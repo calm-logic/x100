@@ -394,6 +394,7 @@ impl World {
                 code_mode: false,
                 effort: EffortRange::FULL,
                 after_merge: None,
+                pipeline: Vec::new(),
                 reflection: setup.reflection,
                 allowed,
             },

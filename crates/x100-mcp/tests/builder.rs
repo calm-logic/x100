@@ -1220,6 +1220,23 @@ async fn an_unsafe_switch_never_turns_on_in_one_call_over_mcp() {
     );
 }
 
+async fn local_project(mcp: &Mcp) -> (tempfile::TempDir, String, String) {
+    let folder = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    std::fs::write(folder.path().join("README.md"), "A demo.\n").unwrap();
+    std::fs::write(
+        folder.path().join("Cargo.toml"),
+        "[package]\nname = \"Inferred Demo\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+    std::fs::create_dir(folder.path().join("specs")).unwrap();
+    std::fs::write(folder.path().join("specs/demo.md"), DEMO_SPEC).unwrap();
+    let dir = folder.path().canonicalize().unwrap().display().to_string();
+    let created = call(mcp, "new_project", json!({ "kind":"local", "path": dir })).await;
+    let project = id_in(&created, "Created project", "prj_");
+    let listed = call(mcp, "projects", json!({})).await;
+    (folder, project, listed)
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_after_merge_command_on_the_host_is_set_only_with_its_code_over_mcp() {
     let Session {
@@ -1231,19 +1248,7 @@ async fn an_after_merge_command_on_the_host_is_set_only_with_its_code_over_mcp()
         .await
         .expect("the daemon answers");
     any_host::on_any_host(&setup).await;
-    let folder = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
-    std::fs::write(folder.path().join("README.md"), "A demo.\n").unwrap();
-    std::fs::write(
-        folder.path().join("Cargo.toml"),
-        "[package]\nname = \"Inferred Demo\"\nversion = \"0.1.0\"\n",
-    )
-    .unwrap();
-    std::fs::create_dir(folder.path().join("specs")).unwrap();
-    std::fs::write(folder.path().join("specs/demo.md"), DEMO_SPEC).unwrap();
-    let dir = folder.path().canonicalize().unwrap().display().to_string();
-    let created = call(&mcp, "new_project", json!({ "kind":"local", "path": dir })).await;
-    let project = id_in(&created, "Created project", "prj_");
-    let listed = call(&mcp, "projects", json!({})).await;
+    let (_folder, project, listed) = local_project(&mcp).await;
     assert!(listed.contains("Inferred Demo"), "{listed}");
     let reads = |text: &str| {
         text.lines()
@@ -2629,4 +2634,81 @@ async fn project_conversations_scope_chat_wait_and_question_answers() {
     assert!(!waited.contains(&format!("answers {question}")), "{waited}");
     mcp.cancel().await.unwrap();
     let _ = server.wait().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_release_pipeline_is_set_read_and_refused_over_mcp() {
+    let Session {
+        daemon,
+        server: _server,
+        mcp,
+    } = bare_session().await;
+    let setup = Client::connect(Options::new(daemon.socket(), "any-host"))
+        .await
+        .expect("the daemon answers");
+    any_host::on_any_host(&setup).await;
+    let (_folder, project, _) = local_project(&mcp).await;
+    let settings = || call(&mcp, "settings", json!({ "project": project }));
+    let line = |text: &str| {
+        text.lines()
+            .find(|l| l.starts_with("Release pipeline:"))
+            .unwrap_or_else(|| panic!("no pipeline line in\n{text}"))
+            .to_owned()
+    };
+    assert_eq!(
+        line(&settings().await),
+        "Release pipeline: none  change {\"pipeline\": []}"
+    );
+    let change = |value: Value| json!({ "project": project, "change": value });
+    call(
+        &mcp,
+        "change_setting",
+        change(json!({ "after_merge": { "command": "make install" } })),
+    )
+    .await;
+    let stages = json!([
+        { "name": "ship", "command": "make ship", "environment": "staging", "needs_yes": true },
+        { "name": "release", "command": "make release", "environment": "production" }
+    ]);
+    call(
+        &mcp,
+        "change_setting",
+        change(json!({ "pipeline": stages })),
+    )
+    .await;
+    let shown = line(&settings().await);
+    assert!(
+        shown.starts_with(
+            "Release pipeline: after-merge (development, no yes, make install) -> \
+             ship (staging, asks yes, make ship) -> release (production, no yes, make release)"
+        ),
+        "{shown}"
+    );
+    for refused in [
+        json!([{ "name": "ship", "command": " ", "environment": "staging", "needs_yes": false }]),
+        json!([
+            { "name": "ship", "command": "a", "environment": "staging", "needs_yes": false },
+            { "name": "ship", "command": "b", "environment": "staging", "needs_yes": false }
+        ]),
+        json!([{ "name": "after-merge", "command": "make", "environment": "development", "needs_yes": false }]),
+    ] {
+        let (text, is_error) = try_call(
+            &mcp,
+            "change_setting",
+            change(json!({ "pipeline": refused })),
+        )
+        .await;
+        assert!(is_error, "refused: {text}");
+    }
+    assert_eq!(
+        line(&settings().await),
+        shown,
+        "a refused change leaves the stages as they were"
+    );
+    call(&mcp, "change_setting", change(json!({ "pipeline": [] }))).await;
+    assert!(
+        line(&settings().await)
+            .starts_with("Release pipeline: after-merge (development, no yes, make install)")
+    );
+    assert!(!line(&settings().await).contains("ship"));
 }

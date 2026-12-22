@@ -51,6 +51,7 @@ fn project() -> P {
                 max_open_children: x100_core::project::MAX_OPEN_CHILDREN,
                 code_mode: false,
                 after_merge: None,
+                pipeline: Vec::new(),
                 reflection: Default::default(),
                 allowed: Default::default(),
                 effort: x100_core::effort::EffortRange::FULL,
