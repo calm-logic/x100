@@ -7,6 +7,7 @@ mod error;
 mod hub;
 mod methods;
 mod relay;
+mod terminal;
 mod threads;
 mod upgrade;
 mod vault;
@@ -31,6 +32,7 @@ pub use config::{
 };
 pub use error::Error;
 pub use relay::relay;
+pub use terminal::left_behind;
 pub use upgrade::restart_command;
 
 use hub::Hub;
